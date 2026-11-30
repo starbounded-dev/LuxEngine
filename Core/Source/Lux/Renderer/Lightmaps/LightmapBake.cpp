@@ -21,8 +21,12 @@
 #include "Lux/Renderer/Lightmaps/Lightmap.h"
 #include "Lux/Renderer/Lightmaps/LightmapUnwrap.h"
 #include "Lux/Renderer/PipelineCompute.h"
+#include "Lux/Renderer/RHI/CommandBufferPool.h"
+#include "Lux/Renderer/RHI/NRIBarrierEmitter.h"
 #include "Lux/Renderer/RHI/RHIDevice.h"
+#include "Lux/Renderer/RHI/RHIQueueTimeline.h"
 #include "Lux/Renderer/RayTracing/PathTraceLights.h"
+#include "Lux/Renderer/RenderPass.h"
 #include "Lux/Renderer/RenderScene.h"
 #include "Lux/Renderer/Renderer.h"
 #include "Lux/Renderer/Shader.h"
@@ -31,6 +35,7 @@
 #include <glm/gtc/packing.hpp>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstring>
@@ -65,6 +70,43 @@ namespace Lux {
 			uint32_t Side = 0; // rectangle side in texels
 			uint32_t X = 0, Y = 0;
 		};
+
+		uint64_t RT_SubmitBakeReadback(const NRIBuffer& accumulation, const NRIBuffer& readback)
+		{
+			CommandBufferPool pool(GPUQueue::Graphics, 0, "Lightmap Bake Readback");
+			nri::CommandBuffer* commands = pool.Begin();
+			if (!commands)
+				return 0;
+
+			NRIBarrierEmitter emitter;
+			emitter.SetCommandBuffer(commands);
+			ResourceStateTracker tracker;
+			tracker.Begin(&emitter);
+			tracker.Require(accumulation.GetTracked(), ResourceState::CopySource);
+			tracker.Commit();
+
+			const NRIInterface& api = RHIDevice::API();
+			api.CmdCopyBuffer(*commands, *readback.Get(), 0, *accumulation.Get(), 0, readback.GetSize());
+			const nri::GlobalBarrierDesc toHost = {
+				{ nri::AccessBits::COPY_DESTINATION, nri::StageBits::COPY },
+				{ nri::AccessBits::HOST_READ, nri::StageBits::HOST }
+			};
+			nri::BarrierDesc barrier = {};
+			barrier.globals = &toHost;
+			barrier.globalNum = 1;
+			api.CmdBarrier(*commands, barrier);
+			tracker.End();
+			if (!pool.End(*commands))
+				return 0;
+
+			RHIQueueTimeline::Submission submission;
+			submission.CommandBuffers = { &commands, 1 };
+			submission.TakesAddedWaits = false;
+			const uint64_t value = RHIQueueTimeline::Submit(GPUQueue::Graphics, submission);
+			if (value)
+				pool.MarkSubmitted(*commands, value);
+			return value;
+		}
 
 		// Edge-aware a-trous filter over the baked atlas (covered texels only): four 5x5 iterations, taps 1, 2, 4 and 8 texels apart, weighted by
 		// the texel's world normal and position (so it never blurs across geometry or UV seams) and by luminance relative to its own level
@@ -153,13 +195,22 @@ namespace Lux {
 	// Everything one bake needs, shared between the thread that records the pass and the render thread.
 	struct SceneRenderer::LightmapBakeState
 	{
-		enum class Stage { Prepare, Run, Settle, Done, Failed };
+		struct ReadbackCopy : RefCounted
+		{
+			NRIBuffer Buffer;
+			uint64_t TimelineValue = 0;
+			std::atomic<bool> Submitted{ false };
+		};
+
+		enum class Stage { Prepare, Run, Readback, Done, Failed };
 		Stage CurrentStage = Stage::Prepare;
 		uint32_t TargetSamples = 128;
 		float TexelsPerMetre = 16.0f;
 		uint32_t AtlasSize = 1024;
 		std::atomic<uint32_t> Frame{ 0 };
-		uint32_t SettleFrames = 0;
+		WeakRef<Scene> SourceScene;
+		Ref<ReadbackCopy> Readback;
+		std::vector<BakeTexel> Texels;
 		std::vector<BakeInstance> Instances;
 		std::string Status = "starting";
 		std::vector<LightmapData::Entry> Entries;
@@ -169,9 +220,10 @@ namespace Lux {
 	{
 		if (m_LightmapBake && m_LightmapBake->CurrentStage != LightmapBakeState::Stage::Done && m_LightmapBake->CurrentStage != LightmapBakeState::Stage::Failed)
 			return false;
-		if (!RHIDevice::SupportsRayQuery() || !ShaderCompiler::IsAvailable())
+		if (!m_Scene || !RHIDevice::SupportsRayQuery() || !ShaderCompiler::IsAvailable())
 			return false;
 		m_LightmapBake = std::make_shared<LightmapBakeState>();
+		m_LightmapBake->SourceScene = WeakRef<Scene>(m_Scene);
 		m_LightmapBake->TargetSamples = std::max(1u, samples);
 		m_LightmapBake->TexelsPerMetre = std::max(1.0f, texelsPerMetre);
 		return true;
@@ -198,22 +250,22 @@ namespace Lux {
 
 	void SceneRenderer::ClearLightmap()
 	{
+		if (!m_Lightmap)
+			return;
 		m_Lightmap = nullptr;
-		m_LightmapRectsSignature = 0;
-		if (m_LightmapRects)
-		{
-			if (void* mapped = m_LightmapRects->GetBuffer().Map(0, 256))
-			{
-				std::memset(mapped, 0, 256);
-				m_LightmapRects->GetBuffer().Unmap();
-			}
-		}
+		constexpr std::array<uint32_t, 64> empty{};
+		m_LightmapAtlas = StorageBuffer::Create(sizeof(empty), m_LightmapAtlas->GetSpecification(), empty.data());
+		if (m_GeometryPass->IsInputValid("LightmapAtlas"))
+			m_GeometryPass->SetInput("LightmapAtlas", m_LightmapAtlas);
 	}
 
 	void SceneRenderer::RefreshLightmap()
 	{
 		if (!m_Scene)
+		{
+			ClearLightmap();
 			return;
+		}
 		const std::filesystem::path path = LightmapData::PathForScene(m_Scene->GetName());
 		Ref<LightmapData> loaded = path.empty() ? nullptr : LightmapData::Load(path);
 		if (!loaded)
@@ -234,13 +286,12 @@ namespace Lux {
 		m_Lightmap = lightmap;
 		m_LightmapRectsSignature = 0;
 
-		// The atlas buffer follows the lightmap; the render thread may still be reading the old one
-		// (StorageBuffer::Resize replaces the NRI buffer through the deletion queue).
+		// The upload batch works before the first frame and keeps an in-flight frame's atlas alive.
 		const std::vector<uint32_t> packed = lightmap->PackedForGPU();
 		const uint32_t bytes = static_cast<uint32_t>(packed.size() * sizeof(uint32_t));
-		if (m_LightmapAtlas->GetSize() < bytes)
-			m_LightmapAtlas->Resize(bytes);
-		m_LightmapAtlas->SetData(m_CommandBuffer, packed.data(), bytes);
+		m_LightmapAtlas = StorageBuffer::Create(bytes, m_LightmapAtlas->GetSpecification(), packed.data());
+		if (m_GeometryPass->IsInputValid("LightmapAtlas"))
+			m_GeometryPass->SetInput("LightmapAtlas", m_LightmapAtlas);
 		LUX_CORE_INFO_TAG("Core", "[Lightmap] using {}x{} atlas with {} lit submeshes", lightmap->Width, lightmap->Height, lightmap->Entries.size());
 	}
 
@@ -299,8 +350,7 @@ namespace Lux {
 			return;
 		m_LightmapRectsSignature = signature;
 
-		// Always the whole buffer, zero-padded: a host-visible StorageBuffer rewrites its entire local copy, so anything
-		// past what this writes would otherwise be uninitialised memory read as rectangles.
+		// Clear unused slots so a removed or reassigned render instance cannot sample an old rectangle.
 		if (m_LightmapRects->GetSize() < (static_cast<size_t>(maxID) + 2) * sizeof(glm::vec4))
 			m_LightmapRects->Resize(static_cast<uint32_t>((static_cast<size_t>(maxID) + 2) * sizeof(glm::vec4)));
 		std::vector<glm::vec4> rects(m_LightmapRects->GetSize() / sizeof(glm::vec4), glm::vec4(0.0f));
@@ -322,13 +372,26 @@ namespace Lux {
 		if (bake.CurrentStage == Stage::Done || bake.CurrentStage == Stage::Failed)
 			return;
 
+		auto releaseBakeResources = [&]()
+		{
+			m_LightmapBakePass = nullptr;
+			m_LightmapBakeTexels = nullptr;
+			m_LightmapBakeAccum = nullptr;
+			bake.Readback = nullptr;
+			std::vector<BakeTexel>().swap(bake.Texels);
+			bake.Instances.clear();
+			bake.Entries.clear();
+		};
 		auto fail = [&](const char* message)
 		{
+			releaseBakeResources();
 			bake.CurrentStage = Stage::Failed;
 			bake.Status = message;
 			LUX_CORE_ERROR_TAG("Core", "[Lightmap] bake failed: {}", message);
 		};
 
+		if (bake.SourceScene.Lock() != m_Scene)
+			return fail("the active scene changed during the bake");
 		if (!m_SubmittedRenderScene)
 			return; // nothing drawn yet: try next frame
 
@@ -502,19 +565,11 @@ namespace Lux {
 				m_RayTracingScene = Ref<RayTracingScene>::Create();
 
 			StorageBufferSpecification spec;
-			spec.GPUOnly = false;
 			spec.DebugName = "Lightmap Texels";
-			m_LightmapBakeTexels = StorageBuffer::Create(static_cast<uint32_t>(texels.size() * sizeof(BakeTexel)), spec);
-			m_LightmapBakeTexels->SetData(m_CommandBuffer, texels.data(), static_cast<uint32_t>(texels.size() * sizeof(BakeTexel)));
+			m_LightmapBakeTexels = StorageBuffer::Create(static_cast<uint32_t>(texels.size() * sizeof(BakeTexel)), spec, texels.data());
 			spec.DebugName = "Lightmap Accum";
 			m_LightmapBakeAccum = StorageBuffer::Create(static_cast<uint32_t>(texels.size() * sizeof(glm::vec4)), spec);
-			if (!m_PathTraceLights)
-			{
-				StorageBufferSpecification lightSpec;
-				lightSpec.GPUOnly = false;
-				lightSpec.DebugName = "PathTrace Lights";
-				m_PathTraceLights = StorageBuffer::Create(256, lightSpec);
-			}
+			EnsurePathTraceLights();
 
 			ComputePassSpecification passSpec;
 			passSpec.DebugName = "LightmapBake";
@@ -527,10 +582,11 @@ namespace Lux {
 			m_LightmapBakePass->SetInput("RTLights", m_PathTraceLights);
 			m_LightmapBakePass->SetInput("LMTexels", m_LightmapBakeTexels);
 			m_LightmapBakePass->SetInput("LMAccum", m_LightmapBakeAccum);
-			PreparePathTraceEnvironment(m_LightmapBakePass);
+			PreparePathTraceEnvironment(m_LightmapBakePass, true);
 			if (!m_LightmapBakePass->Validate())
 				return fail("the bake pass inputs do not match its shader");
-			m_LightmapBakePass->Bake();
+			Renderer::Submit([pass = m_LightmapBakePass]() mutable { pass->Bake(); });
+			bake.Texels = std::move(texels);
 			bake.CurrentStage = Stage::Run;
 			bake.Status = "baking";
 			return;
@@ -539,7 +595,6 @@ namespace Lux {
 		// ---- Run: one sample per texel per frame -----------------------------------------------------------------
 		if (bake.CurrentStage == Stage::Run)
 		{
-			std::vector<RayTracingScene::InstanceInput> instances = RayTracingScene::GatherInstances(m_SubmittedRenderScene->GetStaticMeshProxies());
 			std::vector<glm::vec4> lights = PackLights(m_SceneData.SceneLightEnvironment, m_Options.PathTracerPowerLightSampling);
 			const uint32_t size = bake.AtlasSize;
 			const uint32_t target = bake.TargetSamples;
@@ -552,9 +607,10 @@ namespace Lux {
 			const PathTraceEnvParams envParams = PreparePathTraceEnvironment(m_LightmapBakePass);
 			if (state->Frame.load() < target)
 			{
-				Renderer::Submit([=, instances = std::move(instances), lights = std::move(lights)]() mutable
+				const auto instanceSnapshot = GetRayTracingInstances();
+				Renderer::Submit([=, lights = std::move(lights)]() mutable
 				{
-					scene->RT_Update(cb, instances);
+					scene->RT_Update(cb, instanceSnapshot->Instances);
 					if (!scene->IsValid() || state->Frame.load() >= target)
 						return;
 					const uint32_t lightBytes = static_cast<uint32_t>(lights.size() * sizeof(glm::vec4));
@@ -564,49 +620,73 @@ namespace Lux {
 						lightBuffer->RT_SetData(cb, lights.data(), lightBytes);
 
 					BakePush push = {};
-					push.SizeFrameBounces = glm::uvec4(size * size, 0u, state->Frame.load(), maxBounces);
+					push.SizeFrameBounces = glm::uvec4(size, size, state->Frame.load(), maxBounces);
 					push.Counts = glm::uvec4(PathTraceLightCount(lights), 0u, 0u, 0u);
 					push.SkyRadiance = glm::vec4(0.35f, 0.5f, 0.8f, 0.0f);
 					push.GroundRadiance = glm::vec4(0.12f, 0.1f, 0.09f, 0.0f);
 					ApplyPathTraceEnvironment(push, envParams);
 					cb->RT_BeginMarker("LightmapBake");
 					pass->Prepare();
-					Renderer::RT_DispatchCompute(*cb, *pass, glm::uvec3((size * size + 63u) / 64u, 1u, 1u), Buffer(&push, sizeof(push)));
+					Renderer::RT_DispatchCompute(*cb, *pass, glm::uvec3((size + 63u) / 64u, size, 1u), Buffer(&push, sizeof(push)));
 					cb->RT_EndMarker();
 					state->Frame++;
 				});
 				return;
 			}
-			bake.CurrentStage = Stage::Settle;
-			bake.SettleFrames = 0;
+			RHIBufferDesc readbackDesc;
+			readbackDesc.Size = m_LightmapBakeAccum->GetBuffer().GetSize();
+			readbackDesc.Access = CPUAccess::Read;
+			readbackDesc.DebugName = "Lightmap Bake Readback";
+			Ref<LightmapBakeState::ReadbackCopy> copy = Ref<LightmapBakeState::ReadbackCopy>::Create();
+			copy->Buffer = NRIBuffer::Create(readbackDesc);
+			if (!copy->Buffer)
+				return fail("could not allocate the lightmap readback buffer");
+
+			// This callback runs after the frame containing the last bake sample has been submitted.
+			Renderer::Submit([copy, accumulation = m_LightmapBakeAccum]() mutable
+			{
+				copy->TimelineValue = RT_SubmitBakeReadback(accumulation->GetBuffer(), copy->Buffer);
+				copy->Submitted.store(true, std::memory_order_release);
+			});
+			bake.Readback = copy;
+			bake.CurrentStage = Stage::Readback;
+			bake.Status = "reading back";
+			return;
 		}
 
-		// ---- Settle, then read back, dilate, save and use ------------------------------------------------------
-		if (bake.CurrentStage == Stage::Settle)
+		// ---- Read back, dilate, save and use ------------------------------------------------------------------
+		if (bake.CurrentStage == Stage::Readback)
 		{
-			if (++bake.SettleFrames < 6)
-				return; // let the GPU finish the last dispatches (host-visible results)
+			const auto& copy = *bake.Readback;
+			if (!copy.Submitted.load(std::memory_order_acquire))
+				return;
+			if (!copy.TimelineValue)
+				return fail("could not submit the lightmap readback");
+			if (RHIQueueTimeline::GetCompletedValue(GPUQueue::Graphics) < copy.TimelineValue)
+				return;
+			// The value is already complete. Establish host synchronization before Map invalidates
+			// any non-coherent memory range.
+			RHIQueueTimeline::Wait(GPUQueue::Graphics, copy.TimelineValue);
+
 			const uint32_t size = bake.AtlasSize;
-			const size_t texelCount = static_cast<size_t>(size) * size;
-			const void* accumMapped = m_LightmapBakeAccum->GetBuffer().Map(0, texelCount * sizeof(glm::vec4));
-			const void* texelMapped = m_LightmapBakeTexels->GetBuffer().Map(0, texelCount * sizeof(BakeTexel));
-			if (!accumMapped || !texelMapped)
+			const size_t texelCount = bake.Texels.size();
+			const auto* accumulation = static_cast<const glm::vec4*>(copy.Buffer.Map(0, copy.Buffer.GetSize()));
+			if (!accumulation)
 				return fail("could not read the bake results back");
 
 			std::vector<glm::vec3> radiance(texelCount, glm::vec3(0.0f));
 			std::vector<uint8_t> covered(texelCount, 0);
 			for (size_t i = 0; i < texelCount; i++)
 			{
-				if (static_cast<const BakeTexel*>(texelMapped)[i].Normal.w > 0.5f)
+				if (bake.Texels[i].Normal.w > 0.5f)
 				{
-					radiance[i] = glm::vec3(static_cast<const glm::vec4*>(accumMapped)[i]);
+					radiance[i] = glm::vec3(accumulation[i]);
 					covered[i] = 1;
 				}
 			}
+			copy.Buffer.Unmap();
 			if (m_Options.LightmapDenoise)
-				DenoiseLightmap(radiance, covered, static_cast<const BakeTexel*>(texelMapped), size);
-			m_LightmapBakeTexels->GetBuffer().Unmap();
-			m_LightmapBakeAccum->GetBuffer().Unmap();
+				DenoiseLightmap(radiance, covered, bake.Texels.data(), size);
 
 			// Fill the gutters (and any uncovered texel next to covered ones) so bilinear taps never reach black.
 			for (int pass = 0; pass < 3; pass++)
@@ -649,7 +729,7 @@ namespace Lux {
 			Ref<LightmapData> result = Ref<LightmapData>::Create();
 			result->Width = size;
 			result->Height = size;
-			result->Entries = bake.Entries;
+			result->Entries = std::move(bake.Entries);
 			result->Texels.resize(texelCount * 4);
 			for (size_t i = 0; i < texelCount; i++)
 			{
@@ -664,10 +744,7 @@ namespace Lux {
 				LUX_CORE_WARN_TAG("Core", "[Lightmap] could not save {}", path.string());
 			SetLightmap(result);
 
-			m_LightmapBakeTexels = nullptr;
-			m_LightmapBakeAccum = nullptr;
-			m_LightmapBakePass = nullptr;
-			bake.Instances.clear();
+			releaseBakeResources();
 			bake.CurrentStage = Stage::Done;
 			bake.Status = "done";
 			LUX_CORE_INFO_TAG("Core", "[Lightmap] bake done: {} submeshes, {}x{} atlas, {} samples", result->Entries.size(), size, size, bake.TargetSamples);

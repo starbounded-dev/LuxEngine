@@ -11,6 +11,7 @@
 #include <glm/glm.hpp>
 
 #include <atomic>
+#include <chrono>
 #include <array>
 #include <filesystem>
 #include <functional>
@@ -76,12 +77,19 @@ namespace Lux {
 
 		// Call at the top of EditorLayer::OnUpdate, before anything that needs a project.
 		void BeginFrame();
+		// Runs every application iteration, also while the window is minimized and no layer updates (WindowCycle restores from here).
+		void OnIdleTick();
 		// Call before Viewport::SyncSceneViewport: pins the render resolution.
 		void ConfigureViewport(Viewport& viewport);
 		// Call after the editor applied its per-frame renderer options, before rendering.
 		void ConfigureFrame(Scene& scene, EditorCamera& camera, SceneRenderer& renderer);
 		// Call after the frame's render work has been submitted.
 		void EndFrame(const Ref<SceneRenderer>& renderer, Ref<Scene> scene);
+		bool UsesPrimaryCamera() const
+		{
+			const auto option = m_Options.find("PrimaryCamera");
+			return option != m_Options.end() && option->second == "1";
+		}
 
 		// Editor overlays (icons, gizmos, audio visualisation) depend on user preferences and
 		// animate, so a capture leaves them out.
@@ -144,6 +152,7 @@ namespace Lux {
 		bool m_ExitWhenDone = true;
 		uint32_t m_LightmapBakeSamples = 0;
 		bool m_LightmapBakeStarted = false;
+		bool m_LightmapBakeCompleted = false;
 		struct TextureFixture : RefCounted
 		{
 			std::array<std::string, 2> IDs;
@@ -156,8 +165,10 @@ namespace Lux {
 
 		Stage m_Stage = Stage::OpenProject;
 		uint32_t m_SceneFrames = 0;
+		std::chrono::steady_clock::time_point m_WindowRestoreAt{};
 		uint32_t m_IdleFrames = 0;
 		uint32_t m_PerfSamples = 0;
+		uint32_t m_PathTraceSamples = 0;
 		uint32_t m_ReadyAfterFrames = 0;       // scene frames until the capture condition held
 		uint32_t m_PerfWarmupDone = 0;
 		uint32_t m_PerfFramesSeen = 0;         // timed frames, kept or not

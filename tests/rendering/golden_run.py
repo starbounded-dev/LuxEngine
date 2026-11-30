@@ -35,6 +35,19 @@ COMPARE = Path(__file__).resolve().parent / "golden_compare.py"
 DEFAULT_PROJECT = ROOT / "Editor" / "LuxSampleProject" / "LuxSample.luxproj"
 DEFAULT_SCENES = ["AudioDemo", "Benchmark", "Physics", "LaptopStart", "SkyDiver", "MaterialShowcase"]
 
+STARTUP_OOM_RETRIES = 2
+STARTUP_OOM_WAIT_SECONDS = 8
+STARTUP_OOM_MARKERS = ("vmaAllocateMemory(): failed", "the GPU is most likely out of memory")
+
+
+def startup_out_of_memory(log_path):
+    """True when the editor log shows a device-memory allocation failure before the capture produced a status."""
+    try:
+        text = Path(log_path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return any(marker in text for marker in STARTUP_OOM_MARKERS)
+
 # One extra capture of the first scene per entry, each changing one renderer option from its default.
 FEATURE_VARIANTS = {
     "noSSR": "SSR=0",
@@ -90,8 +103,7 @@ def run_capture(label_dir, name, scene, options, args, selftest):
     if args.threading:
         env["LUX_THREADING_POLICY"] = args.threading.capitalize()
     if args.sync_validation:
-        env["VK_LAYER_ENABLES"] = "VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT"
-        env["VK_KHRONOS_VALIDATION_VALIDATE_SYNC"] = "true"
+        env["VK_LAYER_VALIDATE_SYNC"] = "1"
 
     ui_path = label_dir / f"{name}.audio-settings-ui.txt"
     if args.audio_settings_ui:
@@ -106,13 +118,20 @@ def run_capture(label_dir, name, scene, options, args, selftest):
     started = time.monotonic()
     started_wall = time.time_ns()
     exit_code = None
-    with open(log_path, "w", encoding="utf-8", errors="replace") as log:
-        try:
-            completed = subprocess.run(command, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=args.timeout, check=False)
-            exit_code = completed.returncode
-            timed_out = False
-        except subprocess.TimeoutExpired:
-            timed_out = True
+    for attempt in range(STARTUP_OOM_RETRIES + 1):
+        with open(log_path, "w", encoding="utf-8", errors="replace") as log:
+            try:
+                completed = subprocess.run(command, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=args.timeout, check=False)
+                exit_code = completed.returncode
+                timed_out = False
+            except subprocess.TimeoutExpired:
+                timed_out = True
+        # The previous editor's VRAM can still be draining when the next one starts (observed on an RTX 4070 Ti
+        # with 10 GB free afterwards): a startup allocation failure is retried, and always reported.
+        if timed_out or exit_code == 0 or attempt == STARTUP_OOM_RETRIES or not startup_out_of_memory(log_path):
+            break
+        print(f"  {name}: startup device-memory failure, retrying after {STARTUP_OOM_WAIT_SECONDS}s ({attempt + 1}/{STARTUP_OOM_RETRIES})", flush=True)
+        time.sleep(STARTUP_OOM_WAIT_SECONDS)
     elapsed = time.monotonic() - started
 
     status = "TIMEOUT" if timed_out else "CRASHED"
@@ -177,11 +196,11 @@ def run_capture(label_dir, name, scene, options, args, selftest):
         "validationIds": validation_ids,
     }
     perf_path = label_dir / f"{name}.perf.json"
-    if perf_path.exists():
-        try:
+    try:
+        if perf_path.stat().st_mtime_ns >= started_wall:
             result["perf"] = json.loads(perf_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            result["perf"] = None
+    except (OSError, json.JSONDecodeError):
+        result["perf"] = None
 
     print(f"  {name:<32} {status:<8} {elapsed:6.1f}s  validation={validation_lines}  {reason}")
     for note in perf_notes(result.get("perf")):

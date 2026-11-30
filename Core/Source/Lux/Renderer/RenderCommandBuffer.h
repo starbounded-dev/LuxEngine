@@ -32,7 +32,6 @@ namespace nri {
 	struct CommandBuffer;
 	struct Descriptor;
 	struct DescriptorSet;
-	struct Fence;
 	struct Pipeline;
 	struct PipelineLayout;
 	struct QueryPool;
@@ -45,6 +44,7 @@ namespace Lux {
 
 	class CommandBufferPool;
 	class NRIBuffer;
+	class RHISwapChain;
 
 	class RenderCommandBuffer : public RefCounted
 	{
@@ -60,11 +60,9 @@ namespace Lux {
 
 		void RT_Begin(bool continueFrame = false);
 		void RT_End();
-		// Submits what RT_End closed, after the uploads (Renderer::FlushResourceUploads), the
-		// cross-queue waits added for its queue (Renderer::QueueWaitForCommandList) and
-		// `waitSemaphore`, an NRI wrapper of a binary semaphore; optional. A command buffer that
-		// draws to the back buffer passes RHISwapChain::TakeAcquireSemaphore().
-		void RT_Submit(nri::Fence* waitSemaphore = nullptr);
+		// Submits what RT_End closed after uploads and cross-queue waits. For a command buffer that
+		// draws to a back buffer, pass its swapchain to order the work after the image acquire.
+		void RT_Submit(RHISwapChain* swapchain = nullptr);
 		// Blocks until this command buffer's last submission has finished on the GPU.
 		bool RT_WaitForCompletion();
 
@@ -102,7 +100,7 @@ namespace Lux {
 		// Render thread, between RT_Begin and RT_End: stages `size` bytes of `data` and records their
 		// copy into `buffer` at `offset`, with the buffer required as CopyDest. The staging memory is
 		// recycled after this command buffer's submission.
-		void RT_WriteBuffer(const NRIBuffer& buffer, const void* data, uint64_t size, uint64_t offset = 0);
+		bool RT_WriteBuffer(const NRIBuffer& buffer, const void* data, uint64_t size, uint64_t offset = 0);
 
 		// NRI render passes (NRI migration Phase 10). Render thread.
 		//

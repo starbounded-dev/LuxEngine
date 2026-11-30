@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace Lux {
@@ -21,13 +22,14 @@ namespace Lux {
 		uint32_t Flags = 0; // 2: sample the environment map
 		float Intensity = 1.0f;
 		float Rotation = 0.0f; // degrees about +Y
+		uint64_t RadianceIdentity = 0;
 		// Global fog, the same for every ray-traced pass (PathTraceCommon.glslh: Medium, MediumAlbedo, MediumCenter).
 		glm::vec4 FogMedium = glm::vec4(0.0f);
 		glm::vec4 FogAlbedo = glm::vec4(0.0f);
 		glm::vec4 FogCenter = glm::vec4(0.0f);
 	};
 
-	struct StaticMeshRenderProxy;
+	class RenderScene;
 
 
 	// The scene as ray-tracing geometry: one BLAS per (mesh source, submesh), one TLAS instance per
@@ -76,12 +78,25 @@ namespace Lux {
 			glm::vec3 Emission{ 0.0f };
 			float Roughness = 0.5f;
 			bool Refractive = false;
+			bool AlphaTested = false; // ordinary cutout coverage from the same GPU row as raster
 			uint32_t MaterialID = 0xffffffffu; // the raster renderer's GPU material row (textures), or none
 			uint64_t Variant = 0;              // nonzero: a skinned instance, with its own CPU-skinned geometry (stable per entity)
 			uint64_t PoseHash = 0;             // hash of the skin palette: a changed pose refits the BLAS instead of rebuilding it
 			std::vector<glm::mat4> SkinPalette; // bone model pose * inverse bind, as the skinning shader reads it
 
-			bool IsEmissive() const { return glm::any(glm::greaterThan(Emission, glm::vec3(0.0f))); }
+			// Cutout emitters contribute on traced hits. Their covered area needs a separate direct-light proposal.
+			bool IsSampleableEmitter() const { return !AlphaTested && glm::any(glm::greaterThan(Emission, glm::vec3(0.0f))); }
+		};
+
+		// Built on the main thread and retained by every queued ray-traced pass for this frame.
+		struct InstanceSnapshot : RefCounted
+		{
+			explicit InstanceSnapshot(std::vector<InstanceInput> instances)
+				: Instances(std::move(instances))
+			{
+			}
+
+			const std::vector<InstanceInput> Instances;
 		};
 
 		// Acceleration-structure tuning, process-wide (set from SceneRendererOptions; render thread reads it in RT_Update).
@@ -96,14 +111,14 @@ namespace Lux {
 		RayTracingScene();
 		~RayTracingScene() override;
 
-		// Main thread. One input per drawn submesh of the (unskinned, visible) proxies.
-		static std::vector<InstanceInput> GatherInstances(const std::vector<const StaticMeshRenderProxy*>& proxies);
+		// Main thread. One input per visible submesh, using the raster material row for cutout coverage.
+		static std::vector<InstanceInput> GatherInstances(const RenderScene& scene);
 
-		// Render thread. Rebuilds what changed since the last call and records the builds into `cb`.
-		// Returns true when the geometry or any instance changed (a progressive renderer restarts).
-		bool RT_Update(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances);
+		// All passes sharing this scene submit instances from the same frame render packet.
+		// Record builds once per frame and return the image-affecting revision to each consumer.
+		uint64_t RT_Update(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances);
 
-		bool IsValid() const { return m_TLAS != nullptr && m_InstanceCount > 0; }
+		bool IsValid() const { return m_TLASBuilt && m_TLASDescriptor && m_InstanceCount > 0; }
 		uint32_t GetInstanceCount() const { return m_InstanceCount; }
 		uint32_t GetBLASCount() const { return static_cast<uint32_t>(m_BLASes.size()); }
 		uint64_t GetTriangleCount() const { return m_TriangleCount; }
@@ -150,7 +165,7 @@ namespace Lux {
 		void EnsureCapacity(Ref<StorageBuffer> buffer, uint32_t bytes);
 		nri::Buffer* EnsureBLASScratch(uint64_t bytes);
 		bool BuildGeometry(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances);
-		void BuildTLAS(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances, bool geometryRebuilt, bool forceRebuild, const Tuning& tuning);
+		bool BuildTLAS(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances, bool geometryRebuilt, bool forceRebuild, const Tuning& tuning);
 		bool RefitSkinned(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances);
 		bool ProcessCompaction(Ref<RenderCommandBuffer> cb); // true when a BLAS was swapped (the TLAS must be rebuilt)
 		void ReleaseGeometry();
@@ -160,7 +175,8 @@ namespace Lux {
 		uint64_t m_GeometrySignature = 0;
 		uint64_t m_InstanceSignature = 0;
 		uint64_t m_PoseSignature = 0;
-		uint64_t m_UpdateCounter = 0;
+		uint64_t m_LastUpdateFrame = ~uint64_t{ 0 };
+		uint64_t m_Revision = 0;
 		uint32_t m_BLASRefits = 0, m_TLASUpdates = 0, m_TLASRebuilds = 0, m_CompactedBLASes = 0;
 		bool m_TLASBuilt = false;
 		std::vector<CompactionBatch> m_Compactions;
@@ -176,7 +192,7 @@ namespace Lux {
 
 		nri::AccelerationStructure* m_TLAS = nullptr;
 		nri::Descriptor* m_TLASDescriptor = nullptr;
-		nri::Buffer* m_TLASInstanceBuffer = nullptr; // HOST_UPLOAD, TopLevelInstance entries
+		NRIBuffer m_TLASInstanceBuffer; // TopLevelInstance entries
 		nri::Buffer* m_TLASScratch = nullptr;
 	};
 

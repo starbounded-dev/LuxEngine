@@ -23,6 +23,10 @@
 #include "Lux/Renderer/Image.h"
 #include "Lux/Renderer/RenderGraph.h"
 #include "Lux/Renderer/Renderer.h"
+
+#include <GLFW/glfw3.h>
+
+#include <chrono>
 #include "Lux/Scene/Components.h"
 #include "Lux/Scene/Entity.h"
 #include "Lux/Scene/Scene.h"
@@ -99,6 +103,7 @@ namespace Lux {
 			{ "GTAOBitmask", &SceneRendererOptions::GTAOVisibilityBitmask },
 			{ "MeshLODs", &SceneRendererOptions::EnableMeshLODs },
 			{ "PathTracer", &SceneRendererOptions::EnablePathTracer },
+			{ "PTPaused", &SceneRendererOptions::PathTracerPaused },
 			{ "PTRayReconstruction", &SceneRendererOptions::PathTracerReconstruction },
 			{ "PathTracerFurnace", &SceneRendererOptions::PathTracerUniformEnvironment },
 			{ "PathTracerDiff", &SceneRendererOptions::PathTracerDiffHeatmap },
@@ -122,6 +127,7 @@ namespace Lux {
 			{ "RTGIDenoise", &SceneRendererOptions::RTGIDenoiser },
 			{ "RTGINRD", &SceneRendererOptions::RTGINRD },
 			{ "RTGIHalfResolution", &SceneRendererOptions::RTGIHalfResolution },
+			{ "RTGICascades", &SceneRendererOptions::RTGIRadianceCascades },
 			{ "PTPowerLights", &SceneRendererOptions::PathTracerPowerLightSampling },
 			{ "PTMIS", &SceneRendererOptions::PathTracerMIS },
 			{ "PTLobes", &SceneRendererOptions::PathTracerLobes },
@@ -134,10 +140,11 @@ namespace Lux {
 			{ "PTSort", &SceneRendererOptions::PathTracerRaySort },
 			{ "PTSER", &SceneRendererOptions::PathTracerShaderExecutionReordering },
 			{ "GIProbeAdaptive", &SceneRendererOptions::RealtimeGIAdaptiveProbes },
+			{ "GIProbeVisibility", &SceneRendererOptions::RealtimeGIProbeVisibility },
 			{ "PTHeat", &SceneRendererOptions::PathTracerSampleHeatmap },
 		};
 
-		constexpr std::string_view k_SpecialOptions[] = { "Bloom", "DOF", "Colliders", "PCSS", "MoveEntities", "MoveStop", "Quality", "Select", "Attach", "PathTracerSamples", "PathTracerBounces", "BakeLightmaps", "DiffPeak", "PTAdaptive", "RTGIHistory", "RTGIFullResolutionAtFrame", "CameraSway", "CameraVisit", "TextureStreamingBudget", "PosePulse", "PTFog", "PTFurnaceL", "PTDebug", "GIProbeSpacing", "RTReflRays", "AutoUnwrap", "AutoUnwrapAsset", "TexLibFetch", "TexLibCached" };
+		constexpr std::string_view k_SpecialOptions[] = { "Bloom", "DOF", "Colliders", "PCSS", "MoveEntities", "MoveStop", "Quality", "Select", "Attach", "PathTracerSamples", "PathTracerBounces", "BakeLightmaps", "DiffPeak", "PTAdaptive", "PTFireflyClamp", "PTStepAtFrame", "PTRawHDR", "RTGIHistory", "RTGIFullResolutionAtFrame", "PrimaryCamera", "CameraSway", "CameraVisit", "TextureStreamingBudget", "PosePulse", "PTFog", "PTFurnaceL", "PTDebug", "GIProbeSpacing", "RTReflRays", "RCLevels", "RCSpacing", "RCRange", "WindowCycle", "AutoUnwrap", "AutoUnwrapAsset", "TexLibFetch", "TexLibCached" };
 
 		bool IsKnownOption(std::string_view name)
 		{
@@ -296,6 +303,12 @@ namespace Lux {
 
 		if (const auto it = m_Options.find("RTReflRays"); it != m_Options.end())
 			std::from_chars(it->second.data(), it->second.data() + it->second.size(), options.RTReflectionRays);
+		if (const auto it = m_Options.find("RCLevels"); it != m_Options.end())
+			std::from_chars(it->second.data(), it->second.data() + it->second.size(), options.RTGIRadianceCascadeLevels);
+		if (const auto it = m_Options.find("RCSpacing"); it != m_Options.end())
+			std::from_chars(it->second.data(), it->second.data() + it->second.size(), options.RTGIRadianceCascadeSpacing);
+		if (const auto it = m_Options.find("RCRange"); it != m_Options.end())
+			std::from_chars(it->second.data(), it->second.data() + it->second.size(), options.RTGIRadianceCascadeRange);
 		if (const auto it = m_Options.find("GIProbeSpacing"); it != m_Options.end())
 			std::from_chars(it->second.data(), it->second.data() + it->second.size(), options.RealtimeGIProbeSpacing);
 		if (const auto it = m_Options.find("PTDebug"); it != m_Options.end())
@@ -351,6 +364,8 @@ namespace Lux {
 				std::from_chars(value.data(), value.data() + value.size(), options.TextureStreamingBudgetMiB);
 			else if (name == "PTAdaptive")
 				std::from_chars(value.data(), value.data() + value.size(), options.PathTracerAdaptiveThreshold);
+			else if (name == "PTFireflyClamp")
+				std::from_chars(value.data(), value.data() + value.size(), options.PathTracerFireflyClamp);
 			else if (name == "PathTracerSamples")
 			{
 				std::from_chars(value.data(), value.data() + value.size(), options.PathTracerTargetSamples);
@@ -470,6 +485,16 @@ namespace Lux {
 		}
 	}
 
+	void GoldenCapture::OnIdleTick()
+	{
+		if (m_WindowRestoreAt != std::chrono::steady_clock::time_point{} && std::chrono::steady_clock::now() >= m_WindowRestoreAt)
+		{
+			m_WindowRestoreAt = {};
+			glfwRestoreWindow(Application::Get().GetWindow().GetNativeWindow());
+			LUX_CORE_INFO_TAG("Editor", "[GoldenCapture] window restored");
+		}
+	}
+
 	void GoldenCapture::ConfigureViewport(Viewport& viewport)
 	{
 		viewport.SetSize({ (float)m_Size.x, (float)m_Size.y });
@@ -482,7 +507,16 @@ namespace Lux {
 
 		if (m_SceneFrames == 0)
 		{
-			ComputeCameraPose(scene);
+			if (UsesPrimaryCamera())
+			{
+				if (!scene.GetPrimaryCameraEntity())
+				{
+					Finish(false, "PrimaryCamera=1 requires a primary camera in the scene");
+					return;
+				}
+			}
+			else
+				ComputeCameraPose(scene);
 			if (scene.GetPostProcessSettings().ExposureControl == ExposureMode::Automatic)
 				LUX_CORE_WARN_TAG("Editor", "[GoldenCapture] the scene uses automatic exposure; its adaptation follows frame time, so captures may differ between runs");
 		}
@@ -509,6 +543,44 @@ namespace Lux {
 		}
 		camera.SetOrbitState(focus, m_CameraPose.Distance, m_CameraPose.Pitch, m_CameraPose.Yaw + swayYaw);
 		ApplyOptions(renderer);
+		if (const auto it = m_Options.find("PTStepAtFrame"); m_Stage == Stage::WarmUp && it != m_Options.end())
+		{
+			uint32_t frame = 0;
+			const auto end = it->second.data() + it->second.size();
+			const auto parsed = std::from_chars(it->second.data(), end, frame);
+			if (parsed.ec == std::errc{} && parsed.ptr == end && m_SceneFrames == frame)
+				renderer.GetOptions().PathTracerStepCounter++;
+		}
+		// WindowCycle=<first frame>: shrinks the window, minimizes it, restores it and returns it to its first size, 30 frames apart, so the
+		// swapchain is recreated and re-acquired under validation (swapchain acquire, layout and resize checks).
+		if (const auto it = m_Options.find("WindowCycle"); it != m_Options.end())
+		{
+			uint32_t first = 0;
+			const auto end = it->second.data() + it->second.size();
+			const auto parsed = std::from_chars(it->second.data(), end, first);
+			Window& window = Application::Get().GetWindow();
+			static uint32_t s_OriginalWidth = 0, s_OriginalHeight = 0;
+			if (parsed.ec == std::errc{} && parsed.ptr == end && m_SceneFrames >= first)
+			{
+				const uint32_t step = m_SceneFrames - first;
+				if (step == 0)
+				{
+					s_OriginalWidth = window.GetWidth();
+					s_OriginalHeight = window.GetHeight();
+					window.SetSize(std::max(320u, s_OriginalWidth / 2), std::max(240u, s_OriginalHeight / 2));
+				}
+				else if (step == 30)
+				{
+					// A minimized window runs no layer updates, so the restore is timed on the wall clock from OnIdleTick.
+					m_WindowRestoreAt = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+					glfwIconifyWindow(window.GetNativeWindow());
+				}
+				else if (step == 90 && s_OriginalWidth > 0)
+					window.SetSize(s_OriginalWidth, s_OriginalHeight);
+				if (step == 0 || step == 30 || step == 90)
+					LUX_CORE_INFO_TAG("Editor", "[GoldenCapture] window cycle step {} at frame {}", step / 30u, m_SceneFrames);
+			}
+		}
 		if (const auto it = m_Options.find("RTGIFullResolutionAtFrame"); it != m_Options.end())
 		{
 			uint32_t frame = 0;
@@ -742,8 +814,8 @@ namespace Lux {
 				m_IdleFrames = streamingIdle ? m_IdleFrames + 1 : 0;
 
 				const bool rendererReady = m_IdleFrames >= m_IdleFramesRequired && renderer && renderer->IsReady();
-				bool lightmapReady = m_LightmapBakeSamples == 0;
-				if (m_LightmapBakeStarted && rendererReady && !renderer->IsLightmapBaking())
+				const bool lightmapReady = m_LightmapBakeSamples == 0 || m_LightmapBakeCompleted;
+				if (!lightmapReady && m_LightmapBakeStarted && rendererReady && !renderer->IsLightmapBaking())
 				{
 					const std::string status = renderer->GetLightmapBakeStatus();
 					if (status != "done")
@@ -751,7 +823,8 @@ namespace Lux {
 						Finish(false, std::format("lightmap bake failed: {}", status));
 						break;
 					}
-					lightmapReady = true;
+					// The bake completes after this frame's G-buffer. Capture from the next rendered frame.
+					m_LightmapBakeCompleted = true;
 				}
 
 				// With MoveEntities, capture only on a frame rendered at the loop's start (the original pose).
@@ -857,10 +930,12 @@ namespace Lux {
 
 	void GoldenCapture::RequestReadback(Ref<SceneRenderer> renderer)
 	{
-		Ref<Image2D> image = renderer->GetFinalPassImage();
+		const auto raw = m_Options.find("PTRawHDR");
+		const bool rawPathTrace = raw != m_Options.end() && ParseBool(raw->second);
+		Ref<Image2D> image = rawPathTrace ? renderer->GetPathTraceReferenceImage() : renderer->GetFinalPassImage();
 		if (!image)
 		{
-			Finish(false, "the scene renderer has no final image");
+			Finish(false, rawPathTrace ? "PTRawHDR=1 requires an accumulated path-traced sample" : "the scene renderer has no final image");
 			return;
 		}
 
@@ -907,6 +982,7 @@ namespace Lux {
 	{
 		const SceneRenderer::Statistics& stats = renderer.GetStatistics();
 		const Application::PerformanceTimers& timers = Application::Get().GetPerformanceTimers();
+		m_PathTraceSamples = renderer.GetPathTraceSampleCount();
 
 		m_GPUTime += stats.TotalGPUTime;
 		m_CPUTime += stats.TotalCPUTime;
@@ -980,6 +1056,7 @@ namespace Lux {
 		json += std::format("  \"frameStats\": {},\n", SummarizeSamples(m_FrameSamples));
 		json += std::format("  \"gpuStats\": {},\n", SummarizeSamples(m_GPUSamples));
 		json += std::format("  \"frames\": {},\n", m_PerfSamples);
+		json += std::format("  \"pathTraceSamples\": {},\n", m_PathTraceSamples);
 		json += std::format("  \"frameMs\": {:.4f},\n", m_FrameTime / samples);
 		json += std::format("  \"gpuMs\": {:.4f},\n", m_GPUTime / samples);
 		json += std::format("  \"sceneRendererCpuMs\": {:.4f},\n", m_CPUTime / samples);

@@ -29,9 +29,10 @@ layout(std430, set = 1, binding = 81) buffer LMAccum { vec4 Accum[]; }; // rgb r
 
 void main()
 {
-	const uint index = gl_GlobalInvocationID.x;
-	if (index >= u_Push.SizeFrameBounces.x)
+	const uvec2 texelCoordinate = gl_GlobalInvocationID.xy;
+	if (any(greaterThanEqual(texelCoordinate, u_Push.SizeFrameBounces.xy)))
 		return;
+	const uint index = texelCoordinate.y * u_Push.SizeFrameBounces.x + texelCoordinate.x;
 
 	const LMTexel texel = Texels[index];
 	if (texel.Normal.w < 0.5)

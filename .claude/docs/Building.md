@@ -707,6 +707,11 @@ on first use through the **NVIDIA NRD** control under **Ray-Traced GI**.
 Run `python tests/rendering/run_rt_sampling_check.py nrd --keep` with
 `LUX_TEST_REQUIRE_NRD=1` to require native RELAX dispatch in the capture. An SDK-free
 runner exercises the built-in fallback. Unset `LUX_NRD_SDK` for ordinary project generation.
+Run `python tests/rendering/run_vendor_denoiser_export.py --config debug --denoiser nrd`
+on Windows or Linux to verify SDK packaging, authored scene settings, and Vulkan validation
+in the editor and the exported player. When using the bundled Vulkan SDK on Linux, set
+`VK_LAYER_PATH` to its `share/vulkan/explicit_layer.d` directory and add its `lib` directory
+to `LD_LIBRARY_PATH` for the Debug player.
 
 ### Optional NVIDIA DLSS Ray Reconstruction SDK
 

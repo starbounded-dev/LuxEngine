@@ -669,7 +669,7 @@ namespace Lux {
 		}
 
 		// ---- Path Tracing --------------------------------------------------------------------
-		if (CardHasMatch(queryLower, "Path Tracing", { "Enable Path Tracer", "DLSS Ray Reconstruction", "Uniform Environment (furnace test)", "Diff vs Raster (heat map)", "Diff Scale", "Diff Peak (HDR)", "Max Bounces", "Target Samples", "Reset Accumulation", "Use Lightmaps", "Bake Lightmaps", "Diff Lightmap", "Realtime GI", "GI Rays Per Probe", "Adaptive Probe Placement", "GI Bounces", "Diff Realtime GI", "Ray-Traced GI", "RTGI Bounces", "Diff RTGI", "Power Light Sampling", "Sample Emissive Meshes", "Multiple Importance Sampling", "Adaptive Threshold", "Sample Count Heat Map", "ReSTIR DI (biased)", "Ray Sorting (experimental, slower)", "Shader Execution Reordering", "RTGI History", "ReSTIR GI Reuse (biased)", "RTGI Denoiser", "NVIDIA NRD", "Half-Resolution RTGI", "Compact BLASes", "Refit Skinned BLASes", "Refit TLAS", "Lobes (clearcoat, sheen, anisotropy)", "Glass (refraction)", "Subsurface Scattering", "Fog Density", "Fog Albedo", "Fog Anisotropy", "Fog Radius", "Fog Center", "Ray-Traced Reflections", "Reflection Roughness Cutoff", "Reflection Rays", "Adaptive Reflection Rays", "Reflection Denoiser", "Reflections Replace Sky", "Ray-Traced Shadows", "RT Translucent Shadows", "RT Caustics", "Caustic Photons", "RT Area-Light Shadows", "Area Shadow Rays", "RT Contact Shadows", "Contact Shadow Distance", "RT Ambient Occlusion", "Ambient Occlusion Radius", "Ambient Occlusion Rays", "Shadow Light Radius", "Shadow Rays", "Debug View", "Probe Spacing" }))
+		if (CardHasMatch(queryLower, "Path Tracing", { "Enable Path Tracer", "DLSS Ray Reconstruction", "Uniform Environment (furnace test)", "Diff vs Raster (heat map)", "Diff Scale", "Diff Peak (HDR)", "Max Bounces", "Target Samples", "Firefly Clamp", "Pause Accumulation", "Step Sample", "Reset Accumulation", "Use Lightmaps", "Bake Lightmaps", "Diff Lightmap", "Realtime GI", "GI Rays Per Probe", "Adaptive Probe Placement", "GI Bounces", "Diff Realtime GI", "Ray-Traced GI", "RTGI Bounces", "Diff RTGI", "Power Light Sampling", "Sample Emissive Meshes", "Multiple Importance Sampling", "Adaptive Threshold", "Sample Count Heat Map", "ReSTIR DI (biased)", "Ray Sorting (experimental, slower)", "Shader Execution Reordering", "RTGI History", "ReSTIR GI Reuse (biased)", "RTGI Denoiser", "NVIDIA NRD", "Half-Resolution RTGI", "Compact BLASes", "Refit Skinned BLASes", "Refit TLAS", "Lobes (clearcoat, sheen, anisotropy)", "Glass (refraction)", "Subsurface Scattering", "Fog Density", "Fog Albedo", "Fog Anisotropy", "Fog Radius", "Fog Center", "Ray-Traced Reflections", "Reflection Roughness Cutoff", "Reflection Rays", "Adaptive Reflection Rays", "Reflection Denoiser", "Reflections Replace Sky", "Ray-Traced Shadows", "RT Translucent Shadows", "RT Caustics", "Caustic Photons", "RT Area-Light Shadows", "Area Shadow Rays", "RT Contact Shadows", "Contact Shadow Distance", "RT Ambient Occlusion", "Ambient Occlusion Radius", "Ambient Occlusion Rays", "Shadow Light Radius", "Shadow Rays", "Debug View", "Probe Spacing" }))
 		{
 			if (BeginSettingsCard("card_pathtracing", LUX_ICON_CUBE, "Path Tracing", m_CardPathTracing, searching))
 			{
@@ -740,11 +740,20 @@ namespace Lux {
 					pathTracing->TargetSamples = options.PathTracerTargetSamples;
 					sceneSettingsChanged = true;
 				}
+				if (match("Firefly Clamp") && ImGuiEx::Property("Firefly Clamp", options.PathTracerFireflyClamp,
+					1.0f, 0.0f, 65504.0f, "Limits the brightest channel of each HDR sample while preserving its hue. Zero disables the clamp.") && pathTracing)
+				{
+					pathTracing->FireflyClamp = options.PathTracerFireflyClamp;
+					sceneSettingsChanged = true;
+				}
+				ImGui::BeginDisabled(!options.EnablePathTracer);
+				toggle("Pause Accumulation", options.PathTracerPaused);
+				ImGui::EndDisabled();
 				if (match("DLSS Ray Reconstruction"))
 				{
 					ImGui::BeginDisabled(!SceneRenderer::HasRayReconstruction());
 					if (ImGuiEx::Property("DLSS Ray Reconstruction", options.PathTracerReconstruction,
-						"Reconstructs one path-traced sample per frame at native resolution. Diff views, ReSTIR DI, sorting and SER use accumulation.", false))
+						"Reconstructs one path-traced sample per frame at native resolution. Pause, debug and diff views, adaptive sampling, ReSTIR DI, sorting and SER use accumulation.", false))
 					{
 						options.PathTracerResetCounter++;
 						if (pathTracing)
@@ -790,6 +799,14 @@ namespace Lux {
 					if (ImGui::Combo("##path_trace_debug_view", &view, views, 5))
 						options.PathTracerDebugView = static_cast<uint32_t>(view);
 				}
+				if (match("Step Sample"))
+				{
+					ImGui::BeginDisabled(!options.EnablePathTracer || !options.PathTracerPaused || !m_Context ||
+						m_Context->GetPathTraceSampleCount() >= options.PathTracerTargetSamples);
+					if (ImGui::Button("Step Sample", ImVec2(-FLT_MIN, 0.0f)))
+						options.PathTracerStepCounter++;
+					ImGui::EndDisabled();
+				}
 				if (match("Reset Accumulation") && ImGui::Button("Reset Accumulation", ImVec2(-FLT_MIN, 0.0f)))
 					options.PathTracerResetCounter++;
 
@@ -820,6 +837,20 @@ namespace Lux {
 					ImGui::EndDisabled();
 				}
 				toggle("Half-Resolution RTGI", options.RTGIHalfResolution);
+				if (toggle("Radiance Cascades", options.RTGIRadianceCascades) && rayTracedGI)
+				{
+					rayTracedGI->RadianceCascades = options.RTGIRadianceCascades;
+					EditorStack::Get().MarkSceneEdited("Ray-Traced GI Settings");
+				}
+				if (options.RTGIRadianceCascades)
+				{
+					if (match("Cascade Levels"))
+						ImGuiEx::Property("Cascade Levels", options.RTGIRadianceCascadeLevels, 2u, 6u, "Each level reaches four times further than the one below it and holds four times the directions.");
+					if (match("Cascade Probe Spacing"))
+						ImGuiEx::Property("Cascade Probe Spacing", options.RTGIRadianceCascadeSpacing, 2u, 32u, "Pixels between level-0 probes. Wider is cheaper and softer.");
+					if (match("Cascade Range"))
+						ImGuiEx::Property("Cascade Range", options.RTGIRadianceCascadeRange, 0.01f, 0.01f, 10.0f, "Length in metres of the level-0 ray interval. Replaces the ReSTIR GI and NRD traces.");
+				}
 				toggle("Ray-Traced Reflections", options.EnableRTReflections);
 				if (match("Reflection Roughness Cutoff"))
 					ImGuiEx::Property("Reflection Roughness Cutoff", options.RTReflectionRoughnessCutoff, 0.01f, 0.0f, 1.0f);

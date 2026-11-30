@@ -251,7 +251,8 @@ Three layers (`Renderer` facade → `SceneRenderer` → `Renderer2D`/`DebugRende
 
 **Opt-in ray tracing (`Renderer/RayTracing/`, `Renderer/Lightmaps/`).** The raster renderer is the default and every ray-traced
 feature is an option that costs nothing while off. `RHIDevice::SupportsRayQuery()` gates it; `RHIAccelerationStructure` is a new
-descriptor input type; `RayTracingScene` builds BLAS/TLAS from the render scene; on top of it sit the path tracer (editor reference),
+descriptor input type. `SceneRenderer` gathers one immutable geometry snapshot per ray-traced frame on main and retains it
+across queued passes. `RayTracingScene` uses it to build or refit the shared BLAS/TLAS. On top of it sit the path tracer (editor reference),
 the lightmap baker, a realtime-GI probe volume and per-pixel ray-traced GI, plus a diff pass that compares the raster frame with the
 path-traced reference. Details, bindings and traps: `.claude/docs/Rendering.md` ("Ray tracing and the path tracer"), plan and status:
 `docs/GI_PLAN.md`.
@@ -341,9 +342,10 @@ reads NRI's `QueryVideoMemoryInfo`.
 
 **Recording on NRI** (Phases 10-13; details in `Rendering.md § NRI device`). Everything is recorded
 into NRI command buffers (`CommandBufferPool`) and submitted through `RHIQueueTimeline`.
-`RHISwapChain` hands out its acquire semaphore
-(`TakeAcquireSemaphore`, once per frame) and signals its present semaphore in a signal-only NRI
-submission.
+`RHISwapChain::RT_Submit` submits graphics work targeting the acquired image. The first submission
+waits on the acquire semaphore and prepends an initial layout transition for a first-use image.
+The present submission signals the present semaphore and handles the acquire itself if the frame
+had no back-buffer work.
 - `Pipeline` builds its NRI pipeline from its specification, the shader's SPIR-V and the
   framebuffer's attachment formats (`Framebuffer::GetNRIColorFormat`/`GetNRIDepthFormat`), and
   `Framebuffer` builds NRI attachment views.
@@ -363,8 +365,9 @@ submission.
 - Uploads: `Renderer::RecordResourceUpload` hands its callback an `UploadContext`
   (`Renderer/RHI/UploadContext.h`) over the shared upload batch, which has its own tracker and
   stages through a `StagingStream` (`Renderer/RHI/StagingMemory.h`); command buffers write buffers
-  with `RenderCommandBuffer::RT_WriteBuffer`. New textures and swapchain images get their first
-  transition (undefined → resting state) in the batch.
+  with `RenderCommandBuffer::RT_WriteBuffer`. New ordinary textures get their first transition
+  (undefined → resting state) in the batch. Swapchain transitions belong to the graphics submission
+  that waits on the first acquire of each image.
 - Queries and markers are NRI too: timestamp and pipeline-statistics query pools per command list
   slot, read back a frame-in-flight later, and `CmdBeginAnnotation` markers.
 - Mesh vertex buffers hold `PackedVertex` (28 bytes: position, a QTangent frame quaternion, UV), packed
@@ -455,10 +458,21 @@ Structurally:
   and textures with alpha coverage use mip streaming. Bindless frame tables keep the previously
   bound images alive until their frame slot is reusable. Runtime packs preserve the source
   pixels and residency mode for the standalone asset loader.
-- The Scene Renderer panel stores Enable Path Tracer, Max Bounces and Target Samples in
-  scene metadata. Scene copies and exports preserve them, and attaching a scene applies
-  them to that viewport and resets its accumulation. Scenes with no settings use raster.
-  Reset Accumulation restarts the current view without changing the saved scene settings.
+- The Scene Renderer panel stores Enable Path Tracer, Max Bounces, Target Samples, Firefly
+  Clamp and Ray Reconstruction in scene metadata. Scene copies and exports preserve them.
+  Attaching a scene applies the settings to that viewport and restarts accumulation. Pause,
+  single-step and manual reset operate on the viewport. Rays follow the active projection,
+  including the orthographic primary camera in Game View and the runtime.
+- Ray-traced passes use the same acceleration-structure revision for a frame render packet.
+  Geometry and instance uploads are staged into the scene command buffer. A consumer can
+  observe a change even if an earlier pass in the frame built or updated the acceleration
+  structures. Shared light table writes are ordered with dispatches, so passes that use
+  different emitter lists can reuse the buffer.
+- The standalone player sets CPU mesh retention before loading project assets. A player with
+  ray queries and a shader compiler keeps the same packed vertices uploaded for raster, plus
+  skin influences. Ray tracing decodes the packed normals and uses the original UVs and positions.
+  Dist and devices without ray queries retain positions and indices for physics and acoustics.
+  Mesh asset packs keep their existing serialized representation.
 - Optional RTGI RELAX diffuse is recorded through the NRI device. It receives first
   indirect hit distance, view depth, normal, roughness and camera motion directly from
   the RTGI trace variant. Geometry or lighting changes restart its history. SDK resources
@@ -477,6 +491,9 @@ Structurally:
   the source attributes and skin influences, UV1 stores the chart coordinates, and index buffers,
   meshlets and LODs are built from the remapped geometry. Asset packs carry the resulting UV1
   and skin streams to the runtime. Rebake lightmaps after changing the source import setting.
+- The scene renderer loads the baked lightmap sidecar on creation and when the attached scene
+  changes. It stages the immutable atlas through the shared upload batch, then uploads the
+  current receiver rectangles in the G-buffer command buffer when the mappings change.
 - `RenderScene` / `GPUScene` / `MaterialScene` / `TextureScene` hold the persistent render-side
   mirror of the ECS, with `StaticMeshRenderProxy` entries and dirty flags. `Scene::SyncRenderScene`
   maintains them through `RenderScene::SyncStaticMesh(entityID, StaticMeshSyncInputs)`, which

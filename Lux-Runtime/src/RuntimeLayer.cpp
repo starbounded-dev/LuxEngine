@@ -515,7 +515,7 @@ namespace Lux
 
 		Renderer::Submit([commandBuffer, swapChain]() mutable
 		{
-			commandBuffer->RT_Submit(swapChain->TakeAcquireSemaphore());
+			commandBuffer->RT_Submit(swapChain);
 		});
 	}
 

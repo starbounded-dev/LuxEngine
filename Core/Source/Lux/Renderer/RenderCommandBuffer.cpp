@@ -13,6 +13,7 @@
 #include "Lux/Renderer/RHI/CommandBufferPool.h"
 #include "Lux/Renderer/RHI/RHIDevice.h"
 #include "Lux/Renderer/RHI/RHIQueueTimeline.h"
+#include "Lux/Renderer/RHI/RHISwapChain.h"
 
 #include <cstring>
 #include <unordered_map>
@@ -308,24 +309,25 @@ namespace Lux {
 		return RT_BeginNRISegment();
 	}
 
-	void RenderCommandBuffer::RT_WriteBuffer(const NRIBuffer& buffer, const void* data, uint64_t size, uint64_t offset)
+	bool RenderCommandBuffer::RT_WriteBuffer(const NRIBuffer& buffer, const void* data, uint64_t size, uint64_t offset)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		if (!buffer || !data || size == 0)
-			return;
+			return false;
 
 		// vkCmdCopyBuffer takes any offset; 16 keeps the staged data vector-aligned.
 		const StagingStream::Allocation source = m_Staging.Write(data, size, 16);
 		if (!source)
-			return;
+			return false;
 
 		RT_RequireBufferState(buffer.GetTracked(), ResourceState::CopyDest);
 		nri::CommandBuffer* commandBuffer = RT_BeginNRITransfer();
 		if (!commandBuffer)
-			return;
+			return false;
 
 		RHIDevice::API().CmdCopyBuffer(*commandBuffer, *buffer.Get(), offset, *source.Buffer, source.Offset, size);
 		RT_EndNRISegment();
+		return true;
 	}
 
 	bool RenderCommandBuffer::RT_BeginNRIRenderPass(const NRIRenderPassDesc& desc, std::string_view name, const nri::Viewport& viewport, const nri::Rect& scissor, const nri::ShadingRateDesc& shadingRate)
@@ -696,10 +698,11 @@ namespace Lux {
 		RHIDevice::API().CmdSetRootConstants(*m_NRICommandBuffer, rootConstants);
 	}
 
-	void RenderCommandBuffer::RT_Submit(nri::Fence* waitSemaphore)
+	void RenderCommandBuffer::RT_Submit(RHISwapChain* swapchain)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		LUX_CORE_ASSERT(!m_Recording, "RT_Submit inside RT_Begin/RT_End ({})", m_DebugName);
+		LUX_CORE_ASSERT(!swapchain || m_Queue == GPUQueue::Graphics, "Swapchain work must submit on the graphics queue");
 
 		// Flush batched resource uploads first: anything this command list may
 		// consume (mesh buffers, texture data) must reach the queue ahead of it.
@@ -719,8 +722,7 @@ namespace Lux {
 		RHIQueueTimeline::Submission submission;
 		if (commandBuffer)
 			submission.CommandBuffers = { &commandBuffer, 1 };
-		submission.WaitSemaphore = waitSemaphore;
-		const uint64_t value = RHIQueueTimeline::Submit(m_Queue, submission);
+		const uint64_t value = swapchain ? swapchain->RT_Submit(commandBuffer) : RHIQueueTimeline::Submit(m_Queue, submission);
 		if (commandBuffer && value)
 			m_CommandBuffers->MarkSubmitted(*commandBuffer, value);
 		// The value another queue waits for (Renderer::QueueWaitForCommandList).

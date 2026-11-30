@@ -24,24 +24,7 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 #include <PathTraceCommon.glslh>
 
 // Identical to the Camera block in Buffers.glslh (same (set,binding), same name).
-layout(std140, set = 2, binding = 0) uniform Camera
-{
-	mat4 ViewProjectionMatrix;
-	mat4 InverseViewProjectionMatrix;
-	mat4 ProjectionMatrix;
-	mat4 InverseProjectionMatrix;
-	mat4 ViewMatrix;
-	mat4 InverseViewMatrix;
-	vec2 NDCToViewMul;
-	vec2 NDCToViewAdd;
-	vec2 DepthUnpackConsts;
-	vec2 CameraTanHalfFOV;
-	mat4 UnjitteredViewProjectionMatrix;
-	mat4 PreviousViewProjectionMatrix;
-	vec2 Jitter;
-	vec2 PreviousJitter;
-	int IsOrthographic;
-} u_Camera;
+#include <PathTraceCamera.glslh>
 
 layout(rgba32f, set = 1, binding = 100) uniform writeonly image2D o_RDResA;      // light index, u1, u2, M
 layout(rgba32f, set = 1, binding = 101) uniform writeonly image2D o_RDResB;      // x = unbiased contribution weight W
@@ -97,15 +80,8 @@ void main()
 	const uint candidates = max(u_Push.Counts.w, 1u);
 
 	vec2 uv = (vec2(pixel) + vec2(0.5)) / vec2(size);
-	vec2 ndc = vec2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
-	vec4 viewPoint = u_Camera.InverseProjectionMatrix * vec4(ndc, 1.0, 1.0);
-	vec3 viewDir = normalize(viewPoint.xyz / viewPoint.w);
-	vec3 origin = u_Camera.InverseViewMatrix[3].xyz;
-	vec3 dir = normalize((u_Camera.InverseViewMatrix * vec4(viewDir, 0.0)).xyz);
-
-	g_InitialConeAngle = 2.0 / (u_Camera.ProjectionMatrix[1][1] * float(size.y));
-	g_ConeWidth = 0.0;
-	g_ConeAngle = g_InitialConeAngle;
+	vec3 origin, dir;
+	GeneratePathTraceCameraRay(uv, size.y, origin, dir, g_ConeWidth, g_ConeAngle);
 	Surface s;
 	if (u_Push.Counts.x == 0u || (u_Push.Counts.y & FLAG_UNIFORM_ENV) != 0u || !TraceClosest(origin, dir, s))
 	{

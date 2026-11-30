@@ -64,7 +64,7 @@ namespace Lux {
 		for (uint32_t instanceIndex = 0; instanceIndex < meshInstances.size(); instanceIndex++)
 		{
 			const auto& input = meshInstances[instanceIndex];
-			if (!input.IsEmissive())
+			if (!input.IsSampleableEmitter())
 				continue;
 			const Submesh& submesh = input.Source->GetSubmeshes()[input.Submesh];
 			const glm::vec3 extent = submesh.BoundingBox.Max - submesh.BoundingBox.Min;

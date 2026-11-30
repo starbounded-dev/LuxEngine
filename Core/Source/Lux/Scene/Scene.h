@@ -67,6 +67,7 @@ namespace Lux {
 		uint32_t MaxBounces = 4;
 		uint32_t TargetSamples = 256;
 		bool RayReconstruction = false;
+		float FireflyClamp = 64.0f;
 
 		bool operator==(const ScenePathTracingSettings&) const = default;
 	};
@@ -75,6 +76,7 @@ namespace Lux {
 	{
 		bool Enabled = false;
 		bool UseNRD = false;
+		bool RadianceCascades = false;
 
 		bool operator==(const SceneRayTracedGISettings&) const = default;
 	};

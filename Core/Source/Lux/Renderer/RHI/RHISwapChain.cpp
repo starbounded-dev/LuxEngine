@@ -11,11 +11,11 @@
 #include "Lux/Renderer/Renderer.h"
 #include "Lux/Renderer/RHI/RHIDevice.h"
 #include "Lux/Renderer/RHI/RHIQueueTimeline.h"
-#include "Lux/Renderer/RHI/UploadContext.h"
 
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
+#include <array>
 
 namespace Lux {
 
@@ -69,10 +69,11 @@ namespace Lux {
 
 		const DeviceCreationParameters& params = GetDeviceParams();
 		const NRIInterface& api = RHIDevice::API();
+		nri::Queue* graphicsQueue = RHIDevice::GetQueue(GPUQueue::Graphics);
 
 		nri::SwapChainDesc desc = {};
 		desc.window = GetNRIWindow(m_Window);
-		desc.queue = RHIDevice::GetQueue(GPUQueue::Graphics);
+		desc.queue = graphicsQueue;
 		desc.width = static_cast<nri::Dim_t>(width);
 		desc.height = static_cast<nri::Dim_t>(height);
 		// NRI clamps the count to the surface's range (logged as a warning).
@@ -98,6 +99,13 @@ namespace Lux {
 		m_Height = textureDesc.height;
 		m_Format = textureDesc.format;
 
+		if (api.CreateCommandAllocator(*graphicsQueue, m_InitialTransitionAllocator) != nri::Result::SUCCESS)
+		{
+			LUX_CORE_ERROR_TAG("Renderer", "Failed to create the swapchain transition command allocator");
+			Destroy();
+			return false;
+		}
+
 		m_BackBuffers.resize(textureNum);
 		for (uint32_t i = 0; i < textureNum; i++)
 		{
@@ -105,11 +113,6 @@ namespace Lux {
 			backBuffer.Texture = textures[i];
 			backBuffer.Tracked.Handle = textures[i];
 			backBuffer.Tracked.RestingState = ResourceState::Present;
-			// The image starts undefined; the upload batch moves it to Present before any submission.
-			Renderer::RecordResourceUpload([&](UploadContext& upload)
-				{
-					upload.InitializeTexture(backBuffer.Tracked);
-				});
 
 			nri::TextureViewDesc viewDesc = {};
 			viewDesc.texture = textures[i];
@@ -117,7 +120,12 @@ namespace Lux {
 			viewDesc.format = m_Format;
 			viewDesc.mipNum = 1;
 			viewDesc.layerNum = 1;
-			LUX_CORE_VERIFY(api.CreateTextureView(viewDesc, backBuffer.ColorAttachment) == nri::Result::SUCCESS, "Failed to create a swap chain color-attachment view");
+			if (api.CreateTextureView(viewDesc, backBuffer.ColorAttachment) != nri::Result::SUCCESS || !RecordInitialTransition(backBuffer))
+			{
+				LUX_CORE_ERROR_TAG("Renderer", "Failed to prepare swapchain image {} for rendering", i);
+				Destroy();
+				return false;
+			}
 		}
 
 		const auto createSemaphore = [&]()
@@ -144,16 +152,35 @@ namespace Lux {
 		return true;
 	}
 
+	bool RHISwapChain::RecordInitialTransition(BackBuffer& backBuffer)
+	{
+		const NRIInterface& api = RHIDevice::API();
+		if (api.CreateCommandBuffer(*m_InitialTransitionAllocator, backBuffer.InitialTransition) != nri::Result::SUCCESS ||
+			api.BeginCommandBuffer(*backBuffer.InitialTransition, nullptr) != nri::Result::SUCCESS)
+			return false;
+
+		// The source stage matches the acquire wait so the layout change waits for acquisition.
+		// Vulkan orders image layout transitions to the same image in submission order.
+		nri::TextureBarrierDesc transition = {};
+		transition.texture = backBuffer.Texture;
+		transition.before = { nri::AccessBits::NONE, nri::Layout::UNDEFINED, nri::StageBits::ALL };
+		transition.after = { nri::AccessBits::NONE, nri::Layout::PRESENT, nri::StageBits::NONE };
+		transition.mipNum = 1;
+		transition.layerNum = 1;
+		transition.planes = nri::PlaneBits::ALL;
+
+		nri::BarrierDesc barriers = {};
+		barriers.textures = &transition;
+		barriers.textureNum = 1;
+		api.CmdBarrier(*backBuffer.InitialTransition, barriers);
+		return api.EndCommandBuffer(*backBuffer.InitialTransition) == nri::Result::SUCCESS;
+	}
+
 	void RHISwapChain::Destroy()
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		if (!m_SwapChain)
 			return;
-
-		// The open upload batch may hold the first transitions of these images (Create records them).
-		// Submitted now, the wait below covers it; destroying the images under a batch still being
-		// recorded would invalidate it, and every upload in it with it.
-		Renderer::FlushResourceUploads();
 
 		// Both threads are idle here; with the GPU idle too, nothing still uses the images or the
 		// semaphores, so they go now rather than through the deletion queue.
@@ -162,10 +189,15 @@ namespace Lux {
 
 		for (BackBuffer& backBuffer : m_BackBuffers)
 		{
+			if (backBuffer.InitialTransition)
+				api.DestroyCommandBuffer(backBuffer.InitialTransition);
 			if (backBuffer.ColorAttachment)
 				api.DestroyDescriptor(backBuffer.ColorAttachment);
 		}
 		m_BackBuffers.clear();
+		if (m_InitialTransitionAllocator)
+			api.DestroyCommandAllocator(m_InitialTransitionAllocator);
+		m_InitialTransitionAllocator = nullptr;
 
 		// Destroys the back-buffer textures and the surface with it.
 		api.DestroySwapChain(m_SwapChain);
@@ -236,6 +268,34 @@ namespace Lux {
 		return true;
 	}
 
+	uint64_t RHISwapChain::RT_Submit(nri::CommandBuffer* commandBuffer, nri::Fence* signalSemaphore)
+	{
+		if (!m_ImageAcquired)
+			return 0;
+
+		BackBuffer& backBuffer = m_BackBuffers[m_BackBufferIndex];
+		std::array<nri::CommandBuffer*, 2> commandBuffers = {};
+		size_t commandBufferCount = 0;
+		// A swapchain image belongs to the presentation engine until the acquire wait. Its initial
+		// layout transition must travel with the graphics submission that waits for that image.
+		if (!backBuffer.Initialized)
+			commandBuffers[commandBufferCount++] = backBuffer.InitialTransition;
+		if (commandBuffer)
+			commandBuffers[commandBufferCount++] = commandBuffer;
+
+		RHIQueueTimeline::Submission submission;
+		submission.CommandBuffers = { commandBuffers.data(), commandBufferCount };
+		submission.WaitSemaphore = m_AcquiredSemaphore;
+		submission.SignalSemaphore = signalSemaphore;
+		const uint64_t value = RHIQueueTimeline::Submit(GPUQueue::Graphics, submission);
+		if (value)
+		{
+			backBuffer.Initialized = true;
+			m_AcquiredSemaphore = nullptr;
+		}
+		return value;
+	}
+
 	void RHISwapChain::Present()
 	{
 		LUX_PROFILE_FUNCTION("RHISwapChain::Present");
@@ -243,18 +303,14 @@ namespace Lux {
 		// Presenting an image that was never acquired (failed/skipped acquire) is invalid usage.
 		if (!m_ImageAcquired)
 			return;
-		m_ImageAcquired = false;
 
-		// Uploads first: a back buffer nothing rendered to still needs its first transition.
 		Renderer::FlushResourceUploads();
 
-		// A submission with no work signals the image's present semaphore after everything before
-		// it, and waits for the acquire if nothing rendered this frame.
+		// Signal the present semaphore after the draws. If the frame drew nothing, this submission
+		// also handles the acquire wait and initial transition.
 		nri::Fence* presentSemaphore = m_PresentSemaphores[m_BackBufferIndex];
-		RHIQueueTimeline::Submission submission;
-		submission.WaitSemaphore = TakeAcquireSemaphore();
-		submission.SignalSemaphore = presentSemaphore;
-		const uint64_t frameValue = RHIQueueTimeline::Submit(GPUQueue::Graphics, submission);
+		const uint64_t frameValue = RT_Submit(nullptr, presentSemaphore);
+		m_ImageAcquired = false;
 		if (!frameValue)
 		{
 			// Nothing will signal the present semaphore (logged by the submission).
@@ -302,12 +358,12 @@ namespace Lux {
 
 	nri::Descriptor* RHISwapChain::GetCurrentNRIColorAttachment() const
 	{
-		return m_BackBufferIndex < m_BackBuffers.size() ? m_BackBuffers[m_BackBufferIndex].ColorAttachment : nullptr;
+		return m_ImageAcquired ? m_BackBuffers[m_BackBufferIndex].ColorAttachment : nullptr;
 	}
 
 	TrackedTexture RHISwapChain::GetCurrentTrackedBackBuffer() const
 	{
-		return m_BackBufferIndex < m_BackBuffers.size() ? m_BackBuffers[m_BackBufferIndex].Tracked : TrackedTexture{};
+		return m_ImageAcquired ? m_BackBuffers[m_BackBufferIndex].Tracked : TrackedTexture{};
 	}
 
 }

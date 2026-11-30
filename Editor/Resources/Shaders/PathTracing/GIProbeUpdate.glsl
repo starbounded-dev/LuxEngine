@@ -10,11 +10,10 @@
 //
 // Visibility (GIL5): besides radiance each probe keeps an 8x8 octahedral map of the mean distance and mean squared
 // distance to the nearest surface per direction, and the share of rays that hit a surface from behind (the probe sits
-// inside geometry). The G-buffer pass weights probes with them (Chebyshev, as DDGI) so light does not leak through
-// walls.
+// inside geometry). The G-buffer pass uses the moments to limit leakage across walls.
 //
-// GIProbes layout (vec4 elements): [0] = (grid origin, 1 when the grid is valid), [1] = (cell size, 0),
-// [2] = (dims, 0) as floats, then 36 vec4 per probe: [0..3] SH L1 radiance (r,g,b in xyz; w of the first = backface
+// GIProbes layout (vec4 elements): [0] = (grid origin, 1 when the grid is valid), [1] = (cell size, visibility weighting),
+// [2] = (dims, adaptive placement) as floats, then 36 vec4 per probe: [0..3] SH L1 radiance (r,g,b in xyz; w of the first = backface
 // share) for Y00, Y1-1, Y10, Y11; [4..35] the distance map, 64 texels (texel t at element 4 + t/2, xy for even t, zw for
 // odd t) holding (mean distance, mean squared distance).
 //
@@ -161,7 +160,18 @@ void main()
 	float backfaces = 0.0;
 	vec3 rayDirections[MAX_RAYS];
 	float rayDistances[MAX_RAYS];
-	const float maxDistance = 2.0 * length(cell * vec3(dims));
+	// Only receivers in the adjacent cells interpolate this probe. Cap misses at that distance
+	// so a few long rays cannot swamp moments for a nearby wall.
+	vec3 influence = cell;
+	if (placement != 0u)
+	{
+		const uvec3 previous = max(coord, uvec3(1)) - uvec3(1);
+		const uvec3 next = min(coord + uvec3(1), dims - uvec3(1));
+		const vec3 low = GIProbePosition(origin, cell, previous, dims, placement);
+		const vec3 high = GIProbePosition(origin, cell, next, dims, placement);
+		influence = max(position - low, high - position);
+	}
+	const float maxDistance = length(influence);
 	for (uint i = 0u; i < rayCount; i++)
 	{
 		float z = 1.0 - (2.0 * float(i) + 1.0) / float(rayCount);
@@ -192,7 +202,8 @@ void main()
 	const float backfaceShare = backfaces / float(rayCount);
 
 	// Hysteresis: the first frames after a change take the new estimate outright.
-	const float alpha = frame < 4u ? 1.0 : 0.06;
+	const bool replaceHistory = frame < 4u;
+	const float alpha = 0.06;
 	const uint base = GI_PROBE_HEADER + index * GI_PROBE_STRIDE;
 	float error = 0.0;
 	if (measureError && frame > 0u)
@@ -201,10 +212,11 @@ void main()
 		const float sampleError = dot(residual, residual);
 		error = mix(u_GIProbes[base + 1u].w, sampleError, max(1.0 / float(frame), 0.08));
 	}
-	u_GIProbes[base + 0u] = vec4(mix(u_GIProbes[base + 0u].xyz, sh0, alpha), mix(u_GIProbes[base + 0u].w, backfaceShare, alpha));
-	u_GIProbes[base + 1u] = vec4(mix(u_GIProbes[base + 1u].xyz, sh1, alpha), error);
-	u_GIProbes[base + 2u] = vec4(mix(u_GIProbes[base + 2u].xyz, sh2, alpha), 0.0);
-	u_GIProbes[base + 3u] = vec4(mix(u_GIProbes[base + 3u].xyz, sh3, alpha), 0.0);
+	const vec4 first = vec4(sh0, backfaceShare);
+	u_GIProbes[base + 0u] = replaceHistory ? first : mix(u_GIProbes[base + 0u], first, alpha);
+	u_GIProbes[base + 1u] = vec4(replaceHistory ? sh1 : mix(u_GIProbes[base + 1u].xyz, sh1, alpha), error);
+	u_GIProbes[base + 2u] = vec4(replaceHistory ? sh2 : mix(u_GIProbes[base + 2u].xyz, sh2, alpha), 0.0);
+	u_GIProbes[base + 3u] = vec4(replaceHistory ? sh3 : mix(u_GIProbes[base + 3u].xyz, sh3, alpha), 0.0);
 
 	// Octahedral distance map: each texel gathers the rays near its direction.
 	for (uint pair = 0u; pair < 32u; pair++)
@@ -229,6 +241,6 @@ void main()
 			else
 				updated.zw = value;
 		}
-		u_GIProbes[base + 4u + pair] = mix(u_GIProbes[base + 4u + pair], updated, alpha);
+		u_GIProbes[base + 4u + pair] = replaceHistory ? updated : mix(u_GIProbes[base + 4u + pair], updated, alpha);
 	}
 }

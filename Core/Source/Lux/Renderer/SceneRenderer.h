@@ -357,11 +357,19 @@ namespace Lux {
 		bool     RTGINRD = false;
 		// Half-resolution tracing and temporal denoising with a depth/normal-guided full-resolution resolve.
 		bool     RTGIHalfResolution = false;
+		// Radiance cascades (RayTracing/RadianceCascades.cpp, docs/RADIANCE_CASCADES.md): replaces the per-pixel RTGI trace with screen-space
+		// probe cascades traced by ray queries (one bounce of direct light at hits), merged top-down and cosine-integrated per pixel. The RTGI
+		// filters and denoisers still follow it. Not combined with ReSTIR GI reuse or NRD, which keep their own traces.
+		bool     RTGIRadianceCascades = false;
+		uint32_t RTGIRadianceCascadeLevels = 5;    // 2..6 cascades; each level reaches 4x further
+		uint32_t RTGIRadianceCascadeSpacing = 8;   // pixels between level-0 probes, 2..32
+		float    RTGIRadianceCascadeRange = 0.25f; // world-space length of the level-0 ray interval in metres; level i ends at range * 4^i
 		uint32_t RealtimeGIRaysPerProbe = 64;
 		// Probe auto placement: grid spacing in metres (0 = the fixed 16x8x16 grid over the scene bounds); the dimensions follow the scene size
 		// (clamped to 2..64 per axis and 16384 probes) and probes found inside solid geometry are only refreshed now and then.
 		float    RealtimeGIProbeSpacing = 0.0f;
 		bool     RealtimeGIAdaptiveProbes = false;
+		bool     RealtimeGIProbeVisibility = true;
 		uint32_t RealtimeGIBounces = 2;
 		// Debug: a uniform white environment and no lights, for the white-furnace test (an albedo-1 sphere must
 		// converge to the environment radiance).
@@ -412,6 +420,9 @@ namespace Lux {
 		// Debug view replacing the image: 0 none, 1 bounces per path, 2 rays per path, 3 noise estimate, 4 sample count (the heat map above).
 		uint32_t PathTracerDebugView = 0;
 		uint32_t PathTracerTargetSamples = ScenePathTracingSettings{}.TargetSamples;
+		float PathTracerFireflyClamp = ScenePathTracingSettings{}.FireflyClamp;
+		bool PathTracerPaused = false;
+		uint32_t PathTracerStepCounter = 0;
 		uint32_t PathTracerResetCounter = 0; // bumped by the panel's Reset button; the backend restarts accumulation when it changes
 		bool  SoftShadows = true;
 		bool  EnableShadowCulling = true;
@@ -1570,7 +1581,8 @@ namespace Lux {
 		struct RealtimeGIState;
 		struct RTGIState;
 		void RTGIPass();
-		bool EnsureRTGI();
+		bool EnsureRTGIResources();
+		bool EnsureBuiltinRTGI();
 		void RealtimeGIPass();
 		bool EnsureRealtimeGI();
 		void SyncRealtimeGI();
@@ -1590,15 +1602,18 @@ namespace Lux {
 		void ClearLightmap();
 		// Samples accumulated by the path tracer so far (0 while it is off or has nothing to trace).
 		uint32_t GetPathTraceSampleCount() const;
+		Ref<Image2D> GetPathTraceReferenceImage() const;
 		// MAE and PSNR (linear light, [0, 1]) of the last diff; false until one has been read back.
 		bool GetPathTraceDiffStats(float& mae, float& psnr) const;
 	private:
 		bool EnsurePathTracer();
+		bool EnsurePathTraceCutout();
+		void EnsurePathTraceLights();
 		Ref<PathTraceReconstruction> EnsurePathTraceReconstruction();
 		bool EnsurePathTraceSER();
 		Ref<ComputePass> CreatePathTracePass(const Ref<Shader>& shader, const PathTraceReconstruction* reconstruction = nullptr);
 		// Binds the scene's radiance map (or a black cube) and its sampler to a ray-traced compute pass; returns what the push constants need.
-		PathTraceEnvParams PreparePathTraceEnvironment(Ref<ComputePass> pass);
+		PathTraceEnvParams PreparePathTraceEnvironment(Ref<ComputePass> pass, bool initialize = false);
 		bool EnsurePathTraceDiff();
 		void ClusterLightCullingPass();
 		void SkyboxPass();
@@ -2087,9 +2102,13 @@ namespace Lux {
 		Ref<ComputePass> m_ClusterBuildPass;        // builds m_SBSClusterAABBs
 		bool m_PathTracerUnavailable = false;       // shader failed to load: do not retry every frame
 		Ref<RayTracingScene> m_RayTracingScene;
+		Ref<RayTracingScene::InstanceSnapshot> m_FrameRayTracingInstances;
+		Ref<RayTracingScene::InstanceSnapshot> GetRayTracingInstances();
 		Ref<ComputePass> m_PathTracePass;
+		Ref<ComputePass> m_PathTraceCutoutPass;
 		Ref<ComputePass> m_PathTraceSERPass;
 		Ref<RefCounted> m_PathTraceReconstruction;
+		bool m_PathTraceCutoutUnavailable = false;
 		bool m_PathTraceReconstructionUnavailable = false;
 		bool m_PathTraceSERUnavailable = false;
 		Ref<Image2D> m_PathTraceMomentsImage;
@@ -2108,6 +2127,11 @@ namespace Lux {
 		Ref<StorageBuffer> m_GIProbes;              // grid header + SH probes (G-buffer pass input, written by the probe pass)
 		Ref<ComputePass> m_GIProbePass;
 		Ref<ComputePass> m_RTGITracePass;
+		// Radiance cascades, RayTracing/RadianceCascades.cpp.
+		bool EnsureRadianceCascades(uint32_t width, uint32_t height, uint32_t levels, uint32_t spacing);
+		Ref<ComputePass> m_RCProbePass, m_RCLinkPass, m_RCTracePasses[2], m_RCResolvePass;
+		Ref<Image2D> m_RCProbePos, m_RCProbeNormal, m_RCProbeLinks, m_RCCascades[2];
+		bool m_RCUnavailable = false;
 		bool EnsureRTGIReSTIR();
 		void RTReflectionsPass();
 		void RTShadowsPass();
@@ -2172,10 +2196,11 @@ namespace Lux {
 		Ref<ComputePass> m_RTGIFilterPasses[3];
 		Ref<Image2D> m_RTGIAccum, m_RTGIAlbedo, m_RTGINormal, m_RTGITempA, m_RTGITempB, m_RTGIResult;
 		std::shared_ptr<RTGIState> m_RTGIState;
-		bool m_RTGIUnavailable = false;
+		bool m_RTGIBuiltinUnavailable = false;
 		std::shared_ptr<RealtimeGIState> m_RealtimeGIState;
 		bool m_RealtimeGIUnavailable = false;
 		bool m_GIProbesActive = false;
+		bool m_ClearGIProbes = false;
 		Ref<StorageBuffer> m_LightmapRects;         // [0] atlas size, [1 + GPU-scene instance ID] rect (G-buffer pass input)
 		Ref<StorageBuffer> m_LightmapAtlas;         // RGBA16F texels packed into uvec2 (G-buffer pass input)
 		uint64_t m_LightmapRectsSignature = 0;
@@ -2185,7 +2210,7 @@ namespace Lux {
 		Ref<StorageBuffer> m_LightmapBakeAccum;
 		Ref<ComputePass> m_PathTraceDiffPass;
 		Ref<Image2D> m_PathTraceDiffImage;          // RGBA16F heat map
-		Ref<StorageBuffer> m_PathTraceDiffPartials; // per-workgroup sums, host-visible
+		Ref<StorageBuffer> m_PathTraceDiffPartials; // per-workgroup sums copied to frame-slot readback
 		std::shared_ptr<PathTraceState> m_PathTraceState; // render-thread accumulation state
 		Ref<ComputePass> m_ClusterLightCullingPass; // assigns lights to clusters
 		uint32_t         m_MeshCullDrawCount = 0;

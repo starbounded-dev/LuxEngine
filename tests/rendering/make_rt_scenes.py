@@ -61,12 +61,12 @@ def point(tag, pos, colour, intensity, radius):
 """)
 
 
-def spot(tag, pos, rot, intensity, angle):
+def spot(tag, pos, rot, intensity, angle, *, shadows=False):
     return entity(tag, pos, rot=rot, body=f"""    SpotLightComponent:
       Radiance: [1, 0.95, 0.85]
       Angle: {angle}
       AngleAttenuation: 2
-      CastsShadows: false
+      CastsShadows: {str(shadows).lower()}
       SoftShadows: false
       Falloff: 1
       Intensity: {intensity}

@@ -58,7 +58,9 @@ void main()
 					continue;
 				const vec2 qUV = (vec2(q) + 0.5) / vec2(traceSize);
 				const float distance = texelFetch(u_RTGIAlbedoTex, q, 0).a;
-				const vec3 qPosition = normalize(ViewPosition(qUV, 1.0)) * distance;
+				const vec3 qNear = ViewPosition(qUV, 1.0);
+				const vec3 qPosition = u_Camera.IsOrthographic != 0
+					? qNear - vec3(0.0, 0.0, distance) : normalize(qNear) * distance;
 				const float planeDistance = abs(dot(position - qPosition, qNormal));
 				if (planeDistance > planeTolerance)
 					continue;

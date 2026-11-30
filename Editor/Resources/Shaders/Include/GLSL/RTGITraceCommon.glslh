@@ -4,26 +4,7 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 float g_NrdHitDistance;
 #endif
 #include <PathTraceCommon.glslh>
-
-// Identical to the Camera block in Buffers.glslh (same (set,binding), same name).
-layout(std140, set = 2, binding = 0) uniform Camera
-{
-	mat4 ViewProjectionMatrix;
-	mat4 InverseViewProjectionMatrix;
-	mat4 ProjectionMatrix;
-	mat4 InverseProjectionMatrix;
-	mat4 ViewMatrix;
-	mat4 InverseViewMatrix;
-	vec2 NDCToViewMul;
-	vec2 NDCToViewAdd;
-	vec2 DepthUnpackConsts;
-	vec2 CameraTanHalfFOV;
-	mat4 UnjitteredViewProjectionMatrix;
-	mat4 PreviousViewProjectionMatrix;
-	vec2 Jitter;
-	vec2 PreviousJitter;
-	int IsOrthographic;
-} u_Camera;
+#include <PathTraceCamera.glslh>
 
 layout(rgba16f, set = 1, binding = 90) uniform image2D o_RTGIAccum;                // rgb mean incident radiance, a = 1 where a surface was hit
 layout(rgba16f, set = 1, binding = 91) uniform writeonly image2D o_RTGIAlbedo;     // rgb albedo * (1 - metalness), a = hit distance
@@ -31,7 +12,7 @@ layout(rgba16f, set = 1, binding = 92) uniform writeonly image2D o_RTGINormal;  
 
 #ifdef LUX_RTGI_NRD
 layout(rgba16f, set = 1, binding = 181) uniform writeonly image2D o_NRDRadiance;
-layout(rgba16f, set = 1, binding = 182) uniform writeonly image2D o_NRDNormalRoughness;
+layout(rgba16,  set = 1, binding = 182) uniform writeonly image2D o_NRDNormalRoughness;
 layout(r32f,    set = 1, binding = 183) uniform writeonly image2D o_NRDViewDepth;
 layout(rg16f,   set = 1, binding = 184) uniform writeonly image2D o_NRDMotion;
 
@@ -58,16 +39,15 @@ void main()
 	g_Rng = PCG(pixel.x + PCG(pixel.y + PCG(frame * 6151u + 11u)));
 
 	// Pixel centre (a stable surface per pixel; the noise is in the indirect sample, not the geometry).
-	vec2 uv = (vec2(pixel) + vec2(0.5)) / vec2(u_Push.SizeFrameBounces.xy);
-	vec2 ndc = vec2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
-	vec4 viewPoint = u_Camera.InverseProjectionMatrix * vec4(ndc, 1.0, 1.0);
-	vec3 viewDir = normalize(viewPoint.xyz / viewPoint.w);
-	vec3 origin = u_Camera.InverseViewMatrix[3].xyz;
-	vec3 dir = normalize((u_Camera.InverseViewMatrix * vec4(viewDir, 0.0)).xyz);
-
-	g_InitialConeAngle = 2.0 / (u_Camera.ProjectionMatrix[1][1] * float(u_Push.SizeFrameBounces.y));
+	const vec2 uv = (vec2(pixel) + vec2(0.5)) / vec2(u_Push.SizeFrameBounces.xy);
+	vec3 origin, dir;
+	GeneratePathTraceCameraRay(uv, u_Push.SizeFrameBounces.y, origin, dir, g_InitialConeWidth, g_InitialConeAngle);
+	g_ConeWidth = g_InitialConeWidth;
+	g_ConeAngle = g_InitialConeAngle;
 	Surface s;
-	if (!TraceClosest(origin, dir, s))
+	const bool hit = TraceClosest(origin, dir, s);
+	const float viewDistance = hit ? length(s.P - origin) : 0.0;
+	if (!hit || (u_Camera.IsOrthographic != 0 && viewDistance >= PathTraceOrthographicFarDistance()))
 	{
 		imageStore(o_RTGIAccum, ivec2(pixel), vec4(0.0));
 		imageStore(o_RTGIAlbedo, ivec2(pixel), vec4(0.0));
@@ -88,16 +68,14 @@ void main()
 	float phi = 2.0 * PI * u2;
 	vec3 sampleDir = normalize(t * (r * cos(phi)) + b * (r * sin(phi)) + s.N * sqrt(max(1.0 - u1, 0.0)));
 
-	vec3 incident = TracePath(s.P + s.N * 2e-3, sampleDir, u_Push.SizeFrameBounces.w);
-	float peak = max(incident.r, max(incident.g, incident.b));
-	if (peak > 16.0)
-		incident *= 16.0 / peak;
+	// Reject nonfinite path contributions before they can persist in denoiser history.
+	const vec3 incident = FinishPathTraceSample(TracePath(s.P + s.N * 2e-3, sampleDir, u_Push.SizeFrameBounces.w), 16.0);
 
 	// Running mean that settles to a 1/32 exponential average, restarting at frame 0.
 	float alpha = frame == 0u ? 1.0 : max(1.0 / float(frame + 1u), 1.0 / float(max(u_Push.Counts.w, 1u)));
 	vec3 history = alpha < 1.0 ? mix(imageLoad(o_RTGIAccum, ivec2(pixel)).rgb, incident, alpha) : incident;
 	imageStore(o_RTGIAccum, ivec2(pixel), vec4(history, 1.0));
-	imageStore(o_RTGIAlbedo, ivec2(pixel), vec4(s.Albedo * (1.0 - s.Metal), length(s.P - origin)));
+	imageStore(o_RTGIAlbedo, ivec2(pixel), vec4(s.Albedo * (1.0 - s.Metal), viewDistance));
 	imageStore(o_RTGINormal, ivec2(pixel), vec4(s.N, 0.0));
 #ifdef LUX_RTGI_NRD
 	WriteNRDGuides(ivec2(pixel), uv, s, incident);

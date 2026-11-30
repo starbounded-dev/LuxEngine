@@ -1253,7 +1253,8 @@ namespace Lux {
 		// View while the Game View is closed. Before the scene update, so scripts see it this frame.
 		const bool renderGameView = m_GameViewPanel && m_GameViewPanel->PrepareFrame();
 		glm::uvec2 cameraViewportSize = m_GameViewPanel ? m_GameViewPanel->GetCameraViewportSize() : glm::uvec2(0);
-		if (cameraViewportSize.x == 0 || cameraViewportSize.y == 0)
+		const bool capturePrimaryCamera = m_GoldenCapture && m_GoldenCapture->UsesPrimaryCamera();
+		if (capturePrimaryCamera || cameraViewportSize.x == 0 || cameraViewportSize.y == 0)
 			cameraViewportSize = m_EditorViewport->GetRenderSize();
 		m_ActiveScene->OnViewportResize(cameraViewportSize.x, cameraViewportSize.y);
 
@@ -1285,6 +1286,13 @@ namespace Lux {
 		auto isEntitySelected = [selectedEntity](Entity entity) -> bool {
 			return selectedEntity && entity == selectedEntity;
 			};
+		auto renderSceneView = [&]()
+		{
+			if (capturePrimaryCamera)
+				m_ActiveScene->OnRenderRuntime(m_SceneRenderer);
+			else
+				m_ActiveScene->OnRenderEditor(m_SceneRenderer, viewportCamera, isEntitySelected);
+		};
 
 		switch (m_SceneState)
 		{
@@ -1303,7 +1311,7 @@ namespace Lux {
 			// composite the 2D pass on top of the 3D result. Falling back to the
 			// old Renderer2D-only path keeps the editor usable during init.
 			if (m_SceneRenderer && m_SceneRenderer->IsReady())
-				m_ActiveScene->OnRenderEditor(m_SceneRenderer, viewportCamera, isEntitySelected);
+				renderSceneView();
 			else
 				m_ActiveScene->OnUpdateEditor(ts, viewportCamera);
 			break;
@@ -1328,7 +1336,7 @@ namespace Lux {
 			// renders the primary camera.
 			m_ActiveScene->OnUpdateRuntime(ts);
 			if (m_SceneRenderer && m_SceneRenderer->IsReady())
-				m_ActiveScene->OnRenderEditor(m_SceneRenderer, viewportCamera, isEntitySelected);
+				renderSceneView();
 			break;
 		}
 		}

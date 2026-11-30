@@ -10,9 +10,11 @@
 
 #include "Lux/Renderer/ComputePass.h"
 #include <bit>
+#include <cstring>
 #include "Lux/Renderer/PipelineCompute.h"
 #include "Lux/Renderer/RHI/RHIDevice.h"
 #include "Lux/Renderer/RayTracing/PathTraceLights.h"
+#include "Lux/Renderer/RayTracing/RadianceCascades.h"
 #include "Lux/Renderer/RenderScene.h"
 #include "Lux/Renderer/Renderer.h"
 #include "Lux/Renderer/Shader.h"
@@ -27,6 +29,7 @@ namespace Lux {
 	{
 		uint32_t Frame = 0; // render thread: frames since the camera, lights or scene last changed
 		uint64_t Signature = 0;
+		uint64_t SceneRevision = 0;
 		uint32_t Parity = 0; // which reservoir set the ReSTIR GI trace writes
 		uint64_t ReuseSignature = 0; // everything but the camera: reservoirs are reprojected, so a moving camera keeps them
 		bool ReuseValid = false;
@@ -75,9 +78,8 @@ namespace Lux {
 	{
 #if defined(LUX_HAS_NRD) && !defined(LUX_DIST)
 		constexpr nrd::Identifier identifier = 1;
-		if (Failed.load(std::memory_order_acquire))
-			return false;
-		if (!Native)
+		const bool firstFrame = !Native;
+		if (firstFrame)
 		{
 			const nrd::DenoiserDesc denoiser{ identifier, nrd::Denoiser::RELAX_DIFFUSE };
 			nrd::InstanceCreationDesc instance{};
@@ -93,7 +95,6 @@ namespace Lux {
 			if (native->Instance.Recreate(desc, instance, &RHIDevice::Get()) != nrd::Result::SUCCESS)
 			{
 				LUX_CORE_ERROR_TAG("Renderer", "[RTGI] NRD initialization failed; using Lux denoising");
-				Failed.store(true, std::memory_order_release);
 				return false;
 			}
 			LUX_CORE_INFO_TAG("Renderer", "[RTGI] NRD RELAX diffuse active at {}x{}, {:.2f} MiB SDK working memory",
@@ -104,7 +105,10 @@ namespace Lux {
 		auto& native = Native->Instance;
 		nrd::CommonSettings settings;
 		settings.frameIndex = FrameIndex++;
-		settings.accumulationMode = reset ? nrd::AccumulationMode::CLEAR_AND_RESTART : nrd::AccumulationMode::CONTINUE;
+		if (firstFrame)
+			settings.accumulationMode = nrd::AccumulationMode::CLEAR_AND_RESTART;
+		else if (reset)
+			settings.accumulationMode = nrd::AccumulationMode::RESTART;
 		std::memcpy(settings.viewToClipMatrix, &projection[0][0], sizeof(settings.viewToClipMatrix));
 		std::memcpy(settings.worldToViewMatrix, &view[0][0], sizeof(settings.worldToViewMatrix));
 		std::memcpy(settings.viewToClipMatrixPrev, reset ? &projection[0][0] : &PreviousProjection[0][0], sizeof(settings.viewToClipMatrixPrev));
@@ -117,7 +121,6 @@ namespace Lux {
 		if (native.SetCommonSettings(settings) != nrd::Result::SUCCESS)
 		{
 			LUX_CORE_ERROR_TAG("Renderer", "[RTGI] NRD settings were rejected; using Lux denoising");
-			Failed.store(true, std::memory_order_release);
 			return false;
 		}
 
@@ -171,6 +174,19 @@ namespace Lux {
 			glm::vec4 Params;
 		};
 
+		Ref<Image2D> CreateRTGIImage(uint32_t width, uint32_t height, const char* name)
+		{
+			ImageSpecification spec;
+			spec.Format = ImageFormat::RGBA16F;
+			spec.Usage = ImageUsage::Storage;
+			spec.Width = width;
+			spec.Height = height;
+			spec.DebugName = name;
+			Ref<Image2D> image = Image2D::Create(spec);
+			image->Invalidate();
+			return image;
+		}
+
 		uint64_t HashBytes(uint64_t hash, const void* data, size_t size)
 		{
 			const uint8_t* bytes = static_cast<const uint8_t*>(data);
@@ -207,6 +223,19 @@ namespace Lux {
 			if (sdk.versionMajor == NRD_VERSION_MAJOR && sdk.versionMinor == NRD_VERSION_MINOR && sdk.versionBuild == NRD_VERSION_BUILD &&
 				sdk.normalEncoding == nrd::NormalEncoding::RGBA16_UNORM && sdk.roughnessEncoding == nrd::RoughnessEncoding::LINEAR)
 			{
+				const auto& api = RHIDevice::API();
+				const auto& device = RHIDevice::Get();
+				const auto supportsGuide = [&](nri::Format format)
+				{
+					constexpr auto required = nri::FormatSupportBits::TEXTURE | nri::FormatSupportBits::STORAGE_TEXTURE;
+					return (api.GetFormatSupport(device, format) & required) == static_cast<uint32_t>(required);
+				};
+				if (!supportsGuide(nri::Format::RGBA16_UNORM) || !supportsGuide(nri::Format::RG16_SFLOAT))
+				{
+					LUX_CORE_WARN_TAG("Renderer", "[RTGI] GPU does not support sampled and storage views for NRD guides. Using Lux denoising.");
+					m_RTGINrdUnavailable = true;
+					return nullptr;
+				}
 				auto library = Renderer::GetShaderLibrary();
 				for (const char* name : { "RTGITraceNRD", "RTGINRDCombine" })
 					if (!library->GetShaders().contains(name))
@@ -229,7 +258,7 @@ namespace Lux {
 						return image;
 					};
 					state->Radiance = createImage(ImageFormat::RGBA16F, "NRD Diffuse Radiance and Hit Distance");
-					state->Normals = createImage(ImageFormat::RGBA16F, "NRD Normal and Roughness");
+					state->Normals = createImage(ImageFormat::RGBA16UN, "NRD Normal and Roughness");
 					state->Depth = createImage(ImageFormat::RED32F, "NRD Linear View Depth");
 					state->Motion = createImage(ImageFormat::RG16F, "NRD Motion");
 					state->Result = createImage(ImageFormat::RGBA16F, "NRD Denoised Diffuse");
@@ -251,7 +280,7 @@ namespace Lux {
 					state->Trace->SetInput("o_NRDNormalRoughness", state->Normals);
 					state->Trace->SetInput("o_NRDViewDepth", state->Depth);
 					state->Trace->SetInput("o_NRDMotion", state->Motion);
-					PreparePathTraceEnvironment(state->Trace);
+					PreparePathTraceEnvironment(state->Trace, true);
 
 					spec.DebugName = "RTGINRDCombine";
 					spec.Pipeline = PipelineCompute::Create(library->Get("RTGINRDCombine"));
@@ -262,8 +291,11 @@ namespace Lux {
 					state->Combine->SetInput("o_RTGIOutput", m_RTGIResult);
 					if (state->Trace->Validate() && state->Combine->Validate())
 					{
-						state->Trace->Bake();
-						state->Combine->Bake();
+						Renderer::Submit([state]() mutable
+						{
+							state->Trace->Bake();
+							state->Combine->Bake();
+						});
 						m_RTGINrd = state;
 						return state;
 					}
@@ -276,11 +308,31 @@ namespace Lux {
 		return nullptr;
 	}
 
-	bool SceneRenderer::EnsureRTGI()
+	bool SceneRenderer::EnsureRTGIResources()
+	{
+		if (m_RTGIState)
+			return true;
+		if (!RHIDevice::SupportsRayQuery() || !ShaderCompiler::IsAvailable())
+			return false;
+
+		if (!m_RayTracingScene)
+			m_RayTracingScene = Ref<RayTracingScene>::Create();
+		EnsurePathTraceLights();
+		m_RTGIState = std::make_shared<RTGIState>();
+
+		const uint32_t width = std::max(1u, m_ViewportWidth), height = std::max(1u, m_ViewportHeight);
+		m_RTGIAccum = CreateRTGIImage(width, height, "RTGI-Accum");
+		m_RTGIAlbedo = CreateRTGIImage(width, height, "RTGI-Albedo");
+		m_RTGINormal = CreateRTGIImage(width, height, "RTGI-Normal");
+		m_RTGIResult = CreateRTGIImage(width, height, "RTGI-Result");
+		return true;
+	}
+
+	bool SceneRenderer::EnsureBuiltinRTGI()
 	{
 		if (m_RTGITracePass)
 			return true;
-		if (m_RTGIUnavailable || !RHIDevice::SupportsRayQuery() || !ShaderCompiler::IsAvailable())
+		if (m_RTGIBuiltinUnavailable)
 			return false;
 
 		auto library = Renderer::GetShaderLibrary();
@@ -290,40 +342,14 @@ namespace Lux {
 				library->Load(std::string("Resources/Shaders/PathTracing/") + name + ".glsl");
 			if (library->GetShaders().find(name) == library->GetShaders().end())
 			{
-				LUX_CORE_ERROR_TAG("Renderer", "[RTGI] {}.glsl did not compile; ray-traced GI is off for this session", name);
-				m_RTGIUnavailable = true;
+				LUX_CORE_ERROR_TAG("Renderer", "[RTGI] {}.glsl did not compile; built-in RTGI is off for this session", name);
+				m_RTGIBuiltinUnavailable = true;
 				return false;
 			}
 		}
-		if (!m_RayTracingScene)
-			m_RayTracingScene = Ref<RayTracingScene>::Create();
-		if (!m_PathTraceLights)
-		{
-			StorageBufferSpecification lightSpec;
-			lightSpec.GPUOnly = false;
-			lightSpec.DebugName = "PathTrace Lights";
-			m_PathTraceLights = StorageBuffer::Create(256, lightSpec);
-		}
-		m_RTGIState = std::make_shared<RTGIState>();
-
-		auto createImage = [&](const char* name) -> Ref<Image2D>
-		{
-			ImageSpecification spec;
-			spec.Format = ImageFormat::RGBA16F;
-			spec.Usage = ImageUsage::Storage;
-			spec.Width = std::max(1u, m_ViewportWidth);
-			spec.Height = std::max(1u, m_ViewportHeight);
-			spec.DebugName = name;
-			Ref<Image2D> image = Image2D::Create(spec);
-			image->Invalidate();
-			return image;
-		};
-		m_RTGIAccum = createImage("RTGI-Accum");
-		m_RTGIAlbedo = createImage("RTGI-Albedo");
-		m_RTGINormal = createImage("RTGI-Normal");
-		m_RTGITempA = createImage("RTGI-TempA");
-		m_RTGITempB = createImage("RTGI-TempB");
-		m_RTGIResult = createImage("RTGI-Result");
+		const uint32_t width = m_RTGIAccum->GetWidth(), height = m_RTGIAccum->GetHeight();
+		m_RTGITempA = CreateRTGIImage(width, height, "RTGI-TempA");
+		m_RTGITempB = CreateRTGIImage(width, height, "RTGI-TempB");
 
 		ComputePassSpecification traceSpec;
 		traceSpec.DebugName = "RTGITrace";
@@ -338,10 +364,10 @@ namespace Lux {
 		m_RTGITracePass->SetInput("o_RTGIAccum", m_RTGIAccum);
 		m_RTGITracePass->SetInput("o_RTGIAlbedo", m_RTGIAlbedo);
 		m_RTGITracePass->SetInput("o_RTGINormal", m_RTGINormal);
-		PreparePathTraceEnvironment(m_RTGITracePass);
+		PreparePathTraceEnvironment(m_RTGITracePass, true);
 		bool valid = m_RTGITracePass->Validate();
 		if (valid)
-			m_RTGITracePass->Bake();
+			Renderer::Submit([pass = m_RTGITracePass]() mutable { pass->Bake(); });
 
 		// Iteration 0: accum -> A. Iteration 1: A -> B. Final: B + scene colour -> result.
 		const Ref<Image2D> inputs[3] = { m_RTGIAccum, m_RTGITempA, m_RTGITempB };
@@ -359,16 +385,16 @@ namespace Lux {
 			m_RTGIFilterPasses[i]->SetInput("o_RTGIOutput", outputs[i]);
 			valid = m_RTGIFilterPasses[i]->Validate();
 			if (valid)
-				m_RTGIFilterPasses[i]->Bake();
+				Renderer::Submit([pass = m_RTGIFilterPasses[i]]() mutable { pass->Bake(); });
 		}
 		if (!valid)
 		{
-			LUX_CORE_ERROR_TAG("Renderer", "[RTGI] pass inputs do not match the shaders; ray-traced GI is off for this session");
+			LUX_CORE_ERROR_TAG("Renderer", "[RTGI] pass inputs do not match the shaders; built-in RTGI is off for this session");
 			m_RTGITracePass = nullptr;
-			m_RTGIUnavailable = true;
+			m_RTGIBuiltinUnavailable = true;
 			return false;
 		}
-		LUX_CORE_INFO_TAG("Renderer", "[RTGI] ready");
+		LUX_CORE_INFO_TAG("Renderer", "[RTGI] built-in trace ready");
 		return true;
 	}
 
@@ -376,7 +402,7 @@ namespace Lux {
 	{
 		if (m_RTGIReSTIRPasses[0])
 			return true;
-		if (m_RTGIReSTIRUnavailable || !m_RTGITracePass)
+		if (m_RTGIReSTIRUnavailable || !m_RTGIState)
 			return false;
 		auto library = Renderer::GetShaderLibrary();
 		if (library->GetShaders().find("RTGITraceReSTIR") == library->GetShaders().end())
@@ -434,10 +460,10 @@ namespace Lux {
 			pass->SetInput("u_RGPrevRadiance", m_RGRadiance[prev]);
 			pass->SetInput("u_RGPrevGPos", m_RGGPos[prev]);
 			pass->SetInput("u_RGPrevGNormal", m_RGGNormal[prev]);
-			PreparePathTraceEnvironment(pass);
+			PreparePathTraceEnvironment(pass, true);
 			valid = pass->Validate();
 			if (valid)
-				pass->Bake();
+				Renderer::Submit([pass]() mutable { pass->Bake(); });
 			m_RTGIReSTIRPasses[i] = pass;
 		}
 		if (!valid)
@@ -460,7 +486,7 @@ namespace Lux {
 	{
 		if (m_RTGITemporalPasses[0])
 			return true;
-		if (m_RTGIDenoiserUnavailable || !m_RTGITracePass)
+		if (m_RTGIDenoiserUnavailable || !m_RTGIState)
 			return false;
 		auto library = Renderer::GetShaderLibrary();
 		for (const char* name : { "RTGITemporal", "RTGIFilterVar" })
@@ -517,7 +543,7 @@ namespace Lux {
 			pass->SetInput("o_TDDenoised", m_TDDenoised);
 			valid = pass->Validate();
 			if (valid)
-				pass->Bake();
+				Renderer::Submit([pass]() mutable { pass->Bake(); });
 			m_RTGITemporalPasses[i] = pass;
 		}
 		// Variance-guided chain: denoised -> C -> D -> (+ scene colour) -> result.
@@ -537,7 +563,7 @@ namespace Lux {
 			pass->SetInput("o_RTGIVarFinal", m_RTGIResult);
 			valid = pass->Validate();
 			if (valid)
-				pass->Bake();
+				Renderer::Submit([pass]() mutable { pass->Bake(); });
 			m_RTGIVarFilters[i] = pass;
 		}
 		if (!valid)
@@ -588,7 +614,7 @@ namespace Lux {
 			m_RTGIUpscaleUnavailable = true;
 			return false;
 		}
-		pass->Bake();
+		Renderer::Submit([pass]() mutable { pass->Bake(); });
 		m_RTGIUpscalePass = pass;
 		return true;
 	}
@@ -610,13 +636,7 @@ namespace Lux {
 		}
 		if (!m_RayTracingScene)
 			m_RayTracingScene = Ref<RayTracingScene>::Create();
-		if (!m_PathTraceLights)
-		{
-			StorageBufferSpecification lightSpec;
-			lightSpec.GPUOnly = false;
-			lightSpec.DebugName = "PathTrace Lights";
-			m_PathTraceLights = StorageBuffer::Create(256, lightSpec);
-		}
+		EnsurePathTraceLights();
 		ImageSpecification spec;
 		spec.Format = ImageFormat::RGBA16F;
 		spec.Usage = ImageUsage::Storage;
@@ -642,7 +662,7 @@ namespace Lux {
 		pass->SetInput("u_RRMetalRough", GetGeometryMetalRoughOutput());
 		pass->SetInput("u_RRBaseColor", GetGeometryBaseColorOutput());
 		pass->SetInput("u_RRSceneColor", GetSceneColorOutput());
-		PreparePathTraceEnvironment(pass);
+		PreparePathTraceEnvironment(pass, true);
 		if (!pass->Validate())
 		{
 			LUX_CORE_ERROR_TAG("Renderer", "[RTReflections] pass inputs do not match the shader; ray-traced reflections are off for this session");
@@ -734,8 +754,7 @@ namespace Lux {
 		}
 		GetOrCreatePassProfile("RTReflectionsPass").GPUActive = true;
 
-		std::vector<const StaticMeshRenderProxy*> proxies = m_SubmittedRenderScene->GetStaticMeshProxies();
-		std::vector<RayTracingScene::InstanceInput> instances = RayTracingScene::GatherInstances(proxies);
+		const auto instanceSnapshot = GetRayTracingInstances();
 		std::vector<glm::vec4> lights = PackLights(m_SceneData.SceneLightEnvironment, m_Options.PathTracerPowerLightSampling);
 		const uint32_t width = m_ViewportWidth, height = m_ViewportHeight;
 		const uint32_t rays = std::clamp(m_Options.RTReflectionRays, 1u, 16u);
@@ -755,9 +774,9 @@ namespace Lux {
 		Ref<Image2D> result = denoise ? m_RTReflDenoisedResult : m_RTReflResult;
 		const PathTraceEnvParams envParams = PreparePathTraceEnvironment(m_RTReflPass);
 
-		Renderer::Submit([=, instances = std::move(instances), lights = std::move(lights)]() mutable
+		Renderer::Submit([=, lights = std::move(lights)]() mutable
 		{
-			scene->RT_Update(cb, instances);
+			scene->RT_Update(cb, instanceSnapshot->Instances);
 			if (!scene->IsValid() || !sceneColor)
 				return;
 			const uint32_t lightBytes = static_cast<uint32_t>(lights.size() * sizeof(glm::vec4));
@@ -813,13 +832,7 @@ namespace Lux {
 		}
 		if (!m_RayTracingScene)
 			m_RayTracingScene = Ref<RayTracingScene>::Create();
-		if (!m_PathTraceLights)
-		{
-			StorageBufferSpecification lightSpec;
-			lightSpec.GPUOnly = false;
-			lightSpec.DebugName = "PathTrace Lights";
-			m_PathTraceLights = StorageBuffer::Create(256, lightSpec);
-		}
+		EnsurePathTraceLights();
 		ImageSpecification spec;
 		spec.Format = ImageFormat::RGBA16F;
 		spec.Usage = ImageUsage::Storage;
@@ -843,7 +856,7 @@ namespace Lux {
 		pass->SetInput("o_RSMask", m_RTShadowMask);
 		pass->SetInput("u_RSDepth", m_PreDepthPass->GetDepthOutput());
 		pass->SetInput("u_RSNormal", GetGeometryNormalOutput());
-		PreparePathTraceEnvironment(pass);
+		PreparePathTraceEnvironment(pass, true);
 		if (!pass->Validate())
 		{
 			LUX_CORE_ERROR_TAG("Renderer", "[RTShadows] pass inputs do not match the shader; ray-traced shadows are off for this session");
@@ -923,8 +936,7 @@ namespace Lux {
 		}
 		GetOrCreatePassProfile("RTShadowsPass").GPUActive = true;
 
-		std::vector<const StaticMeshRenderProxy*> proxies = m_SubmittedRenderScene->GetStaticMeshProxies();
-		std::vector<RayTracingScene::InstanceInput> instances = RayTracingScene::GatherInstances(proxies);
+		const auto instanceSnapshot = GetRayTracingInstances();
 		const DirectionalLight& sun = m_SceneData.SceneLightEnvironment.DirectionalLights[0];
 		const glm::vec3 toLight = glm::length(sun.Direction) > 1e-5f ? glm::normalize(sun.Direction) : glm::vec3(0.0f, 1.0f, 0.0f);
 		const bool fullShadow = (visibilityFlags & k_RTFullDirectionalShadow) != 0u;
@@ -948,9 +960,9 @@ namespace Lux {
 		Ref<StorageImageClear> rawMaskClear = m_RTShadowMaskClear;
 		const PathTraceEnvParams envParams = PreparePathTraceEnvironment(m_RTShadowPass);
 
-		Renderer::Submit([=, instances = std::move(instances)]() mutable
+		Renderer::Submit([=]() mutable
 		{
-			scene->RT_Update(cb, instances);
+			scene->RT_Update(cb, instanceSnapshot->Instances);
 			const glm::uvec3 groups((width + 7u) / 8u, (height + 7u) / 8u, 1u);
 			if (scene->IsValid())
 			{
@@ -1002,13 +1014,7 @@ namespace Lux {
 		}
 		if (!m_RayTracingScene)
 			m_RayTracingScene = Ref<RayTracingScene>::Create();
-		if (!m_PathTraceLights)
-		{
-			StorageBufferSpecification spec;
-			spec.GPUOnly = false;
-			spec.DebugName = "PathTrace Lights";
-			m_PathTraceLights = StorageBuffer::Create(256, spec);
-		}
+		EnsurePathTraceLights();
 
 		ImageSpecification spec;
 		spec.Usage = ImageUsage::Storage;
@@ -1037,7 +1043,7 @@ namespace Lux {
 		trace->SetInput("RTLights", m_PathTraceLights);
 		trace->SetInput("u_CausticDepth", m_PreDepthPass->GetDepthOutput());
 		trace->SetInput("o_CausticFlux", flux);
-		PreparePathTraceEnvironment(trace);
+		PreparePathTraceEnvironment(trace, true);
 
 		ComputePassSpecification resolveSpec;
 		resolveSpec.DebugName = "RTCausticResolve";
@@ -1072,7 +1078,8 @@ namespace Lux {
 		ScopedCPUProfile cpuProfile(*this, "RTCausticsPass");
 		if (m_ViewportWidth == 0 || m_ViewportHeight == 0 || !m_SubmittedRenderScene)
 			return;
-		auto instances = RayTracingScene::GatherInstances(m_SubmittedRenderScene->GetStaticMeshProxies());
+		const auto instanceSnapshot = GetRayTracingInstances();
+		const auto& instances = instanceSnapshot->Instances;
 		if (std::none_of(instances.begin(), instances.end(), [](const auto& instance) { return instance.Refractive; }))
 			return;
 		auto lights = PackLights(m_SceneData.SceneLightEnvironment, m_Options.PathTracerPowerLightSampling);
@@ -1119,9 +1126,9 @@ namespace Lux {
 		Renderer::Submit([cb = m_CommandBuffer, scene = m_RayTracingScene, clear = m_RTCausticClear,
 			trace = m_RTCausticTrace, resolve = m_RTCausticResolve, result = m_RTCausticResult, sceneColor,
 			lightBuffer = m_PathTraceLights, envParams, centre, radius, directionalDistance, width, height, photons,
-			instances = std::move(instances), lights = std::move(lights)]() mutable
+			instanceSnapshot, lights = std::move(lights)]() mutable
 		{
-			scene->RT_Update(cb, instances);
+			scene->RT_Update(cb, instanceSnapshot->Instances);
 			if (!scene->IsValid() || !sceneColor)
 				return;
 			const uint32_t lightBytes = static_cast<uint32_t>(lights.size() * sizeof(glm::vec4));
@@ -1153,38 +1160,59 @@ namespace Lux {
 	{
 		ScopedCPUProfile cpuProfile(*this, "RTGIPass");
 		ApplyRTTuning();
-		if (m_ViewportWidth == 0 || m_ViewportHeight == 0 || !m_SubmittedRenderScene || !EnsureRTGI())
+		const Ref<Image2D> sceneColor = GetSceneColorOutput();
+		if (m_ViewportWidth == 0 || m_ViewportHeight == 0 || !m_SubmittedRenderScene || !sceneColor || !EnsureRTGIResources())
 			return;
 
 		const uint32_t fullWidth = m_ViewportWidth, fullHeight = m_ViewportHeight;
 		const glm::mat4 projection = m_SceneData.SceneCamera.Camera.GetProjectionMatrix();
-		const bool upscale = m_Options.RTGIHalfResolution && projection[3][3] != 1.0f && EnsureRTGIDenoiser() && EnsureRTGIUpscale();
+		const bool upscale = m_Options.RTGIHalfResolution && EnsureRTGIDenoiser() && EnsureRTGIUpscale();
 		const uint32_t width = upscale ? (fullWidth + 1u) / 2u : fullWidth;
 		const uint32_t height = upscale ? (fullHeight + 1u) / 2u : fullHeight;
 		if (m_RTGIAccum->GetWidth() != width || m_RTGIAccum->GetHeight() != height)
 		{
-			for (Ref<Image2D> image : { m_RTGIAccum, m_RTGIAlbedo, m_RTGINormal, m_RTGITempA, m_RTGITempB })
+			for (Ref<Image2D> image : { m_RTGIAccum, m_RTGIAlbedo, m_RTGINormal })
 				image->Resize(width, height);
 		}
 		if (m_RTGIResult->GetWidth() != fullWidth || m_RTGIResult->GetHeight() != fullHeight)
 			m_RTGIResult->Resize(fullWidth, fullHeight);
-		const bool reuse = m_Options.RTGIReuse && EnsureRTGIReSTIR();
+		// Radiance cascades replace the trace stage, so they take precedence over the traces of ReSTIR GI reuse and NRD.
+		const bool radianceCascadesWanted = m_Options.RTGIRadianceCascades;
+		const bool reuse = m_Options.RTGIReuse && !radianceCascadesWanted && EnsureRTGIReSTIR();
 		if (reuse && (m_RGSample[0]->GetWidth() != width || m_RGSample[0]->GetHeight() != height))
 		{
 			for (int i = 0; i < 2; i++)
 				for (Ref<Image2D> image : { m_RGSample[i], m_RGSampleNormal[i], m_RGRadiance[i], m_RGGPos[i], m_RGGNormal[i] })
 					image->Resize(width, height);
 		}
-		const bool useNrd = m_Options.RTGINRD && !upscale && !reuse && projection[3][3] != 1.0f;
-		auto nrd = useNrd ? EnsureRTGINrd(width, height) : Ref<RTGINrdState>{};
-		if (!useNrd)
+		const bool tryNrd = m_Options.RTGINRD && !upscale && !reuse && !radianceCascadesWanted && projection[3][3] != 1.0f;
+		auto nrd = tryNrd ? EnsureRTGINrd(width, height) : Ref<RTGINrdState>{};
+		if (!tryNrd)
 			m_RTGINrd = nullptr;
-		const bool denoise = upscale || ((m_Options.RTGIDenoiser || m_Options.RTGINRD) && EnsureRTGIDenoiser());
-		const Ref<Image2D> sceneColor = GetSceneColorOutput();
+		const bool useNrd = static_cast<bool>(nrd);
+		if (!useNrd && !EnsureBuiltinRTGI())
+			return;
+		RadianceCascades::Settings radianceCascadeSettings;
+		radianceCascadeSettings.Levels = m_Options.RTGIRadianceCascadeLevels;
+		radianceCascadeSettings.Spacing = m_Options.RTGIRadianceCascadeSpacing;
+		radianceCascadeSettings.Range = m_Options.RTGIRadianceCascadeRange;
+		radianceCascadeSettings = RadianceCascades::Sanitize(radianceCascadeSettings);
+		const bool radianceCascades = radianceCascadesWanted && !useNrd
+			&& EnsureRadianceCascades(width, height, radianceCascadeSettings.Levels, radianceCascadeSettings.Spacing);
+
+		const bool denoise = !useNrd && (upscale || ((m_Options.RTGIDenoiser || m_Options.RTGINRD) && EnsureRTGIDenoiser()));
 		if (nrd)
 		{
-			nrd->Combine->SetInput("u_RTGISceneColor", sceneColor);
 			GetOrCreatePassProfile("RTGINRD").GPUActive = true;
+		}
+		else
+		{
+			if (m_RTGITempA->GetWidth() != width || m_RTGITempA->GetHeight() != height)
+			{
+				m_RTGITempA->Resize(width, height);
+				m_RTGITempB->Resize(width, height);
+			}
+			GetOrCreatePassProfile("RTGIFilter").GPUActive = true;
 		}
 		if (denoise)
 		{
@@ -1196,28 +1224,45 @@ namespace Lux {
 				for (Ref<Image2D> image : { m_TDDenoised, m_TDVarC, m_TDVarD })
 					image->Resize(width, height);
 			}
-			m_RTGIVarFilters[2]->SetInput("u_RTGISceneColor", sceneColor);
 		}
 		if (upscale)
 		{
-			m_RTGIUpscalePass->SetInput("u_RTGISceneColor", sceneColor);
-			m_RTGIUpscalePass->SetInput("u_RTGIUpscaleDepth", m_PreDepthPass->GetDepthOutput());
-			m_RTGIUpscalePass->SetInput("u_RTGIUpscaleNormal", GetGeometryNormalOutput());
-			m_RTGIUpscalePass->SetInput("u_RTGIUpscaleBaseColor", GetGeometryBaseColorOutput());
-			m_RTGIUpscalePass->SetInput("u_RTGIUpscaleMetalRough", GetGeometryMetalRoughOutput());
+			Renderer::Submit([pass = m_RTGIUpscalePass, sceneColor, depth = m_PreDepthPass->GetDepthOutput(),
+				normal = GetGeometryNormalOutput(), albedo = GetGeometryBaseColorOutput(), metalRough = GetGeometryMetalRoughOutput()]() mutable
+			{
+				pass->SetInput("u_RTGISceneColor", sceneColor);
+				pass->SetInput("u_RTGIUpscaleDepth", depth);
+				pass->SetInput("u_RTGIUpscaleNormal", normal);
+				pass->SetInput("u_RTGIUpscaleBaseColor", albedo);
+				pass->SetInput("u_RTGIUpscaleMetalRough", metalRough);
+			});
 			GetOrCreatePassProfile("RTGIUpscale").GPUActive = true;
 		}
-		// Scene colour may have been recreated (a resize); the final pass samples it.
-		m_RTGIFilterPasses[2]->SetInput("u_RTGISceneColor", sceneColor);
 		GetOrCreatePassProfile("RTGITrace").GPUActive = true;
-		GetOrCreatePassProfile("RTGIFilter").GPUActive = true;
 
-		std::vector<const StaticMeshRenderProxy*> proxies = m_SubmittedRenderScene->GetStaticMeshProxies();
-		std::vector<RayTracingScene::InstanceInput> instances = RayTracingScene::GatherInstances(proxies);
+		const auto instanceSnapshot = GetRayTracingInstances();
 		std::vector<glm::vec4> lights = PackLights(m_SceneData.SceneLightEnvironment, m_Options.PathTracerPowerLightSampling);
 		const uint32_t bounces = std::clamp(m_Options.RTGIBounces, 1u, 4u);
 		const float environmentIntensity = m_FrameEnvironment.EnvironmentIntensity;
 		const PathTraceEnvParams envParams = PreparePathTraceEnvironment(nrd ? nrd->Trace : m_RTGITracePass);
+		if (reuse)
+		{
+			PreparePathTraceEnvironment(m_RTGIReSTIRPasses[0]);
+			PreparePathTraceEnvironment(m_RTGIReSTIRPasses[1]);
+		}
+		RadianceCascades::Passes radianceCascadePasses;
+		if (radianceCascades)
+		{
+			for (const Ref<ComputePass>& pass : { m_RCProbePass, m_RCLinkPass, m_RCTracePasses[0], m_RCTracePasses[1], m_RCResolvePass })
+				PreparePathTraceEnvironment(pass);
+			radianceCascadePasses.Probe = m_RCProbePass;
+			radianceCascadePasses.Links = m_RCLinkPass;
+			radianceCascadePasses.Trace[0] = m_RCTracePasses[0];
+			radianceCascadePasses.Trace[1] = m_RCTracePasses[1];
+			radianceCascadePasses.Resolve = m_RCResolvePass;
+			radianceCascadePasses.Config = radianceCascadeSettings;
+			radianceCascadePasses.Dim = RadianceCascades::ComputeDimensions(width, height, radianceCascadeSettings);
+		}
 		const uint32_t historyLength = std::clamp(m_Options.RTGIHistoryLength, 1u, 256u);
 		uint64_t reuseSignature = HashBytes(1469598103934665603ull, &projection, sizeof(projection));
 		reuseSignature = HashBytes(reuseSignature, &bounces, sizeof(bounces));
@@ -1227,10 +1272,16 @@ namespace Lux {
 		reuseSignature = HashBytes(reuseSignature, &reuse, sizeof(reuse));
 		reuseSignature = HashBytes(reuseSignature, &denoise, sizeof(denoise));
 		reuseSignature = HashBytes(reuseSignature, &useNrd, sizeof(useNrd));
+		reuseSignature = HashBytes(reuseSignature, &radianceCascades, sizeof(radianceCascades));
+		if (radianceCascades)
+			reuseSignature = HashBytes(reuseSignature, &radianceCascadeSettings, sizeof(radianceCascadeSettings));
 		reuseSignature = HashBytes(reuseSignature, &historyLength, sizeof(historyLength));
 		reuseSignature = HashBytes(reuseSignature, &envParams.Flags, sizeof(envParams.Flags));
 		reuseSignature = HashBytes(reuseSignature, &envParams.Intensity, sizeof(envParams.Intensity));
 		reuseSignature = HashBytes(reuseSignature, &envParams.Rotation, sizeof(envParams.Rotation));
+		reuseSignature = HashBytes(reuseSignature, &envParams.RadianceIdentity, sizeof(envParams.RadianceIdentity));
+		const uint64_t materialVersion = m_SubmittedRenderScene->GetMaterialScene().GetVersion();
+		reuseSignature = HashBytes(reuseSignature, &materialVersion, sizeof(materialVersion));
 		reuseSignature = HashBytes(reuseSignature, &envParams.FogMedium, sizeof(envParams.FogMedium));
 		reuseSignature = HashBytes(reuseSignature, &envParams.FogAlbedo, sizeof(envParams.FogAlbedo));
 		reuseSignature = HashBytes(reuseSignature, &envParams.FogCenter, sizeof(envParams.FogCenter));
@@ -1251,9 +1302,15 @@ namespace Lux {
 		Ref<Image2D> result = m_RTGIResult;
 		std::shared_ptr<RTGIState> state = m_RTGIState;
 
-		Renderer::Submit([=, instances = std::move(instances), lights = std::move(lights)]() mutable
+		Renderer::Submit([=, lights = std::move(lights)]() mutable
 		{
-			const bool changed = scene->RT_Update(cb, instances);
+			// A native frame may already be queued when its predecessor fails.
+			if (nrd && nrd->Failed.load(std::memory_order_acquire))
+				return;
+
+			const uint64_t sceneRevision = scene->RT_Update(cb, instanceSnapshot->Instances);
+			const bool changed = state->SceneRevision != sceneRevision;
+			state->SceneRevision = sceneRevision;
 			const uint64_t frameNumber = Renderer::RT_GetFrameNumber();
 			const bool interrupted = state->LastRenderedFrame + 1 != frameNumber;
 			const bool resetHistory = changed || interrupted || state->ReuseSignature != reuseSignature;
@@ -1295,6 +1352,13 @@ namespace Lux {
 				state->Parity ^= 1u;
 				state->ReuseValid = true;
 			}
+			else if (radianceCascadePasses.Probe)
+			{
+				static_assert(sizeof(RadianceCascades::Push) == sizeof(RTGITracePush), "the radiance cascade push mirrors RTGITracePush");
+				RadianceCascades::Push cascadePush;
+				std::memcpy(&cascadePush, &tracePush, sizeof(cascadePush));
+				RadianceCascades::RT_Dispatch(*cb, radianceCascadePasses, cascadePush);
+			}
 			else
 			{
 				trace->Prepare();
@@ -1308,23 +1372,30 @@ namespace Lux {
 				const bool denoised = nrd->RT_Denoise(*cb, view, projection, resetHistory);
 				if (denoised)
 				{
+					nrd->Combine->SetInput("u_RTGISceneColor", sceneColor);
 					nrd->Combine->Prepare();
 					Renderer::RT_DispatchCompute(*cb, *nrd->Combine, groups, {});
 				}
 				Renderer::RT_EndGPUPerfMarker(cb);
+				cb->RT_EndMarker();
 				if (denoised)
 				{
-					cb->RT_EndMarker();
 					state->Frame++;
 					Renderer::RT_CopyImage(cb, result, sceneColor);
-					return;
 				}
+				else
+				{
+					// Keep the raster result. Main will prepare the built-in path on its next frame.
+					nrd->Failed.store(true, std::memory_order_release);
+				}
+				return;
 			}
 
 			Renderer::RT_BeginGPUPerfMarker(cb, "RTGIFilter");
 			const uint32_t steps[3] = { 1u, 2u, 4u };
 			if (temporalPasses[0])
 			{
+				varFilters[2]->SetInput("u_RTGISceneColor", sceneColor);
 				// The trace wrote a raw per-frame estimate; reproject-and-blend it, then filter guided by its variance.
 				RTGITemporalPush temporalPush = {};
 				temporalPush.SizeValidAge = glm::uvec4(width, height, state->DenoiseValid ? 1u : 0u, historyLength);
@@ -1343,6 +1414,7 @@ namespace Lux {
 			}
 			else
 			{
+				filters[2]->SetInput("u_RTGISceneColor", sceneColor);
 				for (uint32_t i = 0; i < 3; i++)
 				{
 					RTGIFilterPush push = {};

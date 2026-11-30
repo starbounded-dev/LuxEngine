@@ -40,7 +40,6 @@ namespace Lux {
 		uint64_t AlignUp(uint64_t value, uint64_t alignment) { return (value + alignment - 1) / alignment * alignment; }
 
 		std::atomic<uint32_t> s_TuningBits{ 7u }; // bit 0 compaction, 1 skinned refit, 2 TLAS update
-		constexpr uint64_t k_CompactionDelay = 8; // RT_Update calls between a build and reading its compacted sizes back
 
 		struct PackedRTVertex
 		{
@@ -92,7 +91,6 @@ namespace Lux {
 		// Stable buffer objects: they grow in place (StorageBuffer::Resize) so descriptor sets that hold them
 		// rebake on their own when the NRI buffer behind them is replaced.
 		StorageBufferSpecification spec;
-		spec.GPUOnly = false;
 		spec.AccelerationStructureInput = true;
 		spec.DebugName = "RT Vertices";
 		m_VertexBuffer = StorageBuffer::Create(256, spec);
@@ -161,23 +159,22 @@ namespace Lux {
 	{
 		if (!m_TLAS && !m_TLASInstanceBuffer && !m_TLASScratch)
 			return;
-		Renderer::SubmitResourceFree([as = m_TLAS, descriptor = m_TLASDescriptor, instances = m_TLASInstanceBuffer, scratch = m_TLASScratch]()
+		Renderer::SubmitResourceFree([as = m_TLAS, descriptor = m_TLASDescriptor, scratch = m_TLASScratch]()
 		{
 			const NRIInterface& api = RHIDevice::API();
 			if (descriptor)
 				api.DestroyDescriptor(descriptor);
 			if (as)
 				api.DestroyAccelerationStructure(as);
-			if (instances)
-				api.DestroyBuffer(instances);
 			if (scratch)
 				api.DestroyBuffer(scratch);
 		});
 		m_TLAS = nullptr;
 		m_TLASDescriptor = nullptr;
-		m_TLASInstanceBuffer = nullptr;
+		m_TLASInstanceBuffer.Reset();
 		m_TLASScratch = nullptr;
 		m_TLASCapacity = 0;
+		m_InstanceCount = 0;
 		m_TLASBuilt = false;
 	}
 
@@ -186,11 +183,12 @@ namespace Lux {
 		s_TuningBits = (tuning.CompactBLAS ? 1u : 0u) | (tuning.RefitSkinned ? 2u : 0u) | (tuning.UpdateTLAS ? 4u : 0u);
 	}
 
-	std::vector<RayTracingScene::InstanceInput> RayTracingScene::GatherInstances(const std::vector<const StaticMeshRenderProxy*>& proxies)
+	std::vector<RayTracingScene::InstanceInput> RayTracingScene::GatherInstances(const RenderScene& scene)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
+		const auto& materialRows = scene.GetMaterialScene().GetMaterials();
 		std::vector<InstanceInput> instances;
-		for (const StaticMeshRenderProxy* proxy : proxies)
+		for (const StaticMeshRenderProxy* proxy : scene.GetStaticMeshProxies())
 		{
 			if (!proxy || !proxy->Visible || !proxy->MeshSource || !proxy->StaticMesh)
 				continue;
@@ -237,7 +235,15 @@ namespace Lux {
 						break;
 					}
 				}
-				instances.push_back(input);
+				if (input.MaterialID < materialRows.size())
+				{
+					const GPUMaterialData& row = materialRows[input.MaterialID];
+					const float cutoff = row.Surface.z;
+					input.AlphaTested = row.Metadata.y == static_cast<uint32_t>(GPUMaterialAlphaMode::Masked)
+						&& row.TransmissionTextureIndices.y == 0 && cutoff > 0.0f
+						&& (row.TextureIndices.x != InvalidGPUTextureIndex || row.BaseColor.a < cutoff);
+				}
+				instances.push_back(std::move(input));
 			}
 		}
 		return instances;
@@ -245,37 +251,72 @@ namespace Lux {
 
 	namespace {
 
+		void ReportInvalidGeometry(const MeshSource& source, std::string_view problem)
+		{
+			static std::atomic_flag reported;
+			if (!reported.test_and_set(std::memory_order_relaxed))
+				LUX_CORE_ERROR_TAG("Renderer", "[RT] Cannot trace mesh {}. {}", static_cast<uint64_t>(source.Handle), problem);
+		}
+
 		// The vertices of one submesh in the layout the shaders read (position + uv.x, normal + uv.y); skinned when a palette is given.
-		void AppendVertices(std::vector<PackedRTVertex>& vertices, const MeshSource& source, const Submesh& submesh, const std::vector<glm::mat4>* palette)
+		bool AppendVertices(std::vector<PackedRTVertex>& vertices, const MeshSource& source, const Submesh& submesh, const std::vector<glm::mat4>* palette)
 		{
 			const auto& sourceVertices = source.GetVertices();
+			const auto& packedVertices = source.GetPackedCPUVertices();
 			const auto& influences = source.GetBoneInfluences();
+			const size_t vertexCount = sourceVertices.empty() ? packedVertices.size() : sourceVertices.size();
+			const uint64_t end = static_cast<uint64_t>(submesh.BaseVertex) + submesh.VertexCount;
+			if (end > vertexCount || (palette && end > influences.size()))
+			{
+				ReportInvalidGeometry(source, "The submesh references unavailable CPU vertices or bone influences.");
+				return false;
+			}
+
 			for (uint32_t v = 0; v < submesh.VertexCount; v++)
 			{
-				const uint32_t index = submesh.BaseVertex + v;
-				if (index >= sourceVertices.size())
+				const size_t index = static_cast<size_t>(submesh.BaseVertex) + v;
+				glm::vec3 position, normal;
+				glm::vec2 uv;
+				if (sourceVertices.empty())
 				{
-					vertices.push_back({ glm::vec4(0, 0, 0, 0), glm::vec4(0, 1, 0, 0) });
-					continue;
+					const PackedVertex& vertex = packedVertices[index];
+					position = vertex.Position;
+					normal = vertex.GetNormal();
+					uv = vertex.Texcoord;
 				}
-				glm::vec3 position = sourceVertices[index].Position;
-				glm::vec3 normal = sourceVertices[index].Normal;
-				if (palette && index < influences.size())
+				else
+				{
+					const Vertex& vertex = sourceVertices[index];
+					position = vertex.Position;
+					normal = vertex.Normal;
+					uv = vertex.Texcoord;
+				}
+				if (palette)
 				{
 					// Linear blend skinning, as Skinning.glsl: the weighted sum of the palette matrices.
 					glm::mat4 blended(0.0f);
+					float weightSum = 0.0f;
 					for (int i = 0; i < 4; i++)
 					{
 						const uint32_t bone = influences[index].BoneInfoIndices[i];
-						if (bone < palette->size())
-							blended += (*palette)[bone] * influences[index].Weights[i];
+						const float weight = influences[index].Weights[i];
+						if (weight > 0.0f && bone < palette->size())
+						{
+							blended += (*palette)[bone] * weight;
+							weightSum += weight;
+						}
 					}
-					position = glm::vec3(blended * glm::vec4(position, 1.0f));
-					normal = glm::normalize(glm::mat3(blended) * normal);
+					// As on the GPU, unweighted vertices stay in bind pose.
+					if (weightSum > 1e-6f)
+					{
+						position = glm::vec3(blended * glm::vec4(position, 1.0f));
+						normal = glm::normalize(glm::mat3(blended) * normal);
+					}
 				}
 				// w components carry the uv the raster shader uses, (u, 1 - v), for material textures.
-				vertices.push_back({ glm::vec4(position, sourceVertices[index].Texcoord.x), glm::vec4(normal, 1.0f - sourceVertices[index].Texcoord.y) });
+				vertices.push_back({ glm::vec4(position, uv.x), glm::vec4(normal, 1.0f - uv.y) });
 			}
+			return true;
 		}
 
 		nri::BottomLevelGeometryDesc MakeGeometry(nri::Buffer* vertexBuffer, nri::Buffer* indexBuffer, uint32_t vertexBase, uint32_t vertexCount, uint32_t indexBase, uint32_t indexCount)
@@ -332,12 +373,13 @@ namespace Lux {
 
 	}
 
-	bool RayTracingScene::RT_Update(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances)
+	uint64_t RayTracingScene::RT_Update(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
-		if (!RHIDevice::SupportsRayQuery())
-			return false;
-		m_UpdateCounter++;
+		const uint64_t frame = Renderer::RT_GetFrameNumber();
+		if (m_LastUpdateFrame == frame || !RHIDevice::SupportsRayQuery())
+			return m_Revision;
+		m_LastUpdateFrame = frame;
 
 		Tuning tuning;
 		const uint32_t bits = s_TuningBits.load();
@@ -370,6 +412,7 @@ namespace Lux {
 			instanceSignature = HashValue(instanceSignature, input.Roughness);
 			instanceSignature = HashValue(instanceSignature, input.Emission);
 			instanceSignature = HashValue(instanceSignature, input.MaterialID);
+			instanceSignature = HashValue(instanceSignature, input.AlphaTested);
 			if (input.Variant != 0)
 				poseSignature = HashValue(HashValue(HashValue(poseSignature, input.Source.Raw()), input.Submesh), input.PoseHash);
 		}
@@ -380,18 +423,17 @@ namespace Lux {
 
 		// Compaction swaps BLASes a few frames after their build; the TLAS then points at the new ones.
 		const bool compacted = !geometryChanged && ProcessCompaction(cb);
-		if (!geometryChanged && !instancesChanged && !compacted)
-			return false;
+		if (!geometryChanged && !instancesChanged && !compacted && (instances.empty() || IsValid()))
+			return m_Revision;
 
 		if (instances.empty())
 		{
 			ReleaseGeometry();
 			ReleaseTLAS();
-			m_InstanceCount = 0;
 			m_GeometrySignature = geometrySignature;
 			m_InstanceSignature = instanceSignature;
 			m_PoseSignature = poseSignature;
-			return true;
+			return ++m_Revision;
 		}
 
 		const bool rebuiltBLAS = geometryChanged || (poseChanged && !tuning.RefitSkinned);
@@ -401,14 +443,21 @@ namespace Lux {
 			if (rebuiltBLAS)
 				m_GeometrySignature = 0;
 			ReleaseTLAS();
-			return true;
+			return ++m_Revision;
 		}
-		BuildTLAS(cb, instances, rebuiltBLAS, compacted, tuning);
 
 		m_GeometrySignature = geometrySignature;
-		m_InstanceSignature = instanceSignature;
 		m_PoseSignature = poseSignature;
-		return instancesChanged || geometryChanged; // a compaction alone changes no image
+		const bool wasValid = IsValid();
+		if (!BuildTLAS(cb, instances, rebuiltBLAS, compacted, tuning))
+		{
+			ReleaseTLAS();
+			return wasValid ? ++m_Revision : m_Revision;
+		}
+		m_InstanceSignature = instanceSignature;
+		if (instancesChanged || geometryChanged || !wasValid)
+			m_Revision++; // A successful compaction of an otherwise unchanged scene preserves the image.
+		return m_Revision;
 	}
 
 	bool RayTracingScene::BuildGeometry(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances)
@@ -456,18 +505,24 @@ namespace Lux {
 					}
 				}
 			}
-			AppendVertices(vertices, *key.Source, submesh, palette);
+			if (!AppendVertices(vertices, *key.Source, submesh, palette))
+				return false;
+			if (static_cast<uint64_t>(submesh.BaseIndex) + submesh.IndexCount > static_cast<uint64_t>(sourceIndices.size()) * 3)
+			{
+				ReportInvalidGeometry(*key.Source, "The submesh references unavailable triangle indices.");
+				return false;
+			}
 			// Index (triangle) k covers scalar indices 3k..3k+2; BaseIndex is in scalar indices.
 			for (uint32_t i = 0; i < submesh.IndexCount; i++)
 			{
-				const uint32_t scalar = submesh.BaseIndex + i;
-				const uint32_t triangle = scalar / 3;
-				const uint32_t corner = scalar % 3;
-				uint32_t value = 0;
-				if (triangle < sourceIndices.size())
+				const size_t scalar = static_cast<size_t>(submesh.BaseIndex) + i;
+				const Index& triangle = sourceIndices[scalar / 3];
+				const size_t corner = scalar % 3;
+				const uint32_t value = corner == 0 ? triangle.V1 : (corner == 1 ? triangle.V2 : triangle.V3);
+				if (value >= submesh.VertexCount)
 				{
-					const Index& index = sourceIndices[triangle];
-					value = corner == 0 ? index.V1 : (corner == 1 ? index.V2 : index.V3);
+					ReportInvalidGeometry(*key.Source, "A triangle index is outside the submesh's vertex range.");
+					return false;
 				}
 				indices.push_back(value);
 			}
@@ -476,9 +531,13 @@ namespace Lux {
 		}
 
 		EnsureCapacity(m_VertexBuffer, static_cast<uint32_t>(vertices.size() * sizeof(PackedRTVertex)));
-		m_VertexBuffer->RT_SetData(cb, vertices.data(), static_cast<uint32_t>(vertices.size() * sizeof(PackedRTVertex)));
 		EnsureCapacity(m_IndexBuffer, static_cast<uint32_t>(indices.size() * sizeof(uint32_t)));
-		m_IndexBuffer->RT_SetData(cb, indices.data(), static_cast<uint32_t>(indices.size() * sizeof(uint32_t)));
+		if (!cb->RT_WriteBuffer(m_VertexBuffer->GetBuffer(), vertices.data(), vertices.size() * sizeof(PackedRTVertex)) ||
+			!cb->RT_WriteBuffer(m_IndexBuffer->GetBuffer(), indices.data(), indices.size() * sizeof(uint32_t)))
+		{
+			LUX_CORE_ERROR_TAG("Renderer", "[RT] Failed to upload BLAS geometry");
+			return false;
+		}
 
 		// One BLAS (one geometry) per submesh. Skinned ones can be refit; static ones compacted.
 		std::vector<nri::BottomLevelGeometryDesc> geometries(pending.size());
@@ -555,6 +614,8 @@ namespace Lux {
 
 		if (!validBuilds.empty() && scratch)
 		{
+			cb->RT_RequireBufferState(m_VertexBuffer->GetBuffer().GetTracked(), ResourceState::AccelStructBuildInput);
+			cb->RT_RequireBufferState(m_IndexBuffer->GetBuffer().GetTracked(), ResourceState::AccelStructBuildInput);
 			if (nri::CommandBuffer* commands = cb->RT_BeginNRITransfer())
 			{
 				Renderer::RT_BeginGPUPerfMarker(cb, "RTBLASBuild");
@@ -574,7 +635,15 @@ namespace Lux {
 							api.CmdResetQueries(*commands, *batch.Pool, 0, count);
 							api.CmdWriteAccelerationStructureSizes(*commands, batch.Sources.data(), count, *batch.Pool, 0);
 							api.CmdCopyQueries(*commands, *batch.Pool, 0, count, *batch.Readback, 0);
-							batch.IssuedAt = m_UpdateCounter;
+							const nri::GlobalBarrierDesc toHost{
+								{ nri::AccessBits::COPY_DESTINATION, nri::StageBits::COPY },
+								{ nri::AccessBits::HOST_READ, nri::StageBits::HOST }
+							};
+							nri::BarrierDesc barrier{};
+							barrier.globals = &toHost;
+							barrier.globalNum = 1;
+							api.CmdBarrier(*commands, barrier);
+							batch.IssuedAt = m_LastUpdateFrame;
 							batch.GeometrySignature = 0; // set by RT_Update's caller flow below
 							m_Compactions.push_back(std::move(batch));
 						}
@@ -632,8 +701,14 @@ namespace Lux {
 			BLASRecord& record = m_BLASes[refits[i].Key];
 			const Submesh& submesh = refits[i].Key.Source->GetSubmeshes()[refits[i].Key.Submesh];
 			std::vector<PackedRTVertex> vertices;
-			AppendVertices(vertices, *refits[i].Key.Source, submesh, &refits[i].Input->SkinPalette);
-			m_VertexBuffer->RT_SetData(cb, vertices.data(), static_cast<uint32_t>(vertices.size() * sizeof(PackedRTVertex)), static_cast<uint32_t>(record.VertexBase * sizeof(PackedRTVertex)));
+			if (!AppendVertices(vertices, *refits[i].Key.Source, submesh, &refits[i].Input->SkinPalette))
+				return false;
+			if (!cb->RT_WriteBuffer(m_VertexBuffer->GetBuffer(), vertices.data(), vertices.size() * sizeof(PackedRTVertex),
+				record.VertexBase * sizeof(PackedRTVertex)))
+			{
+				LUX_CORE_ERROR_TAG("Renderer", "[RT] Failed to upload skinned BLAS vertices");
+				return false;
+			}
 			geometries[i] = MakeGeometry(m_VertexBuffer->GetRHIBuffer(), m_IndexBuffer->GetRHIBuffer(), record.VertexBase, record.VertexCount, record.IndexBase, record.IndexCount);
 			builds[i] = {};
 			builds[i].dst = record.Structure;
@@ -643,6 +718,8 @@ namespace Lux {
 			builds[i].scratchBuffer = scratch;
 			builds[i].scratchOffset = scratchOffsets[i];
 		}
+		cb->RT_RequireBufferState(m_VertexBuffer->GetBuffer().GetTracked(), ResourceState::AccelStructBuildInput);
+		cb->RT_RequireBufferState(m_IndexBuffer->GetBuffer().GetTracked(), ResourceState::AccelStructBuildInput);
 		if (nri::CommandBuffer* commands = cb->RT_BeginNRITransfer())
 		{
 			Renderer::RT_BeginGPUPerfMarker(cb, "RTBLASRefit");
@@ -671,13 +748,13 @@ namespace Lux {
 		for (size_t b = 0; b < m_Compactions.size();)
 		{
 			CompactionBatch& batch = m_Compactions[b];
-			if (m_UpdateCounter < batch.IssuedAt + k_CompactionDelay)
+			if (m_LastUpdateFrame - batch.IssuedAt < Renderer::GetConfig().FramesInFlight)
 			{
 				b++;
 				continue;
 			}
 
-			// The GPU wrote the sizes at least k_CompactionDelay updates ago, so mapping does not wait.
+			// BeginFrame already waited for the slot whose submission wrote these sizes.
 			std::vector<uint64_t> sizes(batch.Keys.size(), 0);
 			if (const void* mapped = api.MapBuffer(*batch.Readback, 0, sizes.size() * sizeof(uint64_t)))
 			{
@@ -738,7 +815,7 @@ namespace Lux {
 		return swapped;
 	}
 
-	void RayTracingScene::BuildTLAS(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances, bool geometryRebuilt, bool forceRebuild, const Tuning& tuning)
+	bool RayTracingScene::BuildTLAS(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances, bool geometryRebuilt, bool forceRebuild, const Tuning& tuning)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		const NRIInterface& api = RHIDevice::API();
@@ -759,42 +836,47 @@ namespace Lux {
 			{
 				LUX_CORE_ERROR_TAG("Renderer", "[RT] Failed to create the TLAS");
 				m_TLAS = nullptr;
-				return;
+				return false;
 			}
 			if (api.CreateAccelerationStructureDescriptor(*m_TLAS, m_TLASDescriptor) != nri::Result::SUCCESS)
 			{
 				LUX_CORE_ERROR_TAG("Renderer", "[RT] Failed to create the TLAS descriptor");
-				m_TLASDescriptor = nullptr;
+				return false;
 			}
 			m_TLASCapacity = capacity;
 			m_TLASBuilt = false;
-			m_TLASInstanceBuffer = CreateRawBuffer(sizeof(nri::TopLevelInstance) * capacity, nri::BufferUsageBits::ACCELERATION_STRUCTURE_BUILD_INPUT, nri::MemoryLocation::HOST_UPLOAD, "RT TLAS Instances");
+			RHIBufferDesc instanceDesc;
+			instanceDesc.Size = sizeof(nri::TopLevelInstance) * capacity;
+			instanceDesc.IsAccelerationStructureInput = true;
+			instanceDesc.RestingState = ResourceState::AccelStructBuildInput;
+			instanceDesc.DebugName = "RT TLAS Instances";
+			m_TLASInstanceBuffer = NRIBuffer::Create(instanceDesc);
 			const uint64_t scratchSize = std::max(api.GetAccelerationStructureBuildScratchBufferSize(*m_TLAS), api.GetAccelerationStructureUpdateScratchBufferSize(*m_TLAS));
 			m_TLASScratch = CreateRawBuffer(scratchSize, nri::BufferUsageBits::SCRATCH, nri::MemoryLocation::DEVICE, "RT TLAS Scratch");
 		}
 		if (!m_TLAS || !m_TLASInstanceBuffer || !m_TLASScratch)
-			return;
+			return false;
 
 		// TLAS instances and the shader-side instance table, in the same order (instanceId = index).
 		std::vector<GPUInstance> gpuInstances(count);
-		auto* mapped = static_cast<nri::TopLevelInstance*>(api.MapBuffer(*m_TLASInstanceBuffer, 0, sizeof(nri::TopLevelInstance) * m_TLASCapacity));
-		if (!mapped)
-			return;
-		std::memset(mapped, 0, sizeof(nri::TopLevelInstance) * m_TLASCapacity);
+		std::vector<nri::TopLevelInstance> topLevelInstances(count);
 		uint32_t emitterOrdinal = 0;
 		for (uint32_t i = 0; i < count; i++)
 		{
 			const InstanceInput& input = instances[i];
 			const BLASRecord& blas = m_BLASes[KeyOf(input)];
 
-			nri::TopLevelInstance& instance = mapped[i];
+			nri::TopLevelInstance& instance = topLevelInstances[i];
 			for (int row = 0; row < 3; row++)
 				for (int column = 0; column < 4; column++)
 					instance.transform[row][column] = input.ObjectToWorld[column][row];
 			instance.instanceId = i;
 			instance.mask = 0xFF;
 			instance.shaderBindingTableRecordOffset = 0;
-			instance.flags = nri::TopLevelInstanceBits::TRIANGLE_CULL_DISABLE;
+			nri::TopLevelInstanceBits flags = nri::TopLevelInstanceBits::TRIANGLE_CULL_DISABLE;
+			if (input.AlphaTested)
+				flags |= nri::TopLevelInstanceBits::FORCE_NON_OPAQUE;
+			instance.flags = flags;
 			instance.accelerationStructureHandle = blas.Structure ? api.GetAccelerationStructureHandle(*blas.Structure) : 0;
 
 			const glm::mat3 inverse = glm::inverse(glm::mat3(input.ObjectToWorld));
@@ -805,15 +887,19 @@ namespace Lux {
 			gpu.WorldRow0 = glm::vec4(input.ObjectToWorld[0][0], input.ObjectToWorld[1][0], input.ObjectToWorld[2][0], input.ObjectToWorld[3][0]);
 			gpu.WorldRow1 = glm::vec4(input.ObjectToWorld[0][1], input.ObjectToWorld[1][1], input.ObjectToWorld[2][1], input.ObjectToWorld[3][1]);
 			gpu.WorldRow2 = glm::vec4(input.ObjectToWorld[0][2], input.ObjectToWorld[1][2], input.ObjectToWorld[2][2], input.ObjectToWorld[3][2]);
-			gpu.Info = glm::uvec4(blas.VertexBase, blas.IndexBase, input.MaterialID, input.IsEmissive() ? emitterOrdinal++ : 0xffffffffu);
+			gpu.Info = glm::uvec4(blas.VertexBase, blas.IndexBase, input.MaterialID, input.IsSampleableEmitter() ? emitterOrdinal++ : 0xffffffffu);
 			gpu.AlbedoMetal = glm::vec4(input.Albedo, input.Metalness);
 			gpu.EmissionRough = glm::vec4(input.Emission, input.Roughness);
 		}
-		api.UnmapBuffer(*m_TLASInstanceBuffer);
-
 		const uint32_t instanceBytes = count * static_cast<uint32_t>(sizeof(GPUInstance));
 		EnsureCapacity(m_InstanceBuffer, instanceBytes);
-		m_InstanceBuffer->RT_SetData(cb, gpuInstances.data(), instanceBytes);
+		if (!cb->RT_WriteBuffer(m_TLASInstanceBuffer, topLevelInstances.data(), topLevelInstances.size() * sizeof(nri::TopLevelInstance)) ||
+			!cb->RT_WriteBuffer(m_InstanceBuffer->GetBuffer(), gpuInstances.data(), instanceBytes))
+		{
+			LUX_CORE_ERROR_TAG("Renderer", "[RT] Failed to upload TLAS instances");
+			return false;
+		}
+		cb->RT_RequireBufferState(m_TLASInstanceBuffer.GetTracked(), ResourceState::AccelStructBuildInput);
 
 		// A refit keeps the tree and only moves its bounds: valid while the instance count and every BLAS stay the same.
 		const bool update = tuning.UpdateTLAS && m_TLASBuilt && !geometryRebuilt && !forceRebuild && count == m_InstanceCount;
@@ -822,7 +908,7 @@ namespace Lux {
 		build.dst = m_TLAS;
 		build.src = update ? m_TLAS : nullptr;
 		build.instanceNum = count;
-		build.instanceBuffer = m_TLASInstanceBuffer;
+		build.instanceBuffer = m_TLASInstanceBuffer.Get();
 		build.instanceOffset = 0;
 		build.scratchBuffer = m_TLASScratch;
 		build.scratchOffset = 0;
@@ -845,6 +931,11 @@ namespace Lux {
 			Renderer::RT_EndGPUPerfMarker(cb);
 			cb->RT_EndNRISegment();
 		}
+		else
+		{
+			LUX_CORE_ERROR_TAG("Renderer", "[RT] Failed to record the TLAS build");
+			return false;
+		}
 		if (update)
 		{
 			if (m_TLASUpdates++ == 0)
@@ -854,6 +945,7 @@ namespace Lux {
 			m_TLASRebuilds++;
 		m_TLASBuilt = true;
 		m_InstanceCount = count;
+		return true;
 	}
 
 }

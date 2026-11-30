@@ -582,6 +582,8 @@ namespace Lux {
 	{
 		ApplySceneRayTracingSettings();
 		Init();
+		if (m_Scene)
+			RefreshLightmap();
 	}
 
 	SceneRenderer::~SceneRenderer()
@@ -599,6 +601,7 @@ namespace Lux {
 		LUX_CORE_ASSERT(!m_Active, "Cannot change scene while rendering");
 		m_Scene = scene;
 		ApplySceneRayTracingSettings();
+		m_ClearGIProbes |= m_GIProbesActive;
 		if (m_LightmapRects)
 			RefreshLightmap();
 	}
@@ -610,10 +613,12 @@ namespace Lux {
 		m_Options.PathTracerMaxBounces = settings.MaxBounces;
 		m_Options.PathTracerTargetSamples = settings.TargetSamples;
 		m_Options.PathTracerReconstruction = settings.RayReconstruction;
+		m_Options.PathTracerFireflyClamp = settings.FireflyClamp;
 		m_Options.PathTracerResetCounter++;
 		const auto gi = m_Scene ? m_Scene->GetRayTracedGISettings() : SceneRayTracedGISettings{};
 		m_Options.EnableRTGI = gi.Enabled;
 		m_Options.RTGINRD = gi.UseNRD;
+		m_Options.RTGIRadianceCascades = gi.RadianceCascades;
 	}
 
 	void SceneRenderer::InitOptions()
@@ -2137,26 +2142,15 @@ namespace Lux {
 			{
 				// Baked indirect diffuse inputs: zeroed (no lightmap) until a lightmap is set; never null, so the pass validates.
 				StorageBufferSpecification lightmapSpec;
-				lightmapSpec.GPUOnly = false;
 				lightmapSpec.DebugName = "Lightmap Rects";
-				m_LightmapRects = StorageBuffer::Create(256, lightmapSpec);
+				constexpr std::array<uint32_t, 64> emptyLightmap{};
+				m_LightmapRects = StorageBuffer::Create(sizeof(emptyLightmap), lightmapSpec, emptyLightmap.data());
 				lightmapSpec.DebugName = "Lightmap Atlas";
-				m_LightmapAtlas = StorageBuffer::Create(256, lightmapSpec);
-				for (const Ref<StorageBuffer>& buffer : { m_LightmapRects, m_LightmapAtlas })
-				{
-					if (void* mapped = buffer->GetBuffer().Map(0, 256))
-					{
-						std::memset(mapped, 0, 256);
-						buffer->GetBuffer().Unmap();
-					}
-				}
-				lightmapSpec.DebugName = "GI Probes";
-				m_GIProbes = StorageBuffer::Create(256, lightmapSpec);
-				if (void* mapped = m_GIProbes->GetBuffer().Map(0, 256))
-				{
-					std::memset(mapped, 0, 256);
-					m_GIProbes->GetBuffer().Unmap();
-				}
+				m_LightmapAtlas = StorageBuffer::Create(sizeof(emptyLightmap), lightmapSpec, emptyLightmap.data());
+				StorageBufferSpecification probeSpec;
+				probeSpec.DebugName = "GI Probes";
+				constexpr std::array<glm::vec4, 3> emptyProbes{};
+				m_GIProbes = StorageBuffer::Create(sizeof(emptyProbes), probeSpec, emptyProbes.data());
 				SetRenderPassInputIfValid(m_GeometryPass, "GIProbes", m_GIProbes);
 				SetRenderPassInputIfValid(m_GeometryPass, "LightmapRects", m_LightmapRects);
 				SetRenderPassInputIfValid(m_GeometryPass, "LightmapAtlas", m_LightmapAtlas);
@@ -4436,6 +4430,9 @@ namespace Lux {
 		const RenderGraph::ResourceHandle pointLightIndexList = addBuffer("Point Light Index List", m_SBSPointLightIndexList);
 		const RenderGraph::ResourceHandle spotLightIndexList = addBuffer("Spot Light Index List", m_SBSSpotLightIndexList);
 		const RenderGraph::ResourceHandle clusterLightCounter = addBuffer("Cluster Light Counter", m_SBSClusterLightCounter);
+		const RenderGraph::ResourceHandle giProbes = m_GIProbes ? m_RenderGraph.AddExternalBuffer({ graphName("GI Probes"), {}, m_GIProbes }) : RenderGraph::InvalidResource;
+		const RenderGraph::ResourceHandle lightmapRects = m_LightmapRects ? m_RenderGraph.AddExternalBuffer({ graphName("Lightmap Rects"), {}, m_LightmapRects }) : RenderGraph::InvalidResource;
+		const RenderGraph::ResourceHandle lightmapAtlas = m_LightmapAtlas ? m_RenderGraph.AddExternalBuffer({ graphName("Lightmap Atlas"), {}, m_LightmapAtlas }) : RenderGraph::InvalidResource;
 
 		std::vector<RenderGraph::ResourceHandle> directionalShadowOutputs = { addTexture("Directional Shadow Atlas", m_ShadowMapImage) };
 		std::vector<RenderGraph::ResourceHandle> spotShadowOutputs = { addTexture("Spot Shadow Atlas", m_SpotShadowMapImage) };
@@ -4558,7 +4555,9 @@ namespace Lux {
 			std::vector<RenderGraph::ResourceHandle> gbufferWrites = gbufferOutputs;
 			appendResources(gbufferWrites, sceneColorOutputs);
 			addPass("GBuffer", gbufferReads, gbufferWrites, RenderGraph::PassFlags::Graphics, makeExecute(&SceneRenderer::GBufferPass),
-				{ { visibleObjectIndexes, AccessKind::StorageRead }, { indirectArgs, AccessKind::IndirectArgs } });
+				{ { visibleObjectIndexes, AccessKind::StorageRead }, { indirectArgs, AccessKind::IndirectArgs },
+					{ lightmapRects, AccessKind::StorageReadWrite }, { lightmapAtlas, AccessKind::StorageRead },
+					{ giProbes, m_ClearGIProbes || (m_GIProbesActive && !m_Options.EnableRealtimeGI) ? AccessKind::StorageReadWrite : AccessKind::StorageRead } });
 		}
 
 		// GTAO runs on GBuffer depth/normals, before deferred lighting: the AO composite resolves it to a
@@ -4755,7 +4754,8 @@ namespace Lux {
 
 		// Realtime GI: the probe volume update, read by the G-buffer pass (a frame late is fine: the probes blend over time).
 		if (m_Options.EnableRealtimeGI && RHIDevice::SupportsRayQuery())
-			addPass("GI Probes", sceneColorCurrent, {}, static_cast<RenderGraph::PassFlags>(static_cast<uint32_t>(RenderGraph::PassFlags::Compute) | static_cast<uint32_t>(RenderGraph::PassFlags::UntrackedResources) | static_cast<uint32_t>(RenderGraph::PassFlags::NeverCull)), makeExecute(&SceneRenderer::RealtimeGIPass));
+			addPass("GI Probes", sceneColorCurrent, {}, static_cast<RenderGraph::PassFlags>(static_cast<uint32_t>(RenderGraph::PassFlags::Compute) | static_cast<uint32_t>(RenderGraph::PassFlags::UntrackedResources) | static_cast<uint32_t>(RenderGraph::PassFlags::NeverCull)),
+				makeExecute(&SceneRenderer::RealtimeGIPass), { { giProbes, AccessKind::StorageReadWrite } });
 
 		// Lightmap bake (editor action): runs only while one is in progress, after the raster frame it samples the scene from.
 		if (IsLightmapBaking())
@@ -5414,6 +5414,17 @@ namespace Lux {
 		return true;
 	}
 
+	Ref<RayTracingScene::InstanceSnapshot> SceneRenderer::GetRayTracingInstances()
+	{
+		if (!m_FrameRayTracingInstances)
+		{
+			auto instances = m_SubmittedRenderScene ? RayTracingScene::GatherInstances(*m_SubmittedRenderScene)
+				: std::vector<RayTracingScene::InstanceInput>{};
+			m_FrameRayTracingInstances = Ref<RayTracingScene::InstanceSnapshot>::Create(std::move(instances));
+		}
+		return m_FrameRayTracingInstances;
+	}
+
 	void SceneRenderer::BeginScene(const SceneRendererCamera& camera)
 	{
 		LUX_PROFILE_FUNCTION("SceneRenderer::BeginScene");
@@ -5432,6 +5443,7 @@ namespace Lux {
 		m_ShadowCascadeFrustumCount = 0;
 		m_SpotShadowFrustumCount = 0;
 		m_SubmittedRenderScene = nullptr;
+		m_FrameRayTracingInstances = nullptr;
 		m_ParticleDraws.clear();
 		m_ParticleInstances.clear();
 		m_ParticleTextures.clear();
@@ -9995,12 +10007,12 @@ namespace Lux {
 			m_RTAreaLightPass->SetInput("u_GBufferMetalRoughAO", GetGeometryMetalRoughOutput());
 			m_RTAreaLightPass->SetInput("u_GBufferMaterialObjectID", GetGeometryMaterialIDOutput());
 			const uint32_t rays = std::clamp(m_Options.RTAreaShadowRays, 1u, 32u);
-			auto instances = RayTracingScene::GatherInstances(m_SubmittedRenderScene->GetStaticMeshProxies());
+			const auto instanceSnapshot = GetRayTracingInstances();
 			Renderer::Submit([cb = m_CommandBuffer, scene = m_RayTracingScene, rtPass = m_RTAreaLightPass,
 				rtMaterial = m_RTAreaLightMaterial, shadowMapPass = m_AreaLightPass, shadowMapMaterial = m_AreaLightMaterial,
-				rays, glassFlags, instances = std::move(instances)]() mutable
+				rays, glassFlags, instanceSnapshot]() mutable
 			{
-				scene->RT_Update(cb, instances);
+				scene->RT_Update(cb, instanceSnapshot->Instances);
 				if (scene->IsValid())
 				{
 					rtPass->Prepare();

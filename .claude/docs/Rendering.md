@@ -442,9 +442,10 @@ coordinates in the vertex stage and keep the depth bias only.
 
 **Mesh vertices reach the GPU as `PackedVertex` (28 bytes, `Renderer/Mesh.h`).** Position (float3), the
 tangent frame as a unit quaternion in four snorm16 values ("QTangent", the binormal's handedness in
-the sign of `w`) and the UV (float2); `MeshSource` packs it when it creates the vertex buffer, and the
-CPU keeps the full 56-byte `Vertex` (physics, picking, the mesh caches and runtime packs, which are
-unchanged). The mesh layout in `SceneRenderer` is `a_Position` Float3, `a_QTangent` `Short4N`
+the sign of `w`) and the UV (float2). `MeshSource` packs it when it creates the vertex buffer. The
+editor retains the full 56-byte `Vertex` for authoring and serialization. Shader-capable ray-query
+players retain the packed vertices and skin influences for their BLAS builds. Other players retain
+positions and indices for physics and acoustics. The mesh layout in `SceneRenderer` is `a_Position` Float3, `a_QTangent` `Short4N`
 (RGBA16_SNORM), `a_TexCoord` Float2 at locations 0–2; every shader on it declares exactly those, and
 the ones that need the frame call `QTangent_ToTBN` (`Include/GLSL/QTangent.glslh`, columns tangent,
 binormal, normal). The mesh-shader prepass reads the buffer raw at `MESH_VERTEX_STRIDE` 7 floats (UV at
@@ -634,13 +635,11 @@ The model:
   open, fixed when it is created: the desc's `keepInitialState` initial state (`ImageUsage::Texture`
   → `ShaderResource`, `Attachment` → `RenderTarget`/`DepthWrite`, `Storage` → `UnorderedAccess`,
   vertex/index buffers → `VertexBuffer`/`IndexBuffer`, GPU-only storage → `UnorderedAccess`,
-  swapchain images → `Present`). A texture is created undefined: `NRITexture::Create` and
-  `RHISwapChain::Create` record its first transition into its resting state in the upload batch
-  (`UploadContext::InitializeTexture`), which is submitted before any command buffer that could use
-  it (NVRHI did the same from `Common` on a texture's first command list). `RHISwapChain::Destroy`
-  flushes the batch before it destroys the images, which would otherwise invalidate the batch and
-  every upload in it. The tracker names a resource by its tracked description
-  (`NRITexture`/`NRIBuffer::GetTracked`, `ImageInfo::Tracked`,
+  swapchain images → `Present`). A texture is created undefined. `NRITexture::Create` records its
+  first transition in the upload batch (`UploadContext::InitializeTexture`), which is submitted
+  before any command buffer that could use it. A swapchain image's first transition runs on
+  graphics in the same submission that waits for its first acquire. The tracker names a resource
+  by its tracked description (`NRITexture`/`NRIBuffer::GetTracked`, `ImageInfo::Tracked`,
   `RHISwapChain::GetCurrentTrackedBackBuffer`), whose handle is the NRI texture or buffer.
   CPU-visible buffers are untracked. Each `RenderCommandBuffer` owns a tracker; resources enter it at
   their resting state and `RT_End` returns them there.
@@ -715,7 +714,10 @@ context see the same device NRI drives.
     `GetNRIColorFormat`.
   - **Semaphores:** a ring of acquire semaphores, `max(images, maxFramesInFlight + 1)` long, so
     one is reused only after the frame that waited for it completed; one present semaphore per
-    image.
+    image. The first graphics submission targeting a freshly acquired image waits on the acquire
+    semaphore. On the first acquire of each image, this submission also prepends a pre-recorded
+    transition from undefined to `Present`. The swapchain owns that transition separately from
+    the shared upload batch.
   - **Out of date:** NRI returns `OUT_OF_DATE` from an acquire or present without logging it (fork
     patch LUX-3), and the swapchain flags `NeedsRecreate`. `Window::ProcessEvents` rebuilds the
     main window's; `ImGuiLayer::End` rebuilds a platform window's. NRI reports a suboptimal
@@ -773,10 +775,11 @@ context see the same device NRI drives.
   queue wait for (added waits go with that queue's next command buffer submission, not with the
   upload batch flushed ahead of it), what `RT_WaitForCompletion` blocks on, and what frame pacing
   (`Renderer::RT_BeginFrame`, `RHISwapChain::Present`) waits for. A binary semaphore wait is
-  passed with the submission that needs it: the swapchain hands out its acquire semaphore once per
-  frame (`TakeAcquireSemaphore`), to the first command buffer that draws to the back buffer, and
-  `Present` waits for it itself when nothing did, in the signal-only submission that also signals
-  the present semaphore. A queue the device does not have (no dedicated compute family) records on graphics.
+  passed with the submission that needs it. `RenderCommandBuffer::RT_Submit` submits back-buffer
+  work through `RHISwapChain::RT_Submit`, which supplies the acquire wait and any initial image
+  transition. If a frame did not submit back-buffer work, the present submission handles both and
+  signals the present semaphore. A queue the device does not have (no dedicated compute family)
+  records on graphics.
   Device selection requires the primary graphics family to support compute and presentation
   (presentation is omitted for headless devices). Dedicated compute/transfer families are
   optional and remain absent in NRI when unavailable; they are never aliases of graphics.
@@ -1488,19 +1491,38 @@ GPU runs. With every ray-traced option off the frame is bit-identical to before 
   `Dimension == ShaderResource::k_AccelerationStructureDimension` (255), so the `.refl` cache and shader-pack
   formats did not change. `RHIShader` turns them into `nri::DescriptorType::ACCELERATION_STRUCTURE` ranges.
 - **`RayTracingScene`** (`Renderer/RayTracing/`). One BLAS per (mesh source, submesh), one TLAS instance per drawn
-  submesh, plus SSBOs (`RTVertices`, `RTIndices`, `RTInstances`) at set 1 bindings 60-62. Inputs are gathered on the
-  main thread (`GatherInstances`: materials and meshes are asset objects), built on the render thread
-  (`RT_Update`) into the frame command buffer. Skinned meshes use per-instance geometry and in-place pose refits.
-  Its `StorageBuffer`s are stable objects
-  that `Resize` in place, so descriptor sets rebake by themselves. Builds end in an NRI global barrier; AS memory is
-  freed through `Renderer::SubmitResourceFree`.
+  submesh, plus SSBOs (`RTVertices`, `RTIndices`, `RTInstances`) at set 1 bindings 60-62. The first
+  ray-traced pass in a `SceneRenderer` frame gathers inputs from the submitted render scene on main.
+  Each queued pass retains the same immutable snapshot through `Ref<RayTracingScene::InstanceSnapshot>`.
+  `BeginScene` drops the renderer's previous snapshot while queued work keeps its own reference.
+  `RT_Update` records builds on the render thread. Skinned meshes use per-instance geometry and in-place pose refits.
+  Its `StorageBuffer`s are stable objects that `Resize` in place, so descriptor sets rebake by themselves.
+  Vertex/index and TLAS instance uploads use the render command buffer's staging path and
+  transition to `AccelStructBuildInput` before a build or refit. The build barrier orders traversal,
+  and graphics frame-slot retirement makes compaction readback safe. Every ray-traced pass
+  reads the same scene revision for that frame's render packet. AS memory retires through
+  `Renderer::SubmitResourceFree`.
 - **Path tracer** (`PathTracePass.cpp`, `Shaders/PathTracing/PathTrace.glsl`). A graph pass added after Particles only
   while `SceneRendererOptions::EnablePathTracer` is on: it accumulates a running mean (RGBA32F, one sample per frame,
   restarting when the scene, camera, lights or settings change) and `Renderer::RT_CopyImage`s the result into scene
   colour, so bloom, exposure and tone mapping apply as usual. NEE samples directional, point, spot, area and
   emissive mesh lights. BSDF continuation uses the engine material rows and bindless textures. The environment
   uses the scene's radiance map when available. The shader is loaded on first use and needs a shader
-  compiler. Enable, bounce count, sample target and Ray Reconstruction are stored with the scene.
+  compiler. Enable, bounce count, sample target, firefly clamp and Ray Reconstruction are stored
+  with the scene. The shared primary-ray code uses camera position and angular pixel footprints
+  for perspective, or near-plane origins and fixed world-space pixel footprints for orthographic.
+  Adaptive and noise views use running mean and squared deviations for luminance. Other modes
+  allocate a single placeholder texel and skip variance traffic. Diff statistics use host-visible
+  transfers read back from retired command-buffer frame slots. For an automated linear-HDR
+  reference, `PTRawHDR=1` captures the accumulated RGBA32F image before post-processing. Alpha
+  carries the actual sample count per pixel. `PrimaryCamera=1` uses the scene's authored camera
+  projection and transform.
+  Rough transmissive dielectrics sample visible GGX microfacet normals and apply Smith masking
+  to Fresnel reflection and refraction. Nearly smooth materials use the smooth interface.
+  Ordinary masked rows use the raster alpha cutoff and opacity with ray-cone texture sampling.
+  The shared BLAS stays opaque. Its masked TLAS instances opt into triangle confirmation.
+  Masked emitters contribute through traced hits. Shader execution reordering selects the
+  compute path while those instances require alpha tests.
   Its original bindings occupy set 1, 60–66.
 - **Checks.** `python tests/rendering/run_ray_query_spike.py` (raw Vulkan, analytic hit distances);
   `python tests/rendering/run_path_trace_check.py` (Cornell colour bleeding, white furnace, convergence, through the
@@ -1524,14 +1546,16 @@ GPU runs. With every ray-traced option off the frame is bit-identical to before 
   stores the choice in the asset registry. Chart copies preserve the source attributes and bone weights,
   and export carries the generated UV1 stream. Golden captures opt in before opening the project with `AutoUnwrap=1`.
 - `PathTraceBake.glsl` adds one cosine-weighted path per texel per frame (shared kernel `Include/GLSL/PathTraceCommon.glslh`),
-  storing the mean incident radiance. Result: gutter-dilated, saved as `<project assets>/Lightmaps/<scene name>.lxlm`
-  (`LightmapData`), loaded again by `SceneRenderer::SetScene`. Editor export copies those sidecars
-  into the exported assets, where the runtime resolves them by scene name.
+  storing the mean incident radiance in a tracked GPU buffer. The dispatch spans both atlas axes to fit the Vulkan workgroup
+  limit at large atlas sizes. After the final sample, a graphics-queue copy publishes its completion value and a transfer-to-host
+  barrier makes the data visible to the CPU. The editor polls completion before denoising and dilating the gutters. It saves
+  `<project assets>/Lightmaps/<scene name>.lxlm` (`LightmapData`). Editor export copies
+  those sidecars into the exported assets, where the runtime resolves them by scene name.
 - Use: `GBuffer_Static.glsl` adds `albedo * (1 - metalness) * lightmap` to the emissive target. Inputs are two storage
   buffers bound to the G-buffer pass at set 2, bindings 71 (`LightmapRects`: `[0]` atlas size, `[1 + GPU-scene instance ID]`
-  rect) and 72 (`LightmapAtlas`: RGBA16F as `uvec2`). Zero rects mean no lightmap; the frame is bit-identical to before
-  (checked with `LowSun`). Trap found: a host-visible `StorageBuffer` rewrites its *whole* local copy, so always upload the
-  full size zero-padded (stale bytes read as rectangles caused a device-lost). The shader also bounds-checks both buffers.
+  rect) and 72 (`LightmapAtlas`: RGBA16F as `uvec2`). The renderer loads the sidecar on startup and scene attachment.
+  The shared upload batch stages the atlas before the first use, and the previous allocation retires with its GPU frames.
+  The G-buffer command buffer stages changed rectangles and zeroes unused slots. The shader bounds-checks both buffers.
 - `tests/rendering/run_path_trace_check.py` bakes the Cornell box and asserts that the lightmapped raster frame is closer to
   the path tracer than the unlit one (MAE 0.136 -> 0.113).
 
@@ -1542,9 +1566,12 @@ a 16x8x16 probe grid over the static meshes' bounds, each probe tracing `Realtim
 path kernel, projected onto L1 spherical harmonics and blended into its history (hysteresis; the blend is per probe, never
 screen-space, so camera motion cannot ghost; the first frames after a scene or light change replace the history). `GBuffer_Static.glsl`
 trilinearly samples the grid (`GIProbes`, set 2 binding 73) as indirect diffuse. Distance moments weight probe
-visibility, and cells inside geometry update less frequently. The probe buffer's header is written through
-`NRIBuffer::Map`, never `SetData`, because a host-visible `StorageBuffer` re-uploads its whole CPU copy and would erase the
-GPU-written probes. Switching it off clears the grid's valid flag (`SyncRealtimeGI`); the frame is then bit-identical to before.
+visibility, and cells inside geometry update less frequently. When every neighboring probe is occluded,
+the contribution fades out to keep rejected light from reappearing. The golden-only
+`GIProbeVisibility=0` override isolates the visibility weighting in matched captures. The header and coefficients share a
+tracked GPU buffer. The render command buffer uploads only the header when the grid resets and
+orders it with raster reads and compute updates. Switching it off clears the grid's valid flag
+before the G-buffer reads it.
 
 Adaptive placement (`GIProbeAdaptive=1`) starts on the uniform lattice. It records an exponentially
 weighted squared radiance residual in the second SH coefficient's unused `w` field. After 32
@@ -1552,8 +1579,8 @@ updates, a dispatch redistributes the existing planes toward intervals with high
 greater differences between neighboring probes. The outer planes stay fixed, and moved probes
 restart their history. Header `[2].w` enables the buffer tail, which holds a validity flag followed
 by the X, Y and Z plane coordinates in grid units. The G-buffer finds the bracketing planes before
-interpolating, and uses those same positions for visibility. GPU barriers order the placement and
-probe updates with fragment reads of this CPU-visible buffer.
+interpolating, and uses those same positions for visibility. The tracked storage buffer orders
+placement and probe updates with fragment reads.
 
 ### Ray-tracing sampling, reuse and acceleration-structure tuning (opt-in)
 
@@ -1574,11 +1601,32 @@ Each item has its own `SceneRendererOptions` switch and its own check in `tests/
 
 `SceneRendererOptions::EnableRTGI` adds the graph pass "RTGI" (`RayTracing/RTGI.cpp`, `RTGITrace.glsl`, `RTGIFilter.glsl`) after
 the raster lighting and before the path tracer. `RTGITrace` finds the visible surface with a primary ray,
-then traces one cosine-weighted indirect path per pixel. The standard spatial filter uses normal and
+then traces one cosine-weighted indirect path per pixel. Nonfinite path samples are discarded before
+they reach the temporal history or ReSTIR reservoirs. The standard spatial filter uses normal and
 distance weights. The temporal denoiser reprojects the previous frame and uses its variance to guide filtering.
-Half-resolution RTGI reconstructs the filtered signal at full resolution using raster depth, normals and
-material colour. Optional NRD RELAX consumes ray guides at set 1 bindings 181–185. Each route adds
+Orthographic trace rays start at the matching near-plane pixel and stop contributing at the far plane.
+Reprojection compares distance from the near plane in orthographic views. Half-resolution RTGI
+reconstructs the filtered signal using raster depth, normals and material colour for either projection.
+Optional NRD RELAX consumes perspective ray guides at set 1 bindings 181–185. Its normal and
+linear roughness image is `RGBA16_UNORM`, matching both the shader's `rgba16` storage layout and the
+SDK's normal encoding. GPUs without sampled and storage support for the guide formats use the Lux
+denoiser. NRD clears new history resources once and discards history on subsequent resets. Each route adds
 `albedo * (1 - metalness) * E` to scene colour before copying it back with `Renderer::RT_CopyImage`.
+
+Golden captures can exercise window changes with `--options WindowCycle=<frame>`: from that scene frame the window shrinks, minimizes for two seconds (restored from `GoldenCapture::OnIdleTick`, since a minimized window runs no layer updates), restores and returns to its first size. Run it in Debug with `--sync-validation` under `--threading single` and `multi`.
+
+#### Radiance cascades (`RTGIRadianceCascades`)
+
+A second trace stage for the same RTGI pass (`RayTracing/RadianceCascades.{h,cpp}`, `RadianceCascadeProbes/Trace/Resolve.glsl`,
+`RadianceCascadeCommon.glslh`; design and limits in `docs/RADIANCE_CASCADES.md`). It replaces `RTGITrace` when set, takes precedence over
+ReSTIR GI reuse and NRD, and feeds the unchanged `RTGIFilter`/temporal denoiser/upscale/composite chain through `o_RTGIAccum`, `o_RTGIAlbedo`
+and `o_RTGINormal`. It is a realtime diffuse GI approximation (one bounce of next-event-estimated direct light at ray hits, interval-limited
+rays, bilinear merging), not path tracing, and it is saved with the scene (`RayTracedGI.RadianceCascades`).
+
+- Probes sit on the pixel grid (`Spacing << level` px) and hold a `(4 << level)^2` octahedral tile, so each level traces the same ray count; level `i` traces `[0, r0*4^i]` from the probe (starting at the probe keeps a parent from beginning past a thin wall between it and the child) and the last level is open-ended and sees the environment.
+- Passes: `RCProbes` (primary-ray probe positions into an atlas), `RCLinks` (segment-ray visibility of each probe's four parents), `RCTraceEven/Odd` (one dispatch per level from the last to 0, two pass objects ping-ponging two cascade images), `RCResolve` (per pixel, depth/normal-weighted 4-probe cosine integral into the RTGI images).
+- Shared push constants: `Counts.z` packs level/levels/log2 tile/spacing, `MediumCenter.w` is r0 (`RadianceCascades::PackConfig`). Bindings are set 1 binding 200-208. `g_TraceTMax` in `PathTraceCommon.glslh` limits `TraceClosest` to the interval; every other caller keeps 1e30.
+- Probe, cascade and resolve images exist only while the mode is on, so the off state costs nothing. Fog, glass and subsurface transport are not part of the cascades.
 
 ### Texture residency
 

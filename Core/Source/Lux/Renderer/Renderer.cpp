@@ -1656,8 +1656,13 @@ namespace Lux {
 		Ref<Framebuffer> framebuffer = pipeline->GetSpecification().TargetFramebuffer;
 		const std::string& passName = renderPass.GetSpecification().DebugName;
 
+		// The runtime records its frame before the render thread knows whether acquire succeeded.
+		const bool hasAttachments = framebuffer->HasNRIAttachments();
+		if (framebuffer->GetSpecification().SwapChainTarget && !hasAttachments)
+			return false;
+
 		RenderCommandBuffer::NRIRenderPassDesc desc;
-		const char* problem = !framebuffer->HasNRIAttachments() ? "its framebuffer has no NRI attachments"
+		const char* problem = !hasAttachments ? "its framebuffer has no NRI attachments"
 			: framebuffer->HasStaleAttachments() ? "its framebuffer has stale attachments"
 			: RT_FillNRIPassPipeline(renderPass, *pipeline, desc);
 

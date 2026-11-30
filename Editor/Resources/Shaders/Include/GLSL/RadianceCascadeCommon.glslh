@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2025-2026 starbounded-dev
+
+#ifndef LUX_RADIANCE_CASCADE_COMMON_GLSLH
+#define LUX_RADIANCE_CASCADE_COMMON_GLSLH
+
+// Screen-space radiance cascades for diffuse GI (docs/RADIANCE_CASCADES.md). Included after PathTraceCommon.glslh.
+//
+// Cascade i holds probes every (Spacing << i) pixels. Each probe stores an octahedral tile of (4 << i) x (4 << i) cells, so
+// the tile edge is n_i = 4 << i and the probe count falls by 4 as the direction count rises by 4: every level holds the same number
+// of rays. Level i traces the world-space interval [0, r0 * 4^i] (the last level runs to infinity) and is merged with the radiance of the four surrounding level i+1 probes: L = L_interval + T_interval * L_parent.
+// Level 0 is then cosine-integrated at every pixel.
+//
+// Push constants are the shared PathTracePush: Counts.z packs the cascade configuration (RCGetConfig), MediumCenter.w is r0.
+
+struct RCConfig
+{
+	uint Level;    // cascade being traced (trace pass)
+	uint Levels;   // cascade count
+	uint Log2Tile; // log2 of the level-0 octahedral tile edge
+	uint Spacing;  // level-0 probe spacing in pixels
+};
+
+RCConfig RCGetConfig()
+{
+	const uint z = u_Push.Counts.z;
+	RCConfig c;
+	c.Level = z & 0xffu;
+	c.Levels = (z >> 8) & 0xffu;
+	c.Log2Tile = (z >> 16) & 0xfu;
+	c.Spacing = (z >> 20) & 0xffu;
+	return c;
+}
+
+float RCBaseInterval() { return max(u_Push.MediumCenter.w, 1e-3); }
+
+uvec2 RCProbeGrid(uint level, uint spacing0)
+{
+	const uvec2 base = (u_Push.SizeFrameBounces.xy + spacing0 - 1u) / spacing0;
+	return (base + ((1u << level) - 1u)) >> level;
+}
+
+// Probe (0, 0) of a level in the probe atlas: level 0 fills the top block, the other levels sit side by side in the bottom block.
+ivec2 RCAtlasOrigin(uint level, uint spacing0)
+{
+	if (level == 0u)
+		return ivec2(0);
+	int x = 0;
+	for (uint i = 1u; i < level; i++)
+		x += int(RCProbeGrid(i, spacing0).x);
+	return ivec2(x, int(RCProbeGrid(0u, spacing0).y));
+}
+
+// The level and probe a probe-atlas texel holds; level -1 for padding texels.
+void RCDecodeAtlas(ivec2 texel, RCConfig cfg, out int level, out ivec2 probe)
+{
+	level = -1;
+	probe = ivec2(0);
+	const uvec2 grid0 = RCProbeGrid(0u, cfg.Spacing);
+	if (texel.y < int(grid0.y))
+	{
+		if (texel.x < int(grid0.x))
+		{
+			level = 0;
+			probe = texel;
+		}
+		return;
+	}
+	const ivec2 local = ivec2(texel.x, texel.y - int(grid0.y));
+	int x0 = 0;
+	for (uint i = 1u; i < cfg.Levels; i++)
+	{
+		const uvec2 grid = RCProbeGrid(i, cfg.Spacing);
+		if (local.x >= x0 && local.x < x0 + int(grid.x) && local.y < int(grid.y))
+		{
+			level = int(i);
+			probe = ivec2(local.x - x0, local.y);
+			return;
+		}
+		x0 += int(grid.x);
+	}
+}
+
+// True when the straight segment between two probe surface points is unobstructed. Merging across a wall thinner than the parent spacing
+// would otherwise pull radiance from the far side (the plane test cannot see a wall between two points of the same floor).
+bool RCSegmentVisible(vec3 a, vec3 na, vec3 b, vec3 nb)
+{
+	const vec3 from = a + na * 2e-3;
+	const vec3 to = b + nb * 2e-3;
+	const vec3 delta = to - from;
+	const float len = length(delta);
+	if (len < 1e-3)
+		return true;
+	return !Occluded(from, delta / len, len - 1e-3);
+}
+
+// Every level traces from the probe (start 0). Classic cascades start level i at the end of level i-1, but a parent probe sits up to half its
+// spacing from the child and its first ray segment would then begin past a thin occluder between them (the wall is closer than the start
+// distance), so the parent sees light the child cannot. Starting at the probe costs longer rays and never double counts: a hit ends the ray.
+float RCIntervalStart(uint level, float r0)
+{
+	return 0.0;
+}
+
+float RCIntervalEnd(uint level, uint levels, float r0)
+{
+	return level + 1u >= levels ? 1.0e30 : r0 * float(1u << (2u * level));
+}
+
+// Octahedral direction from a [0, 1]^2 coordinate. A cell of an n x n tile contains exactly four cells of the 2n x 2n tile.
+vec3 RCOctDecode(vec2 f)
+{
+	f = f * 2.0 - 1.0;
+	vec3 n = vec3(f.x, 1.0 - abs(f.x) - abs(f.y), f.y);
+	const float t = clamp(-n.y, 0.0, 1.0);
+	n.x += n.x >= 0.0 ? -t : t;
+	n.z += n.z >= 0.0 ? -t : t;
+	return normalize(n);
+}
+
+// Depth and normal aware weight between a receiver (P, N) and a probe (Pp, Np). tolerance is about the world distance between probes;
+// planes further apart than that are rejected, so probes behind an edge do not leak onto the receiver.
+float RCProbeWeight(vec3 P, vec3 N, float tolerance, vec3 Pp, vec3 Np)
+{
+	const float plane = abs(dot(N, Pp - P)) / max(tolerance, 1e-4);
+	const float agree = max(dot(N, Np), 0.0);
+	return exp(-plane * plane) * agree * agree * agree * agree;
+}
+
+#endif

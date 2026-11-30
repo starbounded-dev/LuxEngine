@@ -21,26 +21,7 @@
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
 #include <PathTraceCommon.glslh>
-
-// Identical to the Camera block in Buffers.glslh (same (set,binding), same name).
-layout(std140, set = 2, binding = 0) uniform Camera
-{
-	mat4 ViewProjectionMatrix;
-	mat4 InverseViewProjectionMatrix;
-	mat4 ProjectionMatrix;
-	mat4 InverseProjectionMatrix;
-	mat4 ViewMatrix;
-	mat4 InverseViewMatrix;
-	vec2 NDCToViewMul;
-	vec2 NDCToViewAdd;
-	vec2 DepthUnpackConsts;
-	vec2 CameraTanHalfFOV;
-	mat4 UnjitteredViewProjectionMatrix;
-	mat4 PreviousViewProjectionMatrix;
-	vec2 Jitter;
-	vec2 PreviousJitter;
-	int IsOrthographic;
-} u_Camera;
+#include <PathTraceCamera.glslh>
 
 layout(rgba16f, set = 1, binding = 90) uniform image2D o_RTGIAccum;
 layout(rgba16f, set = 1, binding = 91) uniform writeonly image2D o_RTGIAlbedo;
@@ -72,16 +53,15 @@ void main()
 	g_Rng = PCG(pixel.x + PCG(pixel.y + PCG(frame * 6151u + 11u)));
 	const bool historyValid = u_Push.Counts.z != 0u;
 
-	vec2 uv = (vec2(pixel) + vec2(0.5)) / vec2(size);
-	vec2 ndc = vec2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
-	vec4 viewPoint = u_Camera.InverseProjectionMatrix * vec4(ndc, 1.0, 1.0);
-	vec3 viewDir = normalize(viewPoint.xyz / viewPoint.w);
-	vec3 origin = u_Camera.InverseViewMatrix[3].xyz;
-	vec3 dir = normalize((u_Camera.InverseViewMatrix * vec4(viewDir, 0.0)).xyz);
-
-	g_InitialConeAngle = 2.0 / (u_Camera.ProjectionMatrix[1][1] * float(size.y));
+	const vec2 uv = (vec2(pixel) + vec2(0.5)) / vec2(size);
+	vec3 origin, dir;
+	GeneratePathTraceCameraRay(uv, size.y, origin, dir, g_InitialConeWidth, g_InitialConeAngle);
+	g_ConeWidth = g_InitialConeWidth;
+	g_ConeAngle = g_InitialConeAngle;
 	Surface s;
-	if (!TraceClosest(origin, dir, s))
+	const bool hit = TraceClosest(origin, dir, s);
+	const float viewDistance = hit ? length(s.P - origin) : 0.0;
+	if (!hit || (u_Camera.IsOrthographic != 0 && viewDistance >= PathTraceOrthographicFarDistance()))
 	{
 		imageStore(o_RTGIAccum, ivec2(pixel), vec4(0.0));
 		imageStore(o_RTGIAlbedo, ivec2(pixel), vec4(0.0));
@@ -93,7 +73,6 @@ void main()
 		imageStore(o_RGGNormal, ivec2(pixel), vec4(0.0));
 		return;
 	}
-	const float viewDistance = length(s.P - origin);
 
 	// This pixel's own path: cosine-weighted direction, first hit x2, radiance leaving x2 towards x1.
 	vec3 t, b;
@@ -108,10 +87,7 @@ void main()
 	const bool hit2 = TraceClosest(sampleOrigin, sampleDir, s2);
 	vec3 x2 = hit2 ? s2.P : sampleOrigin + sampleDir * 1.0e4;
 	vec3 n2 = hit2 ? s2.N : -sampleDir;
-	vec3 incident = TracePath(sampleOrigin, sampleDir, u_Push.SizeFrameBounces.w);
-	float peak = max(incident.r, max(incident.g, incident.b));
-	if (peak > 16.0)
-		incident *= 16.0 / peak;
+	const vec3 incident = FinishPathTraceSample(TracePath(sampleOrigin, sampleDir, u_Push.SizeFrameBounces.w), 16.0);
 
 	// Reservoir: the target is the contribution (radiance * cos / pi) at this surface; cosine sampling makes the source
 	// weight target / pdf = luminance(radiance).
@@ -123,11 +99,11 @@ void main()
 	float count = 1.0;
 	bool selectedFresh = true; // the pixel's own path is visible by construction
 
-	if (historyValid)
+	const vec4 prevClip = u_Camera.PreviousViewProjectionMatrix * vec4(s.P, 1.0);
+	if (historyValid && prevClip.w > 1e-4 && (u_Camera.IsOrthographic == 0 || (prevClip.z > 0.0 && prevClip.z <= 1.0)))
 	{
-		vec4 prevClip = u_Camera.PreviousViewProjectionMatrix * vec4(s.P, 1.0);
-		vec2 prevNdc = prevClip.xy / prevClip.w;
-		ivec2 prevPixel = ivec2(vec2(prevNdc.x * 0.5 + 0.5, 0.5 - prevNdc.y * 0.5) * vec2(size));
+		const vec2 prevNdc = prevClip.xy / prevClip.w;
+		const ivec2 prevPixel = ivec2(floor((prevNdc * vec2(0.5, -0.5) + 0.5) * vec2(size)));
 		for (uint tap = 0u; tap < 4u; tap++)
 		{
 			ivec2 q = prevPixel;
@@ -195,9 +171,9 @@ void main()
 	vec3 estimate = selectedRadiance * (cosSelected / PI) * W;
 
 	// Running mean that settles to a 1/32 exponential average, restarting at frame 0 (as RTGITrace.glsl).
-	vec3 history = imageLoad(o_RTGIAccum, ivec2(pixel)).rgb;
-	float alpha = frame == 0u ? 1.0 : max(1.0 / float(frame + 1u), 1.0 / float(max(u_Push.Counts.w, 1u)));
-	imageStore(o_RTGIAccum, ivec2(pixel), vec4(mix(history, estimate, alpha), 1.0));
+	const float alpha = frame == 0u ? 1.0 : max(1.0 / float(frame + 1u), 1.0 / float(max(u_Push.Counts.w, 1u)));
+	const vec3 history = alpha < 1.0 ? mix(imageLoad(o_RTGIAccum, ivec2(pixel)).rgb, estimate, alpha) : estimate;
+	imageStore(o_RTGIAccum, ivec2(pixel), vec4(history, 1.0));
 	imageStore(o_RTGIAlbedo, ivec2(pixel), vec4(s.Albedo * (1.0 - s.Metal), viewDistance));
 	imageStore(o_RTGINormal, ivec2(pixel), vec4(s.N, 0.0));
 

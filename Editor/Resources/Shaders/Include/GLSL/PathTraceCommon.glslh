@@ -56,6 +56,7 @@ layout(set = 1, binding = 76) uniform sampler u_PTMaterialSampler;
 
 const uint PT_NO_MATERIAL = 0xffffffffu;
 const uint PT_TEXTURE_INVALID = 0xffffffffu;
+const uint PT_MATERIAL_ALPHA_MASKED = 1u; // GPUMaterialAlphaMode::Masked
 const uint PT_MATERIAL_FLAG_VALID = 1u << 0u;
 const uint PT_MATERIAL_FLAG_MISSING = 1u << 1u;
 const uint PT_MATERIAL_FLAG_HAS_ALBEDO_TEXTURE = 1u << 6u;
@@ -69,10 +70,11 @@ const uint PT_MATERIAL_FLAG_HAS_ANISOTROPY = 1u << 19u;
 const uint PT_MATERIAL_FLAG_TRANSPARENT = 1u << 2u;
 
 // Ray cone (Akenine-Moller et al.): the width of the ray's footprint grows with distance and with each bounce, and picks
-// the texture mip so tiled and distant textures neither alias nor smear. Each shader sets g_InitialConeAngle (the camera's
-// pixel angle for primary rays) before TracePath.
+// the texture mip so tiled and distant textures neither alias nor smear. A primary ray sets the initial
+// cone angle for a perspective camera or the starting footprint width for an orthographic camera.
 float g_ConeWidth = 0.0;
 float g_ConeAngle = 0.002;
+float g_InitialConeWidth = 0.0;
 float g_InitialConeAngle = 0.002;
 
 // Set by PathTrace.glsl when ReSTIR DI supplies the first hit's direct light (and then BSDF-sampled light hits from that hit are not counted).
@@ -106,9 +108,12 @@ vec4 PTSampleMapped(uint index, uint mode, vec2 uv, vec2 uvX, vec2 uvY, vec2 uvZ
 
 const float PI = 3.14159265359;
 const float MIN_ALPHA = 0.0064;
+const float PT_DIELECTRIC_SMOOTH_ROUGHNESS = 0.05;
+// No next-event sample competes with an emitter hit after this scattering event.
+const float PT_UNOPPOSED_PDF = 1.0e30;
 const uint FLAG_UNIFORM_ENV = 1u;
 const uint FLAG_LOBES = 16u; // clearcoat, sheen and anisotropy of the material rows
-const uint FLAG_GLASS = 32u; // transparent materials with transmission refract (smooth dielectric)
+const uint FLAG_GLASS = 32u; // transparent dielectric materials reflect and refract
 const uint FLAG_SSS = 64u;   // subsurface materials scatter light through the object (random walk)
 const float PT_SSS_MEAN_FREE_PATH = 0.05; // metres between scattering events inside a subsurface object
 
@@ -175,7 +180,8 @@ struct Surface
 	float Aniso;
 	vec3 T;         // anisotropy tangent / bitangent
 	vec3 B;
-	bool Glass;     // a smooth dielectric (transparent row with transmission)
+	bool Glass;     // a transparent dielectric with transmission
+	vec3 GlassBoundaryNormal; // oriented geometric normal for offsetting rough interface rays
 	float Transmission;
 	float IOR;
 	vec3 GlassSigma; // absorption coefficient inside the glass (Beer-Lambert), 1 / metre
@@ -305,6 +311,35 @@ void Basis(vec3 n, out vec3 t, out vec3 b)
 	b = cross(n, t);
 }
 
+// Uniform sampling on the stretched view's spherical cap, then unstretch the resulting halfway
+// vector to draw from the GGX distribution of visible normals (Dupuy and Benyoub, 2023).
+vec3 SampleGGXVisibleNormal(vec3 n, vec3 view, float alpha)
+{
+	vec3 tangent, bitangent;
+	Basis(n, tangent, bitangent);
+	const vec3 stretchedView = normalize(vec3(alpha * vec2(dot(tangent, view), dot(bitangent, view)), dot(n, view)));
+	const float phi = 2.0 * PI * Rand();
+	const float z = mix(-stretchedView.z, 1.0, Rand());
+	const float radius = sqrt(max(1.0 - z * z, 0.0));
+	const vec3 halfway = stretchedView + vec3(radius * cos(phi), radius * sin(phi), z);
+	const vec3 localNormal = vec3(alpha * halfway.xy, max(halfway.z, 0.0));
+	const float lengthSquared = dot(localNormal, localNormal);
+	if (lengthSquared <= 1e-12)
+		return n;
+	return (tangent * localNormal.x + bitangent * localNormal.y + n * localNormal.z) * inversesqrt(lengthSquared);
+}
+
+// The visible-normal density already includes Smith's incident masking G1. After dividing by
+// the sampled lobe probability and change of variables, only the correlated ratio G2 / G1 remains.
+float DielectricSmithWeight(float cosView, float cosOutgoing, float alpha)
+{
+	const float alphaSquared = alpha * alpha;
+	const float effectiveView = sqrt(alphaSquared + (1.0 - alphaSquared) * cosView * cosView);
+	const float effectiveOutgoing = sqrt(alphaSquared + (1.0 - alphaSquared) * cosOutgoing * cosOutgoing);
+	const float denominator = cosOutgoing * effectiveView + cosView * effectiveOutgoing;
+	return min(cosOutgoing * (effectiveView + cosView) / denominator, 1.0);
+}
+
 vec3 SampleGGXReflection(Surface s, vec3 V, float alpha, vec3 t, vec3 b)
 {
 	float u1 = Rand(), u2 = Rand();
@@ -357,19 +392,122 @@ uint g_BounceCount = 0u;
 layout(location = 0) rayPayloadEXT PathTraceHitPayload g_Hit;
 #endif
 
-bool Occluded(vec3 o, vec3 d, float tMax)
-{
-	g_RayCount++;
-	rayQueryEXT q;
-	rayQueryInitializeEXT(q, u_RTScene, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, 0xFF, o, 1e-4, d, tMax);
-	while (rayQueryProceedEXT(q)) {}
-	return rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionNoneEXT;
-}
-
 vec3 RTWorldPoint(RTInstance instance, vec3 objectPoint)
 {
 	vec4 point = vec4(objectPoint, 1.0);
 	return vec3(dot(instance.WorldRow0, point), dot(instance.WorldRow1, point), dot(instance.WorldRow2, point));
+}
+
+#ifndef LUX_PATH_TRACE_OPAQUE_ONLY
+// Only instances with ordinary cutout coverage reach this test. The alpha rule is the
+// raster rule (sampled albedo alpha times row opacity against Surface.z). A ray cone
+// supplies the alpha texture footprint where raster fragment derivatives are unavailable.
+bool AcceptCutoutTriangle(uint instanceIndex, uint primitiveIndex, vec2 bary, vec3 rayDirection, float distance)
+{
+	const RTInstance instance = Instances[instanceIndex];
+	if (instance.Info.z >= uint(r_GPUMaterials.Materials.length()))
+		return true;
+	const GPUMaterial material = r_GPUMaterials.Materials[instance.Info.z];
+	const uint flags = material.Metadata.x;
+	if ((flags & PT_MATERIAL_FLAG_VALID) == 0u || (flags & PT_MATERIAL_FLAG_MISSING) != 0u
+		|| material.Metadata.y != PT_MATERIAL_ALPHA_MASKED || material.TransmissionTextureIndices.y != 0u)
+		return true;
+
+	const float cutoff = clamp(material.Surface.z, 0.0, 1.0);
+	const float opacity = clamp(material.BaseColor.a, 0.0, 1.0);
+	const uint albedo = material.TextureIndices.x;
+	if (cutoff == 0.0 || albedo == PT_TEXTURE_INVALID)
+		return opacity >= cutoff;
+
+	const uint first = instance.Info.y + 3u * primitiveIndex;
+	const uvec3 vertices = instance.Info.xxx + uvec3(Indices[first], Indices[first + 1u], Indices[first + 2u]);
+	const vec3 w = vec3(1.0 - bary.x - bary.y, bary);
+	const vec4 v0 = Vertices[2u * vertices.x], v1 = Vertices[2u * vertices.y], v2 = Vertices[2u * vertices.z];
+	const vec4 n0 = Vertices[2u * vertices.x + 1u], n1 = Vertices[2u * vertices.y + 1u], n2 = Vertices[2u * vertices.z + 1u];
+	vec3 objectNormal = normalize(n0.xyz * w.x + n1.xyz * w.y + n2.xyz * w.z);
+	vec3 normal = normalize(vec3(dot(instance.NormalRow0.xyz, objectNormal), dot(instance.NormalRow1.xyz, objectNormal), dot(instance.NormalRow2.xyz, objectNormal)));
+	if (dot(normal, rayDirection) > 0.0)
+	{
+		normal = -normal;
+		objectNormal = -objectNormal;
+	}
+	const float footprint = (g_ConeWidth + g_ConeAngle * distance) / max(abs(dot(normal, rayDirection)), 0.1);
+	const mat2 transform = mat2(material.UVTransform.xy, material.UVTransform.zw);
+	const vec2 offset = material.UVOffset.xy;
+	const uint mapping = material.DetailTextureIndices.w;
+	float alpha;
+	if (mapping == 0u)
+	{
+		const vec2 uv0 = transform * vec2(v0.w, n0.w), uv1 = transform * vec2(v1.w, n1.w), uv2 = transform * vec2(v2.w, n2.w);
+		const vec3 p0 = RTWorldPoint(instance, v0.xyz), p1 = RTWorldPoint(instance, v1.xyz), p2 = RTWorldPoint(instance, v2.xyz);
+		const float worldArea = length(cross(p1 - p0, p2 - p0));
+		const float uvArea = abs(determinant(mat2(uv1 - uv0, uv2 - uv0)));
+		const float uvPerWorld = worldArea > 1e-10 ? sqrt(uvArea / worldArea) : 0.0;
+		const vec2 uv = uv0 * w.x + uv1 * w.y + uv2 * w.z + offset;
+		alpha = PTSampleMaterialTexture(albedo, uv, footprint * uvPerWorld).a;
+	}
+	else
+	{
+		const vec3 objectPoint = v0.xyz * w.x + v1.xyz * w.y + v2.xyz * w.z;
+		const vec3 p = mapping == 2u ? objectPoint : RTWorldPoint(instance, objectPoint);
+		const vec3 n = mapping == 2u ? objectNormal : normal;
+		const vec3 axisSign = mix(vec3(1.0), vec3(-1.0), lessThan(n, vec3(0.0)));
+		const vec3 rawWeights = pow(abs(n), vec3(material.Detail.w));
+		const vec3 weights = rawWeights / max(dot(rawWeights, vec3(1.0)), 1e-5);
+		const vec2 uvX = transform * vec2(p.z * axisSign.x, p.y) + offset;
+		const vec2 uvY = transform * vec2(p.x * axisSign.y, p.z) + offset;
+		const vec2 uvZ = transform * vec2(-p.x * axisSign.z, p.y) + offset;
+		alpha = PTSampleMapped(albedo, mapping, uvX, uvX, uvY, uvZ, weights, footprint * sqrt(abs(determinant(transform)))).a;
+	}
+	return alpha * opacity >= cutoff;
+}
+
+struct TriangleQueryHit
+{
+	uint Instance;
+	uint Primitive;
+	vec2 Barycentric;
+	float Distance;
+	bool FrontFace;
+};
+
+bool QueryTriangle(vec3 o, vec3 d, float tMax, uint flags, out TriangleQueryHit hit)
+{
+	rayQueryEXT q;
+	// The BLAS remains opaque. Only TLAS instances marked FORCE_NON_OPAQUE return candidates.
+	rayQueryInitializeEXT(q, u_RTScene, flags, 0xff, o, 1e-4, d, tMax);
+	while (rayQueryProceedEXT(q))
+	{
+		if (rayQueryGetIntersectionTypeEXT(q, false) != gl_RayQueryCandidateIntersectionTriangleEXT)
+			continue;
+		if (AcceptCutoutTriangle(uint(rayQueryGetIntersectionInstanceCustomIndexEXT(q, false)),
+			uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, false)), rayQueryGetIntersectionBarycentricsEXT(q, false),
+			d, rayQueryGetIntersectionTEXT(q, false)))
+			rayQueryConfirmIntersectionEXT(q);
+	}
+	if (rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionTriangleEXT)
+		return false;
+	hit.Instance = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(q, true));
+	hit.Primitive = uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, true));
+	hit.Barycentric = rayQueryGetIntersectionBarycentricsEXT(q, true);
+	hit.Distance = rayQueryGetIntersectionTEXT(q, true);
+	hit.FrontFace = rayQueryGetIntersectionFrontFaceEXT(q, true);
+	return true;
+}
+#endif
+
+bool Occluded(vec3 o, vec3 d, float tMax)
+{
+	g_RayCount++;
+#ifdef LUX_PATH_TRACE_OPAQUE_ONLY
+	rayQueryEXT q;
+	rayQueryInitializeEXT(q, u_RTScene, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, 0xff, o, 1e-4, d, tMax);
+	while (rayQueryProceedEXT(q)) {}
+	return rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionNoneEXT;
+#else
+	TriangleQueryHit hit;
+	return QueryTriangle(o, d, tMax, gl_RayFlagsTerminateOnFirstHitEXT, hit);
+#endif
 }
 
 uint FirstMeshLight()
@@ -378,11 +516,14 @@ uint FirstMeshLight()
 	return count == 0u ? 0u : floatBitsToUint(Lights[4u * count].z);
 }
 
+// Furthest distance TraceClosest searches. Radiance-cascade intervals shorten it; every other caller keeps the default.
+float g_TraceTMax = 1.0e30;
+
 bool TraceClosest(vec3 o, vec3 d, out Surface s)
 {
 	g_RayCount++;
 #ifdef LUX_PATH_TRACE_SER
-	traceRayEXT(u_RTScene, gl_RayFlagsOpaqueEXT, 0xff, 0, 0, 0, o, 1e-4, d, 1.0e30, 0);
+	traceRayEXT(u_RTScene, gl_RayFlagsOpaqueEXT, 0xff, 0, 0, 0, o, 1e-4, d, g_TraceTMax, 0);
 	if (g_RayCount == 1u)
 	{
 		// The SDK reflector can read the hint-only instruction. It cannot parse hit-object types.
@@ -395,9 +536,9 @@ bool TraceClosest(vec3 o, vec3 d, out Surface s)
 	const uint instanceIndex = g_Hit.Instance;
 	const uint prim = g_Hit.Primitive;
 	const vec2 bary = g_Hit.Barycentric;
-#else
+#elif defined(LUX_PATH_TRACE_OPAQUE_ONLY)
 	rayQueryEXT q;
-	rayQueryInitializeEXT(q, u_RTScene, gl_RayFlagsOpaqueEXT, 0xFF, o, 1e-4, d, 1.0e30);
+	rayQueryInitializeEXT(q, u_RTScene, gl_RayFlagsOpaqueEXT, 0xff, o, 1e-4, d, g_TraceTMax);
 	while (rayQueryProceedEXT(q)) {}
 	if (rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionTriangleEXT)
 		return false;
@@ -406,6 +547,15 @@ bool TraceClosest(vec3 o, vec3 d, out Surface s)
 	const uint instanceIndex = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(q, true));
 	const uint prim = uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, true));
 	const vec2 bary = rayQueryGetIntersectionBarycentricsEXT(q, true);
+#else
+	TriangleQueryHit hit;
+	if (!QueryTriangle(o, d, g_TraceTMax, 0u, hit))
+		return false;
+
+	const float t = hit.Distance;
+	const uint instanceIndex = hit.Instance;
+	const uint prim = hit.Primitive;
+	const vec2 bary = hit.Barycentric;
 #endif
 	const vec3 w = vec3(1.0 - bary.x - bary.y, bary.x, bary.y);
 
@@ -447,6 +597,7 @@ bool TraceClosest(vec3 o, vec3 d, out Surface s)
 	s.T = vec3(1.0, 0.0, 0.0);
 	s.B = vec3(0.0, 0.0, 1.0);
 	s.Glass = false;
+	s.GlassBoundaryNormal = n;
 	s.Transmission = 0.0;
 	s.IOR = 1.5;
 	s.GlassSigma = vec3(0.0);
@@ -524,6 +675,15 @@ bool TraceClosest(vec3 o, vec3 d, out Surface s)
 					s.Transmission = clamp(m.Refraction.x, 0.0, 1.0);
 					s.IOR = max(m.Refraction.y, 1.0);
 					s.GlassSigma = m.Refraction.w > 0.0 ? -log(max(m.AttenuationColor.rgb, vec3(1e-4))) / m.Refraction.w : vec3(0.0);
+					if (s.Rough > PT_DIELECTRIC_SMOOTH_ROUGHNESS && s.IOR != 1.0 && worldArea > 1e-10)
+					{
+						vec3 boundary = cross(p1 - p0, p2 - p0) / (2.0 * worldArea);
+						const vec3 outwardShadingNormal = s.FrontFace ? n : -n;
+						if (dot(boundary, outwardShadingNormal) < 0.0)
+							boundary = -boundary;
+						s.FrontFace = dot(boundary, d) <= 0.0;
+						s.GlassBoundaryNormal = s.FrontFace ? boundary : -boundary;
+					}
 				}
 				if ((u_Push.Counts.y & FLAG_SSS) != 0u && (flags & PT_MATERIAL_FLAG_HAS_SUBSURFACE) != 0u)
 				{
@@ -576,8 +736,9 @@ bool TraceClosest(vec3 o, vec3 d, out Surface s)
 // Distance to the first surface along a ray, and whether it was hit from behind (the origin is inside geometry).
 bool TraceDistance(vec3 o, vec3 d, float tMax, out float t, out bool backface)
 {
+#ifdef LUX_PATH_TRACE_OPAQUE_ONLY
 	rayQueryEXT q;
-	rayQueryInitializeEXT(q, u_RTScene, gl_RayFlagsOpaqueEXT, 0xFF, o, 1e-4, d, tMax);
+	rayQueryInitializeEXT(q, u_RTScene, gl_RayFlagsOpaqueEXT, 0xff, o, 1e-4, d, tMax);
 	while (rayQueryProceedEXT(q)) {}
 	if (rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionTriangleEXT)
 	{
@@ -588,6 +749,13 @@ bool TraceDistance(vec3 o, vec3 d, float tMax, out float t, out bool backface)
 	t = rayQueryGetIntersectionTEXT(q, true);
 	backface = !rayQueryGetIntersectionFrontFaceEXT(q, true);
 	return true;
+#else
+	TriangleQueryHit hit;
+	const bool found = QueryTriangle(o, d, tMax, 0u, hit);
+	t = found ? hit.Distance : tMax;
+	backface = found && !hit.FrontFace;
+	return found;
+#endif
 }
 
 layout(set = 1, binding = 74) uniform textureCube u_PTEnvironment;
@@ -611,6 +779,20 @@ vec3 Environment(vec3 d)
 	if ((u_Push.Counts.y & FLAG_ENV_MAP) != 0u)
 		return textureLod(samplerCube(u_PTEnvironment, u_PTEnvironmentSampler), PTRotateAboutY(u_Push.GroundRadiance.a, d), 0.0).rgb * u_Push.SkyRadiance.a;
 	return mix(u_Push.GroundRadiance.rgb, u_Push.SkyRadiance.rgb, clamp(0.5 + 0.5 * d.y, 0.0, 1.0));
+}
+
+vec3 FinishPathTraceSample(vec3 radiance, float limit)
+{
+	if (any(isnan(radiance)) || any(isinf(radiance)))
+		return vec3(0.0);
+	const float peak = max(radiance.r, max(radiance.g, radiance.b));
+	return limit > 0.0 && peak > limit ? radiance * (limit / peak) : radiance;
+}
+
+vec3 FinishPathTraceSample(vec3 radiance)
+{
+	// Viewport paths pack their per-sample firefly limit in the unused alpha of the fog colour.
+	return FinishPathTraceSample(radiance, u_Push.MediumAlbedo.w);
 }
 
 // ---- participating media -------------------------------------------------------------------------
@@ -895,6 +1077,15 @@ vec3 ShadowTransmittanceToLight(vec3 position, vec3 normal, vec3 direction, floa
 	return ShadowTransmittance(position + offset, segment / rayLength, rayLength - 2e-3);
 }
 
+float PowerHeuristic(float sampledPdf, float competingPdf)
+{
+	if (!(sampledPdf > 0.0))
+		return 0.0;
+	// Dividing before squaring preserves the weight even when either PDF's square would overflow.
+	const float ratio = competingPdf / sampledPdf;
+	return 1.0 / (1.0 + ratio * ratio);
+}
+
 // Direct light from one light chosen by the alias table. Returns radiance * BRDF * cos / pdf.
 vec3 DirectLight(Surface s, vec3 V, bool lastBounce)
 {
@@ -920,7 +1111,7 @@ vec3 DirectLight(Surface s, vec3 V, bool lastBounce)
 	if ((u_Push.Counts.y & FLAG_MIS) != 0u && !lastBounce && lightPdfSolid > 0.0)
 	{
 		const float pb = BSDFPdf(s, V, L);
-		misWeight = lightPdfSolid * lightPdfSolid / (lightPdfSolid * lightPdfSolid + pb * pb);
+		misWeight = PowerHeuristic(lightPdfSolid, pb);
 	}
 	// Fog between the surface and the light (not for the directional light, whose distance is infinite).
 	const vec3 fogTransmittance = FogToLight(s.P, L, dist);
@@ -949,7 +1140,7 @@ vec3 MediumDirectLight(vec3 P, vec3 dir, float g)
 	float misWeight = 1.0;
 	const float lightPdfSolid = lightPmf * solidFactor;
 	if ((u_Push.Counts.y & FLAG_MIS) != 0u && lightPdfSolid > 0.0)
-		misWeight = lightPdfSolid * lightPdfSolid / (lightPdfSolid * lightPdfSolid + phase * phase);
+		misWeight = PowerHeuristic(lightPdfSolid, phase);
 	return radiance * transmittance * shadow * (phase * misWeight / lightPmf);
 }
 
@@ -1033,7 +1224,8 @@ vec3 AreaLightEmission(vec3 o, vec3 d, float tMax, float bsdfPdf)
 			continue;
 		const float pmf = LightPmf(index);
 		const float pLight = pmf * t * t / (area * max(cosLight, 1e-4));
-		sum += b.rgb * FogTransmittance(o, d, t) * (bsdfPdf * bsdfPdf / (bsdfPdf * bsdfPdf + pLight * pLight));
+		const float weight = bsdfPdf == PT_UNOPPOSED_PDF ? 1.0 : PowerHeuristic(bsdfPdf, pLight);
+		sum += b.rgb * FogTransmittance(o, d, t) * weight;
 	}
 	return sum;
 }
@@ -1169,7 +1361,7 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 
 		g_BounceCount++;
 		float emissionWeight = 1.0;
-		if (bounce > 0u && s.MeshLightFootprint > 0.0 && prevPdf > 0.0 && prevPdf < 1.0e29
+		if (bounce > 0u && s.MeshLightFootprint > 0.0 && prevPdf > 0.0 && prevPdf != PT_UNOPPOSED_PDF
 			&& (u_Push.Counts.y & FLAG_UNIFORM_ENV) == 0u)
 		{
 			if (!mis || (g_UseExternalDirect && bounce == 1u))
@@ -1177,8 +1369,7 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 			else
 			{
 				const float lightPdf = LightPmf(s.MeshLight) * segmentLength * segmentLength / s.MeshLightFootprint;
-				const float ratio = lightPdf / prevPdf;
-				emissionWeight = 1.0 / (1.0 + ratio * ratio);
+				emissionWeight = PowerHeuristic(prevPdf, lightPdf);
 			}
 		}
 		radiance += throughput * s.Emission * emissionWeight;
@@ -1239,15 +1430,15 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 					const vec3 sigmaT = vec3(1.0 / PT_SSS_MEAN_FREE_PATH);
 					sigmaS = sigmaT * s.SSSColor;
 					sigmaA = sigmaT * (vec3(1.0) - s.SSSColor);
-					prevPdf = 1.0e30;
+					prevPdf = PT_UNOPPOSED_PDF;
 					continue;
 				}
 				bsdfScale = 1.0 / (1.0 - q);
 			}
 		}
 
-		// A smooth dielectric: reflect or refract by the Fresnel reflectance, no next-event estimation (its highlights and
-		// light seen through it come from BSDF-sampled rays, so the MIS weight is full). Rough glass is treated as smooth.
+		// A dielectric samples reflection/refraction according to Fresnel. Only the BSDF strategy is used at
+		// this interface, so a subsequent emitter hit carries its full contribution.
 		if (s.Glass && Rand() < s.Transmission)
 		{
 			if (bounce == maxBounces)
@@ -1255,7 +1446,10 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 				alive = false;
 				break;
 			}
-			const float cosI = clamp(dot(s.N, -dir), 0.0, 1.0);
+			const bool rough = s.Rough > PT_DIELECTRIC_SMOOTH_ROUGHNESS && s.IOR != 1.0;
+			const float alpha = s.Rough * s.Rough;
+			const vec3 microNormal = rough ? SampleGGXVisibleNormal(s.N, -dir, alpha) : s.N;
+			const float cosI = clamp(dot(microNormal, -dir), 0.0, 1.0);
 			const float eta = s.FrontFace ? 1.0 / s.IOR : s.IOR; // n_incident / n_transmitted
 			const float sin2T = eta * eta * (1.0 - cosI * cosI);
 			float fresnel = 1.0;
@@ -1266,22 +1460,31 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 				const float rs = (eta * cosI - cosT) / (eta * cosI + cosT);
 				const float rp = (cosI - eta * cosT) / (cosI + eta * cosT);
 				fresnel = 0.5 * (rs * rs + rp * rp);
-				refracted = normalize(eta * dir + (eta * cosI - cosT) * s.N);
+				refracted = normalize(eta * dir + (eta * cosI - cosT) * microNormal);
 			}
-			if (Rand() < fresnel)
+			const bool reflection = Rand() < fresnel;
+			const vec3 outgoing = reflection ? reflect(dir, microNormal) : refracted;
+			const float side = reflection ? 1.0 : -1.0;
+			if (rough)
 			{
-				dir = reflect(dir, s.N);
-				origin = s.P + s.N * 1e-3;
+				const float cosView = dot(s.N, -dir);
+				const float cosOutgoing = side * dot(s.N, outgoing);
+				if (cosView <= 0.0 || cosOutgoing <= 0.0 || side * dot(s.GlassBoundaryNormal, outgoing) <= 0.0)
+				{
+					alive = false;
+					break;
+				}
+				throughput *= DielectricSmithWeight(cosView, cosOutgoing, alpha);
 			}
-			else
+			dir = outgoing;
+			origin = s.P + s.GlassBoundaryNormal * (side * 1e-3);
+			if (!reflection)
 			{
-				dir = refracted;
-				origin = s.P - s.N * 1e-3;
 				inObject = s.FrontFace;
 				throughput *= eta * eta; // radiance scales with the squared index ratio
 				sigmaA = s.FrontFace ? s.GlassSigma : vec3(0.0);
 			}
-			prevPdf = 1.0e30;
+			prevPdf = PT_UNOPPOSED_PDF;
 			continue;
 		}
 
@@ -1348,7 +1551,7 @@ vec3 TracePath(vec3 origin, vec3 dir, uint maxBounces)
 	st.Throughput = vec3(1.0);
 	st.Radiance = vec3(0.0);
 	st.PrevPdf = 0.0;
-	st.ConeWidth = 0.0;
+	st.ConeWidth = g_InitialConeWidth;
 	st.ConeAngle = g_InitialConeAngle;
 	st.SigmaA = vec3(0.0);
 	st.SigmaS = vec3(0.0);

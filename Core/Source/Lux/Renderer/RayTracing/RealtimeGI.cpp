@@ -17,7 +17,6 @@
 #include "Lux/Renderer/Shader.h"
 
 #include <atomic>
-#include <cstring>
 
 namespace Lux {
 
@@ -25,6 +24,7 @@ namespace Lux {
 	{
 		uint32_t Frame = 0;       // render thread: frames since the scene, lights or grid last changed
 		uint64_t Signature = 0;
+		uint64_t SceneRevision = 0;
 		std::atomic<uint32_t> Updates{ 0 };
 		glm::uvec3 LastDims{ 0u };
 	};
@@ -62,21 +62,13 @@ namespace Lux {
 			return hash;
 		}
 
-		void RT_ProbeBarrier(RenderCommandBuffer& commandBuffer, nri::StageBits from, nri::StageBits to)
+		bool RT_ClearProbeGrid(RenderCommandBuffer& cb, const StorageBuffer& probes)
 		{
-			// The CPU-visible buffer is not tracked by descriptor binding. Both GPU stages use
-			// its storage data, so order the adaptive readers and writers explicitly.
-			if (nri::CommandBuffer* commands = commandBuffer.RT_BeginNRITransfer())
-			{
-				nri::GlobalBarrierDesc global{};
-				global.before = { nri::AccessBits::SHADER_RESOURCE_STORAGE, from };
-				global.after = { nri::AccessBits::SHADER_RESOURCE_STORAGE, to };
-				nri::BarrierDesc barrier{};
-				barrier.globals = &global;
-				barrier.globalNum = 1;
-				RHIDevice::API().CmdBarrier(*commands, barrier);
-				commandBuffer.RT_EndNRISegment();
-			}
+			constexpr glm::vec4 disabled(0.0f);
+			if (cb.RT_WriteBuffer(probes.GetBuffer(), &disabled, sizeof(disabled)))
+				return true;
+			LUX_CORE_ERROR_TAG("Renderer", "[RealtimeGI] failed to clear the probe grid");
+			return false;
 		}
 
 	}
@@ -90,19 +82,17 @@ namespace Lux {
 	// by the pass each frame it runs, so only the flag needs care.
 	void SceneRenderer::SyncRealtimeGI()
 	{
-		if (m_Options.EnableRealtimeGI && RHIDevice::SupportsRayQuery())
-		{
-			m_GIProbesActive = true;
+		const bool enabled = m_Options.EnableRealtimeGI && RHIDevice::SupportsRayQuery();
+		const bool clear = m_ClearGIProbes || (!enabled && m_GIProbesActive);
+		m_GIProbesActive = enabled;
+		m_ClearGIProbes = false;
+		if (!clear || !m_GIProbes)
 			return;
-		}
-		if (!m_GIProbesActive || !m_GIProbes)
-			return;
-		m_GIProbesActive = false;
-		if (void* mapped = m_GIProbes->GetBuffer().Map(0, sizeof(glm::vec4)))
+		Renderer::Submit([cb = m_CommandBuffer, probes = m_GIProbes, state = m_RealtimeGIState]() mutable
 		{
-			std::memset(mapped, 0, sizeof(glm::vec4));
-			m_GIProbes->GetBuffer().Unmap();
-		}
+			if (RT_ClearProbeGrid(*cb, *probes) && state)
+				state->Frame = 0;
+		});
 	}
 
 	bool SceneRenderer::EnsureRealtimeGI()
@@ -123,13 +113,7 @@ namespace Lux {
 		}
 		if (!m_RayTracingScene)
 			m_RayTracingScene = Ref<RayTracingScene>::Create();
-		if (!m_PathTraceLights)
-		{
-			StorageBufferSpecification lightSpec;
-			lightSpec.GPUOnly = false;
-			lightSpec.DebugName = "PathTrace Lights";
-			m_PathTraceLights = StorageBuffer::Create(256, lightSpec);
-		}
+		EnsurePathTraceLights();
 		m_RealtimeGIState = std::make_shared<RealtimeGIState>();
 
 		ComputePassSpecification passSpec;
@@ -142,7 +126,7 @@ namespace Lux {
 		m_GIProbePass->SetInput("RTInstances", m_RayTracingScene->GetInstanceBuffer());
 		m_GIProbePass->SetInput("RTLights", m_PathTraceLights);
 		m_GIProbePass->SetInput("GIProbes", m_GIProbes);
-		PreparePathTraceEnvironment(m_GIProbePass);
+		PreparePathTraceEnvironment(m_GIProbePass, true);
 		if (!m_GIProbePass->Validate())
 		{
 			LUX_CORE_ERROR_TAG("Renderer", "[RealtimeGI] the probe pass inputs do not match its shader; realtime GI is off for this session");
@@ -150,7 +134,7 @@ namespace Lux {
 			m_RealtimeGIUnavailable = true;
 			return false;
 		}
-		m_GIProbePass->Bake();
+		Renderer::Submit([pass = m_GIProbePass]() mutable { pass->Bake(); });
 		LUX_CORE_INFO_TAG("Renderer", "[RealtimeGI] ready: {}x{}x{} probes", k_ProbeDims.x, k_ProbeDims.y, k_ProbeDims.z);
 		return true;
 	}
@@ -164,7 +148,7 @@ namespace Lux {
 
 		// The grid covers the scene's static meshes with a margin.
 		glm::vec3 boundsMin(1e30f), boundsMax(-1e30f);
-		std::vector<const StaticMeshRenderProxy*> proxies = m_SubmittedRenderScene->GetStaticMeshProxies();
+		const auto& proxies = m_SubmittedRenderScene->GetStaticMeshProxies();
 		for (const StaticMeshRenderProxy* proxy : proxies)
 		{
 			if (!proxy || !proxy->Visible || !proxy->MeshSource || !proxy->StaticMesh || proxy->IsSkinned())
@@ -186,7 +170,14 @@ namespace Lux {
 			}
 		}
 		if (boundsMin.x > boundsMax.x)
+		{
+			Renderer::Submit([cb = m_CommandBuffer, probes = m_GIProbes, state = m_RealtimeGIState]() mutable
+			{
+				if (state->Frame > 0 && RT_ClearProbeGrid(*cb, *probes))
+					state->Frame = 0;
+			});
 			return;
+		}
 		const glm::vec3 margin = glm::max((boundsMax - boundsMin) * 0.02f, glm::vec3(0.05f));
 		boundsMin -= margin;
 		boundsMax += margin;
@@ -209,28 +200,17 @@ namespace Lux {
 		const glm::vec3 cell = (boundsMax - boundsMin) / glm::vec3(dims - glm::uvec3(1));
 		const bool adaptivePlacement = m_Options.RealtimeGIAdaptiveProbes;
 
-		// Grid header, written straight into the mapped buffer (the probe region is written by the GPU, so the
-		// buffer's CPU copy must never be uploaded over it).
-		const glm::vec4 header[3] = { glm::vec4(boundsMin, 1.0f), glm::vec4(cell, 0.0f), glm::vec4(glm::vec3(dims), adaptivePlacement ? 1.0f : 0.0f) };
+		// Upload only the header. The dispatch writes the coefficients and distance moments.
+		const glm::vec4 header[3] = {
+			glm::vec4(boundsMin, 1.0f),
+			glm::vec4(cell, m_Options.RealtimeGIProbeVisibility ? 1.0f : 0.0f),
+			glm::vec4(glm::vec3(dims), adaptivePlacement ? 1.0f : 0.0f)
+		};
 		const uint32_t probeCount = dims.x * dims.y * dims.z;
 		const uint32_t placementSlots = adaptivePlacement ? 1 + dims.x + dims.y + dims.z : 0;
 		const uint32_t bufferBytes = static_cast<uint32_t>(sizeof(header) + (probeCount * k_ProbeStride + placementSlots) * sizeof(glm::vec4));
-		if (m_GIProbes->GetSize() < bufferBytes)
-		{
-			m_GIProbes->Resize(bufferBytes);
-			if (void* mapped = m_GIProbes->GetBuffer().Map(0, bufferBytes))
-			{
-				std::memset(mapped, 0, bufferBytes);
-				m_GIProbes->GetBuffer().Unmap();
-			}
-		}
-		if (void* mapped = m_GIProbes->GetBuffer().Map(0, sizeof(header)))
-		{
-			std::memcpy(mapped, header, sizeof(header));
-			m_GIProbes->GetBuffer().Unmap();
-		}
 
-		std::vector<RayTracingScene::InstanceInput> instances = RayTracingScene::GatherInstances(proxies);
+		const auto instanceSnapshot = GetRayTracingInstances();
 		std::vector<glm::vec4> lights = PackLights(m_SceneData.SceneLightEnvironment, m_Options.PathTracerPowerLightSampling);
 		const bool autoPlacement = m_Options.RealtimeGIProbeSpacing > 0.0f;
 		const uint32_t rays = std::clamp(m_Options.RealtimeGIRaysPerProbe, 8u, 128u);
@@ -246,19 +226,43 @@ namespace Lux {
 		Ref<RenderCommandBuffer> cb = m_CommandBuffer;
 		Ref<RayTracingScene> scene = m_RayTracingScene;
 		Ref<ComputePass> pass = m_GIProbePass;
+		Ref<StorageBuffer> probes = m_GIProbes;
 		Ref<StorageBuffer> lightBuffer = m_PathTraceLights;
 		std::shared_ptr<RealtimeGIState> state = m_RealtimeGIState;
 		const PathTraceEnvParams envParams = PreparePathTraceEnvironment(m_GIProbePass);
-		Renderer::Submit([=, instances = std::move(instances), lights = std::move(lights)]() mutable
+		signature = HashBytes(signature, &envParams.Flags, sizeof(envParams.Flags));
+		signature = HashBytes(signature, &environmentIntensity, sizeof(environmentIntensity));
+		signature = HashBytes(signature, &envParams.Rotation, sizeof(envParams.Rotation));
+		signature = HashBytes(signature, &envParams.RadianceIdentity, sizeof(envParams.RadianceIdentity));
+		signature = HashBytes(signature, &envParams.FogMedium, sizeof(envParams.FogMedium));
+		signature = HashBytes(signature, &envParams.FogAlbedo, sizeof(envParams.FogAlbedo));
+		signature = HashBytes(signature, &envParams.FogCenter, sizeof(envParams.FogCenter));
+		const uint64_t materialVersion = m_SubmittedRenderScene->GetMaterialScene().GetVersion();
+		signature = HashBytes(signature, &materialVersion, sizeof(materialVersion));
+		Renderer::Submit([=, lights = std::move(lights)]() mutable
 		{
-			const bool changed = scene->RT_Update(cb, instances);
+			const uint64_t sceneRevision = scene->RT_Update(cb, instanceSnapshot->Instances);
+			const bool changed = state->SceneRevision != sceneRevision;
+			state->SceneRevision = sceneRevision;
 			if (changed || state->Signature != signature)
 			{
 				state->Frame = 0; // the next few updates replace the history outright
 				state->Signature = signature;
 			}
 			if (!scene->IsValid())
+			{
+				RT_ClearProbeGrid(*cb, *probes);
+				state->Frame = 0;
 				return;
+			}
+
+			if (probes->GetSize() < bufferBytes)
+				probes->Resize(bufferBytes);
+			if (state->Frame == 0 && !cb->RT_WriteBuffer(probes->GetBuffer(), header, sizeof(header)))
+			{
+				LUX_CORE_ERROR_TAG("Renderer", "[RealtimeGI] failed to upload the probe grid header");
+				return;
+			}
 
 			const uint32_t lightBytes = static_cast<uint32_t>(lights.size() * sizeof(glm::vec4));
 			if (lightBuffer->GetSize() < lightBytes)
@@ -278,20 +282,14 @@ namespace Lux {
 			ApplyPathTraceEnvironment(push, envParams);
 			cb->RT_BeginMarker("GIProbeUpdate");
 			pass->Prepare();
-			constexpr auto probeReadStages = nri::StageBits::FRAGMENT_SHADER | nri::StageBits::COMPUTE_SHADER;
-			if (adaptivePlacement)
-				RT_ProbeBarrier(*cb, probeReadStages, nri::StageBits::COMPUTE_SHADER);
 			if (usePlacement && framesAtCurrentPositions == 0)
 			{
 				GIPush placement = push;
 				placement.Counts.w = k_BuildPlacement;
 				Renderer::RT_DispatchCompute(*cb, *pass, glm::uvec3(1u), Buffer(&placement, sizeof(placement)));
-				RT_ProbeBarrier(*cb, nri::StageBits::COMPUTE_SHADER, nri::StageBits::COMPUTE_SHADER);
 				LUX_CORE_INFO_TAG("Renderer", "[RealtimeGI] adapted {} probes from measured radiance variation", probeCount);
 			}
 			Renderer::RT_DispatchCompute(*cb, *pass, glm::uvec3((probeCount + 63u) / 64u, 1u, 1u), Buffer(&push, sizeof(push)));
-			if (adaptivePlacement)
-				RT_ProbeBarrier(*cb, nri::StageBits::COMPUTE_SHADER, probeReadStages);
 			cb->RT_EndMarker();
 			state->Frame++;
 			state->Updates++;
