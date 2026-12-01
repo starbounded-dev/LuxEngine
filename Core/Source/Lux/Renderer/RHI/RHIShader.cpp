@@ -77,6 +77,8 @@ namespace Lux {
 
 		Renderer::SubmitResourceFree([layout = std::exchange(m_NRIPipelineLayout, nullptr)]()
 			{
+				// A background pipeline creation may still be reading this layout.
+				auto creations = RHIDevice::LockPipelineCreationExclusive();
 				RHIDevice::API().DestroyPipelineLayout(layout);
 			});
 		m_NRISetIndices.fill(k_NoNRISet);

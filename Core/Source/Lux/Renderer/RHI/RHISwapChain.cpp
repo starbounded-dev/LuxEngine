@@ -299,6 +299,7 @@ namespace Lux {
 	void RHISwapChain::Present()
 	{
 		LUX_PROFILE_FUNCTION("RHISwapChain::Present");
+		RHIDevice::NoteFramePresented();
 
 		// Presenting an image that was never acquired (failed/skipped acquire) is invalid usage.
 		if (!m_ImageAcquired)

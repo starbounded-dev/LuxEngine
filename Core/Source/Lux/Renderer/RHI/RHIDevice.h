@@ -123,6 +123,15 @@ namespace Lux {
 		// Held (shared) by anything that creates a pipeline with the cache: a flush reads the cache blob,
 		// which NRI requires to happen with no creation in flight. Many creations may overlap.
 		[[nodiscard]] static std::shared_lock<std::shared_mutex> LockPipelineCreation();
+		// Held (exclusive) while an NRI object a background pipeline creation reads is destroyed (a shader's
+		// pipeline layout): waits for the creations in flight.
+		[[nodiscard]] static std::unique_lock<std::shared_mutex> LockPipelineCreationExclusive();
+
+		// Whether a graphics pipeline (re)creation may run on a worker instead of the render thread. Off for
+		// the first frames, so the first image is complete, and in golden captures (synchronous warm-up).
+		// While one compiles, the pass that uses it is skipped (Pipeline::IsNRIPipelinePending).
+		static bool AsyncPipelineCreation();
+		static void NoteFramePresented();
 
 		// Background compile of a compute pipeline. The first-time driver compile of the path tracer's
 		// ray-query shaders takes 15 to 35 s each; run on the calling thread it froze the editor. This starts

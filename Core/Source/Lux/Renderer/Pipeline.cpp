@@ -15,7 +15,9 @@
 #include "Lux/Renderer/RHI/RHIDevice.h"
 
 #include <array>
+#include <memory>
 #include <optional>
+#include <thread>
 #include <span>
 #include <unordered_set>
 
@@ -220,6 +222,53 @@ namespace Lux {
 
 	}
 
+	// Everything NRI needs to create one graphics pipeline, in one heap object that owns what the
+	// description points at (SPIR-V copies, attribute and attachment arrays), so a worker thread can
+	// create it after the render thread has moved on. It names no Ref: a worker never drops a reference.
+	struct Pipeline::BuildData
+	{
+		nri::GraphicsPipelineDesc Desc = {};
+		std::array<nri::ShaderDesc, std::size(Utils::k_MeshletPipelineStages)> Shaders = {};
+		std::array<std::vector<uint32_t>, std::size(Utils::k_MeshletPipelineStages)> Code;
+		std::array<nri::VertexAttributeDesc, MaxVertexAttributes> Attributes = {};
+		std::array<nri::VertexStreamDesc, 4> Streams = {};
+		nri::VertexInputDesc VertexInput = {};
+		nri::MultisampleDesc Multisample = {};
+		std::array<nri::ColorAttachmentDesc, MaxRenderTargets> Colors = {};
+		std::array<uint32_t, MaxVertexAttributes> Strides = {};
+		bool DynamicShadingRate = false;
+		std::string Name;
+		nri::Pipeline* Result = nullptr;
+		bool Created = false;
+	};
+
+	struct Pipeline::AsyncBuild
+	{
+		std::unique_ptr<BuildData> Data;
+		std::thread Worker;
+		std::atomic<bool> Done{ false };
+	};
+
+	// Creates the NRI pipeline of `build`. Any thread.
+	static void CreateBuiltPipeline(Pipeline::BuildData& build)
+	{
+		const NRIInterface& api = RHIDevice::API();
+		build.Desc.cache = RHIDevice::GetPipelineCache();
+		const auto compileStart = std::chrono::steady_clock::now();
+		{
+			auto creation = RHIDevice::LockPipelineCreation();
+			build.Created = api.CreateGraphicsPipeline(RHIDevice::Get(), build.Desc, build.Result) == nri::Result::SUCCESS;
+		}
+		const double compileMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compileStart).count();
+		if (compileMs >= 250.0)
+			LUX_CORE_INFO_TAG("Renderer", "[Pipeline] {} took {:.2f} s to compile", build.Name, compileMs / 1000.0);
+		RHIDevice::NotePipelineCreated(compileMs);
+		if (build.Created)
+			api.SetDebugName(build.Result, build.Name.c_str());
+		else
+			build.Result = nullptr;
+	}
+
 	Pipeline::Pipeline(const PipelineSpecification& spec)
 		: m_Specification(spec)
 	{
@@ -232,6 +281,8 @@ namespace Lux {
 	Pipeline::~Pipeline()
 	{
 		ReleaseNRIPipeline();
+		// A compile still running cannot be cancelled: wait for it, then free what it made.
+		ReapRetiredBuilds(true);
 	}
 
 	void Pipeline::Invalidate()
@@ -251,6 +302,8 @@ namespace Lux {
 		ReleaseNRIPipeline();
 		m_NRIDynamicShadingRate = false;
 		m_NRIVertexStrides = {};
+		auto buildOwner = std::make_unique<BuildData>();
+		BuildData& build = *buildOwner;
 
 		const std::string& name = m_Specification.DebugName.empty() ? m_Specification.Shader->GetName() : m_Specification.DebugName;
 		Ref<RHIShader> shader = m_Specification.Shader.As<RHIShader>();
@@ -258,14 +311,14 @@ namespace Lux {
 		nri::PipelineLayout* layout = shader->GetNRIPipelineLayout();
 		m_IsMeshletPipeline = !shader->GetSPIRV(ShaderStage::Mesh).empty();
 
-		nri::GraphicsPipelineDesc pipelineDesc = {};
+		nri::GraphicsPipelineDesc& pipelineDesc = build.Desc;
 		const char* problem = !layout ? "no NRI pipeline layout"
 			: !Utils::TryGetNRITopology(m_Specification.Topology, pipelineDesc.inputAssembly.topology) ? "its topology has no NRI equivalent (NRI has no triangle fans)"
 			: nullptr;
 
 		// Shaders.
 		static_assert(std::size(Utils::k_MeshletPipelineStages) >= std::size(Utils::k_VertexPipelineStages));
-		std::array<nri::ShaderDesc, std::size(Utils::k_MeshletPipelineStages)> shaders = {};
+		auto& shaders = build.Shaders;
 		uint32_t shaderCount = 0;
 		const std::span<const Utils::NRIShaderStage> stages = m_IsMeshletPipeline
 			? std::span<const Utils::NRIShaderStage>(Utils::k_MeshletPipelineStages)
@@ -276,9 +329,11 @@ namespace Lux {
 			if (spirv.empty())
 				continue;
 
-			nri::ShaderDesc& shaderDesc = shaders[shaderCount++];
+			nri::ShaderDesc& shaderDesc = shaders[shaderCount];
+			build.Code[shaderCount] = spirv;
+			shaderCount++;
 			shaderDesc.stage = stage.StageBits;
-			shaderDesc.bytecode = spirv.data();
+			shaderDesc.bytecode = build.Code[shaderCount - 1].data();
 			shaderDesc.size = spirv.size() * sizeof(uint32_t);
 			shaderDesc.entryPointName = "main";
 		}
@@ -288,12 +343,13 @@ namespace Lux {
 		// Vertex input: the layouts' elements at locations 0..n in order, one stream (binding slot) per
 		// layout that has elements. Locations the vertex shader does not read get no attribute.
 		const std::array<const VertexBufferLayout*, 4> layouts = { &m_Specification.Layout, &m_Specification.InstanceLayout, &m_Specification.BoneInfluenceLayout, &m_Specification.AttributeLayout };
-		std::array<nri::VertexAttributeDesc, MaxVertexAttributes> attributes = {};
-		std::array<nri::VertexStreamDesc, layouts.size()> streams = {};
+		static_assert(layouts.size() == 4);
+		auto& attributes = build.Attributes;
+		auto& streams = build.Streams;
 		uint32_t attributeCount = 0;
 		uint32_t location = 0;
 		uint32_t streamCount = 0;
-		nri::VertexInputDesc vertexInput = {};
+		nri::VertexInputDesc& vertexInput = build.VertexInput;
 		if (!m_IsMeshletPipeline)
 		{
 			const std::optional<uint32_t> readLocations = Utils::GetVertexInputLocations(shader->GetSPIRV(ShaderStage::Vertex));
@@ -350,7 +406,7 @@ namespace Lux {
 			problem = "it uses variable rate shading, which NRI reports as unsupported";
 
 		// Multisampling, from the framebuffer.
-		nri::MultisampleDesc multisample = {};
+		nri::MultisampleDesc& multisample = build.Multisample;
 		if (framebuffer->GetSampleCount() > 1)
 		{
 			multisample.sampleMask = nri::ALL;
@@ -360,7 +416,7 @@ namespace Lux {
 
 		// Output merger: one blend state per color attachment of the framebuffer.
 		const uint32_t colorCount = static_cast<uint32_t>(framebuffer->GetColorAttachmentCount());
-		std::array<nri::ColorAttachmentDesc, MaxRenderTargets> colors = {};
+		auto& colors = build.Colors;
 		if (!problem && colorCount > colors.size())
 			problem = "its framebuffer has more color attachments than NRI takes";
 		for (uint32_t i = 0; !problem && i < colorCount; i++)
@@ -391,35 +447,109 @@ namespace Lux {
 		pipelineDesc.shaders = shaders.data();
 		pipelineDesc.shaderNum = shaderCount;
 
-		const NRIInterface& api = RHIDevice::API();
-		pipelineDesc.cache = RHIDevice::GetPipelineCache();
-		const auto compileStart = std::chrono::steady_clock::now();
-		bool created;
+		build.Name = name;
+		build.DynamicShadingRate = pipelineDesc.rasterization.shadingRate;
+		for (uint32_t i = 0; i < streamCount; i++)
+			build.Strides[streams[i].bindingSlot] = streams[i].stride;
+
+		// After the first frames the driver compile runs on a worker, so a cold compile (seconds) does not
+		// stall the render thread. The pass that uses this pipeline is skipped until it is adopted.
+		if (RHIDevice::AsyncPipelineCreation())
 		{
-			auto creation = RHIDevice::LockPipelineCreation();
-			created = api.CreateGraphicsPipeline(RHIDevice::Get(), pipelineDesc, m_NRIPipeline) == nri::Result::SUCCESS;
-		}
-		RHIDevice::NotePipelineCreated(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compileStart).count());
-		if (!created)
-		{
-			LUX_CORE_ERROR_TAG("Renderer", "[Pipeline] Failed to create the NRI pipeline for {}", name);
-			m_NRIPipeline = nullptr;
+			auto async = std::make_shared<AsyncBuild>();
+			async->Data = std::move(buildOwner);
+			AsyncBuild* raw = async.get();
+			async->Worker = std::thread([raw]()
+			{
+				CreateBuiltPipeline(*raw->Data);
+				raw->Done.store(true, std::memory_order_release);
+			});
+			std::scoped_lock lock(m_AsyncMutex);
+			m_Async = std::move(async);
+			m_AsyncPending.store(true, std::memory_order_release);
 			return;
 		}
 
-		api.SetDebugName(m_NRIPipeline, name.c_str());
+		CreateBuiltPipeline(build);
+		AdoptBuilt(build);
+	}
 
-		m_NRIDynamicShadingRate = pipelineDesc.rasterization.shadingRate;
-		for (uint32_t i = 0; i < streamCount; i++)
-			m_NRIVertexStrides[streams[i].bindingSlot] = streams[i].stride;
+	void Pipeline::AdoptBuilt(BuildData& build)
+	{
+		if (!build.Created)
+		{
+			LUX_CORE_ERROR_TAG("Renderer", "[Pipeline] Failed to create the NRI pipeline for {}", build.Name);
+			m_NRIPipeline.store(nullptr, std::memory_order_release);
+			return;
+		}
+
+		m_NRIDynamicShadingRate = build.DynamicShadingRate;
+		m_NRIVertexStrides = build.Strides;
+		m_NRIPipeline.store(build.Result, std::memory_order_release);
+	}
+
+	void Pipeline::AdoptAsyncPipeline()
+	{
+		std::shared_ptr<AsyncBuild> finished;
+		{
+			std::scoped_lock lock(m_AsyncMutex);
+			if (!m_Async || !m_Async->Done.load(std::memory_order_acquire))
+				return;
+			finished = std::move(m_Async);
+			m_AsyncPending.store(false, std::memory_order_release);
+		}
+		finished->Worker.join();
+		AdoptBuilt(*finished->Data);
+	}
+
+	// Joins the retired builds that are done (all of them when `wait`) and frees what they created.
+	void Pipeline::ReapRetiredBuilds(bool wait)
+	{
+		std::vector<std::shared_ptr<AsyncBuild>> retired;
+		{
+			std::scoped_lock lock(m_AsyncMutex);
+			for (auto it = m_Retired.begin(); it != m_Retired.end();)
+			{
+				if (wait || (*it)->Done.load(std::memory_order_acquire))
+				{
+					retired.push_back(std::move(*it));
+					it = m_Retired.erase(it);
+				}
+				else
+					++it;
+			}
+		}
+		for (auto& build : retired)
+		{
+			build->Worker.join();
+			if (build->Data->Result)
+			{
+				Renderer::SubmitResourceFree([pipeline = build->Data->Result]()
+				{
+					RHIDevice::API().DestroyPipeline(pipeline);
+				});
+			}
+		}
 	}
 
 	void Pipeline::ReleaseNRIPipeline()
 	{
-		if (!m_NRIPipeline)
+		// A build still compiling is retired: its result is freed once it is done, not waited for.
+		{
+			std::scoped_lock lock(m_AsyncMutex);
+			if (m_Async)
+			{
+				m_Retired.push_back(std::move(m_Async));
+				m_AsyncPending.store(false, std::memory_order_release);
+			}
+		}
+		ReapRetiredBuilds(false);
+
+		nri::Pipeline* current = m_NRIPipeline.exchange(nullptr, std::memory_order_acq_rel);
+		if (!current)
 			return;
 
-		Renderer::SubmitResourceFree([pipeline = std::exchange(m_NRIPipeline, nullptr)]()
+		Renderer::SubmitResourceFree([pipeline = current]()
 			{
 				RHIDevice::API().DestroyPipeline(pipeline);
 			});

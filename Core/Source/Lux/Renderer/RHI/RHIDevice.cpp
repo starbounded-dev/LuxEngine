@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <format>
 #include <atomic>
+#include <cstdlib>
 #include <chrono>
 #include <fstream>
 #include <memory>
@@ -45,6 +46,7 @@ namespace Lux {
 			std::mutex WarmMutex;
 			std::unordered_map<const RHIShader*, std::unique_ptr<WarmEntry>> Warm;
 			bool SynchronousWarmup = false;
+			std::atomic<uint32_t> FramesPresented{ 0 };
 		};
 
 		// A blob bigger than this is dropped on load: the cache only ever grows, and a runaway one
@@ -357,6 +359,25 @@ namespace Lux {
 	{
 		static std::shared_mutex s_NoDevice;
 		return std::shared_lock<std::shared_mutex>(s_Data ? s_Data->PipelineCacheMutex : s_NoDevice);
+	}
+
+	std::unique_lock<std::shared_mutex> RHIDevice::LockPipelineCreationExclusive()
+	{
+		static std::shared_mutex s_NoDevice;
+		return std::unique_lock<std::shared_mutex>(s_Data ? s_Data->PipelineCacheMutex : s_NoDevice);
+	}
+
+	bool RHIDevice::AsyncPipelineCreation()
+	{
+		// LUX_ASYNC_PIPELINES=1 forces it from the first frame (tests of the adoption path).
+		static const bool s_Forced = []() { const char* value = std::getenv("LUX_ASYNC_PIPELINES"); return value && value[0] == '1'; }();
+		return s_Data && (s_Forced || (!s_Data->SynchronousWarmup && s_Data->FramesPresented.load(std::memory_order_relaxed) >= 3));
+	}
+
+	void RHIDevice::NoteFramePresented()
+	{
+		if (s_Data && s_Data->FramesPresented.load(std::memory_order_relaxed) < 1000)
+			s_Data->FramesPresented.fetch_add(1, std::memory_order_relaxed);
 	}
 
 	void RHIDevice::SetSynchronousPipelineWarmup(bool synchronous)

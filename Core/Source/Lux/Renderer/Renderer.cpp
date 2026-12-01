@@ -346,8 +346,13 @@ namespace Lux {
 	}
 
 	// Logs once per pipeline or shader (`key`) that work recorded with it is skipped, and why.
+	// The reason work is skipped while a pipeline compiles on a worker: not an error, and not logged.
+	static const char* const k_PipelinePending = "its pipeline is still compiling";
+
 	static void ReportSkipped(const void* key, std::string_view name, const char* reason)
 	{
+		if (reason == k_PipelinePending)
+			return;
 		if (s_ReportedSkippedWork.insert(key).second)
 			LUX_CORE_ERROR_TAG("Renderer", "'{}' is not rendered: {}", name, reason);
 	}
@@ -358,7 +363,7 @@ namespace Lux {
 	{
 		Ref<RHIShader> shader = pipeline.GetShader().As<RHIShader>();
 		if (!pipeline.GetNRIPipeline())
-			return "its pipeline has no NRI pipeline";
+			return pipeline.IsNRIPipelinePending() ? k_PipelinePending : "its pipeline has no NRI pipeline";
 		if (!shader->GetNRIPipelineLayout())
 			return "its shader has no NRI layout";
 
