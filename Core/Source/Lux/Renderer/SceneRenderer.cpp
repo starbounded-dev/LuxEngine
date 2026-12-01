@@ -10410,7 +10410,10 @@ namespace Lux {
 		// Tell the shader which byte the visibility term lives in (high byte for
 		// bent normals, low byte otherwise). Sourced from the same option that
 		// drives the GTAO producer's packing so the decode can't desync.
-		if (m_Options.EnableGTAO)
+		// Only once the GTAO variant of the shader is live: switching GTAO on changes the shader's macro, and the
+		// recompile (on a worker after the first frames) lands a few frames after the option does. Until then the
+		// old variant has no such member.
+		if (m_Options.EnableGTAO && m_AOCompositePass->IsInputValid("u_GTAOTex"))
 			m_AOCompositeMaterial->Set("u_AOSettings.BentNormals", m_Options.GTAOBentNormals ? 1u : 0u);
 
 		BeginProfiledGPU("AOComposite");

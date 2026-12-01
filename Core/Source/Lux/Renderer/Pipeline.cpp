@@ -521,7 +521,11 @@ namespace Lux {
 		}
 		for (auto& build : retired)
 		{
+			const auto waitStart = std::chrono::steady_clock::now();
 			build->Worker.join();
+			const double waitedMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - waitStart).count();
+			if (waitedMs >= 50.0)
+				LUX_CORE_INFO_TAG("Renderer", "[Pipeline] waited {:.0f} ms for the abandoned compile of {}", waitedMs, build->Data->Name);
 			if (build->Data->Result)
 			{
 				Renderer::SubmitResourceFree([pipeline = build->Data->Result]()

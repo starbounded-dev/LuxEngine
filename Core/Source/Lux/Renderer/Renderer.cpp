@@ -411,7 +411,7 @@ namespace Lux {
 		desc.PipelineLayout = shader->GetNRIPipelineLayout();
 		desc.Pipeline = computePass.GetPipeline()->GetNRIPipeline();
 		const char* problem = !desc.PipelineLayout ? "it has no NRI pipeline layout"
-			: !desc.Pipeline ? "it has no NRI pipeline"
+			: !desc.Pipeline ? (computePass.GetPipeline()->IsNRIPipelinePending() ? k_PipelinePending : "it has no NRI pipeline")
 			: nullptr;
 
 		const uint32_t frameIndex = Renderer::RT_GetCurrentFrameIndex();
@@ -790,6 +790,9 @@ namespace Lux {
 	void Renderer::Shutdown()
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
+		// A background shader compile cannot be cancelled: wait for it before anything it could read goes.
+		if (ShaderCompiler::IsAvailable() && ShaderCompiler::Get().DrainRecompiles)
+			ShaderCompiler::Get().DrainRecompiles();
 		s_GlobalShaderInfo.PermutationCache.SaveToFile(s_ShaderPermutationCachePath);
 		BindlessTextureTable::Shutdown();
 		StorageImageClear::Shutdown();
@@ -2286,14 +2289,26 @@ namespace Lux {
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		// TODO(Yan): how is this going to work for dist?
-		const bool updatedAnyShaders = s_GlobalShaderInfo.DirtyShaders.size();
+		bool updatedAnyShaders = s_GlobalShaderInfo.DirtyShaders.size();
+		const size_t dirtyCount = s_GlobalShaderInfo.DirtyShaders.size();
+		const auto reloadStart = std::chrono::steady_clock::now();
 		for (const auto& [hash, shader] : s_GlobalShaderInfo.DirtyShaders)
 		{
-			// Destroyed after it was marked: nothing left to reload.
+			// Destroyed after it was marked: nothing left to reload. A macro change recompiles with the cache on:
+			// the compiler hashes what it will compile, macros included, so an unchanged stage is read, not rebuilt.
 			if (Ref<Shader> strong = shader.Lock())
-				strong->RT_Reload(true);
+				strong->RT_Reload(false);
 		}
 		s_GlobalShaderInfo.DirtyShaders.clear();
+		if (dirtyCount > 0)
+		{
+			const double reloadMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - reloadStart).count();
+			LUX_CORE_INFO_TAG("Renderer", "[ShaderReload] {} shader(s) marked dirty; starting their recompile took {:.1f} ms on the main thread", dirtyCount, reloadMs);
+		}
+
+		// Recompiles that finished on the worker land here, a whole batch at once.
+		if (ShaderCompiler::IsAvailable() && ShaderCompiler::Get().ApplyRecompiles && ShaderCompiler::Get().ApplyRecompiles() > 0)
+			updatedAnyShaders = true;
 
 		return updatedAnyShaders;
 	}

@@ -55,6 +55,13 @@ namespace Lux {
 
 		static Ref<RHIShader> Compile(const std::filesystem::path& shaderSourcePath, bool forceCompile = false, bool disableOptimization = false);
 		static bool TryRecompile(Ref<RHIShader> shader);
+		// Recompiles on a worker thread (one queue, in order) and lands the results later: the shader keeps its
+		// old program meanwhile. Everything queued between two ApplyRecompiles calls is one batch, landed together.
+		// A newer queue of the same shader drops the older result. Threading.md.
+		static bool QueueRecompile(Ref<RHIShader> shader, bool forceCompile);
+		static uint32_t ApplyRecompiles();
+		static uint32_t PendingRecompiles();
+		static void DrainRecompiles();
 		// Compiles one GLSL stage from source with the engine's include paths and macros, keeping
 		// nothing: the compiler's messages, empty when it compiled. For checking generated code.
 		static std::string TryCompileGLSL(const std::string& source, ShaderStage stage);
@@ -76,6 +83,8 @@ namespace Lux {
 		bool CompileOrGetVulkanBinary(ShaderStage stage, std::vector<uint32_t>& outputBinary, bool debug, ShaderStage changedStages, bool forceCompile);
 
 		void ClearReflectionData();
+		// Swaps a finished compile into `shader`, on the main thread.
+		static void ApplyCompiled(Ref<RHIShader> shader, VulkanShaderCompiler& compiler);
 
 		void TryGetVulkanCachedBinary(const std::filesystem::path& cacheDirectory, const std::string& extension, std::vector<uint32_t>& outputBinary) const;
 		bool TryReadCachedReflectionData();
@@ -87,6 +96,9 @@ namespace Lux {
 	private:
 		std::filesystem::path m_ShaderSourcePath;
 		bool m_DisableOptimization = false;
+		// The global macros as they were when this compiler was made: a recompile on a worker thread must not
+		// read the live map, which the main thread changes.
+		std::unordered_map<std::string, std::string> m_GlobalMacros;
 
 		std::map<ShaderStage, std::string> m_ShaderSource;
 		std::map<ShaderStage, std::vector<uint32_t>> m_SPIRVDebugData, m_SPIRVData;

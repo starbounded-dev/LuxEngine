@@ -63,7 +63,7 @@ traces fewer pixels and reconstructs the result at the viewport size. **NVIDIA N
 new Ray-Traced GI scenes and falls back to the built-in denoiser when `NRD.dll` is not shipped (Dist builds, `--no-nrd`).
 **DLSS Ray Reconstruction** is available in compatible SDK builds. The raster renderer is
 the default. RTGI initializes the built-in denoiser when it is selected or when NRD falls
-back. The first use can still take time to compile its tracing pipeline on a cold driver cache.
+back. The first use compiles its tracing pipeline in the background on a cold driver cache, so the viewport keeps rendering while it finishes.
 
 **Radiance Cascades** (under Ray-Traced GI) replaces the per-pixel RTGI trace with probes that gather light
 over longer and longer distances and merge it, so one frame has far less noise at a similar ray count.

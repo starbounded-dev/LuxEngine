@@ -44,7 +44,10 @@ namespace Lux {
 				std::thread Worker;
 			};
 			std::mutex WarmMutex;
-			std::unordered_map<const RHIShader*, std::unique_ptr<WarmEntry>> Warm;
+			// Keyed by what is compiled (the SPIR-V and the name), not by the shader object: a reload gives the same
+			// shader new code, which is a new compile, and an object freed and reallocated is not the old one.
+			// Entries are kept until Shutdown (a worker may still be running), a few bytes each.
+			std::unordered_map<uint64_t, std::unique_ptr<WarmEntry>> Warm;
 			bool SynchronousWarmup = false;
 			std::atomic<uint32_t> FramesPresented{ 0 };
 		};
@@ -361,6 +364,12 @@ namespace Lux {
 		return std::shared_lock<std::shared_mutex>(s_Data ? s_Data->PipelineCacheMutex : s_NoDevice);
 	}
 
+	std::unique_lock<std::shared_mutex> RHIDevice::TryLockPipelineCreationExclusive()
+	{
+		static std::shared_mutex s_NoDevice;
+		return std::unique_lock<std::shared_mutex>(s_Data ? s_Data->PipelineCacheMutex : s_NoDevice, std::try_to_lock);
+	}
+
 	std::unique_lock<std::shared_mutex> RHIDevice::LockPipelineCreationExclusive()
 	{
 		static std::shared_mutex s_NoDevice;
@@ -408,21 +417,29 @@ namespace Lux {
 		if (!layout || spirv.empty())
 			return PipelineWarmState::Failed;
 
+		// FNV-1a over the code and the name.
+		uint64_t key = 1469598103934665603ull;
+		for (const uint32_t word : spirv)
+			key = (key ^ word) * 1099511628211ull;
+		for (const char character : shader->GetName())
+			key = (key ^ static_cast<uint8_t>(character)) * 1099511628211ull;
+
 		RHIDeviceData::WarmEntry* entry = nullptr;
 		{
 			std::scoped_lock lock(s_Data->WarmMutex);
-			auto it = s_Data->Warm.find(shader.Raw());
+			auto it = s_Data->Warm.find(key);
 			if (it != s_Data->Warm.end())
 			{
 				const uint8_t state = it->second->State.load(std::memory_order_acquire);
 				return state == 0 ? PipelineWarmState::Compiling : (state == 1 ? PipelineWarmState::Ready : PipelineWarmState::Failed);
 			}
-			entry = s_Data->Warm.emplace(shader.Raw(), std::make_unique<RHIDeviceData::WarmEntry>()).first->second.get();
+			entry = s_Data->Warm.emplace(key, std::make_unique<RHIDeviceData::WarmEntry>()).first->second.get();
 		}
 
-		const auto compile = [shader, layout, entry]()
+		// The worker owns a copy of everything it reads and holds no Ref: the shader may be reloaded, or freed,
+		// while a compile that cannot be cancelled is still running.
+		const auto compile = [name = shader->GetName(), code = spirv, layout, entry]()
 		{
-			const std::vector<uint32_t>& code = shader->GetSPIRV(ShaderStage::Compute);
 			nri::ComputePipelineDesc desc = {};
 			desc.pipelineLayout = layout;
 			desc.shader.stage = nri::StageBits::COMPUTE_SHADER;
@@ -442,7 +459,7 @@ namespace Lux {
 			if (pipeline)
 				s_Data->API.DestroyPipeline(pipeline);
 			if (seconds >= 1.0)
-				LUX_CORE_INFO_TAG("Renderer", "[PipelineWarmup] {} compiled in {:.1f} s", shader->GetName(), seconds);
+				LUX_CORE_INFO_TAG("Renderer", "[PipelineWarmup] {} compiled in {:.1f} s", name, seconds);
 			NotePipelineCreated(seconds * 1000.0);
 			entry->State.store(ok ? 1 : 2, std::memory_order_release);
 		};

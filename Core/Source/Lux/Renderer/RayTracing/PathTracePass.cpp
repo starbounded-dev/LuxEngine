@@ -779,6 +779,9 @@ namespace Lux {
 				Ref<ComputePass>& activeTrace = wavefront ? wavefront : (ser ? serPass : pass);
 				if (!activeTrace->GetPipeline()->GetNRIPipeline())
 				{
+					// Rebuilding on a worker after a shader reload: keep the accumulation, draw nothing new, say nothing.
+					if (activeTrace->GetPipeline()->IsNRIPipelinePending())
+						return;
 					if (state->TracePipelineAvailable)
 						LUX_CORE_ERROR_TAG("Renderer", "[PathTracer] {} pipeline is unavailable", activeTrace->GetSpecification().DebugName);
 					state->TracePipelineAvailable = false;

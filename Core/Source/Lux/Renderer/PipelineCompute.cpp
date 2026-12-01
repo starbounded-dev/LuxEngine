@@ -137,34 +137,146 @@ namespace Lux {
 	PipelineCompute::PipelineCompute(Ref<Shader> computeShader)
 		: m_Shader(computeShader)
 	{
-		RT_CreatePipeline();
+		RT_CreatePipeline(false);
 		Renderer::RegisterShaderDependency(computeShader, this);
 	}
 
-	void PipelineCompute::RT_CreatePipeline()
+	void PipelineCompute::RT_CreatePipeline(bool allowAsync)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
-		CreateNRIPipeline();
+		CreateNRIPipeline(allowAsync);
 	}
 
 	PipelineCompute::~PipelineCompute()
 	{
 		ReleaseNRIPipeline();
+		// A compile still running cannot be cancelled: wait for it, then free what it made.
+		ReapRetiredBuilds(true);
+	}
+
+	// Everything NRI needs to create one compute pipeline, in a heap object that owns what the description
+	// points at (a copy of the SPIR-V), so a worker thread can create it after the render thread has moved on.
+	// It names no Ref: a worker never drops a reference.
+	struct PipelineCompute::BuildData
+	{
+		nri::ComputePipelineDesc Desc = {};
+		std::vector<uint32_t> Code;
+		std::string Name;
+		nri::Pipeline* Result = nullptr;
+		bool Created = false;
+	};
+
+	struct PipelineCompute::AsyncBuild
+	{
+		std::unique_ptr<BuildData> Data;
+		std::thread Worker;
+		std::atomic<bool> Done{ false };
+	};
+
+	// Creates the NRI pipeline of `build`. Any thread.
+	static void CreateBuiltComputePipeline(PipelineCompute::BuildData& build)
+	{
+		build.Desc.cache = RHIDevice::GetPipelineCache();
+		const auto compileStart = std::chrono::steady_clock::now();
+		{
+			auto creation = RHIDevice::LockPipelineCreation();
+			build.Created = RHIDevice::API().CreateComputePipeline(RHIDevice::Get(), build.Desc, build.Result) == nri::Result::SUCCESS;
+		}
+		const double compileMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compileStart).count();
+		if (compileMs >= 1000.0)
+			LUX_CORE_INFO_TAG("Renderer", "[PipelineCompute] {} took {:.1f} s to compile", build.Name, compileMs / 1000.0);
+		RHIDevice::NotePipelineCreated(compileMs);
+		if (build.Created)
+			RHIDevice::API().SetDebugName(build.Result, build.Name.c_str());
+		else
+			build.Result = nullptr;
+	}
+
+	void PipelineCompute::AdoptBuilt(BuildData& build)
+	{
+		if (!build.Created)
+		{
+			LUX_CORE_ERROR_TAG("Renderer", "[PipelineCompute] Failed to create the NRI compute pipeline for {}", build.Name);
+			m_NRIPipeline.store(nullptr, std::memory_order_release);
+			return;
+		}
+		m_NRIPipeline.store(build.Result, std::memory_order_release);
+	}
+
+	void PipelineCompute::AdoptAsyncPipeline()
+	{
+		std::shared_ptr<AsyncBuild> finished;
+		{
+			std::scoped_lock lock(m_AsyncMutex);
+			if (!m_Async || !m_Async->Done.load(std::memory_order_acquire))
+				return;
+			finished = std::move(m_Async);
+			m_AsyncPending.store(false, std::memory_order_release);
+		}
+		finished->Worker.join();
+		AdoptBuilt(*finished->Data);
+	}
+
+	// Joins the retired builds that are done (all of them when `wait`) and frees what they created.
+	void PipelineCompute::ReapRetiredBuilds(bool wait)
+	{
+		std::vector<std::shared_ptr<AsyncBuild>> retired;
+		{
+			std::scoped_lock lock(m_AsyncMutex);
+			for (auto it = m_Retired.begin(); it != m_Retired.end();)
+			{
+				if (wait || (*it)->Done.load(std::memory_order_acquire))
+				{
+					retired.push_back(std::move(*it));
+					it = m_Retired.erase(it);
+				}
+				else
+					++it;
+			}
+		}
+		for (auto& build : retired)
+		{
+			const auto waitStart = std::chrono::steady_clock::now();
+			build->Worker.join();
+			const double waitedMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - waitStart).count();
+			if (waitedMs >= 50.0)
+				LUX_CORE_INFO_TAG("Renderer", "[PipelineCompute] waited {:.0f} ms for the abandoned compile of {}", waitedMs, build->Data->Name);
+			if (build->Data->Result)
+			{
+				Renderer::SubmitResourceFree([pipeline = build->Data->Result]()
+				{
+					RHIDevice::API().DestroyPipeline(pipeline);
+				});
+			}
+		}
 	}
 
 	void PipelineCompute::ReleaseNRIPipeline()
 	{
 		m_ShaderBindingTable.Reset();
-		if (!m_NRIPipeline)
+
+		// A build still compiling is retired: its result is freed once it is done, not waited for.
+		{
+			std::scoped_lock lock(m_AsyncMutex);
+			if (m_Async)
+			{
+				m_Retired.push_back(std::move(m_Async));
+				m_AsyncPending.store(false, std::memory_order_release);
+			}
+		}
+		ReapRetiredBuilds(false);
+
+		nri::Pipeline* current = m_NRIPipeline.exchange(nullptr, std::memory_order_acq_rel);
+		if (!current)
 			return;
 
-		Renderer::SubmitResourceFree([pipeline = std::exchange(m_NRIPipeline, nullptr)]()
+		Renderer::SubmitResourceFree([pipeline = current]()
 			{
 				RHIDevice::API().DestroyPipeline(pipeline);
 			});
 	}
 
-	void PipelineCompute::CreateNRIPipeline()
+	void PipelineCompute::CreateNRIPipeline(bool allowAsync)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		ReleaseNRIPipeline();
@@ -185,31 +297,36 @@ namespace Lux {
 			return;
 		}
 
-		nri::ComputePipelineDesc desc = {};
-		desc.pipelineLayout = layout;
-		desc.shader.stage = nri::StageBits::COMPUTE_SHADER;
-		desc.shader.bytecode = spirv.data();
-		desc.shader.size = spirv.size() * sizeof(uint32_t);
-		desc.shader.entryPointName = "main";
-		desc.cache = RHIDevice::GetPipelineCache();
-		const auto compileStart = std::chrono::steady_clock::now();
-		bool created;
+		auto buildOwner = std::make_unique<BuildData>();
+		BuildData& build = *buildOwner;
+		build.Code = spirv;
+		build.Name = m_Shader->GetName();
+		build.Desc.pipelineLayout = layout;
+		build.Desc.shader.stage = nri::StageBits::COMPUTE_SHADER;
+		build.Desc.shader.bytecode = build.Code.data();
+		build.Desc.shader.size = build.Code.size() * sizeof(uint32_t);
+		build.Desc.shader.entryPointName = "main";
+
+		// A reload after the first frames compiles on a worker, so a cold compile (seconds) does not stall the render
+		// thread. The pass that dispatches this pipeline is skipped until it is adopted.
+		if (allowAsync && RHIDevice::AsyncPipelineCreation())
 		{
-			auto creation = RHIDevice::LockPipelineCreation();
-			created = RHIDevice::API().CreateComputePipeline(RHIDevice::Get(), desc, m_NRIPipeline) == nri::Result::SUCCESS;
-		}
-		const double compileMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compileStart).count();
-		if (compileMs >= 1000.0)
-			LUX_CORE_INFO_TAG("Renderer", "[PipelineCompute] {} took {:.1f} s to compile", m_Shader->GetName(), compileMs / 1000.0);
-		RHIDevice::NotePipelineCreated(compileMs);
-		if (!created)
-		{
-			LUX_CORE_ERROR_TAG("Renderer", "[PipelineCompute] Failed to create the NRI compute pipeline for {}", m_Shader->GetName());
-			m_NRIPipeline = nullptr;
+			auto async = std::make_shared<AsyncBuild>();
+			async->Data = std::move(buildOwner);
+			AsyncBuild* raw = async.get();
+			async->Worker = std::thread([raw]()
+			{
+				CreateBuiltComputePipeline(*raw->Data);
+				raw->Done.store(true, std::memory_order_release);
+			});
+			std::scoped_lock lock(m_AsyncMutex);
+			m_Async = std::move(async);
+			m_AsyncPending.store(true, std::memory_order_release);
 			return;
 		}
 
-		RHIDevice::API().SetDebugName(m_NRIPipeline, m_Shader->GetName().c_str());
+		CreateBuiltComputePipeline(build);
+		AdoptBuilt(build);
 	}
 
 	void PipelineCompute::CreateNRIRayTracingPipeline(const RHIShader& shader)
@@ -234,6 +351,7 @@ namespace Lux {
 		nri::Device& device = RHIDevice::Get();
 		const nri::ShaderLibraryDesc library{ shaders.data(), static_cast<uint32_t>(shaders.size()) };
 		nri::RayTracingPipelineDesc desc{};
+		nri::Pipeline* rayTracingPipeline = nullptr;
 		desc.pipelineLayout = shader.GetNRIPipelineLayout();
 		desc.shaderLibrary = &library;
 		desc.shaderGroups = groups.data();
@@ -242,12 +360,13 @@ namespace Lux {
 		desc.rayPayloadMaxSize = 2 * sizeof(glm::uvec4);
 		desc.rayHitAttributeMaxSize = sizeof(glm::vec2);
 		if (!desc.pipelineLayout || !api.CreateRayTracingPipeline ||
-			api.CreateRayTracingPipeline(device, desc, m_NRIPipeline) != nri::Result::SUCCESS)
+			api.CreateRayTracingPipeline(device, desc, rayTracingPipeline) != nri::Result::SUCCESS)
 		{
 			LUX_CORE_ERROR_TAG("Renderer", "[RayTracing] could not create pipeline {}", shader.GetName());
-			m_NRIPipeline = nullptr;
+			m_NRIPipeline.store(nullptr, std::memory_order_release);
 			return;
 		}
+		m_NRIPipeline.store(rayTracingPipeline, std::memory_order_release);
 
 		const nri::DeviceDesc& deviceDesc = RHIDevice::GetDesc();
 		const uint32_t alignment = deviceDesc.memoryAlignment.shaderBindingTable;
@@ -281,7 +400,7 @@ namespace Lux {
 			ReleaseNRIPipeline();
 			return;
 		}
-		const nri::Result written = api.WriteShaderGroupIdentifiers(*m_NRIPipeline, 0, desc.shaderGroupNum, m_ShaderBindingTableStride, mapped);
+		const nri::Result written = api.WriteShaderGroupIdentifiers(*rayTracingPipeline, 0, desc.shaderGroupNum, m_ShaderBindingTableStride, mapped);
 		m_ShaderBindingTable.Unmap();
 		if (written != nri::Result::SUCCESS)
 		{
@@ -289,7 +408,7 @@ namespace Lux {
 			ReleaseNRIPipeline();
 			return;
 		}
-		api.SetDebugName(m_NRIPipeline, shader.GetName().c_str());
+		api.SetDebugName(rayTracingPipeline, shader.GetName().c_str());
 	}
 
 	nri::DispatchRaysDesc PipelineCompute::GetRayTracingDispatch(const glm::uvec3& dimensions) const
@@ -388,7 +507,7 @@ namespace Lux {
 		Ref<PipelineCompute> instance = this;
 		Renderer::Submit([instance]() mutable
 			{
-				instance->RT_CreatePipeline();
+				instance->RT_CreatePipeline(true);
 			});
 	}
 

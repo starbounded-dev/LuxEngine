@@ -126,6 +126,8 @@ namespace Lux {
 		// Held (exclusive) while an NRI object a background pipeline creation reads is destroyed (a shader's
 		// pipeline layout): waits for the creations in flight.
 		[[nodiscard]] static std::unique_lock<std::shared_mutex> LockPipelineCreationExclusive();
+		// The same without waiting: the lock is not owned when a creation is in flight.
+		[[nodiscard]] static std::unique_lock<std::shared_mutex> TryLockPipelineCreationExclusive();
 
 		// Whether a graphics pipeline (re)creation may run on a worker instead of the render thread. Off for
 		// the first frames, so the first image is complete, and in golden captures (synchronous warm-up).

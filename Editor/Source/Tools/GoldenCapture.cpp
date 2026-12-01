@@ -145,7 +145,7 @@ namespace Lux {
 			{ "PTHeat", &SceneRendererOptions::PathTracerSampleHeatmap },
 		};
 
-		constexpr std::string_view k_SpecialOptions[] = { "Bloom", "DOF", "Colliders", "PCSS", "MoveEntities", "MoveStop", "Quality", "Select", "Attach", "PathTracerSamples", "PathTracerBounces", "PathTracerQuality", "BakeLightmaps", "DiffPeak", "PTAdaptive", "PTFireflyClamp", "PTStepAtFrame", "PTRawHDR", "RTGIHistory", "RTGIFullResolutionAtFrame", "PrimaryCamera", "CameraSway", "CameraVisit", "TextureStreamingBudget", "PosePulse", "PTFog", "PTFurnaceL", "PTDebug", "GIProbeSpacing", "RTReflRays", "RCLevels", "RCSpacing", "RCRange", "WindowCycle", "AutoUnwrap", "AutoUnwrapAsset", "TexLibFetch", "TexLibCached" };
+		constexpr std::string_view k_SpecialOptions[] = { "Bloom", "DOF", "Colliders", "PCSS", "MoveEntities", "MoveStop", "Quality", "Select", "Attach", "PathTracerSamples", "PathTracerBounces", "PathTracerQuality", "BakeLightmaps", "DiffPeak", "PTAdaptive", "PTFireflyClamp", "PTStepAtFrame", "PTRawHDR", "RTGIHistory", "RTGIFullResolutionAtFrame", "PrimaryCamera", "CameraSway", "CameraVisit", "TextureStreamingBudget", "PosePulse", "PTFog", "PTFurnaceL", "PTDebug", "GIProbeSpacing", "RTReflRays", "RCLevels", "RCSpacing", "RCRange", "WindowCycle", "AutoUnwrap", "AutoUnwrapAsset", "TexLibFetch", "TexLibCached", "GTAOOff", "ReloadShader" };
 
 		bool IsKnownOption(std::string_view name)
 		{
@@ -595,6 +595,50 @@ namespace Lux {
 					window.SetSize(s_OriginalWidth, s_OriginalHeight);
 				if (step == 0 || step == 30 || step == 90)
 					LUX_CORE_INFO_TAG("Editor", "[GoldenCapture] window cycle step {} at frame {}", step / 30u, m_SceneFrames);
+			}
+		}
+		// GTAOOff=<first>:<last>: GTAO is off for frames [first, last) and on again after, which switches the __HZ_AO_METHOD shader macro
+		// while the renderer runs (the background shader recompile check). A frame of 100 ms or more is logged from frame 4 on.
+		if (const auto it = m_Options.find("GTAOOff"); it != m_Options.end())
+		{
+			unsigned first = 0, last = 0;
+			if (std::sscanf(it->second.c_str(), "%u:%u", &first, &last) == 2)
+			{
+				renderer.GetOptions().EnableGTAO = !(m_SceneFrames >= first && m_SceneFrames < last);
+				renderer.UpdateGTAOData(); // sets the macros; a changed one marks its shaders dirty
+			}
+		}
+		if (m_SceneFrames >= 4)
+		{
+			const double frameMs = Application::Get().GetFrametime().GetMilliseconds();
+			if (frameMs >= 100.0)
+				LUX_CORE_INFO_TAG("Editor", "[GoldenCapture] frame {} took {:.0f} ms", m_SceneFrames, frameMs);
+		}
+		// ReloadShader=<name>:<frame>[:<frame>...]: forces a recompile of the library shader <name> at those frames, as an edit on disk would
+		// (the background recompile, and the pipelines the reload rebuilds).
+		if (const auto it = m_Options.find("ReloadShader"); it != m_Options.end())
+		{
+			const std::string& spec = it->second;
+			const size_t colon = spec.find(':');
+			if (colon != std::string::npos)
+			{
+				const std::string name = spec.substr(0, colon);
+				size_t begin = colon + 1;
+				while (begin < spec.size())
+				{
+					const size_t end = std::min(spec.find(':', begin), spec.size());
+					uint32_t frame = 0;
+					const auto parsed = std::from_chars(spec.data() + begin, spec.data() + end, frame);
+					if (parsed.ec == std::errc{} && frame == m_SceneFrames)
+					{
+						const Ref<ShaderLibrary> library = Renderer::GetShaderLibrary();
+						if (library->GetShaders().contains(name))
+							library->Get(name).As<Shader>()->Reload(true);
+						else
+							LUX_CORE_ERROR_TAG("Editor", "[GoldenCapture] ReloadShader: no shader named '{}'", name);
+					}
+					begin = end + 1;
+				}
 			}
 		}
 		if (const auto it = m_Options.find("RTGIFullResolutionAtFrame"); it != m_Options.end())

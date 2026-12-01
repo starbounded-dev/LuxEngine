@@ -9,6 +9,11 @@
 #include "Lux/Renderer/StorageBuffer.h"
 #include "Lux/Renderer/StorageBufferSet.h"
 
+#include <atomic>
+#include <memory>
+#include <mutex>
+#include <vector>
+
 namespace nri {
 	struct Pipeline;
 	struct DispatchRaysDesc;
@@ -34,22 +39,41 @@ namespace Lux {
 		void CreatePipeline();
 
 		// The compute pipeline over the shader's NRI layout, recreated by CreatePipeline. Null if NRI
-		// rejected it (logged).
-		nri::Pipeline* GetNRIPipeline() const { return m_NRIPipeline; }
+		// rejected it (logged). After the first frames a recreation (a shader reload) compiles on a worker
+		// (RHIDevice::AsyncPipelineCreation): this is null, and IsNRIPipelinePending true, until it is done; the
+		// first call after that adopts it. The pass that dispatches it is skipped meanwhile, without an error.
+		// The first creation, and ray-tracing pipelines (a shader binding table is built with them), stay synchronous.
+		nri::Pipeline* GetNRIPipeline() const
+		{
+			if (m_AsyncPending.load(std::memory_order_acquire))
+				const_cast<PipelineCompute*>(this)->AdoptAsyncPipeline();
+			return m_NRIPipeline.load(std::memory_order_acquire);
+		}
+		bool IsNRIPipelinePending() const { return m_AsyncPending.load(std::memory_order_acquire) && !GetNRIPipeline(); }
+		// Defined in PipelineCompute.cpp: one creation (public only so its free helper can name it).
+		struct BuildData;
+		struct AsyncBuild;
 		nri::DispatchRaysDesc GetRayTracingDispatch(const glm::uvec3& dimensions) const;
 		Ref<Shader> GetShader() const { return m_Shader; }
 	public:
 		PipelineCompute(Ref<Shader> computeShader);
 		~PipelineCompute();
 	private:
-		void RT_CreatePipeline();
+		void RT_CreatePipeline(bool allowAsync);
 		static void RT_BufferMemoryBarrier(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<StorageBuffer> storageBuffer, ResourceAccessFlags toAccess, const std::string& markerName);
-		void CreateNRIPipeline();
+		void CreateNRIPipeline(bool allowAsync);
 		void CreateNRIRayTracingPipeline(const RHIShader& shader);
 		void ReleaseNRIPipeline();
+		void AdoptBuilt(BuildData& build);
+		void AdoptAsyncPipeline();
+		void ReapRetiredBuilds(bool wait);
 	private:
 		Ref<Shader> m_Shader;
-		nri::Pipeline* m_NRIPipeline = nullptr;
+		std::atomic<nri::Pipeline*> m_NRIPipeline{ nullptr };
+		std::atomic<bool> m_AsyncPending{ false };
+		std::mutex m_AsyncMutex;
+		std::shared_ptr<AsyncBuild> m_Async;
+		std::vector<std::shared_ptr<AsyncBuild>> m_Retired;
 		NRIBuffer m_ShaderBindingTable;
 		uint64_t m_ShaderBindingTableOffset = 0;
 		uint32_t m_ShaderBindingTableStride = 0;

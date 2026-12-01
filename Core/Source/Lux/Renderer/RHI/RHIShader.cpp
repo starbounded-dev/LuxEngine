@@ -59,6 +59,23 @@ namespace Lux {
 		Reload(forceCompile);
 	}
 
+	// A background pipeline creation may still be reading the layout, and one can run for seconds. Waiting for it
+	// here would stall the frame, so on the render thread the destroy is tried again a frame later instead.
+	static void DestroyPipelineLayoutWhenUnused(nri::PipelineLayout* layout)
+	{
+		auto creations = RHIDevice::TryLockPipelineCreationExclusive();
+		if (!creations.owns_lock())
+		{
+			if (RenderCommandQueue::IsExecuting() || RenderThread::IsCurrentThreadRT())
+			{
+				Renderer::SubmitResourceFree([layout]() { DestroyPipelineLayoutWhenUnused(layout); });
+				return;
+			}
+			creations.lock(); // shutdown: nothing renders, so waiting costs no frame
+		}
+		RHIDevice::API().DestroyPipelineLayout(layout);
+	}
+
 	RHIShader::~RHIShader()
 	{
 		ReleaseNRIPipelineLayout();
@@ -77,9 +94,7 @@ namespace Lux {
 
 		Renderer::SubmitResourceFree([layout = std::exchange(m_NRIPipelineLayout, nullptr)]()
 			{
-				// A background pipeline creation may still be reading this layout.
-				auto creations = RHIDevice::LockPipelineCreationExclusive();
-				RHIDevice::API().DestroyPipelineLayout(layout);
+				DestroyPipelineLayoutWhenUnused(layout);
 			});
 		m_NRISetIndices.fill(k_NoNRISet);
 		for (std::vector<NRIRange>& ranges : m_NRIRanges)
@@ -255,7 +270,17 @@ namespace Lux {
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		// Without a compiler (the Dist player) the packed program stays.
-		if (ShaderCompiler::IsAvailable() && !ShaderCompiler::Get().Recompile(Ref<RHIShader>(this)))
+		if (!ShaderCompiler::IsAvailable())
+			return;
+
+		// After the first frames the compile runs on a worker (RHIDevice::AsyncPipelineCreation: not in the
+		// synchronous test modes): the shader keeps its old program, and a frame never waits for the compiler.
+		// Renderer::UpdateDirtyShaders lands the result.
+		const ShaderCompilerHooks& compiler = ShaderCompiler::Get();
+		if (compiler.QueueRecompile && RHIDevice::AsyncPipelineCreation() && compiler.QueueRecompile(Ref<RHIShader>(this), forceCompile))
+			return;
+
+		if (!compiler.Recompile(Ref<RHIShader>(this)))
 			LUX_CORE_FATAL("Failed to recompile shader!");
 	}
 
