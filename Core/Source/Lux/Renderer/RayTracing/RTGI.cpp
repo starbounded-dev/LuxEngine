@@ -14,6 +14,7 @@
 #include "Lux/Renderer/PipelineCompute.h"
 #include "Lux/Renderer/RHI/RHIDevice.h"
 #include "Lux/Renderer/RayTracing/PathTraceLights.h"
+#include "Lux/Renderer/RayTracing/ShaderWarmup.h"
 #include "Lux/Renderer/RayTracing/RadianceCascades.h"
 #include "Lux/Renderer/RenderScene.h"
 #include "Lux/Renderer/Renderer.h"
@@ -240,6 +241,8 @@ namespace Lux {
 				for (const char* name : { "RTGITraceNRD", "RTGINRDCombine" })
 					if (!library->GetShaders().contains(name))
 						library->Load(std::string("Resources/Shaders/PathTracing/") + name + ".glsl");
+				if (library->GetShaders().contains("RTGITraceNRD") && library->GetShaders().contains("RTGINRDCombine") && !RayTracingShadersReady({ "RTGITraceNRD", "RTGINRDCombine" }))
+					return nullptr; // compiling in the background: Lux denoising meanwhile, nothing latched
 				if (library->GetShaders().contains("RTGITraceNRD") && library->GetShaders().contains("RTGINRDCombine"))
 				{
 					auto state = Ref<RTGINrdState>::Create();
@@ -347,6 +350,8 @@ namespace Lux {
 				return false;
 			}
 		}
+		if (!RayTracingShadersReady({ "RTGITrace", "RTGIFilter" }))
+			return false;
 		const uint32_t width = m_RTGIAccum->GetWidth(), height = m_RTGIAccum->GetHeight();
 		m_RTGITempA = CreateRTGIImage(width, height, "RTGI-TempA");
 		m_RTGITempB = CreateRTGIImage(width, height, "RTGI-TempB");
@@ -413,6 +418,8 @@ namespace Lux {
 			m_RTGIReSTIRUnavailable = true;
 			return false;
 		}
+		if (!RayTracingShadersReady({ "RTGITraceReSTIR" }))
+			return false;
 		auto createImage = [&](ImageFormat format, const char* name) -> Ref<Image2D>
 		{
 			ImageSpecification spec;
@@ -500,6 +507,8 @@ namespace Lux {
 				return false;
 			}
 		}
+		if (!RayTracingShadersReady({ "RTGITemporal", "RTGIFilterVar" }))
+			return false;
 		auto createImage = [&](ImageFormat format, const char* name) -> Ref<Image2D>
 		{
 			ImageSpecification spec;
@@ -593,6 +602,8 @@ namespace Lux {
 			m_RTGIUpscaleUnavailable = true;
 			return false;
 		}
+		if (!RayTracingShadersReady({ "RTGIUpscale" }))
+			return false;
 
 		ComputePassSpecification spec;
 		spec.DebugName = name;
@@ -634,6 +645,8 @@ namespace Lux {
 			m_RTReflUnavailable = true;
 			return false;
 		}
+		if (!RayTracingShadersReady({ "RTReflections" }))
+			return false;
 		if (!m_RayTracingScene)
 			m_RayTracingScene = Ref<RayTracingScene>::Create();
 		EnsurePathTraceLights();
@@ -691,6 +704,8 @@ namespace Lux {
 			m_RTReflDenoiseUnavailable = true;
 			return false;
 		}
+		if (!RayTracingShadersReady({ "RTReflectionsDenoise" }))
+			return false;
 
 		ImageSpecification spec = m_RTReflResult->GetSpecification();
 		spec.DebugName = "RTReflections-DenoisedResult";
@@ -830,6 +845,8 @@ namespace Lux {
 			m_RTShadowUnavailable = true;
 			return false;
 		}
+		if (!RayTracingShadersReady({ "RTShadows" }))
+			return false;
 		if (!m_RayTracingScene)
 			m_RayTracingScene = Ref<RayTracingScene>::Create();
 		EnsurePathTraceLights();
@@ -886,6 +903,8 @@ namespace Lux {
 			m_RTVisibilityFilterUnavailable = true;
 			return false;
 		}
+		if (!RayTracingShadersReady({ "RTVisibilityFilter" }))
+			return false;
 		ImageSpecification spec = m_RTShadowMask->GetSpecification();
 		spec.DebugName = "RTShadows-FilteredMask";
 		Ref<Image2D> output = Image2D::Create(spec);
@@ -1012,6 +1031,8 @@ namespace Lux {
 				return false;
 			}
 		}
+		if (!RayTracingShadersReady({ "RTCausticPhotons", "RTCausticResolve" }))
+			return false;
 		if (!m_RayTracingScene)
 			m_RayTracingScene = Ref<RayTracingScene>::Create();
 		EnsurePathTraceLights();

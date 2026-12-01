@@ -11,6 +11,7 @@
 #include "Lux/Renderer/ComputePass.h"
 #include "Lux/Renderer/PipelineCompute.h"
 #include "Lux/Renderer/RHI/RHIDevice.h"
+#include "Lux/Renderer/RayTracing/ShaderWarmup.h"
 #include "Lux/Renderer/RayTracing/PathTraceLights.h"
 #include "Lux/Renderer/RenderScene.h"
 #include "Lux/Renderer/Renderer.h"
@@ -111,6 +112,8 @@ namespace Lux {
 			m_RealtimeGIUnavailable = true;
 			return false;
 		}
+		if (!RayTracingShadersReady({ "GIProbeUpdate" }))
+			return false;
 		if (!m_RayTracingScene)
 			m_RayTracingScene = Ref<RayTracingScene>::Create();
 		EnsurePathTraceLights();

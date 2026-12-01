@@ -365,6 +365,18 @@ namespace Lux {
 			s_Data->SynchronousWarmup = synchronous;
 	}
 
+	uint32_t RHIDevice::WarmingPipelineCount()
+	{
+		if (!s_Data)
+			return 0;
+		std::scoped_lock lock(s_Data->WarmMutex);
+		uint32_t count = 0;
+		for (const auto& [shader, entry] : s_Data->Warm)
+			if (entry->State.load(std::memory_order_acquire) == 0)
+				count++;
+		return count;
+	}
+
 	RHIDevice::PipelineWarmState RHIDevice::WarmComputePipeline(const Ref<RHIShader>& shader)
 	{
 		if (!s_Data || !shader)

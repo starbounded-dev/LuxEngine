@@ -720,6 +720,12 @@ namespace Lux {
 							ImGui::TextWrapped("%s %.3f ms GPU", timingLabels[i].second, m_LastRTTimings[i]);
 				}
 				ImGuiEx::BeginPropertyGrid(2, ImGui::GetFontSize() * 14.0f, ImGui::GetFontSize() * 28.0f);
+				if (const uint32_t compiling = RHIDevice::WarmingPipelineCount(); compiling > 0)
+				{
+					ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.85f, 0.4f, 1.0f));
+					ImGui::TextWrapped("Compiling %u ray-tracing shader%s in the background (first use only, it can take minutes). The viewport keeps rendering; the option turns on when it is ready.", compiling, compiling == 1 ? "" : "s");
+					ImGui::PopStyleColor();
+				}
 				bool sceneSettingsChanged = false;
 				auto* pathTracing = m_Scene ? &m_Scene->GetPathTracingSettings() : nullptr;
 				if (toggle("Enable Path Tracer", options.EnablePathTracer))

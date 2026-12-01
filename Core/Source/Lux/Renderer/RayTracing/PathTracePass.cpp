@@ -16,6 +16,7 @@
 #include "Lux/Renderer/Renderer.h"
 #include "Lux/Renderer/Shader.h"
 #include "Lux/Renderer/RayTracing/PathTraceLights.h"
+#include "Lux/Renderer/RayTracing/ShaderWarmup.h"
 #include "Lux/Renderer/RayTracing/RayReconstruction.h"
 
 #include <glm/gtc/constants.hpp>
@@ -137,6 +138,8 @@ namespace Lux {
 		if (library->GetShaders().find("PathTraceDiff") == library->GetShaders().end())
 			library->Load("Resources/Shaders/PathTracing/PathTraceDiff.glsl");
 		if (library->GetShaders().find("PathTraceDiff") == library->GetShaders().end())
+			return false;
+		if (!RayTracingShadersReady({ "PathTraceDiff" }))
 			return false;
 
 		ImageSpecification spec;
@@ -295,6 +298,8 @@ namespace Lux {
 		auto library = Renderer::GetShaderLibrary();
 		if (!library->GetShaders().contains("PathTraceCutout"))
 			library->Load("Resources/Shaders/PathTracing/PathTraceCutout.glsl");
+		if (library->GetShaders().contains("PathTraceCutout") && !RayTracingShadersReady({ "PathTraceCutout" }))
+			return false;
 		if (library->GetShaders().contains("PathTraceCutout"))
 			m_PathTraceCutoutPass = CreatePathTracePass(library->Get("PathTraceCutout"));
 		if (!m_PathTraceCutoutPass)
@@ -437,6 +442,8 @@ namespace Lux {
 		auto library = Renderer::GetShaderLibrary();
 		if (!library->GetShaders().contains("PathTraceSER"))
 			library->Load("Resources/Shaders/PathTracing/PathTraceSER.glsl");
+		if (library->GetShaders().contains("PathTraceSER") && !RayTracingShadersReady({ "PathTraceSER" }))
+			return false;
 		if (library->GetShaders().contains("PathTraceSER"))
 			m_PathTraceSERPass = CreatePathTracePass(library->Get("PathTraceSER"));
 		if (!m_PathTraceSERPass)
@@ -464,6 +471,8 @@ namespace Lux {
 			m_PathTraceWavefrontUnavailable = true;
 			return false;
 		}
+		if (!RayTracingShadersReady({ "PathTraceWavefront" }))
+			return false;
 		StorageBufferSpecification spec;
 		spec.GPUOnly = true;
 		spec.DebugName = "PathTrace States";
@@ -519,6 +528,8 @@ namespace Lux {
 			m_ReSTIRDIUnavailable = true;
 			return false;
 		}
+		if (!RayTracingShadersReady({ "ReSTIRDI" }))
+			return false;
 		auto createImage = [&](ImageFormat format, const char* name) -> Ref<Image2D>
 		{
 			ImageSpecification spec;

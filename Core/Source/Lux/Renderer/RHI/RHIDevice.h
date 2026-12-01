@@ -132,6 +132,8 @@ namespace Lux {
 		// fully created (pipeline layout included). Shader hot reload still compiles synchronously.
 		enum class PipelineWarmState : uint8_t { Compiling, Ready, Failed };
 		static PipelineWarmState WarmComputePipeline(const Ref<RHIShader>& shader);
+		// Background compiles still running. The editor shows a status line while it is above zero.
+		static uint32_t WarmingPipelineCount();
 		// Golden capture and tests count frames from launch, so they compile inline and get Ready at once.
 		static void SetSynchronousPipelineWarmup(bool synchronous);
 

@@ -11,6 +11,7 @@
 #include "Lux/Renderer/ComputePass.h"
 #include "Lux/Renderer/PipelineCompute.h"
 #include "Lux/Renderer/RHI/RHIDevice.h"
+#include "Lux/Renderer/RayTracing/ShaderWarmup.h"
 #include "Lux/Renderer/RayTracing/PathTraceLights.h"
 #include "Lux/Renderer/RayTracing/RadianceCascades.h"
 #include "Lux/Renderer/Renderer.h"
@@ -96,6 +97,8 @@ namespace Lux {
 					return false;
 				}
 			}
+			if (!RayTracingShadersReady({ "RadianceCascadeProbes", "RadianceCascadeLinks", "RadianceCascadeTrace", "RadianceCascadeResolve" }))
+				return false;
 			if (!m_RayTracingScene)
 				m_RayTracingScene = Ref<RayTracingScene>::Create();
 			EnsurePathTraceLights();

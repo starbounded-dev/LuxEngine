@@ -1515,6 +1515,7 @@ GPU runs. With every ray-traced option off the frame is bit-identical to before 
   and graphics frame-slot retirement makes compaction readback safe. Every ray-traced pass
   reads the same scene revision for that frame's render packet. AS memory retires through
   `Renderer::SubmitResourceFree`.
+- **No ray-tracing option may stall the frame.** A cold driver compile of one ray-query compute pipeline takes seconds to minutes (RTGITraceReSTIR measured 106 s). Add the shader names to `RayTracingShadersReady` in the feature's `Ensure*` function, after the shader loads and before any resource or pass is created. Graphics pipelines (the RT area-light pass) are not covered yet.
 - **Path tracing quality** (`RayTracing/PathTraceQuality.h`, `ScenePathTracingSettings::Quality`) is a preset over `MaxBounces`, `TargetSamples` and
   `FireflyClamp` only, independent of the raster `QualityPreset`. High equals the struct defaults (a `static_assert` in `SceneRenderer.cpp`
   keeps them equal). A scene file without a `Quality` key loads as Custom, so its own values stay. `ApplySceneRayTracingSettings` forces a named
