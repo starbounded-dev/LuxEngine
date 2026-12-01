@@ -74,13 +74,12 @@ namespace Lux {
 		void ReleaseNRIPipeline();
 		void AdoptBuilt(BuildData& build);
 		void AdoptAsyncPipeline();
-		void ReapRetiredBuilds(bool wait);
+		void AbandonAsyncBuild();
 	private:
 		std::atomic<nri::Pipeline*> m_NRIPipeline{ nullptr };
 		std::atomic<bool> m_AsyncPending{ false };
 		std::mutex m_AsyncMutex;
 		std::shared_ptr<AsyncBuild> m_Async;
-		std::vector<std::shared_ptr<AsyncBuild>> m_Retired;
 		bool m_IsMeshletPipeline = false;
 		bool m_NRIDynamicShadingRate = false;
 		std::array<uint32_t, MaxVertexAttributes> m_NRIVertexStrides = {};

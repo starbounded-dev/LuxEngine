@@ -28,6 +28,7 @@
 #include <cstdlib>
 #include <deque>
 #include <format>
+#include <fstream>
 #include <mutex>
 #include <thread>
 #include <regex>
@@ -994,6 +995,28 @@ namespace Lux {
 			TryGetVulkanCachedBinary(cacheDirectory, extension, outputBinary);
 		}
 
+		// A variant built before (the same preprocessed source: another macro value switched back, or an edit undone).
+		// The main cache file is rewritten to it, so it matches the registry the way a fresh compile would leave it.
+		if (outputBinary.empty() && !forceCompile)
+		{
+			std::ifstream variant(VariantCachePath(stage, extension), std::ios::binary | std::ios::ate);
+			if (variant)
+			{
+				const std::streamsize size = variant.tellg();
+				variant.seekg(0);
+				outputBinary.resize(static_cast<size_t>(size) / sizeof(uint32_t));
+				variant.read(reinterpret_cast<char*>(outputBinary.data()), static_cast<std::streamsize>(outputBinary.size() * sizeof(uint32_t)));
+				if (!variant || outputBinary.empty())
+					outputBinary.clear();
+				else
+				{
+					LUX_CORE_INFO_TAG("Renderer", "[ShaderCache] {} {}: reusing a cached variant", m_ShaderSourcePath.filename().string(), ShaderStageToString(stage));
+					StoreBinary(stage, extension, outputBinary);
+					return true;
+				}
+			}
+		}
+
 		if (outputBinary.empty())
 		{
 			CompilationOptions options;
@@ -1018,18 +1041,59 @@ namespace Lux {
 			}
 			else // Compile success
 			{
-				auto path = cacheDirectory / (m_ShaderSourcePath.filename().string() + extension);
-				std::string cachedFilePath = path.string();
-
-				FILE* f = fopen(cachedFilePath.c_str(), "wb");
-				if (!f)
-					LUX_CORE_ERROR("Failed to cache shader binary!");
-				fwrite(outputBinary.data(), sizeof(uint32_t), outputBinary.size(), f);
-				fclose(f);
+				StoreBinary(stage, extension, outputBinary);
 			}
 		}
 
 		return true;
+	}
+
+	std::filesystem::path VulkanShaderCompiler::VariantCachePath(ShaderStage stage, const std::string& extension) const
+	{
+		uint32_t hash = 0;
+		if (const auto it = m_StagesMetadata.find(stage); it != m_StagesMetadata.end())
+			hash = it->second.HashValue;
+		return std::filesystem::path(Utils::GetCacheDirectory()) / "Variants" / std::format("{}.{:08x}{}{}", m_ShaderSourcePath.filename().string(), hash, m_DisableOptimization ? ".noopt" : "", extension);
+	}
+
+	// Writes the main cache file and the variant copy. Of the variants of one shader and stage file the newest few are kept.
+	void VulkanShaderCompiler::StoreBinary(ShaderStage stage, const std::string& extension, const std::vector<uint32_t>& binary) const
+	{
+		const auto write = [&](const std::filesystem::path& path)
+		{
+			std::ofstream file(path, std::ios::binary | std::ios::trunc);
+			if (!file)
+				return false;
+			file.write(reinterpret_cast<const char*>(binary.data()), static_cast<std::streamsize>(binary.size() * sizeof(uint32_t)));
+			return static_cast<bool>(file);
+		};
+		if (!write(std::filesystem::path(Utils::GetCacheDirectory()) / (m_ShaderSourcePath.filename().string() + extension)))
+			LUX_CORE_ERROR("Failed to cache shader binary!");
+
+		const std::filesystem::path variantPath = VariantCachePath(stage, extension);
+		std::error_code error;
+		std::filesystem::create_directories(variantPath.parent_path(), error);
+		if (!write(variantPath))
+			return;
+
+		// Same shader, stage and options, other hashes: keep the newest k_KeptVariants.
+		constexpr size_t k_KeptVariants = 8;
+		const std::string prefix = m_ShaderSourcePath.filename().string() + ".";
+		const std::string suffix = std::string(m_DisableOptimization ? ".noopt" : "") + extension;
+		std::vector<std::pair<std::filesystem::file_time_type, std::filesystem::path>> variants;
+		for (const auto& entry : std::filesystem::directory_iterator(variantPath.parent_path(), error))
+		{
+			const std::string name = entry.path().filename().string();
+			// <name>.<8 hex digits><suffix>: the hash is the whole text between the two.
+			if (name.size() == prefix.size() + 8 + suffix.size() && name.starts_with(prefix) && name.ends_with(suffix))
+				variants.emplace_back(entry.last_write_time(error), entry.path());
+		}
+		if (variants.size() > k_KeptVariants)
+		{
+			std::ranges::sort(variants, [](const auto& a, const auto& b) { return a.first > b.first; });
+			for (size_t i = k_KeptVariants; i < variants.size(); i++)
+				std::filesystem::remove(variants[i].second, error);
+		}
 	}
 
 	void VulkanShaderCompiler::ClearReflectionData()

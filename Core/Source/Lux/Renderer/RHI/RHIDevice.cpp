@@ -16,6 +16,9 @@
 #include <atomic>
 #include <cstdlib>
 #include <chrono>
+#include <condition_variable>
+#include <deque>
+#include <thread>
 #include <fstream>
 #include <memory>
 #include <mutex>
@@ -49,6 +52,15 @@ namespace Lux {
 			// Entries are kept until Shutdown (a worker may still be running), a few bytes each.
 			std::unordered_map<uint64_t, std::unique_ptr<WarmEntry>> Warm;
 			bool SynchronousWarmup = false;
+
+			// The shared pipeline-compile pool (EnqueueBackgroundCompile). Threads start as work arrives, up to PoolSize.
+			std::mutex PoolMutex;
+			std::condition_variable PoolWake;
+			std::deque<std::function<void()>> PoolJobs;
+			std::vector<std::thread> PoolThreads;
+			uint32_t PoolIdle = 0;
+			std::atomic<uint32_t> PoolPending{ 0 }; // queued or running
+			bool PoolStop = false;
 			std::atomic<uint32_t> FramesPresented{ 0 };
 		};
 
@@ -276,7 +288,18 @@ namespace Lux {
 		if (!s_Data)
 			return;
 
-		// A worker is inside a driver call that cannot be cancelled; the device must outlive it.
+		// A worker is inside a driver call that cannot be cancelled; the device must outlive it. The pool runs
+		// what is queued (an abandoned job returns at once) and then stops.
+		{
+			{
+				std::scoped_lock lock(s_Data->PoolMutex);
+				s_Data->PoolStop = true;
+			}
+			s_Data->PoolWake.notify_all();
+			for (std::thread& thread : s_Data->PoolThreads)
+				thread.join();
+			s_Data->PoolThreads.clear();
+		}
 		for (auto& [shader, entry] : s_Data->Warm)
 		{
 			if (entry->Worker.joinable())
@@ -393,6 +416,56 @@ namespace Lux {
 	{
 		if (s_Data)
 			s_Data->SynchronousWarmup = synchronous;
+	}
+
+	void RHIDevice::EnqueueBackgroundCompile(std::function<void()> job)
+	{
+		if (!s_Data)
+		{
+			job();
+			return;
+		}
+
+		const uint32_t poolSize = std::clamp(std::thread::hardware_concurrency() / 2, 2u, 8u);
+		{
+			std::scoped_lock lock(s_Data->PoolMutex);
+			s_Data->PoolJobs.push_back(std::move(job));
+			s_Data->PoolPending.fetch_add(1, std::memory_order_acq_rel);
+			// A thread for every queued job that has no idle one to take it, up to the pool size.
+			if (s_Data->PoolIdle < s_Data->PoolJobs.size() && s_Data->PoolThreads.size() < poolSize)
+			{
+				s_Data->PoolThreads.emplace_back([data = s_Data]()
+				{
+					std::unique_lock lock(data->PoolMutex);
+					for (;;)
+					{
+						if (data->PoolJobs.empty())
+						{
+							if (data->PoolStop)
+								return;
+							data->PoolIdle++;
+							data->PoolWake.wait(lock);
+							data->PoolIdle--;
+							continue;
+						}
+						std::function<void()> next = std::move(data->PoolJobs.front());
+						data->PoolJobs.pop_front();
+						lock.unlock();
+						next();
+						data->PoolPending.fetch_sub(1, std::memory_order_acq_rel);
+						lock.lock();
+					}
+				});
+			}
+		}
+		s_Data->PoolWake.notify_one();
+	}
+
+	uint32_t RHIDevice::BackgroundCompileCount()
+	{
+		if (!s_Data)
+			return 0;
+		return s_Data->PoolPending.load(std::memory_order_acquire) + WarmingPipelineCount();
 	}
 
 	uint32_t RHIDevice::WarmingPipelineCount()

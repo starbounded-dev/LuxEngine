@@ -87,6 +87,10 @@ namespace Lux {
 		static void ApplyCompiled(Ref<RHIShader> shader, VulkanShaderCompiler& compiler);
 
 		void TryGetVulkanCachedBinary(const std::filesystem::path& cacheDirectory, const std::string& extension, std::vector<uint32_t>& outputBinary) const;
+		// Every binary this shader was compiled to, by the hash of the source it was compiled from (macros included): the
+		// registry and the main cache file hold only the latest, so switching a macro back would recompile.
+		std::filesystem::path VariantCachePath(ShaderStage stage, const std::string& extension) const;
+		void StoreBinary(ShaderStage stage, const std::string& extension, const std::vector<uint32_t>& binary) const;
 		bool TryReadCachedReflectionData();
 		void SerializeReflectionData();
 		void SerializeReflectionData(StreamWriter* serializer);

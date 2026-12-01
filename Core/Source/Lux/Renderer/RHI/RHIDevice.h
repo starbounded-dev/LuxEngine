@@ -16,6 +16,8 @@
 #include "Lux/Core/Ref.h"
 
 #include <array>
+#include <atomic>
+#include <functional>
 #include <shared_mutex>
 #include <string>
 #include <vector>
@@ -133,6 +135,12 @@ namespace Lux {
 		// the first frames, so the first image is complete, and in golden captures (synchronous warm-up).
 		// While one compiles, the pass that uses it is skipped (Pipeline::IsNRIPipelinePending).
 		static bool AsyncPipelineCreation();
+		// Runs `job` on one of a few shared worker threads, in the order submitted: the pipeline creations that
+		// must not stall the render thread (they take seconds on a cold driver cache). A job must not wait for
+		// another job. Long compiles that would hold a worker for a minute use WarmComputePipeline instead.
+		static void EnqueueBackgroundCompile(std::function<void()> job);
+		// Jobs queued or running, and compute warm-ups running: zero when no compile is in the background.
+		static uint32_t BackgroundCompileCount();
 		static void NoteFramePresented();
 
 		// Background compile of a compute pipeline. The first-time driver compile of the path tracer's

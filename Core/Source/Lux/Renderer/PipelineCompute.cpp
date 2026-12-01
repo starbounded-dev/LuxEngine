@@ -150,8 +150,6 @@ namespace Lux {
 	PipelineCompute::~PipelineCompute()
 	{
 		ReleaseNRIPipeline();
-		// A compile still running cannot be cancelled: wait for it, then free what it made.
-		ReapRetiredBuilds(true);
 	}
 
 	// Everything NRI needs to create one compute pipeline, in a heap object that owns what the description
@@ -169,8 +167,9 @@ namespace Lux {
 	struct PipelineCompute::AsyncBuild
 	{
 		std::unique_ptr<BuildData> Data;
-		std::thread Worker;
-		std::atomic<bool> Done{ false };
+		// 0 compiling or queued, 1 finished (the owner adopts or frees the result), 2 abandoned by the owner
+		// (the job frees its own result, and a job not started yet does nothing).
+		std::atomic<uint8_t> State{ 0 };
 	};
 
 	// Creates the NRI pipeline of `build`. Any thread.
@@ -208,46 +207,35 @@ namespace Lux {
 		std::shared_ptr<AsyncBuild> finished;
 		{
 			std::scoped_lock lock(m_AsyncMutex);
-			if (!m_Async || !m_Async->Done.load(std::memory_order_acquire))
+			if (!m_Async || m_Async->State.load(std::memory_order_acquire) != 1)
 				return;
 			finished = std::move(m_Async);
 			m_AsyncPending.store(false, std::memory_order_release);
 		}
-		finished->Worker.join();
 		AdoptBuilt(*finished->Data);
 	}
 
-	// Joins the retired builds that are done (all of them when `wait`) and frees what they created.
-	void PipelineCompute::ReapRetiredBuilds(bool wait)
+	// The owner no longer wants the build in flight (a rebuild, or destruction). A compile in progress cannot be
+	// cancelled and a queued one has not started: neither is waited for. A finished one is freed here.
+	void PipelineCompute::AbandonAsyncBuild()
 	{
-		std::vector<std::shared_ptr<AsyncBuild>> retired;
+		std::shared_ptr<AsyncBuild> abandoned;
 		{
 			std::scoped_lock lock(m_AsyncMutex);
-			for (auto it = m_Retired.begin(); it != m_Retired.end();)
-			{
-				if (wait || (*it)->Done.load(std::memory_order_acquire))
-				{
-					retired.push_back(std::move(*it));
-					it = m_Retired.erase(it);
-				}
-				else
-					++it;
-			}
+			abandoned = std::move(m_Async);
+			m_AsyncPending.store(false, std::memory_order_release);
 		}
-		for (auto& build : retired)
+		if (!abandoned)
+			return;
+		uint8_t expected = 0;
+		if (abandoned->State.compare_exchange_strong(expected, 2, std::memory_order_acq_rel))
+			return; // the job frees its own result
+		if (abandoned->Data->Result)
 		{
-			const auto waitStart = std::chrono::steady_clock::now();
-			build->Worker.join();
-			const double waitedMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - waitStart).count();
-			if (waitedMs >= 50.0)
-				LUX_CORE_INFO_TAG("Renderer", "[PipelineCompute] waited {:.0f} ms for the abandoned compile of {}", waitedMs, build->Data->Name);
-			if (build->Data->Result)
+			Renderer::SubmitResourceFree([pipeline = abandoned->Data->Result]()
 			{
-				Renderer::SubmitResourceFree([pipeline = build->Data->Result]()
-				{
-					RHIDevice::API().DestroyPipeline(pipeline);
-				});
-			}
+				RHIDevice::API().DestroyPipeline(pipeline);
+			});
 		}
 	}
 
@@ -255,16 +243,7 @@ namespace Lux {
 	{
 		m_ShaderBindingTable.Reset();
 
-		// A build still compiling is retired: its result is freed once it is done, not waited for.
-		{
-			std::scoped_lock lock(m_AsyncMutex);
-			if (m_Async)
-			{
-				m_Retired.push_back(std::move(m_Async));
-				m_AsyncPending.store(false, std::memory_order_release);
-			}
-		}
-		ReapRetiredBuilds(false);
+		AbandonAsyncBuild();
 
 		nri::Pipeline* current = m_NRIPipeline.exchange(nullptr, std::memory_order_acq_rel);
 		if (!current)
@@ -313,11 +292,15 @@ namespace Lux {
 		{
 			auto async = std::make_shared<AsyncBuild>();
 			async->Data = std::move(buildOwner);
-			AsyncBuild* raw = async.get();
-			async->Worker = std::thread([raw]()
+			// The job shares the build, so the owner can drop it without waiting.
+			RHIDevice::EnqueueBackgroundCompile([async]()
 			{
-				CreateBuiltComputePipeline(*raw->Data);
-				raw->Done.store(true, std::memory_order_release);
+				if (async->State.load(std::memory_order_acquire) == 2)
+					return;
+				CreateBuiltComputePipeline(*async->Data);
+				uint8_t expected = 0;
+				if (!async->State.compare_exchange_strong(expected, 1, std::memory_order_acq_rel) && async->Data->Result)
+					RHIDevice::API().DestroyPipeline(async->Data->Result); // abandoned while compiling
 			});
 			std::scoped_lock lock(m_AsyncMutex);
 			m_Async = std::move(async);

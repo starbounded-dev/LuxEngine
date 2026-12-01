@@ -66,14 +66,13 @@ namespace Lux {
 		void ReleaseNRIPipeline();
 		void AdoptBuilt(BuildData& build);
 		void AdoptAsyncPipeline();
-		void ReapRetiredBuilds(bool wait);
+		void AbandonAsyncBuild();
 	private:
 		Ref<Shader> m_Shader;
 		std::atomic<nri::Pipeline*> m_NRIPipeline{ nullptr };
 		std::atomic<bool> m_AsyncPending{ false };
 		std::mutex m_AsyncMutex;
 		std::shared_ptr<AsyncBuild> m_Async;
-		std::vector<std::shared_ptr<AsyncBuild>> m_Retired;
 		NRIBuffer m_ShaderBindingTable;
 		uint64_t m_ShaderBindingTableOffset = 0;
 		uint32_t m_ShaderBindingTableStride = 0;

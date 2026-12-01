@@ -873,7 +873,10 @@ namespace Lux {
 				const bool streamingIdle = !assetManager || assetManager->GetPendingAsyncLoadCount() == 0;
 				m_IdleFrames = streamingIdle ? m_IdleFrames + 1 : 0;
 
-				const bool rendererReady = m_IdleFrames >= m_IdleFramesRequired && renderer && renderer->IsReady();
+				// Pipelines and shaders still compiling in the background (LUX_GOLDEN_ASYNC_WARMUP, LUX_ASYNC_PIPELINES) would leave passes out of the image.
+				const bool compilingInBackground = RHIDevice::BackgroundCompileCount() > 0
+					|| (ShaderCompiler::IsAvailable() && ShaderCompiler::Get().PendingRecompiles && ShaderCompiler::Get().PendingRecompiles() > 0);
+				const bool rendererReady = m_IdleFrames >= m_IdleFramesRequired && renderer && renderer->IsReady() && !compilingInBackground;
 				const bool lightmapReady = m_LightmapBakeSamples == 0 || m_LightmapBakeCompleted;
 				if (!lightmapReady && m_LightmapBakeStarted && rendererReady && !renderer->IsLightmapBaking())
 				{
