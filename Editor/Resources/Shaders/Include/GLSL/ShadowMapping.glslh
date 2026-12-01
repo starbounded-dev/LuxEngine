@@ -288,6 +288,24 @@ float PCSS_DirectionalLight(texture2DArray shadowMap, uint cascade, vec3 shadowC
 
 const float SPOT_SHADOW_BIAS = 0.00025f;
 
+// Receiver-plane depth bias. A flat receiver seen at a slant by a wide tile (an area light's 120-degree
+// cone) changes depth quickly across the tile, so a constant bias lets neighbouring taps of a surface
+// shadow that same surface. With the plane set, every tap compares against the depth the receiver plane
+// has at that tap's UV. 1 / w (w = linear depth along the light axis) is affine in tile UV for a plane:
+// g_SpotPlane = (1 / w at shadowCoords.xy, d(1/w)/du, d(1/w)/dv, enabled) and g_SpotPlaneDepth = the
+// projection's (DepthA, DepthB), so a device depth is DepthB / w - DepthA. Set by LTC_AreaLightShadow
+// around its filter calls; disabled (the point's own depth) everywhere else.
+vec4 g_SpotPlane = vec4(0.0);
+vec2 g_SpotPlaneDepth = vec2(0.0);
+
+float SpotReceiverDepth(vec3 shadowCoords, vec2 localUV)
+{
+	if (g_SpotPlane.w < 0.5)
+		return shadowCoords.z;
+	const float inverseDepth = clamp(g_SpotPlane.x + dot(g_SpotPlane.yz, localUV - shadowCoords.xy), 0.25 * g_SpotPlane.x, 4.0 * g_SpotPlane.x);
+	return g_SpotPlaneDepth.y * inverseDepth - g_SpotPlaneDepth.x;
+}
+
 bool IsSpotShadowSampleValid(vec3 shadowCoords, vec2 localUV)
 {
 	return shadowCoords.z >= 0.0 && shadowCoords.z <= 1.0
@@ -312,7 +330,7 @@ float SampleSpotShadowVisibility(texture2D shadowMap, vec2 atlasOffset, float at
 		return 1.0;
 
 	vec2 atlasUV = localUV * atlasScale + atlasOffset;
-	return texture(sampler2DShadow(shadowMap, r_ShadowSampler), vec3(atlasUV, shadowCoords.z - SPOT_SHADOW_BIAS));
+	return texture(sampler2DShadow(shadowMap, r_ShadowSampler), vec3(atlasUV, SpotReceiverDepth(shadowCoords, localUV) - SPOT_SHADOW_BIAS));
 }
 
 float HardShadows_SpotLight(texture2D shadowMap, vec2 atlasOffset, float atlasScale, vec3 shadowCoords)

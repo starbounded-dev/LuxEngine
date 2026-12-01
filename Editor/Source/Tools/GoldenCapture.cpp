@@ -11,6 +11,7 @@
 #include "Lux/Core/JobSystem.h"
 #include "Lux/Core/Version.h"
 #include "Lux/Renderer/RHI/RHIDevice.h"
+#include "Lux/Renderer/RayTracing/PathTraceQuality.h"
 #include "Lux/Core/Events/ApplicationEvent.h"
 #include "Lux/Editor/EditorCamera.h"
 #include "Lux/Editor/SceneHierarchyPanel.h"
@@ -144,7 +145,7 @@ namespace Lux {
 			{ "PTHeat", &SceneRendererOptions::PathTracerSampleHeatmap },
 		};
 
-		constexpr std::string_view k_SpecialOptions[] = { "Bloom", "DOF", "Colliders", "PCSS", "MoveEntities", "MoveStop", "Quality", "Select", "Attach", "PathTracerSamples", "PathTracerBounces", "BakeLightmaps", "DiffPeak", "PTAdaptive", "PTFireflyClamp", "PTStepAtFrame", "PTRawHDR", "RTGIHistory", "RTGIFullResolutionAtFrame", "PrimaryCamera", "CameraSway", "CameraVisit", "TextureStreamingBudget", "PosePulse", "PTFog", "PTFurnaceL", "PTDebug", "GIProbeSpacing", "RTReflRays", "RCLevels", "RCSpacing", "RCRange", "WindowCycle", "AutoUnwrap", "AutoUnwrapAsset", "TexLibFetch", "TexLibCached" };
+		constexpr std::string_view k_SpecialOptions[] = { "Bloom", "DOF", "Colliders", "PCSS", "MoveEntities", "MoveStop", "Quality", "Select", "Attach", "PathTracerSamples", "PathTracerBounces", "PathTracerQuality", "BakeLightmaps", "DiffPeak", "PTAdaptive", "PTFireflyClamp", "PTStepAtFrame", "PTRawHDR", "RTGIHistory", "RTGIFullResolutionAtFrame", "PrimaryCamera", "CameraSway", "CameraVisit", "TextureStreamingBudget", "PosePulse", "PTFog", "PTFurnaceL", "PTDebug", "GIProbeSpacing", "RTReflRays", "RCLevels", "RCSpacing", "RCRange", "WindowCycle", "AutoUnwrap", "AutoUnwrapAsset", "TexLibFetch", "TexLibCached" };
 
 		bool IsKnownOption(std::string_view name)
 		{
@@ -263,6 +264,9 @@ namespace Lux {
 		Application::Get().GetWindow().SetVSync(false);
 		Application::Get().GetWindow().SetPreferImmediatePresentMode(true);
 		Application::Get().SetTargetFrameRate(0);
+		// Captures count frames from launch, so the path tracer's pipelines compile inline, not on a worker.
+		// LUX_GOLDEN_ASYNC_WARMUP=1 keeps the editor's background compile, to test it.
+		RHIDevice::SetSynchronousPipelineWarmup(GetEnv("LUX_GOLDEN_ASYNC_WARMUP") != "1");
 
 		LUX_CORE_INFO_TAG("Editor", "[GoldenCapture] scene '{}', {}x{}, output '{}'", m_ScenePath.string(), m_Size.x, m_Size.y, m_OutputDirectory.string());
 	}
@@ -301,6 +305,18 @@ namespace Lux {
 	{
 		SceneRendererOptions& options = renderer.GetOptions();
 
+		// A tier first, so PathTracerSamples= / PathTracerBounces= / PTFireflyClamp= still override one of its values.
+		if (const auto it = m_Options.find("PathTracerQuality"); it != m_Options.end())
+		{
+			const uint32_t tier = PathTraceQuality::FromName(it->second);
+			options.PathTracerQuality = tier;
+			if (tier < PathTraceQuality::k_PresetCount)
+			{
+				options.PathTracerMaxBounces = PathTraceQuality::k_Presets[tier].MaxBounces;
+				options.PathTracerTargetSamples = PathTraceQuality::k_Presets[tier].TargetSamples;
+				options.PathTracerFireflyClamp = PathTraceQuality::k_Presets[tier].FireflyClamp;
+			}
+		}
 		if (const auto it = m_Options.find("RTReflRays"); it != m_Options.end())
 			std::from_chars(it->second.data(), it->second.data() + it->second.size(), options.RTReflectionRays);
 		if (const auto it = m_Options.find("RCLevels"); it != m_Options.end())

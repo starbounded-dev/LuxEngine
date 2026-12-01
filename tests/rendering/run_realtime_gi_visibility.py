@@ -109,7 +109,7 @@ def main():
 
         # Screen-space GI traces from the visible surface, so light reaching the shadowed side must come through the wall's geometry:
         # per-pixel RTGI and the radiance cascades must not leak past the partition either.
-        for name, options in (("rtgi", "RTGI=1"), ("cascades", "RTGI=1,RTGICascades=1")):
+        for name, options in (("rtgi", "RTGI=1,RTGINRD=0"), ("cascades", "RTGI=1,RTGINRD=0,RTGICascades=1")):
             traced = capture(directory, project, f"{name}", args.config, options)
             leaked = float((traced - off)[shadow].mean())
             received = float((traced - off)[lit].mean())

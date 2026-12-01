@@ -320,7 +320,11 @@ compute (and presentation for a window). A requested dedicated compute family is
 when absent it is not created or exposed as an NRI queue, and command buffers use the existing
 graphics-queue path. Queue-family discovery starts fresh for each candidate device, so indices
 from another adapter cannot leak into selection. `RHIDevice::API()` is every NRI interface Lux uses (`NRIInterface`), `GetQueue(GPUQueue)`
-the NRI queues (null when that family was not created), `GetDesc()` NRI's `DeviceDesc`. Every
+the NRI queues (null when that family was not created), `GetDesc()` NRI's `DeviceDesc`. `RHIDevice` also owns the persistent
+pipeline cache (`GetPipelineCache()`, loaded from `GetPersistentStoragePath()/PipelineCache`, passed as `desc.cache` by `Pipeline`
+and `PipelineCompute`, saved after slow compiles and at shutdown; `LockPipelineCreation()` is the shared lock a creation holds so a
+flush never overlaps one) and `WarmComputePipeline(shader)`, which compiles a compute pipeline on a worker thread into that cache so the
+renderer's own creation afterwards is a hit (`SceneRenderer::EnsurePathTracer` uses it and shows raster until it reports ready). Every
 submission goes through `RHIQueueTimeline` (`Renderer/RHI/RHIQueueTimeline.h`, created by
 `Window::CreateRHIDevice` after `RHIDevice::Init`): one NRI timeline fence per queue, submissions
 under `RenderCommandBuffer::LockQueue`, cross-queue waits, CPU waits. Every
@@ -478,7 +482,9 @@ Structurally:
   the RTGI trace variant. Geometry or lighting changes restart its history. SDK resources
   retire with their frame fences. ReSTIR GI and half-resolution RTGI use the built-in
   denoiser, as do builds without a compatible packaged NRD library. Ray-Traced GI
-  and its NRD selection are saved with the scene.
+  and its NRD selection are saved with the scene. Path tracing has its own quality tier (`PathTraceQuality.h`) separate from the raster `QualityPreset`; see Rendering.md. NRD is the submodule `Core/vendor/NRD` (fork `sheazywi/NRD`, branch `lux`, NRD
+  v4.17.3 plus a premake5.lua; `premake5.lua` includes it as `NRD-ShaderMake`, `NRD-Shaders` and `NRD`, and `StageNrdSdk` copies
+  the built library next to Editor and Runtime). `UseNRD` defaults to on for scenes that do not save a value.
 - DLSS Ray Reconstruction is a Windows SDK option saved with the path-tracing
   settings. The Vulkan device enables NGX's required extensions when supported.
   A separate trace pass emits the noisy HDR sample, motion vectors, linear depth,

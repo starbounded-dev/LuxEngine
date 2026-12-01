@@ -694,19 +694,30 @@ manifests/settings are untouched. Release/Dist package checks need no validation
 The manual Linux Vulkan probe now exercises this exact helper and loader setup before engine
 compilation, without fetching private audio SDKs; its manifest and tool output are retained.
 
-### Optional NVIDIA NRD SDK
+### NVIDIA NRD denoiser (submodule)
 
-Build NVIDIA NRD v4.17.3 from its upstream source in Release before generating Lux projects.
-Use `NRD_EMBEDS_SPIRV_SHADERS=ON`, `NRD_EMBEDS_DXIL_SHADERS=OFF`,
-`NRD_EMBEDS_DXBC_SHADERS=OFF`, `NRD_NORMAL_ENCODING=3` and `NRD_ROUGHNESS_ENCODING=1`.
-Set `LUX_NRD_SDK` to that source directory for project generation. Lux generates the
-NRI 181 compatibility adaptation under `bin-int/NRD`. Debug and Release app builds stage
-the library and license. The runtime exporter carries them in the package. The SDK loads
-on first use through the **NVIDIA NRD** control under **Ray-Traced GI**.
+NRD v4.17.3 is the submodule `Core/vendor/NRD` (fork `sheazywi/NRD`, branch `lux`). The fork adds
+only a `premake5.lua` and two `External/` submodules (ShaderMake and MathLib, which NVIDIA's CMake
+would download); no NVIDIA source file is modified. Premake builds three projects under
+`Dependencies/Renderer`: `NRD-ShaderMake` (the shader blob tool), `NRD-Shaders` (HLSL to embedded
+SPIR-V in `Core/vendor/NRD/_Shaders`, through `dxc` from the Vulkan SDK) and `NRD` (`NRD.dll` /
+`libNRD.so`, always optimised). Normal encoding is 3 (RGBA16_UNORM) and roughness is linear, which
+is what `RTGI.cpp` packs.
+
+Run `git submodule update --init --recursive` once. Project generation then needs nothing else; the
+NRD v4.17.3 branch is the one the engine code is written against (master needs NRI 192, Lux has 181).
+Lux generates the NRI 181 compatibility adaptation under `bin-int/NRD`. Debug and Release app
+builds depend on `NRD` and stage the library and license next to the executable. The runtime
+exporter carries them in the package. The SDK loads on first use through the **NVIDIA NRD** control
+under **Ray-Traced GI**, which is on by default (`SceneRayTracedGISettings::UseNRD`); older scenes keep the value they saved. `premake5 --no-nrd` (or a missing submodule) builds without NRD and the
+engine uses the built-in denoiser. `LUX_NRD_SDK` is no longer used.
+
+To change NRD, work inside the submodule on branch `lux`, push it to the fork, then commit the new
+submodule pointer in this repository.
 
 Run `python tests/rendering/run_rt_sampling_check.py nrd --keep` with
 `LUX_TEST_REQUIRE_NRD=1` to require native RELAX dispatch in the capture. An SDK-free
-runner exercises the built-in fallback. Unset `LUX_NRD_SDK` for ordinary project generation.
+runner exercises the built-in fallback. Use `--no-nrd` for a build without the SDK.
 Run `python tests/rendering/run_vendor_denoiser_export.py --config debug --denoiser nrd`
 on Windows or Linux to verify SDK packaging, authored scene settings, and Vulkan validation
 in the editor and the exported player. When using the bundled Vulkan SDK on Linux, set

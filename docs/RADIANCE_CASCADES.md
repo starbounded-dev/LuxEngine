@@ -27,7 +27,7 @@ Layout constants (`RadianceCascades.h`, `RadianceCascadeCommon.glslh`; keep the 
 - No fog, glass or subsurface transport; the world-space interval lengths are fixed rather than scaled with camera distance.
 - Rays below a probe's horizon are skipped, so depth-discontinuity edges can darken slightly.
 - Takes precedence over ReSTIR GI reuse and NRD while on. Perspective and orthographic views both use the same code, but only perspective has been measured.
-- Direct-light artifacts of the raster renderer (for example the hard band under the Cornell box ceiling lip and the smear on the red wall) are present with plain RTGI too and are not caused by RC.
+- The hard band under the Cornell box ceiling lip and the smear on the red wall seen in earlier captures came from the raster area-light shadow maps (self-shadowing inside the 120 degree shadow cone), not from RC. The receiver-plane depth bias in `ShadowMapping.glslh` removed them.
 
 ## Measured (RTX 4070 Ti, Windows, `GI_CornellDark` and `GI_CornellBox`, frame 400)
 

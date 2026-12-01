@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Renderer/RayTracing/PathTraceQuality.h"
 #include "SceneRenderer.h"
 
 #include "Lux/Renderer/Renderer.h"
@@ -606,6 +607,12 @@ namespace Lux {
 			RefreshLightmap();
 	}
 
+	static_assert(PathTraceQuality::k_Presets[PathTraceQuality::k_Default].MaxBounces == ScenePathTracingSettings{}.MaxBounces
+		&& PathTraceQuality::k_Presets[PathTraceQuality::k_Default].TargetSamples == ScenePathTracingSettings{}.TargetSamples
+		&& PathTraceQuality::k_Presets[PathTraceQuality::k_Default].FireflyClamp == ScenePathTracingSettings{}.FireflyClamp
+		&& ScenePathTracingSettings{}.Quality == PathTraceQuality::k_Default,
+		"the default path tracing preset must be today's defaults");
+
 	void SceneRenderer::ApplySceneRayTracingSettings()
 	{
 		const auto settings = m_Scene ? m_Scene->GetPathTracingSettings() : ScenePathTracingSettings{};
@@ -614,6 +621,15 @@ namespace Lux {
 		m_Options.PathTracerTargetSamples = settings.TargetSamples;
 		m_Options.PathTracerReconstruction = settings.RayReconstruction;
 		m_Options.PathTracerFireflyClamp = settings.FireflyClamp;
+		m_Options.PathTracerQuality = settings.Quality;
+		// A named tier wins over stray values (a hand-edited file): the three fields are exactly the preset's.
+		if (settings.Quality < PathTraceQuality::k_PresetCount)
+		{
+			const PathTraceQuality::Values& preset = PathTraceQuality::k_Presets[settings.Quality];
+			m_Options.PathTracerMaxBounces = preset.MaxBounces;
+			m_Options.PathTracerTargetSamples = preset.TargetSamples;
+			m_Options.PathTracerFireflyClamp = preset.FireflyClamp;
+		}
 		m_Options.PathTracerResetCounter++;
 		const auto gi = m_Scene ? m_Scene->GetRayTracedGISettings() : SceneRayTracedGISettings{};
 		m_Options.EnableRTGI = gi.Enabled;

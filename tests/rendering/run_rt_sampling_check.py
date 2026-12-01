@@ -32,6 +32,10 @@ LABELS = []
 def capture(tag, scene, options, config, frame, *, perf_frames=10, size=None, project=None, threading=None, user_data=None):
     label = f"rt-check-{tag}"
     LABELS.append(label)
+    # NVIDIA NRD is the scene default for RTGI. Every check here measures the built-in filters, reuse or
+    # denoiser unless it asks for NRD itself, so pin the default off.
+    if "RTGINRD" not in options:
+        options = f"{options},RTGINRD=0"
     command = [sys.executable, str(ROOT / "tests/rendering/golden_run.py"), "--label", label, "--scenes", scene, "--config", config,
                "--options", options, "--frame", str(frame), "--perf-frames", str(perf_frames), "--perf-warmup", "5", "--timeout", "600"]
     if size:

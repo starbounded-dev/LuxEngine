@@ -35,8 +35,11 @@ panel stops its history sampling; changing its renderer context clears the previ
 
 Open **Scene Renderer** and expand **Path Tracing**. The card shows the GPU, its NRI ray-tracing
 tier and measured trace and acceleration-structure times. **Enable Path Tracer** starts a
-progressive reference image. **Max Bounces**, **Target Samples**, and **Firefly Clamp** are saved
-with the scene. The clamp limits unusually bright HDR samples before accumulation. Set it to
+progressive reference image. **Path Tracing Quality** (Low, Medium, High, Ultra, Cinematic) sets
+**Max Bounces**, **Target Samples** and **Firefly Clamp** together. It is separate from the raster
+**Raster Quality** selector at the top of the panel and turns no feature on or off. High is the default.
+Edit any of the three values by hand and the selector shows the matching tier, or Custom. **Max Bounces**,
+**Target Samples**, **Firefly Clamp** and the tier are saved with the scene. The clamp limits unusually bright HDR samples before accumulation. Set it to
 zero to measure the full sample radiance.
 
 Use **Pause Accumulation** to hold the current sample count, **Step Sample** to add one sample,
@@ -56,8 +59,9 @@ store HDR radiance and alpha stores each pixel's sample count. Set `PrimaryCamer
 the authored camera and turn off DLSS Ray Reconstruction for accumulated reference captures.
 
 **Ray-Traced GI** adds denoised indirect light to raster rendering. **Half-Resolution RTGI**
-traces fewer pixels and reconstructs the result at the viewport size. **NVIDIA NRD** and
-**DLSS Ray Reconstruction** are available in compatible SDK builds. The raster renderer is
+traces fewer pixels and reconstructs the result at the viewport size. **NVIDIA NRD** is on by default for
+new Ray-Traced GI scenes and falls back to the built-in denoiser when `NRD.dll` is not shipped (Dist builds, `--no-nrd`).
+**DLSS Ray Reconstruction** is available in compatible SDK builds. The raster renderer is
 the default. RTGI initializes the built-in denoiser when it is selected or when NRD falls
 back. The first use can still take time to compile its tracing pipeline on a cold driver cache.
 

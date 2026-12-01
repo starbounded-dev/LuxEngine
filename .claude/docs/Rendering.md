@@ -125,6 +125,17 @@ them.
   masked passes retain SceneData/RendererData this way; enabling a graph must not leave a newly
   reflected uniform null. Register this intent once, never mutate the map during frame rendering.
 
+- **The persistent pipeline cache.** `RHIDevice` owns one NRI `PipelineCache`, loaded at `Init` from
+  `FileSystem::GetPersistentStoragePath()/PipelineCache/vk-<vendor>-<device>-<driver>.cache` and saved to
+  disk by `NotePipelineCreated` after any pipeline that took 250 ms or more, and at `Shutdown`. Set
+  `desc.cache = RHIDevice::GetPipelineCache()` on every new pipeline description (graphics and compute
+  already do) and time it with `NotePipelineCreated`. Reason: the path tracer's ray-query compute
+  pipelines take 15 to 35 s each to compile the first time a SPIR-V is seen (PathTrace 16.8 s, measured), and
+  that compile runs synchronously, so the editor froze for about 50 s on the first path trace after any
+  shader change. From the cache it is instant. A compile of 1 s or more logs `<shader> took N s to compile`.
+  Delete the `PipelineCache` folder to measure a cold start. It does not make the first compile
+  asynchronous; a first run after a shader change still blocks.
+
 If you need a pipeline variant per frame, you actually need a **permutation** — see below.
 
 ---
@@ -358,7 +369,9 @@ tile logs one warning per renderer (`m_AreaShadowBudgetWarned`). `AreaLight` (80
 `AreaLightShadowCasts`, the renderer clears it for a light it gives no tile) and `ShadowEmitterDepth`.
 The area UBO is therefore uploaded after the atlas selection, like the point lights. `LuxEvaluateAreaLights`
 takes the atlas and multiplies diffuse and specular by one visibility (`LTC_AreaLightShadow`: hardware 2x2
-PCF, a 1.5-texel normal offset as the cascades use); the "Area Lights" pass binds `PassInputShadowMaps`
+PCF, a 1.5-texel normal offset as the cascades use, and a receiver-plane depth bias: `LTC_AreaLightShadow` fits the receiver's
+1/w plane in tile UV into `g_SpotPlane` and every tap compares against `SpotReceiverDepth`, because a constant bias lets a wall seen at a
+slant by the 120 degree cone shadow itself, which showed as a hard line where the cone ends); the "Area Lights" pass binds `PassInputShadowMaps`
 and reads the shadow outputs. `SoftShadows` (default on) follows `ShadowFilterMode` like spot lights:
 Tuned PCF unless the filter is PCSS, which runs `RawPCSS_AreaLight` (`LTC.glslh`). It is the spot PCSS
 with the emitter `ShadowEmitterDepth` in front of the apex (search `r·(zr − near) / ((zr − d0)·near)`,
@@ -1502,6 +1515,11 @@ GPU runs. With every ray-traced option off the frame is bit-identical to before 
   and graphics frame-slot retirement makes compaction readback safe. Every ray-traced pass
   reads the same scene revision for that frame's render packet. AS memory retires through
   `Renderer::SubmitResourceFree`.
+- **Path tracing quality** (`RayTracing/PathTraceQuality.h`, `ScenePathTracingSettings::Quality`) is a preset over `MaxBounces`, `TargetSamples` and
+  `FireflyClamp` only, independent of the raster `QualityPreset`. High equals the struct defaults (a `static_assert` in `SceneRenderer.cpp`
+  keeps them equal). A scene file without a `Quality` key loads as Custom, so its own values stay. `ApplySceneRayTracingSettings` forces a named
+  tier's values; the panel re-derives the tier (`PathTraceQuality::Match`) when a value is edited. Golden option `PathTracerQuality=Low..Cinematic`
+  applies a tier first, then `PathTracerSamples=` / `PathTracerBounces=` override. A preset change creates no pipelines and restarts accumulation.
 - **Path tracer** (`PathTracePass.cpp`, `Shaders/PathTracing/PathTrace.glsl`). A graph pass added after Particles only
   while `SceneRendererOptions::EnablePathTracer` is on: it accumulates a running mean (RGBA32F, one sample per frame,
   restarting when the scene, camera, lights or settings change) and `Renderer::RT_CopyImage`s the result into scene

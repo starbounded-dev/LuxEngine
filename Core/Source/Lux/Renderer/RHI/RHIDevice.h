@@ -13,7 +13,10 @@
 #include <Extensions/NRISwapChain.h>
 #include <Extensions/NRIWrapperVK.h>
 
+#include "Lux/Core/Ref.h"
+
 #include <array>
+#include <shared_mutex>
 #include <string>
 #include <vector>
 
@@ -31,6 +34,8 @@
 #endif
 
 namespace Lux {
+
+	class RHIShader;
 
 #if LUX_HAS_DX11 || LUX_HAS_DX12
 	// The swapchain usage and feature level the old D3D device managers took (reserved).
@@ -103,6 +108,32 @@ namespace Lux {
 		static bool SupportsRayQuery();
 		static bool SupportsShaderExecutionReordering();
 		static bool SupportsFragmentStorageAtomics();
+
+		// The persistent pipeline cache (Vulkan VkPipelineCache through NRI), loaded from
+		// FileSystem::GetPersistentStoragePath()/PipelineCache at Init. Pass it as the "cache" of every
+		// pipeline description: the large ray-query compute pipelines take tens of seconds to compile on
+		// a cold start and are near-instant from the cache. Null when the device does not support it.
+		static nri::PipelineCache* GetPipelineCache();
+		// Reports how long one pipeline took to create. A slow one (>= 250 ms) saves the cache to disk at
+		// once, so the work survives a hang, a crash or a killed editor; Shutdown saves it too.
+		static void NotePipelineCreated(double milliseconds);
+		// Writes the cache to disk if it grew. Skips (without waiting) while another thread is creating a
+		// pipeline, so a background compile never stalls the caller; Shutdown flushes with a blocking wait.
+		static void FlushPipelineCache();
+		// Held (shared) by anything that creates a pipeline with the cache: a flush reads the cache blob,
+		// which NRI requires to happen with no creation in flight. Many creations may overlap.
+		[[nodiscard]] static std::shared_lock<std::shared_mutex> LockPipelineCreation();
+
+		// Background compile of a compute pipeline. The first-time driver compile of the path tracer's
+		// ray-query shaders takes 15 to 35 s each; run on the calling thread it froze the editor. This starts
+		// a worker that creates the pipeline from the shader's SPIR-V and layout, with the pipeline cache,
+		// then drops it, so the creation the renderer does afterwards is a cache hit. Call it every frame
+		// until it returns Ready and draw the fallback meanwhile. Any thread; the shader must have been
+		// fully created (pipeline layout included). Shader hot reload still compiles synchronously.
+		enum class PipelineWarmState : uint8_t { Compiling, Ready, Failed };
+		static PipelineWarmState WarmComputePipeline(const Ref<RHIShader>& shader);
+		// Golden capture and tests count frames from launch, so they compile inline and get Ready at once.
+		static void SetSynchronousPipelineWarmup(bool synchronous);
 
 		// Creates, records and submits a little work through NRI on the shared device (buffer,
 		// texture, view, barrier, zero fill, fence wait) and destroys it again. Logs the outcome.

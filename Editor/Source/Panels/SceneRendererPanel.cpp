@@ -14,6 +14,7 @@
 #include "Lux/Project/Project.h"
 #include "Lux/Renderer/Renderer.h"
 #include "Lux/Renderer/RHI/RHIDevice.h"
+#include "Lux/Renderer/RayTracing/PathTraceQuality.h"
 #include "Lux/Serialization/Yaml.h"
 #include "Lux/Utilities/StringUtils.h"
 
@@ -304,7 +305,7 @@ namespace Lux {
 		const char* qualityLabels[] = {"Low", "Medium", "High", "Ultra", "Cinematic", "Custom"};
 		const int currentQuality = std::clamp(static_cast<int>(options.Quality), 0, 5);
 		ImGui::SetNextItemWidth(-1.0f);
-		const std::string qualityPreview = std::format("Quality: {}", qualityLabels[currentQuality]);
+		const std::string qualityPreview = std::format("Raster Quality: {}", qualityLabels[currentQuality]);
 		if (ImGui::BeginCombo("##renderer_quality", qualityPreview.c_str()))
 		{
 			for (int i = 0; i < 5; ++i)
@@ -318,7 +319,7 @@ namespace Lux {
 			ImGui::EndCombo();
 		}
 		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("Overall renderer quality. Individual categories are below.");
+			ImGui::SetTooltip("Raster renderer quality (shadows, AO, reflections, AA, textures, resolution, post). Path tracing has its own selector under Path Tracing.");
 		ImGui::SetNextItemWidth(-1.0f);
 		ImGuiEx::Widgets::SearchWidget<sizeof(m_SearchBuffer)>(m_SearchBuffer, "Search settings...");
 		const std::string queryLower = Utils::String::ToLowerCopy(m_SearchBuffer);
@@ -669,7 +670,7 @@ namespace Lux {
 		}
 
 		// ---- Path Tracing --------------------------------------------------------------------
-		if (CardHasMatch(queryLower, "Path Tracing", { "Enable Path Tracer", "DLSS Ray Reconstruction", "Uniform Environment (furnace test)", "Diff vs Raster (heat map)", "Diff Scale", "Diff Peak (HDR)", "Max Bounces", "Target Samples", "Firefly Clamp", "Pause Accumulation", "Step Sample", "Reset Accumulation", "Use Lightmaps", "Bake Lightmaps", "Diff Lightmap", "Realtime GI", "GI Rays Per Probe", "Adaptive Probe Placement", "GI Bounces", "Diff Realtime GI", "Ray-Traced GI", "RTGI Bounces", "Diff RTGI", "Power Light Sampling", "Sample Emissive Meshes", "Multiple Importance Sampling", "Adaptive Threshold", "Sample Count Heat Map", "ReSTIR DI (biased)", "Ray Sorting (experimental, slower)", "Shader Execution Reordering", "RTGI History", "ReSTIR GI Reuse (biased)", "RTGI Denoiser", "NVIDIA NRD", "Half-Resolution RTGI", "Compact BLASes", "Refit Skinned BLASes", "Refit TLAS", "Lobes (clearcoat, sheen, anisotropy)", "Glass (refraction)", "Subsurface Scattering", "Fog Density", "Fog Albedo", "Fog Anisotropy", "Fog Radius", "Fog Center", "Ray-Traced Reflections", "Reflection Roughness Cutoff", "Reflection Rays", "Adaptive Reflection Rays", "Reflection Denoiser", "Reflections Replace Sky", "Ray-Traced Shadows", "RT Translucent Shadows", "RT Caustics", "Caustic Photons", "RT Area-Light Shadows", "Area Shadow Rays", "RT Contact Shadows", "Contact Shadow Distance", "RT Ambient Occlusion", "Ambient Occlusion Radius", "Ambient Occlusion Rays", "Shadow Light Radius", "Shadow Rays", "Debug View", "Probe Spacing" }))
+		if (CardHasMatch(queryLower, "Path Tracing", { "Enable Path Tracer", "Path Tracing Quality", "DLSS Ray Reconstruction", "Uniform Environment (furnace test)", "Diff vs Raster (heat map)", "Diff Scale", "Diff Peak (HDR)", "Max Bounces", "Target Samples", "Firefly Clamp", "Pause Accumulation", "Step Sample", "Reset Accumulation", "Use Lightmaps", "Bake Lightmaps", "Diff Lightmap", "Realtime GI", "GI Rays Per Probe", "Adaptive Probe Placement", "GI Bounces", "Diff Realtime GI", "Ray-Traced GI", "RTGI Bounces", "Diff RTGI", "Power Light Sampling", "Sample Emissive Meshes", "Multiple Importance Sampling", "Adaptive Threshold", "Sample Count Heat Map", "ReSTIR DI (biased)", "Ray Sorting (experimental, slower)", "Shader Execution Reordering", "RTGI History", "ReSTIR GI Reuse (biased)", "RTGI Denoiser", "NVIDIA NRD", "Half-Resolution RTGI", "Compact BLASes", "Refit Skinned BLASes", "Refit TLAS", "Lobes (clearcoat, sheen, anisotropy)", "Glass (refraction)", "Subsurface Scattering", "Fog Density", "Fog Albedo", "Fog Anisotropy", "Fog Radius", "Fog Center", "Ray-Traced Reflections", "Reflection Roughness Cutoff", "Reflection Rays", "Adaptive Reflection Rays", "Reflection Denoiser", "Reflections Replace Sky", "Ray-Traced Shadows", "RT Translucent Shadows", "RT Caustics", "Caustic Photons", "RT Area-Light Shadows", "Area Shadow Rays", "RT Contact Shadows", "Contact Shadow Distance", "RT Ambient Occlusion", "Ambient Occlusion Radius", "Ambient Occlusion Rays", "Shadow Light Radius", "Shadow Rays", "Debug View", "Probe Spacing" }))
 		{
 			if (BeginSettingsCard("card_pathtracing", LUX_ICON_CUBE, "Path Tracing", m_CardPathTracing, searching))
 			{
@@ -684,6 +685,12 @@ namespace Lux {
 				{
 					ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.7f, 0.3f, 1.0f));
 					ImGui::TextWrapped("Path tracing requires GPU support for ray queries.");
+					ImGui::PopStyleColor();
+				}
+				else if (options.EnablePathTracer && m_Context && m_Context->IsPathTracerCompiling())
+				{
+					ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.85f, 0.4f, 1.0f));
+					ImGui::TextWrapped("Compiling path tracer shaders in the background (first run only, up to a minute). The viewport stays raster until they are ready.");
 					ImGui::PopStyleColor();
 				}
 				else if (options.EnablePathTracer)
@@ -724,6 +731,32 @@ namespace Lux {
 						sceneSettingsChanged = true;
 					}
 				}
+				if (match("Path Tracing Quality"))
+				{
+					int tier = static_cast<int>(std::min(options.PathTracerQuality, PathTraceQuality::k_Custom));
+					const char* tierNames[] = { "Low", "Medium", "High", "Ultra", "Cinematic", "Custom" };
+					if (ImGuiEx::PropertyDropdown("Path Tracing Quality", tierNames, 6, &tier,
+						"Bounces, target samples and firefly clamp as one tier. Separate from the raster Quality selector. It changes no feature toggle."))
+					{
+						options.PathTracerQuality = static_cast<uint32_t>(tier);
+						if (tier < static_cast<int>(PathTraceQuality::k_PresetCount))
+						{
+							const PathTraceQuality::Values& preset = PathTraceQuality::k_Presets[tier];
+							options.PathTracerMaxBounces = preset.MaxBounces;
+							options.PathTracerTargetSamples = preset.TargetSamples;
+							options.PathTracerFireflyClamp = preset.FireflyClamp;
+						}
+						options.PathTracerResetCounter++; // a new tier restarts accumulation
+						if (pathTracing)
+						{
+							pathTracing->Quality = options.PathTracerQuality;
+							pathTracing->MaxBounces = options.PathTracerMaxBounces;
+							pathTracing->TargetSamples = options.PathTracerTargetSamples;
+							pathTracing->FireflyClamp = options.PathTracerFireflyClamp;
+							sceneSettingsChanged = true;
+						}
+					}
+				}
 				toggle("Uniform Environment (furnace test)", options.PathTracerUniformEnvironment);
 				toggle("Diff vs Raster (heat map)", options.PathTracerDiffHeatmap);
 				if (match("Diff Scale"))
@@ -733,17 +766,20 @@ namespace Lux {
 				if (match("Max Bounces") && ImGuiEx::Property("Max Bounces", options.PathTracerMaxBounces, 1u, 16u) && pathTracing)
 				{
 					pathTracing->MaxBounces = options.PathTracerMaxBounces;
+					pathTracing->Quality = options.PathTracerQuality = PathTraceQuality::Match(options.PathTracerMaxBounces, options.PathTracerTargetSamples, options.PathTracerFireflyClamp);
 					sceneSettingsChanged = true;
 				}
 				if (match("Target Samples") && ImGuiEx::Property("Target Samples", options.PathTracerTargetSamples, 1u, 65536u) && pathTracing)
 				{
 					pathTracing->TargetSamples = options.PathTracerTargetSamples;
+					pathTracing->Quality = options.PathTracerQuality = PathTraceQuality::Match(options.PathTracerMaxBounces, options.PathTracerTargetSamples, options.PathTracerFireflyClamp);
 					sceneSettingsChanged = true;
 				}
 				if (match("Firefly Clamp") && ImGuiEx::Property("Firefly Clamp", options.PathTracerFireflyClamp,
 					1.0f, 0.0f, 65504.0f, "Limits the brightest channel of each HDR sample while preserving its hue. Zero disables the clamp.") && pathTracing)
 				{
 					pathTracing->FireflyClamp = options.PathTracerFireflyClamp;
+					pathTracing->Quality = options.PathTracerQuality = PathTraceQuality::Match(options.PathTracerMaxBounces, options.PathTracerTargetSamples, options.PathTracerFireflyClamp);
 					sceneSettingsChanged = true;
 				}
 				ImGui::BeginDisabled(!options.EnablePathTracer);

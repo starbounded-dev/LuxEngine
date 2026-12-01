@@ -222,7 +222,7 @@ float RawPCSS_AreaLight(texture2D shadowMap, vec2 atlasOffset, float atlasScale,
 
 		validSamples++;
 		float z = SampleLinearLOD(shadowMap, sampleUV * atlasScale + atlasOffset, 0).r;
-		if (z < (shadowCoords.z - SPOT_SHADOW_BIAS))
+		if (z < (SpotReceiverDepth(shadowCoords, sampleUV) - SPOT_SHADOW_BIAS))
 		{
 			blockers++;
 			blockerDepthSum += LinearizeSpotShadowDepth(projection, z);
@@ -271,7 +271,7 @@ vec2 LTC_AreaLightTileRadius(AreaLight light, mat4 viewProjection)
 // a rect or disk has one tile per lit side, a perspective cone with its apex behind the emitter (front
 // is false only for the back of a two-sided light); a sphere or tube has six cube faces from its centre,
 // picked by the major axis like a point light's.
-float LTC_AreaLightShadow(AreaLight light, vec3 worldPosition, vec3 N, bool front, texture2D shadowAtlas)
+float LTC_AreaLightShadowTile(AreaLight light, vec3 worldPosition, vec3 N, bool front, texture2D shadowAtlas)
 {
 	bool flatShape = LTC_IsFlatShape(light);
 	uint tile = light.ShadowIndex;
@@ -301,6 +301,31 @@ float LTC_AreaLightShadow(AreaLight light, vec3 worldPosition, vec3 N, bool fron
 	vec3 shadowMapCoords = clip.xyz / clip.w;
 	shadowMapCoords.xy = ShadowCoordsToUV(shadowMapCoords.xy);
 
+	// The receiver's plane in tile space (see g_SpotPlane): a wall seen at a slant must not shadow itself.
+	g_SpotPlane = vec4(0.0);
+	{
+		vec3 biasedPosition = worldPosition + N * (texelWorldSize * normalBiasTexels);
+		vec3 tangent = normalize(cross(N, abs(N.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+		vec3 bitangent = cross(N, tangent);
+		float planeStep = 0.03 * clip.w;
+		vec4 clip1 = viewProjection * vec4(biasedPosition + tangent * planeStep, 1.0);
+		vec4 clip2 = viewProjection * vec4(biasedPosition + bitangent * planeStep, 1.0);
+		if (clip1.w > 1e-4 && clip2.w > 1e-4)
+		{
+			vec2 uv1 = ShadowCoordsToUV(clip1.xy / clip1.w) - shadowMapCoords.xy;
+			vec2 uv2 = ShadowCoordsToUV(clip2.xy / clip2.w) - shadowMapCoords.xy;
+			float v0 = 1.0 / clip.w;
+			float dv1 = 1.0 / clip1.w - v0;
+			float dv2 = 1.0 / clip2.w - v0;
+			float det = uv1.x * uv2.y - uv1.y * uv2.x;
+			if (abs(det) > 1e-9)
+			{
+				g_SpotPlane = vec4(v0, (dv1 * uv2.y - dv2 * uv1.y) / det, (uv1.x * dv2 - uv2.x * dv1) / det, 1.0);
+				g_SpotPlaneDepth = vec2(projection.DepthA, projection.DepthB);
+			}
+		}
+	}
+
 	uint gridSize = uint(round(1.0 / max(light.AtlasScale, 1e-4)));
 	vec2 atlasOffset = vec2(float(tile % gridSize), float(tile / gridSize)) * light.AtlasScale;
 	if ((light.ShadowFlags & AREA_LIGHT_SHADOW_SOFT) == 0u)
@@ -313,6 +338,13 @@ float LTC_AreaLightShadow(AreaLight light, vec3 worldPosition, vec3 N, bool fron
 		LTC_AreaLightTileRadius(light, viewProjection),
 		flatShape ? light.ShadowEmitterDepth : 0.0,
 		flatShape ? AREA_PCSS_MAX_SEARCH_UV : SPOT_PCSS_MAX_SEARCH_UV);
+}
+
+float LTC_AreaLightShadow(AreaLight light, vec3 worldPosition, vec3 N, bool front, texture2D shadowAtlas)
+{
+	const float visibility = LTC_AreaLightShadowTile(light, worldPosition, N, front, shadowAtlas);
+	g_SpotPlane = vec4(0.0);
+	return visibility;
 }
 
 #ifdef LUX_RT_AREA_SHADOWS

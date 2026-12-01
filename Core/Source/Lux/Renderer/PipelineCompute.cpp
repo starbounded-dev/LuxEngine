@@ -2,6 +2,8 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+
+#include <chrono>
 #include "PipelineCompute.h"
 
 #include "Lux/Renderer/RHI/RHIShader.h"
@@ -189,7 +191,18 @@ namespace Lux {
 		desc.shader.bytecode = spirv.data();
 		desc.shader.size = spirv.size() * sizeof(uint32_t);
 		desc.shader.entryPointName = "main";
-		if (RHIDevice::API().CreateComputePipeline(RHIDevice::Get(), desc, m_NRIPipeline) != nri::Result::SUCCESS)
+		desc.cache = RHIDevice::GetPipelineCache();
+		const auto compileStart = std::chrono::steady_clock::now();
+		bool created;
+		{
+			auto creation = RHIDevice::LockPipelineCreation();
+			created = RHIDevice::API().CreateComputePipeline(RHIDevice::Get(), desc, m_NRIPipeline) == nri::Result::SUCCESS;
+		}
+		const double compileMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compileStart).count();
+		if (compileMs >= 1000.0)
+			LUX_CORE_INFO_TAG("Renderer", "[PipelineCompute] {} took {:.1f} s to compile", m_Shader->GetName(), compileMs / 1000.0);
+		RHIDevice::NotePipelineCreated(compileMs);
+		if (!created)
 		{
 			LUX_CORE_ERROR_TAG("Renderer", "[PipelineCompute] Failed to create the NRI compute pipeline for {}", m_Shader->GetName());
 			m_NRIPipeline = nullptr;

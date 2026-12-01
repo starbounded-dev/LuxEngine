@@ -2,6 +2,8 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+
+#include <chrono>
 #include "Pipeline.h"
 
 #include "Renderer.h"
@@ -390,7 +392,15 @@ namespace Lux {
 		pipelineDesc.shaderNum = shaderCount;
 
 		const NRIInterface& api = RHIDevice::API();
-		if (api.CreateGraphicsPipeline(RHIDevice::Get(), pipelineDesc, m_NRIPipeline) != nri::Result::SUCCESS)
+		pipelineDesc.cache = RHIDevice::GetPipelineCache();
+		const auto compileStart = std::chrono::steady_clock::now();
+		bool created;
+		{
+			auto creation = RHIDevice::LockPipelineCreation();
+			created = api.CreateGraphicsPipeline(RHIDevice::Get(), pipelineDesc, m_NRIPipeline) == nri::Result::SUCCESS;
+		}
+		RHIDevice::NotePipelineCreated(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compileStart).count());
+		if (!created)
 		{
 			LUX_CORE_ERROR_TAG("Renderer", "[Pipeline] Failed to create the NRI pipeline for {}", name);
 			m_NRIPipeline = nullptr;

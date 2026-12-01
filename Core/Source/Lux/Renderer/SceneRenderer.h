@@ -420,6 +420,8 @@ namespace Lux {
 		// Debug view replacing the image: 0 none, 1 bounces per path, 2 rays per path, 3 noise estimate, 4 sample count (the heat map above).
 		uint32_t PathTracerDebugView = 0;
 		uint32_t PathTracerTargetSamples = ScenePathTracingSettings{}.TargetSamples;
+		// PathTraceQuality tier shown by the panel; the three cost fields (bounces, target samples, firefly clamp) are what renders.
+		uint32_t PathTracerQuality = ScenePathTracingSettings{}.Quality;
 		float PathTracerFireflyClamp = ScenePathTracingSettings{}.FireflyClamp;
 		bool PathTracerPaused = false;
 		uint32_t PathTracerStepCounter = 0;
@@ -900,6 +902,8 @@ namespace Lux {
 		void SetScene(Ref<Scene> scene);
 		void ApplySceneRayTracingSettings();
 		static bool HasNRDSdk();
+		// True while the path tracer's pipelines compile on a worker (first run after a shader change): raster is shown meanwhile.
+		bool IsPathTracerCompiling() const { return m_PathTracerCompiling; }
 		static bool HasRayReconstruction();
 		bool IsUsingRayReconstruction() const;
 		void SetViewportSize(uint32_t width, uint32_t height);
@@ -2100,6 +2104,7 @@ namespace Lux {
 		// is the ObjectIndexes buffer too.
 		Ref<ComputePass> m_ShadowCullingPass;
 		Ref<ComputePass> m_ClusterBuildPass;        // builds m_SBSClusterAABBs
+		bool m_PathTracerCompiling = false;         // pipelines are compiling on a worker: raster is shown until they are ready
 		bool m_PathTracerUnavailable = false;       // shader failed to load: do not retry every frame
 		Ref<RayTracingScene> m_RayTracingScene;
 		Ref<RayTracingScene::InstanceSnapshot> m_FrameRayTracingInstances;

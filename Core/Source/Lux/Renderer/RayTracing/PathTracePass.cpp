@@ -237,6 +237,21 @@ namespace Lux {
 			return false;
 		}
 
+		// The first compile of the ray-query pipelines takes tens of seconds. Do it on a worker, with the
+		// pipeline cache, and keep drawing raster until it is done (RHIDevice::WarmComputePipeline). The
+		// cutout variant is warmed alongside, so a scene with alpha-tested materials does not stall later.
+		// Nothing is latched while it runs: this returns false and is asked again next frame.
+		{
+			if (!library->GetShaders().contains("PathTraceCutout"))
+				library->Load("Resources/Shaders/PathTracing/PathTraceCutout.glsl");
+			bool compiling = RHIDevice::WarmComputePipeline(library->Get("PathTrace").As<RHIShader>()) == RHIDevice::PipelineWarmState::Compiling;
+			if (library->GetShaders().contains("PathTraceCutout"))
+				compiling |= RHIDevice::WarmComputePipeline(library->Get("PathTraceCutout").As<RHIShader>()) == RHIDevice::PipelineWarmState::Compiling;
+			m_PathTracerCompiling = compiling;
+			if (compiling)
+				return false;
+		}
+
 		if (!m_RayTracingScene)
 			m_RayTracingScene = Ref<RayTracingScene>::Create();
 		EnsurePathTraceLights();

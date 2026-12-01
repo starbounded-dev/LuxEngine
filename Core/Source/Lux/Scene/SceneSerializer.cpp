@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Renderer/RayTracing/PathTraceQuality.h"
 #include "Lux/Utilities/FileSystem.h"
 #include "SceneSerializer.h"
 #include "Lux/Project/FormatVersion.h"
@@ -2202,6 +2203,7 @@ namespace Lux {
 			out << Yaml::Key << "TargetSamples" << Yaml::Value << settings.TargetSamples;
 			out << Yaml::Key << "RayReconstruction" << Yaml::Value << settings.RayReconstruction;
 			out << Yaml::Key << "FireflyClamp" << Yaml::Value << settings.FireflyClamp;
+			out << Yaml::Key << "Quality" << Yaml::Value << PathTraceQuality::Name(settings.Quality);
 			out << Yaml::EndMap;
 		}
 		if (const auto& settings = scene->GetRayTracedGISettings(); settings != SceneRayTracedGISettings{})
@@ -2292,6 +2294,8 @@ namespace Lux {
 			const float fireflyClamp = settings["FireflyClamp"].as<float>(pathTracing.FireflyClamp);
 			if (std::isfinite(fireflyClamp))
 				pathTracing.FireflyClamp = std::clamp(fireflyClamp, 0.0f, 65504.0f);
+			// A scene saved before presets has no key: its values are its own, so it is Custom (they may equal High).
+			pathTracing.Quality = settings["Quality"] ? PathTraceQuality::FromName(settings["Quality"].as<std::string>("Custom")) : PathTraceQuality::k_Custom;
 		}
 		scene->GetPathTracingSettings() = pathTracing;
 		SceneRayTracedGISettings rayTracedGI;
@@ -2859,7 +2863,7 @@ namespace Lux {
 		// Switched-off state: an inactive entity and a disabled component must come back off.
 		childA.GetComponent<TagComponent>().Active = false;
 		childA.GetComponent<PointLightComponent>().Enabled = false;
-		src->GetPathTracingSettings() = { true, 7, 192, true, 128.0f };
+		src->GetPathTracingSettings() = { true, 7, 192, true, 128.0f, PathTraceQuality::k_Custom };
 		src->GetRayTracedGISettings() = { true, true, true };
 
 		std::string meta1;
