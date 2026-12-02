@@ -165,6 +165,7 @@ namespace Lux {
 
 		Stage m_Stage = Stage::OpenProject;
 		uint32_t m_SceneFrames = 0;
+		uint32_t m_CompilingFrames = 0; // frames spent waiting for background compiles; they do not count toward the timeout
 		std::chrono::steady_clock::time_point m_WindowRestoreAt{};
 		uint32_t m_IdleFrames = 0;
 		uint32_t m_PerfSamples = 0;

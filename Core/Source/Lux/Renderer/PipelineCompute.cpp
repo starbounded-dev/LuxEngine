@@ -159,6 +159,13 @@ namespace Lux {
 	{
 		nri::ComputePipelineDesc Desc = {};
 		std::vector<uint32_t> Code;
+		// A ray-generation pipeline: the three stages' code, and the description that points into it.
+		bool RayTracing = false;
+		std::array<std::vector<uint32_t>, 3> RayTracingCode;
+		std::array<nri::ShaderDesc, 3> RayTracingShaders = {};
+		std::array<nri::ShaderGroupDesc, 3> RayTracingGroups = {};
+		nri::ShaderLibraryDesc RayTracingLibrary = {};
+		nri::RayTracingPipelineDesc RayTracingDesc = {};
 		std::string Name;
 		nri::Pipeline* Result = nullptr;
 		bool Created = false;
@@ -176,10 +183,15 @@ namespace Lux {
 	static void CreateBuiltComputePipeline(PipelineCompute::BuildData& build)
 	{
 		build.Desc.cache = RHIDevice::GetPipelineCache();
+		build.RayTracingDesc.cache = RHIDevice::GetPipelineCache();
 		const auto compileStart = std::chrono::steady_clock::now();
 		{
 			auto creation = RHIDevice::LockPipelineCreation();
-			build.Created = RHIDevice::API().CreateComputePipeline(RHIDevice::Get(), build.Desc, build.Result) == nri::Result::SUCCESS;
+			const NRIInterface& api = RHIDevice::API();
+			if (build.RayTracing)
+				build.Created = api.CreateRayTracingPipeline && api.CreateRayTracingPipeline(RHIDevice::Get(), build.RayTracingDesc, build.Result) == nri::Result::SUCCESS;
+			else
+				build.Created = api.CreateComputePipeline(RHIDevice::Get(), build.Desc, build.Result) == nri::Result::SUCCESS;
 		}
 		const double compileMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compileStart).count();
 		if (compileMs >= 1000.0)
@@ -200,6 +212,8 @@ namespace Lux {
 			return;
 		}
 		m_NRIPipeline.store(build.Result, std::memory_order_release);
+		if (build.RayTracing && !BuildShaderBindingTable(build.Name, static_cast<uint32_t>(build.RayTracingGroups.size())))
+			ReleaseNRIPipeline();
 	}
 
 	void PipelineCompute::AdoptAsyncPipeline()
@@ -263,7 +277,7 @@ namespace Lux {
 		Ref<RHIShader> shader = m_Shader.As<RHIShader>();
 		if (!shader->GetSPIRV(ShaderStage::RayGeneration).empty())
 		{
-			CreateNRIRayTracingPipeline(*shader);
+			CreateNRIRayTracingPipeline(*shader, allowAsync);
 			return;
 		}
 
@@ -312,12 +326,14 @@ namespace Lux {
 		AdoptBuilt(build);
 	}
 
-	void PipelineCompute::CreateNRIRayTracingPipeline(const RHIShader& shader)
+	void PipelineCompute::CreateNRIRayTracingPipeline(const RHIShader& shader, bool allowAsync)
 	{
 		constexpr std::array stages = { ShaderStage::RayGeneration, ShaderStage::Miss, ShaderStage::ClosestHit };
 		constexpr std::array nriStages = { nri::StageBits::RAYGEN_SHADER, nri::StageBits::MISS_SHADER, nri::StageBits::CLOSEST_HIT_SHADER };
-		std::array<nri::ShaderDesc, stages.size()> shaders{};
-		std::array<nri::ShaderGroupDesc, stages.size()> groups{};
+		auto buildOwner = std::make_unique<BuildData>();
+		BuildData& build = *buildOwner;
+		build.RayTracing = true;
+		build.Name = shader.GetName();
 		for (uint32_t index = 0; index < stages.size(); ++index)
 		{
 			const auto& spirv = shader.GetSPIRV(stages[index]);
@@ -326,72 +342,87 @@ namespace Lux {
 				LUX_CORE_ERROR_TAG("Renderer", "[RayTracing] missing stage {} for {}", ShaderStageToString(stages[index]), shader.GetName());
 				return;
 			}
-			shaders[index] = { nriStages[index], spirv.data(), spirv.size() * sizeof(uint32_t), "main" };
-			groups[index].shaderIndices[0] = index + 1;
+			build.RayTracingCode[index] = spirv;
+			build.RayTracingShaders[index] = { nriStages[index], build.RayTracingCode[index].data(), build.RayTracingCode[index].size() * sizeof(uint32_t), "main" };
+			build.RayTracingGroups[index].shaderIndices[0] = index + 1;
 		}
 
-		const NRIInterface& api = RHIDevice::API();
-		nri::Device& device = RHIDevice::Get();
-		const nri::ShaderLibraryDesc library{ shaders.data(), static_cast<uint32_t>(shaders.size()) };
-		nri::RayTracingPipelineDesc desc{};
-		nri::Pipeline* rayTracingPipeline = nullptr;
-		desc.pipelineLayout = shader.GetNRIPipelineLayout();
-		desc.shaderLibrary = &library;
-		desc.shaderGroups = groups.data();
-		desc.shaderGroupNum = static_cast<uint32_t>(groups.size());
-		desc.recursionMaxDepth = 1;
-		desc.rayPayloadMaxSize = 2 * sizeof(glm::uvec4);
-		desc.rayHitAttributeMaxSize = sizeof(glm::vec2);
-		if (!desc.pipelineLayout || !api.CreateRayTracingPipeline ||
-			api.CreateRayTracingPipeline(device, desc, rayTracingPipeline) != nri::Result::SUCCESS)
+		build.RayTracingLibrary = { build.RayTracingShaders.data(), static_cast<uint32_t>(build.RayTracingShaders.size()) };
+		build.RayTracingDesc.pipelineLayout = shader.GetNRIPipelineLayout();
+		build.RayTracingDesc.shaderLibrary = &build.RayTracingLibrary;
+		build.RayTracingDesc.shaderGroups = build.RayTracingGroups.data();
+		build.RayTracingDesc.shaderGroupNum = static_cast<uint32_t>(build.RayTracingGroups.size());
+		build.RayTracingDesc.recursionMaxDepth = 1;
+		build.RayTracingDesc.rayPayloadMaxSize = 2 * sizeof(glm::uvec4);
+		build.RayTracingDesc.rayHitAttributeMaxSize = sizeof(glm::vec2);
+		if (!build.RayTracingDesc.pipelineLayout || !RHIDevice::API().CreateRayTracingPipeline)
 		{
 			LUX_CORE_ERROR_TAG("Renderer", "[RayTracing] could not create pipeline {}", shader.GetName());
-			m_NRIPipeline.store(nullptr, std::memory_order_release);
 			return;
 		}
-		m_NRIPipeline.store(rayTracingPipeline, std::memory_order_release);
 
+		if (allowAsync && RHIDevice::AsyncPipelineCreation())
+		{
+			auto async = std::make_shared<AsyncBuild>();
+			async->Data = std::move(buildOwner);
+			RHIDevice::EnqueueBackgroundCompile([async]()
+			{
+				if (async->State.load(std::memory_order_acquire) == 2)
+					return;
+				CreateBuiltComputePipeline(*async->Data);
+				uint8_t expected = 0;
+				if (!async->State.compare_exchange_strong(expected, 1, std::memory_order_acq_rel) && async->Data->Result)
+					RHIDevice::API().DestroyPipeline(async->Data->Result); // abandoned while compiling
+			});
+			std::scoped_lock lock(m_AsyncMutex);
+			m_Async = std::move(async);
+			m_AsyncPending.store(true, std::memory_order_release);
+			return;
+		}
+
+		CreateBuiltComputePipeline(build);
+		AdoptBuilt(build);
+	}
+
+	bool PipelineCompute::BuildShaderBindingTable(const std::string& name, uint32_t groupCount)
+	{
+		const NRIInterface& api = RHIDevice::API();
+		nri::Pipeline* pipeline = m_NRIPipeline.load(std::memory_order_acquire);
 		const nri::DeviceDesc& deviceDesc = RHIDevice::GetDesc();
 		const uint32_t alignment = deviceDesc.memoryAlignment.shaderBindingTable;
 		const uint32_t handleSize = deviceDesc.shaderStage.rayTracing.shaderGroupIdentifierSize;
-		if (alignment == 0 || handleSize == 0)
+		if (!pipeline || alignment == 0 || handleSize == 0)
 		{
-			LUX_CORE_ERROR_TAG("Renderer", "[RayTracing] invalid shader binding table limits for {}", shader.GetName());
-			ReleaseNRIPipeline();
-			return;
+			LUX_CORE_ERROR_TAG("Renderer", "[RayTracing] invalid shader binding table limits for {}", name);
+			return false;
 		}
 		m_ShaderBindingTableStride = ((handleSize + alignment - 1) / alignment) * alignment;
-		const uint64_t tableSize = groups.size() * m_ShaderBindingTableStride;
+		const uint64_t tableSize = static_cast<uint64_t>(groupCount) * m_ShaderBindingTableStride;
 		RHIBufferDesc tableDesc{};
 		tableDesc.Size = tableSize + alignment - 1;
 		tableDesc.Access = CPUAccess::Write;
 		tableDesc.IsShaderBindingTable = true;
-		tableDesc.DebugName = shader.GetName() + " SBT";
+		tableDesc.DebugName = name + " SBT";
 		m_ShaderBindingTable = NRIBuffer::Create(tableDesc);
 		if (!m_ShaderBindingTable)
-		{
-			ReleaseNRIPipeline();
-			return;
-		}
+			return false;
 
 		const uint64_t address = api.GetBufferDeviceAddress(*m_ShaderBindingTable.Get());
 		m_ShaderBindingTableOffset = (alignment - address % alignment) % alignment;
 		void* mapped = m_ShaderBindingTable.Map(m_ShaderBindingTableOffset, tableSize);
 		if (!mapped)
 		{
-			LUX_CORE_ERROR_TAG("Renderer", "[RayTracing] could not map the shader binding table for {}", shader.GetName());
-			ReleaseNRIPipeline();
-			return;
+			LUX_CORE_ERROR_TAG("Renderer", "[RayTracing] could not map the shader binding table for {}", name);
+			return false;
 		}
-		const nri::Result written = api.WriteShaderGroupIdentifiers(*rayTracingPipeline, 0, desc.shaderGroupNum, m_ShaderBindingTableStride, mapped);
+		const nri::Result written = api.WriteShaderGroupIdentifiers(*pipeline, 0, groupCount, m_ShaderBindingTableStride, mapped);
 		m_ShaderBindingTable.Unmap();
 		if (written != nri::Result::SUCCESS)
 		{
-			LUX_CORE_ERROR_TAG("Renderer", "[RayTracing] could not write shader group identifiers for {}", shader.GetName());
-			ReleaseNRIPipeline();
-			return;
+			LUX_CORE_ERROR_TAG("Renderer", "[RayTracing] could not write shader group identifiers for {}", name);
+			return false;
 		}
-		api.SetDebugName(rayTracingPipeline, shader.GetName().c_str());
+		return true;
 	}
 
 	nri::DispatchRaysDesc PipelineCompute::GetRayTracingDispatch(const glm::uvec3& dimensions) const

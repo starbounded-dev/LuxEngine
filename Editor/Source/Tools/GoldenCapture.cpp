@@ -871,11 +871,14 @@ namespace Lux {
 
 				const Ref<EditorAssetManager> assetManager = Project::GetEditorAssetManager();
 				const bool streamingIdle = !assetManager || assetManager->GetPendingAsyncLoadCount() == 0;
-				m_IdleFrames = streamingIdle ? m_IdleFrames + 1 : 0;
-
-				// Pipelines and shaders still compiling in the background (LUX_GOLDEN_ASYNC_WARMUP, LUX_ASYNC_PIPELINES) would leave passes out of the image.
+				// Pipelines and shaders still compiling in the background (LUX_GOLDEN_ASYNC_WARMUP, LUX_ASYNC_PIPELINES) would leave passes out of
+				// the image, and the passes they enable need their settling frames after the compile, not during it.
 				const bool compilingInBackground = RHIDevice::BackgroundCompileCount() > 0
 					|| (ShaderCompiler::IsAvailable() && ShaderCompiler::Get().PendingRecompiles && ShaderCompiler::Get().PendingRecompiles() > 0);
+				m_IdleFrames = streamingIdle && !compilingInBackground ? m_IdleFrames + 1 : 0;
+				if (compilingInBackground)
+					++m_CompilingFrames;
+				const uint32_t timedFrames = m_SceneFrames - std::min(m_SceneFrames, m_CompilingFrames);
 				const bool rendererReady = m_IdleFrames >= m_IdleFramesRequired && renderer && renderer->IsReady() && !compilingInBackground;
 				const bool lightmapReady = m_LightmapBakeSamples == 0 || m_LightmapBakeCompleted;
 				if (!lightmapReady && m_LightmapBakeStarted && rendererReady && !renderer->IsLightmapBaking())
@@ -908,7 +911,7 @@ namespace Lux {
 						RequestReadback(renderer);
 						m_Stage = Stage::WaitForReadback;
 					}
-					else if (m_SceneFrames >= m_TimeoutFrames)
+					else if (timedFrames >= m_TimeoutFrames)
 					{
 						Finish(false, std::format("asset streaming never went idle within {} frames", m_TimeoutFrames));
 					}
@@ -920,7 +923,8 @@ namespace Lux {
 					RequestReadback(renderer);
 					m_Stage = Stage::WaitForReadback;
 				}
-				else if (m_SceneFrames >= m_TimeoutFrames)
+				// Frames are not the measure while a compile runs in the background: a cold ray-tracing pipeline takes a minute.
+				else if (timedFrames >= m_TimeoutFrames)
 				{
 					Finish(false, std::format("the scene was not ready for capture within {} frames", m_TimeoutFrames));
 				}

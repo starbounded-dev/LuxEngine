@@ -301,6 +301,8 @@ namespace Lux {
 	private:
 		DescriptorSetManagerSpecification m_Specification;
 		State m_State = State::None;
+		// Set while OnShaderReloaded rebakes: a validation failure there is expected (see the comment there), so it is not logged.
+		bool m_QuietValidation = false;
 		std::map<std::string, Ref<UniformBufferSet>, std::less<>> m_OptionalUniformInputs;
 
 		// Frame->set->binding->element: the resource each element was baked with (its NRI buffer,

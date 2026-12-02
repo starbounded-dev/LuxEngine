@@ -42,7 +42,8 @@ namespace Lux {
 		// rejected it (logged). After the first frames a recreation (a shader reload) compiles on a worker
 		// (RHIDevice::AsyncPipelineCreation): this is null, and IsNRIPipelinePending true, until it is done; the
 		// first call after that adopts it. The pass that dispatches it is skipped meanwhile, without an error.
-		// The first creation, and ray-tracing pipelines (a shader binding table is built with them), stay synchronous.
+		// The first creation stays synchronous. A ray-generation pipeline compiles on the worker too; its shader binding
+		// table is built when it is adopted.
 		nri::Pipeline* GetNRIPipeline() const
 		{
 			if (m_AsyncPending.load(std::memory_order_acquire))
@@ -62,7 +63,9 @@ namespace Lux {
 		void RT_CreatePipeline(bool allowAsync);
 		static void RT_BufferMemoryBarrier(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<StorageBuffer> storageBuffer, ResourceAccessFlags toAccess, const std::string& markerName);
 		void CreateNRIPipeline(bool allowAsync);
-		void CreateNRIRayTracingPipeline(const RHIShader& shader);
+		void CreateNRIRayTracingPipeline(const RHIShader& shader, bool allowAsync);
+		// The half of a ray-generation pipeline that needs the render thread: the shader binding table.
+		bool BuildShaderBindingTable(const std::string& name, uint32_t groupCount);
 		void ReleaseNRIPipeline();
 		void AdoptBuilt(BuildData& build);
 		void AdoptAsyncPipeline();

@@ -487,13 +487,29 @@ namespace Lux {
 
 		nri::PipelineLayout* layout = shader->GetNRIPipelineLayout();
 		const std::vector<uint32_t>& spirv = shader->GetSPIRV(ShaderStage::Compute);
-		if (!layout || spirv.empty())
+		// A ray-generation shader (the path tracer's reordering pipeline) warms its ray-tracing pipeline instead.
+		constexpr std::array rtStages = { ShaderStage::RayGeneration, ShaderStage::Miss, ShaderStage::ClosestHit };
+		const bool rayTracing = spirv.empty() && !shader->GetSPIRV(ShaderStage::RayGeneration).empty() && s_Data->API.CreateRayTracingPipeline;
+		if (!layout || (spirv.empty() && !rayTracing))
 			return PipelineWarmState::Failed;
+		std::array<std::vector<uint32_t>, 3> rtCode;
+		if (rayTracing)
+		{
+			for (size_t i = 0; i < rtStages.size(); i++)
+			{
+				rtCode[i] = shader->GetSPIRV(rtStages[i]);
+				if (rtCode[i].empty())
+					return PipelineWarmState::Failed;
+			}
+		}
 
 		// FNV-1a over the code and the name.
 		uint64_t key = 1469598103934665603ull;
 		for (const uint32_t word : spirv)
 			key = (key ^ word) * 1099511628211ull;
+		for (const auto& code : rtCode)
+			for (const uint32_t word : code)
+				key = (key ^ word) * 1099511628211ull;
 		for (const char character : shader->GetName())
 			key = (key ^ static_cast<uint8_t>(character)) * 1099511628211ull;
 
@@ -511,8 +527,45 @@ namespace Lux {
 
 		// The worker owns a copy of everything it reads and holds no Ref: the shader may be reloaded, or freed,
 		// while a compile that cannot be cancelled is still running.
-		const auto compile = [name = shader->GetName(), code = spirv, layout, entry]()
+		const auto compile = [name = shader->GetName(), code = spirv, rtCode = std::move(rtCode), rayTracing, layout, entry]()
 		{
+			if (rayTracing)
+			{
+				constexpr std::array nriStages = { nri::StageBits::RAYGEN_SHADER, nri::StageBits::MISS_SHADER, nri::StageBits::CLOSEST_HIT_SHADER };
+				std::array<nri::ShaderDesc, 3> shaders = {};
+				std::array<nri::ShaderGroupDesc, 3> groups = {};
+				for (uint32_t i = 0; i < 3; i++)
+				{
+					shaders[i] = { nriStages[i], rtCode[i].data(), rtCode[i].size() * sizeof(uint32_t), "main" };
+					groups[i].shaderIndices[0] = i + 1;
+				}
+				const nri::ShaderLibraryDesc library{ shaders.data(), 3 };
+				nri::RayTracingPipelineDesc desc = {};
+				desc.pipelineLayout = layout;
+				desc.shaderLibrary = &library;
+				desc.shaderGroups = groups.data();
+				desc.shaderGroupNum = 3;
+				desc.recursionMaxDepth = 1;
+				desc.rayPayloadMaxSize = 2 * sizeof(glm::uvec4);
+				desc.rayHitAttributeMaxSize = sizeof(glm::vec2);
+				desc.cache = s_Data->PipelineCache;
+				nri::Pipeline* pipeline = nullptr;
+				const auto start = std::chrono::steady_clock::now();
+				bool ok;
+				{
+					auto creation = LockPipelineCreation();
+					ok = s_Data->API.CreateRayTracingPipeline(*s_Data->Device, desc, pipeline) == nri::Result::SUCCESS;
+				}
+				const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+				if (pipeline)
+					s_Data->API.DestroyPipeline(pipeline);
+				if (seconds >= 1.0)
+					LUX_CORE_INFO_TAG("Renderer", "[PipelineWarmup] {} compiled in {:.1f} s", name, seconds);
+				NotePipelineCreated(seconds * 1000.0);
+				entry->State.store(ok ? 1 : 2, std::memory_order_release);
+				return;
+			}
+
 			nri::ComputePipelineDesc desc = {};
 			desc.pipelineLayout = layout;
 			desc.shader.stage = nri::StageBits::COMPUTE_SHADER;

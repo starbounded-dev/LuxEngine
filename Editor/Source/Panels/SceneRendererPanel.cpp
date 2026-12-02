@@ -13,6 +13,7 @@
 #include "Lux/Editor/FontAwesome.h"
 #include "Lux/Project/Project.h"
 #include "Lux/Renderer/Renderer.h"
+#include "Lux/Renderer/Shader.h"
 #include "Lux/Renderer/RHI/RHIDevice.h"
 #include "Lux/Renderer/RayTracing/PathTraceQuality.h"
 #include "Lux/Serialization/Yaml.h"
@@ -273,6 +274,25 @@ namespace Lux {
 									 "Open a project to inspect its scene renderer.");
 			ImGui::End();
 			return;
+		}
+
+		// Shaders and pipelines compile on worker threads after the first frames. Say so while any is running, since a pass
+		// that waits for its pipeline is left out of the picture until it is ready.
+		{
+			const uint32_t pipelines = RHIDevice::BackgroundCompileCount();
+			const uint32_t shaders = ShaderCompiler::IsAvailable() && ShaderCompiler::Get().PendingRecompiles ? ShaderCompiler::Get().PendingRecompiles() : 0;
+			if (pipelines + shaders > 0)
+			{
+				ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.85f, 0.4f, 1.0f));
+				if (shaders > 0 && pipelines > 0)
+					ImGui::TextWrapped("Compiling in the background: %u shader%s and %u pipeline%s. A pass waiting for its pipeline is skipped until it is ready.", shaders, shaders == 1 ? "" : "s", pipelines, pipelines == 1 ? "" : "s");
+				else if (shaders > 0)
+					ImGui::TextWrapped("Compiling %u shader%s in the background. The old version keeps drawing until the new one is ready.", shaders, shaders == 1 ? "" : "s");
+				else
+					ImGui::TextWrapped("Compiling %u pipeline%s in the background. A pass waiting for its pipeline is skipped until it is ready.", pipelines, pipelines == 1 ? "" : "s");
+				ImGui::PopStyleColor();
+				ImGui::Separator();
+			}
 		}
 
 		auto& options = m_Context->GetOptions();
