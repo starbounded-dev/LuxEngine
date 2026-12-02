@@ -615,7 +615,19 @@ namespace Lux {
 			const double frameMs = Application::Get().GetFrametime().GetMilliseconds();
 			static const double s_HitchMs = static_cast<double>(GetEnvUInt("LUX_GOLDEN_HITCH_MS", 100));
 			if (frameMs >= s_HitchMs)
-				LUX_CORE_INFO_TAG("Editor", "[GoldenCapture] frame {} took {:.0f} ms", m_SceneFrames, frameMs);
+			{
+				const SceneRenderer::Statistics& stats = renderer.GetStatistics();
+				const Application::PerformanceTimers& timers = Application::Get().GetPerformanceTimers();
+				LUX_CORE_INFO_TAG("Editor", "[GoldenCapture] frame {} took {:.0f} ms (main work {:.0f}, main wait {:.0f}, render work {:.0f}; gpu {:.1f}, renderer cpu {:.1f})", m_SceneFrames, frameMs, timers.MainThreadWorkTime, timers.MainThreadWaitTime, timers.RenderThreadWorkTime, stats.TotalGPUTime, stats.TotalCPUTime);
+				// The passes that cost the most, so a spike names the pass.
+				std::vector<const SceneRenderer::PassProfile*> passes;
+				for (const SceneRenderer::PassProfile& profile : stats.PassProfiles)
+					if (profile.Name && (profile.Active || profile.GPUActive))
+						passes.push_back(&profile);
+				std::ranges::sort(passes, [](const auto* a, const auto* b) { return std::max(a->GPUTime, a->CPUTime) > std::max(b->GPUTime, b->CPUTime); });
+				for (size_t i = 0; i < passes.size() && i < 3; i++)
+					LUX_CORE_INFO_TAG("Editor", "[GoldenCapture]   pass {}: gpu {:.1f} ms, cpu {:.1f} ms", passes[i]->Name, passes[i]->GPUTime, passes[i]->CPUTime);
+			}
 		}
 		// ReloadShader=<name>:<frame>[:<frame>...]: forces a recompile of the library shader <name> at those frames, as an edit on disk would
 		// (the background recompile, and the pipelines the reload rebuilds).
