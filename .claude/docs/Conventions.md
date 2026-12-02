@@ -249,6 +249,12 @@ Dialogs: `OpenFileDialog`, `OpenFolderDialog`, `SaveFileDialog` (also `Utilities
 Note the `#undef CreateDirectory / DeleteFile / MoveFile / CopyFile` block at the top of the header —
 that is deliberate (Windows headers macro-define those names). Don't "clean it up".
 
+`std::filesystem::relative` and `weakly_canonical` ask the file system about every component (about 0.1 ms
+per path on Windows). For a path built under a root you already hold (a directory iteration under the
+asset directory), use `lexically_relative` and, for registry lookups, `AssetRegistry::PathKey` with
+`GetAssetHandleFromPathKey`. The Content Browser's refresh scanned 900 files with `relative` and cost
+70-150 ms per registry change; it costs about 12 ms now.
+
 ### Optional shared libraries — `Lux::SharedLibrary`
 
 `Core/Source/Lux/Core/SharedLibrary.h` (`Load`, `GetSymbol`, `Unload`; per-platform in

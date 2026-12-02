@@ -608,7 +608,9 @@ namespace Lux {
 				renderer.UpdateGTAOData(); // sets the macros; a changed one marks its shaders dirty
 			}
 		}
-		if (m_SceneFrames >= 4)
+		// From frame 4 (the first frames load the project and the scene), or from frame 0 when the threshold is set.
+		static const bool s_HitchSet = std::getenv("LUX_GOLDEN_HITCH_MS") != nullptr;
+		if (m_SceneFrames >= 4 || s_HitchSet)
 		{
 			const double frameMs = Application::Get().GetFrametime().GetMilliseconds();
 			static const double s_HitchMs = static_cast<double>(GetEnvUInt("LUX_GOLDEN_HITCH_MS", 100));
