@@ -1337,7 +1337,8 @@ namespace Lux {
 
 			uint32_t samples = Renderer::GetConfig().IrradianceMapComputeSamples;
 			Buffer pushConstantBuffer(&samples, sizeof(uint32_t));
-			glm::uvec3 workGroups{ irradianceMapSize / 32, irradianceMapSize / 32, 6 };
+			// EnvironmentIrradiance.glsl: 8x8 threads per group.
+			glm::uvec3 workGroups{ irradianceMapSize / 8, irradianceMapSize / 8, 6 };
 			Renderer::DispatchCompute(commandBuffer, computePass, irradianceMaterial, workGroups, pushConstantBuffer);
 
 			Renderer::EndComputePass(commandBuffer, computePass);

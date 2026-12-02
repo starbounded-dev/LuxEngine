@@ -1346,6 +1346,12 @@ asset thread decodes it or `Realize` waits for its per-frame pixel budget. The s
 goes on the pending-slot retry list, resolved again on a later frame; the material appears with its texture
 a few frames later instead of the frame blocking on a file read and decode.
 
+**Environment convolution is sized for the GPU.** `EnvironmentIrradiance.glsl` integrates tens of
+thousands of samples for each of only 32x32x6 texels, so its groups are 8x8 threads (96 groups; 32x32 groups
+were 6, which left the GPU idle for about 48 ms per environment map, the longest GPU stall of a scene load).
+`CreateEnvironmentIrradianceMap` dispatches `size / 8` groups to match; change the two together. The result
+does not depend on the group shape, every texel is computed on its own.
+
 **Colour maps take sRGB slots.** A slot is a `GPUTextureSlot`, a texture asset plus a
 `TextureColorSpace` (`Renderer/TextureScene.h`). Texture assets load as RGBA8 UNORM. The albedo and
 emissive maps are resolved with `TextureColorSpace::SRGB`, and `SceneRenderer` binds those slots to
