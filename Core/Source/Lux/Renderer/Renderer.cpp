@@ -2118,7 +2118,10 @@ namespace Lux {
 		// Present()'s pacing.
 		const uint64_t retiringFrame = s_RTFrameNumber - slotCount;
 		RHIQueueTimeline::Wait(GPUQueue::Graphics, s_FrameCompletionValues[retiringFrame % slotCount]);
-		s_ResourceFreeQueue.RT_Retire(retiringFrame);
+		// A budget, not everything: a scene change leaves thousands of releases behind (88 ms measured in one frame).
+		// The rest retire over the next frames; the queue is also drained whole at shutdown.
+		constexpr double k_RetireBudgetMs = 2.0;
+		s_ResourceFreeQueue.RT_Retire(retiringFrame, k_RetireBudgetMs);
 
 #ifdef LUX_DEBUG
 		// Pending releases should fall back to ~0 a few frames after activity stops.

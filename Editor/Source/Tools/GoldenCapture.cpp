@@ -611,7 +611,8 @@ namespace Lux {
 		if (m_SceneFrames >= 4)
 		{
 			const double frameMs = Application::Get().GetFrametime().GetMilliseconds();
-			if (frameMs >= 100.0)
+			static const double s_HitchMs = static_cast<double>(GetEnvUInt("LUX_GOLDEN_HITCH_MS", 100));
+			if (frameMs >= s_HitchMs)
 				LUX_CORE_INFO_TAG("Editor", "[GoldenCapture] frame {} took {:.0f} ms", m_SceneFrames, frameMs);
 		}
 		// ReloadShader=<name>:<frame>[:<frame>...]: forces a recompile of the library shader <name> at those frames, as an edit on disk would

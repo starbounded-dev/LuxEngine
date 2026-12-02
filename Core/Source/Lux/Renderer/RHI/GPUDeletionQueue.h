@@ -21,8 +21,10 @@ namespace Lux {
 	public:
 		// `frame` must not be lower than the frame of any release already queued.
 		void Enqueue(uint64_t frame, std::function<void()> release, size_t captureBytes);
-		// Runs every release queued in `completedFrame` or earlier.
-		void RT_Retire(uint64_t completedFrame);
+		// Runs the releases queued in `completedFrame` or earlier, oldest first, until `budgetMs` has passed (0: all of
+		// them). What is left stays queued for the next call. A scene change queues thousands of releases at once;
+		// running them in one frame is a visible hitch, and nothing needs them gone sooner.
+		void RT_Retire(uint64_t completedFrame, double budgetMs = 0.0);
 		// Runs everything. Only once the GPU is idle.
 		void DrainAll();
 
