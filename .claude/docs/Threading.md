@@ -265,6 +265,16 @@ The contract:
   that can now see the asset. Without it, an asset synced mid-frame was drawn that frame and its
   mips or environment-map compute ran the frame after.
 
+**Textures decode on the worker and realize on the main thread.** The editor worker loads through
+`AssetImporter::TryLoadDataOffThread` (default: `TryLoadData`). A texture comes back from
+`TextureSerializer::TryLoadDataOffThread` decoded (`Texture2D::CreateDecoded`) without its GPU image. The
+main thread's `SyncWithAssetThread` calls `Texture2D::Realize()` on those, at most `k_PixelBudget` pixels
+per frame (`EditorAssetManager::m_DeferredRealize`, keyed on `Application::GetFrameNumber()`; the rest
+waits for the next frame), so a scene with dozens of large textures does not create them all in one frame.
+`GetPendingAsyncLoadCount` includes the ones still waiting to be realized. A decoded texture is not
+usable until realized: the draw path asks `EditorAssetManager::FetchTexture(handle, pending)`, which never
+blocks on a load (it starts one and reports `pending`), and the caller retries next frame.
+
 `AssetManager::GetAsset<T>(handle)` is synchronous and will load on the calling thread if needed.
 `GetAssetAsync(handle)` returns an `AsyncAssetResult` immediately; pump it with
 `SyncWithAssetThread()`.

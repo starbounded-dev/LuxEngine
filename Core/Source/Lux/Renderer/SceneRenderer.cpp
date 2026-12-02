@@ -14,6 +14,7 @@
 #include "Lux/Core/Application.h"
 #include "Lux/Core/Math/Frustum.h"
 #include "Lux/Asset/AssetManager.h"
+#include "Lux/Asset/AssetManager/EditorAssetManager.h"
 #include "Lux/Project/Project.h"
 #include "Lux/Renderer/RHI/RHIShader.h"
 #include "Lux/Renderer/RHI/RHIDevice.h"
@@ -7762,7 +7763,12 @@ namespace Lux {
 				Ref<Texture2D> texture;
 				if (textureHandle && Project::GetAssetManager() && AssetManager::IsAssetHandleValid(textureHandle) &&
 					AssetManager::GetAssetType(textureHandle) == AssetType::Texture)
-					texture = AssetManager::GetAsset<Texture2D>(textureHandle);
+				{
+					// Not the synchronous load: a texture still being loaded binds the white one and is re-resolved each
+					// frame (the pending list), so a scene full of new textures does not stall the frame it first draws.
+					bool pending = false;
+					texture = EditorAssetManager::FetchTexture(textureHandle, pending);
+				}
 				if (texture && texture->Loaded() && texture->GetStreamSource())
 				{
 					if (!m_TextureStreamingCache)

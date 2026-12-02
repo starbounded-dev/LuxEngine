@@ -153,6 +153,11 @@ namespace Lux {
 
 		virtual void OnDependencyUpdated(AssetHandle handle) override;
 
+		// In the editor a map texture that is not loaded yet loads on the asset thread, and the material shows a
+		// placeholder (white; no normal map) until it arrives. EditorAssetManager calls this when textures have been
+		// committed, and every material still waiting for one tries again. Main thread.
+		static void ResolvePendingTextureMaps();
+
 		glm::vec3 GetAlbedoColor() const { return m_Values.AlbedoColor; }
 		void SetAlbedoColor(const glm::vec3& color);
 
@@ -310,6 +315,8 @@ namespace Lux {
 		MaterialSurfaceParameters m_Surface;
 
 		bool m_Transparent = false;
+		// The normal map is still loading: UseNormalMap stays off in the shader until it has arrived.
+		bool m_NormalMapPending = false;
 		int32_t m_AcousticTag = -1;
 
 		AssetHandle m_Parent = 0;

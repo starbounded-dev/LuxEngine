@@ -98,6 +98,31 @@ namespace Lux
 		return true;
 	}
 
+	bool TextureSerializer::TryLoadDataOffThread(const AssetMetadata& metadata, Ref<Asset>& asset) const
+	{
+		// Environment maps and streamed textures keep their path: they build GPU objects of their own.
+		if (metadata.Type == AssetType::EnvMap || metadata.Residency != TextureResidency::Resident)
+			return TryLoadData(metadata, asset);
+
+		const std::filesystem::path filepath = Project::GetEditorAssetManager()
+			? Project::GetEditorAssetManager()->GetFileSystemPath(metadata)
+			: (Project::GetActiveAssetDirectory() / metadata.FilePath);
+
+		TextureSpecification spec;
+		if (IsMeshSourceTexture(metadata.FilePath))
+		{
+			spec.FlipVertically = false;
+			spec.MaxAnisotropy = 16.0f;
+		}
+		Ref<Texture2D> texture = Texture2D::CreateDecoded(spec, filepath);
+		if (!texture)
+			return false;
+
+		texture->Handle = metadata.Handle;
+		asset = texture;
+		return true;
+	}
+
 	bool TextureSerializer::SerializeToAssetPack(AssetHandle handle, FileStreamWriter& stream, AssetSerializationInfo& outInfo) const
 	{
 		outInfo.Offset = stream.GetStreamPosition();

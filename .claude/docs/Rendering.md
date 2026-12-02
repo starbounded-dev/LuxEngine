@@ -1340,6 +1340,12 @@ slots are legal because the owner writes every index it hands out (slot 0 is the
 shaders that include `MaterialScene.glslh` must enable `GL_EXT_nonuniform_qualifier` (they already do)
 for the unsized array.
 
+**A texture that is still loading does not stall the draw.** `SceneRenderer::FlushDrawList` resolves a
+material's texture with `EditorAssetManager::FetchTexture`, which returns null and sets `pending` while the
+asset thread decodes it or `Realize` waits for its per-frame pixel budget. The slot keeps the fallback and
+goes on the pending-slot retry list, resolved again on a later frame; the material appears with its texture
+a few frames later instead of the frame blocking on a file read and decode.
+
 **Colour maps take sRGB slots.** A slot is a `GPUTextureSlot`, a texture asset plus a
 `TextureColorSpace` (`Renderer/TextureScene.h`). Texture assets load as RGBA8 UNORM. The albedo and
 emissive maps are resolved with `TextureColorSpace::SRGB`, and `SceneRenderer` binds those slots to

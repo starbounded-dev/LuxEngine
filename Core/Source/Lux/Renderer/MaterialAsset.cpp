@@ -7,6 +7,9 @@
 #include "Lux/Renderer/Renderer.h"
 
 #include "Lux/Asset/AssetManager.h"
+#include "Lux/Asset/AssetManager/EditorAssetManager.h"
+#include "Lux/Core/Application.h"
+#include "Lux/Project/Project.h"
 
 #include <algorithm>
 #include <array>
@@ -179,6 +182,67 @@ namespace Lux {
 
 	MaterialAsset::~MaterialAsset()
 	{
+	}
+
+	namespace {
+
+		enum class MapSlot : uint8_t { Albedo, Normal, Metalness, Roughness };
+
+		struct PendingMap
+		{
+			WeakRef<MaterialAsset> Material;
+			MapSlot Slot = MapSlot::Albedo;
+			AssetHandle Handle = 0;
+		};
+
+		std::mutex s_PendingMapsMutex;
+		std::vector<PendingMap> s_PendingMaps;
+
+		// The texture behind a map handle, or null with `pending` set while the asset thread loads it (the caller keeps a
+		// placeholder until ResolvePendingTextureMaps).
+		Ref<Texture2D> FetchMapTexture(AssetHandle handle, bool& pending)
+		{
+			return EditorAssetManager::FetchTexture(handle, pending);
+		}
+
+		void QueuePendingMap(MaterialAsset* material, MapSlot slot, AssetHandle handle)
+		{
+			std::scoped_lock lock(s_PendingMapsMutex);
+			for (PendingMap& pending : s_PendingMaps)
+			{
+				if (pending.Material.Lock().Raw() == material && pending.Slot == slot)
+				{
+					pending.Handle = handle;
+					return;
+				}
+			}
+			s_PendingMaps.push_back({ WeakRef<MaterialAsset>(material), slot, handle });
+		}
+	}
+
+	void MaterialAsset::ResolvePendingTextureMaps()
+	{
+		LUX_PROFILE_FUNCTION_AUTO;
+		std::vector<PendingMap> pending;
+		{
+			std::scoped_lock lock(s_PendingMapsMutex);
+			pending.swap(s_PendingMaps);
+		}
+
+		// Setting a map queues it again when its texture is still loading.
+		for (const PendingMap& entry : pending)
+		{
+			Ref<MaterialAsset> material = entry.Material.Lock();
+			if (!material)
+				continue;
+			switch (entry.Slot)
+			{
+			case MapSlot::Albedo: if (material->m_Maps.AlbedoMap == entry.Handle) material->SetAlbedoMap(entry.Handle); break;
+			case MapSlot::Normal: if (material->m_Maps.NormalMap == entry.Handle) material->SetNormalMap(entry.Handle); break;
+			case MapSlot::Metalness: if (material->m_Maps.MetalnessMap == entry.Handle) material->SetMetalnessMap(entry.Handle); break;
+			case MapSlot::Roughness: if (material->m_Maps.RoughnessMap == entry.Handle) material->SetRoughnessMap(entry.Handle); break;
+			}
+		}
 	}
 
 	void MaterialAsset::OnDependencyUpdated(AssetHandle handle)
@@ -509,10 +573,18 @@ namespace Lux {
 
 		if (handle)
 		{
-			Ref<Texture2D> texture = AssetManager::GetAsset<Texture2D>(handle);
+			bool pending = false;
+			Ref<Texture2D> texture = FetchMapTexture(handle, pending);
 			if (texture)
 			{
 				WriteAlbedoTexture(handle, texture);
+			}
+			else if (pending)
+			{
+#ifndef LUX_HEADLESS
+				WriteTexture(s_AlbedoMapUniform, Renderer::GetWhiteTexture());
+#endif
+				QueuePendingMap(this, MapSlot::Albedo, handle);
 			}
 			else
 			{
@@ -554,12 +626,22 @@ namespace Lux {
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		m_Maps.NormalMap = handle;
+		const bool wasPending = m_NormalMapPending;
+		m_NormalMapPending = false;
 
 		if (handle)
 		{
-			Ref<Texture2D> texture = AssetManager::GetAsset<Texture2D>(handle);
+			bool pending = false;
+			Ref<Texture2D> texture = FetchMapTexture(handle, pending);
 			if (texture)
 				WriteTexture(s_NormalMapUniform, texture);
+			else if (pending)
+			{
+				// No normal map until it arrives: the white placeholder read as one would tilt every normal.
+				m_NormalMapPending = true;
+				WriteUniform(s_UseNormalMapUniform, false);
+				QueuePendingMap(this, MapSlot::Normal, handle);
+			}
 			else
 				ClearNormalMap();
 		}
@@ -567,6 +649,8 @@ namespace Lux {
 		{
 			ClearNormalMap();
 		}
+		if (wasPending && !m_NormalMapPending)
+			WriteUniform(s_UseNormalMapUniform, m_Values.UseNormalMap);
 
 		UpdateMaterialComplexityMetadata();
 	}
@@ -575,7 +659,7 @@ namespace Lux {
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		m_Values.UseNormalMap = value;
-		WriteUniform(s_UseNormalMapUniform, value);
+		WriteUniform(s_UseNormalMapUniform, value && !m_NormalMapPending);
 		UpdateMaterialComplexityMetadata();
 	}
 
@@ -602,9 +686,17 @@ namespace Lux {
 
 		if (handle)
 		{
-			Ref<Texture2D> texture = AssetManager::GetAsset<Texture2D>(handle);
+			bool pending = false;
+			Ref<Texture2D> texture = FetchMapTexture(handle, pending);
 			if (texture)
 				WriteTexture(s_MetalnessMapUniform, texture);
+			else if (pending)
+			{
+#ifndef LUX_HEADLESS
+				WriteTexture(s_MetalnessMapUniform, Renderer::GetWhiteTexture());
+#endif
+				QueuePendingMap(this, MapSlot::Metalness, handle);
+			}
 			else
 				ClearMetalnessMap();
 		}
@@ -639,9 +731,17 @@ namespace Lux {
 
 		if (handle)
 		{
-			Ref<Texture2D> texture = AssetManager::GetAsset<Texture2D>(handle);
+			bool pending = false;
+			Ref<Texture2D> texture = FetchMapTexture(handle, pending);
 			if (texture)
 				WriteTexture(s_RoughnessMapUniform, texture);
+			else if (pending)
+			{
+#ifndef LUX_HEADLESS
+				WriteTexture(s_RoughnessMapUniform, Renderer::GetWhiteTexture());
+#endif
+				QueuePendingMap(this, MapSlot::Roughness, handle);
+			}
 			else
 				ClearRoughnessMap();
 		}
@@ -680,7 +780,9 @@ namespace Lux {
 		// The albedo's mip chain follows the alpha mode and cutoff.
 		if (albedoChainChanged && m_Maps.AlbedoMap && m_Material)
 		{
-			if (Ref<Texture2D> texture = AssetManager::GetAsset<Texture2D>(m_Maps.AlbedoMap))
+			// A texture still loading is written with the new alpha mode when it arrives.
+			bool pending = false;
+			if (Ref<Texture2D> texture = FetchMapTexture(m_Maps.AlbedoMap, pending))
 				WriteAlbedoTexture(m_Maps.AlbedoMap, texture);
 		}
 
