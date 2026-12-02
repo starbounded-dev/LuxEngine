@@ -1166,8 +1166,11 @@ through the batch's own tracker, and record `CmdCopyBuffer` / `CmdUploadBufferTo
 flush returns every resource to its resting state, submits, and retires the staging memory.
 
 **Staging memory** is a `StagingStream` (`Renderer/RHI/StagingMemory.h`): 4 MiB HOST_UPLOAD pages
-handed out linearly (larger uploads get a page of their own), recycled through the deletion queue
-once the frame that submitted their copies completes. The batch and every `RenderCommandBuffer`
+handed out linearly (larger uploads get a page of their own, a power-of-two multiple of 4 MiB), recycled
+through the deletion queue once the frame that submitted their copies completes. Both sizes go back to
+a pool (16 small pages, up to 256 MiB of large ones) instead of being freed: freeing one large
+host-visible buffer blocks the render thread for 65 to 200 ms on NVIDIA, and a project streaming in its
+textures did that once per texture. The batch and every `RenderCommandBuffer`
 own one; `RenderCommandBuffer::RT_WriteBuffer` (GPU-only `StorageBuffer::RT_SetData`,
 `VertexBuffer::RT_SetData`) stages into the command buffer's stream, retired at `RT_Submit`.
 `Renderer::Init` creates the pool's first pages.
