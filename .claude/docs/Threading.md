@@ -33,6 +33,10 @@ must work under both policies.
 every `Submit`/`ParallelFor` run inline. This disables the engine JobSystem as well as the render thread. Third-party internal pools,
 such as Jolt's and miniaudio's device thread, have their own scheduling and are not controlled by that setting.
 
+Jolt's pool has at most 3 workers (`PhysicsSystem::Init`). Measured on an 8-core, 16-thread CPU, more
+workers made steps slower and used more CPU. Don't raise the cap without measuring step time and
+process CPU; the simulation result is the same for any count.
+
 ---
 
 ## Quick reference
