@@ -246,6 +246,37 @@ void RunAudioAcousticsTests()
 		assert(audio.GetZoneReverb(700)->Send > 0.0f && audio.GetZoneEchogram(700)->PathCount > 0);
 		assert(audio.Update(0.01f, listener, {}) && !audio.GetZoneReverb(700) && !audio.GetZoneEchogram(700));
 	}
+	{
+		// Moving geometry keeps a zone's last response, and measures it again only after a second.
+		AudioAcoustics audio;
+		assert(audio.Configure(materials, settings));
+		assert(audio.RequestGeometry(1, [](auto& input, auto&) { Room(input); return true; }, empty));
+		Drain(audio);
+		const std::array<AudioAcoustics::ZoneProbe,1> zones{{{700,{0,1.7f,0}}}};
+		auto deadline = std::chrono::steady_clock::now() + 5s;
+		while (!audio.GetZoneReverb(700))
+		{
+			assert(audio.Update(0.0f, listener, {}, zones));
+			assert(std::chrono::steady_clock::now() < deadline && "zone measurement did not publish");
+			std::this_thread::yield();
+		}
+		const float indoors = audio.GetZoneReverb(700)->Send;
+		assert(audio.RequestGeometry(2, [](auto& input, auto&) { Wall(input); return true; }, {}));
+		Drain(audio);
+		for (int i = 0; i < 100; ++i)
+		{
+			assert(audio.Update(0.005f, listener, {}, zones));
+			assert(audio.GetZoneReverb(700) && audio.GetZoneReverb(700)->Send == indoors);
+			std::this_thread::sleep_for(1ms);
+		}
+		deadline = std::chrono::steady_clock::now() + 5s;
+		while (audio.GetZoneReverb(700) && audio.GetZoneReverb(700)->Send == indoors)
+		{
+			assert(audio.Update(0.1f, listener, {}, zones));
+			assert(std::chrono::steady_clock::now() < deadline && "zone was not measured again");
+			std::this_thread::yield();
+		}
+	}
 	JobSystem::Shutdown();
 	JobSystem::Init(0);
 	{

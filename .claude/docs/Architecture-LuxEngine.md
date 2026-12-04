@@ -2054,9 +2054,10 @@ Mesh refs and material/submesh descriptors are cached using AssetManager::GetDat
 material-table revision and live retained material tags; asset resolution and surface descriptor
 capture do not repeat while unchanged. Captured MeshSource positions/indices are the retained CPU
 data (also available in runtime builds); workers receive owned refs plus transforms/tags by value,
-never Scene/ECS or live material pointers. Negative transforms reverse triangle winding. Geometry
-capture requests follow UpdateRateHz; main polls completion without waiting. Deletions/disabled
-instances mask old snapshots immediately while replacements prepare.
+never Scene/ECS or live material pointers. Negative transforms reverse triangle winding. The capture
+walk over the scene runs at UpdateRateHz, not every frame (it costs about 2 ms for 7000 meshes), and
+that is also when changes are requested; main polls completion without waiting. Deleted or disabled
+instances are masked from old snapshots at that walk, while replacements prepare.
 
 One JobSystem job builds the dirty static/moving layers, reusing the untouched snapshot, and the
 pair publishes atomically. This prevents duplicate instances during a layer migration. Completed
@@ -2582,7 +2583,11 @@ cached performance meters and an explicit validation action. Sources show Sound 
 virtual and culled state with Soundwave's gains; the acoustics section shows snapshot counts,
 solves, failures, the listener reverb measurement and each zone's cached send, decay, arrival count
 and time-window limit. Project audio settings serialize the echogram window and smoothing alongside
-reverb rays and reference decay; the zone worker captures those values with its geometry generation.
+reverb rays and reference decay; the zone worker captures those values with its geometry snapshot.
+One zone job runs at a time and costs tens of milliseconds, so a geometry change alone re-measures a
+zone at most once a second. Its last response stays published until the new one arrives, and a result
+is published even if geometry moved during the job. A new zone position or new settings measure at
+once and drop the old response.
 
 The panel owns the `AudioVisualisationSettings` but does not draw: `EditorLayer::DrawAudioVisualisation()`,
 called from `OnOverlayRender()` with the overlay's view matrix, reads them and draws emitter gizmos,
