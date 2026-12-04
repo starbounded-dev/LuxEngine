@@ -253,3 +253,4 @@ echo
 echo "==> Done ($BUILD_CONFIG)"
 echo "    Editor:  ./scripts/Linux-Run.sh $CONFIG"
 echo "    Runtime: ./scripts/Linux-RunRuntime.sh $CONFIG"
+echo "    Optional developer tools (Tracy, RenderDoc, Nsight): ./scripts/Linux-Setup.sh"

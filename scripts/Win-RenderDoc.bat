@@ -7,8 +7,8 @@ rem   scripts\Win-RenderDoc.bat debug -foo   extra arguments are forwarded to Ed
 rem
 rem Build the editor in Visual Studio first; this script does not build. Capture with F12 or
 rem Print Screen in the editor, or Trigger Capture in RenderDoc's Launch tab. RenderDoc is found
-rem through RENDERDOC_DIR, then PATH, then its default install folder. It is a developer tool,
-rem not something games need.
+rem through RENDERDOC_DIR, then the copy Setup.bat installs in bin\tools, then PATH, then its
+rem default install folder. It is a developer tool, not something games need.
 
 setlocal
 set "LUX_DIR=%~dp0.."
@@ -49,6 +49,7 @@ exit /b 1
 
 set "QRENDERDOC="
 if defined RENDERDOC_DIR if exist "%RENDERDOC_DIR%\qrenderdoc.exe" set "QRENDERDOC=%RENDERDOC_DIR%\qrenderdoc.exe"
+if not defined QRENDERDOC for /d %%D in ("%LUX_DIR%\bin\tools\renderdoc-*") do if exist "%%D\qrenderdoc.exe" set "QRENDERDOC=%%D\qrenderdoc.exe"
 if not defined QRENDERDOC for %%Q in (qrenderdoc.exe) do if not "%%~$PATH:Q"=="" set "QRENDERDOC=%%~$PATH:Q"
 if not defined QRENDERDOC if exist "%ProgramFiles%\RenderDoc\qrenderdoc.exe" set "QRENDERDOC=%ProgramFiles%\RenderDoc\qrenderdoc.exe"
 if defined QRENDERDOC goto renderdoc_ok
