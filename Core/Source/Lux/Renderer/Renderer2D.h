@@ -211,7 +211,10 @@ namespace Lux {
 		glm::vec4 m_QuadVertexPositions[4];
 
 		// Lines
+		// Two passes: a pipeline's depth state is fixed once it is created (it compiles later, on
+		// the render thread), so depth-tested and on-top lines cannot share one.
 		Ref<RenderPass> m_LinePass;
+		Ref<RenderPass> m_LineOnTopPass;
 		std::vector<VertexBufferPerFrame> m_LineVertexBuffers;
 		std::vector<VertexBufferPerFrame> m_LineOnTopVertexBuffers;
 		Ref<IndexBuffer> m_LineIndexBuffer;

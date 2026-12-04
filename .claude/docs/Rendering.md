@@ -127,6 +127,13 @@ them.
 
 If you need a pipeline variant per frame, you actually need a **permutation** — see below.
 
+**Never edit a pipeline's specification after `Pipeline::Create`.** The pipeline compiles later, on
+the render thread, from that same specification (`Pipeline::Invalidate` goes through
+`Renderer::Submit`), so a late write changes what gets built. After it is built the write has no
+effect until something rebuilds the pipeline (a shader reload calls `Invalidate`), and then it
+silently applies. Two depth states need two pipelines (`Renderer2D`'s `m_LinePass` and
+`m_LineOnTopPass`). `LineWidth` is the exception: it is dynamic state, read as each draw is recorded.
+
 ---
 
 ## Invariant 3 — GPU resources are freed through the release queue
