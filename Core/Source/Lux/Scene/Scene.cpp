@@ -3329,12 +3329,14 @@ namespace Lux {
 			return hash | 1ull; // never 0, which means unskinned
 		};
 
+		constexpr uint32_t noParentIndex = ~0u;
 		struct StaticMeshSyncItem
 		{
 			UUID EntityID = 0;
 			StaticMeshSyncInputs Inputs;
-			Entity EntityHandle;
-			bool HasParent = false;
+			const TransformComponent* Transform = nullptr;
+			// Into parentWorlds below, or ~0u (noParentIndex).
+			uint32_t ParentIndex = ~0u;
 		};
 
 		if (!renderScene)
@@ -3350,7 +3352,41 @@ namespace Lux {
 		// One palette per skinned entity; reserved to the most there can be so the sync items' pointers stay valid.
 		static thread_local std::vector<std::vector<glm::mat4>> skinPalettes;
 		skinPalettes.clear();
-		auto view = m_Registry.view<const TransformComponent, const StaticMeshComponent>();
+		// The world matrix of each distinct parent, built once however many children it has (a hierarchy's children
+		// would otherwise each rebuild the whole chain). Children of one parent are usually adjacent.
+		static thread_local std::vector<glm::mat4> parentWorlds;
+		static thread_local std::unordered_map<uint64_t, uint32_t> parentIndexByHandle;
+		parentWorlds.clear();
+		parentIndexByHandle.clear();
+		uint64_t lastParentHandle = 0;
+		uint32_t lastParentIndex = noParentIndex;
+		auto resolveParent = [&](UUID parentHandle) -> uint32_t
+		{
+			const uint64_t key = (uint64_t)parentHandle;
+			if (key == lastParentHandle)
+				return lastParentIndex;
+
+			uint32_t index = noParentIndex;
+			if (auto found = parentIndexByHandle.find(key); found != parentIndexByHandle.end())
+			{
+				index = found->second;
+			}
+			else
+			{
+				// A parent that does not resolve leaves its child in local space, as GetWorldSpaceTransformMatrix does.
+				if (Entity parent = GetEntityByUUID(parentHandle))
+				{
+					index = (uint32_t)parentWorlds.size();
+					parentWorlds.push_back(GetWorldSpaceTransformMatrix(parent));
+				}
+				parentIndexByHandle.emplace(key, index);
+			}
+			lastParentHandle = key;
+			lastParentIndex = index;
+			return index;
+		};
+
+		auto view = m_Registry.view<const TransformComponent, const StaticMeshComponent, const IDComponent>();
 		skinPalettes.reserve(m_Registry.view<const StaticMeshComponent>().size());
 		for (auto e : view)
 		{
@@ -3358,13 +3394,12 @@ namespace Lux {
 			if (!meshComp.StaticMesh)
 				continue;
 
-			Entity entity = { e, const_cast<Scene*>(this) };
 			StaticMeshSyncItem& syncItem = syncItems.emplace_back();
-			syncItem.EntityID = entity.GetUUID();
+			syncItem.EntityID = view.get<const IDComponent>(e).ID;
 			syncItem.Inputs.StaticMeshHandle = meshComp.StaticMesh;
 			syncItem.Inputs.ComponentMaterialTable = &meshComp.MaterialTable;
 			syncItem.Inputs.Visible = meshComp.Visible && !IsInactive(e);
-			syncItem.Inputs.Selected = isSelected ? isSelected(entity) : false;
+			syncItem.Inputs.Selected = isSelected ? isSelected(Entity{ e, const_cast<Scene*>(this) }) : false;
 			if (const auto* skeleton = m_Registry.try_get<SkeletonComponent>(e); skeleton && skeleton->Enabled && skeleton->SkeletonAsset)
 			{
 				std::vector<glm::mat4>& palette = skinPalettes.emplace_back();
@@ -3379,28 +3414,51 @@ namespace Lux {
 				}
 			}
 
-			// Defer world-transform computation to the parallel pass below (it's the expensive,
-			// write-disjoint part). Just record the entity and whether it needs a hierarchy walk.
-			syncItem.EntityHandle = entity;
-			syncItem.HasParent = entity.HasComponent<RelationshipComponent>()
-				&& entity.GetComponent<RelationshipComponent>().ParentHandle != 0;
+			// Defer the world transform to the parallel pass below; only the parent's matrix is resolved here.
+			syncItem.Transform = &view.get<const TransformComponent>(e);
+			if (const auto* relationship = m_Registry.try_get<RelationshipComponent>(e); relationship && relationship->ParentHandle != 0)
+				syncItem.ParentIndex = resolveParent(relationship->ParentHandle);
 		}
 
 		// Bind the calling thread's vector explicitly: a lambda never captures a
 		// thread_local, so naming syncItems inside it on a worker would resolve to
 		// that worker's own (empty) instance.
 		std::vector<StaticMeshSyncItem>& items = syncItems;
-		auto computeItem = [this, &items](size_t index)
+		const std::vector<glm::mat4>& parents = parentWorlds;
+		if (m_SyncTransformCache.size() < items.size())
+			m_SyncTransformCache.resize(items.size());
+		std::vector<SyncTransformSnapshot>& transformCache = m_SyncTransformCache;
+		auto computeItem = [&items, &parents, &transformCache](size_t index)
 			{
 				StaticMeshSyncItem& syncItem = items[index];
+				const TransformComponent& transform = *syncItem.Transform;
+				const glm::quat rotation = transform.GetRotation();
+				const glm::mat4* parent = syncItem.ParentIndex != noParentIndex ? &parents[syncItem.ParentIndex] : nullptr;
 
-				// Parented entities walk the relationship hierarchy (GetWorldSpaceTransformMatrix is
-				// read-only); others just decompose their local transform. SyncRenderScene is const and
-				// runs with no concurrent registry writes, so these registry reads are safe across threads.
-				if (syncItem.HasParent)
-					syncItem.Inputs.WorldTransform = GetWorldSpaceTransformMatrix(syncItem.EntityHandle);
-				else
-					syncItem.Inputs.WorldTransform = syncItem.EntityHandle.GetComponent<TransformComponent>().GetTransform();
+				// Same local transform and parent matrix, bit for bit, as when the matrix was built: reuse it. Each
+				// index reads and writes only its own entry. The registry is not written during the sync.
+				SyncTransformSnapshot& snapshot = transformCache[index];
+				if (snapshot.EntityID == (uint64_t)syncItem.EntityID
+					&& snapshot.HasParent == (parent != nullptr)
+					&& std::memcmp(&snapshot.Translation, &transform.Translation, sizeof(glm::vec3)) == 0
+					&& std::memcmp(&snapshot.Rotation, &rotation, sizeof(glm::quat)) == 0
+					&& std::memcmp(&snapshot.Scale, &transform.Scale, sizeof(glm::vec3)) == 0
+					&& (!parent || std::memcmp(&snapshot.Parent, parent, sizeof(glm::mat4)) == 0))
+				{
+					syncItem.Inputs.WorldTransform = snapshot.World;
+					return;
+				}
+
+				const glm::mat4 local = transform.GetTransform();
+				syncItem.Inputs.WorldTransform = parent ? *parent * local : local;
+				snapshot.EntityID = (uint64_t)syncItem.EntityID;
+				snapshot.Translation = transform.Translation;
+				snapshot.Rotation = rotation;
+				snapshot.Scale = transform.Scale;
+				snapshot.HasParent = parent != nullptr;
+				if (parent)
+					snapshot.Parent = *parent;
+				snapshot.World = syncItem.Inputs.WorldTransform;
 			};
 
 		// Fan out the per-entity transform math across the job pool. Each index writes only its

@@ -385,7 +385,11 @@ Structurally:
 - `RenderScene` / `GPUScene` / `MaterialScene` / `TextureScene` hold the persistent render-side
   mirror of the ECS, with `StaticMeshRenderProxy` entries and dirty flags. `Scene::SyncRenderScene`
   maintains them through `RenderScene::SyncStaticMesh(entityID, StaticMeshSyncInputs)`, which
-  updates the retained proxy in place and does nothing more for an unchanged one. Material rows and
+  updates the retained proxy in place and does nothing more for an unchanged one. Before that, the
+  scene builds each distinct parent's world matrix once per sync and reuses an entity's last world
+  matrix when its local transform and its parent's matrix are bit-identical to the last sync
+  (`Scene::m_SyncTransformCache`; no writer marks anything dirty, so a transform written anywhere
+  is picked up). Material rows and
   texture slots are reference counted by the proxies' instances and rebuilt from
   `MaterialAsset::GetRevision()` (`Rendering.md § The GPU material table`). `MaterialTable` is
   changed only through its setters, which bump `MaterialTable::GetRevision()`. A scene keeps two mirrors: one for editor-camera views and one for the

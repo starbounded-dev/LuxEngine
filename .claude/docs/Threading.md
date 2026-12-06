@@ -229,7 +229,9 @@ Two cores are reserved for the main and render threads, leaving headroom for Jol
 
 `fn` must be safe to run concurrently across disjoint indices — no shared writes without
 synchronisation. The current production use is `Scene::SyncRenderScene`'s world-transform
-computation (`Scene.cpp`), which writes only per-item output slots.
+computation (`Scene.cpp`), which writes only per-item output slots and each item's own entry in the
+scene's transform snapshot cache. Parents' world matrices are resolved serially before the fan-out,
+so the workers only read them.
 
 The editor's `WaveformThumbnailer` (`Editor/Source/Panels/ContentBrowser/`) `Submit`s one job at a
 time: it decodes one audio file with miniaudio into a `Ref`-owned result and sets an atomic `Done`,
