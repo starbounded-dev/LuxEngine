@@ -17,6 +17,7 @@
 #include "Lux/Renderer/SceneRenderer.h"
 
 #include "Lux/Core/Application.h"
+#include "Lux/Core/Hash.h"
 #include "Lux/Renderer/ComputePass.h"
 #include "Lux/Renderer/Lightmaps/Lightmap.h"
 #include "Lux/Renderer/Lightmaps/LightmapUnwrap.h"
@@ -450,6 +451,7 @@ namespace Lux {
 		struct Item { uint32_t InstanceID; glm::vec4 Rect; };
 		std::vector<Item> items;
 		uint32_t maxID = 0;
+		WordHasher64 signatureHasher;
 		for (const StaticMeshRenderProxy* proxy : m_SubmittedRenderScene->GetStaticMeshProxies())
 		{
 			if (!proxy)
@@ -462,21 +464,14 @@ namespace Lux {
 				if (entry == m_LightmapRectLookup.end())
 					continue;
 				items.push_back({ ref.InstanceID, entry->second });
+				signatureHasher.AddValue(ref.InstanceID);
+				signatureHasher.AddValue(entry->second);
 				maxID = std::max(maxID, ref.InstanceID);
 			}
 		}
 
-		uint64_t signature = 1469598103934665603ull;
-		for (const Item& item : items)
-		{
-			const unsigned char* bytes = reinterpret_cast<const unsigned char*>(&item);
-			for (size_t i = 0; i < sizeof(Item); i++)
-			{
-				signature ^= bytes[i];
-				signature *= 1099511628211ull;
-			}
-		}
-		signature ^= m_Lightmap.Raw() ? reinterpret_cast<uintptr_t>(m_Lightmap.Raw()) : 0;
+		signatureHasher.AddValue(reinterpret_cast<uintptr_t>(m_Lightmap.Raw()));
+		const uint64_t signature = signatureHasher.Get();
 		if (signature == m_LightmapRectsSignature)
 			return;
 		m_LightmapRectsSignature = signature;
