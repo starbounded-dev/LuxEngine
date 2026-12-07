@@ -160,7 +160,7 @@ namespace Lux {
 
 	void RayTracingScene::ReleaseGeometry()
 	{
-		std::vector<PackedRTVertex>().swap(m_RefitVertices);
+		m_RefitScratch = {};
 		if (m_BLASes.empty())
 			return;
 		std::vector<nri::AccelerationStructure*> structures;
@@ -732,13 +732,8 @@ namespace Lux {
 		LUX_PROFILE_FUNCTION_AUTO;
 		const NRIInterface& api = RHIDevice::API();
 
-		struct Refit
-		{
-			BLASRecord* Record;
-			const InstanceInput* Input;
-			uint64_t ScratchOffset;
-		};
-		std::vector<Refit> refits;
+		auto& refits = m_RefitScratch.Entries;
+		refits.clear();
 		uint64_t scratchTotal = 0;
 		for (const InstanceInput& input : instances)
 		{
@@ -758,12 +753,14 @@ namespace Lux {
 		if (refits.empty())
 			return true;
 
-		std::vector<nri::BottomLevelGeometryDesc> geometries(refits.size());
-		std::vector<nri::BuildBottomLevelAccelerationStructureDesc> builds(refits.size());
+		auto& geometries = m_RefitScratch.Geometries;
+		auto& builds = m_RefitScratch.Builds;
+		geometries.resize(refits.size());
+		builds.resize(refits.size());
 		nri::Buffer* scratch = EnsureBLASScratch(scratchTotal);
 		if (!scratch)
 			return false;
-		auto& vertices = m_RefitVertices;
+		auto& vertices = m_RefitScratch.Vertices;
 		for (size_t i = 0; i < refits.size(); i++)
 		{
 			BLASRecord& record = *refits[i].Record;
@@ -801,7 +798,7 @@ namespace Lux {
 		}
 		else
 			return false;
-		for (const Refit& refit : refits)
+		for (const BLASRefit& refit : refits)
 			refit.Record->PoseHash = refit.Input->PoseHash;
 		m_BLASRefits += static_cast<uint32_t>(refits.size());
 		if (m_BLASRefits == static_cast<uint32_t>(refits.size()))

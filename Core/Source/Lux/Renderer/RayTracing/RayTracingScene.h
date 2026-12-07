@@ -165,6 +165,19 @@ namespace Lux {
 			uint32_t RefitIndex = 0;  // slot hint, validated against the current refit batch
 			uint64_t PoseHash = 0;    // pose the BLAS currently holds
 		};
+		struct BLASRefit
+		{
+			BLASRecord* Record;
+			const InstanceInput* Input;
+			uint64_t ScratchOffset;
+		};
+		struct BLASRefitScratch
+		{
+			std::vector<BLASRefit> Entries;
+			std::vector<nri::BottomLevelGeometryDesc> Geometries;
+			std::vector<nri::BuildBottomLevelAccelerationStructureDesc> Builds;
+			std::vector<PackedRTVertex> Vertices;
+		};
 		// Static BLASes whose compacted sizes are being read back (a few frames after the build, never stalling).
 		struct CompactionBatch
 		{
@@ -210,7 +223,7 @@ namespace Lux {
 		Ref<StorageBuffer> m_InstanceBuffer;
 		nri::Buffer* m_BLASScratch = nullptr;
 		uint64_t m_BLASScratchCapacity = 0;
-		std::vector<PackedRTVertex> m_RefitVertices;
+		BLASRefitScratch m_RefitScratch;
 
 		nri::AccelerationStructure* m_TLAS = nullptr;
 		nri::Descriptor* m_TLASDescriptor = nullptr;
