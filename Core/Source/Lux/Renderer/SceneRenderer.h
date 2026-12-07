@@ -2219,7 +2219,14 @@ namespace Lux {
 		bool m_ClearGIProbes = false;
 		Ref<StorageBuffer> m_LightmapRects;         // [0] atlas size, [1 + GPU-scene instance ID] rect (G-buffer pass input)
 		Ref<StorageBuffer> m_LightmapAtlas;         // RGBA16F texels packed into uvec2 (G-buffer pass input)
-		uint64_t m_LightmapRectsSignature = 0;
+		struct LightmapRectItem
+		{
+			uint32_t InstanceID;
+			glm::vec4 Rect;
+		};
+		enum class LightmapRectState { Empty, Uploaded, NeedsUpload };
+		std::vector<LightmapRectItem> m_LightmapRectItems;
+		LightmapRectState m_LightmapRectState = LightmapRectState::Empty;
 		std::shared_ptr<LightmapBakeState> m_LightmapBake;
 		Ref<ComputePass> m_LightmapBakePass;
 		Ref<StorageBuffer> m_LightmapBakeTexels;

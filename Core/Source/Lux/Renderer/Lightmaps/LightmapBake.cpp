@@ -17,7 +17,6 @@
 #include "Lux/Renderer/SceneRenderer.h"
 
 #include "Lux/Core/Application.h"
-#include "Lux/Core/Hash.h"
 #include "Lux/Renderer/ComputePass.h"
 #include "Lux/Renderer/Lightmaps/Lightmap.h"
 #include "Lux/Renderer/Lightmaps/LightmapUnwrap.h"
@@ -376,6 +375,7 @@ namespace Lux {
 			return;
 		m_Lightmap = nullptr;
 		m_LightmapRectLookup.clear();
+		std::vector<LightmapRectItem>().swap(m_LightmapRectItems);
 		constexpr std::array<uint32_t, 64> empty{};
 		m_LightmapAtlas = StorageBuffer::Create(sizeof(empty), m_LightmapAtlas->GetSpecification(), empty.data());
 		if (m_GeometryPass->IsInputValid("LightmapAtlas"))
@@ -412,7 +412,8 @@ namespace Lux {
 			lookup.try_emplace({ entry.EntityID, entry.Submesh }, entry.Rect);
 		m_LightmapRectLookup = std::move(lookup);
 		m_Lightmap = lightmap;
-		m_LightmapRectsSignature = 0;
+		if (m_LightmapRectState == LightmapRectState::Uploaded)
+			m_LightmapRectState = LightmapRectState::NeedsUpload;
 
 		// The upload batch works before the first frame and keeps an in-flight frame's atlas alive.
 		if constexpr (std::endian::native == std::endian::little)
@@ -438,9 +439,9 @@ namespace Lux {
 		if (!m_Lightmap || !m_Options.EnableLightmaps)
 		{
 			// Off: leave the rects zero so the G-buffer pass adds nothing.
-			if (m_LightmapRectsSignature != 0)
+			if (m_LightmapRectState != LightmapRectState::Empty)
 			{
-				m_LightmapRectsSignature = 0;
+				m_LightmapRectState = LightmapRectState::Empty;
 				const std::vector<uint8_t> zeros(m_LightmapRects->GetSize(), 0);
 				m_LightmapRects->SetData(m_CommandBuffer, zeros.data(), static_cast<uint32_t>(zeros.size()));
 			}
@@ -449,10 +450,10 @@ namespace Lux {
 		if (!m_SubmittedRenderScene)
 			return;
 
-		struct Item { uint32_t InstanceID; glm::vec4 Rect; };
-		std::vector<Item> items;
+		auto& items = m_LightmapRectItems;
+		size_t itemIndex = 0;
+		bool changed = m_LightmapRectState != LightmapRectState::Uploaded;
 		uint32_t maxID = 0;
-		WordHasher64 signatureHasher;
 		for (const StaticMeshRenderProxy* proxy : m_SubmittedRenderScene->GetStaticMeshProxies())
 		{
 			if (!proxy)
@@ -464,25 +465,37 @@ namespace Lux {
 				const auto entry = m_LightmapRectLookup.find({ static_cast<uint64_t>(proxy->EntityID), ref.Data.Metadata.y });
 				if (entry == m_LightmapRectLookup.end())
 					continue;
-				items.push_back({ ref.InstanceID, entry->second });
-				signatureHasher.AddValue(ref.InstanceID);
-				signatureHasher.AddValue(entry->second);
+				if (itemIndex == items.size())
+				{
+					items.push_back({ ref.InstanceID, entry->second });
+					changed = true;
+				}
+				else if (auto& item = items[itemIndex]; item.InstanceID != ref.InstanceID
+					|| std::memcmp(&item.Rect, &entry->second, sizeof(glm::vec4)) != 0)
+				{
+					item = { ref.InstanceID, entry->second };
+					changed = true;
+				}
+				itemIndex++;
 				maxID = std::max(maxID, ref.InstanceID);
 			}
 		}
 
-		signatureHasher.AddValue(reinterpret_cast<uintptr_t>(m_Lightmap.Raw()));
-		const uint64_t signature = signatureHasher.Get();
-		if (signature == m_LightmapRectsSignature)
+		if (itemIndex < items.size())
+		{
+			items.resize(itemIndex);
+			changed = true;
+		}
+		if (!changed)
 			return;
-		m_LightmapRectsSignature = signature;
+		m_LightmapRectState = LightmapRectState::Uploaded;
 
 		// Clear unused slots so a removed or reassigned render instance cannot sample an old rectangle.
 		if (m_LightmapRects->GetSize() < (static_cast<size_t>(maxID) + 2) * sizeof(glm::vec4))
 			m_LightmapRects->Resize(static_cast<uint32_t>((static_cast<size_t>(maxID) + 2) * sizeof(glm::vec4)));
 		std::vector<glm::vec4> rects(m_LightmapRects->GetSize() / sizeof(glm::vec4), glm::vec4(0.0f));
 		rects[0] = glm::vec4(static_cast<float>(m_Lightmap->Width), static_cast<float>(m_Lightmap->Height), 0.0f, 0.0f);
-		for (const Item& item : items)
+		for (const LightmapRectItem& item : items)
 			rects[1 + item.InstanceID] = item.Rect;
 		const uint32_t bytes = static_cast<uint32_t>(rects.size() * sizeof(glm::vec4));
 		m_LightmapRects->SetData(m_CommandBuffer, rects.data(), bytes);
