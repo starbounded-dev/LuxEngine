@@ -67,17 +67,6 @@ namespace Lux {
 
 	namespace {
 
-		uint64_t HashBytes(uint64_t hash, const void* data, size_t size)
-		{
-			const uint8_t* bytes = static_cast<const uint8_t*>(data);
-			for (size_t i = 0; i < size; i++)
-			{
-				hash ^= bytes[i];
-				hash *= 1099511628211ull;
-			}
-			return hash;
-		}
-
 		float RadicalInverse(uint32_t index, uint32_t base)
 		{
 			float sum = 0.0f;
@@ -641,7 +630,7 @@ namespace Lux {
 		const auto& instances = instanceSnapshot->Instances;
 		const auto* materials = m_SubmittedRenderScene ? &m_SubmittedRenderScene->GetMaterialScene() : nullptr;
 		const uint64_t materialVersion = materials ? materials->GetVersion() : 0;
-		uint64_t cutoutTextureSignature = 1469598103934665603ull;
+		WordHasher64 cutoutTextureSignature;
 		bool hasCutouts = false;
 		const bool collectMeshEmitters = m_Options.PathTracerSampleEmissiveMeshes
 			&& (m_Options.PathTracerMIS || m_Options.PathTracerReSTIRDI);
@@ -663,7 +652,7 @@ namespace Lux {
 				{
 					const Ref<Texture2D>& texture = m_GPUMaterialTextures[slot];
 					const uint64_t identity = texture ? texture->GetHash() : 0;
-					cutoutTextureSignature = HashBytes(cutoutTextureSignature, &identity, sizeof(identity));
+					cutoutTextureSignature.AddValue(identity);
 				}
 			}
 		};
@@ -740,7 +729,7 @@ namespace Lux {
 		signatureHasher.AddValue(uniformEnvironment);
 		signatureHasher.AddValue(environmentIntensity);
 		signatureHasher.AddValue(materialVersion);
-		signatureHasher.AddValue(cutoutTextureSignature);
+		signatureHasher.AddValue(cutoutTextureSignature.Get());
 		signatureHasher.AddValue(adaptiveThreshold);
 		signatureHasher.AddValue(debugView);
 		signatureHasher.AddValue(raySort);
