@@ -40,6 +40,7 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 namespace Lux {
 
@@ -234,17 +235,39 @@ namespace Lux {
 		// Triangle k of a submesh as vertex indices into the mesh source.
 		bool SubmeshTriangle(const MeshSource& source, const Submesh& submesh, uint32_t triangle, uint32_t out[3])
 		{
+			const auto& indices = source.GetIndices();
+			const size_t vertexCount = source.GetVertices().size();
 			const uint32_t scalar = submesh.BaseIndex + triangle * 3;
+			const uint32_t firstTriangle = scalar / 3;
+			// A packed Index holds all three corners. Keep the scalar path for split or wrapped ranges.
+			if (scalar - firstTriangle * 3 == 0 && scalar != std::numeric_limits<uint32_t>::max())
+			{
+				if (firstTriangle >= indices.size())
+					return false;
+
+				const Index& index = indices[firstTriangle];
+				const uint32_t v0 = submesh.BaseVertex + index.V1;
+				const uint32_t v1 = submesh.BaseVertex + index.V2;
+				const uint32_t v2 = submesh.BaseVertex + index.V3;
+				if (v0 >= vertexCount || v1 >= vertexCount || v2 >= vertexCount)
+					return false;
+
+				out[0] = v0;
+				out[1] = v1;
+				out[2] = v2;
+				return true;
+			}
+
 			for (uint32_t corner = 0; corner < 3; corner++)
 			{
 				const uint32_t s = scalar + corner;
 				const uint32_t t = s / 3;
-				if (t >= source.GetIndices().size())
+				if (t >= indices.size())
 					return false;
-				const Index& index = source.GetIndices()[t];
+				const Index& index = indices[t];
 				const uint32_t local = (s % 3) == 0 ? index.V1 : ((s % 3) == 1 ? index.V2 : index.V3);
 				const uint32_t vertex = submesh.BaseVertex + local;
-				if (vertex >= source.GetVertices().size())
+				if (vertex >= vertexCount)
 					return false;
 				out[corner] = vertex;
 			}
