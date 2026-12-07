@@ -28,7 +28,13 @@ namespace Lux {
 	inline std::vector<glm::vec4> PackLights(const LightEnvironment& environment, bool powerSampling = true,
 		std::span<const RayTracingScene::InstanceInput> meshInstances = {})
 	{
+		const auto enabled = [](const auto& light) { return light.Intensity > 0.0f; };
+		const size_t analyticCount = std::ranges::count_if(environment.DirectionalLights, enabled)
+			+ std::ranges::count_if(environment.PointLights, enabled)
+			+ std::ranges::count_if(environment.SpotLights, enabled)
+			+ std::ranges::count_if(environment.AreaLights, enabled);
 		std::vector<glm::vec4> packed;
+		packed.reserve(analyticCount * k_PathTraceLightElementsPerEntry);
 		auto add = [&](const glm::vec4& a, const glm::vec4& b, const glm::vec4& c, const glm::vec4& d)
 		{
 			packed.push_back(a);
@@ -37,27 +43,30 @@ namespace Lux {
 			packed.push_back(d);
 		};
 
-		for (const DirectionalLight& light : environment.DirectionalLights)
+		if (analyticCount != 0)
 		{
-			if (light.Intensity > 0.0f)
-				add(glm::vec4(glm::normalize(light.Direction), 0.0f), glm::vec4(light.Radiance * light.Intensity, 0.0f), glm::vec4(0.0f), glm::vec4(0.0f));
-		}
-		for (const PointLight& light : environment.PointLights)
-		{
-			if (light.Intensity > 0.0f)
-				add(glm::vec4(light.Position, 1.0f), glm::vec4(light.Radiance * light.Intensity, light.Radius), glm::vec4(0.0f), glm::vec4(0.0f));
-		}
-		for (const SpotLight& light : environment.SpotLights)
-		{
-			if (light.Intensity > 0.0f)
-				add(glm::vec4(light.Position, 2.0f), glm::vec4(light.Radiance * light.Intensity, light.Range),
-					glm::vec4(glm::normalize(light.Direction), std::cos(glm::radians(light.Angle))), glm::vec4(0.0f));
-		}
-		for (const AreaLight& light : environment.AreaLights)
-		{
-			// Type code 3 + shape (rect 3, disk 4, sphere 5, tube 6); the half vectors mean what AreaLight documents.
-			if (light.Intensity > 0.0f)
-				add(glm::vec4(light.Position, 3.0f + static_cast<float>(light.Shape)), glm::vec4(light.Radiance * light.Intensity, 0.0f), glm::vec4(light.HalfRight, 0.0f), glm::vec4(light.HalfUp, 0.0f));
+			for (const DirectionalLight& light : environment.DirectionalLights)
+			{
+				if (light.Intensity > 0.0f)
+					add(glm::vec4(glm::normalize(light.Direction), 0.0f), glm::vec4(light.Radiance * light.Intensity, 0.0f), glm::vec4(0.0f), glm::vec4(0.0f));
+			}
+			for (const PointLight& light : environment.PointLights)
+			{
+				if (light.Intensity > 0.0f)
+					add(glm::vec4(light.Position, 1.0f), glm::vec4(light.Radiance * light.Intensity, light.Radius), glm::vec4(0.0f), glm::vec4(0.0f));
+			}
+			for (const SpotLight& light : environment.SpotLights)
+			{
+				if (light.Intensity > 0.0f)
+					add(glm::vec4(light.Position, 2.0f), glm::vec4(light.Radiance * light.Intensity, light.Range),
+						glm::vec4(glm::normalize(light.Direction), std::cos(glm::radians(light.Angle))), glm::vec4(0.0f));
+			}
+			for (const AreaLight& light : environment.AreaLights)
+			{
+				// Type code 3 + shape (rect 3, disk 4, sphere 5, tube 6); the half vectors mean what AreaLight documents.
+				if (light.Intensity > 0.0f)
+					add(glm::vec4(light.Position, 3.0f + static_cast<float>(light.Shape)), glm::vec4(light.Radiance * light.Intensity, 0.0f), glm::vec4(light.HalfRight, 0.0f), glm::vec4(light.HalfUp, 0.0f));
+			}
 		}
 
 		const uint32_t firstMeshLight = static_cast<uint32_t>(packed.size() / 4);
