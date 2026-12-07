@@ -111,6 +111,57 @@ namespace Lux {
 		// Edge-aware a-trous filter over the baked atlas (covered texels only): four 5x5 iterations, taps 1, 2, 4 and 8 texels apart, weighted by
 		// the texel's world normal and position (so it never blurs across geometry or UV seams) and by luminance relative to its own level
 		// (so shadow edges survive). Run on the CPU once, after the bake is read back.
+		void DilateLightmapGutters(std::vector<glm::vec3>& radiance, std::vector<uint8_t>& covered, uint32_t size)
+		{
+			const int dimension = static_cast<int>(size);
+			// Each new gutter stores its pass bit. Read only original coverage and earlier passes.
+			constexpr int passCount = 3;
+			for (int pass = 1; pass <= passCount; pass++)
+			{
+				const uint8_t writtenBit = static_cast<uint8_t>(1u << pass);
+				const uint8_t readMask = static_cast<uint8_t>(writtenBit - 1);
+				bool filled = false;
+				for (int y = 0; y < dimension; y++)
+				{
+					const int firstY = std::max(0, y - 1);
+					const int lastY = std::min(dimension - 1, y + 1);
+					for (int x = 0; x < dimension; x++)
+					{
+						const size_t index = static_cast<size_t>(y) * size + x;
+						if (covered[index])
+							continue;
+
+						const int firstX = std::max(0, x - 1);
+						const int lastX = std::min(dimension - 1, x + 1);
+						glm::vec3 sum(0.0f);
+						int count = 0;
+						for (int ny = firstY; ny <= lastY; ny++)
+						{
+							const size_t row = static_cast<size_t>(ny) * size;
+							for (int nx = firstX; nx <= lastX; nx++)
+							{
+								const size_t neighbour = row + nx;
+								const uint8_t coverage = covered[neighbour];
+								if ((coverage & readMask) != 0)
+								{
+									sum += radiance[neighbour];
+									count++;
+								}
+							}
+						}
+						if (count > 0)
+						{
+							radiance[index] = sum / static_cast<float>(count);
+							covered[index] = writtenBit;
+							filled = true;
+						}
+					}
+				}
+				if (!filled)
+					break;
+			}
+		}
+
 		void DenoiseLightmap(std::vector<glm::vec3>& radiance, const std::vector<uint8_t>& covered, const BakeTexel* texels, uint32_t size)
 		{
 			const auto luminance = [](const glm::vec3& c) { return 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b; };
@@ -689,43 +740,8 @@ namespace Lux {
 			if (m_Options.LightmapDenoise)
 				DenoiseLightmap(radiance, covered, bake.Texels.data(), size);
 
-			// Fill the gutters (and any uncovered texel next to covered ones) so bilinear taps never reach black.
-			for (int pass = 0; pass < 3; pass++)
-			{
-				std::vector<glm::vec3> nextRadiance = radiance;
-				std::vector<uint8_t> nextCovered = covered;
-				for (int y = 0; y < static_cast<int>(size); y++)
-				{
-					for (int x = 0; x < static_cast<int>(size); x++)
-					{
-						const size_t index = static_cast<size_t>(y) * size + x;
-						if (covered[index])
-							continue;
-						glm::vec3 sum(0.0f);
-						int count = 0;
-						for (int dy = -1; dy <= 1; dy++)
-							for (int dx = -1; dx <= 1; dx++)
-							{
-								const int nx = x + dx, ny = y + dy;
-								if (nx < 0 || ny < 0 || nx >= static_cast<int>(size) || ny >= static_cast<int>(size))
-									continue;
-								const size_t neighbour = static_cast<size_t>(ny) * size + nx;
-								if (covered[neighbour])
-								{
-									sum += radiance[neighbour];
-									count++;
-								}
-							}
-						if (count > 0)
-						{
-							nextRadiance[index] = sum / static_cast<float>(count);
-							nextCovered[index] = 1;
-						}
-					}
-				}
-				radiance.swap(nextRadiance);
-				covered.swap(nextCovered);
-			}
+			// Fill gutters so bilinear samples next to chart edges stay lit.
+			DilateLightmapGutters(radiance, covered, size);
 
 			Ref<LightmapData> result = Ref<LightmapData>::Create();
 			result->Width = size;
