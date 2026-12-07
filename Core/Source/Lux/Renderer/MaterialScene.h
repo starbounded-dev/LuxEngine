@@ -164,6 +164,18 @@ namespace Lux {
 		{
 			return id < m_Rows.size() ? m_Rows[id].Asset.Raw() : nullptr;
 		}
+		// GPU data is reusable only while it matches a live asset and its current revision.
+		const GPUMaterialData* GetSynchronizedAssetData(RenderMaterialID id) const
+		{
+			if (id >= m_Rows.size())
+				return nullptr;
+			const auto& row = m_Rows[id];
+			if (!row.Asset || row.BuiltRevision != row.Asset->GetRevision())
+				return nullptr;
+			const auto& data = m_Materials[id];
+			constexpr auto formatFlags = static_cast<uint32_t>(GPUMaterialFlags::Valid | GPUMaterialFlags::Missing);
+			return (data.Metadata.x & formatFlags) == static_cast<uint32_t>(GPUMaterialFlags::Valid) ? &data : nullptr;
+		}
 		// Monotonic change counter: bumped whenever the material table mutates
 		// (MarkMaterialDirty / Clear). Lets consumers skip re-copying the table on
 		// frames where nothing changed. Never reset.

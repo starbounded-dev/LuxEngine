@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <atomic>
 #include <bit>
+#include <cmath>
 #include <cstring>
 #include <limits>
 #include <span>
@@ -271,8 +272,15 @@ namespace Lux {
 						input.Emission = glm::vec3(emission);
 					else
 					{
-						const glm::vec3 emissionColor = glm::clamp(surface.EmissiveColor, glm::vec3(0.0f), glm::vec3(1.0f));
-						input.Emission = glm::pow(emissionColor, glm::vec3(2.2f)) * emission;
+						// Preserve the emission calculation's NaN payloads when the intensity is non-finite.
+						const auto* data = std::isfinite(emission) ? materialScene.GetSynchronizedAssetData(input.MaterialID) : nullptr;
+						if (data)
+							input.Emission = glm::vec3(data->Emissive);
+						else
+						{
+							const glm::vec3 emissionColor = glm::clamp(surface.EmissiveColor, glm::vec3(0.0f), glm::vec3(1.0f));
+							input.Emission = glm::pow(emissionColor, glm::vec3(2.2f)) * emission;
+						}
 					}
 				}
 				if (input.MaterialID < materialRows.size())

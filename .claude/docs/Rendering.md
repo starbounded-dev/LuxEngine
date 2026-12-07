@@ -1526,8 +1526,8 @@ GPU runs. With every ray-traced option off the frame is bit-identical to before 
   Each queued pass retains the same immutable snapshot through `Ref<RayTracingScene::InstanceSnapshot>`. When path
   tracing is enabled, the instance gather also records cutout texture slots and the requested mesh emitter indices
   in instance order. The path tracer reads the current texture handles from those slots when it submits the pass.
-  Instance shading reads the asset retained by its synchronized material row. A missing row or asset uses the
-  submesh material resolver.
+  Instance shading reads the asset retained by its synchronized material row and reuses its linear emissive RGB
+  when the GPU data matches that asset's revision. A missing row or asset uses the submesh material resolver.
   `BeginScene` drops the renderer's previous snapshot while queued work keeps its own reference.
   `RT_Update` records builds on the render thread. Skinned meshes use per-instance geometry and in-place pose refits.
   Its `StorageBuffer`s are stable objects that `Resize` in place, so descriptor sets rebake by themselves.
