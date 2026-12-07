@@ -46,6 +46,7 @@
 #include <map>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace Lux {
@@ -2129,6 +2130,7 @@ namespace Lux {
 		Ref<Image2D> m_PathTraceImage;              // RGBA16F, copied into scene colour
 		Ref<StorageBuffer> m_PathTraceLights;
 		Ref<LightmapData> m_Lightmap;
+		std::map<std::pair<uint64_t, uint32_t>, glm::vec4> m_LightmapRectLookup;
 		Ref<StorageBuffer> m_GIProbes;              // grid header + SH probes (G-buffer pass input, written by the probe pass)
 		Ref<ComputePass> m_GIProbePass;
 		Ref<ComputePass> m_RTGITracePass;

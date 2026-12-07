@@ -253,6 +253,7 @@ namespace Lux {
 		if (!m_Lightmap)
 			return;
 		m_Lightmap = nullptr;
+		m_LightmapRectLookup.clear();
 		constexpr std::array<uint32_t, 64> empty{};
 		m_LightmapAtlas = StorageBuffer::Create(sizeof(empty), m_LightmapAtlas->GetSpecification(), empty.data());
 		if (m_GeometryPass->IsInputValid("LightmapAtlas"))
@@ -283,6 +284,10 @@ namespace Lux {
 			ClearLightmap();
 			return;
 		}
+		decltype(m_LightmapRectLookup) lookup;
+		for (const LightmapData::Entry& entry : lightmap->Entries)
+			lookup.try_emplace({ entry.EntityID, entry.Submesh }, entry.Rect);
+		m_LightmapRectLookup = std::move(lookup);
 		m_Lightmap = lightmap;
 		m_LightmapRectsSignature = 0;
 
@@ -323,15 +328,11 @@ namespace Lux {
 			{
 				if (ref.InstanceID == InvalidGPUSceneInstanceID)
 					continue;
-				for (const LightmapData::Entry& entry : m_Lightmap->Entries)
-				{
-					if (entry.EntityID == static_cast<uint64_t>(proxy->EntityID) && entry.Submesh == ref.Data.Metadata.y)
-					{
-						items.push_back({ ref.InstanceID, entry.Rect });
-						maxID = std::max(maxID, ref.InstanceID);
-						break;
-					}
-				}
+				const auto entry = m_LightmapRectLookup.find({ static_cast<uint64_t>(proxy->EntityID), ref.Data.Metadata.y });
+				if (entry == m_LightmapRectLookup.end())
+					continue;
+				items.push_back({ ref.InstanceID, entry->second });
+				maxID = std::max(maxID, ref.InstanceID);
 			}
 		}
 
