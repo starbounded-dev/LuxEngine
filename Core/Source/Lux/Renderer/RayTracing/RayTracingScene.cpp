@@ -18,6 +18,7 @@
 #include <atomic>
 #include <cstring>
 #include <tuple>
+#include <unordered_set>
 
 namespace Lux {
 
@@ -472,39 +473,25 @@ namespace Lux {
 		}();
 		ReleaseGeometry();
 
-		// Unique (source, submesh) in first-seen order; vertices and indices concatenated.
-		std::vector<SubmeshKey> keys;
-		for (const InstanceInput& input : instances)
-		{
-			if (std::find(keys.begin(), keys.end(), KeyOf(input)) == keys.end())
-				keys.push_back(KeyOf(input));
-		}
-
 		std::vector<PackedRTVertex> vertices;
 		std::vector<uint32_t> indices;
 		struct Pending { SubmeshKey Key; uint32_t VertexBase; uint32_t VertexCount; uint32_t IndexBase; uint32_t IndexCount; uint64_t PoseHash; };
 		std::vector<Pending> pending;
+		std::unordered_set<SubmeshKey, SubmeshKeyHash> seen;
 		m_TriangleCount = 0;
-		for (const SubmeshKey& key : keys)
+		// Keep first-seen offsets and skin poses while collecting distinct BLAS keys.
+		for (const InstanceInput& input : instances)
 		{
+			const SubmeshKey key = KeyOf(input);
+			if (!seen.insert(key).second)
+				continue;
+
 			const Submesh& submesh = key.Source->GetSubmeshes()[key.Submesh];
 			const auto& sourceIndices = key.Source->GetIndices();
-
-			Pending entry = { key, static_cast<uint32_t>(vertices.size()), submesh.VertexCount, static_cast<uint32_t>(indices.size()), submesh.IndexCount, 0 };
-			// The palette of a skinned instance (the first one with this key).
-			const std::vector<glm::mat4>* palette = nullptr;
-			if (key.Variant != 0)
-			{
-				for (const InstanceInput& input : instances)
-				{
-					if (KeyOf(input) == key)
-					{
-						palette = &input.SkinPalette;
-						entry.PoseHash = input.PoseHash;
-						break;
-					}
-				}
-			}
+			const bool skinned = key.Variant != 0;
+			const Pending entry = { key, static_cast<uint32_t>(vertices.size()), submesh.VertexCount,
+				static_cast<uint32_t>(indices.size()), submesh.IndexCount, skinned ? input.PoseHash : 0 };
+			const std::vector<glm::mat4>* palette = skinned ? &input.SkinPalette : nullptr;
 			if (!AppendVertices(vertices, *key.Source, submesh, palette))
 				return false;
 			if (static_cast<uint64_t>(submesh.BaseIndex) + submesh.IndexCount > static_cast<uint64_t>(sourceIndices.size()) * 3)
