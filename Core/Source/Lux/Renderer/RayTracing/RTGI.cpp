@@ -781,7 +781,7 @@ namespace Lux {
 
 		Renderer::Submit([=]() mutable
 		{
-			scene->RT_Update(cb, instanceSnapshot->Instances);
+			scene->RT_Update(cb, instanceSnapshot->GetInstances());
 			if (!scene->IsValid() || !sceneColor)
 				return;
 			if (!lightBuffer->RT_Upload(*cb, lights))
@@ -968,7 +968,7 @@ namespace Lux {
 
 		Renderer::Submit([=]() mutable
 		{
-			scene->RT_Update(cb, instanceSnapshot->Instances);
+			scene->RT_Update(cb, instanceSnapshot->GetInstances());
 			const glm::uvec3 groups((width + 7u) / 8u, (height + 7u) / 8u, 1u);
 			if (scene->IsValid())
 			{
@@ -1087,7 +1087,7 @@ namespace Lux {
 		if (m_ViewportWidth == 0 || m_ViewportHeight == 0 || !m_SubmittedRenderScene)
 			return;
 		const auto instanceSnapshot = GetRayTracingInstances();
-		const auto& instances = instanceSnapshot->Instances;
+		const auto& instances = instanceSnapshot->GetInstances();
 		if (std::none_of(instances.begin(), instances.end(), [](const auto& instance) { return instance.Refractive; }))
 			return;
 		const auto lights = GetRayTracingLights();
@@ -1136,7 +1136,7 @@ namespace Lux {
 			lightBuffer = m_PathTraceLights, envParams, centre, radius, directionalDistance, width, height, photons,
 			instanceSnapshot, lights]() mutable
 		{
-			scene->RT_Update(cb, instanceSnapshot->Instances);
+			scene->RT_Update(cb, instanceSnapshot->GetInstances());
 			if (!scene->IsValid() || !sceneColor)
 				return;
 			if (!lightBuffer->RT_Upload(*cb, lights))
@@ -1316,7 +1316,7 @@ namespace Lux {
 			if (nrd && nrd->Failed.load(std::memory_order_acquire))
 				return;
 
-			const uint64_t sceneRevision = scene->RT_Update(cb, instanceSnapshot->Instances);
+			const uint64_t sceneRevision = scene->RT_Update(cb, instanceSnapshot->GetInstances());
 			const bool changed = state->SceneRevision != sceneRevision;
 			state->SceneRevision = sceneRevision;
 			const uint64_t frameNumber = Renderer::RT_GetFrameNumber();

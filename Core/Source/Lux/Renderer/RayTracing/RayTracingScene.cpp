@@ -192,14 +192,20 @@ namespace Lux {
 		s_TuningBits = (tuning.CompactBLAS ? 1u : 0u) | (tuning.RefitSkinned ? 2u : 0u) | (tuning.UpdateTLAS ? 4u : 0u);
 	}
 
-	std::vector<RayTracingScene::InstanceInput> RayTracingScene::GatherInstances(const RenderScene& scene,
-		PathTraceInstanceLists* pathTrace, bool collectMeshEmitters)
+	void RayTracingScene::GatherInstances(const RenderScene* scene, InstanceSnapshot& snapshot,
+		bool collectCutouts, bool collectMeshEmitters)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
-		const auto& materialScene = scene.GetMaterialScene();
+		LUX_CORE_ASSERT(snapshot.GetRefCount() == 1);
+		snapshot.Clear();
+		if (!scene)
+			return;
+
+		const auto& materialScene = scene->GetMaterialScene();
 		const auto& materialRows = materialScene.GetMaterials();
-		std::vector<InstanceInput> instances;
-		for (const StaticMeshRenderProxy* proxy : scene.GetStaticMeshProxies())
+		auto& instances = snapshot.m_Instances;
+		auto* pathTrace = collectCutouts ? &snapshot.m_PathTrace : nullptr;
+		for (const StaticMeshRenderProxy* proxy : scene->GetStaticMeshProxies())
 		{
 			if (!proxy || !proxy->Visible || !proxy->MeshSource || !proxy->StaticMesh)
 				continue;
@@ -300,7 +306,6 @@ namespace Lux {
 				}
 			}
 		}
-		return instances;
 	}
 
 	namespace {

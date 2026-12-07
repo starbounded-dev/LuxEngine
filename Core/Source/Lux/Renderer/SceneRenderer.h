@@ -2114,6 +2114,7 @@ namespace Lux {
 		bool m_PathTracerUnavailable = false;       // shader failed to load: do not retry every frame
 		Ref<RayTracingScene> m_RayTracingScene;
 		Ref<RayTracingScene::InstanceSnapshot> m_FrameRayTracingInstances;
+		std::array<Ref<RayTracingScene::InstanceSnapshot>, 3> m_RayTracingInstancePool;
 		Ref<RayTracingScene::InstanceSnapshot> GetRayTracingInstances();
 		Ref<ComputePass> m_PathTracePass;
 		Ref<ComputePass> m_PathTraceCutoutPass;

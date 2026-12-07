@@ -235,7 +235,7 @@ namespace Lux {
 		const uint64_t signature = signatureHasher.Get();
 		Renderer::Submit([=]() mutable
 		{
-			const uint64_t sceneRevision = scene->RT_Update(cb, instanceSnapshot->Instances);
+			const uint64_t sceneRevision = scene->RT_Update(cb, instanceSnapshot->GetInstances());
 			const bool changed = state->SceneRevision != sceneRevision;
 			state->SceneRevision = sceneRevision;
 			if (changed || state->Signature != signature)

@@ -602,6 +602,11 @@ namespace Lux {
 	void SceneRenderer::SetScene(Ref<Scene> scene)
 	{
 		LUX_CORE_ASSERT(!m_Active, "Cannot change scene while rendering");
+		if (m_Scene != scene)
+		{
+			m_FrameRayTracingInstances = nullptr;
+			m_RayTracingInstancePool = {};
+		}
 		m_Scene = scene;
 		ApplySceneRayTracingSettings();
 		m_ClearGIProbes |= m_GIProbesActive;
@@ -5443,12 +5448,23 @@ namespace Lux {
 	{
 		if (!m_FrameRayTracingInstances)
 		{
-			RayTracingScene::PathTraceInstanceLists pathTrace;
+			Ref<RayTracingScene::InstanceSnapshot> overflow;
+			auto* storage = &overflow;
+			for (auto& candidate : m_RayTracingInstancePool)
+			{
+				if (!candidate || candidate->GetRefCount() == 1)
+				{
+					storage = &candidate;
+					break;
+				}
+			}
+
+			if (!*storage)
+				*storage = Ref<RayTracingScene::InstanceSnapshot>::Create();
 			const bool collectMeshEmitters = m_Options.PathTracerSampleEmissiveMeshes
 				&& (m_Options.PathTracerMIS || m_Options.PathTracerReSTIRDI);
-			auto instances = m_SubmittedRenderScene ? RayTracingScene::GatherInstances(*m_SubmittedRenderScene,
-				m_Options.EnablePathTracer ? &pathTrace : nullptr, collectMeshEmitters) : std::vector<RayTracingScene::InstanceInput>{};
-			m_FrameRayTracingInstances = Ref<RayTracingScene::InstanceSnapshot>::Create(std::move(instances), std::move(pathTrace));
+			RayTracingScene::GatherInstances(m_SubmittedRenderScene.Raw(), **storage, m_Options.EnablePathTracer, collectMeshEmitters);
+			m_FrameRayTracingInstances = *storage;
 		}
 		return m_FrameRayTracingInstances;
 	}
@@ -5472,6 +5488,12 @@ namespace Lux {
 		m_SpotShadowFrustumCount = 0;
 		m_SubmittedRenderScene = nullptr;
 		m_FrameRayTracingInstances = nullptr;
+		// Queued passes own their snapshots. Drop retired asset references while keeping the arrays' capacity.
+		for (auto& snapshot : m_RayTracingInstancePool)
+		{
+			if (snapshot && snapshot->GetRefCount() == 1)
+				snapshot->Clear();
+		}
 		m_ParticleDraws.clear();
 		m_ParticleInstances.clear();
 		m_ParticleTextures.clear();
@@ -10045,7 +10067,7 @@ namespace Lux {
 				rtMaterial = m_RTAreaLightMaterial, shadowMapPass = m_AreaLightPass, shadowMapMaterial = m_AreaLightMaterial,
 				rays, glassFlags, instanceSnapshot]() mutable
 			{
-				scene->RT_Update(cb, instanceSnapshot->Instances);
+				scene->RT_Update(cb, instanceSnapshot->GetInstances());
 				if (scene->IsValid())
 				{
 					rtPass->Prepare();

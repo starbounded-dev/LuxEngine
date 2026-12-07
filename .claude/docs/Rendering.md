@@ -1528,7 +1528,9 @@ GPU runs. With every ray-traced option off the frame is bit-identical to before 
   in instance order. The path tracer reads the current texture handles from those slots when it submits the pass.
   Instance shading reads the asset retained by its synchronized material row and reuses its linear emissive RGB
   when the GPU data matches that asset's revision. A missing row or asset uses the submesh material resolver.
-  `BeginScene` drops the renderer's previous snapshot while queued work keeps its own reference.
+  `BeginScene` drops the renderer's previous snapshot while queued work keeps its own reference. The renderer reuses
+  a snapshot's arrays only when the pool owns the sole reference. A backlog that holds every pool entry gets a
+  separate snapshot, so submission can proceed without waiting.
   `RT_Update` records builds on the render thread. Skinned meshes use per-instance geometry and in-place pose refits.
   Its `StorageBuffer`s are stable objects that `Resize` in place, so descriptor sets rebake by themselves.
   Vertex/index and TLAS instance uploads use the render command buffer's staging path and

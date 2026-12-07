@@ -627,11 +627,11 @@ namespace Lux {
 			m_PathTraceMomentsImage->Resize(momentsWidth, momentsHeight);
 
 		const auto instanceSnapshot = GetRayTracingInstances();
-		const auto& instances = instanceSnapshot->Instances;
+		const auto& instances = instanceSnapshot->GetInstances();
 		const auto* materials = m_SubmittedRenderScene ? &m_SubmittedRenderScene->GetMaterialScene() : nullptr;
 		const uint64_t materialVersion = materials ? materials->GetVersion() : 0;
 		WordHasher64 cutoutTextureSignature;
-		const auto& cutoutSlots = instanceSnapshot->PathTrace.CutoutTextureSlots;
+		const auto& cutoutSlots = instanceSnapshot->GetPathTraceLists().CutoutTextureSlots;
 		const bool hasCutouts = !cutoutSlots.empty();
 		for (uint32_t slot : cutoutSlots)
 		{
@@ -671,7 +671,7 @@ namespace Lux {
 		const bool diff = m_Options.PathTracerDiffHeatmap && EnsurePathTraceDiff();
 
 		const bool sampleMeshLights = m_Options.PathTracerSampleEmissiveMeshes && (m_Options.PathTracerMIS || restirDI);
-		const auto emitters = sampleMeshLights ? std::span<const uint32_t>(instanceSnapshot->PathTrace.MeshEmitterIndices) : std::span<const uint32_t>();
+		const auto emitters = sampleMeshLights ? std::span<const uint32_t>(instanceSnapshot->GetPathTraceLists().MeshEmitterIndices) : std::span<const uint32_t>();
 		auto lights = GetRayTracingLights(instances, emitters);
 
 		const bool uniformEnvironment = m_Options.PathTracerUniformEnvironment;
@@ -764,7 +764,7 @@ namespace Lux {
 			signatureHasher.AddValue(ser);
 			signatureHasher.AddValue(reconstruct);
 			const uint64_t dispatchSignature = signatureHasher.Get();
-			const uint64_t sceneRevision = scene->RT_Update(cb, instanceSnapshot->Instances);
+			const uint64_t sceneRevision = scene->RT_Update(cb, instanceSnapshot->GetInstances());
 			const bool sceneChanged = state->SceneRevision != sceneRevision;
 			state->SceneRevision = sceneRevision;
 			const bool resetRequested = state->ResetCounter != resetCounter;

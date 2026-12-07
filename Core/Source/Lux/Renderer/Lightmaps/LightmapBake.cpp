@@ -817,7 +817,7 @@ namespace Lux {
 				const auto instanceSnapshot = GetRayTracingInstances();
 				Renderer::Submit([=]() mutable
 				{
-					scene->RT_Update(cb, instanceSnapshot->Instances);
+					scene->RT_Update(cb, instanceSnapshot->GetInstances());
 					if (!scene->IsValid() || state->Frame.load() >= target)
 						return;
 					if (!lightBuffer->RT_Upload(*cb, lights))
