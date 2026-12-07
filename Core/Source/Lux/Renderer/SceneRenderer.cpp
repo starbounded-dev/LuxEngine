@@ -3671,8 +3671,11 @@ namespace Lux {
 
 	void SceneRenderer::SetLightEnvironment(const LightEnvironment& lightEnvironment)
 	{
+		if (m_AnalyticRayTracingLights && (!m_AnalyticRayTracingLightsUsed ||
+			!EqualAnalyticRayTracingLights(m_SceneData.SceneLightEnvironment, lightEnvironment)))
+			m_AnalyticRayTracingLights = nullptr;
+		m_AnalyticRayTracingLightsUsed = false;
 		m_SceneData.SceneLightEnvironment = lightEnvironment;
-		m_FrameAnalyticRayTracingLights = nullptr;
 
 		const uint32_t shadowResolutionLimit = static_cast<uint32_t>(SanitizeShadowResolutionTier(static_cast<uint32_t>(m_Options.ShadowResolution)));
 		for (DirectionalLight& light : m_SceneData.SceneLightEnvironment.DirectionalLights)
@@ -5463,7 +5466,6 @@ namespace Lux {
 		m_SpotShadowFrustumCount = 0;
 		m_SubmittedRenderScene = nullptr;
 		m_FrameRayTracingInstances = nullptr;
-		m_FrameAnalyticRayTracingLights = nullptr;
 		m_ParticleDraws.clear();
 		m_ParticleInstances.clear();
 		m_ParticleTextures.clear();

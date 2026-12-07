@@ -76,6 +76,38 @@ namespace Lux {
 		Ref<PackedPathTraceLights> m_RecordedLights;
 	};
 
+	// Compare the inputs used by PackLights. Raster shadow metadata can vary independently.
+	inline bool EqualAnalyticRayTracingLights(const LightEnvironment& previous, const LightEnvironment& current)
+	{
+		const auto sameFloat = [](float a, float b) { return std::bit_cast<uint32_t>(a) == std::bit_cast<uint32_t>(b); };
+		const auto sameVec3 = [](const glm::vec3& a, const glm::vec3& b) { return std::memcmp(&a.x, &b.x, 3 * sizeof(float)) == 0; };
+		const auto equalLights = [&](const auto& oldLights, const auto& newLights, auto sameShape)
+		{
+			return std::ranges::equal(oldLights, newLights, [&](const auto& a, const auto& b)
+			{
+				if (!(a.Intensity > 0.0f) && !(b.Intensity > 0.0f))
+					return true;
+				return sameFloat(a.Intensity, b.Intensity) && sameVec3(a.Radiance, b.Radiance) && sameShape(a, b);
+			});
+		};
+
+		return equalLights(previous.DirectionalLights, current.DirectionalLights, [&](const DirectionalLight& a, const DirectionalLight& b)
+		{
+			return sameVec3(a.Direction, b.Direction);
+		}) && equalLights(previous.PointLights, current.PointLights, [&](const PointLight& a, const PointLight& b)
+		{
+			return sameVec3(a.Position, b.Position) && sameFloat(a.Radius, b.Radius);
+		}) && equalLights(previous.SpotLights, current.SpotLights, [&](const SpotLight& a, const SpotLight& b)
+		{
+			return sameVec3(a.Position, b.Position) && sameVec3(a.Direction, b.Direction) &&
+				sameFloat(a.Range, b.Range) && sameFloat(a.Angle, b.Angle);
+		}) && equalLights(previous.AreaLights, current.AreaLights, [&](const AreaLight& a, const AreaLight& b)
+		{
+			return a.Shape == b.Shape && sameVec3(a.Position, b.Position) &&
+				sameVec3(a.HalfRight, b.HalfRight) && sameVec3(a.HalfUp, b.HalfUp);
+		});
+	}
+
 	// Four consecutive vec4 per light, followed by one alias-table vec4 per light:
 	//   directional: A = (toward light, 0)  B = (radiance * intensity)
 	//   point:       A = (position, 1)      B = (radiance * intensity, range)

@@ -216,12 +216,13 @@ namespace Lux {
 	Ref<PackedPathTraceLights> SceneRenderer::GetAnalyticRayTracingLights()
 	{
 		const bool powerSampling = m_Options.PathTracerPowerLightSampling;
-		if (!m_FrameAnalyticRayTracingLights || m_FrameAnalyticPowerSampling != powerSampling)
+		if (!m_AnalyticRayTracingLights || m_AnalyticRayTracingPowerSampling != powerSampling)
 		{
-			m_FrameAnalyticRayTracingLights = Ref<PackedPathTraceLights>::Create(PackLights(m_SceneData.SceneLightEnvironment, powerSampling));
-			m_FrameAnalyticPowerSampling = powerSampling;
+			m_AnalyticRayTracingLights = Ref<PackedPathTraceLights>::Create(PackLights(m_SceneData.SceneLightEnvironment, powerSampling));
+			m_AnalyticRayTracingPowerSampling = powerSampling;
 		}
-		return m_FrameAnalyticRayTracingLights;
+		m_AnalyticRayTracingLightsUsed = true;
+		return m_AnalyticRayTracingLights;
 	}
 
 	void SceneRenderer::EnsurePathTraceLights()
