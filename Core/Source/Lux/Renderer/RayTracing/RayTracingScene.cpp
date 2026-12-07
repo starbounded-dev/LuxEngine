@@ -25,6 +25,12 @@
 
 namespace Lux {
 
+	struct PackedRTVertex
+	{
+		glm::vec4 Position;
+		glm::vec4 Normal;
+	};
+
 	namespace {
 
 		uint64_t HashBytes(uint64_t hash, const void* data, size_t size)
@@ -44,12 +50,6 @@ namespace Lux {
 		uint64_t AlignUp(uint64_t value, uint64_t alignment) { return (value + alignment - 1) / alignment * alignment; }
 
 		std::atomic<uint32_t> s_TuningBits{ 7u }; // bit 0 compaction, 1 skinned refit, 2 TLAS update
-
-		struct PackedRTVertex
-		{
-			glm::vec4 Position;
-			glm::vec4 Normal;
-		};
 
 		class NormalBasisCache
 		{
@@ -160,6 +160,7 @@ namespace Lux {
 
 	void RayTracingScene::ReleaseGeometry()
 	{
+		std::vector<PackedRTVertex>().swap(m_RefitVertices);
 		if (m_BLASes.empty())
 			return;
 		std::vector<nri::AccelerationStructure*> structures;
@@ -762,7 +763,7 @@ namespace Lux {
 		nri::Buffer* scratch = EnsureBLASScratch(scratchTotal);
 		if (!scratch)
 			return false;
-		std::vector<PackedRTVertex> vertices;
+		auto& vertices = m_RefitVertices;
 		for (size_t i = 0; i < refits.size(); i++)
 		{
 			BLASRecord& record = *refits[i].Record;

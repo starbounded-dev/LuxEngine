@@ -16,6 +16,8 @@
 
 namespace Lux {
 
+	struct PackedRTVertex;
+
 	// What the shared kernel needs to read the scene's environment map (PathTraceCommon.glslh Environment()).
 	struct PathTraceEnvParams
 	{
@@ -208,6 +210,7 @@ namespace Lux {
 		Ref<StorageBuffer> m_InstanceBuffer;
 		nri::Buffer* m_BLASScratch = nullptr;
 		uint64_t m_BLASScratchCapacity = 0;
+		std::vector<PackedRTVertex> m_RefitVertices;
 
 		nri::AccelerationStructure* m_TLAS = nullptr;
 		nri::Descriptor* m_TLASDescriptor = nullptr;
