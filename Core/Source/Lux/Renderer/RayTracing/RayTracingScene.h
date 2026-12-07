@@ -179,7 +179,7 @@ namespace Lux {
 		void EnsureCapacity(Ref<StorageBuffer> buffer, uint32_t bytes);
 		nri::Buffer* EnsureBLASScratch(uint64_t bytes);
 		bool BuildGeometry(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances);
-		bool BuildTLAS(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances, bool geometryRebuilt, bool forceRebuild, const Tuning& tuning);
+		bool BuildTLAS(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances, bool geometryRebuilt, bool forceRebuild, bool sameGeometryOrder, const Tuning& tuning);
 		bool RefitSkinned(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances);
 		bool ProcessCompaction(Ref<RenderCommandBuffer> cb); // true when a BLAS was swapped (the TLAS must be rebuilt)
 		void ReleaseGeometry();

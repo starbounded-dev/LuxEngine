@@ -478,7 +478,7 @@ namespace Lux {
 		const uint64_t geometrySignature = sameGeometryOrder ? m_ObservedGeometrySignature : RT_RecomputeGeometrySignature(instances);
 		const bool geometryChanged = geometrySignature != m_GeometrySignature;
 		const bool poseChanged = poseSignature != m_PoseSignature;
-		const bool instancesChanged = instanceSignature != m_InstanceSignature;
+		const bool instancesChanged = !sameGeometryOrder || instanceSignature != m_InstanceSignature;
 
 		// Compaction swaps BLASes a few frames after their build; the TLAS then points at the new ones.
 		const bool compacted = !geometryChanged && ProcessCompaction(cb);
@@ -510,7 +510,7 @@ namespace Lux {
 		m_GeometrySignature = geometrySignature;
 		m_PoseSignature = poseSignature;
 		const bool wasValid = IsValid();
-		if (!BuildTLAS(cb, instances, rebuiltBLAS, compacted, tuning))
+		if (!BuildTLAS(cb, instances, rebuiltBLAS, compacted, sameGeometryOrder, tuning))
 		{
 			ReleaseTLAS();
 			return wasValid ? ++m_Revision : m_Revision;
@@ -867,7 +867,7 @@ namespace Lux {
 		return swapped;
 	}
 
-	bool RayTracingScene::BuildTLAS(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances, bool geometryRebuilt, bool forceRebuild, const Tuning& tuning)
+	bool RayTracingScene::BuildTLAS(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances, bool geometryRebuilt, bool forceRebuild, bool sameGeometryOrder, const Tuning& tuning)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		const NRIInterface& api = RHIDevice::API();
@@ -917,14 +917,24 @@ namespace Lux {
 		const size_t cachedCount = gpuInstances.size();
 		if (cachedCount < count)
 			gpuInstances.resize(count);
+		// With the same ordered keys, only a BLAS rebuild or compaction changes these fields.
+		const bool reuseInstanceGeometry = sameGeometryOrder && m_TLASBuilt && count == m_InstanceCount
+			&& !geometryRebuilt && !forceRebuild;
 		uint32_t emitterOrdinal = 0;
 		NormalBasisCache normalBasis;
 		for (uint32_t i = 0; i < count; i++)
 		{
 			const InstanceInput& input = instances[i];
-			const BLASRecord& blas = m_BLASes[KeyOf(input)];
-
 			nri::TopLevelInstance& instance = topLevelInstances[i];
+			GPUInstance& gpu = gpuInstances[i];
+			if (!reuseInstanceGeometry)
+			{
+				const BLASRecord& blas = m_BLASes[KeyOf(input)];
+				instance.accelerationStructureHandle = blas.DeviceAddress;
+				gpu.Info.x = blas.VertexBase;
+				gpu.Info.y = blas.IndexBase;
+			}
+
 			instance.instanceId = i;
 			instance.mask = 0xFF;
 			instance.shaderBindingTableRecordOffset = 0;
@@ -932,9 +942,7 @@ namespace Lux {
 			if (input.AlphaTested)
 				flags |= nri::TopLevelInstanceBits::FORCE_NON_OPAQUE;
 			instance.flags = flags;
-			instance.accelerationStructureHandle = blas.DeviceAddress;
 
-			GPUInstance& gpu = gpuInstances[i];
 			const glm::vec4 worldRow0(input.ObjectToWorld[0][0], input.ObjectToWorld[1][0], input.ObjectToWorld[2][0], input.ObjectToWorld[3][0]);
 			const glm::vec4 worldRow1(input.ObjectToWorld[0][1], input.ObjectToWorld[1][1], input.ObjectToWorld[2][1], input.ObjectToWorld[3][1]);
 			const glm::vec4 worldRow2(input.ObjectToWorld[0][2], input.ObjectToWorld[1][2], input.ObjectToWorld[2][2], input.ObjectToWorld[3][2]);
@@ -957,7 +965,8 @@ namespace Lux {
 			std::memcpy(instance.transform[0], &gpu.WorldRow0, sizeof(gpu.WorldRow0));
 			std::memcpy(instance.transform[1], &gpu.WorldRow1, sizeof(gpu.WorldRow1));
 			std::memcpy(instance.transform[2], &gpu.WorldRow2, sizeof(gpu.WorldRow2));
-			gpu.Info = glm::uvec4(blas.VertexBase, blas.IndexBase, input.MaterialID, input.IsSampleableEmitter() ? emitterOrdinal++ : 0xffffffffu);
+			gpu.Info.z = input.MaterialID;
+			gpu.Info.w = input.IsSampleableEmitter() ? emitterOrdinal++ : 0xffffffffu;
 			gpu.AlbedoMetal = glm::vec4(input.Albedo, input.Metalness);
 			gpu.EmissionRough = glm::vec4(input.Emission, input.Roughness);
 		}
