@@ -49,6 +49,7 @@
 #include <utility>
 #include <vector>
 
+#include <optional>
 #include <span>
 
 namespace Lux {
@@ -2134,6 +2135,7 @@ namespace Lux {
 		Ref<Image2D> m_PathTraceImage;              // RGBA16F, copied into scene colour
 		Ref<PathTraceLightBuffer> m_PathTraceLights;
 		Ref<PackedPathTraceLights> m_AnalyticRayTracingLights, m_RayTracingLightsWithMesh;
+		std::optional<size_t> m_LastChangedMeshEmitter;
 		bool m_RayTracingPowerSampling = false;
 		bool m_RayTracingLightsUsed = false;
 		Ref<PackedPathTraceLights> GetRayTracingLights(std::span<const RayTracingScene::InstanceInput> instances = {},

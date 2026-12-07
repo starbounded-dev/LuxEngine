@@ -224,9 +224,14 @@ namespace Lux {
 			m_RayTracingPowerSampling = powerSampling;
 		}
 		auto& cached = emitters.empty() ? m_AnalyticRayTracingLights : m_RayTracingLightsWithMesh;
-		const auto match = cached && !emitters.empty() ? MatchMeshLightRows(*cached, instances, emitters) : MeshLightRowMatch{};
+		const auto match = cached && !emitters.empty() ?
+			MatchMeshLightRows(*cached, instances, emitters, m_LastChangedMeshEmitter) : MeshLightRowMatch{};
 		if (!cached || (!emitters.empty() && !match.Exact))
+		{
+			if (!emitters.empty())
+				m_LastChangedMeshEmitter = match.ChangedEmitter;
 			cached = Ref<PackedPathTraceLights>::Create(PackLights(m_SceneData.SceneLightEnvironment, powerSampling, instances, emitters, match.Rows));
+		}
 		m_RayTracingLightsUsed = true;
 		return cached;
 	}

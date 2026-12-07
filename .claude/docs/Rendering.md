@@ -1629,8 +1629,9 @@ Each item has its own `SceneRendererOptions` switch and its own check in `tests/
   graphics queue. Empty tables need no upload because the dispatch carries the light count.
   Passes share an immutable analytic light table across submissions while the packed light inputs and sampling mode
   stay the same. Raster shadow settings can change independently. Path tracing keeps a second table for emissive meshes
-  and compares the exact packed mesh payloads in TLAS emitter order before reusing it. Temporal signatures mix a content
-  hash computed once per packed table on the submission thread.
+  and compares the exact packed mesh payloads before reusing it. A mismatch at the last changed emitter triggers an
+  immediate rebuild. Otherwise the comparison follows TLAS emitter order to find reusable rows. Temporal signatures
+  mix a content hash computed once per packed table on the submission thread.
   ReSTIR DI shares candidate choices within a workgroup in large light lists and evaluates the selected light at each pixel.
 - **`PathTracePush` is shared** by PathTrace, PathTraceBake, GIProbeUpdate, RTGITrace and the ReSTIR and wavefront kernels.
   `Counts.y` carries flags and `Counts.z/w` are pass-specific. The reconstruction trace uses `Counts.z/w` for jitter.

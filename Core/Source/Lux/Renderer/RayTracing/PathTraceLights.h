@@ -142,17 +142,30 @@ namespace Lux {
 	struct MeshLightRowMatch
 	{
 		std::span<const glm::vec4> Rows;
+		std::optional<size_t> ChangedEmitter;
 		bool Exact = false;
 	};
 
 	inline MeshLightRowMatch MatchMeshLightRows(const PackedPathTraceLights& packed,
-		std::span<const RayTracingScene::InstanceInput> instances, std::span<const uint32_t> emitters)
+		std::span<const RayTracingScene::InstanceInput> instances, std::span<const uint32_t> emitters,
+		std::optional<size_t> lastChangedEmitter)
 	{
 		const size_t count = packed.GetLightCount();
 		// The first alias row records the analytic prefix length.
 		const size_t firstMesh = std::bit_cast<uint32_t>(packed.Rows[count * 4].z);
 		const glm::vec4* meshRows = packed.Rows.data() + firstMesh * 4;
-		const size_t candidates = std::min(count - firstMesh, emitters.size());
+		const size_t previousMeshCount = count - firstMesh;
+		// Repeated animation can invalidate the same row each frame.
+		if (lastChangedEmitter && *lastChangedEmitter < previousMeshCount && previousMeshCount == emitters.size())
+		{
+			const size_t ordinal = *lastChangedEmitter;
+			const uint32_t instanceIndex = emitters[ordinal];
+			const auto current = PackMeshLight(instances[instanceIndex], instanceIndex);
+			if (std::memcmp(meshRows + ordinal * 4 + 1, current.data(), current.size() * sizeof(glm::vec4)) != 0)
+				return { {}, lastChangedEmitter, false };
+		}
+
+		const size_t candidates = std::min(previousMeshCount, emitters.size());
 		size_t matched = 0;
 		for (; matched < candidates; ++matched)
 		{
@@ -161,7 +174,8 @@ namespace Lux {
 			if (std::memcmp(meshRows + matched * 4 + 1, current.data(), current.size() * sizeof(glm::vec4)) != 0)
 				break;
 		}
-		return { { meshRows, matched * 4 }, matched == emitters.size() && matched == count - firstMesh };
+		return { { meshRows, matched * 4 }, matched < candidates ? std::optional{matched} : std::nullopt,
+			matched == emitters.size() && matched == previousMeshCount };
 	}
 
 	// Four consecutive vec4 per light, followed by one alias-table vec4 per light:
