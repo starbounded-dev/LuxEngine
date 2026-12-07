@@ -216,6 +216,7 @@ namespace Lux {
 		};
 		static SubmeshKey KeyOf(const InstanceInput& input) { return { input.Source.Raw(), input.Submesh, input.Variant }; }
 		void RT_ObserveGeometry(const std::vector<InstanceInput>& instances);
+		bool RT_InstancesMatch(const std::vector<InstanceInput>& instances) const;
 		void EnsureCapacity(Ref<StorageBuffer> buffer, uint32_t bytes);
 		nri::Buffer* EnsureBLASScratch(uint64_t bytes);
 		bool BuildGeometry(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances);
@@ -235,7 +236,6 @@ namespace Lux {
 		uint64_t m_GeometryVisit = 0;
 		uint64_t m_ObservedGeometryRevision = 1;
 		uint64_t m_BuiltGeometryRevision = 0;
-		uint64_t m_InstanceSignature = 0;
 		std::vector<SkinnedPoseKey> m_BuiltSkinPoses;
 		uint64_t m_LastUpdateFrame = ~uint64_t{ 0 };
 		uint64_t m_Revision = 0;

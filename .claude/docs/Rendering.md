@@ -1535,7 +1535,8 @@ GPU runs. With every ray-traced option off the frame is bit-identical to before 
   A changed instance order rechecks the distinct geometry keys. Only a membership change advances the geometry
   revision that triggers a BLAS rebuild. Rebuilds use the observed first instance of each key, in input order.
   Pose checks compare skinned instance keys and pose hashes against the last successful BLAS update. Reordered
-  instances are checked against their built BLAS by key before requesting a pose update.
+  instances are checked against their built BLAS by key before requesting a pose update. Transform and shading checks
+  compare the fields read by the GPU against the staging rows from the last successful TLAS update.
   Its `StorageBuffer`s are stable objects that `Resize` in place, so descriptor sets rebake by themselves.
   Vertex/index and TLAS instance uploads use the render command buffer's staging path and
   transition to `AccelStructBuildInput` before a build or refit. The build barrier orders traversal,

@@ -5,7 +5,6 @@
 #include "RayTracingScene.h"
 
 #include "Lux/Asset/AssetManager.h"
-#include "Lux/Core/Hash.h"
 #include "Lux/Renderer/MaterialAsset.h"
 #include "Lux/Renderer/Mesh.h"
 #include "Lux/Renderer/RHI/RHIDevice.h"
@@ -16,6 +15,7 @@
 #include <glm/gtc/matrix_inverse.hpp>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <bit>
 #include <cmath>
@@ -36,6 +36,21 @@ namespace Lux {
 		uint64_t AlignUp(uint64_t value, uint64_t alignment) { return (value + alignment - 1) / alignment * alignment; }
 
 		std::atomic<uint32_t> s_TuningBits{ 7u }; // bit 0 compaction, 1 skinned refit, 2 TLAS update
+
+		std::array<glm::vec4, 3> GetWorldRows(const glm::mat4& transform)
+		{
+			return {
+				glm::vec4(transform[0][0], transform[1][0], transform[2][0], transform[3][0]),
+				glm::vec4(transform[0][1], transform[1][1], transform[2][1], transform[3][1]),
+				glm::vec4(transform[0][2], transform[1][2], transform[2][2], transform[3][2])
+			};
+		}
+
+		nri::TopLevelInstanceBits GetInstanceFlags(bool alphaTested)
+		{
+			const auto flags = nri::TopLevelInstanceBits::TRIANGLE_CULL_DISABLE;
+			return alphaTested ? flags | nri::TopLevelInstanceBits::FORCE_NON_OPAQUE : flags;
+		}
 
 		class NormalBasisCache
 		{
@@ -481,6 +496,32 @@ namespace Lux {
 			m_ObservedGeometryRevision++;
 	}
 
+	bool RayTracingScene::RT_InstancesMatch(const std::vector<InstanceInput>& instances) const
+	{
+		if (!IsValid())
+			return instances.empty();
+		if (instances.size() != m_InstanceCount)
+			return false;
+
+		// An unsuccessful TLAS update invalidates the scene before these staging rows can be reused.
+		for (size_t i = 0; i < instances.size(); ++i)
+		{
+			const InstanceInput& input = instances[i];
+			const GPUInstance& cached = m_TLASGPUInstances[i];
+			const auto [worldRow0, worldRow1, worldRow2] = GetWorldRows(input.ObjectToWorld);
+			const glm::vec4 albedoMetal(input.Albedo, input.Metalness);
+			const glm::vec4 emissionRough(input.Emission, input.Roughness);
+			if (input.MaterialID != cached.Info.z || GetInstanceFlags(input.AlphaTested) != m_TLASBuildInstances[i].flags ||
+				std::memcmp(&worldRow0, &cached.WorldRow0, sizeof(glm::vec4)) != 0 ||
+				std::memcmp(&worldRow1, &cached.WorldRow1, sizeof(glm::vec4)) != 0 ||
+				std::memcmp(&worldRow2, &cached.WorldRow2, sizeof(glm::vec4)) != 0 ||
+				std::memcmp(&albedoMetal, &cached.AlbedoMetal, sizeof(glm::vec4)) != 0 ||
+				std::memcmp(&emissionRough, &cached.EmissionRough, sizeof(glm::vec4)) != 0)
+				return false;
+		}
+		return true;
+	}
+
 	uint64_t RayTracingScene::RT_Update(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
@@ -496,27 +537,8 @@ namespace Lux {
 		tuning.UpdateTLAS = (bits & 4u) != 0;
 
 		// Which meshes are present decides the geometry; transforms and materials only the TLAS; a skin pose only the skinned BLAS.
-		bool sameGeometryOrder = m_ObservedGeometryKeys.size() == instances.size();
-		WordHasher64 instanceHasher;
-		instanceHasher.AddValue(static_cast<uint32_t>(instances.size()));
-		for (size_t i = 0; i < instances.size(); i++)
-		{
-			const InstanceInput& input = instances[i];
-			sameGeometryOrder = sameGeometryOrder && m_ObservedGeometryKeys[i] == KeyOf(input);
-			instanceHasher.AddValue(input.Source.Raw());
-			instanceHasher.AddValue(input.Submesh);
-			instanceHasher.AddValue(input.Variant);
-			instanceHasher.AddValue(input.PoseHash);
-			instanceHasher.AddValue(input.ObjectToWorld);
-			instanceHasher.AddValue(input.Albedo);
-			instanceHasher.AddValue(input.Metalness);
-			instanceHasher.AddValue(input.Roughness);
-			instanceHasher.AddValue(input.Emission);
-			instanceHasher.AddValue(input.MaterialID);
-			instanceHasher.AddValue(input.AlphaTested);
-		}
-
-		const uint64_t instanceSignature = instanceHasher.Get();
+		const bool sameGeometryOrder = std::ranges::equal(m_ObservedGeometryKeys, instances,
+			[](const SubmeshKey& key, const InstanceInput& input) { return key == KeyOf(input); });
 		// Transform, material and pose changes leave the observed submesh keys intact.
 		if (!sameGeometryOrder)
 			RT_ObserveGeometry(instances);
@@ -533,7 +555,7 @@ namespace Lux {
 				const auto built = m_BLASes.find(m_ObservedGeometryKeys[index]);
 				return built == m_BLASes.end() || built->second.PoseHash != instances[index].PoseHash;
 			}));
-		const bool instancesChanged = !sameGeometryOrder || instanceSignature != m_InstanceSignature;
+		const bool instancesChanged = !sameGeometryOrder || !RT_InstancesMatch(instances);
 
 		// Compaction swaps BLASes a few frames after their build; the TLAS then points at the new ones.
 		const bool compacted = !geometryChanged && ProcessCompaction(cb);
@@ -547,7 +569,6 @@ namespace Lux {
 			std::vector<GPUInstance>().swap(m_TLASGPUInstances);
 			std::vector<nri::TopLevelInstance>().swap(m_TLASBuildInstances);
 			m_BuiltGeometryRevision = m_ObservedGeometryRevision;
-			m_InstanceSignature = instanceSignature;
 			m_BuiltSkinPoses.clear();
 			return ++m_Revision;
 		}
@@ -577,7 +598,6 @@ namespace Lux {
 			ReleaseTLAS();
 			return wasValid ? ++m_Revision : m_Revision;
 		}
-		m_InstanceSignature = instanceSignature;
 		if (instancesChanged || geometryChanged || poseChanged || !wasValid)
 			m_Revision++; // A successful compaction of an otherwise unchanged scene preserves the image.
 		return m_Revision;
@@ -1044,13 +1064,9 @@ namespace Lux {
 			instance.instanceId = i;
 			instance.mask = 0xFF;
 			instance.shaderBindingTableRecordOffset = 0;
-			nri::TopLevelInstanceBits flags = nri::TopLevelInstanceBits::TRIANGLE_CULL_DISABLE;
-			if (input.AlphaTested)
-				flags |= nri::TopLevelInstanceBits::FORCE_NON_OPAQUE;
+			const auto flags = GetInstanceFlags(input.AlphaTested);
 
-			const glm::vec4 worldRow0(input.ObjectToWorld[0][0], input.ObjectToWorld[1][0], input.ObjectToWorld[2][0], input.ObjectToWorld[3][0]);
-			const glm::vec4 worldRow1(input.ObjectToWorld[0][1], input.ObjectToWorld[1][1], input.ObjectToWorld[2][1], input.ObjectToWorld[3][1]);
-			const glm::vec4 worldRow2(input.ObjectToWorld[0][2], input.ObjectToWorld[1][2], input.ObjectToWorld[2][2], input.ObjectToWorld[3][2]);
+			const auto [worldRow0, worldRow1, worldRow2] = GetWorldRows(input.ObjectToWorld);
 			// The first three components of each world row are independent of translation.
 			constexpr size_t basisRowBytes = 3 * sizeof(float);
 			const bool basisChanged = i >= cachedCount ||
