@@ -2227,6 +2227,7 @@ namespace Lux {
 		enum class LightmapRectState { Empty, Uploaded, NeedsUpload };
 		std::vector<LightmapRectItem> m_LightmapRectItems;
 		LightmapRectState m_LightmapRectState = LightmapRectState::Empty;
+		uint32_t m_LightmapRectActiveBytes = 0;
 		std::shared_ptr<LightmapBakeState> m_LightmapBake;
 		Ref<ComputePass> m_LightmapBakePass;
 		Ref<StorageBuffer> m_LightmapBakeTexels;

@@ -441,9 +441,10 @@ namespace Lux {
 			// Off: leave the rects zero so the G-buffer pass adds nothing.
 			if (m_LightmapRectState != LightmapRectState::Empty)
 			{
+				const std::vector<uint8_t> zeros(m_LightmapRectActiveBytes, 0);
+				m_LightmapRects->SetData(m_CommandBuffer, zeros.data(), m_LightmapRectActiveBytes);
+				m_LightmapRectActiveBytes = 0;
 				m_LightmapRectState = LightmapRectState::Empty;
-				const std::vector<uint8_t> zeros(m_LightmapRects->GetSize(), 0);
-				m_LightmapRects->SetData(m_CommandBuffer, zeros.data(), static_cast<uint32_t>(zeros.size()));
 			}
 			return;
 		}
@@ -488,17 +489,19 @@ namespace Lux {
 		}
 		if (!changed)
 			return;
-		m_LightmapRectState = LightmapRectState::Uploaded;
 
-		// Clear unused slots so a removed or reassigned render instance cannot sample an old rectangle.
-		if (m_LightmapRects->GetSize() < (static_cast<size_t>(maxID) + 2) * sizeof(glm::vec4))
-			m_LightmapRects->Resize(static_cast<uint32_t>((static_cast<size_t>(maxID) + 2) * sizeof(glm::vec4)));
-		std::vector<glm::vec4> rects(m_LightmapRects->GetSize() / sizeof(glm::vec4), glm::vec4(0.0f));
+		const uint32_t activeBytes = static_cast<uint32_t>((static_cast<size_t>(maxID) + 2) * sizeof(glm::vec4));
+		if (m_LightmapRects->GetSize() < activeBytes)
+			m_LightmapRects->Resize(activeBytes);
+		// Include the previously used slots so removed instances cannot sample an old rectangle.
+		const uint32_t uploadBytes = std::max(activeBytes, m_LightmapRectActiveBytes);
+		std::vector<glm::vec4> rects(uploadBytes / sizeof(glm::vec4), glm::vec4(0.0f));
 		rects[0] = glm::vec4(static_cast<float>(m_Lightmap->Width), static_cast<float>(m_Lightmap->Height), 0.0f, 0.0f);
 		for (const LightmapRectItem& item : items)
 			rects[1 + item.InstanceID] = item.Rect;
-		const uint32_t bytes = static_cast<uint32_t>(rects.size() * sizeof(glm::vec4));
-		m_LightmapRects->SetData(m_CommandBuffer, rects.data(), bytes);
+		m_LightmapRects->SetData(m_CommandBuffer, rects.data(), uploadBytes);
+		m_LightmapRectActiveBytes = activeBytes;
+		m_LightmapRectState = LightmapRectState::Uploaded;
 	}
 
 	void SceneRenderer::LightmapBakePass()
