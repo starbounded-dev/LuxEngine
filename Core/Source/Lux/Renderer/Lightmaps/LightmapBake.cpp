@@ -595,25 +595,35 @@ namespace Lux {
 						position[i] = glm::vec3(instance.ObjectToWorld * glm::vec4(vertex.Position, 1.0f));
 						normal[i] = normalMatrix * vertex.Normal;
 					}
-					const float denominator = (uv[1].y - uv[2].y) * (uv[0].x - uv[2].x) + (uv[2].x - uv[1].x) * (uv[0].y - uv[2].y);
+					const float edge0X = uv[1].y - uv[2].y;
+					const float edge0Y = uv[2].x - uv[1].x;
+					const float edge1X = uv[2].y - uv[0].y;
+					const float edge1Y = uv[0].x - uv[2].x;
+					const float denominator = edge0X * (uv[0].x - uv[2].x) + edge0Y * (uv[0].y - uv[2].y);
 					if (std::abs(denominator) < 1e-9f)
 						continue;
 					const glm::vec2 minUV = glm::min(uv[0], glm::min(uv[1], uv[2]));
 					const glm::vec2 maxUV = glm::max(uv[0], glm::max(uv[1], uv[2]));
 					const int x0 = std::max(0, static_cast<int>(std::floor(minUV.x)) - 1), x1 = std::min(static_cast<int>(instance.Side) - 1, static_cast<int>(std::ceil(maxUV.x)) + 1);
 					const int y0 = std::max(0, static_cast<int>(std::floor(minUV.y)) - 1), y1 = std::min(static_cast<int>(instance.Side) - 1, static_cast<int>(std::ceil(maxUV.y)) + 1);
+					constexpr float k_Epsilon = -1e-3f;
 					for (int y = y0; y <= y1; y++)
 					{
+						const float dy = (static_cast<float>(y) + 0.5f) - uv[2].y;
+						const float row0 = edge0Y * dy;
+						const float row1 = edge1Y * dy;
+						const size_t rowOffset = static_cast<size_t>(instance.Y + y) * size + instance.X;
 						for (int x = x0; x <= x1; x++)
 						{
-							const glm::vec2 p(static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f);
-							const float w0 = ((uv[1].y - uv[2].y) * (p.x - uv[2].x) + (uv[2].x - uv[1].x) * (p.y - uv[2].y)) / denominator;
-							const float w1 = ((uv[2].y - uv[0].y) * (p.x - uv[2].x) + (uv[0].x - uv[2].x) * (p.y - uv[2].y)) / denominator;
-							const float w2 = 1.0f - w0 - w1;
-							constexpr float k_Epsilon = -1e-3f;
-							if (w0 < k_Epsilon || w1 < k_Epsilon || w2 < k_Epsilon)
+							const float dx = (static_cast<float>(x) + 0.5f) - uv[2].x;
+							const float w0 = (edge0X * dx + row0) / denominator;
+							if (w0 < k_Epsilon)
 								continue;
-							BakeTexel& texel = texels[static_cast<size_t>(instance.Y + y) * size + (instance.X + x)];
+							const float w1 = (edge1X * dx + row1) / denominator;
+							const float w2 = 1.0f - w0 - w1;
+							if (w1 < k_Epsilon || w2 < k_Epsilon)
+								continue;
+							BakeTexel& texel = texels[rowOffset + x];
 							if (texel.Normal.w > 0.5f)
 							{
 								if (std::min(w0, std::min(w1, w2)) > 1e-3f)
