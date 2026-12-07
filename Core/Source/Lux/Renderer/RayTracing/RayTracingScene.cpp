@@ -632,7 +632,6 @@ namespace Lux {
 		std::vector<nri::BottomLevelGeometryDesc> geometries(pending.size());
 		std::vector<nri::BuildBottomLevelAccelerationStructureDesc> builds(pending.size());
 		std::vector<nri::AccelerationStructure*> structures(pending.size(), nullptr);
-		std::vector<uint64_t> scratchOffsets(pending.size(), 0);
 		uint64_t scratchTotal = 0;
 		const uint64_t scratchAlignment = std::max(1u, RHIDevice::GetDesc().memoryAlignment.scratchBufferOffset);
 		for (size_t i = 0; i < pending.size(); i++)
@@ -654,7 +653,7 @@ namespace Lux {
 				structures[i] = nullptr;
 				continue;
 			}
-			scratchOffsets[i] = scratchTotal;
+			builds[i].scratchOffset = scratchTotal;
 			scratchTotal += AlignUp(api.GetAccelerationStructureBuildScratchBufferSize(*structures[i]), scratchAlignment);
 		}
 
@@ -668,20 +667,14 @@ namespace Lux {
 			});
 			return false;
 		}
-		std::vector<nri::BuildBottomLevelAccelerationStructureDesc> validBuilds;
 		CompactionBatch batch;
 		for (size_t i = 0; i < pending.size(); i++)
 		{
-			if (!structures[i])
-				continue;
 			nri::BuildBottomLevelAccelerationStructureDesc& build = builds[i];
-			build = {};
 			build.dst = structures[i];
 			build.geometries = &geometries[i];
 			build.geometryNum = 1;
 			build.scratchBuffer = scratch;
-			build.scratchOffset = scratchOffsets[i];
-			validBuilds.push_back(build);
 
 			BLASRecord record;
 			record.Structure = structures[i];
@@ -707,7 +700,7 @@ namespace Lux {
 			}
 		}
 
-		if (!validBuilds.empty() && scratch)
+		if (!builds.empty())
 		{
 			cb->RT_RequireBufferState(m_VertexBuffer->GetBuffer().GetTracked(), ResourceState::AccelStructBuildInput);
 			cb->RT_RequireBufferState(m_IndexBuffer->GetBuffer().GetTracked(), ResourceState::AccelStructBuildInput);
@@ -715,7 +708,7 @@ namespace Lux {
 			{
 				Renderer::RT_BeginGPUPerfMarker(cb, "RTBLASBuild");
 				RecordASBuildDependencies(api, commands, scratch);
-				api.CmdBuildBottomLevelAccelerationStructures(*commands, validBuilds.data(), static_cast<uint32_t>(validBuilds.size()));
+				api.CmdBuildBottomLevelAccelerationStructures(*commands, builds.data(), static_cast<uint32_t>(builds.size()));
 				RecordASBarrier(api, commands);
 
 				// Ask the GPU how small each static BLAS could be; the answer is read a few frames later (ProcessCompaction).
