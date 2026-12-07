@@ -607,6 +607,8 @@ namespace Lux {
 					const int x0 = std::max(0, static_cast<int>(std::floor(minUV.x)) - 1), x1 = std::min(static_cast<int>(instance.Side) - 1, static_cast<int>(std::ceil(maxUV.x)) + 1);
 					const int y0 = std::max(0, static_cast<int>(std::floor(minUV.y)) - 1), y1 = std::min(static_cast<int>(instance.Side) - 1, static_cast<int>(std::ceil(maxUV.y)) + 1);
 					constexpr float k_Epsilon = -1e-3f;
+					// A decreasing weight cannot re-enter the triangle later in this row.
+					const bool w0Decreases = (edge0X < 0.0f && denominator > 0.0f) || (edge0X > 0.0f && denominator < 0.0f);
 					for (int y = y0; y <= y1; y++)
 					{
 						const float dy = (static_cast<float>(y) + 0.5f) - uv[2].y;
@@ -618,7 +620,11 @@ namespace Lux {
 							const float dx = (static_cast<float>(x) + 0.5f) - uv[2].x;
 							const float w0 = (edge0X * dx + row0) / denominator;
 							if (w0 < k_Epsilon)
+							{
+								if (w0Decreases)
+									break;
 								continue;
+							}
 							const float w1 = (edge1X * dx + row1) / denominator;
 							const float w2 = 1.0f - w0 - w1;
 							if (w1 < k_Epsilon || w2 < k_Epsilon)
