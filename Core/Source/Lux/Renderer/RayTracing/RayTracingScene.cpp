@@ -50,6 +50,29 @@ namespace Lux {
 			glm::vec4 Normal;
 		};
 
+		class NormalBasisCache
+		{
+		public:
+			const glm::mat3& GetInverse(const glm::mat4& transform)
+			{
+				// Only the linear basis feeds the normal matrix. Compare its bits to preserve signed zeros.
+				constexpr size_t columnBytes = 3 * sizeof(float);
+				if (!m_LastTransform ||
+					std::memcmp(&transform[0][0], &(*m_LastTransform)[0][0], columnBytes) != 0 ||
+					std::memcmp(&transform[1][0], &(*m_LastTransform)[1][0], columnBytes) != 0 ||
+					std::memcmp(&transform[2][0], &(*m_LastTransform)[2][0], columnBytes) != 0)
+				{
+					m_LastTransform = &transform;
+					m_Inverse = glm::inverse(glm::mat3(transform));
+				}
+				return m_Inverse;
+			}
+
+		private:
+			const glm::mat4* m_LastTransform = nullptr;
+			glm::mat3 m_Inverse;
+		};
+
 		nri::Buffer* CreateRawBuffer(uint64_t size, nri::BufferUsageBits usage, nri::MemoryLocation location, const char* name)
 		{
 			nri::BufferDesc desc = {};
@@ -887,6 +910,7 @@ namespace Lux {
 		std::vector<GPUInstance> gpuInstances(count);
 		std::vector<nri::TopLevelInstance> topLevelInstances(count);
 		uint32_t emitterOrdinal = 0;
+		NormalBasisCache normalBasis;
 		for (uint32_t i = 0; i < count; i++)
 		{
 			const InstanceInput& input = instances[i];
@@ -905,7 +929,7 @@ namespace Lux {
 			instance.flags = flags;
 			instance.accelerationStructureHandle = blas.Structure ? api.GetAccelerationStructureHandle(*blas.Structure) : 0;
 
-			const glm::mat3 inverse = glm::inverse(glm::mat3(input.ObjectToWorld));
+			const glm::mat3& inverse = normalBasis.GetInverse(input.ObjectToWorld);
 			GPUInstance& gpu = gpuInstances[i];
 			gpu.NormalRow0 = glm::vec4(inverse[0], 0.0f);
 			gpu.NormalRow1 = glm::vec4(inverse[1], 0.0f);
