@@ -922,9 +922,6 @@ namespace Lux {
 			const BLASRecord& blas = m_BLASes[KeyOf(input)];
 
 			nri::TopLevelInstance& instance = topLevelInstances[i];
-			for (int row = 0; row < 3; row++)
-				for (int column = 0; column < 4; column++)
-					instance.transform[row][column] = input.ObjectToWorld[column][row];
 			instance.instanceId = i;
 			instance.mask = 0xFF;
 			instance.shaderBindingTableRecordOffset = 0;
@@ -942,6 +939,10 @@ namespace Lux {
 			gpu.WorldRow0 = glm::vec4(input.ObjectToWorld[0][0], input.ObjectToWorld[1][0], input.ObjectToWorld[2][0], input.ObjectToWorld[3][0]);
 			gpu.WorldRow1 = glm::vec4(input.ObjectToWorld[0][1], input.ObjectToWorld[1][1], input.ObjectToWorld[2][1], input.ObjectToWorld[3][1]);
 			gpu.WorldRow2 = glm::vec4(input.ObjectToWorld[0][2], input.ObjectToWorld[1][2], input.ObjectToWorld[2][2], input.ObjectToWorld[3][2]);
+			static_assert(sizeof(instance.transform[0]) == sizeof(glm::vec4));
+			std::memcpy(instance.transform[0], &gpu.WorldRow0, sizeof(gpu.WorldRow0));
+			std::memcpy(instance.transform[1], &gpu.WorldRow1, sizeof(gpu.WorldRow1));
+			std::memcpy(instance.transform[2], &gpu.WorldRow2, sizeof(gpu.WorldRow2));
 			gpu.Info = glm::uvec4(blas.VertexBase, blas.IndexBase, input.MaterialID, input.IsSampleableEmitter() ? emitterOrdinal++ : 0xffffffffu);
 			gpu.AlbedoMetal = glm::vec4(input.Albedo, input.Metalness);
 			gpu.EmissionRough = glm::vec4(input.Emission, input.Roughness);
