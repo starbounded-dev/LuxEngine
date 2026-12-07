@@ -170,16 +170,27 @@ namespace Lux {
 			const float kernel[5] = { 1.0f / 16.0f, 4.0f / 16.0f, 6.0f / 16.0f, 4.0f / 16.0f, 1.0f / 16.0f };
 			std::vector<glm::vec3> next(radiance.size());
 			std::vector<float> luminances(radiance.size());
+			struct TapRange
+			{
+				int First;
+				int Last;
+			};
+			const int dimension = static_cast<int>(size);
+			std::vector<TapRange> tapRanges(size);
 			for (const int step : { 1, 2, 4, 8 })
 			{
+				// The two axes share the same bounds in a square atlas.
+				for (int coordinate = 0; coordinate < dimension; coordinate++)
+					tapRanges[coordinate] = { -std::min(2, coordinate / step), std::min(2, (dimension - 1 - coordinate) / step) };
+
 				// Each covered texel contributes to several taps at this scale.
 				for (size_t i = 0; i < radiance.size(); i++)
 					if (covered[i])
 						luminances[i] = luminance(radiance[i]);
 
-				for (int y = 0; y < static_cast<int>(size); y++)
+				for (int y = 0; y < dimension; y++)
 				{
-					for (int x = 0; x < static_cast<int>(size); x++)
+					for (int x = 0; x < dimension; x++)
 					{
 						const size_t index = static_cast<size_t>(y) * size + x;
 						if (!covered[index])
@@ -192,14 +203,12 @@ namespace Lux {
 						const float l0 = luminances[index];
 						glm::vec3 sum(0.0f);
 						float weightSum = 0.0f;
-						for (int dy = -2; dy <= 2; dy++)
+						for (int dy = tapRanges[y].First; dy <= tapRanges[y].Last; dy++)
 						{
-							for (int dx = -2; dx <= 2; dx++)
+							const size_t row = static_cast<size_t>(y + dy * step) * size;
+							for (int dx = tapRanges[x].First; dx <= tapRanges[x].Last; dx++)
 							{
-								const int nx = x + dx * step, ny = y + dy * step;
-								if (nx < 0 || ny < 0 || nx >= static_cast<int>(size) || ny >= static_cast<int>(size))
-									continue;
-								const size_t other = static_cast<size_t>(ny) * size + nx;
+								const size_t other = row + (x + dx * step);
 								if (!covered[other])
 									continue;
 								const float normalDot = std::max(glm::dot(n0, glm::vec3(texels[other].Normal)), 0.0f);
