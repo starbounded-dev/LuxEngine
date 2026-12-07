@@ -33,20 +33,6 @@ namespace Lux {
 
 	namespace {
 
-		uint64_t HashBytes(uint64_t hash, const void* data, size_t size)
-		{
-			const uint8_t* bytes = static_cast<const uint8_t*>(data);
-			for (size_t i = 0; i < size; i++)
-			{
-				hash ^= bytes[i];
-				hash *= 1099511628211ull;
-			}
-			return hash;
-		}
-
-		template<typename T>
-		uint64_t HashValue(uint64_t hash, const T& value) { return HashBytes(hash, &value, sizeof(T)); }
-
 		uint64_t AlignUp(uint64_t value, uint64_t alignment) { return (value + alignment - 1) / alignment * alignment; }
 
 		std::atomic<uint32_t> s_TuningBits{ 7u }; // bit 0 compaction, 1 skinned refit, 2 TLAS update
@@ -464,6 +450,7 @@ namespace Lux {
 		m_ObservedGeometryKeys.clear();
 		m_ObservedGeometryKeys.reserve(instances.size());
 		m_ObservedGeometryFirstInstances.clear();
+		m_ObservedSkinnedInstances.clear();
 		m_ObservedGeometryFirstInstances.reserve(m_ObservedGeometryVisits.size());
 		bool membershipChanged = false;
 		for (size_t i = 0; i < instances.size(); i++)
@@ -471,6 +458,8 @@ namespace Lux {
 			const SubmeshKey key = KeyOf(instances[i]);
 			const bool repeated = !m_ObservedGeometryKeys.empty() && m_ObservedGeometryKeys.back() == key;
 			m_ObservedGeometryKeys.push_back(key);
+			if (key.Variant != 0)
+				m_ObservedSkinnedInstances.push_back(i);
 			if (repeated)
 				continue;
 
@@ -508,7 +497,6 @@ namespace Lux {
 
 		// Which meshes are present decides the geometry; transforms and materials only the TLAS; a skin pose only the skinned BLAS.
 		bool sameGeometryOrder = m_ObservedGeometryKeys.size() == instances.size();
-		uint64_t poseSignature = 1469598103934665603ull;
 		WordHasher64 instanceHasher;
 		instanceHasher.AddValue(static_cast<uint32_t>(instances.size()));
 		for (size_t i = 0; i < instances.size(); i++)
@@ -526,8 +514,6 @@ namespace Lux {
 			instanceHasher.AddValue(input.Emission);
 			instanceHasher.AddValue(input.MaterialID);
 			instanceHasher.AddValue(input.AlphaTested);
-			if (input.Variant != 0)
-				poseSignature = HashValue(HashValue(HashValue(poseSignature, input.Source.Raw()), input.Submesh), input.PoseHash);
 		}
 
 		const uint64_t instanceSignature = instanceHasher.Get();
@@ -535,12 +521,23 @@ namespace Lux {
 		if (!sameGeometryOrder)
 			RT_ObserveGeometry(instances);
 		const bool geometryChanged = m_ObservedGeometryRevision != m_BuiltGeometryRevision;
-		const bool poseChanged = poseSignature != m_PoseSignature;
+		const bool poseSequenceChanged = !std::ranges::equal(m_ObservedSkinnedInstances, m_BuiltSkinPoses,
+			[&](size_t index, const SkinnedPoseKey& built)
+			{
+				return built.Geometry == m_ObservedGeometryKeys[index] && built.PoseHash == instances[index].PoseHash;
+			});
+		// When draw order changes, check the built BLASes by key before treating a pose as changed.
+		const bool poseChanged = poseSequenceChanged && (sameGeometryOrder || geometryChanged ||
+			std::ranges::any_of(m_ObservedSkinnedInstances, [&](size_t index)
+			{
+				const auto built = m_BLASes.find(m_ObservedGeometryKeys[index]);
+				return built == m_BLASes.end() || built->second.PoseHash != instances[index].PoseHash;
+			}));
 		const bool instancesChanged = !sameGeometryOrder || instanceSignature != m_InstanceSignature;
 
 		// Compaction swaps BLASes a few frames after their build; the TLAS then points at the new ones.
 		const bool compacted = !geometryChanged && ProcessCompaction(cb);
-		if (!geometryChanged && !instancesChanged && !compacted && (instances.empty() || IsValid()))
+		if (!geometryChanged && !poseChanged && !instancesChanged && !compacted && (instances.empty() || IsValid()))
 			return m_Revision;
 
 		if (instances.empty())
@@ -551,7 +548,7 @@ namespace Lux {
 			std::vector<nri::TopLevelInstance>().swap(m_TLASBuildInstances);
 			m_BuiltGeometryRevision = m_ObservedGeometryRevision;
 			m_InstanceSignature = instanceSignature;
-			m_PoseSignature = poseSignature;
+			m_BuiltSkinPoses.clear();
 			return ++m_Revision;
 		}
 
@@ -567,7 +564,13 @@ namespace Lux {
 		}
 
 		m_BuiltGeometryRevision = m_ObservedGeometryRevision;
-		m_PoseSignature = poseSignature;
+		if (poseSequenceChanged)
+		{
+			m_BuiltSkinPoses.clear();
+			m_BuiltSkinPoses.reserve(m_ObservedSkinnedInstances.size());
+			for (const size_t index : m_ObservedSkinnedInstances)
+				m_BuiltSkinPoses.push_back({ m_ObservedGeometryKeys[index], instances[index].PoseHash });
+		}
 		const bool wasValid = IsValid();
 		if (!BuildTLAS(cb, instances, rebuiltBLAS, compacted, sameGeometryOrder, refitBLAS, tuning))
 		{
@@ -575,7 +578,7 @@ namespace Lux {
 			return wasValid ? ++m_Revision : m_Revision;
 		}
 		m_InstanceSignature = instanceSignature;
-		if (instancesChanged || geometryChanged || !wasValid)
+		if (instancesChanged || geometryChanged || poseChanged || !wasValid)
 			m_Revision++; // A successful compaction of an otherwise unchanged scene preserves the image.
 		return m_Revision;
 	}

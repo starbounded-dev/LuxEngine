@@ -170,6 +170,12 @@ namespace Lux {
 		{
 			size_t operator()(const SubmeshKey& key) const { return (std::hash<const void*>()(key.Source) * 31u + key.Submesh) * 1099511628211ull ^ key.Variant; }
 		};
+		struct SkinnedPoseKey
+		{
+			SubmeshKey Geometry;
+			uint64_t PoseHash;
+		};
+
 		struct BLASRecord
 		{
 			nri::AccelerationStructure* Structure = nullptr;
@@ -224,12 +230,13 @@ namespace Lux {
 		// The last input sequence may describe geometry whose BLAS build failed.
 		std::vector<SubmeshKey> m_ObservedGeometryKeys;
 		std::vector<size_t> m_ObservedGeometryFirstInstances;
+		std::vector<size_t> m_ObservedSkinnedInstances;
 		std::unordered_map<SubmeshKey, uint64_t, SubmeshKeyHash> m_ObservedGeometryVisits;
 		uint64_t m_GeometryVisit = 0;
 		uint64_t m_ObservedGeometryRevision = 1;
 		uint64_t m_BuiltGeometryRevision = 0;
 		uint64_t m_InstanceSignature = 0;
-		uint64_t m_PoseSignature = 0;
+		std::vector<SkinnedPoseKey> m_BuiltSkinPoses;
 		uint64_t m_LastUpdateFrame = ~uint64_t{ 0 };
 		uint64_t m_Revision = 0;
 		uint32_t m_BLASRefits = 0, m_TLASUpdates = 0, m_TLASRebuilds = 0, m_CompactedBLASes = 0;
