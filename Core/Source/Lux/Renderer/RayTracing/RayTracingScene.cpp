@@ -195,7 +195,8 @@ namespace Lux {
 		PathTraceInstanceLists* pathTrace, bool collectMeshEmitters)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
-		const auto& materialRows = scene.GetMaterialScene().GetMaterials();
+		const auto& materialScene = scene.GetMaterialScene();
+		const auto& materialRows = materialScene.GetMaterials();
 		std::vector<InstanceInput> instances;
 		for (const StaticMeshRenderProxy* proxy : scene.GetStaticMeshProxies())
 		{
@@ -233,23 +234,6 @@ namespace Lux {
 					input.PoseHash = proxy->SkinPaletteHash;
 					input.SkinPalette = skinPalette;
 				}
-				const AssetHandle materialHandle = proxy->ResolveMaterialHandle(submesh.MaterialIndex);
-				if (Ref<MaterialAsset> material = materialHandle ? AssetManager::GetAsset<MaterialAsset>(materialHandle) : nullptr)
-				{
-					input.Albedo = material->GetAlbedoColor();
-					input.Metalness = material->GetMetalness();
-					input.Roughness = material->GetRoughness();
-					const auto& surface = material->GetSurfaceParameters();
-					input.Refractive = material->IsTransparent() && surface.Transmission > 0.0f && surface.IOR > 1.001f;
-					const float emission = std::max(material->GetEmission(), 0.0f);
-					if (emission == 0.0f && !glm::any(glm::isnan(surface.EmissiveColor)))
-						input.Emission = glm::vec3(emission);
-					else
-					{
-						const glm::vec3 emissionColor = glm::clamp(surface.EmissiveColor, glm::vec3(0.0f), glm::vec3(1.0f));
-						input.Emission = glm::pow(emissionColor, glm::vec3(2.2f)) * emission;
-					}
-				}
 				if (gpuRow < gpuRows.size() && gpuRows[gpuRow].InstanceID != InvalidGPUSceneInstanceID
 					&& GetGPUSceneSubmeshIndex(gpuRows[gpuRow].Data) == submeshIndex)
 				{
@@ -264,6 +248,31 @@ namespace Lux {
 							input.MaterialID = GetGPUSceneRenderMaterialID(ref.Data);
 							break;
 						}
+					}
+				}
+				const MaterialAsset* material = materialScene.GetMaterialAsset(input.MaterialID);
+				Ref<MaterialAsset> fallbackMaterial;
+				if (!material)
+				{
+					const AssetHandle materialHandle = proxy->ResolveMaterialHandle(submesh.MaterialIndex);
+					if (materialHandle)
+						fallbackMaterial = AssetManager::GetAsset<MaterialAsset>(materialHandle);
+					material = fallbackMaterial.Raw();
+				}
+				if (material)
+				{
+					input.Albedo = material->GetAlbedoColor();
+					input.Metalness = material->GetMetalness();
+					input.Roughness = material->GetRoughness();
+					const auto& surface = material->GetSurfaceParameters();
+					input.Refractive = material->IsTransparent() && surface.Transmission > 0.0f && surface.IOR > 1.001f;
+					const float emission = std::max(material->GetEmission(), 0.0f);
+					if (emission == 0.0f && !glm::any(glm::isnan(surface.EmissiveColor)))
+						input.Emission = glm::vec3(emission);
+					else
+					{
+						const glm::vec3 emissionColor = glm::clamp(surface.EmissiveColor, glm::vec3(0.0f), glm::vec3(1.0f));
+						input.Emission = glm::pow(emissionColor, glm::vec3(2.2f)) * emission;
 					}
 				}
 				if (input.MaterialID < materialRows.size())

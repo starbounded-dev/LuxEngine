@@ -159,6 +159,11 @@ namespace Lux {
 		void Clear();
 
 		const std::vector<GPUMaterialData>& GetMaterials() const { return m_Materials; }
+		// Borrowed on the main thread from the asset retained by the synchronized material row.
+		const MaterialAsset* GetMaterialAsset(RenderMaterialID id) const
+		{
+			return id < m_Rows.size() ? m_Rows[id].Asset.Raw() : nullptr;
+		}
 		// Monotonic change counter: bumped whenever the material table mutates
 		// (MarkMaterialDirty / Clear). Lets consumers skip re-copying the table on
 		// frames where nothing changed. Never reset.
