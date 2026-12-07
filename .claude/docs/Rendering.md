@@ -1523,7 +1523,9 @@ GPU runs. With every ray-traced option off the frame is bit-identical to before 
 - **`RayTracingScene`** (`Renderer/RayTracing/`). One BLAS per (mesh source, submesh), one TLAS instance per drawn
   submesh, plus SSBOs (`RTVertices`, `RTIndices`, `RTInstances`) at set 1 bindings 60-62. The first
   ray-traced pass in a `SceneRenderer` frame gathers inputs from the submitted render scene on main.
-  Each queued pass retains the same immutable snapshot through `Ref<RayTracingScene::InstanceSnapshot>`.
+  Each queued pass retains the same immutable snapshot through `Ref<RayTracingScene::InstanceSnapshot>`. When path
+  tracing is enabled, the instance gather also records cutout texture slots and the requested mesh emitter indices
+  in instance order. The path tracer reads the current texture handles from those slots when it submits the pass.
   `BeginScene` drops the renderer's previous snapshot while queued work keeps its own reference.
   `RT_Update` records builds on the render thread. Skinned meshes use per-instance geometry and in-place pose refits.
   Its `StorageBuffer`s are stable objects that `Resize` in place, so descriptor sets rebake by themselves.

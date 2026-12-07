@@ -100,15 +100,22 @@ namespace Lux {
 			bool IsSampleableEmitter() const { return !AlphaTested && glm::any(glm::greaterThan(Emission, glm::vec3(0.0f))); }
 		};
 
+		struct PathTraceInstanceLists
+		{
+			std::vector<uint32_t> CutoutTextureSlots;
+			std::vector<uint32_t> MeshEmitterIndices;
+		};
+
 		// Built on the main thread and retained by every queued ray-traced pass for this frame.
 		struct InstanceSnapshot : RefCounted
 		{
-			explicit InstanceSnapshot(std::vector<InstanceInput> instances)
-				: Instances(std::move(instances))
+			explicit InstanceSnapshot(std::vector<InstanceInput> instances, PathTraceInstanceLists pathTrace = {})
+				: Instances(std::move(instances)), PathTrace(std::move(pathTrace))
 			{
 			}
 
 			const std::vector<InstanceInput> Instances;
+			const PathTraceInstanceLists PathTrace;
 		};
 
 		// Acceleration-structure tuning, process-wide (set from SceneRendererOptions; render thread reads it in RT_Update).
@@ -124,7 +131,8 @@ namespace Lux {
 		~RayTracingScene() override;
 
 		// Main thread. One input per visible submesh, using the raster material row for cutout coverage.
-		static std::vector<InstanceInput> GatherInstances(const RenderScene& scene);
+		static std::vector<InstanceInput> GatherInstances(const RenderScene& scene,
+			PathTraceInstanceLists* pathTrace = nullptr, bool collectMeshEmitters = false);
 
 		// All passes sharing this scene submit instances from the same frame render packet.
 		// Record builds once per frame and return the image-affecting revision to each consumer.

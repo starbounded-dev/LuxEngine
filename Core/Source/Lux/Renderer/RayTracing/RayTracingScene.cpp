@@ -213,7 +213,8 @@ namespace Lux {
 		s_TuningBits = (tuning.CompactBLAS ? 1u : 0u) | (tuning.RefitSkinned ? 2u : 0u) | (tuning.UpdateTLAS ? 4u : 0u);
 	}
 
-	std::vector<RayTracingScene::InstanceInput> RayTracingScene::GatherInstances(const RenderScene& scene)
+	std::vector<RayTracingScene::InstanceInput> RayTracingScene::GatherInstances(const RenderScene& scene,
+		PathTraceInstanceLists* pathTrace, bool collectMeshEmitters)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		const auto& materialRows = scene.GetMaterialScene().GetMaterials();
@@ -293,6 +294,13 @@ namespace Lux {
 					input.AlphaTested = row.Metadata.y == static_cast<uint32_t>(GPUMaterialAlphaMode::Masked)
 						&& row.TransmissionTextureIndices.y == 0 && cutoff > 0.0f
 						&& (row.TextureIndices.x != InvalidGPUTextureIndex || row.BaseColor.a < cutoff);
+				}
+				if (pathTrace)
+				{
+					if (input.AlphaTested)
+						pathTrace->CutoutTextureSlots.push_back(materialRows[input.MaterialID].TextureIndices.x);
+					else if (collectMeshEmitters && input.IsSampleableEmitter())
+						pathTrace->MeshEmitterIndices.push_back(static_cast<uint32_t>(instances.size() - 1));
 				}
 			}
 		}

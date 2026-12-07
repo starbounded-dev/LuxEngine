@@ -5443,9 +5443,12 @@ namespace Lux {
 	{
 		if (!m_FrameRayTracingInstances)
 		{
-			auto instances = m_SubmittedRenderScene ? RayTracingScene::GatherInstances(*m_SubmittedRenderScene)
-				: std::vector<RayTracingScene::InstanceInput>{};
-			m_FrameRayTracingInstances = Ref<RayTracingScene::InstanceSnapshot>::Create(std::move(instances));
+			RayTracingScene::PathTraceInstanceLists pathTrace;
+			const bool collectMeshEmitters = m_Options.PathTracerSampleEmissiveMeshes
+				&& (m_Options.PathTracerMIS || m_Options.PathTracerReSTIRDI);
+			auto instances = m_SubmittedRenderScene ? RayTracingScene::GatherInstances(*m_SubmittedRenderScene,
+				m_Options.EnablePathTracer ? &pathTrace : nullptr, collectMeshEmitters) : std::vector<RayTracingScene::InstanceInput>{};
+			m_FrameRayTracingInstances = Ref<RayTracingScene::InstanceSnapshot>::Create(std::move(instances), std::move(pathTrace));
 		}
 		return m_FrameRayTracingInstances;
 	}

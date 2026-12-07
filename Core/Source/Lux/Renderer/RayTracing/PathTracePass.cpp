@@ -631,35 +631,17 @@ namespace Lux {
 		const auto* materials = m_SubmittedRenderScene ? &m_SubmittedRenderScene->GetMaterialScene() : nullptr;
 		const uint64_t materialVersion = materials ? materials->GetVersion() : 0;
 		WordHasher64 cutoutTextureSignature;
-		bool hasCutouts = false;
-		const bool collectMeshEmitters = m_Options.PathTracerSampleEmissiveMeshes
-			&& (m_Options.PathTracerMIS || m_Options.PathTracerReSTIRDI);
-		std::vector<uint32_t> meshEmitterIndices;
-		const auto inspectInstances = [&]<bool CollectEmitters>()
+		const auto& cutoutSlots = instanceSnapshot->PathTrace.CutoutTextureSlots;
+		const bool hasCutouts = !cutoutSlots.empty();
+		for (uint32_t slot : cutoutSlots)
 		{
-			for (const auto& instance : instances)
+			if (slot < m_GPUMaterialTextures.size())
 			{
-				if constexpr (CollectEmitters)
-				{
-					if (instance.IsSampleableEmitter())
-						meshEmitterIndices.push_back(static_cast<uint32_t>(&instance - instances.data()));
-				}
-				if (!instance.AlphaTested || !materials)
-					continue;
-				hasCutouts = true;
-				const uint32_t slot = materials->GetMaterials()[instance.MaterialID].TextureIndices.x;
-				if (slot < m_GPUMaterialTextures.size())
-				{
-					const Ref<Texture2D>& texture = m_GPUMaterialTextures[slot];
-					const uint64_t identity = texture ? texture->GetHash() : 0;
-					cutoutTextureSignature.AddValue(identity);
-				}
+				const Ref<Texture2D>& texture = m_GPUMaterialTextures[slot];
+				const uint64_t identity = texture ? texture->GetHash() : 0;
+				cutoutTextureSignature.AddValue(identity);
 			}
-		};
-		if (collectMeshEmitters)
-			inspectInstances.operator()<true>();
-		else if (materials)
-			inspectInstances.operator()<false>();
+		}
 		if (hasCutouts && !EnsurePathTraceCutout())
 			return;
 		GetOrCreatePassProfile("RTPathTrace").GPUActive = true;
@@ -689,7 +671,7 @@ namespace Lux {
 		const bool diff = m_Options.PathTracerDiffHeatmap && EnsurePathTraceDiff();
 
 		const bool sampleMeshLights = m_Options.PathTracerSampleEmissiveMeshes && (m_Options.PathTracerMIS || restirDI);
-		const auto emitters = sampleMeshLights ? std::span<const uint32_t>(meshEmitterIndices) : std::span<const uint32_t>();
+		const auto emitters = sampleMeshLights ? std::span<const uint32_t>(instanceSnapshot->PathTrace.MeshEmitterIndices) : std::span<const uint32_t>();
 		auto lights = GetRayTracingLights(instances, emitters);
 
 		const bool uniformEnvironment = m_Options.PathTracerUniformEnvironment;
