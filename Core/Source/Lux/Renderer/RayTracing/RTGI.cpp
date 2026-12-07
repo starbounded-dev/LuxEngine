@@ -13,6 +13,7 @@
 #include <cstring>
 #include "Lux/Renderer/PipelineCompute.h"
 #include "Lux/Renderer/RHI/RHIDevice.h"
+#include "Lux/Core/Hash.h"
 #include "Lux/Renderer/RayTracing/PathTraceLights.h"
 #include "Lux/Renderer/RayTracing/ShaderWarmup.h"
 #include "Lux/Renderer/RayTracing/RadianceCascades.h"
@@ -186,17 +187,6 @@ namespace Lux {
 			Ref<Image2D> image = Image2D::Create(spec);
 			image->Invalidate();
 			return image;
-		}
-
-		uint64_t HashBytes(uint64_t hash, const void* data, size_t size)
-		{
-			const uint8_t* bytes = static_cast<const uint8_t*>(data);
-			for (size_t i = 0; i < size; i++)
-			{
-				hash ^= bytes[i];
-				hash *= 1099511628211ull;
-			}
-			return hash;
 		}
 
 	}
@@ -1285,31 +1275,34 @@ namespace Lux {
 			radianceCascadePasses.Dim = RadianceCascades::ComputeDimensions(width, height, radianceCascadeSettings);
 		}
 		const uint32_t historyLength = std::clamp(m_Options.RTGIHistoryLength, 1u, 256u);
-		uint64_t reuseSignature = HashBytes(1469598103934665603ull, &projection, sizeof(projection));
-		reuseSignature = HashBytes(reuseSignature, &bounces, sizeof(bounces));
-		reuseSignature = HashBytes(reuseSignature, &fullWidth, sizeof(fullWidth));
-		reuseSignature = HashBytes(reuseSignature, &fullHeight, sizeof(fullHeight));
-		reuseSignature = HashBytes(reuseSignature, &upscale, sizeof(upscale));
-		reuseSignature = HashBytes(reuseSignature, &reuse, sizeof(reuse));
-		reuseSignature = HashBytes(reuseSignature, &denoise, sizeof(denoise));
-		reuseSignature = HashBytes(reuseSignature, &useNrd, sizeof(useNrd));
-		reuseSignature = HashBytes(reuseSignature, &radianceCascades, sizeof(radianceCascades));
+		WordHasher64 signatureHasher;
+		signatureHasher.AddValue(projection);
+		signatureHasher.AddValue(bounces);
+		signatureHasher.AddValue(fullWidth);
+		signatureHasher.AddValue(fullHeight);
+		signatureHasher.AddValue(upscale);
+		signatureHasher.AddValue(reuse);
+		signatureHasher.AddValue(denoise);
+		signatureHasher.AddValue(useNrd);
+		signatureHasher.AddValue(radianceCascades);
 		if (radianceCascades)
-			reuseSignature = HashBytes(reuseSignature, &radianceCascadeSettings, sizeof(radianceCascadeSettings));
-		reuseSignature = HashBytes(reuseSignature, &historyLength, sizeof(historyLength));
-		reuseSignature = HashBytes(reuseSignature, &envParams.Flags, sizeof(envParams.Flags));
-		reuseSignature = HashBytes(reuseSignature, &envParams.Intensity, sizeof(envParams.Intensity));
-		reuseSignature = HashBytes(reuseSignature, &envParams.Rotation, sizeof(envParams.Rotation));
-		reuseSignature = HashBytes(reuseSignature, &envParams.RadianceIdentity, sizeof(envParams.RadianceIdentity));
+			signatureHasher.AddValue(radianceCascadeSettings);
+		signatureHasher.AddValue(historyLength);
+		signatureHasher.AddValue(envParams.Flags);
+		signatureHasher.AddValue(envParams.Intensity);
+		signatureHasher.AddValue(envParams.Rotation);
+		signatureHasher.AddValue(envParams.RadianceIdentity);
 		const uint64_t materialVersion = m_SubmittedRenderScene->GetMaterialScene().GetVersion();
-		reuseSignature = HashBytes(reuseSignature, &materialVersion, sizeof(materialVersion));
-		reuseSignature = HashBytes(reuseSignature, &envParams.FogMedium, sizeof(envParams.FogMedium));
-		reuseSignature = HashBytes(reuseSignature, &envParams.FogAlbedo, sizeof(envParams.FogAlbedo));
-		reuseSignature = HashBytes(reuseSignature, &envParams.FogCenter, sizeof(envParams.FogCenter));
+		signatureHasher.AddValue(materialVersion);
+		signatureHasher.AddValue(envParams.FogMedium);
+		signatureHasher.AddValue(envParams.FogAlbedo);
+		signatureHasher.AddValue(envParams.FogCenter);
 		if (!lights.empty())
-			reuseSignature = HashBytes(reuseSignature, lights.data(), lights.size() * sizeof(glm::vec4));
+			signatureHasher.Add(lights.data(), lights.size() * sizeof(glm::vec4));
+		const uint64_t reuseSignature = signatureHasher.Get();
 		const auto view = m_SceneData.SceneCamera.ViewMatrix;
-		const uint64_t signature = HashBytes(reuseSignature, &view, sizeof(view));
+		signatureHasher.AddValue(view);
+		const uint64_t signature = signatureHasher.Get();
 
 		Ref<RenderCommandBuffer> cb = m_CommandBuffer;
 		Ref<RayTracingScene> scene = m_RayTracingScene;

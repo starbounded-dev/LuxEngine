@@ -12,6 +12,7 @@
 #include "Lux/Renderer/PipelineCompute.h"
 #include "Lux/Renderer/RHI/RHIDevice.h"
 #include "Lux/Renderer/RayTracing/ShaderWarmup.h"
+#include "Lux/Core/Hash.h"
 #include "Lux/Renderer/RayTracing/PathTraceLights.h"
 #include "Lux/Renderer/RenderScene.h"
 #include "Lux/Renderer/Renderer.h"
@@ -51,17 +52,6 @@ namespace Lux {
 			glm::vec4 MediumAlbedo;
 			glm::vec4 MediumCenter;
 		};
-
-		uint64_t HashBytes(uint64_t hash, const void* data, size_t size)
-		{
-			const uint8_t* bytes = static_cast<const uint8_t*>(data);
-			for (size_t i = 0; i < size; i++)
-			{
-				hash ^= bytes[i];
-				hash *= 1099511628211ull;
-			}
-			return hash;
-		}
 
 		bool RT_ClearProbeGrid(RenderCommandBuffer& cb, const StorageBuffer& probes)
 		{
@@ -220,11 +210,12 @@ namespace Lux {
 		const uint32_t bounces = std::clamp(m_Options.RealtimeGIBounces, 1u, 4u);
 		const float environmentIntensity = m_FrameEnvironment.EnvironmentIntensity;
 
-		uint64_t signature = HashBytes(1469598103934665603ull, header, sizeof(header));
+		WordHasher64 signatureHasher;
+		signatureHasher.AddValue(header);
 		if (!lights.empty())
-			signature = HashBytes(signature, lights.data(), lights.size() * sizeof(glm::vec4));
-		signature = HashBytes(signature, &bounces, sizeof(bounces));
-		signature = HashBytes(signature, &autoPlacement, sizeof(autoPlacement));
+			signatureHasher.Add(lights.data(), lights.size() * sizeof(glm::vec4));
+		signatureHasher.AddValue(bounces);
+		signatureHasher.AddValue(autoPlacement);
 
 		Ref<RenderCommandBuffer> cb = m_CommandBuffer;
 		Ref<RayTracingScene> scene = m_RayTracingScene;
@@ -233,15 +224,16 @@ namespace Lux {
 		Ref<StorageBuffer> lightBuffer = m_PathTraceLights;
 		std::shared_ptr<RealtimeGIState> state = m_RealtimeGIState;
 		const PathTraceEnvParams envParams = PreparePathTraceEnvironment(m_GIProbePass);
-		signature = HashBytes(signature, &envParams.Flags, sizeof(envParams.Flags));
-		signature = HashBytes(signature, &environmentIntensity, sizeof(environmentIntensity));
-		signature = HashBytes(signature, &envParams.Rotation, sizeof(envParams.Rotation));
-		signature = HashBytes(signature, &envParams.RadianceIdentity, sizeof(envParams.RadianceIdentity));
-		signature = HashBytes(signature, &envParams.FogMedium, sizeof(envParams.FogMedium));
-		signature = HashBytes(signature, &envParams.FogAlbedo, sizeof(envParams.FogAlbedo));
-		signature = HashBytes(signature, &envParams.FogCenter, sizeof(envParams.FogCenter));
+		signatureHasher.AddValue(envParams.Flags);
+		signatureHasher.AddValue(environmentIntensity);
+		signatureHasher.AddValue(envParams.Rotation);
+		signatureHasher.AddValue(envParams.RadianceIdentity);
+		signatureHasher.AddValue(envParams.FogMedium);
+		signatureHasher.AddValue(envParams.FogAlbedo);
+		signatureHasher.AddValue(envParams.FogCenter);
 		const uint64_t materialVersion = m_SubmittedRenderScene->GetMaterialScene().GetVersion();
-		signature = HashBytes(signature, &materialVersion, sizeof(materialVersion));
+		signatureHasher.AddValue(materialVersion);
+		const uint64_t signature = signatureHasher.Get();
 		Renderer::Submit([=, lights = std::move(lights)]() mutable
 		{
 			const uint64_t sceneRevision = scene->RT_Update(cb, instanceSnapshot->Instances);

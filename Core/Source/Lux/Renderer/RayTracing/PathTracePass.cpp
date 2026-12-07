@@ -15,6 +15,7 @@
 #include "Lux/Renderer/RenderScene.h"
 #include "Lux/Renderer/Renderer.h"
 #include "Lux/Renderer/Shader.h"
+#include "Lux/Core/Hash.h"
 #include "Lux/Renderer/RayTracing/PathTraceLights.h"
 #include "Lux/Renderer/RayTracing/ShaderWarmup.h"
 #include "Lux/Renderer/RayTracing/RayReconstruction.h"
@@ -697,25 +698,25 @@ namespace Lux {
 		else if (!wantsReconstruction)
 			m_PathTraceReconstruction = nullptr;
 
-		uint64_t signature = 1469598103934665603ull;
-		signature = HashBytes(signature, &projection, sizeof(glm::mat4));
+		WordHasher64 signatureHasher;
+		signatureHasher.AddValue(projection);
 		if (!lights.empty())
-			signature = HashBytes(signature, lights.data(), lights.size() * sizeof(glm::vec4));
-		signature = HashBytes(signature, &maxBounces, sizeof(maxBounces));
-		signature = HashBytes(signature, &width, sizeof(width));
-		signature = HashBytes(signature, &height, sizeof(height));
-		signature = HashBytes(signature, &uniformEnvironment, sizeof(uniformEnvironment));
-		signature = HashBytes(signature, &environmentIntensity, sizeof(environmentIntensity));
-		signature = HashBytes(signature, &materialVersion, sizeof(materialVersion));
-		signature = HashBytes(signature, &cutoutTextureSignature, sizeof(cutoutTextureSignature));
-		signature = HashBytes(signature, &adaptiveThreshold, sizeof(adaptiveThreshold));
-		signature = HashBytes(signature, &debugView, sizeof(debugView));
-		signature = HashBytes(signature, &raySort, sizeof(raySort));
-		signature = HashBytes(signature, &fogMedium, sizeof(fogMedium));
-		signature = HashBytes(signature, &furnaceRadiance, sizeof(furnaceRadiance));
-		signature = HashBytes(signature, &fireflyClamp, sizeof(fireflyClamp));
-		signature = HashBytes(signature, &fogAlbedo, sizeof(fogAlbedo));
-		signature = HashBytes(signature, &fogCenter, sizeof(fogCenter));
+			signatureHasher.Add(lights.data(), lights.size() * sizeof(glm::vec4));
+		signatureHasher.AddValue(maxBounces);
+		signatureHasher.AddValue(width);
+		signatureHasher.AddValue(height);
+		signatureHasher.AddValue(uniformEnvironment);
+		signatureHasher.AddValue(environmentIntensity);
+		signatureHasher.AddValue(materialVersion);
+		signatureHasher.AddValue(cutoutTextureSignature);
+		signatureHasher.AddValue(adaptiveThreshold);
+		signatureHasher.AddValue(debugView);
+		signatureHasher.AddValue(raySort);
+		signatureHasher.AddValue(fogMedium);
+		signatureHasher.AddValue(furnaceRadiance);
+		signatureHasher.AddValue(fireflyClamp);
+		signatureHasher.AddValue(fogAlbedo);
+		signatureHasher.AddValue(fogCenter);
 
 		Ref<RenderCommandBuffer> cb = m_CommandBuffer;
 		Ref<RayTracingScene> scene = m_RayTracingScene;
@@ -740,9 +741,10 @@ namespace Lux {
 			PreparePathTraceEnvironment(restirPasses[0]);
 			PreparePathTraceEnvironment(restirPasses[1]);
 		}
-		signature = HashBytes(signature, &envParams.Flags, sizeof(envParams.Flags));
-		signature = HashBytes(signature, &envParams.RadianceIdentity, sizeof(envParams.RadianceIdentity));
-		signature = HashBytes(signature, &envParams.Rotation, sizeof(envParams.Rotation));
+		signatureHasher.AddValue(envParams.Flags);
+		signatureHasher.AddValue(envParams.RadianceIdentity);
+		signatureHasher.AddValue(envParams.Rotation);
+		const uint64_t signature = signatureHasher.Get();
 		Ref<ComputePass> diffPass = diff ? m_PathTraceDiffPass : nullptr;
 		Ref<Image2D> diffImage = diff ? m_PathTraceDiffImage : nullptr;
 		Ref<StorageBuffer> diffPartials = diff ? m_PathTraceDiffPartials : nullptr;
@@ -755,9 +757,10 @@ namespace Lux {
 			const bool reconstruct = reconstruction && reconstruction->Trace->GetPipeline()->GetNRIPipeline()
 				&& !reconstruction->Failed.load(std::memory_order_acquire);
 			state->ReconstructionActive.store(false, std::memory_order_release);
-			uint64_t dispatchSignature = HashBytes(signature, &view, sizeof(view));
-			dispatchSignature = HashBytes(dispatchSignature, &ser, sizeof(ser));
-			dispatchSignature = HashBytes(dispatchSignature, &reconstruct, sizeof(reconstruct));
+			signatureHasher.AddValue(view);
+			signatureHasher.AddValue(ser);
+			signatureHasher.AddValue(reconstruct);
+			const uint64_t dispatchSignature = signatureHasher.Get();
 			const uint64_t sceneRevision = scene->RT_Update(cb, instanceSnapshot->Instances);
 			const bool sceneChanged = state->SceneRevision != sceneRevision;
 			state->SceneRevision = sceneRevision;
