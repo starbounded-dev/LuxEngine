@@ -204,7 +204,7 @@ namespace Lux {
 		const uint32_t bufferBytes = static_cast<uint32_t>(sizeof(header) + (probeCount * k_ProbeStride + placementSlots) * sizeof(glm::vec4));
 
 		const auto instanceSnapshot = GetRayTracingInstances();
-		auto lights = GetAnalyticRayTracingLights();
+		auto lights = GetRayTracingLights();
 		const bool autoPlacement = m_Options.RealtimeGIProbeSpacing > 0.0f;
 		const uint32_t rays = std::clamp(m_Options.RealtimeGIRaysPerProbe, 8u, 128u);
 		const uint32_t bounces = std::clamp(m_Options.RealtimeGIBounces, 1u, 4u);

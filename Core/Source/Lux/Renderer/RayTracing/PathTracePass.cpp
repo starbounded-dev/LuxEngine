@@ -213,16 +213,22 @@ namespace Lux {
 		return params;
 	}
 
-	Ref<PackedPathTraceLights> SceneRenderer::GetAnalyticRayTracingLights()
+	Ref<PackedPathTraceLights> SceneRenderer::GetRayTracingLights(
+		std::span<const RayTracingScene::InstanceInput> instances, std::span<const uint32_t> emitters)
 	{
 		const bool powerSampling = m_Options.PathTracerPowerLightSampling;
-		if (!m_AnalyticRayTracingLights || m_AnalyticRayTracingPowerSampling != powerSampling)
+		if (m_RayTracingPowerSampling != powerSampling)
 		{
-			m_AnalyticRayTracingLights = Ref<PackedPathTraceLights>::Create(PackLights(m_SceneData.SceneLightEnvironment, powerSampling));
-			m_AnalyticRayTracingPowerSampling = powerSampling;
+			m_AnalyticRayTracingLights = nullptr;
+			m_RayTracingLightsWithMesh = nullptr;
+			m_RayTracingPowerSampling = powerSampling;
 		}
-		m_AnalyticRayTracingLightsUsed = true;
-		return m_AnalyticRayTracingLights;
+		auto& cached = emitters.empty() ? m_AnalyticRayTracingLights : m_RayTracingLightsWithMesh;
+		const auto match = cached && !emitters.empty() ? MatchMeshLightRows(*cached, instances, emitters) : MeshLightRowMatch{};
+		if (!cached || (!emitters.empty() && !match.Exact))
+			cached = Ref<PackedPathTraceLights>::Create(PackLights(m_SceneData.SceneLightEnvironment, powerSampling, instances, emitters, match.Rows));
+		m_RayTracingLightsUsed = true;
+		return cached;
 	}
 
 	void SceneRenderer::EnsurePathTraceLights()
@@ -690,8 +696,7 @@ namespace Lux {
 
 		const bool sampleMeshLights = m_Options.PathTracerSampleEmissiveMeshes && (m_Options.PathTracerMIS || restirDI);
 		const auto emitters = sampleMeshLights ? std::span<const uint32_t>(meshEmitterIndices) : std::span<const uint32_t>();
-		auto lights = emitters.empty() ? GetAnalyticRayTracingLights()
-			: Ref<PackedPathTraceLights>::Create(PackLights(m_SceneData.SceneLightEnvironment, m_Options.PathTracerPowerLightSampling, instances, emitters));
+		auto lights = GetRayTracingLights(instances, emitters);
 
 		const bool uniformEnvironment = m_Options.PathTracerUniformEnvironment;
 		const float environmentIntensity = m_FrameEnvironment.EnvironmentIntensity;

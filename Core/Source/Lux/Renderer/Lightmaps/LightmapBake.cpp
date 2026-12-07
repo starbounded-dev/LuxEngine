@@ -813,7 +813,7 @@ namespace Lux {
 			const PathTraceEnvParams envParams = PreparePathTraceEnvironment(m_LightmapBakePass);
 			if (state->Frame.load() < target)
 			{
-				const auto lights = GetAnalyticRayTracingLights();
+				const auto lights = GetRayTracingLights();
 				const auto instanceSnapshot = GetRayTracingInstances();
 				Renderer::Submit([=]() mutable
 				{

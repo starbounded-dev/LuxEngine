@@ -9,6 +9,7 @@
 #include <glm/glm.hpp>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -126,6 +127,43 @@ namespace Lux {
 		});
 	}
 
+	inline std::array<glm::vec4, 2> PackMeshLight(const RayTracingScene::InstanceInput& input, uint32_t instanceIndex)
+	{
+		const Submesh& submesh = input.Source->GetSubmeshes()[input.Submesh];
+		const glm::vec3 extent = submesh.BoundingBox.Max - submesh.BoundingBox.Min;
+		const glm::vec3 scale(glm::length(glm::vec3(input.ObjectToWorld[0])), glm::length(glm::vec3(input.ObjectToWorld[1])),
+			glm::length(glm::vec3(input.ObjectToWorld[2])));
+		const glm::vec3 span = extent * scale;
+		const float area = std::max(2.0f * (span.x * span.y + span.x * span.z + span.y * span.z), 1e-4f);
+		return { glm::vec4(input.Emission, area),
+			glm::vec4(std::bit_cast<float>(instanceIndex), std::bit_cast<float>(submesh.IndexCount / 3u), 0.0f, 0.0f) };
+	}
+
+	struct MeshLightRowMatch
+	{
+		std::span<const glm::vec4> Rows;
+		bool Exact = false;
+	};
+
+	inline MeshLightRowMatch MatchMeshLightRows(const PackedPathTraceLights& packed,
+		std::span<const RayTracingScene::InstanceInput> instances, std::span<const uint32_t> emitters)
+	{
+		const size_t count = packed.GetLightCount();
+		// The first alias row records the analytic prefix length.
+		const size_t firstMesh = std::bit_cast<uint32_t>(packed.Rows[count * 4].z);
+		const glm::vec4* meshRows = packed.Rows.data() + firstMesh * 4;
+		const size_t candidates = std::min(count - firstMesh, emitters.size());
+		size_t matched = 0;
+		for (; matched < candidates; ++matched)
+		{
+			const uint32_t instanceIndex = emitters[matched];
+			const auto current = PackMeshLight(instances[instanceIndex], instanceIndex);
+			if (std::memcmp(meshRows + matched * 4 + 1, current.data(), current.size() * sizeof(glm::vec4)) != 0)
+				break;
+		}
+		return { { meshRows, matched * 4 }, matched == emitters.size() && matched == count - firstMesh };
+	}
+
 	// Four consecutive vec4 per light, followed by one alias-table vec4 per light:
 	//   directional: A = (toward light, 0)  B = (radiance * intensity)
 	//   point:       A = (position, 1)      B = (radiance * intensity, range)
@@ -136,7 +174,8 @@ namespace Lux {
 	// D.w stores the light's probability mass. In the alias table, x is the probability of keeping the selected
 	// column and y is the alternative light index (as bits). powerSampling weights the choice by expected irradiance.
 	inline std::vector<glm::vec4> PackLights(const LightEnvironment& environment, bool powerSampling = true,
-		std::span<const RayTracingScene::InstanceInput> meshInstances = {}, std::span<const uint32_t> meshEmitterIndices = {})
+		std::span<const RayTracingScene::InstanceInput> meshInstances = {}, std::span<const uint32_t> meshEmitterIndices = {},
+		std::span<const glm::vec4> matchingMeshRows = {})
 	{
 		const auto enabled = [](const auto& light) { return light.Intensity > 0.0f; };
 		const size_t analyticCount = std::ranges::count_if(environment.DirectionalLights, enabled)
@@ -185,17 +224,16 @@ namespace Lux {
 		}
 
 		const uint32_t firstMeshLight = static_cast<uint32_t>(analyticCount);
-		for (const uint32_t instanceIndex : meshEmitterIndices)
+		// The alias builder below overwrites the copied rows' old probability masses.
+		if (!matchingMeshRows.empty())
 		{
-			const auto& input = meshInstances[instanceIndex];
-			const Submesh& submesh = input.Source->GetSubmeshes()[input.Submesh];
-			const glm::vec3 extent = submesh.BoundingBox.Max - submesh.BoundingBox.Min;
-			const glm::vec3 scale(glm::length(glm::vec3(input.ObjectToWorld[0])), glm::length(glm::vec3(input.ObjectToWorld[1])),
-				glm::length(glm::vec3(input.ObjectToWorld[2])));
-			const glm::vec3 span = extent * scale;
-			const float area = std::max(2.0f * (span.x * span.y + span.x * span.z + span.y * span.z), 1e-4f);
-			add(glm::vec4(0.0f, 0.0f, 0.0f, 7.0f), glm::vec4(input.Emission, area),
-				glm::vec4(std::bit_cast<float>(instanceIndex), std::bit_cast<float>(submesh.IndexCount / 3u), 0.0f, 0.0f), glm::vec4(0.0f));
+			std::memcpy(entry, matchingMeshRows.data(), matchingMeshRows.size_bytes());
+			entry += matchingMeshRows.size();
+		}
+		for (const uint32_t instanceIndex : meshEmitterIndices.subspan(matchingMeshRows.size() / 4))
+		{
+			const auto [radianceAndArea, instanceAndTriangles] = PackMeshLight(meshInstances[instanceIndex], instanceIndex);
+			add(glm::vec4(0.0f, 0.0f, 0.0f, 7.0f), radianceAndArea, instanceAndTriangles, glm::vec4(0.0f));
 		}
 
 		const size_t aliasBase = count * 4;

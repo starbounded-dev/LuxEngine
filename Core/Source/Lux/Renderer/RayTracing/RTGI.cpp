@@ -760,7 +760,7 @@ namespace Lux {
 		GetOrCreatePassProfile("RTReflectionsPass").GPUActive = true;
 
 		const auto instanceSnapshot = GetRayTracingInstances();
-		const auto lights = GetAnalyticRayTracingLights();
+		const auto lights = GetRayTracingLights();
 		const uint32_t width = m_ViewportWidth, height = m_ViewportHeight;
 		const uint32_t rays = std::clamp(m_Options.RTReflectionRays, 1u, 16u);
 		const float cutoff = std::clamp(m_Options.RTReflectionRoughnessCutoff, 0.0f, 1.0f);
@@ -1090,7 +1090,7 @@ namespace Lux {
 		const auto& instances = instanceSnapshot->Instances;
 		if (std::none_of(instances.begin(), instances.end(), [](const auto& instance) { return instance.Refractive; }))
 			return;
-		const auto lights = GetAnalyticRayTracingLights();
+		const auto lights = GetRayTracingLights();
 		if (lights->Rows.empty() || !EnsureRTCaustics())
 			return;
 		ApplyRTTuning();
@@ -1247,7 +1247,7 @@ namespace Lux {
 		GetOrCreatePassProfile("RTGITrace").GPUActive = true;
 
 		const auto instanceSnapshot = GetRayTracingInstances();
-		auto lights = GetAnalyticRayTracingLights();
+		auto lights = GetRayTracingLights();
 		const uint32_t bounces = std::clamp(m_Options.RTGIBounces, 1u, 4u);
 		const float environmentIntensity = m_FrameEnvironment.EnvironmentIntensity;
 		const PathTraceEnvParams envParams = PreparePathTraceEnvironment(nrd ? nrd->Trace : m_RTGITracePass);

@@ -3671,10 +3671,13 @@ namespace Lux {
 
 	void SceneRenderer::SetLightEnvironment(const LightEnvironment& lightEnvironment)
 	{
-		if (m_AnalyticRayTracingLights && (!m_AnalyticRayTracingLightsUsed ||
-			!EqualAnalyticRayTracingLights(m_SceneData.SceneLightEnvironment, lightEnvironment)))
+		if ((m_AnalyticRayTracingLights || m_RayTracingLightsWithMesh) &&
+			(!m_RayTracingLightsUsed || !EqualAnalyticRayTracingLights(m_SceneData.SceneLightEnvironment, lightEnvironment)))
+		{
 			m_AnalyticRayTracingLights = nullptr;
-		m_AnalyticRayTracingLightsUsed = false;
+			m_RayTracingLightsWithMesh = nullptr;
+		}
+		m_RayTracingLightsUsed = false;
 		m_SceneData.SceneLightEnvironment = lightEnvironment;
 
 		const uint32_t shadowResolutionLimit = static_cast<uint32_t>(SanitizeShadowResolutionTier(static_cast<uint32_t>(m_Options.ShadowResolution)));

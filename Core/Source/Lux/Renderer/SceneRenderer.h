@@ -49,6 +49,8 @@
 #include <utility>
 #include <vector>
 
+#include <span>
+
 namespace Lux {
 
 	struct ProjectSceneRendererSettings;
@@ -2131,10 +2133,11 @@ namespace Lux {
 		Ref<Image2D> m_PathTraceAccumImage;         // RGBA32F running mean
 		Ref<Image2D> m_PathTraceImage;              // RGBA16F, copied into scene colour
 		Ref<PathTraceLightBuffer> m_PathTraceLights;
-		Ref<PackedPathTraceLights> m_AnalyticRayTracingLights;
-		bool m_AnalyticRayTracingPowerSampling = false;
-		bool m_AnalyticRayTracingLightsUsed = false;
-		Ref<PackedPathTraceLights> GetAnalyticRayTracingLights();
+		Ref<PackedPathTraceLights> m_AnalyticRayTracingLights, m_RayTracingLightsWithMesh;
+		bool m_RayTracingPowerSampling = false;
+		bool m_RayTracingLightsUsed = false;
+		Ref<PackedPathTraceLights> GetRayTracingLights(std::span<const RayTracingScene::InstanceInput> instances = {},
+			std::span<const uint32_t> emitters = {});
 		Ref<LightmapData> m_Lightmap;
 		using LightmapRectKey = std::pair<uint64_t, uint32_t>;
 		struct LightmapRectKeyHasher
