@@ -2130,7 +2130,16 @@ namespace Lux {
 		Ref<Image2D> m_PathTraceImage;              // RGBA16F, copied into scene colour
 		Ref<StorageBuffer> m_PathTraceLights;
 		Ref<LightmapData> m_Lightmap;
-		std::map<std::pair<uint64_t, uint32_t>, glm::vec4> m_LightmapRectLookup;
+		using LightmapRectKey = std::pair<uint64_t, uint32_t>;
+		struct LightmapRectKeyHasher
+		{
+			size_t operator()(const LightmapRectKey& key) const noexcept
+			{
+				const size_t seed = std::hash<uint64_t>{}(key.first);
+				return seed ^ (std::hash<uint32_t>{}(key.second) + 0x9e3779b97f4a7c15ull + (seed << 6) + (seed >> 2));
+			}
+		};
+		std::unordered_map<LightmapRectKey, glm::vec4, LightmapRectKeyHasher> m_LightmapRectLookup;
 		Ref<StorageBuffer> m_GIProbes;              // grid header + SH probes (G-buffer pass input, written by the probe pass)
 		Ref<ComputePass> m_GIProbePass;
 		Ref<ComputePass> m_RTGITracePass;

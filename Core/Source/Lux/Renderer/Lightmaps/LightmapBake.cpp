@@ -407,6 +407,7 @@ namespace Lux {
 			return;
 		}
 		decltype(m_LightmapRectLookup) lookup;
+		lookup.reserve(lightmap->Entries.size());
 		for (const LightmapData::Entry& entry : lightmap->Entries)
 			lookup.try_emplace({ entry.EntityID, entry.Submesh }, entry.Rect);
 		m_LightmapRectLookup = std::move(lookup);
