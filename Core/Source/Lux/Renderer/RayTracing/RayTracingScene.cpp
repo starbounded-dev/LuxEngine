@@ -337,14 +337,29 @@ namespace Lux {
 					// Linear blend skinning, as Skinning.glsl: the weighted sum of the palette matrices.
 					glm::mat4 blended(0.0f);
 					float weightSum = 0.0f;
-					for (int i = 0; i < 4; i++)
+					const BoneInfluence& influence = influences[index];
+					const size_t boneCount = palette->Matrices.size();
+					if (influence.Weights[1] == 0.0f && influence.Weights[2] == 0.0f && influence.Weights[3] == 0.0f)
 					{
-						const uint32_t bone = influences[index].BoneInfoIndices[i];
-						const float weight = influences[index].Weights[i];
-						if (weight > 0.0f && bone < palette->Matrices.size())
+						const uint32_t bone = influence.BoneInfoIndices[0];
+						const float weight = influence.Weights[0];
+						if (weight > 1e-6f && bone < boneCount)
 						{
 							blended += palette->Matrices[bone] * weight;
-							weightSum += weight;
+							weightSum = weight;
+						}
+					}
+					else
+					{
+						for (int i = 0; i < 4; i++)
+						{
+							const uint32_t bone = influence.BoneInfoIndices[i];
+							const float weight = influence.Weights[i];
+							if (weight > 0.0f && bone < boneCount)
+							{
+								blended += palette->Matrices[bone] * weight;
+								weightSum += weight;
+							}
 						}
 					}
 					// As on the GPU, unweighted vertices stay in bind pose.
