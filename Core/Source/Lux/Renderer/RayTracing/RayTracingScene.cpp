@@ -761,21 +761,41 @@ namespace Lux {
 		if (!scratch)
 			return false;
 		auto& vertices = m_RefitScratch.Vertices;
+		vertices.clear();
+		constexpr size_t maxBatchedVertices = (512 * 1024) / sizeof(PackedRTVertex);
+		size_t firstVertex = 0;
+		const auto flushVertices = [&]()
+		{
+			if (!vertices.empty() && !cb->RT_WriteBuffer(m_VertexBuffer->GetBuffer(), vertices.data(),
+				vertices.size() * sizeof(PackedRTVertex), firstVertex * sizeof(PackedRTVertex)))
+			{
+				LUX_CORE_ERROR_TAG("Renderer", "[RT] Failed to upload skinned BLAS vertices");
+				return false;
+			}
+			vertices.clear();
+			return true;
+		};
+
 		for (size_t i = 0; i < refits.size(); i++)
 		{
 			BLASRecord& record = *refits[i].Record;
 			const InstanceInput& input = *refits[i].Input;
 			const Submesh& submesh = input.Source->GetSubmeshes()[input.Submesh];
-			vertices.clear();
-			vertices.reserve(submesh.VertexCount);
-			if (!AppendVertices(vertices, *input.Source, submesh, input.SkinPalette.Raw()))
-				return false;
-			if (!cb->RT_WriteBuffer(m_VertexBuffer->GetBuffer(), vertices.data(), vertices.size() * sizeof(PackedRTVertex),
-				record.VertexBase * sizeof(PackedRTVertex)))
+			if (submesh.VertexCount == 0)
 			{
-				LUX_CORE_ERROR_TAG("Renderer", "[RT] Failed to upload skinned BLAS vertices");
+				LUX_CORE_ERROR_TAG("Renderer", "[RT] Cannot refit an empty skinned submesh");
 				return false;
 			}
+			if (!vertices.empty() && (record.VertexBase != firstVertex + vertices.size()
+				|| vertices.size() + submesh.VertexCount > maxBatchedVertices) && !flushVertices())
+				return false;
+			if (vertices.empty())
+			{
+				firstVertex = record.VertexBase;
+				vertices.reserve(submesh.VertexCount);
+			}
+			if (!AppendVertices(vertices, *input.Source, submesh, input.SkinPalette.Raw()))
+				return false;
 			geometries[i] = MakeGeometry(m_VertexBuffer->GetRHIBuffer(), m_IndexBuffer->GetRHIBuffer(), record.VertexBase, record.VertexCount, record.IndexBase, record.IndexCount);
 			builds[i] = {};
 			builds[i].dst = record.Structure;
@@ -785,6 +805,8 @@ namespace Lux {
 			builds[i].scratchBuffer = scratch;
 			builds[i].scratchOffset = refits[i].ScratchOffset;
 		}
+		if (!flushVertices())
+			return false;
 		cb->RT_RequireBufferState(m_VertexBuffer->GetBuffer().GetTracked(), ResourceState::AccelStructBuildInput);
 		cb->RT_RequireBufferState(m_IndexBuffer->GetBuffer().GetTracked(), ResourceState::AccelStructBuildInput);
 		if (nri::CommandBuffer* commands = cb->RT_BeginNRITransfer())
