@@ -162,6 +162,7 @@ namespace Lux {
 			uint32_t VertexCount = 0;
 			uint32_t IndexCount = 0;
 			bool Updatable = false;   // built with ALLOW_UPDATE (skinned)
+			uint32_t RefitOrdinal = 0; // vertex-buffer order among updatable BLASes
 			uint32_t RefitIndex = 0;  // slot hint, validated against the current refit batch
 			uint64_t PoseHash = 0;    // pose the BLAS currently holds
 		};
@@ -174,6 +175,7 @@ namespace Lux {
 		struct BLASRefitScratch
 		{
 			std::vector<BLASRefit> Entries;
+			std::vector<uint32_t> OrderedIndices;
 			std::vector<nri::BottomLevelGeometryDesc> Geometries;
 			std::vector<nri::BuildBottomLevelAccelerationStructureDesc> Builds;
 			std::vector<PackedRTVertex> Vertices;
@@ -224,6 +226,7 @@ namespace Lux {
 		nri::Buffer* m_BLASScratch = nullptr;
 		uint64_t m_BLASScratchCapacity = 0;
 		BLASRefitScratch m_RefitScratch;
+		uint32_t m_SkinnedBLASCount = 0;
 
 		nri::AccelerationStructure* m_TLAS = nullptr;
 		nri::Descriptor* m_TLASDescriptor = nullptr;

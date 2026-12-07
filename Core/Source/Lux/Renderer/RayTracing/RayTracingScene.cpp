@@ -19,6 +19,7 @@
 #include <atomic>
 #include <bit>
 #include <cstring>
+#include <limits>
 #include <span>
 #include <tuple>
 #include <unordered_set>
@@ -161,6 +162,7 @@ namespace Lux {
 	void RayTracingScene::ReleaseGeometry()
 	{
 		m_RefitScratch = {};
+		m_SkinnedBLASCount = 0;
 		if (m_BLASes.empty())
 			return;
 		std::vector<nri::AccelerationStructure*> structures;
@@ -665,7 +667,10 @@ namespace Lux {
 			record.IndexCount = pending[i].IndexCount;
 			record.Updatable = pending[i].Key.Variant != 0;
 			if (record.Updatable)
+			{
+				record.RefitOrdinal = m_SkinnedBLASCount++;
 				record.RefitScratchBytes = AlignUp(api.GetAccelerationStructureUpdateScratchBufferSize(*record.Structure), scratchAlignment);
+			}
 			record.PoseHash = pending[i].PoseHash;
 			m_BLASes[pending[i].Key] = record;
 
@@ -735,6 +740,7 @@ namespace Lux {
 		auto& refits = m_RefitScratch.Entries;
 		refits.clear();
 		uint64_t scratchTotal = 0;
+		bool inVertexOrder = true;
 		for (const InstanceInput& input : instances)
 		{
 			if (input.Variant == 0)
@@ -746,12 +752,34 @@ namespace Lux {
 			BLASRecord& record = it->second;
 			if (record.RefitIndex < refits.size() && refits[record.RefitIndex].Record == &record)
 				continue;
+			inVertexOrder = inVertexOrder && (refits.empty() || refits.back().Record->VertexBase < record.VertexBase);
 			record.RefitIndex = static_cast<uint32_t>(refits.size());
 			refits.push_back({ &record, &input, scratchTotal });
 			scratchTotal += record.RefitScratchBytes;
 		}
 		if (refits.empty())
 			return true;
+
+		auto& orderedIndices = m_RefitScratch.OrderedIndices;
+		orderedIndices.clear();
+		// Scan the dense BLAS order only when at least half the skinned BLASes are being refit.
+		if (!inVertexOrder && refits.size() >= (static_cast<size_t>(m_SkinnedBLASCount) + 1) / 2)
+		{
+			constexpr uint32_t unused = std::numeric_limits<uint32_t>::max();
+			orderedIndices.resize(m_SkinnedBLASCount, unused);
+			for (uint32_t i = 0; i < refits.size(); i++)
+			{
+				const auto& refit = refits[i];
+				// Reorder only while each upload still fits its original disjoint vertex allocation.
+				if (refit.Input->Source->GetSubmeshes()[refit.Input->Submesh].VertexCount != refit.Record->VertexCount)
+				{
+					orderedIndices.clear();
+					break;
+				}
+				orderedIndices[refit.Record->RefitOrdinal] = i;
+			}
+			std::erase(orderedIndices, unused);
+		}
 
 		auto& geometries = m_RefitScratch.Geometries;
 		auto& builds = m_RefitScratch.Builds;
@@ -776,10 +804,12 @@ namespace Lux {
 			return true;
 		};
 
+		const uint32_t* uploadOrder = orderedIndices.empty() ? nullptr : orderedIndices.data();
 		for (size_t i = 0; i < refits.size(); i++)
 		{
-			BLASRecord& record = *refits[i].Record;
-			const InstanceInput& input = *refits[i].Input;
+			const BLASRefit& refit = refits[uploadOrder ? uploadOrder[i] : i];
+			BLASRecord& record = *refit.Record;
+			const InstanceInput& input = *refit.Input;
 			const Submesh& submesh = input.Source->GetSubmeshes()[input.Submesh];
 			if (submesh.VertexCount == 0)
 			{
@@ -803,7 +833,7 @@ namespace Lux {
 			builds[i].geometries = &geometries[i];
 			builds[i].geometryNum = 1;
 			builds[i].scratchBuffer = scratch;
-			builds[i].scratchOffset = refits[i].ScratchOffset;
+			builds[i].scratchOffset = refit.ScratchOffset;
 		}
 		if (!flushVertices())
 			return false;
