@@ -663,6 +663,8 @@ namespace Lux {
 			record.VertexCount = pending[i].VertexCount;
 			record.IndexCount = pending[i].IndexCount;
 			record.Updatable = pending[i].Key.Variant != 0;
+			if (record.Updatable)
+				record.RefitScratchBytes = AlignUp(api.GetAccelerationStructureUpdateScratchBufferSize(*record.Structure), scratchAlignment);
 			record.PoseHash = pending[i].PoseHash;
 			m_BLASes[pending[i].Key] = record;
 
@@ -729,8 +731,14 @@ namespace Lux {
 		LUX_PROFILE_FUNCTION_AUTO;
 		const NRIInterface& api = RHIDevice::API();
 
-		struct Refit { BLASRecord* Record; const InstanceInput* Input; };
+		struct Refit
+		{
+			BLASRecord* Record;
+			const InstanceInput* Input;
+			uint64_t ScratchOffset;
+		};
 		std::vector<Refit> refits;
+		uint64_t scratchTotal = 0;
 		for (const InstanceInput& input : instances)
 		{
 			if (input.Variant == 0)
@@ -743,21 +751,14 @@ namespace Lux {
 			if (record.RefitIndex < refits.size() && refits[record.RefitIndex].Record == &record)
 				continue;
 			record.RefitIndex = static_cast<uint32_t>(refits.size());
-			refits.push_back({ &record, &input });
+			refits.push_back({ &record, &input, scratchTotal });
+			scratchTotal += record.RefitScratchBytes;
 		}
 		if (refits.empty())
 			return true;
 
 		std::vector<nri::BottomLevelGeometryDesc> geometries(refits.size());
 		std::vector<nri::BuildBottomLevelAccelerationStructureDesc> builds(refits.size());
-		std::vector<uint64_t> scratchOffsets(refits.size(), 0);
-		uint64_t scratchTotal = 0;
-		const uint64_t scratchAlignment = std::max(1u, RHIDevice::GetDesc().memoryAlignment.scratchBufferOffset);
-		for (size_t i = 0; i < refits.size(); i++)
-		{
-			scratchOffsets[i] = scratchTotal;
-			scratchTotal += AlignUp(api.GetAccelerationStructureUpdateScratchBufferSize(*refits[i].Record->Structure), scratchAlignment);
-		}
 		nri::Buffer* scratch = EnsureBLASScratch(scratchTotal);
 		if (!scratch)
 			return false;
@@ -784,7 +785,7 @@ namespace Lux {
 			builds[i].geometries = &geometries[i];
 			builds[i].geometryNum = 1;
 			builds[i].scratchBuffer = scratch;
-			builds[i].scratchOffset = scratchOffsets[i];
+			builds[i].scratchOffset = refits[i].ScratchOffset;
 		}
 		cb->RT_RequireBufferState(m_VertexBuffer->GetBuffer().GetTracked(), ResourceState::AccelStructBuildInput);
 		cb->RT_RequireBufferState(m_IndexBuffer->GetBuffer().GetTracked(), ResourceState::AccelStructBuildInput);

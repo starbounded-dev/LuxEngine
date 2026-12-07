@@ -154,6 +154,7 @@ namespace Lux {
 		{
 			nri::AccelerationStructure* Structure = nullptr;
 			uint64_t DeviceAddress = 0;
+			uint64_t RefitScratchBytes = 0;
 			uint32_t VertexBase = 0;
 			uint32_t IndexBase = 0;
 			uint32_t VertexCount = 0;
