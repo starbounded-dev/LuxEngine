@@ -923,9 +923,10 @@ namespace Lux {
 		// With the same ordered keys, only a BLAS rebuild or compaction changes these fields.
 		const bool reuseInstanceGeometry = sameGeometryOrder && m_TLASBuilt && count == m_InstanceCount
 			&& !geometryRebuilt && !forceRebuild;
-		bool descriptorsChanged = !reuseInstanceGeometry;
-		uint32_t firstShaderRow = count;
-		uint32_t endShaderRow = 0;
+		uint32_t firstDescriptorRow = reuseInstanceGeometry ? count : 0;
+		uint32_t endDescriptorRow = reuseInstanceGeometry ? 0 : count;
+		uint32_t firstShaderRow = firstDescriptorRow;
+		uint32_t endShaderRow = endDescriptorRow;
 		uint32_t emitterOrdinal = 0;
 		NormalBasisCache normalBasis;
 		for (uint32_t i = 0; i < count; i++)
@@ -957,10 +958,15 @@ namespace Lux {
 				std::memcmp(&worldRow0, &gpu.WorldRow0, basisRowBytes) != 0 ||
 				std::memcmp(&worldRow1, &gpu.WorldRow1, basisRowBytes) != 0 ||
 				std::memcmp(&worldRow2, &gpu.WorldRow2, basisRowBytes) != 0;
-			descriptorsChanged = descriptorsChanged || basisChanged || instance.flags != flags
+			const bool transformChanged = reuseInstanceGeometry && (basisChanged
 				|| std::bit_cast<uint32_t>(worldRow0.w) != std::bit_cast<uint32_t>(gpu.WorldRow0.w)
 				|| std::bit_cast<uint32_t>(worldRow1.w) != std::bit_cast<uint32_t>(gpu.WorldRow1.w)
-				|| std::bit_cast<uint32_t>(worldRow2.w) != std::bit_cast<uint32_t>(gpu.WorldRow2.w);
+				|| std::bit_cast<uint32_t>(worldRow2.w) != std::bit_cast<uint32_t>(gpu.WorldRow2.w));
+			if (reuseInstanceGeometry && (transformChanged || instance.flags != flags))
+			{
+				firstDescriptorRow = std::min(firstDescriptorRow, i);
+				endDescriptorRow = i + 1;
+			}
 			instance.flags = flags;
 			if (basisChanged)
 			{
@@ -969,17 +975,20 @@ namespace Lux {
 				gpu.NormalRow1 = glm::vec4(inverse[1], 0.0f);
 				gpu.NormalRow2 = glm::vec4(inverse[2], 0.0f);
 			}
-			gpu.WorldRow0 = worldRow0;
-			gpu.WorldRow1 = worldRow1;
-			gpu.WorldRow2 = worldRow2;
-			static_assert(sizeof(instance.transform[0]) == sizeof(glm::vec4));
-			std::memcpy(instance.transform[0], &gpu.WorldRow0, sizeof(gpu.WorldRow0));
-			std::memcpy(instance.transform[1], &gpu.WorldRow1, sizeof(gpu.WorldRow1));
-			std::memcpy(instance.transform[2], &gpu.WorldRow2, sizeof(gpu.WorldRow2));
+			if (!reuseInstanceGeometry || transformChanged)
+			{
+				gpu.WorldRow0 = worldRow0;
+				gpu.WorldRow1 = worldRow1;
+				gpu.WorldRow2 = worldRow2;
+				static_assert(sizeof(instance.transform[0]) == sizeof(glm::vec4));
+				std::memcpy(instance.transform[0], &gpu.WorldRow0, sizeof(gpu.WorldRow0));
+				std::memcpy(instance.transform[1], &gpu.WorldRow1, sizeof(gpu.WorldRow1));
+				std::memcpy(instance.transform[2], &gpu.WorldRow2, sizeof(gpu.WorldRow2));
+			}
 			const uint32_t emitter = input.IsSampleableEmitter() ? emitterOrdinal++ : 0xffffffffu;
 			const glm::vec4 albedoMetal(input.Albedo, input.Metalness);
 			const glm::vec4 emissionRough(input.Emission, input.Roughness);
-			if (!descriptorsChanged && (gpu.Info.z != input.MaterialID || gpu.Info.w != emitter
+			if (reuseInstanceGeometry && (transformChanged || gpu.Info.z != input.MaterialID || gpu.Info.w != emitter
 				|| std::memcmp(&gpu.AlbedoMetal, &albedoMetal, sizeof(albedoMetal)) != 0
 				|| std::memcmp(&gpu.EmissionRough, &emissionRough, sizeof(emissionRough)) != 0))
 			{
@@ -991,13 +1000,11 @@ namespace Lux {
 			gpu.AlbedoMetal = albedoMetal;
 			gpu.EmissionRough = emissionRough;
 		}
-		if (descriptorsChanged)
-		{
+		if (!reuseInstanceGeometry)
 			EnsureCapacity(m_InstanceBuffer, count * static_cast<uint32_t>(sizeof(GPUInstance)));
-			firstShaderRow = 0;
-			endShaderRow = count;
-		}
-		if ((descriptorsChanged && !cb->RT_WriteBuffer(m_TLASInstanceBuffer, topLevelInstances.data(), count * sizeof(nri::TopLevelInstance))) ||
+		const bool descriptorsChanged = firstDescriptorRow < endDescriptorRow;
+		if ((descriptorsChanged && !cb->RT_WriteBuffer(m_TLASInstanceBuffer, topLevelInstances.data() + firstDescriptorRow,
+				(endDescriptorRow - firstDescriptorRow) * sizeof(nri::TopLevelInstance), firstDescriptorRow * sizeof(nri::TopLevelInstance))) ||
 			(firstShaderRow < endShaderRow && !cb->RT_WriteBuffer(m_InstanceBuffer->GetBuffer(), gpuInstances.data() + firstShaderRow,
 				(endShaderRow - firstShaderRow) * sizeof(GPUInstance), firstShaderRow * sizeof(GPUInstance))))
 		{
