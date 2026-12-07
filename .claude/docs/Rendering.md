@@ -1625,6 +1625,8 @@ Each item has its own `SceneRendererOptions` switch and its own check in `tests/
 - **The unbiased path tracer is the reference** behind every Diff view. Biased options (ReSTIR DI/GI, adaptive sampling) are opt-in and must stay off for reference renders.
 - **Light choice** uses the alias table built by `PackLights`. `D.w` stores the probability mass.
   `ChooseLight`, `LightPmf` and `SampleLight` in `PathTraceCommon.glslh` are shared across the ray-traced passes.
+  All writers of the shared `RTLights` buffer compare packed bytes against the last upload recorded on the
+  graphics queue. Empty tables need no upload because the dispatch carries the light count.
   ReSTIR DI shares candidate choices within a workgroup in large light lists and evaluates the selected light at each pixel.
 - **`PathTracePush` is shared** by PathTrace, PathTraceBake, GIProbeUpdate, RTGITrace and the ReSTIR and wavefront kernels.
   `Counts.y` carries flags and `Counts.z/w` are pass-specific. The reconstruction trace uses `Counts.z/w` for jitter.

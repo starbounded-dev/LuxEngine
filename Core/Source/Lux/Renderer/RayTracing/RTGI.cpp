@@ -775,7 +775,7 @@ namespace Lux {
 		Ref<RayTracingScene> scene = m_RayTracingScene;
 		Ref<ComputePass> pass = m_RTReflPass;
 		Ref<ComputePass> filter = denoise ? m_RTReflDenoisePass : nullptr;
-		Ref<StorageBuffer> lightBuffer = m_PathTraceLights;
+		Ref<PathTraceLightBuffer> lightBuffer = m_PathTraceLights;
 		Ref<Image2D> result = denoise ? m_RTReflDenoisedResult : m_RTReflResult;
 		const PathTraceEnvParams envParams = PreparePathTraceEnvironment(m_RTReflPass);
 
@@ -784,15 +784,13 @@ namespace Lux {
 			scene->RT_Update(cb, instanceSnapshot->Instances);
 			if (!scene->IsValid() || !sceneColor)
 				return;
-			const uint32_t lightBytes = static_cast<uint32_t>(lights.size() * sizeof(glm::vec4));
-			if (lightBuffer->GetSize() < lightBytes)
-				lightBuffer->Resize(lightBytes);
-			if (lightBytes > 0)
-				lightBuffer->RT_SetData(cb, lights.data(), lightBytes);
+			const uint32_t lightCount = PathTraceLightCount(lights);
+			if (!lightBuffer->RT_Upload(*cb, std::move(lights)))
+				return;
 
 			RTGITracePush push = {};
 			push.SizeFrameBounces = glm::uvec4(width, height, frame, 0u);
-			push.Counts = glm::uvec4(PathTraceLightCount(lights), 0u, rays, std::bit_cast<uint32_t>(cutoff));
+			push.Counts = glm::uvec4(lightCount, 0u, rays, std::bit_cast<uint32_t>(cutoff));
 			ApplyPathTraceEnvironment(push, envParams);
 			push.Counts.y |= reflectionFlags;
 			const glm::uvec3 groups((width + 7u) / 8u, (height + 7u) / 8u, 1u);
@@ -1142,14 +1140,13 @@ namespace Lux {
 			scene->RT_Update(cb, instanceSnapshot->Instances);
 			if (!scene->IsValid() || !sceneColor)
 				return;
-			const uint32_t lightBytes = static_cast<uint32_t>(lights.size() * sizeof(glm::vec4));
-			if (lightBuffer->GetSize() < lightBytes)
-				lightBuffer->Resize(lightBytes);
-			lightBuffer->RT_SetData(cb, lights.data(), lightBytes);
+			const uint32_t lightCount = PathTraceLightCount(lights);
+			if (!lightBuffer->RT_Upload(*cb, std::move(lights)))
+				return;
 
 			RTGITracePush push = {};
 			push.SizeFrameBounces = glm::uvec4(width, height, 0u, photons);
-			push.Counts = glm::uvec4(PathTraceLightCount(lights), 32u, 0u, 0u);
+			push.Counts = glm::uvec4(lightCount, 32u, 0u, 0u);
 			ApplyPathTraceEnvironment(push, envParams);
 			push.SkyRadiance = glm::vec4(centre, radius);
 			push.GroundRadiance.x = directionalDistance;
@@ -1312,7 +1309,7 @@ namespace Lux {
 		Ref<ComputePass> reusePasses[2] = { reuse ? m_RTGIReSTIRPasses[0] : nullptr, reuse ? m_RTGIReSTIRPasses[1] : nullptr };
 		Ref<ComputePass> filters[3] = { m_RTGIFilterPasses[0], m_RTGIFilterPasses[1], m_RTGIFilterPasses[2] };
 		Ref<ComputePass> upscalePass = upscale ? m_RTGIUpscalePass : nullptr;
-		Ref<StorageBuffer> lightBuffer = m_PathTraceLights;
+		Ref<PathTraceLightBuffer> lightBuffer = m_PathTraceLights;
 		Ref<Image2D> result = m_RTGIResult;
 		std::shared_ptr<RTGIState> state = m_RTGIState;
 
@@ -1343,16 +1340,14 @@ namespace Lux {
 				return;
 			state->LastRenderedFrame = frameNumber;
 
-			const uint32_t lightBytes = static_cast<uint32_t>(lights.size() * sizeof(glm::vec4));
-			if (lightBuffer->GetSize() < lightBytes)
-				lightBuffer->Resize(lightBytes);
-			if (lightBytes > 0)
-				lightBuffer->RT_SetData(cb, lights.data(), lightBytes);
+			const uint32_t lightCount = PathTraceLightCount(lights);
+			if (!lightBuffer->RT_Upload(*cb, std::move(lights)))
+				return;
 
 			const glm::uvec3 groups((width + 7u) / 8u, (height + 7u) / 8u, 1u);
 			RTGITracePush tracePush = {};
 			tracePush.SizeFrameBounces = glm::uvec4(width, height, nrd ? static_cast<uint32_t>(frameNumber) : state->Frame, bounces);
-			tracePush.Counts = glm::uvec4(PathTraceLightCount(lights), 0u, 0u, nrd || temporalPasses[0] ? 1u : historyLength);
+			tracePush.Counts = glm::uvec4(lightCount, 0u, 0u, nrd || temporalPasses[0] ? 1u : historyLength);
 			tracePush.SkyRadiance = glm::vec4(glm::vec3(0.35f, 0.5f, 0.8f) * environmentIntensity, 0.0f);
 			tracePush.GroundRadiance = glm::vec4(glm::vec3(0.12f, 0.1f, 0.09f) * environmentIntensity, 0.0f);
 			ApplyPathTraceEnvironment(tracePush, envParams);

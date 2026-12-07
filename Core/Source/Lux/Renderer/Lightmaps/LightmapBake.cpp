@@ -809,7 +809,7 @@ namespace Lux {
 			Ref<RenderCommandBuffer> cb = m_CommandBuffer;
 			Ref<RayTracingScene> scene = m_RayTracingScene;
 			Ref<ComputePass> pass = m_LightmapBakePass;
-			Ref<StorageBuffer> lightBuffer = m_PathTraceLights;
+			Ref<PathTraceLightBuffer> lightBuffer = m_PathTraceLights;
 			std::shared_ptr<LightmapBakeState> state = m_LightmapBake;
 			const PathTraceEnvParams envParams = PreparePathTraceEnvironment(m_LightmapBakePass);
 			if (state->Frame.load() < target)
@@ -820,15 +820,13 @@ namespace Lux {
 					scene->RT_Update(cb, instanceSnapshot->Instances);
 					if (!scene->IsValid() || state->Frame.load() >= target)
 						return;
-					const uint32_t lightBytes = static_cast<uint32_t>(lights.size() * sizeof(glm::vec4));
-					if (lightBuffer->GetSize() < lightBytes)
-						lightBuffer->Resize(lightBytes);
-					if (lightBytes > 0)
-						lightBuffer->RT_SetData(cb, lights.data(), lightBytes);
+					const uint32_t lightCount = PathTraceLightCount(lights);
+					if (!lightBuffer->RT_Upload(*cb, std::move(lights)))
+						return;
 
 					BakePush push = {};
 					push.SizeFrameBounces = glm::uvec4(size, size, state->Frame.load(), maxBounces);
-					push.Counts = glm::uvec4(PathTraceLightCount(lights), 0u, 0u, 0u);
+					push.Counts = glm::uvec4(lightCount, 0u, 0u, 0u);
 					push.SkyRadiance = glm::vec4(0.35f, 0.5f, 0.8f, 0.0f);
 					push.GroundRadiance = glm::vec4(0.12f, 0.1f, 0.09f, 0.0f);
 					ApplyPathTraceEnvironment(push, envParams);

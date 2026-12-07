@@ -4,6 +4,7 @@
 #include "lpch.h"
 #include "Lux/Renderer/RayTracing/PathTraceQuality.h"
 #include "SceneRenderer.h"
+#include "Lux/Renderer/RayTracing/PathTraceLights.h"
 
 #include "Lux/Renderer/Renderer.h"
 #include "Lux/Renderer/Renderer2D.h"

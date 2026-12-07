@@ -10,11 +10,53 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <cstring>
+#include <limits>
 #include <memory>
 #include <span>
 #include <vector>
 
 namespace Lux {
+
+	class PathTraceLightBuffer final : public StorageBuffer
+	{
+	public:
+		explicit PathTraceLightBuffer(const StorageBufferSpecification& spec)
+			: StorageBuffer(256, spec)
+		{
+		}
+
+		bool RT_Upload(RenderCommandBuffer& cb, std::vector<glm::vec4>&& lights)
+		{
+			if (lights.empty())
+				return true;
+
+			const size_t bytes = lights.size() * sizeof(glm::vec4);
+			if (bytes > std::numeric_limits<uint32_t>::max())
+			{
+				LUX_CORE_ERROR_TAG("Renderer", "[RTLights] Light table exceeds the storage buffer size limit");
+				return false;
+			}
+			if (GetSize() < bytes || !GetBuffer())
+			{
+				m_RecordedLights.clear();
+				Resize(static_cast<uint32_t>(bytes));
+			}
+			if (m_RecordedLights.size() == lights.size() && std::memcmp(m_RecordedLights.data(), lights.data(), bytes) == 0)
+				return true;
+			if (!cb.RT_WriteBuffer(GetBuffer(), lights.data(), bytes))
+			{
+				LUX_CORE_ERROR_TAG("Renderer", "[RTLights] Failed to record the light table upload");
+				return false;
+			}
+
+			m_RecordedLights = std::move(lights);
+			return true;
+		}
+	private:
+		// Render thread only. All writers share this snapshot and record on the graphics queue.
+		std::vector<glm::vec4> m_RecordedLights;
+	};
 
 	inline constexpr size_t k_PathTraceLightElementsPerEntry = 5;
 

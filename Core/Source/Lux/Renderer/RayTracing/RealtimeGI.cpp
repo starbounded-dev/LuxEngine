@@ -221,7 +221,7 @@ namespace Lux {
 		Ref<RayTracingScene> scene = m_RayTracingScene;
 		Ref<ComputePass> pass = m_GIProbePass;
 		Ref<StorageBuffer> probes = m_GIProbes;
-		Ref<StorageBuffer> lightBuffer = m_PathTraceLights;
+		Ref<PathTraceLightBuffer> lightBuffer = m_PathTraceLights;
 		std::shared_ptr<RealtimeGIState> state = m_RealtimeGIState;
 		const PathTraceEnvParams envParams = PreparePathTraceEnvironment(m_GIProbePass);
 		signatureHasher.AddValue(envParams.Flags);
@@ -259,17 +259,15 @@ namespace Lux {
 				return;
 			}
 
-			const uint32_t lightBytes = static_cast<uint32_t>(lights.size() * sizeof(glm::vec4));
-			if (lightBuffer->GetSize() < lightBytes)
-				lightBuffer->Resize(lightBytes);
-			if (lightBytes > 0)
-				lightBuffer->RT_SetData(cb, lights.data(), lightBytes);
+			const uint32_t lightCount = PathTraceLightCount(lights);
+			if (!lightBuffer->RT_Upload(*cb, std::move(lights)))
+				return;
 
 			const bool usePlacement = adaptivePlacement && state->Frame >= k_PlacementWarmupFrames;
 			const uint32_t framesAtCurrentPositions = usePlacement ? state->Frame - k_PlacementWarmupFrames : state->Frame;
 			GIPush push = {};
 			push.SizeFrameBounces = glm::uvec4(probeCount, rays, framesAtCurrentPositions, bounces);
-			push.Counts = glm::uvec4(PathTraceLightCount(lights), 0u, 0u, autoPlacement ? k_AutoRefresh : 0u);
+			push.Counts = glm::uvec4(lightCount, 0u, 0u, autoPlacement ? k_AutoRefresh : 0u);
 			if (adaptivePlacement)
 				push.Counts.w |= usePlacement ? k_UsePlacement : k_MeasureError;
 			push.SkyRadiance = glm::vec4(glm::vec3(0.35f, 0.5f, 0.8f) * environmentIntensity, 0.0f);

@@ -217,10 +217,9 @@ namespace Lux {
 	{
 		if (m_PathTraceLights)
 			return;
-		// Consecutive passes can upload different light lists before the GPU executes either pass.
 		StorageBufferSpecification spec;
 		spec.DebugName = "PathTrace Lights";
-		m_PathTraceLights = StorageBuffer::Create(256, spec);
+		m_PathTraceLights = Ref<PathTraceLightBuffer>::Create(spec);
 	}
 
 	bool SceneRenderer::EnsurePathTracer()
@@ -731,7 +730,7 @@ namespace Lux {
 
 		Ref<RenderCommandBuffer> cb = m_CommandBuffer;
 		Ref<RayTracingScene> scene = m_RayTracingScene;
-		Ref<StorageBuffer> lightBuffer = m_PathTraceLights;
+		Ref<PathTraceLightBuffer> lightBuffer = m_PathTraceLights;
 		Ref<Image2D> image = m_PathTraceImage;
 		Ref<Image2D> sceneColor = GetSceneColorOutput();
 		std::shared_ptr<PathTraceState> state = m_PathTraceState;
@@ -804,15 +803,13 @@ namespace Lux {
 				}
 				state->TracePipelineAvailable = true;
 
-				const uint32_t lightBytes = static_cast<uint32_t>(lights.size() * sizeof(glm::vec4));
-				if (lightBuffer->GetSize() < lightBytes)
-					lightBuffer->Resize(lightBytes);
-				if (lightBytes > 0)
-					lightBuffer->RT_SetData(cb, lights.data(), lightBytes);
+				const uint32_t lightCount = PathTraceLightCount(lights);
+				if (!lightBuffer->RT_Upload(*cb, std::move(lights)))
+					return;
 
 				PathTracePush push = {};
 				push.SizeFrameBounces = glm::uvec4(width, height, state->Frame.load(), maxBounces);
-				push.Counts = glm::uvec4(PathTraceLightCount(lights), uniformEnvironment ? 1u : 0u, std::bit_cast<uint32_t>(adaptiveThreshold), debugView);
+				push.Counts = glm::uvec4(lightCount, uniformEnvironment ? 1u : 0u, std::bit_cast<uint32_t>(adaptiveThreshold), debugView);
 				push.SkyRadiance = glm::vec4(uniformEnvironment ? glm::vec3(furnaceRadiance) : glm::vec3(0.35f, 0.5f, 0.8f) * environmentIntensity, 0.0f);
 				push.GroundRadiance = glm::vec4(uniformEnvironment ? glm::vec3(furnaceRadiance) : glm::vec3(0.12f, 0.1f, 0.09f) * environmentIntensity, 0.0f);
 				ApplyPathTraceEnvironment(push, envParams);
