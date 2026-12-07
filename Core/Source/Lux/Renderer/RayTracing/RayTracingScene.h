@@ -223,6 +223,7 @@ namespace Lux {
 		std::unordered_map<SubmeshKey, BLASRecord, SubmeshKeyHash> m_BLASes;
 		// The last input sequence may describe geometry whose BLAS build failed.
 		std::vector<SubmeshKey> m_ObservedGeometryKeys;
+		std::vector<size_t> m_ObservedGeometryFirstInstances;
 		std::unordered_map<SubmeshKey, uint64_t, SubmeshKeyHash> m_ObservedGeometryVisits;
 		uint64_t m_GeometryVisit = 0;
 		uint64_t m_ObservedGeometryRevision = 1;

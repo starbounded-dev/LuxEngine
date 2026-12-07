@@ -22,7 +22,6 @@
 #include <cstring>
 #include <limits>
 #include <span>
-#include <unordered_set>
 
 namespace Lux {
 
@@ -451,11 +450,12 @@ namespace Lux {
 		const uint64_t visit = ++m_GeometryVisit;
 		m_ObservedGeometryKeys.clear();
 		m_ObservedGeometryKeys.reserve(instances.size());
-		size_t observedCount = 0;
+		m_ObservedGeometryFirstInstances.clear();
+		m_ObservedGeometryFirstInstances.reserve(m_ObservedGeometryVisits.size());
 		bool membershipChanged = false;
-		for (const InstanceInput& input : instances)
+		for (size_t i = 0; i < instances.size(); i++)
 		{
-			const SubmeshKey key = KeyOf(input);
+			const SubmeshKey key = KeyOf(instances[i]);
 			const bool repeated = !m_ObservedGeometryKeys.empty() && m_ObservedGeometryKeys.back() == key;
 			m_ObservedGeometryKeys.push_back(key);
 			if (repeated)
@@ -465,12 +465,12 @@ namespace Lux {
 			if (inserted || entry->second != visit)
 			{
 				entry->second = visit;
-				++observedCount;
+				m_ObservedGeometryFirstInstances.push_back(i);
 			}
 			membershipChanged |= inserted;
 		}
 
-		if (observedCount != m_ObservedGeometryVisits.size())
+		if (m_ObservedGeometryFirstInstances.size() != m_ObservedGeometryVisits.size())
 		{
 			std::erase_if(m_ObservedGeometryVisits, [visit](const auto& entry) { return entry.second != visit; });
 			membershipChanged = true;
@@ -583,14 +583,13 @@ namespace Lux {
 		std::vector<uint32_t> indices;
 		struct Pending { SubmeshKey Key; uint32_t VertexBase; uint32_t VertexCount; uint32_t IndexBase; uint32_t IndexCount; uint64_t PoseHash; };
 		std::vector<Pending> pending;
-		std::unordered_set<SubmeshKey, SubmeshKeyHash> seen;
+		pending.reserve(m_ObservedGeometryFirstInstances.size());
 		m_TriangleCount = 0;
-		// Keep first-seen offsets and skin poses while collecting distinct BLAS keys.
-		for (const InstanceInput& input : instances)
+		// Observation keeps the first instance of each key in input order, including its skin pose.
+		for (const size_t firstInstance : m_ObservedGeometryFirstInstances)
 		{
-			const SubmeshKey key = KeyOf(input);
-			if (!seen.insert(key).second)
-				continue;
+			const InstanceInput& input = instances[firstInstance];
+			const SubmeshKey& key = m_ObservedGeometryKeys[firstInstance];
 
 			const Submesh& submesh = key.Source->GetSubmeshes()[key.Submesh];
 			const auto& sourceIndices = key.Source->GetIndices();
