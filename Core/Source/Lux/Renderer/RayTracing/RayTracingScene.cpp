@@ -924,6 +924,8 @@ namespace Lux {
 		const bool reuseInstanceGeometry = sameGeometryOrder && m_TLASBuilt && count == m_InstanceCount
 			&& !geometryRebuilt && !forceRebuild;
 		bool descriptorsChanged = !reuseInstanceGeometry;
+		uint32_t firstShaderRow = count;
+		uint32_t endShaderRow = 0;
 		uint32_t emitterOrdinal = 0;
 		NormalBasisCache normalBasis;
 		for (uint32_t i = 0; i < count; i++)
@@ -974,15 +976,30 @@ namespace Lux {
 			std::memcpy(instance.transform[0], &gpu.WorldRow0, sizeof(gpu.WorldRow0));
 			std::memcpy(instance.transform[1], &gpu.WorldRow1, sizeof(gpu.WorldRow1));
 			std::memcpy(instance.transform[2], &gpu.WorldRow2, sizeof(gpu.WorldRow2));
+			const uint32_t emitter = input.IsSampleableEmitter() ? emitterOrdinal++ : 0xffffffffu;
+			const glm::vec4 albedoMetal(input.Albedo, input.Metalness);
+			const glm::vec4 emissionRough(input.Emission, input.Roughness);
+			if (!descriptorsChanged && (gpu.Info.z != input.MaterialID || gpu.Info.w != emitter
+				|| std::memcmp(&gpu.AlbedoMetal, &albedoMetal, sizeof(albedoMetal)) != 0
+				|| std::memcmp(&gpu.EmissionRough, &emissionRough, sizeof(emissionRough)) != 0))
+			{
+				firstShaderRow = std::min(firstShaderRow, i);
+				endShaderRow = i + 1;
+			}
 			gpu.Info.z = input.MaterialID;
-			gpu.Info.w = input.IsSampleableEmitter() ? emitterOrdinal++ : 0xffffffffu;
-			gpu.AlbedoMetal = glm::vec4(input.Albedo, input.Metalness);
-			gpu.EmissionRough = glm::vec4(input.Emission, input.Roughness);
+			gpu.Info.w = emitter;
+			gpu.AlbedoMetal = albedoMetal;
+			gpu.EmissionRough = emissionRough;
 		}
-		const uint32_t instanceBytes = count * static_cast<uint32_t>(sizeof(GPUInstance));
-		EnsureCapacity(m_InstanceBuffer, instanceBytes);
+		if (descriptorsChanged)
+		{
+			EnsureCapacity(m_InstanceBuffer, count * static_cast<uint32_t>(sizeof(GPUInstance)));
+			firstShaderRow = 0;
+			endShaderRow = count;
+		}
 		if ((descriptorsChanged && !cb->RT_WriteBuffer(m_TLASInstanceBuffer, topLevelInstances.data(), count * sizeof(nri::TopLevelInstance))) ||
-			!cb->RT_WriteBuffer(m_InstanceBuffer->GetBuffer(), gpuInstances.data(), instanceBytes))
+			(firstShaderRow < endShaderRow && !cb->RT_WriteBuffer(m_InstanceBuffer->GetBuffer(), gpuInstances.data() + firstShaderRow,
+				(endShaderRow - firstShaderRow) * sizeof(GPUInstance), firstShaderRow * sizeof(GPUInstance))))
 		{
 			LUX_CORE_ERROR_TAG("Renderer", "[RT] Failed to upload TLAS instances");
 			return false;
