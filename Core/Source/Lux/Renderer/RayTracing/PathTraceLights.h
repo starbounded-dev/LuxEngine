@@ -18,6 +18,20 @@
 
 namespace Lux {
 
+	inline constexpr size_t k_PathTraceLightElementsPerEntry = 5;
+
+	struct PackedPathTraceLights final : RefCounted
+	{
+		explicit PackedPathTraceLights(std::vector<glm::vec4> rows)
+			: Rows(std::move(rows))
+		{
+		}
+
+		uint32_t GetLightCount() const { return static_cast<uint32_t>(Rows.size() / k_PathTraceLightElementsPerEntry); }
+
+		const std::vector<glm::vec4> Rows;
+	};
+
 	class PathTraceLightBuffer final : public StorageBuffer
 	{
 	public:
@@ -26,12 +40,12 @@ namespace Lux {
 		{
 		}
 
-		bool RT_Upload(RenderCommandBuffer& cb, std::vector<glm::vec4>&& lights)
+		bool RT_Upload(RenderCommandBuffer& cb, const Ref<PackedPathTraceLights>& lights)
 		{
-			if (lights.empty())
+			if (lights->Rows.empty() || m_RecordedLights == lights)
 				return true;
 
-			const size_t bytes = lights.size() * sizeof(glm::vec4);
+			const size_t bytes = lights->Rows.size() * sizeof(glm::vec4);
 			if (bytes > std::numeric_limits<uint32_t>::max())
 			{
 				LUX_CORE_ERROR_TAG("Renderer", "[RTLights] Light table exceeds the storage buffer size limit");
@@ -39,26 +53,28 @@ namespace Lux {
 			}
 			if (GetSize() < bytes || !GetBuffer())
 			{
-				m_RecordedLights.clear();
+				m_RecordedLights = nullptr;
 				Resize(static_cast<uint32_t>(bytes));
 			}
-			if (m_RecordedLights.size() == lights.size() && std::memcmp(m_RecordedLights.data(), lights.data(), bytes) == 0)
+			if (m_RecordedLights && m_RecordedLights->Rows.size() == lights->Rows.size() &&
+				std::memcmp(m_RecordedLights->Rows.data(), lights->Rows.data(), bytes) == 0)
+			{
+				m_RecordedLights = lights;
 				return true;
-			if (!cb.RT_WriteBuffer(GetBuffer(), lights.data(), bytes))
+			}
+			if (!cb.RT_WriteBuffer(GetBuffer(), lights->Rows.data(), bytes))
 			{
 				LUX_CORE_ERROR_TAG("Renderer", "[RTLights] Failed to record the light table upload");
 				return false;
 			}
 
-			m_RecordedLights = std::move(lights);
+			m_RecordedLights = lights;
 			return true;
 		}
 	private:
 		// Render thread only. All writers share this snapshot and record on the graphics queue.
-		std::vector<glm::vec4> m_RecordedLights;
+		Ref<PackedPathTraceLights> m_RecordedLights;
 	};
-
-	inline constexpr size_t k_PathTraceLightElementsPerEntry = 5;
 
 	// Four consecutive vec4 per light, followed by one alias-table vec4 per light:
 	//   directional: A = (toward light, 0)  B = (radiance * intensity)
@@ -222,11 +238,6 @@ namespace Lux {
 		}
 		packed[aliasBase].z = std::bit_cast<float>(firstMeshLight);
 		return packed;
-	}
-
-	inline uint32_t PathTraceLightCount(const std::vector<glm::vec4>& packed)
-	{
-		return static_cast<uint32_t>(packed.size() / k_PathTraceLightElementsPerEntry);
 	}
 
 	template<typename Push>

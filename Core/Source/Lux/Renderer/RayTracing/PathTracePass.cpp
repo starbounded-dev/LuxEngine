@@ -213,6 +213,17 @@ namespace Lux {
 		return params;
 	}
 
+	Ref<PackedPathTraceLights> SceneRenderer::GetAnalyticRayTracingLights()
+	{
+		const bool powerSampling = m_Options.PathTracerPowerLightSampling;
+		if (!m_FrameAnalyticRayTracingLights || m_FrameAnalyticPowerSampling != powerSampling)
+		{
+			m_FrameAnalyticRayTracingLights = Ref<PackedPathTraceLights>::Create(PackLights(m_SceneData.SceneLightEnvironment, powerSampling));
+			m_FrameAnalyticPowerSampling = powerSampling;
+		}
+		return m_FrameAnalyticRayTracingLights;
+	}
+
 	void SceneRenderer::EnsurePathTraceLights()
 	{
 		if (m_PathTraceLights)
@@ -678,7 +689,8 @@ namespace Lux {
 
 		const bool sampleMeshLights = m_Options.PathTracerSampleEmissiveMeshes && (m_Options.PathTracerMIS || restirDI);
 		const auto emitters = sampleMeshLights ? std::span<const uint32_t>(meshEmitterIndices) : std::span<const uint32_t>();
-		std::vector<glm::vec4> lights = PackLights(m_SceneData.SceneLightEnvironment, m_Options.PathTracerPowerLightSampling, instances, emitters);
+		const auto lights = emitters.empty() ? GetAnalyticRayTracingLights()
+			: Ref<PackedPathTraceLights>::Create(PackLights(m_SceneData.SceneLightEnvironment, m_Options.PathTracerPowerLightSampling, instances, emitters));
 
 		const bool uniformEnvironment = m_Options.PathTracerUniformEnvironment;
 		const float environmentIntensity = m_FrameEnvironment.EnvironmentIntensity;
@@ -710,8 +722,8 @@ namespace Lux {
 
 		WordHasher64 signatureHasher;
 		signatureHasher.AddValue(projection);
-		if (!lights.empty())
-			signatureHasher.Add(lights.data(), lights.size() * sizeof(glm::vec4));
+		if (!lights->Rows.empty())
+			signatureHasher.Add(lights->Rows.data(), lights->Rows.size() * sizeof(glm::vec4));
 		signatureHasher.AddValue(maxBounces);
 		signatureHasher.AddValue(width);
 		signatureHasher.AddValue(height);
@@ -761,7 +773,7 @@ namespace Lux {
 		const float diffScale = m_Options.PathTracerDiffScale;
 		const float diffPeak = std::max(m_Options.PathTracerDiffPeak, 0.01f);
 
-		Renderer::Submit([=, lights = std::move(lights)]() mutable
+		Renderer::Submit([=]() mutable
 		{
 			const bool ser = serPass && serPass->GetPipeline()->GetNRIPipeline();
 			const bool reconstruct = reconstruction && reconstruction->Trace->GetPipeline()->GetNRIPipeline()
@@ -803,13 +815,12 @@ namespace Lux {
 				}
 				state->TracePipelineAvailable = true;
 
-				const uint32_t lightCount = PathTraceLightCount(lights);
-				if (!lightBuffer->RT_Upload(*cb, std::move(lights)))
+				if (!lightBuffer->RT_Upload(*cb, lights))
 					return;
 
 				PathTracePush push = {};
 				push.SizeFrameBounces = glm::uvec4(width, height, state->Frame.load(), maxBounces);
-				push.Counts = glm::uvec4(lightCount, uniformEnvironment ? 1u : 0u, std::bit_cast<uint32_t>(adaptiveThreshold), debugView);
+				push.Counts = glm::uvec4(lights->GetLightCount(), uniformEnvironment ? 1u : 0u, std::bit_cast<uint32_t>(adaptiveThreshold), debugView);
 				push.SkyRadiance = glm::vec4(uniformEnvironment ? glm::vec3(furnaceRadiance) : glm::vec3(0.35f, 0.5f, 0.8f) * environmentIntensity, 0.0f);
 				push.GroundRadiance = glm::vec4(uniformEnvironment ? glm::vec3(furnaceRadiance) : glm::vec3(0.12f, 0.1f, 0.09f) * environmentIntensity, 0.0f);
 				ApplyPathTraceEnvironment(push, envParams);

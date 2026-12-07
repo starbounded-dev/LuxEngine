@@ -802,7 +802,6 @@ namespace Lux {
 		// ---- Run: one sample per texel per frame -----------------------------------------------------------------
 		if (bake.CurrentStage == Stage::Run)
 		{
-			std::vector<glm::vec4> lights = PackLights(m_SceneData.SceneLightEnvironment, m_Options.PathTracerPowerLightSampling);
 			const uint32_t size = bake.AtlasSize;
 			const uint32_t target = bake.TargetSamples;
 			const uint32_t maxBounces = std::clamp(m_Options.PathTracerMaxBounces, 1u, 16u);
@@ -814,19 +813,19 @@ namespace Lux {
 			const PathTraceEnvParams envParams = PreparePathTraceEnvironment(m_LightmapBakePass);
 			if (state->Frame.load() < target)
 			{
+				const auto lights = GetAnalyticRayTracingLights();
 				const auto instanceSnapshot = GetRayTracingInstances();
-				Renderer::Submit([=, lights = std::move(lights)]() mutable
+				Renderer::Submit([=]() mutable
 				{
 					scene->RT_Update(cb, instanceSnapshot->Instances);
 					if (!scene->IsValid() || state->Frame.load() >= target)
 						return;
-					const uint32_t lightCount = PathTraceLightCount(lights);
-					if (!lightBuffer->RT_Upload(*cb, std::move(lights)))
+					if (!lightBuffer->RT_Upload(*cb, lights))
 						return;
 
 					BakePush push = {};
 					push.SizeFrameBounces = glm::uvec4(size, size, state->Frame.load(), maxBounces);
-					push.Counts = glm::uvec4(lightCount, 0u, 0u, 0u);
+					push.Counts = glm::uvec4(lights->GetLightCount(), 0u, 0u, 0u);
 					push.SkyRadiance = glm::vec4(0.35f, 0.5f, 0.8f, 0.0f);
 					push.GroundRadiance = glm::vec4(0.12f, 0.1f, 0.09f, 0.0f);
 					ApplyPathTraceEnvironment(push, envParams);

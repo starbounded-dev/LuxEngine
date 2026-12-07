@@ -1627,6 +1627,8 @@ Each item has its own `SceneRendererOptions` switch and its own check in `tests/
   `ChooseLight`, `LightPmf` and `SampleLight` in `PathTraceCommon.glslh` are shared across the ray-traced passes.
   All writers of the shared `RTLights` buffer compare packed bytes against the last upload recorded on the
   graphics queue. Empty tables need no upload because the dispatch carries the light count.
+  Passes share one immutable analytic light table per scene submission while the light environment and sampling mode
+  stay the same. Path tracing packs a separate table when it samples emissive meshes.
   ReSTIR DI shares candidate choices within a workgroup in large light lists and evaluates the selected light at each pixel.
 - **`PathTracePush` is shared** by PathTrace, PathTraceBake, GIProbeUpdate, RTGITrace and the ReSTIR and wavefront kernels.
   `Counts.y` carries flags and `Counts.z/w` are pass-specific. The reconstruction trace uses `Counts.z/w` for jitter.

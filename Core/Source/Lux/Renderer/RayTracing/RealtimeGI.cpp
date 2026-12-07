@@ -204,7 +204,7 @@ namespace Lux {
 		const uint32_t bufferBytes = static_cast<uint32_t>(sizeof(header) + (probeCount * k_ProbeStride + placementSlots) * sizeof(glm::vec4));
 
 		const auto instanceSnapshot = GetRayTracingInstances();
-		std::vector<glm::vec4> lights = PackLights(m_SceneData.SceneLightEnvironment, m_Options.PathTracerPowerLightSampling);
+		const auto lights = GetAnalyticRayTracingLights();
 		const bool autoPlacement = m_Options.RealtimeGIProbeSpacing > 0.0f;
 		const uint32_t rays = std::clamp(m_Options.RealtimeGIRaysPerProbe, 8u, 128u);
 		const uint32_t bounces = std::clamp(m_Options.RealtimeGIBounces, 1u, 4u);
@@ -212,8 +212,8 @@ namespace Lux {
 
 		WordHasher64 signatureHasher;
 		signatureHasher.AddValue(header);
-		if (!lights.empty())
-			signatureHasher.Add(lights.data(), lights.size() * sizeof(glm::vec4));
+		if (!lights->Rows.empty())
+			signatureHasher.Add(lights->Rows.data(), lights->Rows.size() * sizeof(glm::vec4));
 		signatureHasher.AddValue(bounces);
 		signatureHasher.AddValue(autoPlacement);
 
@@ -234,7 +234,7 @@ namespace Lux {
 		const uint64_t materialVersion = m_SubmittedRenderScene->GetMaterialScene().GetVersion();
 		signatureHasher.AddValue(materialVersion);
 		const uint64_t signature = signatureHasher.Get();
-		Renderer::Submit([=, lights = std::move(lights)]() mutable
+		Renderer::Submit([=]() mutable
 		{
 			const uint64_t sceneRevision = scene->RT_Update(cb, instanceSnapshot->Instances);
 			const bool changed = state->SceneRevision != sceneRevision;
@@ -259,15 +259,14 @@ namespace Lux {
 				return;
 			}
 
-			const uint32_t lightCount = PathTraceLightCount(lights);
-			if (!lightBuffer->RT_Upload(*cb, std::move(lights)))
+			if (!lightBuffer->RT_Upload(*cb, lights))
 				return;
 
 			const bool usePlacement = adaptivePlacement && state->Frame >= k_PlacementWarmupFrames;
 			const uint32_t framesAtCurrentPositions = usePlacement ? state->Frame - k_PlacementWarmupFrames : state->Frame;
 			GIPush push = {};
 			push.SizeFrameBounces = glm::uvec4(probeCount, rays, framesAtCurrentPositions, bounces);
-			push.Counts = glm::uvec4(lightCount, 0u, 0u, autoPlacement ? k_AutoRefresh : 0u);
+			push.Counts = glm::uvec4(lights->GetLightCount(), 0u, 0u, autoPlacement ? k_AutoRefresh : 0u);
 			if (adaptivePlacement)
 				push.Counts.w |= usePlacement ? k_UsePlacement : k_MeasureError;
 			push.SkyRadiance = glm::vec4(glm::vec3(0.35f, 0.5f, 0.8f) * environmentIntensity, 0.0f);

@@ -54,6 +54,7 @@ namespace Lux {
 	struct ProjectSceneRendererSettings;
 	class RenderScene;
 	class PathTraceLightBuffer;
+	struct PackedPathTraceLights;
 	class TextureStreamingCache;
 	struct StaticMeshRenderProxy;
 
@@ -2130,6 +2131,9 @@ namespace Lux {
 		Ref<Image2D> m_PathTraceAccumImage;         // RGBA32F running mean
 		Ref<Image2D> m_PathTraceImage;              // RGBA16F, copied into scene colour
 		Ref<PathTraceLightBuffer> m_PathTraceLights;
+		Ref<PackedPathTraceLights> m_FrameAnalyticRayTracingLights;
+		bool m_FrameAnalyticPowerSampling = false;
+		Ref<PackedPathTraceLights> GetAnalyticRayTracingLights();
 		Ref<LightmapData> m_Lightmap;
 		using LightmapRectKey = std::pair<uint64_t, uint32_t>;
 		struct LightmapRectKeyHasher

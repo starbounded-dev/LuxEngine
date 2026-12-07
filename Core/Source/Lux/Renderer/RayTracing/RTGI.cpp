@@ -760,7 +760,7 @@ namespace Lux {
 		GetOrCreatePassProfile("RTReflectionsPass").GPUActive = true;
 
 		const auto instanceSnapshot = GetRayTracingInstances();
-		std::vector<glm::vec4> lights = PackLights(m_SceneData.SceneLightEnvironment, m_Options.PathTracerPowerLightSampling);
+		const auto lights = GetAnalyticRayTracingLights();
 		const uint32_t width = m_ViewportWidth, height = m_ViewportHeight;
 		const uint32_t rays = std::clamp(m_Options.RTReflectionRays, 1u, 16u);
 		const float cutoff = std::clamp(m_Options.RTReflectionRoughnessCutoff, 0.0f, 1.0f);
@@ -779,18 +779,17 @@ namespace Lux {
 		Ref<Image2D> result = denoise ? m_RTReflDenoisedResult : m_RTReflResult;
 		const PathTraceEnvParams envParams = PreparePathTraceEnvironment(m_RTReflPass);
 
-		Renderer::Submit([=, lights = std::move(lights)]() mutable
+		Renderer::Submit([=]() mutable
 		{
 			scene->RT_Update(cb, instanceSnapshot->Instances);
 			if (!scene->IsValid() || !sceneColor)
 				return;
-			const uint32_t lightCount = PathTraceLightCount(lights);
-			if (!lightBuffer->RT_Upload(*cb, std::move(lights)))
+			if (!lightBuffer->RT_Upload(*cb, lights))
 				return;
 
 			RTGITracePush push = {};
 			push.SizeFrameBounces = glm::uvec4(width, height, frame, 0u);
-			push.Counts = glm::uvec4(lightCount, 0u, rays, std::bit_cast<uint32_t>(cutoff));
+			push.Counts = glm::uvec4(lights->GetLightCount(), 0u, rays, std::bit_cast<uint32_t>(cutoff));
 			ApplyPathTraceEnvironment(push, envParams);
 			push.Counts.y |= reflectionFlags;
 			const glm::uvec3 groups((width + 7u) / 8u, (height + 7u) / 8u, 1u);
@@ -1091,8 +1090,8 @@ namespace Lux {
 		const auto& instances = instanceSnapshot->Instances;
 		if (std::none_of(instances.begin(), instances.end(), [](const auto& instance) { return instance.Refractive; }))
 			return;
-		auto lights = PackLights(m_SceneData.SceneLightEnvironment, m_Options.PathTracerPowerLightSampling);
-		if (lights.empty() || !EnsureRTCaustics())
+		const auto lights = GetAnalyticRayTracingLights();
+		if (lights->Rows.empty() || !EnsureRTCaustics())
 			return;
 		ApplyRTTuning();
 
@@ -1135,18 +1134,17 @@ namespace Lux {
 		Renderer::Submit([cb = m_CommandBuffer, scene = m_RayTracingScene, clear = m_RTCausticClear,
 			trace = m_RTCausticTrace, resolve = m_RTCausticResolve, result = m_RTCausticResult, sceneColor,
 			lightBuffer = m_PathTraceLights, envParams, centre, radius, directionalDistance, width, height, photons,
-			instanceSnapshot, lights = std::move(lights)]() mutable
+			instanceSnapshot, lights]() mutable
 		{
 			scene->RT_Update(cb, instanceSnapshot->Instances);
 			if (!scene->IsValid() || !sceneColor)
 				return;
-			const uint32_t lightCount = PathTraceLightCount(lights);
-			if (!lightBuffer->RT_Upload(*cb, std::move(lights)))
+			if (!lightBuffer->RT_Upload(*cb, lights))
 				return;
 
 			RTGITracePush push = {};
 			push.SizeFrameBounces = glm::uvec4(width, height, 0u, photons);
-			push.Counts = glm::uvec4(lightCount, 32u, 0u, 0u);
+			push.Counts = glm::uvec4(lights->GetLightCount(), 32u, 0u, 0u);
 			ApplyPathTraceEnvironment(push, envParams);
 			push.SkyRadiance = glm::vec4(centre, radius);
 			push.GroundRadiance.x = directionalDistance;
@@ -1249,7 +1247,7 @@ namespace Lux {
 		GetOrCreatePassProfile("RTGITrace").GPUActive = true;
 
 		const auto instanceSnapshot = GetRayTracingInstances();
-		std::vector<glm::vec4> lights = PackLights(m_SceneData.SceneLightEnvironment, m_Options.PathTracerPowerLightSampling);
+		const auto lights = GetAnalyticRayTracingLights();
 		const uint32_t bounces = std::clamp(m_Options.RTGIBounces, 1u, 4u);
 		const float environmentIntensity = m_FrameEnvironment.EnvironmentIntensity;
 		const PathTraceEnvParams envParams = PreparePathTraceEnvironment(nrd ? nrd->Trace : m_RTGITracePass);
@@ -1294,8 +1292,8 @@ namespace Lux {
 		signatureHasher.AddValue(envParams.FogMedium);
 		signatureHasher.AddValue(envParams.FogAlbedo);
 		signatureHasher.AddValue(envParams.FogCenter);
-		if (!lights.empty())
-			signatureHasher.Add(lights.data(), lights.size() * sizeof(glm::vec4));
+		if (!lights->Rows.empty())
+			signatureHasher.Add(lights->Rows.data(), lights->Rows.size() * sizeof(glm::vec4));
 		const uint64_t reuseSignature = signatureHasher.Get();
 		const auto view = m_SceneData.SceneCamera.ViewMatrix;
 		signatureHasher.AddValue(view);
@@ -1313,7 +1311,7 @@ namespace Lux {
 		Ref<Image2D> result = m_RTGIResult;
 		std::shared_ptr<RTGIState> state = m_RTGIState;
 
-		Renderer::Submit([=, lights = std::move(lights)]() mutable
+		Renderer::Submit([=]() mutable
 		{
 			// A native frame may already be queued when its predecessor fails.
 			if (nrd && nrd->Failed.load(std::memory_order_acquire))
@@ -1340,14 +1338,13 @@ namespace Lux {
 				return;
 			state->LastRenderedFrame = frameNumber;
 
-			const uint32_t lightCount = PathTraceLightCount(lights);
-			if (!lightBuffer->RT_Upload(*cb, std::move(lights)))
+			if (!lightBuffer->RT_Upload(*cb, lights))
 				return;
 
 			const glm::uvec3 groups((width + 7u) / 8u, (height + 7u) / 8u, 1u);
 			RTGITracePush tracePush = {};
 			tracePush.SizeFrameBounces = glm::uvec4(width, height, nrd ? static_cast<uint32_t>(frameNumber) : state->Frame, bounces);
-			tracePush.Counts = glm::uvec4(lightCount, 0u, 0u, nrd || temporalPasses[0] ? 1u : historyLength);
+			tracePush.Counts = glm::uvec4(lights->GetLightCount(), 0u, 0u, nrd || temporalPasses[0] ? 1u : historyLength);
 			tracePush.SkyRadiance = glm::vec4(glm::vec3(0.35f, 0.5f, 0.8f) * environmentIntensity, 0.0f);
 			tracePush.GroundRadiance = glm::vec4(glm::vec3(0.12f, 0.1f, 0.09f) * environmentIntensity, 0.0f);
 			ApplyPathTraceEnvironment(tracePush, envParams);
