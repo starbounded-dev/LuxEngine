@@ -374,6 +374,33 @@ namespace Lux {
 
 	}
 
+	uint64_t RayTracingScene::RT_GetGeometrySignature(const std::vector<InstanceInput>& instances)
+	{
+		// Transform, material and pose updates keep the same submesh keys.
+		if (std::equal(m_ObservedGeometryKeys.begin(), m_ObservedGeometryKeys.end(), instances.begin(), instances.end(),
+			[](const SubmeshKey& key, const InstanceInput& input) { return key == KeyOf(input); }))
+			return m_ObservedGeometrySignature;
+
+		std::vector<SubmeshKey> keys;
+		keys.reserve(instances.size());
+		for (const InstanceInput& input : instances)
+			keys.push_back(KeyOf(input));
+		m_ObservedGeometryKeys = keys;
+
+		// Geometry identity ignores instance order and duplicate submeshes.
+		std::sort(keys.begin(), keys.end(), [](const SubmeshKey& a, const SubmeshKey& b)
+		{
+			return std::tie(a.Source, a.Submesh, a.Variant) < std::tie(b.Source, b.Submesh, b.Variant);
+		});
+		keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
+		uint64_t geometrySignature = k_GeometryHashSeed;
+		for (const SubmeshKey& key : keys)
+			geometrySignature = HashValue(HashValue(HashValue(geometrySignature, key.Source), key.Submesh), key.Variant);
+
+		m_ObservedGeometrySignature = geometrySignature;
+		return geometrySignature;
+	}
+
 	uint64_t RayTracingScene::RT_Update(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
@@ -389,17 +416,8 @@ namespace Lux {
 		tuning.UpdateTLAS = (bits & 4u) != 0;
 
 		// Which meshes are present decides the geometry; transforms and materials only the TLAS; a skin pose only the skinned BLAS.
-		uint64_t geometrySignature = 1469598103934665603ull;
+		const uint64_t geometrySignature = RT_GetGeometrySignature(instances);
 		uint64_t poseSignature = 1469598103934665603ull;
-		{
-			std::vector<SubmeshKey> keys;
-			for (const InstanceInput& input : instances)
-				keys.push_back(KeyOf(input));
-			std::sort(keys.begin(), keys.end(), [](const SubmeshKey& a, const SubmeshKey& b) { return std::tie(a.Source, a.Submesh, a.Variant) < std::tie(b.Source, b.Submesh, b.Variant); });
-			keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
-			for (const SubmeshKey& key : keys)
-				geometrySignature = HashValue(HashValue(HashValue(geometrySignature, key.Source), key.Submesh), key.Variant);
-		}
 		uint64_t instanceSignature = HashValue(1469598103934665603ull, static_cast<uint32_t>(instances.size()));
 		for (const InstanceInput& input : instances)
 		{
