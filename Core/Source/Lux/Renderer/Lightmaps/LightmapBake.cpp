@@ -111,6 +111,30 @@ namespace Lux {
 			return value;
 		}
 
+		uint16_t PackLightmapHalf(float value)
+		{
+			constexpr uint32_t minNormal = std::bit_cast<uint32_t>(0x1p-14f);
+			constexpr uint32_t minRoundedSubnormal = std::bit_cast<uint32_t>(0x1p-25f);
+			constexpr uint32_t overflowThreshold = std::bit_cast<uint32_t>(65520.0f);
+			constexpr uint32_t exponentBiasDifference = (127u - 15u) << 23;
+			constexpr uint32_t roundingBit = 1u << 12;
+			const uint32_t bits = std::bit_cast<uint32_t>(value);
+			const uint32_t magnitude = bits & 0x7fffffffu;
+			const uint32_t sign = (bits >> 16) & 0x8000u;
+			// Match GLM's round-to-nearest with midpoint rounding away from zero.
+			if (magnitude < minNormal)
+			{
+				if (magnitude < minRoundedSubnormal)
+					return static_cast<uint16_t>(sign);
+				const uint32_t mantissa = (magnitude & 0x007fffffu) | 0x00800000u;
+				const uint32_t shift = (minNormal >> 23) + 13 - (magnitude >> 23);
+				return static_cast<uint16_t>(sign | ((mantissa + (1u << (shift - 1))) >> shift));
+			}
+			if (magnitude >= overflowThreshold)
+				return glm::packHalf1x16(value);
+			return static_cast<uint16_t>(sign | ((magnitude - exponentBiasDifference + roundingBit) >> 13));
+		}
+
 		// Edge-aware a-trous filter over the baked atlas (covered texels only): four 5x5 iterations, taps 1, 2, 4 and 8 texels apart, weighted by
 		// the texel's world normal and position (so it never blurs across geometry or UV seams) and by luminance relative to its own level
 		// (so shadow edges survive). Run on the CPU once, after the bake is read back.
@@ -879,12 +903,13 @@ namespace Lux {
 			result->Height = size;
 			result->Entries = std::move(bake.Entries);
 			result->Texels.resize(texelCount * 4);
+			const uint16_t opaqueAlpha = glm::packHalf1x16(1.0f);
 			for (size_t i = 0; i < texelCount; i++)
 			{
-				result->Texels[i * 4 + 0] = glm::packHalf1x16(radiance[i].r);
-				result->Texels[i * 4 + 1] = glm::packHalf1x16(radiance[i].g);
-				result->Texels[i * 4 + 2] = glm::packHalf1x16(radiance[i].b);
-				result->Texels[i * 4 + 3] = glm::packHalf1x16(1.0f);
+				result->Texels[i * 4 + 0] = PackLightmapHalf(radiance[i].r);
+				result->Texels[i * 4 + 1] = PackLightmapHalf(radiance[i].g);
+				result->Texels[i * 4 + 2] = PackLightmapHalf(radiance[i].b);
+				result->Texels[i * 4 + 3] = opaqueAlpha;
 			}
 
 			const std::filesystem::path path = m_Scene ? LightmapData::SavePathForScene(m_Scene->GetName()) : std::filesystem::path();
