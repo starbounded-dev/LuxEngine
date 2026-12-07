@@ -261,8 +261,14 @@ namespace Lux {
 					input.Roughness = material->GetRoughness();
 					const auto& surface = material->GetSurfaceParameters();
 					input.Refractive = material->IsTransparent() && surface.Transmission > 0.0f && surface.IOR > 1.001f;
-					const glm::vec3 emissionColor = glm::clamp(surface.EmissiveColor, glm::vec3(0.0f), glm::vec3(1.0f));
-					input.Emission = glm::pow(emissionColor, glm::vec3(2.2f)) * std::max(material->GetEmission(), 0.0f);
+					const float emission = std::max(material->GetEmission(), 0.0f);
+					if (emission == 0.0f && !glm::any(glm::isnan(surface.EmissiveColor)))
+						input.Emission = glm::vec3(emission);
+					else
+					{
+						const glm::vec3 emissionColor = glm::clamp(surface.EmissiveColor, glm::vec3(0.0f), glm::vec3(1.0f));
+						input.Emission = glm::pow(emissionColor, glm::vec3(2.2f)) * emission;
+					}
 				}
 				if (gpuRow < gpuRows.size() && gpuRows[gpuRow].InstanceID != InvalidGPUSceneInstanceID
 					&& GetGPUSceneSubmeshIndex(gpuRows[gpuRow].Data) == submeshIndex)
