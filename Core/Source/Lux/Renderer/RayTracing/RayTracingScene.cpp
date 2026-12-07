@@ -640,6 +640,7 @@ namespace Lux {
 
 			BLASRecord record;
 			record.Structure = structures[i];
+			record.DeviceAddress = api.GetAccelerationStructureHandle(*record.Structure);
 			record.VertexBase = pending[i].VertexBase;
 			record.IndexBase = pending[i].IndexBase;
 			record.VertexCount = pending[i].VertexCount;
@@ -836,6 +837,7 @@ namespace Lux {
 						continue;
 					api.CmdCopyAccelerationStructure(*commands, *compact, *batch.Sources[i], nri::CopyMode::COMPACT);
 					it->second.Structure = compact;
+					it->second.DeviceAddress = api.GetAccelerationStructureHandle(*compact);
 					retired.push_back(batch.Sources[i]);
 					bytesBefore += memory.size;
 					bytesAfter += sizes[i];
@@ -930,7 +932,7 @@ namespace Lux {
 			if (input.AlphaTested)
 				flags |= nri::TopLevelInstanceBits::FORCE_NON_OPAQUE;
 			instance.flags = flags;
-			instance.accelerationStructureHandle = blas.Structure ? api.GetAccelerationStructureHandle(*blas.Structure) : 0;
+			instance.accelerationStructureHandle = blas.DeviceAddress;
 
 			GPUInstance& gpu = gpuInstances[i];
 			const glm::vec4 worldRow0(input.ObjectToWorld[0][0], input.ObjectToWorld[1][0], input.ObjectToWorld[2][0], input.ObjectToWorld[3][0]);

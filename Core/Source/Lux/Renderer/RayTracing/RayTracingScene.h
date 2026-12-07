@@ -153,6 +153,7 @@ namespace Lux {
 		struct BLASRecord
 		{
 			nri::AccelerationStructure* Structure = nullptr;
+			uint64_t DeviceAddress = 0;
 			uint32_t VertexBase = 0;
 			uint32_t IndexBase = 0;
 			uint32_t VertexCount = 0;
