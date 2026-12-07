@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cstring>
 #include <span>
 #include <tuple>
@@ -498,8 +499,9 @@ namespace Lux {
 		}
 
 		const bool rebuiltBLAS = geometryChanged || (poseChanged && !tuning.RefitSkinned);
+		const bool refitBLAS = !rebuiltBLAS && poseChanged;
 		if ((rebuiltBLAS && !BuildGeometry(cb, instances)) ||
-			(!rebuiltBLAS && poseChanged && !RefitSkinned(cb, instances)))
+			(refitBLAS && !RefitSkinned(cb, instances)))
 		{
 			if (rebuiltBLAS)
 				m_GeometrySignature = 0;
@@ -510,7 +512,7 @@ namespace Lux {
 		m_GeometrySignature = geometrySignature;
 		m_PoseSignature = poseSignature;
 		const bool wasValid = IsValid();
-		if (!BuildTLAS(cb, instances, rebuiltBLAS, compacted, sameGeometryOrder, tuning))
+		if (!BuildTLAS(cb, instances, rebuiltBLAS, compacted, sameGeometryOrder, refitBLAS, tuning))
 		{
 			ReleaseTLAS();
 			return wasValid ? ++m_Revision : m_Revision;
@@ -867,7 +869,8 @@ namespace Lux {
 		return swapped;
 	}
 
-	bool RayTracingScene::BuildTLAS(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances, bool geometryRebuilt, bool forceRebuild, bool sameGeometryOrder, const Tuning& tuning)
+	bool RayTracingScene::BuildTLAS(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances, bool geometryRebuilt, bool forceRebuild,
+		bool sameGeometryOrder, bool blasRefit, const Tuning& tuning)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		const NRIInterface& api = RHIDevice::API();
@@ -920,6 +923,7 @@ namespace Lux {
 		// With the same ordered keys, only a BLAS rebuild or compaction changes these fields.
 		const bool reuseInstanceGeometry = sameGeometryOrder && m_TLASBuilt && count == m_InstanceCount
 			&& !geometryRebuilt && !forceRebuild;
+		bool descriptorsChanged = !reuseInstanceGeometry;
 		uint32_t emitterOrdinal = 0;
 		NormalBasisCache normalBasis;
 		for (uint32_t i = 0; i < count; i++)
@@ -941,17 +945,22 @@ namespace Lux {
 			nri::TopLevelInstanceBits flags = nri::TopLevelInstanceBits::TRIANGLE_CULL_DISABLE;
 			if (input.AlphaTested)
 				flags |= nri::TopLevelInstanceBits::FORCE_NON_OPAQUE;
-			instance.flags = flags;
 
 			const glm::vec4 worldRow0(input.ObjectToWorld[0][0], input.ObjectToWorld[1][0], input.ObjectToWorld[2][0], input.ObjectToWorld[3][0]);
 			const glm::vec4 worldRow1(input.ObjectToWorld[0][1], input.ObjectToWorld[1][1], input.ObjectToWorld[2][1], input.ObjectToWorld[3][1]);
 			const glm::vec4 worldRow2(input.ObjectToWorld[0][2], input.ObjectToWorld[1][2], input.ObjectToWorld[2][2], input.ObjectToWorld[3][2]);
 			// The first three components of each world row are independent of translation.
 			constexpr size_t basisRowBytes = 3 * sizeof(float);
-			if (i >= cachedCount ||
+			const bool basisChanged = i >= cachedCount ||
 				std::memcmp(&worldRow0, &gpu.WorldRow0, basisRowBytes) != 0 ||
 				std::memcmp(&worldRow1, &gpu.WorldRow1, basisRowBytes) != 0 ||
-				std::memcmp(&worldRow2, &gpu.WorldRow2, basisRowBytes) != 0)
+				std::memcmp(&worldRow2, &gpu.WorldRow2, basisRowBytes) != 0;
+			descriptorsChanged = descriptorsChanged || basisChanged || instance.flags != flags
+				|| std::bit_cast<uint32_t>(worldRow0.w) != std::bit_cast<uint32_t>(gpu.WorldRow0.w)
+				|| std::bit_cast<uint32_t>(worldRow1.w) != std::bit_cast<uint32_t>(gpu.WorldRow1.w)
+				|| std::bit_cast<uint32_t>(worldRow2.w) != std::bit_cast<uint32_t>(gpu.WorldRow2.w);
+			instance.flags = flags;
+			if (basisChanged)
 			{
 				const glm::mat3& inverse = normalBasis.GetInverse(input.ObjectToWorld);
 				gpu.NormalRow0 = glm::vec4(inverse[0], 0.0f);
@@ -972,12 +981,15 @@ namespace Lux {
 		}
 		const uint32_t instanceBytes = count * static_cast<uint32_t>(sizeof(GPUInstance));
 		EnsureCapacity(m_InstanceBuffer, instanceBytes);
-		if (!cb->RT_WriteBuffer(m_TLASInstanceBuffer, topLevelInstances.data(), count * sizeof(nri::TopLevelInstance)) ||
+		if ((descriptorsChanged && !cb->RT_WriteBuffer(m_TLASInstanceBuffer, topLevelInstances.data(), count * sizeof(nri::TopLevelInstance))) ||
 			!cb->RT_WriteBuffer(m_InstanceBuffer->GetBuffer(), gpuInstances.data(), instanceBytes))
 		{
 			LUX_CORE_ERROR_TAG("Renderer", "[RT] Failed to upload TLAS instances");
 			return false;
 		}
+		if (!descriptorsChanged && !blasRefit)
+			return true;
+
 		cb->RT_RequireBufferState(m_TLASInstanceBuffer.GetTracked(), ResourceState::AccelStructBuildInput);
 
 		// A refit keeps the tree and only moves its bounds: valid while the instance count and every BLAS stay the same.

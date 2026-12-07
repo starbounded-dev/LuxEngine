@@ -37,8 +37,8 @@ namespace Lux {
 	// per-instance material and normal matrix). Opt-in (path tracer, ray-traced GI); never built while
 	// no ray-traced feature is on, and only when RHIDevice::SupportsRayQuery().
 	//
-	// Geometry is rebuilt when the set of meshes changes and the TLAS when any instance transform or
-	// material changes, both from RT_Update on the render thread, recorded on the frame command buffer.
+	// Geometry and instance updates run in RT_Update on the render thread. A TLAS update follows changes
+	// to instance descriptors or BLAS bounds. Shading-only edits update the shader instance table.
 	// Each skinned instance has its own BLAS. Memory the GPU may still read is freed through
 	// Renderer::SubmitResourceFree.
 	class RayTracingScene : public RHIAccelerationStructure
@@ -179,7 +179,8 @@ namespace Lux {
 		void EnsureCapacity(Ref<StorageBuffer> buffer, uint32_t bytes);
 		nri::Buffer* EnsureBLASScratch(uint64_t bytes);
 		bool BuildGeometry(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances);
-		bool BuildTLAS(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances, bool geometryRebuilt, bool forceRebuild, bool sameGeometryOrder, const Tuning& tuning);
+		bool BuildTLAS(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances, bool geometryRebuilt, bool forceRebuild,
+			bool sameGeometryOrder, bool blasRefit, const Tuning& tuning);
 		bool RefitSkinned(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances);
 		bool ProcessCompaction(Ref<RenderCommandBuffer> cb); // true when a BLAS was swapped (the TLAS must be rebuilt)
 		void ReleaseGeometry();

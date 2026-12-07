@@ -1631,7 +1631,7 @@ Each item has its own `SceneRendererOptions` switch and its own check in `tests/
   Search every shader before reserving a binding.
 - **Reservoirs, history and path states live in GPU-only images / storage buffers**, ping-ponged by frame parity (two `ComputePass` instances per kernel); never host-visible buffers.
 - **`TracePath` is `TraceBounces` over a `PathState`**, so a path can be suspended and resumed (the wavefront experiment). Per-path random state travels with the path: a resumed path equals an uninterrupted one.
-- **Acceleration-structure tuning** (`RayTracingScene::Tuning`, set per pass from the options): skinned instances key their BLAS by entity and track the pose hash apart (a new pose is an in-place `ALLOW_UPDATE` build); static BLASes are built `ALLOW_COMPACTION`, sizes are read back `k_CompactionDelay` updates later (no stall) and the BLAS is copied (`COMPACT`) and swapped, after which the TLAS is rebuilt; the TLAS is `ALLOW_UPDATE` and refit when only transforms or material rows changed.
+- **Acceleration-structure tuning** (`RayTracingScene::Tuning`, set per pass from the options): skinned instances key their BLAS by entity and track the pose hash apart. A new pose updates the BLAS in place with `ALLOW_UPDATE`. Static BLASes use `ALLOW_COMPACTION`. The renderer reads their compacted sizes after `k_CompactionDelay` updates, copies and swaps the BLASes, then rebuilds the TLAS. The TLAS is `ALLOW_UPDATE` and can refit for transform or cutout flag changes and updated BLAS bounds. Material edits that keep the instance descriptor unchanged update only the shader instance buffer.
 
 ### Ray-traced GI (opt-in, RT-only)
 
