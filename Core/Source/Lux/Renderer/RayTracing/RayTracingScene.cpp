@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <span>
 #include <tuple>
 #include <unordered_set>
 
@@ -530,19 +531,17 @@ namespace Lux {
 				ReportInvalidGeometry(*key.Source, "The submesh references unavailable triangle indices.");
 				return false;
 			}
-			// Index (triangle) k covers scalar indices 3k..3k+2; BaseIndex is in scalar indices.
-			for (uint32_t i = 0; i < submesh.IndexCount; i++)
+			// Index stores three packed uint32_t values. Validate local indices before upload.
+			const auto sourceBytes = std::as_bytes(std::span(sourceIndices));
+			const size_t start = indices.size();
+			indices.resize(start + submesh.IndexCount);
+			const auto appended = std::span(indices).subspan(start);
+			if (!appended.empty())
+				std::memcpy(appended.data(), sourceBytes.data() + static_cast<size_t>(submesh.BaseIndex) * sizeof(uint32_t), appended.size_bytes());
+			if (std::any_of(appended.begin(), appended.end(), [&](uint32_t index) { return index >= submesh.VertexCount; }))
 			{
-				const size_t scalar = static_cast<size_t>(submesh.BaseIndex) + i;
-				const Index& triangle = sourceIndices[scalar / 3];
-				const size_t corner = scalar % 3;
-				const uint32_t value = corner == 0 ? triangle.V1 : (corner == 1 ? triangle.V2 : triangle.V3);
-				if (value >= submesh.VertexCount)
-				{
-					ReportInvalidGeometry(*key.Source, "A triangle index is outside the submesh's vertex range.");
-					return false;
-				}
-				indices.push_back(value);
+				ReportInvalidGeometry(*key.Source, "A triangle index is outside the submesh's vertex range.");
+				return false;
 			}
 			m_TriangleCount += submesh.IndexCount / 3;
 			pending.push_back(entry);
