@@ -174,7 +174,7 @@ namespace Lux {
 		};
 		static SubmeshKey KeyOf(const InstanceInput& input) { return { input.Source.Raw(), input.Submesh, input.Variant }; }
 		static constexpr uint64_t k_GeometryHashSeed = 1469598103934665603ull;
-		uint64_t RT_GetGeometrySignature(const std::vector<InstanceInput>& instances);
+		uint64_t RT_RecomputeGeometrySignature(const std::vector<InstanceInput>& instances);
 		void EnsureCapacity(Ref<StorageBuffer> buffer, uint32_t bytes);
 		nri::Buffer* EnsureBLASScratch(uint64_t bytes);
 		bool BuildGeometry(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances);

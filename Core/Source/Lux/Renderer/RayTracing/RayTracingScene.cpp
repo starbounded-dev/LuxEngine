@@ -413,13 +413,8 @@ namespace Lux {
 
 	}
 
-	uint64_t RayTracingScene::RT_GetGeometrySignature(const std::vector<InstanceInput>& instances)
+	uint64_t RayTracingScene::RT_RecomputeGeometrySignature(const std::vector<InstanceInput>& instances)
 	{
-		// Transform, material and pose updates keep the same submesh keys.
-		if (std::equal(m_ObservedGeometryKeys.begin(), m_ObservedGeometryKeys.end(), instances.begin(), instances.end(),
-			[](const SubmeshKey& key, const InstanceInput& input) { return key == KeyOf(input); }))
-			return m_ObservedGeometrySignature;
-
 		std::vector<SubmeshKey> keys;
 		keys.reserve(instances.size());
 		for (const InstanceInput& input : instances)
@@ -455,12 +450,14 @@ namespace Lux {
 		tuning.UpdateTLAS = (bits & 4u) != 0;
 
 		// Which meshes are present decides the geometry; transforms and materials only the TLAS; a skin pose only the skinned BLAS.
-		const uint64_t geometrySignature = RT_GetGeometrySignature(instances);
+		bool sameGeometryOrder = m_ObservedGeometryKeys.size() == instances.size();
 		uint64_t poseSignature = 1469598103934665603ull;
 		WordHasher64 instanceHasher;
 		instanceHasher.AddValue(static_cast<uint32_t>(instances.size()));
-		for (const InstanceInput& input : instances)
+		for (size_t i = 0; i < instances.size(); i++)
 		{
+			const InstanceInput& input = instances[i];
+			sameGeometryOrder = sameGeometryOrder && m_ObservedGeometryKeys[i] == KeyOf(input);
 			instanceHasher.AddValue(input.Source.Raw());
 			instanceHasher.AddValue(input.Submesh);
 			instanceHasher.AddValue(input.Variant);
@@ -477,6 +474,8 @@ namespace Lux {
 		}
 
 		const uint64_t instanceSignature = instanceHasher.Get();
+		// Transform, material and pose changes leave the observed submesh keys intact.
+		const uint64_t geometrySignature = sameGeometryOrder ? m_ObservedGeometrySignature : RT_RecomputeGeometrySignature(instances);
 		const bool geometryChanged = geometrySignature != m_GeometrySignature;
 		const bool poseChanged = poseSignature != m_PoseSignature;
 		const bool instancesChanged = instanceSignature != m_InstanceSignature;
