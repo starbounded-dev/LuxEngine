@@ -37,6 +37,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <cstring>
 
@@ -352,9 +353,18 @@ namespace Lux {
 		m_LightmapRectsSignature = 0;
 
 		// The upload batch works before the first frame and keeps an in-flight frame's atlas alive.
-		const std::vector<uint32_t> packed = lightmap->PackedForGPU();
-		const uint32_t bytes = static_cast<uint32_t>(packed.size() * sizeof(uint32_t));
-		m_LightmapAtlas = StorageBuffer::Create(bytes, m_LightmapAtlas->GetSpecification(), packed.data());
+		if constexpr (std::endian::native == std::endian::little)
+		{
+			// Each shader uvec2 reads the four RGBA16F channels in their existing byte order.
+			const uint32_t bytes = static_cast<uint32_t>(lightmap->Texels.size() * sizeof(uint16_t));
+			m_LightmapAtlas = StorageBuffer::Create(bytes, m_LightmapAtlas->GetSpecification(), lightmap->Texels.data());
+		}
+		else
+		{
+			const std::vector<uint32_t> packed = lightmap->PackedForGPU();
+			const uint32_t bytes = static_cast<uint32_t>(packed.size() * sizeof(uint32_t));
+			m_LightmapAtlas = StorageBuffer::Create(bytes, m_LightmapAtlas->GetSpecification(), packed.data());
+		}
 		if (m_GeometryPass->IsInputValid("LightmapAtlas"))
 			m_GeometryPass->SetInput("LightmapAtlas", m_LightmapAtlas);
 		LUX_CORE_INFO_TAG("Core", "[Lightmap] using {}x{} atlas with {} lit submeshes", lightmap->Width, lightmap->Height, lightmap->Entries.size());
