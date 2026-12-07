@@ -207,11 +207,9 @@ namespace Lux {
 			std::vector<nri::AccelerationStructure*> Sources;
 			std::vector<nri::BottomLevelGeometryDesc> Geometries;
 			uint64_t IssuedAt = 0;
-			uint64_t GeometrySignature = 0;
 		};
 		static SubmeshKey KeyOf(const InstanceInput& input) { return { input.Source.Raw(), input.Submesh, input.Variant }; }
-		static constexpr uint64_t k_GeometryHashSeed = 1469598103934665603ull;
-		uint64_t RT_RecomputeGeometrySignature(const std::vector<InstanceInput>& instances);
+		void RT_ObserveGeometry(const std::vector<InstanceInput>& instances);
 		void EnsureCapacity(Ref<StorageBuffer> buffer, uint32_t bytes);
 		nri::Buffer* EnsureBLASScratch(uint64_t bytes);
 		bool BuildGeometry(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances);
@@ -225,8 +223,10 @@ namespace Lux {
 		std::unordered_map<SubmeshKey, BLASRecord, SubmeshKeyHash> m_BLASes;
 		// The last input sequence may describe geometry whose BLAS build failed.
 		std::vector<SubmeshKey> m_ObservedGeometryKeys;
-		uint64_t m_ObservedGeometrySignature = k_GeometryHashSeed;
-		uint64_t m_GeometrySignature = 0;
+		std::unordered_map<SubmeshKey, uint64_t, SubmeshKeyHash> m_ObservedGeometryVisits;
+		uint64_t m_GeometryVisit = 0;
+		uint64_t m_ObservedGeometryRevision = 1;
+		uint64_t m_BuiltGeometryRevision = 0;
 		uint64_t m_InstanceSignature = 0;
 		uint64_t m_PoseSignature = 0;
 		uint64_t m_LastUpdateFrame = ~uint64_t{ 0 };

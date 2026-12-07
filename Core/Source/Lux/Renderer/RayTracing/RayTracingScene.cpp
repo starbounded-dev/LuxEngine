@@ -22,7 +22,6 @@
 #include <cstring>
 #include <limits>
 #include <span>
-#include <tuple>
 #include <unordered_set>
 
 namespace Lux {
@@ -447,26 +446,37 @@ namespace Lux {
 
 	}
 
-	uint64_t RayTracingScene::RT_RecomputeGeometrySignature(const std::vector<InstanceInput>& instances)
+	void RayTracingScene::RT_ObserveGeometry(const std::vector<InstanceInput>& instances)
 	{
-		std::vector<SubmeshKey> keys;
-		keys.reserve(instances.size());
+		const uint64_t visit = ++m_GeometryVisit;
+		m_ObservedGeometryKeys.clear();
+		m_ObservedGeometryKeys.reserve(instances.size());
+		size_t observedCount = 0;
+		bool membershipChanged = false;
 		for (const InstanceInput& input : instances)
-			keys.push_back(KeyOf(input));
-		m_ObservedGeometryKeys = keys;
-
-		// Geometry identity ignores instance order and duplicate submeshes.
-		std::sort(keys.begin(), keys.end(), [](const SubmeshKey& a, const SubmeshKey& b)
 		{
-			return std::tie(a.Source, a.Submesh, a.Variant) < std::tie(b.Source, b.Submesh, b.Variant);
-		});
-		keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
-		uint64_t geometrySignature = k_GeometryHashSeed;
-		for (const SubmeshKey& key : keys)
-			geometrySignature = HashValue(HashValue(HashValue(geometrySignature, key.Source), key.Submesh), key.Variant);
+			const SubmeshKey key = KeyOf(input);
+			const bool repeated = !m_ObservedGeometryKeys.empty() && m_ObservedGeometryKeys.back() == key;
+			m_ObservedGeometryKeys.push_back(key);
+			if (repeated)
+				continue;
 
-		m_ObservedGeometrySignature = geometrySignature;
-		return geometrySignature;
+			const auto [entry, inserted] = m_ObservedGeometryVisits.try_emplace(key, visit);
+			if (inserted || entry->second != visit)
+			{
+				entry->second = visit;
+				++observedCount;
+			}
+			membershipChanged |= inserted;
+		}
+
+		if (observedCount != m_ObservedGeometryVisits.size())
+		{
+			std::erase_if(m_ObservedGeometryVisits, [visit](const auto& entry) { return entry.second != visit; });
+			membershipChanged = true;
+		}
+		if (membershipChanged)
+			m_ObservedGeometryRevision++;
 	}
 
 	uint64_t RayTracingScene::RT_Update(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances)
@@ -509,8 +519,9 @@ namespace Lux {
 
 		const uint64_t instanceSignature = instanceHasher.Get();
 		// Transform, material and pose changes leave the observed submesh keys intact.
-		const uint64_t geometrySignature = sameGeometryOrder ? m_ObservedGeometrySignature : RT_RecomputeGeometrySignature(instances);
-		const bool geometryChanged = geometrySignature != m_GeometrySignature;
+		if (!sameGeometryOrder)
+			RT_ObserveGeometry(instances);
+		const bool geometryChanged = m_ObservedGeometryRevision != m_BuiltGeometryRevision;
 		const bool poseChanged = poseSignature != m_PoseSignature;
 		const bool instancesChanged = !sameGeometryOrder || instanceSignature != m_InstanceSignature;
 
@@ -525,7 +536,7 @@ namespace Lux {
 			ReleaseTLAS();
 			std::vector<GPUInstance>().swap(m_TLASGPUInstances);
 			std::vector<nri::TopLevelInstance>().swap(m_TLASBuildInstances);
-			m_GeometrySignature = geometrySignature;
+			m_BuiltGeometryRevision = m_ObservedGeometryRevision;
 			m_InstanceSignature = instanceSignature;
 			m_PoseSignature = poseSignature;
 			return ++m_Revision;
@@ -537,12 +548,12 @@ namespace Lux {
 			(refitBLAS && !RefitSkinned(cb, instances)))
 		{
 			if (rebuiltBLAS)
-				m_GeometrySignature = 0;
+				m_BuiltGeometryRevision = 0;
 			ReleaseTLAS();
 			return ++m_Revision;
 		}
 
-		m_GeometrySignature = geometrySignature;
+		m_BuiltGeometryRevision = m_ObservedGeometryRevision;
 		m_PoseSignature = poseSignature;
 		const bool wasValid = IsValid();
 		if (!BuildTLAS(cb, instances, rebuiltBLAS, compacted, sameGeometryOrder, refitBLAS, tuning))
@@ -729,7 +740,6 @@ namespace Lux {
 							barrier.globalNum = 1;
 							api.CmdBarrier(*commands, barrier);
 							batch.IssuedAt = m_LastUpdateFrame;
-							batch.GeometrySignature = 0; // set by RT_Update's caller flow below
 							m_Compactions.push_back(std::move(batch));
 						}
 						else

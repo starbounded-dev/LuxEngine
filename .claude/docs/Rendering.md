@@ -1532,6 +1532,8 @@ GPU runs. With every ray-traced option off the frame is bit-identical to before 
   a snapshot's arrays only when the pool owns the sole reference. A backlog that holds every pool entry gets a
   separate snapshot, so submission can proceed without waiting.
   `RT_Update` records builds on the render thread. Skinned meshes use per-instance geometry and in-place pose refits.
+  A changed instance order rechecks the distinct geometry keys. Only a membership change advances the geometry
+  revision that triggers a BLAS rebuild.
   Its `StorageBuffer`s are stable objects that `Resize` in place, so descriptor sets rebake by themselves.
   Vertex/index and TLAS instance uploads use the render command buffer's staging path and
   transition to `AccelStructBuildInput` before a build or refit. The build barrier orders traversal,
