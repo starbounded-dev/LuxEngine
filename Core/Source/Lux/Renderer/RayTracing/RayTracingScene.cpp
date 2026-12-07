@@ -90,28 +90,6 @@ namespace Lux {
 			return buffer;
 		}
 
-		// The material a submesh of this proxy draws with, as RenderScene resolves it.
-		Ref<MaterialAsset> ResolveMaterial(const StaticMeshRenderProxy& proxy, uint32_t materialIndex)
-		{
-			AssetHandle handle = 0;
-			if (proxy.MaterialTable)
-			{
-				if (proxy.MaterialTable->HasMaterial(materialIndex))
-					handle = proxy.MaterialTable->GetMaterial(materialIndex);
-				else if (proxy.MaterialTable->GetMaterials().size() == 1 && proxy.MaterialTable->HasMaterial(0))
-					handle = proxy.MaterialTable->GetMaterial(0);
-			}
-			if (!handle && proxy.StaticMesh)
-			{
-				Ref<MaterialTable> table = proxy.StaticMesh->GetMaterials();
-				if (table && table->HasMaterial(materialIndex))
-					handle = table->GetMaterial(materialIndex);
-			}
-			if (!handle && proxy.MeshSource && materialIndex < proxy.MeshSource->GetMaterials().size())
-				handle = proxy.MeshSource->GetMaterials()[materialIndex];
-			return handle ? AssetManager::GetAsset<MaterialAsset>(handle) : nullptr;
-		}
-
 	}
 
 	RayTracingScene::RayTracingScene()
@@ -255,7 +233,8 @@ namespace Lux {
 					input.PoseHash = proxy->SkinPaletteHash;
 					input.SkinPalette = skinPalette;
 				}
-				if (Ref<MaterialAsset> material = ResolveMaterial(*proxy, submesh.MaterialIndex))
+				const AssetHandle materialHandle = proxy->ResolveMaterialHandle(submesh.MaterialIndex);
+				if (Ref<MaterialAsset> material = materialHandle ? AssetManager::GetAsset<MaterialAsset>(materialHandle) : nullptr)
 				{
 					input.Albedo = material->GetAlbedoColor();
 					input.Metalness = material->GetMetalness();

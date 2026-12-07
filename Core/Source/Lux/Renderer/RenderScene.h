@@ -34,6 +34,7 @@ namespace Lux {
 		Ref<MaterialTable> MaterialTable;
 		// StaticMesh's own table. A StaticMesh sets it only when constructed, and StaticMesh keeps it alive.
 		const ::Lux::MaterialTable* MeshMaterialTable = nullptr;
+		AssetHandle ResolveMaterialHandle(uint32_t materialIndex) const;
 
 		glm::mat4 WorldTransform{ 1.0f };
 		BoundingSphere WorldBounds;
