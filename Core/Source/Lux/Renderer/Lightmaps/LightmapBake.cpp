@@ -40,6 +40,7 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <iterator>
 #include <limits>
 
 namespace Lux {
@@ -176,21 +177,48 @@ namespace Lux {
 				int Last;
 			};
 			const int dimension = static_cast<int>(size);
+			struct CoveredRow
+			{
+				int Y;
+				int FirstX;
+				int EndX;
+			};
+			std::vector<CoveredRow> coveredRows;
+			coveredRows.reserve(size);
+			const auto isCovered = [](uint8_t value) { return value != 0; };
+			for (int y = 0; y < dimension; y++)
+			{
+				const auto begin = covered.cbegin() + static_cast<size_t>(y) * size;
+				const auto end = begin + size;
+				const auto first = std::find_if(begin, end, isCovered);
+				if (first == end)
+					continue;
+				const auto last = std::find_if(std::make_reverse_iterator(end), std::make_reverse_iterator(first), isCovered);
+				coveredRows.push_back({ y, static_cast<int>(first - begin), static_cast<int>(last.base() - begin) });
+			}
 			std::vector<TapRange> tapRanges(size);
-			for (const int step : { 1, 2, 4, 8 })
+			constexpr std::array steps = { 1, 2, 4, 8 };
+			// Skipped texels stay in the original buffer, which is returned after an even number of swaps.
+			static_assert(steps.size() % 2 == 0);
+			for (const int step : steps)
 			{
 				// The two axes share the same bounds in a square atlas.
 				for (int coordinate = 0; coordinate < dimension; coordinate++)
 					tapRanges[coordinate] = { -std::min(2, coordinate / step), std::min(2, (dimension - 1 - coordinate) / step) };
 
 				// Each covered texel contributes to several taps at this scale.
-				for (size_t i = 0; i < radiance.size(); i++)
-					if (covered[i])
-						luminances[i] = luminance(radiance[i]);
-
-				for (int y = 0; y < dimension; y++)
+				for (const CoveredRow& row : coveredRows)
 				{
-					for (int x = 0; x < dimension; x++)
+					const size_t rowOffset = static_cast<size_t>(row.Y) * size;
+					for (size_t i = rowOffset + row.FirstX, end = rowOffset + row.EndX; i < end; i++)
+						if (covered[i])
+							luminances[i] = luminance(radiance[i]);
+				}
+
+				for (const CoveredRow& row : coveredRows)
+				{
+					const int y = row.Y;
+					for (int x = row.FirstX; x < row.EndX; x++)
 					{
 						const size_t index = static_cast<size_t>(y) * size + x;
 						if (!covered[index])
@@ -205,10 +233,10 @@ namespace Lux {
 						float weightSum = 0.0f;
 						for (int dy = tapRanges[y].First; dy <= tapRanges[y].Last; dy++)
 						{
-							const size_t row = static_cast<size_t>(y + dy * step) * size;
+							const size_t tapRowOffset = static_cast<size_t>(y + dy * step) * size;
 							for (int dx = tapRanges[x].First; dx <= tapRanges[x].Last; dx++)
 							{
-								const size_t other = row + (x + dx * step);
+								const size_t other = tapRowOffset + (x + dx * step);
 								if (!covered[other])
 									continue;
 								const float normalDot = std::max(glm::dot(n0, glm::vec3(texels[other].Normal)), 0.0f);
