@@ -329,65 +329,78 @@ namespace Lux {
 				return false;
 			}
 
-			for (uint32_t v = 0; v < submesh.VertexCount; v++)
+			const auto append = [&]<bool Skinned>(const auto& sourceData)
 			{
-				const size_t index = static_cast<size_t>(submesh.BaseVertex) + v;
-				glm::vec3 position, normal;
-				glm::vec2 uv;
-				if (sourceVertices.empty())
+				const size_t start = vertices.size();
+				if constexpr (Skinned)
+					vertices.resize(start + submesh.VertexCount);
+				const auto* matrices = Skinned ? palette->Matrices.data() : nullptr;
+				const size_t boneCount = Skinned ? palette->Matrices.size() : 0;
+				for (size_t index = submesh.BaseVertex; index < end; ++index)
 				{
-					const PackedVertex& vertex = packedVertices[index];
-					position = vertex.Position;
-					normal = vertex.GetNormal();
-					uv = vertex.Texcoord;
-				}
-				else
-				{
-					const Vertex& vertex = sourceVertices[index];
-					position = vertex.Position;
-					normal = vertex.Normal;
-					uv = vertex.Texcoord;
-				}
-				if (palette)
-				{
-					// Linear blend skinning, as Skinning.glsl: the weighted sum of the palette matrices.
-					glm::mat4 blended(0.0f);
-					float weightSum = 0.0f;
-					const BoneInfluence& influence = influences[index];
-					const size_t boneCount = palette->Matrices.size();
-					if (influence.Weights[1] == 0.0f && influence.Weights[2] == 0.0f && influence.Weights[3] == 0.0f)
-					{
-						const uint32_t bone = influence.BoneInfoIndices[0];
-						const float weight = influence.Weights[0];
-						if (weight > 1e-6f && bone < boneCount)
-						{
-							blended += palette->Matrices[bone] * weight;
-							weightSum = weight;
-						}
-					}
+					const auto& vertex = sourceData[index];
+					glm::vec3 position = vertex.Position;
+					glm::vec3 normal;
+					if constexpr (requires { vertex.GetNormal(); })
+						normal = vertex.GetNormal();
 					else
+						normal = vertex.Normal;
+
+					if constexpr (Skinned)
 					{
-						for (int i = 0; i < 4; i++)
+						// Linear blend skinning, as Skinning.glsl: the weighted sum of the palette matrices.
+						glm::mat4 blended(0.0f);
+						float weightSum = 0.0f;
+						const BoneInfluence& influence = influences[index];
+						if (influence.Weights[1] == 0.0f && influence.Weights[2] == 0.0f && influence.Weights[3] == 0.0f)
 						{
-							const uint32_t bone = influence.BoneInfoIndices[i];
-							const float weight = influence.Weights[i];
-							if (weight > 0.0f && bone < boneCount)
+							const uint32_t bone = influence.BoneInfoIndices[0];
+							const float weight = influence.Weights[0];
+							if (weight > 1e-6f && bone < boneCount)
 							{
-								blended += palette->Matrices[bone] * weight;
-								weightSum += weight;
+								blended += matrices[bone] * weight;
+								weightSum = weight;
 							}
 						}
+						else
+						{
+							for (int i = 0; i < 4; i++)
+							{
+								const uint32_t bone = influence.BoneInfoIndices[i];
+								const float weight = influence.Weights[i];
+								if (weight > 0.0f && bone < boneCount)
+								{
+									blended += matrices[bone] * weight;
+									weightSum += weight;
+								}
+							}
+						}
+						// As on the GPU, unweighted vertices stay in bind pose.
+						if (weightSum > 1e-6f)
+						{
+							position = glm::vec3(blended * glm::vec4(position, 1.0f));
+							normal = glm::normalize(glm::mat3(blended) * normal);
+						}
 					}
-					// As on the GPU, unweighted vertices stay in bind pose.
-					if (weightSum > 1e-6f)
-					{
-						position = glm::vec3(blended * glm::vec4(position, 1.0f));
-						normal = glm::normalize(glm::mat3(blended) * normal);
-					}
+					// w components carry the uv the raster shader uses, (u, 1 - v), for material textures.
+					const PackedRTVertex packed{ glm::vec4(position, vertex.Texcoord.x), glm::vec4(normal, 1.0f - vertex.Texcoord.y) };
+					if constexpr (Skinned)
+						vertices[start + index - submesh.BaseVertex] = packed;
+					else
+						vertices.push_back(packed);
 				}
-				// w components carry the uv the raster shader uses, (u, 1 - v), for material textures.
-				vertices.push_back({ glm::vec4(position, uv.x), glm::vec4(normal, 1.0f - uv.y) });
-			}
+			};
+			const auto appendFormat = [&](const auto& sourceData)
+			{
+				if (palette)
+					append.template operator()<true>(sourceData);
+				else
+					append.template operator()<false>(sourceData);
+			};
+			if (sourceVertices.empty())
+				appendFormat(packedVertices);
+			else
+				appendFormat(sourceVertices);
 			return true;
 		}
 
