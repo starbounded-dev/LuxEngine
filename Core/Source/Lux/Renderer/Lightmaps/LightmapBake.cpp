@@ -453,7 +453,14 @@ namespace Lux {
 
 		auto& items = m_LightmapRectItems;
 		size_t itemIndex = 0;
-		bool changed = m_LightmapRectState != LightmapRectState::Uploaded;
+		size_t firstDirtyRow = m_LightmapRectState == LightmapRectState::Uploaded ? std::numeric_limits<size_t>::max() : 0;
+		size_t endDirtyRow = m_LightmapRectState == LightmapRectState::Uploaded ? 0 : 1;
+		const auto markDirty = [&](uint32_t instanceID)
+		{
+			const size_t row = static_cast<size_t>(instanceID) + 1;
+			firstDirtyRow = std::min(firstDirtyRow, row);
+			endDirtyRow = std::max(endDirtyRow, row + 1);
+		};
 		uint32_t maxID = 0;
 		for (const StaticMeshRenderProxy* proxy : m_SubmittedRenderScene->GetStaticMeshProxies())
 		{
@@ -469,13 +476,15 @@ namespace Lux {
 				if (itemIndex == items.size())
 				{
 					items.push_back({ ref.InstanceID, entry->second });
-					changed = true;
+					markDirty(ref.InstanceID);
 				}
 				else if (auto& item = items[itemIndex]; item.InstanceID != ref.InstanceID
 					|| std::memcmp(&item.Rect, &entry->second, sizeof(glm::vec4)) != 0)
 				{
+					if (item.InstanceID != ref.InstanceID)
+						markDirty(item.InstanceID);
+					markDirty(ref.InstanceID);
 					item = { ref.InstanceID, entry->second };
-					changed = true;
 				}
 				itemIndex++;
 				maxID = std::max(maxID, ref.InstanceID);
@@ -484,22 +493,37 @@ namespace Lux {
 
 		if (itemIndex < items.size())
 		{
+			for (size_t i = itemIndex; i < items.size(); i++)
+				markDirty(items[i].InstanceID);
 			items.resize(itemIndex);
-			changed = true;
 		}
-		if (!changed)
+		if (firstDirtyRow >= endDirtyRow)
 			return;
 
-		const uint32_t activeBytes = static_cast<uint32_t>((static_cast<size_t>(maxID) + 2) * sizeof(glm::vec4));
-		if (m_LightmapRects->GetSize() < activeBytes)
+		const size_t activeRows = static_cast<size_t>(maxID) + 2;
+		const uint32_t activeBytes = static_cast<uint32_t>(activeRows * sizeof(glm::vec4));
+		const bool resize = m_LightmapRects->GetSize() < activeBytes;
+		if (resize)
 			m_LightmapRects->Resize(activeBytes);
-		// Include the previously used slots so removed instances cannot sample an old rectangle.
-		const uint32_t uploadBytes = std::max(activeBytes, m_LightmapRectActiveBytes);
-		std::vector<glm::vec4> rects(uploadBytes / sizeof(glm::vec4), glm::vec4(0.0f));
-		rects[0] = glm::vec4(static_cast<float>(m_Lightmap->Width), static_cast<float>(m_Lightmap->Height), 0.0f, 0.0f);
+		if (resize || m_LightmapRectState == LightmapRectState::Empty)
+		{
+			firstDirtyRow = 0;
+			endDirtyRow = activeRows;
+		}
+
+		// Rebuild the changed range in instance order and zero any retired rows within it.
+		std::vector<glm::vec4> rects(endDirtyRow - firstDirtyRow, glm::vec4(0.0f));
+		if (firstDirtyRow == 0)
+			rects[0] = glm::vec4(static_cast<float>(m_Lightmap->Width), static_cast<float>(m_Lightmap->Height), 0.0f, 0.0f);
 		for (const LightmapRectItem& item : items)
-			rects[1 + item.InstanceID] = item.Rect;
-		m_LightmapRects->SetData(m_CommandBuffer, rects.data(), uploadBytes);
+		{
+			const size_t row = static_cast<size_t>(item.InstanceID) + 1;
+			if (row >= firstDirtyRow && row < endDirtyRow)
+				rects[row - firstDirtyRow] = item.Rect;
+		}
+		const uint32_t uploadBytes = static_cast<uint32_t>(rects.size() * sizeof(glm::vec4));
+		const uint32_t uploadOffset = static_cast<uint32_t>(firstDirtyRow * sizeof(glm::vec4));
+		m_LightmapRects->SetData(m_CommandBuffer, rects.data(), uploadBytes, uploadOffset);
 		m_LightmapRectActiveBytes = activeBytes;
 		m_LightmapRectState = LightmapRectState::Uploaded;
 	}
