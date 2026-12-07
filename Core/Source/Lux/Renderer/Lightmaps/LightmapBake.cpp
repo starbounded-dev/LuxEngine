@@ -167,8 +167,14 @@ namespace Lux {
 			const auto luminance = [](const glm::vec3& c) { return 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b; };
 			const float kernel[5] = { 1.0f / 16.0f, 4.0f / 16.0f, 6.0f / 16.0f, 4.0f / 16.0f, 1.0f / 16.0f };
 			std::vector<glm::vec3> next(radiance.size());
+			std::vector<float> luminances(radiance.size());
 			for (const int step : { 1, 2, 4, 8 })
 			{
+				// Each covered texel contributes to several taps at this scale.
+				for (size_t i = 0; i < radiance.size(); i++)
+					if (covered[i])
+						luminances[i] = luminance(radiance[i]);
+
 				for (int y = 0; y < static_cast<int>(size); y++)
 				{
 					for (int x = 0; x < static_cast<int>(size); x++)
@@ -181,7 +187,7 @@ namespace Lux {
 						}
 						const glm::vec3 p0 = glm::vec3(texels[index].Position);
 						const glm::vec3 n0 = glm::vec3(texels[index].Normal);
-						const float l0 = luminance(radiance[index]);
+						const float l0 = luminances[index];
 						glm::vec3 sum(0.0f);
 						float weightSum = 0.0f;
 						for (int dy = -2; dy <= 2; dy++)
@@ -194,9 +200,12 @@ namespace Lux {
 								const size_t other = static_cast<size_t>(ny) * size + nx;
 								if (!covered[other])
 									continue;
-								const float wN = std::pow(std::max(glm::dot(n0, glm::vec3(texels[other].Normal)), 0.0f), 32.0f);
+								const float normalDot = std::max(glm::dot(n0, glm::vec3(texels[other].Normal)), 0.0f);
+								// Coplanar and opposing normals have exact endpoint weights.
+								const float wN = normalDot == 0.0f ? 0.0f :
+									(normalDot == 1.0f ? 1.0f : std::pow(normalDot, 32.0f));
 								const float wP = std::exp(-glm::distance(p0, glm::vec3(texels[other].Position)) / 0.15f);
-								const float l1 = luminance(radiance[other]);
+								const float l1 = luminances[other];
 								const float wL = std::exp(-std::abs(l0 - l1) / (0.5f * std::max(l0, l1) + 0.02f));
 								const float w = kernel[dx + 2] * kernel[dy + 2] * wN * wP * wL;
 								sum += radiance[other] * w;
