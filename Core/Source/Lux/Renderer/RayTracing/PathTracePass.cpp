@@ -617,19 +617,26 @@ namespace Lux {
 
 		const auto instanceSnapshot = GetRayTracingInstances();
 		const auto& instances = instanceSnapshot->Instances;
-		uint64_t materialVersion = 0;
+		const auto* materials = m_SubmittedRenderScene ? &m_SubmittedRenderScene->GetMaterialScene() : nullptr;
+		const uint64_t materialVersion = materials ? materials->GetVersion() : 0;
 		uint64_t cutoutTextureSignature = 1469598103934665603ull;
 		bool hasCutouts = false;
-		if (m_SubmittedRenderScene)
+		const bool collectMeshEmitters = m_Options.PathTracerSampleEmissiveMeshes
+			&& (m_Options.PathTracerMIS || m_Options.PathTracerReSTIRDI);
+		std::vector<uint32_t> meshEmitterIndices;
+		const auto inspectInstances = [&]<bool CollectEmitters>()
 		{
-			const auto& materials = m_SubmittedRenderScene->GetMaterialScene();
-			materialVersion = materials.GetVersion();
 			for (const auto& instance : instances)
 			{
-				if (!instance.AlphaTested)
+				if constexpr (CollectEmitters)
+				{
+					if (instance.IsSampleableEmitter())
+						meshEmitterIndices.push_back(static_cast<uint32_t>(&instance - instances.data()));
+				}
+				if (!instance.AlphaTested || !materials)
 					continue;
 				hasCutouts = true;
-				const uint32_t slot = materials.GetMaterials()[instance.MaterialID].TextureIndices.x;
+				const uint32_t slot = materials->GetMaterials()[instance.MaterialID].TextureIndices.x;
 				if (slot < m_GPUMaterialTextures.size())
 				{
 					const Ref<Texture2D>& texture = m_GPUMaterialTextures[slot];
@@ -637,7 +644,11 @@ namespace Lux {
 					cutoutTextureSignature = HashBytes(cutoutTextureSignature, &identity, sizeof(identity));
 				}
 			}
-		}
+		};
+		if (collectMeshEmitters)
+			inspectInstances.operator()<true>();
+		else if (materials)
+			inspectInstances.operator()<false>();
 		if (hasCutouts && !EnsurePathTraceCutout())
 			return;
 		GetOrCreatePassProfile("RTPathTrace").GPUActive = true;
@@ -667,8 +678,8 @@ namespace Lux {
 		const bool diff = m_Options.PathTracerDiffHeatmap && EnsurePathTraceDiff();
 
 		const bool sampleMeshLights = m_Options.PathTracerSampleEmissiveMeshes && (m_Options.PathTracerMIS || restirDI);
-		const auto emitters = sampleMeshLights ? std::span<const RayTracingScene::InstanceInput>(instances) : std::span<const RayTracingScene::InstanceInput>();
-		std::vector<glm::vec4> lights = PackLights(m_SceneData.SceneLightEnvironment, m_Options.PathTracerPowerLightSampling, emitters);
+		const auto emitters = sampleMeshLights ? std::span<const uint32_t>(meshEmitterIndices) : std::span<const uint32_t>();
+		std::vector<glm::vec4> lights = PackLights(m_SceneData.SceneLightEnvironment, m_Options.PathTracerPowerLightSampling, instances, emitters);
 
 		const bool uniformEnvironment = m_Options.PathTracerUniformEnvironment;
 		const float environmentIntensity = m_FrameEnvironment.EnvironmentIntensity;

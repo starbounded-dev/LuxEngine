@@ -23,10 +23,11 @@ namespace Lux {
 	//   spot:        A = (position, 2)      B = (radiance * intensity, range)   C = (direction, cos half angle)
 	//   area:        A = (centre, 3 + shape: rect 3, disk 4, sphere 5, tube 6)        B = (radiance * intensity)   C = half right   D = half up
 	//   mesh:        A.w = 7                B = (emissive radiance, approximate area)   C.xy = instance and triangle count (as bits)
+	// Mesh emitter indices follow instance order so the table matches the TLAS emitter ordinals.
 	// D.w stores the light's probability mass. In the alias table, x is the probability of keeping the selected
 	// column and y is the alternative light index (as bits). powerSampling weights the choice by expected irradiance.
 	inline std::vector<glm::vec4> PackLights(const LightEnvironment& environment, bool powerSampling = true,
-		std::span<const RayTracingScene::InstanceInput> meshInstances = {})
+		std::span<const RayTracingScene::InstanceInput> meshInstances = {}, std::span<const uint32_t> meshEmitterIndices = {})
 	{
 		const auto enabled = [](const auto& light) { return light.Intensity > 0.0f; };
 		const size_t analyticCount = std::ranges::count_if(environment.DirectionalLights, enabled)
@@ -34,7 +35,7 @@ namespace Lux {
 			+ std::ranges::count_if(environment.SpotLights, enabled)
 			+ std::ranges::count_if(environment.AreaLights, enabled);
 		std::vector<glm::vec4> packed;
-		packed.reserve(analyticCount * k_PathTraceLightElementsPerEntry);
+		packed.reserve((analyticCount + meshEmitterIndices.size()) * k_PathTraceLightElementsPerEntry);
 		auto add = [&](const glm::vec4& a, const glm::vec4& b, const glm::vec4& c, const glm::vec4& d)
 		{
 			packed.push_back(a);
@@ -70,11 +71,9 @@ namespace Lux {
 		}
 
 		const uint32_t firstMeshLight = static_cast<uint32_t>(packed.size() / 4);
-		for (uint32_t instanceIndex = 0; instanceIndex < meshInstances.size(); instanceIndex++)
+		for (const uint32_t instanceIndex : meshEmitterIndices)
 		{
 			const auto& input = meshInstances[instanceIndex];
-			if (!input.IsSampleableEmitter())
-				continue;
 			const Submesh& submesh = input.Source->GetSubmeshes()[input.Submesh];
 			const glm::vec3 extent = submesh.BoundingBox.Max - submesh.BoundingBox.Min;
 			const glm::vec3 scale(glm::length(glm::vec3(input.ObjectToWorld[0])), glm::length(glm::vec3(input.ObjectToWorld[1])),
