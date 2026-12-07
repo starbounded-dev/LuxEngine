@@ -685,7 +685,7 @@ namespace Lux {
 		LUX_PROFILE_FUNCTION_AUTO;
 		const NRIInterface& api = RHIDevice::API();
 
-		struct Refit { SubmeshKey Key; const InstanceInput* Input; };
+		struct Refit { BLASRecord* Record; const InstanceInput* Input; };
 		std::vector<Refit> refits;
 		for (const InstanceInput& input : instances)
 		{
@@ -695,8 +695,11 @@ namespace Lux {
 			auto it = m_BLASes.find(key);
 			if (it == m_BLASes.end() || !it->second.Updatable || !it->second.Structure || it->second.PoseHash == input.PoseHash)
 				continue;
-			if (std::find_if(refits.begin(), refits.end(), [&](const Refit& r) { return r.Key == key; }) == refits.end())
-				refits.push_back({ key, &input });
+			BLASRecord& record = it->second;
+			if (record.RefitIndex < refits.size() && refits[record.RefitIndex].Record == &record)
+				continue;
+			record.RefitIndex = static_cast<uint32_t>(refits.size());
+			refits.push_back({ &record, &input });
 		}
 		if (refits.empty())
 			return true;
@@ -709,17 +712,20 @@ namespace Lux {
 		for (size_t i = 0; i < refits.size(); i++)
 		{
 			scratchOffsets[i] = scratchTotal;
-			scratchTotal += AlignUp(api.GetAccelerationStructureUpdateScratchBufferSize(*m_BLASes.at(refits[i].Key).Structure), scratchAlignment);
+			scratchTotal += AlignUp(api.GetAccelerationStructureUpdateScratchBufferSize(*refits[i].Record->Structure), scratchAlignment);
 		}
 		nri::Buffer* scratch = EnsureBLASScratch(scratchTotal);
 		if (!scratch)
 			return false;
+		std::vector<PackedRTVertex> vertices;
 		for (size_t i = 0; i < refits.size(); i++)
 		{
-			BLASRecord& record = m_BLASes[refits[i].Key];
-			const Submesh& submesh = refits[i].Key.Source->GetSubmeshes()[refits[i].Key.Submesh];
-			std::vector<PackedRTVertex> vertices;
-			if (!AppendVertices(vertices, *refits[i].Key.Source, submesh, refits[i].Input->SkinPalette.Raw()))
+			BLASRecord& record = *refits[i].Record;
+			const InstanceInput& input = *refits[i].Input;
+			const Submesh& submesh = input.Source->GetSubmeshes()[input.Submesh];
+			vertices.clear();
+			vertices.reserve(submesh.VertexCount);
+			if (!AppendVertices(vertices, *input.Source, submesh, input.SkinPalette.Raw()))
 				return false;
 			if (!cb->RT_WriteBuffer(m_VertexBuffer->GetBuffer(), vertices.data(), vertices.size() * sizeof(PackedRTVertex),
 				record.VertexBase * sizeof(PackedRTVertex)))
@@ -750,7 +756,7 @@ namespace Lux {
 		else
 			return false;
 		for (const Refit& refit : refits)
-			m_BLASes.at(refit.Key).PoseHash = refit.Input->PoseHash;
+			refit.Record->PoseHash = refit.Input->PoseHash;
 		m_BLASRefits += static_cast<uint32_t>(refits.size());
 		if (m_BLASRefits == static_cast<uint32_t>(refits.size()))
 			LUX_CORE_INFO_TAG("Renderer", "[RT] skinned BLASes are refit in place ({} this frame)", refits.size());

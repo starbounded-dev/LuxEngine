@@ -158,6 +158,7 @@ namespace Lux {
 			uint32_t VertexCount = 0;
 			uint32_t IndexCount = 0;
 			bool Updatable = false;   // built with ALLOW_UPDATE (skinned)
+			uint32_t RefitIndex = 0;  // slot hint, validated against the current refit batch
 			uint64_t PoseHash = 0;    // pose the BLAS currently holds
 		};
 		// Static BLASes whose compacted sizes are being read back (a few frames after the build, never stalling).
