@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -105,9 +106,15 @@ namespace Lux {
 		// Expected irradiance at a reference distance of 4 m: directional lum, point / spot lum / d^2, area lum * area / d^2.
 		auto luminance = [](const glm::vec4& v) { return 0.2126f * v.x + 0.7152f * v.y + 0.0722f * v.z; };
 		constexpr float referenceDistance2 = 16.0f;
-		double singleWeight = 0.0;
-		std::vector<double> weights(count > 1 ? count : 0);
-		double* const powerWeights = count == 1 ? &singleWeight : weights.data();
+		constexpr size_t stackLightCount = 32;
+		struct AliasScratch
+		{
+			double Weight;
+			uint32_t Pending;
+		};
+		AliasScratch stackScratch[stackLightCount];
+		const auto heapScratch = count > stackLightCount ? std::make_unique_for_overwrite<AliasScratch[]>(count) : Scope<AliasScratch[]>{};
+		AliasScratch* const scratch = heapScratch ? heapScratch.get() : stackScratch;
 		double total = 0.0;
 		for (size_t i = 0; i < count; i++)
 		{
@@ -130,12 +137,12 @@ namespace Lux {
 					area = 4.0f * 3.14159265f * glm::length(c) * glm::length(d);
 			}
 			const float power = type == 0 ? lum : lum * area / referenceDistance2;
-			powerWeights[i] = std::max(power, 0.0f);
-			total += powerWeights[i];
+			scratch[i].Weight = std::max(power, 0.0f);
+			total += scratch[i].Weight;
 		}
 		if (count == 1)
 		{
-			const double pmf = total > 0.0 ? 0.9 * singleWeight / total + 0.1 : 1.0;
+			const double pmf = total > 0.0 ? 0.9 * scratch[0].Weight / total + 0.1 : 1.0;
 			packed[3].w = static_cast<float>(pmf);
 			packed[aliasBase] = glm::vec4(1.0f, 0.0f, std::bit_cast<float>(firstMeshLight), 0.0f);
 			return packed;
@@ -144,32 +151,31 @@ namespace Lux {
 		// The uniform component preserves a nonzero probability for every light. Build the
 		// alias table in linear time so every shader can sample in constant time.
 		// Each pending slot belongs to one stack, so both stacks can share count entries.
-		std::vector<uint32_t> pending(count);
 		size_t underfullEnd = 0;
 		size_t overfullBegin = count;
 		auto pushPending = [&](uint32_t slot)
 		{
-			if (weights[slot] < 1.0)
-				pending[underfullEnd++] = slot;
+			if (scratch[slot].Weight < 1.0)
+				scratch[underfullEnd++].Pending = slot;
 			else
-				pending[--overfullBegin] = slot;
+				scratch[--overfullBegin].Pending = slot;
 		};
 		const double uniform = 1.0 / static_cast<double>(count);
 		for (uint32_t i = 0; i < count; i++)
 		{
-			const double pmf = total > 0.0 ? 0.9 * weights[i] / total + 0.1 * uniform : uniform;
+			const double pmf = total > 0.0 ? 0.9 * scratch[i].Weight / total + 0.1 * uniform : uniform;
 			packed[4 * i + 3].w = static_cast<float>(pmf);
 			packed[aliasBase + i] = glm::vec4(1.0f, std::bit_cast<float>(i), 0.0f, 0.0f);
-			weights[i] = pmf * static_cast<double>(count);
+			scratch[i].Weight = pmf * static_cast<double>(count);
 			pushPending(i);
 		}
 		while (underfullEnd != 0 && overfullBegin != count)
 		{
-			const uint32_t slot = pending[--underfullEnd];
-			const uint32_t replacement = pending[overfullBegin++];
-			packed[aliasBase + slot].x = static_cast<float>(std::clamp(weights[slot], 0.0, 1.0));
+			const uint32_t slot = scratch[--underfullEnd].Pending;
+			const uint32_t replacement = scratch[overfullBegin++].Pending;
+			packed[aliasBase + slot].x = static_cast<float>(std::clamp(scratch[slot].Weight, 0.0, 1.0));
 			packed[aliasBase + slot].y = std::bit_cast<float>(replacement);
-			weights[replacement] -= 1.0 - weights[slot];
+			scratch[replacement].Weight -= 1.0 - scratch[slot].Weight;
 			pushPending(replacement);
 		}
 		packed[aliasBase].z = std::bit_cast<float>(firstMeshLight);
