@@ -209,6 +209,8 @@ namespace Lux {
 		nri::AccelerationStructure* m_TLAS = nullptr;
 		nri::Descriptor* m_TLASDescriptor = nullptr;
 		NRIBuffer m_TLASInstanceBuffer; // TopLevelInstance entries
+		std::vector<GPUInstance> m_TLASGPUInstances;
+		std::vector<nri::TopLevelInstance> m_TLASBuildInstances;
 		nri::Buffer* m_TLASScratch = nullptr;
 	};
 

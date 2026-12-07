@@ -489,6 +489,8 @@ namespace Lux {
 		{
 			ReleaseGeometry();
 			ReleaseTLAS();
+			std::vector<GPUInstance>().swap(m_TLASGPUInstances);
+			std::vector<nri::TopLevelInstance>().swap(m_TLASBuildInstances);
 			m_GeometrySignature = geometrySignature;
 			m_InstanceSignature = instanceSignature;
 			m_PoseSignature = poseSignature;
@@ -906,8 +908,12 @@ namespace Lux {
 			return false;
 
 		// TLAS instances and the shader-side instance table, in the same order (instanceId = index).
-		std::vector<GPUInstance> gpuInstances(count);
-		std::vector<nri::TopLevelInstance> topLevelInstances(count);
+		auto& gpuInstances = m_TLASGPUInstances;
+		auto& topLevelInstances = m_TLASBuildInstances;
+		if (gpuInstances.size() < count)
+			gpuInstances.resize(count);
+		if (topLevelInstances.size() < count)
+			topLevelInstances.resize(count);
 		uint32_t emitterOrdinal = 0;
 		NormalBasisCache normalBasis;
 		for (uint32_t i = 0; i < count; i++)
@@ -942,7 +948,7 @@ namespace Lux {
 		}
 		const uint32_t instanceBytes = count * static_cast<uint32_t>(sizeof(GPUInstance));
 		EnsureCapacity(m_InstanceBuffer, instanceBytes);
-		if (!cb->RT_WriteBuffer(m_TLASInstanceBuffer, topLevelInstances.data(), topLevelInstances.size() * sizeof(nri::TopLevelInstance)) ||
+		if (!cb->RT_WriteBuffer(m_TLASInstanceBuffer, topLevelInstances.data(), count * sizeof(nri::TopLevelInstance)) ||
 			!cb->RT_WriteBuffer(m_InstanceBuffer->GetBuffer(), gpuInstances.data(), instanceBytes))
 		{
 			LUX_CORE_ERROR_TAG("Renderer", "[RT] Failed to upload TLAS instances");
