@@ -194,20 +194,24 @@ namespace Lux {
 			if (!proxy || !proxy->Visible || !proxy->MeshSource || !proxy->StaticMesh)
 				continue;
 			// A skinned proxy is traced from a CPU-skinned copy (its palette is the raster renderer's), when the mesh has skin data.
-			const bool skinned = proxy->IsSkinned() && !proxy->MeshSource->GetBoneInfluences().empty();
-			if (proxy->IsSkinned() && !skinned)
+			const bool skinned = proxy->IsSkinned();
+			if (skinned && proxy->MeshSource->GetBoneInfluences().empty())
 				continue;
 
 			const auto& submeshes = proxy->MeshSource->GetSubmeshes();
+			const auto& gpuRows = proxy->SubmeshInstances;
+			size_t gpuRowIndex = 0;
 			for (uint32_t submeshIndex : proxy->StaticMesh->GetSubmeshes())
 			{
 				if (submeshIndex >= submeshes.size())
 					continue;
+				// RenderScene emits rows in selection order for every in-range submesh, including empty ones.
+				const size_t gpuRow = gpuRowIndex++;
 				const Submesh& submesh = submeshes[submeshIndex];
 				if (submesh.IndexCount == 0 || submesh.VertexCount == 0)
 					continue;
 
-				InstanceInput input;
+				InstanceInput& input = instances.emplace_back();
 				input.Source = proxy->MeshSource;
 				input.Submesh = submeshIndex;
 				// A skinned proxy's rows ignore the submesh node transform (RenderScene).
@@ -228,12 +232,20 @@ namespace Lux {
 					const glm::vec3 emissionColor = glm::clamp(surface.EmissiveColor, glm::vec3(0.0f), glm::vec3(1.0f));
 					input.Emission = glm::pow(emissionColor, glm::vec3(2.2f)) * std::max(material->GetEmission(), 0.0f);
 				}
-				for (const GPUSceneInstanceRef& ref : proxy->SubmeshInstances)
+				if (gpuRow < gpuRows.size() && gpuRows[gpuRow].InstanceID != InvalidGPUSceneInstanceID
+					&& GetGPUSceneSubmeshIndex(gpuRows[gpuRow].Data) == submeshIndex)
 				{
-					if (ref.InstanceID != InvalidGPUSceneInstanceID && ref.Data.Metadata.y == submeshIndex)
+					input.MaterialID = GetGPUSceneRenderMaterialID(gpuRows[gpuRow].Data);
+				}
+				else
+				{
+					for (const GPUSceneInstanceRef& ref : gpuRows)
 					{
-						input.MaterialID = ref.Data.Metadata.z;
-						break;
+						if (ref.InstanceID != InvalidGPUSceneInstanceID && GetGPUSceneSubmeshIndex(ref.Data) == submeshIndex)
+						{
+							input.MaterialID = GetGPUSceneRenderMaterialID(ref.Data);
+							break;
+						}
 					}
 				}
 				if (input.MaterialID < materialRows.size())
@@ -244,7 +256,6 @@ namespace Lux {
 						&& row.TransmissionTextureIndices.y == 0 && cutoff > 0.0f
 						&& (row.TextureIndices.x != InvalidGPUTextureIndex || row.BaseColor.a < cutoff);
 				}
-				instances.push_back(std::move(input));
 			}
 		}
 		return instances;
