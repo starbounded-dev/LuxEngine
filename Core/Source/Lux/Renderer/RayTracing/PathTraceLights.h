@@ -105,7 +105,9 @@ namespace Lux {
 		// Expected irradiance at a reference distance of 4 m: directional lum, point / spot lum / d^2, area lum * area / d^2.
 		auto luminance = [](const glm::vec4& v) { return 0.2126f * v.x + 0.7152f * v.y + 0.0722f * v.z; };
 		constexpr float referenceDistance2 = 16.0f;
-		std::vector<double> weights(count);
+		double singleWeight = 0.0;
+		std::vector<double> weights(count > 1 ? count : 0);
+		double* const powerWeights = count == 1 ? &singleWeight : weights.data();
 		double total = 0.0;
 		for (size_t i = 0; i < count; i++)
 		{
@@ -128,9 +130,17 @@ namespace Lux {
 					area = 4.0f * 3.14159265f * glm::length(c) * glm::length(d);
 			}
 			const float power = type == 0 ? lum : lum * area / referenceDistance2;
-			weights[i] = std::max(power, 0.0f);
-			total += weights[i];
+			powerWeights[i] = std::max(power, 0.0f);
+			total += powerWeights[i];
 		}
+		if (count == 1)
+		{
+			const double pmf = total > 0.0 ? 0.9 * singleWeight / total + 0.1 : 1.0;
+			packed[3].w = static_cast<float>(pmf);
+			packed[aliasBase] = glm::vec4(1.0f, 0.0f, std::bit_cast<float>(firstMeshLight), 0.0f);
+			return packed;
+		}
+
 		// The uniform component preserves a nonzero probability for every light. Build the
 		// alias table in linear time so every shader can sample in constant time.
 		// Each pending slot belongs to one stack, so both stacks can share count entries.
