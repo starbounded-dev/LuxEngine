@@ -910,10 +910,11 @@ namespace Lux {
 		// TLAS instances and the shader-side instance table, in the same order (instanceId = index).
 		auto& gpuInstances = m_TLASGPUInstances;
 		auto& topLevelInstances = m_TLASBuildInstances;
-		if (gpuInstances.size() < count)
-			gpuInstances.resize(count);
 		if (topLevelInstances.size() < count)
 			topLevelInstances.resize(count);
+		const size_t cachedCount = gpuInstances.size();
+		if (cachedCount < count)
+			gpuInstances.resize(count);
 		uint32_t emitterOrdinal = 0;
 		NormalBasisCache normalBasis;
 		for (uint32_t i = 0; i < count; i++)
@@ -931,14 +932,25 @@ namespace Lux {
 			instance.flags = flags;
 			instance.accelerationStructureHandle = blas.Structure ? api.GetAccelerationStructureHandle(*blas.Structure) : 0;
 
-			const glm::mat3& inverse = normalBasis.GetInverse(input.ObjectToWorld);
 			GPUInstance& gpu = gpuInstances[i];
-			gpu.NormalRow0 = glm::vec4(inverse[0], 0.0f);
-			gpu.NormalRow1 = glm::vec4(inverse[1], 0.0f);
-			gpu.NormalRow2 = glm::vec4(inverse[2], 0.0f);
-			gpu.WorldRow0 = glm::vec4(input.ObjectToWorld[0][0], input.ObjectToWorld[1][0], input.ObjectToWorld[2][0], input.ObjectToWorld[3][0]);
-			gpu.WorldRow1 = glm::vec4(input.ObjectToWorld[0][1], input.ObjectToWorld[1][1], input.ObjectToWorld[2][1], input.ObjectToWorld[3][1]);
-			gpu.WorldRow2 = glm::vec4(input.ObjectToWorld[0][2], input.ObjectToWorld[1][2], input.ObjectToWorld[2][2], input.ObjectToWorld[3][2]);
+			const glm::vec4 worldRow0(input.ObjectToWorld[0][0], input.ObjectToWorld[1][0], input.ObjectToWorld[2][0], input.ObjectToWorld[3][0]);
+			const glm::vec4 worldRow1(input.ObjectToWorld[0][1], input.ObjectToWorld[1][1], input.ObjectToWorld[2][1], input.ObjectToWorld[3][1]);
+			const glm::vec4 worldRow2(input.ObjectToWorld[0][2], input.ObjectToWorld[1][2], input.ObjectToWorld[2][2], input.ObjectToWorld[3][2]);
+			// The first three components of each world row are independent of translation.
+			constexpr size_t basisRowBytes = 3 * sizeof(float);
+			if (i >= cachedCount ||
+				std::memcmp(&worldRow0, &gpu.WorldRow0, basisRowBytes) != 0 ||
+				std::memcmp(&worldRow1, &gpu.WorldRow1, basisRowBytes) != 0 ||
+				std::memcmp(&worldRow2, &gpu.WorldRow2, basisRowBytes) != 0)
+			{
+				const glm::mat3& inverse = normalBasis.GetInverse(input.ObjectToWorld);
+				gpu.NormalRow0 = glm::vec4(inverse[0], 0.0f);
+				gpu.NormalRow1 = glm::vec4(inverse[1], 0.0f);
+				gpu.NormalRow2 = glm::vec4(inverse[2], 0.0f);
+			}
+			gpu.WorldRow0 = worldRow0;
+			gpu.WorldRow1 = worldRow1;
+			gpu.WorldRow2 = worldRow2;
 			static_assert(sizeof(instance.transform[0]) == sizeof(glm::vec4));
 			std::memcpy(instance.transform[0], &gpu.WorldRow0, sizeof(gpu.WorldRow0));
 			std::memcpy(instance.transform[1], &gpu.WorldRow1, sizeof(gpu.WorldRow1));
