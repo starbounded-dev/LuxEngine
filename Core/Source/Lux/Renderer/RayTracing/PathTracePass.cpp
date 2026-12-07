@@ -690,7 +690,7 @@ namespace Lux {
 
 		const bool sampleMeshLights = m_Options.PathTracerSampleEmissiveMeshes && (m_Options.PathTracerMIS || restirDI);
 		const auto emitters = sampleMeshLights ? std::span<const uint32_t>(meshEmitterIndices) : std::span<const uint32_t>();
-		const auto lights = emitters.empty() ? GetAnalyticRayTracingLights()
+		auto lights = emitters.empty() ? GetAnalyticRayTracingLights()
 			: Ref<PackedPathTraceLights>::Create(PackLights(m_SceneData.SceneLightEnvironment, m_Options.PathTracerPowerLightSampling, instances, emitters));
 
 		const bool uniformEnvironment = m_Options.PathTracerUniformEnvironment;
@@ -723,8 +723,7 @@ namespace Lux {
 
 		WordHasher64 signatureHasher;
 		signatureHasher.AddValue(projection);
-		if (!lights->Rows.empty())
-			signatureHasher.Add(lights->Rows.data(), lights->Rows.size() * sizeof(glm::vec4));
+		lights->AddToSignature(signatureHasher);
 		signatureHasher.AddValue(maxBounces);
 		signatureHasher.AddValue(width);
 		signatureHasher.AddValue(height);

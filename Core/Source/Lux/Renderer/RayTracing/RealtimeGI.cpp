@@ -204,7 +204,7 @@ namespace Lux {
 		const uint32_t bufferBytes = static_cast<uint32_t>(sizeof(header) + (probeCount * k_ProbeStride + placementSlots) * sizeof(glm::vec4));
 
 		const auto instanceSnapshot = GetRayTracingInstances();
-		const auto lights = GetAnalyticRayTracingLights();
+		auto lights = GetAnalyticRayTracingLights();
 		const bool autoPlacement = m_Options.RealtimeGIProbeSpacing > 0.0f;
 		const uint32_t rays = std::clamp(m_Options.RealtimeGIRaysPerProbe, 8u, 128u);
 		const uint32_t bounces = std::clamp(m_Options.RealtimeGIBounces, 1u, 4u);
@@ -212,8 +212,7 @@ namespace Lux {
 
 		WordHasher64 signatureHasher;
 		signatureHasher.AddValue(header);
-		if (!lights->Rows.empty())
-			signatureHasher.Add(lights->Rows.data(), lights->Rows.size() * sizeof(glm::vec4));
+		lights->AddToSignature(signatureHasher);
 		signatureHasher.AddValue(bounces);
 		signatureHasher.AddValue(autoPlacement);
 

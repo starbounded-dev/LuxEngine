@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "Lux/Core/Hash.h"
 #include "Lux/Renderer/SceneRenderer.h"
 
 #include <glm/glm.hpp>
@@ -13,6 +14,7 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -29,7 +31,23 @@ namespace Lux {
 
 		uint32_t GetLightCount() const { return static_cast<uint32_t>(Rows.size() / k_PathTraceLightElementsPerEntry); }
 
+		// Scene submission only. Render commands read the immutable rows.
+		void AddToSignature(WordHasher64& signature)
+		{
+			if (Rows.empty())
+				return;
+			if (!m_ContentHash)
+			{
+				WordHasher64 hasher;
+				hasher.Add(Rows.data(), Rows.size() * sizeof(glm::vec4));
+				m_ContentHash = hasher.Get();
+			}
+			signature.AddValue(*m_ContentHash);
+		}
+
 		const std::vector<glm::vec4> Rows;
+	private:
+		std::optional<uint64_t> m_ContentHash;
 	};
 
 	class PathTraceLightBuffer final : public StorageBuffer

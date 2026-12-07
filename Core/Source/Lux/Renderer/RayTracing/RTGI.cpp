@@ -1247,7 +1247,7 @@ namespace Lux {
 		GetOrCreatePassProfile("RTGITrace").GPUActive = true;
 
 		const auto instanceSnapshot = GetRayTracingInstances();
-		const auto lights = GetAnalyticRayTracingLights();
+		auto lights = GetAnalyticRayTracingLights();
 		const uint32_t bounces = std::clamp(m_Options.RTGIBounces, 1u, 4u);
 		const float environmentIntensity = m_FrameEnvironment.EnvironmentIntensity;
 		const PathTraceEnvParams envParams = PreparePathTraceEnvironment(nrd ? nrd->Trace : m_RTGITracePass);
@@ -1292,8 +1292,7 @@ namespace Lux {
 		signatureHasher.AddValue(envParams.FogMedium);
 		signatureHasher.AddValue(envParams.FogAlbedo);
 		signatureHasher.AddValue(envParams.FogCenter);
-		if (!lights->Rows.empty())
-			signatureHasher.Add(lights->Rows.data(), lights->Rows.size() * sizeof(glm::vec4));
+		lights->AddToSignature(signatureHasher);
 		const uint64_t reuseSignature = signatureHasher.Get();
 		const auto view = m_SceneData.SceneCamera.ViewMatrix;
 		signatureHasher.AddValue(view);
