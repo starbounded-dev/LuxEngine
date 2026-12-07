@@ -211,6 +211,9 @@ call sites exist; match the surrounding density rather than instrumenting every 
 
 ## Helper reuse — look here before writing a utility
 
+`WordHasher64` in `Lux/Core/Hash.h` hashes byte ranges in native word order. It mixes the length
+of each `Add`, so keep the call boundaries and input layout stable for persisted cache keys.
+
 If an existing helper *almost* does what you need, **extend the helper** in its home namespace
 rather than writing a one-off at the call site. A near-miss utility is a signal to grow it, not to
 route around it.

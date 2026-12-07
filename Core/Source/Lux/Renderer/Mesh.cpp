@@ -5,6 +5,7 @@
 #include "Mesh.h"
 
 #include "Lux/Core/Application.h"
+#include "Lux/Core/Hash.h"
 #include "Lux/Debug/Profiler.h"
 #include "Lux/Math/Math.h"
 #include "Lux/Renderer/Renderer.h"
@@ -149,41 +150,9 @@ namespace Lux
 			float DistanceMultiplier = 0.0f;
 		};
 
-		// 64-bit FNV-style hash fed a word at a time: a cache key over tens of megabytes of vertices
-		// has to cost far less than the LOD generation it saves.
-		class GeometryHasher
-		{
-		public:
-			void Add(const void* data, size_t size)
-			{
-				const uint8_t* bytes = static_cast<const uint8_t*>(data);
-				size_t offset = 0;
-				for (; offset + sizeof(uint64_t) <= size; offset += sizeof(uint64_t))
-				{
-					uint64_t word;
-					std::memcpy(&word, bytes + offset, sizeof(word));
-					Mix(word);
-				}
-				uint64_t tail = 0;
-				std::memcpy(&tail, bytes + offset, size - offset);
-				Mix(tail ^ (static_cast<uint64_t>(size) << 56));
-			}
-
-			uint64_t Get() const { return m_Hash; }
-
-		private:
-			void Mix(uint64_t word)
-			{
-				m_Hash = (m_Hash ^ (word * 0x9E3779B97F4A7C15ull)) * 0x100000001B3ull;
-				m_Hash ^= m_Hash >> 29;
-			}
-
-			uint64_t m_Hash = 14695981039346656037ull;
-		};
-
 		static uint64_t GetGeometryCacheKey(const std::vector<Vertex>& vertices, const std::vector<Index>& indices, const std::vector<Submesh>& submeshes)
 		{
-			GeometryHasher hasher;
+			WordHasher64 hasher;
 			hasher.Add(vertices.data(), vertices.size() * sizeof(Vertex));
 			hasher.Add(indices.data(), indices.size() * sizeof(Index));
 			for (const Submesh& submesh : submeshes)
@@ -212,7 +181,7 @@ namespace Lux
 		// a regenerated file replaces the ones from earlier versions of the source).
 		static std::filesystem::path GetGeometryCachePath(const std::filesystem::path& directory, const std::string& sourcePath, uint64_t key, std::string& outPrefix)
 		{
-			GeometryHasher pathHasher;
+			WordHasher64 pathHasher;
 			pathHasher.Add(sourcePath.data(), sourcePath.size());
 			outPrefix = std::format("{}-{:08x}-", std::filesystem::path(sourcePath).stem().string(), static_cast<uint32_t>(pathHasher.Get()));
 			return directory / std::format("{}{:016x}.lgeo", outPrefix, key);

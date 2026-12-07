@@ -5,6 +5,7 @@
 #include "RayTracingScene.h"
 
 #include "Lux/Asset/AssetManager.h"
+#include "Lux/Core/Hash.h"
 #include "Lux/Renderer/MaterialAsset.h"
 #include "Lux/Renderer/Mesh.h"
 #include "Lux/Renderer/RHI/RHIDevice.h"
@@ -433,24 +434,26 @@ namespace Lux {
 		// Which meshes are present decides the geometry; transforms and materials only the TLAS; a skin pose only the skinned BLAS.
 		const uint64_t geometrySignature = RT_GetGeometrySignature(instances);
 		uint64_t poseSignature = 1469598103934665603ull;
-		uint64_t instanceSignature = HashValue(1469598103934665603ull, static_cast<uint32_t>(instances.size()));
+		WordHasher64 instanceHasher;
+		instanceHasher.AddValue(static_cast<uint32_t>(instances.size()));
 		for (const InstanceInput& input : instances)
 		{
-			instanceSignature = HashValue(instanceSignature, input.Source.Raw());
-			instanceSignature = HashValue(instanceSignature, input.Submesh);
-			instanceSignature = HashValue(instanceSignature, input.Variant);
-			instanceSignature = HashValue(instanceSignature, input.PoseHash);
-			instanceSignature = HashValue(instanceSignature, input.ObjectToWorld);
-			instanceSignature = HashValue(instanceSignature, input.Albedo);
-			instanceSignature = HashValue(instanceSignature, input.Metalness);
-			instanceSignature = HashValue(instanceSignature, input.Roughness);
-			instanceSignature = HashValue(instanceSignature, input.Emission);
-			instanceSignature = HashValue(instanceSignature, input.MaterialID);
-			instanceSignature = HashValue(instanceSignature, input.AlphaTested);
+			instanceHasher.AddValue(input.Source.Raw());
+			instanceHasher.AddValue(input.Submesh);
+			instanceHasher.AddValue(input.Variant);
+			instanceHasher.AddValue(input.PoseHash);
+			instanceHasher.AddValue(input.ObjectToWorld);
+			instanceHasher.AddValue(input.Albedo);
+			instanceHasher.AddValue(input.Metalness);
+			instanceHasher.AddValue(input.Roughness);
+			instanceHasher.AddValue(input.Emission);
+			instanceHasher.AddValue(input.MaterialID);
+			instanceHasher.AddValue(input.AlphaTested);
 			if (input.Variant != 0)
 				poseSignature = HashValue(HashValue(HashValue(poseSignature, input.Source.Raw()), input.Submesh), input.PoseHash);
 		}
 
+		const uint64_t instanceSignature = instanceHasher.Get();
 		const bool geometryChanged = geometrySignature != m_GeometrySignature;
 		const bool poseChanged = poseSignature != m_PoseSignature;
 		const bool instancesChanged = instanceSignature != m_InstanceSignature;
