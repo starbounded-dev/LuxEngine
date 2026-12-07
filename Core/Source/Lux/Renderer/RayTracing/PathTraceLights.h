@@ -77,12 +77,26 @@ namespace Lux {
 		}
 
 		const size_t count = packed.size() / 4;
+		if (count > 0 && !powerSampling)
+		{
+			const size_t aliasBase = packed.size();
+			packed.resize(count * k_PathTraceLightElementsPerEntry);
+			const float pmf = static_cast<float>(1.0 / static_cast<double>(count));
+			for (uint32_t i = 0; i < count; i++)
+			{
+				packed[4 * i + 3].w = pmf;
+				packed[aliasBase + i] = glm::vec4(1.0f, std::bit_cast<float>(i), 0.0f, 0.0f);
+			}
+			packed[aliasBase].z = std::bit_cast<float>(firstMeshLight);
+			return packed;
+		}
+
 		if (count > 0)
 		{
 			// Expected irradiance at a reference distance of 4 m: directional lum, point / spot lum / d^2, area lum * area / d^2.
 			auto luminance = [](const glm::vec4& v) { return 0.2126f * v.x + 0.7152f * v.y + 0.0722f * v.z; };
 			constexpr float referenceDistance2 = 16.0f;
-			std::vector<double> weights(count, 1.0);
+			std::vector<double> weights(count);
 			double total = 0.0;
 			for (size_t i = 0; i < count; i++)
 			{
@@ -105,35 +119,41 @@ namespace Lux {
 						area = 4.0f * 3.14159265f * glm::length(c) * glm::length(d);
 				}
 				const float power = type == 0 ? lum : lum * area / referenceDistance2;
-				weights[i] = powerSampling ? std::max(power, 0.0f) : 1.0f;
+				weights[i] = std::max(power, 0.0f);
 				total += weights[i];
 			}
 			// The uniform component preserves a nonzero probability for every light. Build the
 			// alias table in linear time so every shader can sample in constant time.
 			const size_t aliasBase = packed.size();
 			packed.resize(count * k_PathTraceLightElementsPerEntry);
-			std::vector<uint32_t> underfull, overfull;
-			underfull.reserve(count);
-			overfull.reserve(count);
+			// Each pending slot belongs to one stack, so both stacks can share count entries.
+			std::vector<uint32_t> pending(count);
+			size_t underfullEnd = 0;
+			size_t overfullBegin = count;
+			auto pushPending = [&](uint32_t slot)
+			{
+				if (weights[slot] < 1.0)
+					pending[underfullEnd++] = slot;
+				else
+					pending[--overfullBegin] = slot;
+			};
 			const double uniform = 1.0 / static_cast<double>(count);
 			for (uint32_t i = 0; i < count; i++)
 			{
-				const double pmf = powerSampling && total > 0.0 ? 0.9 * weights[i] / total + 0.1 * uniform : uniform;
+				const double pmf = total > 0.0 ? 0.9 * weights[i] / total + 0.1 * uniform : uniform;
 				packed[4 * i + 3].w = static_cast<float>(pmf);
 				packed[aliasBase + i] = glm::vec4(1.0f, std::bit_cast<float>(i), 0.0f, 0.0f);
 				weights[i] = pmf * static_cast<double>(count);
-				(weights[i] < 1.0 ? underfull : overfull).push_back(i);
+				pushPending(i);
 			}
-			while (!underfull.empty() && !overfull.empty())
+			while (underfullEnd != 0 && overfullBegin != count)
 			{
-				const uint32_t slot = underfull.back();
-				underfull.pop_back();
-				const uint32_t replacement = overfull.back();
-				overfull.pop_back();
+				const uint32_t slot = pending[--underfullEnd];
+				const uint32_t replacement = pending[overfullBegin++];
 				packed[aliasBase + slot].x = static_cast<float>(std::clamp(weights[slot], 0.0, 1.0));
 				packed[aliasBase + slot].y = std::bit_cast<float>(replacement);
 				weights[replacement] -= 1.0 - weights[slot];
-				(weights[replacement] < 1.0 ? underfull : overfull).push_back(replacement);
+				pushPending(replacement);
 			}
 			packed[aliasBase].z = std::bit_cast<float>(firstMeshLight);
 		}
