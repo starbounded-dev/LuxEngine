@@ -39,7 +39,7 @@ namespace Lux {
 	//
 	// Geometry is rebuilt when the set of meshes changes and the TLAS when any instance transform or
 	// material changes, both from RT_Update on the render thread, recorded on the frame command buffer.
-	// Skinned meshes are left out (v1 limit). Memory the GPU may still read is freed through
+	// Each skinned instance has its own BLAS. Memory the GPU may still read is freed through
 	// Renderer::SubmitResourceFree.
 	class RayTracingScene : public RHIAccelerationStructure
 	{
@@ -67,6 +67,16 @@ namespace Lux {
 			bool operator==(const SubmeshKey& other) const { return Source == other.Source && Submesh == other.Submesh && Variant == other.Variant; }
 		};
 
+		struct SkinPaletteSnapshot : RefCounted
+		{
+			explicit SkinPaletteSnapshot(const std::vector<glm::mat4>& matrices)
+				: Matrices(matrices)
+			{
+			}
+
+			const std::vector<glm::mat4> Matrices; // bone model pose * inverse bind
+		};
+
 		// One drawn submesh, resolved on the main thread (materials and meshes are asset-system objects).
 		struct InstanceInput
 		{
@@ -82,7 +92,7 @@ namespace Lux {
 			uint32_t MaterialID = 0xffffffffu; // the raster renderer's GPU material row (textures), or none
 			uint64_t Variant = 0;              // nonzero: a skinned instance, with its own CPU-skinned geometry (stable per entity)
 			uint64_t PoseHash = 0;             // hash of the skin palette: a changed pose refits the BLAS instead of rebuilding it
-			std::vector<glm::mat4> SkinPalette; // bone model pose * inverse bind, as the skinning shader reads it
+			Ref<SkinPaletteSnapshot> SkinPalette;
 
 			// Cutout emitters contribute on traced hits. Their covered area needs a separate direct-light proposal.
 			bool IsSampleableEmitter() const { return !AlphaTested && glm::any(glm::greaterThan(Emission, glm::vec3(0.0f))); }

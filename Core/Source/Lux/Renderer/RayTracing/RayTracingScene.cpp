@@ -201,6 +201,7 @@ namespace Lux {
 			const auto& submeshes = proxy->MeshSource->GetSubmeshes();
 			const auto& gpuRows = proxy->SubmeshInstances;
 			size_t gpuRowIndex = 0;
+			Ref<SkinPaletteSnapshot> skinPalette;
 			for (uint32_t submeshIndex : proxy->StaticMesh->GetSubmeshes())
 			{
 				if (submeshIndex >= submeshes.size())
@@ -218,9 +219,11 @@ namespace Lux {
 				input.ObjectToWorld = skinned ? proxy->WorldTransform : proxy->WorldTransform * submesh.Transform;
 				if (skinned)
 				{
+					if (!skinPalette)
+						skinPalette = Ref<SkinPaletteSnapshot>::Create(proxy->SkinPalette);
 					input.Variant = (static_cast<uint64_t>(proxy->EntityID) * 0x9E3779B97F4A7C15ull) | 1ull;
 					input.PoseHash = proxy->SkinPaletteHash;
-					input.SkinPalette = proxy->SkinPalette;
+					input.SkinPalette = skinPalette;
 				}
 				if (Ref<MaterialAsset> material = ResolveMaterial(*proxy, submesh.MaterialIndex))
 				{
@@ -271,7 +274,7 @@ namespace Lux {
 		}
 
 		// The vertices of one submesh in the layout the shaders read (position + uv.x, normal + uv.y); skinned when a palette is given.
-		bool AppendVertices(std::vector<PackedRTVertex>& vertices, const MeshSource& source, const Submesh& submesh, const std::vector<glm::mat4>* palette)
+		bool AppendVertices(std::vector<PackedRTVertex>& vertices, const MeshSource& source, const Submesh& submesh, const RayTracingScene::SkinPaletteSnapshot* palette)
 		{
 			const auto& sourceVertices = source.GetVertices();
 			const auto& packedVertices = source.GetPackedCPUVertices();
@@ -312,9 +315,9 @@ namespace Lux {
 					{
 						const uint32_t bone = influences[index].BoneInfoIndices[i];
 						const float weight = influences[index].Weights[i];
-						if (weight > 0.0f && bone < palette->size())
+						if (weight > 0.0f && bone < palette->Matrices.size())
 						{
-							blended += (*palette)[bone] * weight;
+							blended += palette->Matrices[bone] * weight;
 							weightSum += weight;
 						}
 					}
@@ -520,8 +523,7 @@ namespace Lux {
 			const bool skinned = key.Variant != 0;
 			const Pending entry = { key, static_cast<uint32_t>(vertices.size()), submesh.VertexCount,
 				static_cast<uint32_t>(indices.size()), submesh.IndexCount, skinned ? input.PoseHash : 0 };
-			const std::vector<glm::mat4>* palette = skinned ? &input.SkinPalette : nullptr;
-			if (!AppendVertices(vertices, *key.Source, submesh, palette))
+			if (!AppendVertices(vertices, *key.Source, submesh, input.SkinPalette.Raw()))
 				return false;
 			if (static_cast<uint64_t>(submesh.BaseIndex) + submesh.IndexCount > static_cast<uint64_t>(sourceIndices.size()) * 3)
 			{
@@ -717,7 +719,7 @@ namespace Lux {
 			BLASRecord& record = m_BLASes[refits[i].Key];
 			const Submesh& submesh = refits[i].Key.Source->GetSubmeshes()[refits[i].Key.Submesh];
 			std::vector<PackedRTVertex> vertices;
-			if (!AppendVertices(vertices, *refits[i].Key.Source, submesh, &refits[i].Input->SkinPalette))
+			if (!AppendVertices(vertices, *refits[i].Key.Source, submesh, refits[i].Input->SkinPalette.Raw()))
 				return false;
 			if (!cb->RT_WriteBuffer(m_VertexBuffer->GetBuffer(), vertices.data(), vertices.size() * sizeof(PackedRTVertex),
 				record.VertexBase * sizeof(PackedRTVertex)))

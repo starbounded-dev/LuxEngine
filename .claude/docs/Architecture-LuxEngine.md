@@ -252,7 +252,8 @@ Three layers (`Renderer` facade → `SceneRenderer` → `Renderer2D`/`DebugRende
 **Opt-in ray tracing (`Renderer/RayTracing/`, `Renderer/Lightmaps/`).** The raster renderer is the default and every ray-traced
 feature is an option that costs nothing while off. `RHIDevice::SupportsRayQuery()` gates it; `RHIAccelerationStructure` is a new
 descriptor input type. `SceneRenderer` gathers one immutable geometry snapshot per ray-traced frame on main and retains it
-across queued passes. `RayTracingScene` uses it to build or refit the shared BLAS/TLAS. On top of it sit the path tracer (editor reference),
+across queued passes. Each skinned proxy shares one immutable palette across its submesh inputs.
+ `RayTracingScene` uses it to build or refit the shared BLAS/TLAS. On top of it sit the path tracer (editor reference),
 the lightmap baker, a realtime-GI probe volume and per-pixel ray-traced GI, plus a diff pass that compares the raster frame with the
 path-traced reference. Details, bindings and traps: `.claude/docs/Rendering.md` ("Ray tracing and the path tracer"), plan and status:
 `docs/GI_PLAN.md`.
