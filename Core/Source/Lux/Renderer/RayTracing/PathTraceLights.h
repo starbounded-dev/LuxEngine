@@ -26,8 +26,11 @@ namespace Lux {
 
 	struct PackedPathTraceLights final : RefCounted
 	{
-		explicit PackedPathTraceLights(std::vector<glm::vec4> rows, bool powerSampling, uint64_t reusedSuffixSourceID = 0, size_t uploadPrefixRows = 0)
-			: Rows(std::move(rows)), PowerSampling(powerSampling), ReusedSuffixSourceID(reusedSuffixSourceID), UploadPrefixRows(uploadPrefixRows)
+		explicit PackedPathTraceLights(std::vector<glm::vec4> rows, bool powerSampling, const PackedPathTraceLights* reusedSuffixSource = nullptr)
+			: Rows(std::move(rows)), PowerSampling(powerSampling),
+			ReusedSuffixSourceID(reusedSuffixSource ? reusedSuffixSource->ContentID : 0),
+			UploadPrefixRows(reusedSuffixSource ? reusedSuffixSource->GetAnalyticRowCount() : 0),
+			m_SuffixHash(reusedSuffixSource ? reusedSuffixSource->m_SuffixHash : std::nullopt)
 		{
 		}
 
@@ -38,8 +41,7 @@ namespace Lux {
 			const size_t aliasBase = GetLightCount() * size_t{4};
 			if (aliasBase == 0)
 				return {};
-			// The first alias row records the analytic prefix length.
-			const size_t firstMeshRow = std::bit_cast<uint32_t>(Rows[aliasBase].z) * size_t{4};
+			const size_t firstMeshRow = GetAnalyticRowCount();
 			return std::span(Rows).subspan(firstMeshRow, aliasBase - firstMeshRow);
 		}
 
@@ -50,8 +52,17 @@ namespace Lux {
 				return;
 			if (!m_ContentHash)
 			{
+				// Fresh and reused tables use the same split from the packed layout.
+				const size_t prefixRows = GetAnalyticRowCount();
+				if (!m_SuffixHash)
+				{
+					WordHasher64 suffix;
+					suffix.Add(Rows.data() + prefixRows, (Rows.size() - prefixRows) * sizeof(glm::vec4));
+					m_SuffixHash = suffix.Get();
+				}
 				WordHasher64 hasher;
-				hasher.Add(Rows.data(), Rows.size() * sizeof(glm::vec4));
+				hasher.Add(Rows.data(), prefixRows * sizeof(glm::vec4));
+				hasher.AddValue(*m_SuffixHash);
 				m_ContentHash = hasher.Get();
 			}
 			signature.AddValue(*m_ContentHash);
@@ -64,7 +75,15 @@ namespace Lux {
 		const uint64_t ReusedSuffixSourceID;
 		const size_t UploadPrefixRows;
 	private:
+		// The first alias row records the analytic prefix length.
+		size_t GetAnalyticRowCount() const
+		{
+			const size_t aliasBase = GetLightCount() * size_t{4};
+			return std::bit_cast<uint32_t>(Rows[aliasBase].z) * size_t{4};
+		}
+
 		inline static std::atomic<uint64_t> s_NextContentID{ 1 };
+		std::optional<uint64_t> m_SuffixHash;
 		std::optional<uint64_t> m_ContentHash;
 	};
 
@@ -314,7 +333,7 @@ namespace Lux {
 				for (size_t analytic = 0; analytic < analyticCount; ++analytic)
 					packed[4 * analytic + 3].w = previous[4 * analytic + 3].w;
 				std::memcpy(packed.data() + aliasBase, previous.data() + aliasBase, count * sizeof(glm::vec4));
-				return Ref<PackedPathTraceLights>::Create(std::move(packed), powerSampling, matchingMeshTable->ContentID, analyticCount * 4);
+				return Ref<PackedPathTraceLights>::Create(std::move(packed), powerSampling, matchingMeshTable);
 			}
 		}
 
