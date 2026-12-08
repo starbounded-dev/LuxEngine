@@ -104,6 +104,7 @@ namespace Lux {
 		{
 			std::vector<uint32_t> CutoutTextureSlots;
 			std::vector<uint32_t> MeshEmitterIndices;
+			bool HasCutouts = false;
 		};
 
 		// Built on the main thread and retained by every queued ray-traced pass for this frame.
@@ -122,6 +123,7 @@ namespace Lux {
 				m_Instances.clear();
 				m_PathTrace.CutoutTextureSlots.clear();
 				m_PathTrace.MeshEmitterIndices.clear();
+				m_PathTrace.HasCutouts = false;
 				m_HasUntrackedMaterial = false;
 				m_ContentID = 0;
 			}

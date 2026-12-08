@@ -1524,8 +1524,9 @@ GPU runs. With every ray-traced option off the frame is bit-identical to before 
   submesh, plus SSBOs (`RTVertices`, `RTIndices`, `RTInstances`) at set 1 bindings 60-62. The first
   ray-traced pass in a `SceneRenderer` frame gathers inputs from the submitted render scene on main.
   Each queued pass retains the same immutable snapshot through `Ref<RayTracingScene::InstanceSnapshot>`. When path
-  tracing is enabled, the instance gather also records cutout texture slots and the requested mesh emitter indices
-  in instance order. The path tracer reads the current texture handles from those slots when it submits the pass.
+  tracing is enabled, the instance gather records whether any cutouts are present and collects each bindless
+  cutout texture slot once, in first-use order. The path tracer reads the current handles from those slots on
+  submission. The gather also records the requested mesh emitter indices in instance order.
   Instance shading reads the asset retained by its synchronized material row and reuses its linear emissive RGB
   when the GPU data matches that asset's revision. A missing row or asset uses the submesh material resolver.
   The renderer reuses the previous snapshot when synchronized proxy order, scene inputs and material revisions still

@@ -637,9 +637,9 @@ namespace Lux {
 		const auto* materials = m_SubmittedRenderScene ? &m_SubmittedRenderScene->GetMaterialScene() : nullptr;
 		const uint64_t materialVersion = materials ? materials->GetVersion() : 0;
 		WordHasher64 cutoutTextureSignature;
-		const auto& cutoutSlots = instanceSnapshot->GetPathTraceLists().CutoutTextureSlots;
-		const bool hasCutouts = !cutoutSlots.empty();
-		for (uint32_t slot : cutoutSlots)
+		const auto& pathTraceLists = instanceSnapshot->GetPathTraceLists();
+		const bool hasCutouts = pathTraceLists.HasCutouts;
+		for (uint32_t slot : pathTraceLists.CutoutTextureSlots)
 		{
 			if (slot < m_GPUMaterialTextures.size())
 			{
