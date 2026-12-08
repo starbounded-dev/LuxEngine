@@ -197,6 +197,8 @@ namespace Lux {
 		LUX_PROFILE_FUNCTION_AUTO;
 		LUX_CORE_ASSERT(snapshot.GetRefCount() == 1);
 		snapshot.Clear();
+		static std::atomic<uint64_t> nextSnapshotID{ 1 };
+		snapshot.m_ContentID = nextSnapshotID.fetch_add(1, std::memory_order_relaxed);
 		if (!scene)
 			return;
 
@@ -525,7 +527,7 @@ namespace Lux {
 		return true;
 	}
 
-	uint64_t RayTracingScene::RT_Update(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances)
+	uint64_t RayTracingScene::RT_Update(Ref<RenderCommandBuffer> cb, const InstanceSnapshot& snapshot)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		const uint64_t frame = Renderer::RT_GetFrameNumber();
@@ -540,13 +542,15 @@ namespace Lux {
 		tuning.UpdateTLAS = (bits & 4u) != 0;
 
 		// Which meshes are present decides the geometry; transforms and materials only the TLAS; a skin pose only the skinned BLAS.
-		const bool sameGeometryOrder = std::ranges::equal(m_ObservedGeometryKeys, instances,
+		const auto& instances = snapshot.GetInstances();
+		const bool sameSnapshot = snapshot.m_ContentID != 0 && snapshot.m_ContentID == m_BuiltSnapshotID;
+		const bool sameGeometryOrder = sameSnapshot || std::ranges::equal(m_ObservedGeometryKeys, instances,
 			[](const SubmeshKey& key, const InstanceInput& input) { return key == KeyOf(input); });
 		// Transform, material and pose changes leave the observed submesh keys intact.
 		if (!sameGeometryOrder)
 			RT_ObserveGeometry(instances);
 		const bool geometryChanged = m_ObservedGeometryRevision != m_BuiltGeometryRevision;
-		const bool poseSequenceChanged = !std::ranges::equal(m_ObservedSkinnedInstances, m_BuiltSkinPoses,
+		const bool poseSequenceChanged = !sameSnapshot && !std::ranges::equal(m_ObservedSkinnedInstances, m_BuiltSkinPoses,
 			[&](size_t index, const SkinnedPoseKey& built)
 			{
 				return built.Geometry == m_ObservedGeometryKeys[index] && built.PoseHash == instances[index].PoseHash;
@@ -558,13 +562,18 @@ namespace Lux {
 				const auto built = m_BLASes.find(m_ObservedGeometryKeys[index]);
 				return built == m_BLASes.end() || built->second.PoseHash != instances[index].PoseHash;
 			}));
-		const bool instancesChanged = !sameGeometryOrder || !RT_InstancesMatch(instances);
+		const bool instancesChanged = !sameSnapshot && (!sameGeometryOrder || !RT_InstancesMatch(instances));
 
 		// Compaction swaps BLASes a few frames after their build; the TLAS then points at the new ones.
 		const bool compacted = !geometryChanged && ProcessCompaction(cb);
 		if (!geometryChanged && !poseChanged && !instancesChanged && !compacted && (instances.empty() || IsValid()))
+		{
+			m_BuiltSnapshotID = snapshot.m_ContentID;
 			return m_Revision;
+		}
 
+		// A failed BLAS or TLAS update must compare the next submitted snapshot again.
+		m_BuiltSnapshotID = 0;
 		if (instances.empty())
 		{
 			ReleaseGeometry();
@@ -573,6 +582,7 @@ namespace Lux {
 			std::vector<nri::TopLevelInstance>().swap(m_TLASBuildInstances);
 			m_BuiltGeometryRevision = m_ObservedGeometryRevision;
 			m_BuiltSkinPoses.clear();
+			m_BuiltSnapshotID = snapshot.m_ContentID;
 			return ++m_Revision;
 		}
 
@@ -601,6 +611,7 @@ namespace Lux {
 			ReleaseTLAS();
 			return wasValid ? ++m_Revision : m_Revision;
 		}
+		m_BuiltSnapshotID = snapshot.m_ContentID;
 		if (instancesChanged || geometryChanged || poseChanged || !wasValid)
 			m_Revision++; // A successful compaction of an otherwise unchanged scene preserves the image.
 		return m_Revision;

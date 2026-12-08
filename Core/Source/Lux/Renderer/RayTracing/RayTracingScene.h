@@ -123,11 +123,13 @@ namespace Lux {
 				m_PathTrace.CutoutTextureSlots.clear();
 				m_PathTrace.MeshEmitterIndices.clear();
 				m_HasUntrackedMaterial = false;
+				m_ContentID = 0;
 			}
 
 			std::vector<InstanceInput> m_Instances;
 			PathTraceInstanceLists m_PathTrace;
 			bool m_HasUntrackedMaterial = false;
+			uint64_t m_ContentID = 0;
 		};
 
 		// Acceleration-structure tuning, process-wide (set from SceneRendererOptions; render thread reads it in RT_Update).
@@ -148,7 +150,7 @@ namespace Lux {
 
 		// All passes sharing this scene submit instances from the same frame render packet.
 		// Record builds once per frame and return the image-affecting revision to each consumer.
-		uint64_t RT_Update(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances);
+		uint64_t RT_Update(Ref<RenderCommandBuffer> cb, const InstanceSnapshot& snapshot);
 
 		bool IsValid() const { return m_TLASBuilt && m_TLASDescriptor && m_InstanceCount > 0; }
 		uint32_t GetInstanceCount() const { return m_InstanceCount; }
@@ -238,6 +240,7 @@ namespace Lux {
 		uint64_t m_GeometryVisit = 0;
 		uint64_t m_ObservedGeometryRevision = 1;
 		uint64_t m_BuiltGeometryRevision = 0;
+		uint64_t m_BuiltSnapshotID = 0;
 		std::vector<SkinnedPoseKey> m_BuiltSkinPoses;
 		uint64_t m_LastUpdateFrame = ~uint64_t{ 0 };
 		uint64_t m_Revision = 0;

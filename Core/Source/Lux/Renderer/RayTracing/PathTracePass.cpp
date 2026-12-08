@@ -764,7 +764,7 @@ namespace Lux {
 			signatureHasher.AddValue(ser);
 			signatureHasher.AddValue(reconstruct);
 			const uint64_t dispatchSignature = signatureHasher.Get();
-			const uint64_t sceneRevision = scene->RT_Update(cb, instanceSnapshot->GetInstances());
+			const uint64_t sceneRevision = scene->RT_Update(cb, *instanceSnapshot);
 			const bool sceneChanged = state->SceneRevision != sceneRevision;
 			state->SceneRevision = sceneRevision;
 			const bool resetRequested = state->ResetCounter != resetCounter;

@@ -10097,7 +10097,7 @@ namespace Lux {
 				rtMaterial = m_RTAreaLightMaterial, shadowMapPass = m_AreaLightPass, shadowMapMaterial = m_AreaLightMaterial,
 				rays, glassFlags, instanceSnapshot]() mutable
 			{
-				scene->RT_Update(cb, instanceSnapshot->GetInstances());
+				scene->RT_Update(cb, *instanceSnapshot);
 				if (scene->IsValid())
 				{
 					rtPass->Prepare();
