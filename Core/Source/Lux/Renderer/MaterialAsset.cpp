@@ -431,7 +431,7 @@ namespace Lux {
 			if (!m_Overrides.contains(GetGraphParameterKey(name)))
 				m_GraphParameters[name] = value;
 		}
-		m_Revision++;
+		MarkChanged();
 	}
 
 	void MaterialAsset::UpdateOverrides(const MaterialAsset& parent)
@@ -468,7 +468,7 @@ namespace Lux {
 	void MaterialAsset::SetGraphParameter(std::string_view name, const MaterialGraphParameterValue& value)
 	{
 		m_GraphParameters[std::string(name)] = value;
-		m_Revision++;
+		MarkChanged();
 	}
 
 	void MaterialAsset::ResetToParent(std::string_view key, const MaterialAsset& parent)
@@ -528,7 +528,7 @@ namespace Lux {
 		LUX_PROFILE_FUNCTION_AUTO;
 		m_Values.AlbedoColor = color;
 		WriteUniform(s_AlbedoColorUniform, color);
-		m_Revision++;
+		MarkChanged();
 	}
 
 	void MaterialAsset::SetMetalness(float value)
@@ -830,7 +830,7 @@ namespace Lux {
 		LUX_PROFILE_FUNCTION_AUTO;
 		// Every setter except SetAlbedoColor, SetShadowCasting and SetMaterial (which count their own)
 		// funnels through here, so this is where a change is counted.
-		m_Revision++;
+		MarkChanged();
 		if (!m_Material || !m_Material->FindUniformDeclaration(s_MaterialComplexityScoreUniform))
 			return;
 

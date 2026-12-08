@@ -494,6 +494,8 @@ namespace Lux {
 	void MaterialScene::EndSync()
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
+		// Capture before scanning. An edit during sync still requires checking each row.
+		const uint64_t assetGlobalRevision = MaterialAsset::GetGlobalRevision();
 		const bool hasAssetManager = Project::GetAssetManager() != nullptr;
 		for (RenderMaterialID materialID = 1; materialID < m_Rows.size(); materialID++)
 		{
@@ -521,6 +523,7 @@ namespace Lux {
 			}
 		}
 
+		m_AssetGlobalRevisionAtSync = assetGlobalRevision;
 		if (m_DirtyMaterialIDs.empty())
 			return;
 
@@ -555,6 +558,9 @@ namespace Lux {
 
 	bool MaterialScene::AreAssetRowsCurrent() const
 	{
+		if (m_AssetGlobalRevisionAtSync == MaterialAsset::GetGlobalRevision())
+			return true;
+
 		return std::ranges::all_of(m_Rows, [](const MaterialRow& row)
 		{
 			return !row.Asset || row.Asset->GetRevision() == row.BuiltRevision;
@@ -581,6 +587,7 @@ namespace Lux {
 		m_Rows.clear();
 		m_FreeMaterialIDs.clear();
 		m_AssetRevision++;
+		m_AssetGlobalRevisionAtSync = 0;
 		m_MaterialIDByKey.clear();
 		m_DirtyMaterialIDs.clear();
 		m_DirtyRanges.clear();

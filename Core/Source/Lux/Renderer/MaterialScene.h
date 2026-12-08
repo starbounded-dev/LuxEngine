@@ -251,6 +251,7 @@ namespace Lux {
 		uint32_t m_RefractiveMaterialCount = 0; // rows with Refraction.x > 0
 		uint64_t m_Version = 0;
 		uint64_t m_AssetRevision = 1;
+		uint64_t m_AssetGlobalRevisionAtSync = 0;
 		TextureScene* m_TextureScene = nullptr;
 
 		std::vector<GPUMaterialData> m_Materials;
