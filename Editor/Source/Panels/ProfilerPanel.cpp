@@ -76,6 +76,21 @@ namespace Lux {
 			dl->AddText(ImVec2(p1.x - valueWidth - 8.0f, textY), Colors::Theme::textBrighter, valueBuffer);
 		}
 
+		template<typename DrawRow>
+		void DrawProfilerRows(size_t rowCount, DrawRow drawRow)
+		{
+			ImGuiListClipper clipper;
+			clipper.Begin(static_cast<int>(rowCount));
+			while (clipper.Step())
+			{
+				for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
+				{
+					drawRow(static_cast<size_t>(row));
+					ImGui::Spacing();
+				}
+			}
+		}
+
 		// A plain label/value row for a 2-column stretch table (counts, memory sizes).
 		void MetricRow(const char* label, const std::string& value)
 		{
@@ -149,11 +164,11 @@ namespace Lux {
 			for (const auto& [name, ms] : sorted)
 				zoneMax = std::max(zoneMax, ms);
 
-			for (const auto& [name, ms] : sorted)
+			DrawProfilerRows(sorted.size(), [&](size_t row)
 			{
+				const auto& [name, ms] = sorted[row];
 				TimingRow(name, ms, zoneMax, Colors::Theme::accentTabActive);
-				ImGui::Spacing();
-			}
+			});
 		}
 	}
 
@@ -187,11 +202,11 @@ namespace Lux {
 		}
 
 		const float maxMs = passes.front()->GPUTime;
-		for (const SceneRenderer::PassProfile* p : passes)
+		DrawProfilerRows(passes.size(), [&](size_t row)
 		{
-			TimingRow(p->Name, p->GPUTime, maxMs, Colors::Theme::titlebarOrange);
-			ImGui::Spacing();
-		}
+			const auto* pass = passes[row];
+			TimingRow(pass->Name, pass->GPUTime, maxMs, Colors::Theme::titlebarOrange);
+		});
 
 		if (ImGui::CollapsingHeader(LUX_ICON_BAR_CHART "  Pipeline Statistics"))
 		{
