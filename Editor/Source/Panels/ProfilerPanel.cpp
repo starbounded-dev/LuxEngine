@@ -55,6 +55,9 @@ namespace Lux {
 			const float rowHeight = ImGui::GetFrameHeight();
 			const ImVec2 p0 = ImGui::GetCursorScreenPos();
 			ImGui::InvisibleButton(name, ImVec2(rowWidth, rowHeight));
+			if (!ImGui::IsItemVisible())
+				return;
+
 			const ImVec2 p1 = ImVec2(p0.x + rowWidth, p0.y + rowHeight);
 
 			ImDrawList* dl = ImGui::GetWindowDrawList();
