@@ -35,6 +35,56 @@ namespace Lux {
 
 	namespace {
 
+		template<typename Row>
+		class TLASUploadRanges
+		{
+		public:
+			explicit TLASUploadRanges(uint32_t fullCount)
+			{
+				if (fullCount != 0)
+					m_Ranges[m_Count++] = { 0, fullCount };
+			}
+
+			// Rows arrive in increasing order. Small gaps are cheaper to copy than to record separately.
+			void Include(uint32_t row)
+			{
+				constexpr uint32_t maxGapRows = 4096 / sizeof(Row);
+				if (m_Count != 0 && (m_Collapsed || row - m_Ranges[m_Count - 1].End <= maxGapRows))
+				{
+					m_Ranges[m_Count - 1].End = row + 1;
+					return;
+				}
+				if (m_Count == m_Ranges.size())
+				{
+					// A heavily fragmented update falls back to its bounding range.
+					m_Count = 1;
+					m_Ranges[0].End = row + 1;
+					m_Collapsed = true;
+					return;
+				}
+				m_Ranges[m_Count++] = { row, row + 1 };
+			}
+
+			bool Empty() const { return m_Count == 0; }
+
+			bool Upload(RenderCommandBuffer& cb, const NRIBuffer& buffer, const std::vector<Row>& rows) const
+			{
+				for (size_t i = 0; i < m_Count; ++i)
+				{
+					const auto [first, end] = m_Ranges[i];
+					if (!cb.RT_WriteBuffer(buffer, rows.data() + first, (end - first) * sizeof(Row), first * sizeof(Row)))
+						return false;
+				}
+				return true;
+			}
+
+		private:
+			struct Range { uint32_t First, End; };
+			std::array<Range, 8> m_Ranges;
+			size_t m_Count = 0;
+			bool m_Collapsed = false;
+		};
+
 		uint64_t AlignUp(uint64_t value, uint64_t alignment) { return (value + alignment - 1) / alignment * alignment; }
 
 		std::atomic<uint32_t> s_TuningBits{ 7u }; // bit 0 compaction, 1 skinned refit, 2 TLAS update
@@ -1067,10 +1117,8 @@ namespace Lux {
 		// With the same ordered keys, only a BLAS rebuild or compaction changes these fields.
 		const bool reuseInstanceGeometry = sameGeometryOrder && m_TLASBuilt && count == m_InstanceCount
 			&& !geometryRebuilt && !forceRebuild;
-		uint32_t firstDescriptorRow = reuseInstanceGeometry ? count : 0;
-		uint32_t endDescriptorRow = reuseInstanceGeometry ? 0 : count;
-		uint32_t firstShaderRow = firstDescriptorRow;
-		uint32_t endShaderRow = endDescriptorRow;
+		TLASUploadRanges<nri::TopLevelInstance> descriptorUploads(reuseInstanceGeometry ? 0 : count);
+		TLASUploadRanges<GPUInstance> shaderUploads(reuseInstanceGeometry ? 0 : count);
 		uint32_t emitterOrdinal = 0;
 		NormalBasisCache normalBasis;
 		for (uint32_t i = 0; i < count; i++)
@@ -1103,10 +1151,7 @@ namespace Lux {
 				|| std::bit_cast<uint32_t>(worldRow1.w) != std::bit_cast<uint32_t>(gpu.WorldRow1.w)
 				|| std::bit_cast<uint32_t>(worldRow2.w) != std::bit_cast<uint32_t>(gpu.WorldRow2.w));
 			if (reuseInstanceGeometry && (transformChanged || instance.flags != flags))
-			{
-				firstDescriptorRow = std::min(firstDescriptorRow, i);
-				endDescriptorRow = i + 1;
-			}
+				descriptorUploads.Include(i);
 			instance.flags = flags;
 			if (basisChanged)
 			{
@@ -1131,10 +1176,7 @@ namespace Lux {
 			if (reuseInstanceGeometry && (transformChanged || gpu.Info.z != input.MaterialID || gpu.Info.w != emitter
 				|| std::memcmp(&gpu.AlbedoMetal, &albedoMetal, sizeof(albedoMetal)) != 0
 				|| std::memcmp(&gpu.EmissionRough, &emissionRough, sizeof(emissionRough)) != 0))
-			{
-				firstShaderRow = std::min(firstShaderRow, i);
-				endShaderRow = i + 1;
-			}
+				shaderUploads.Include(i);
 			gpu.Info.z = input.MaterialID;
 			gpu.Info.w = emitter;
 			gpu.AlbedoMetal = albedoMetal;
@@ -1142,11 +1184,9 @@ namespace Lux {
 		}
 		if (!reuseInstanceGeometry)
 			EnsureCapacity(m_InstanceBuffer, count * static_cast<uint32_t>(sizeof(GPUInstance)));
-		const bool descriptorsChanged = firstDescriptorRow < endDescriptorRow;
-		if ((descriptorsChanged && !cb->RT_WriteBuffer(m_TLASInstanceBuffer, topLevelInstances.data() + firstDescriptorRow,
-				(endDescriptorRow - firstDescriptorRow) * sizeof(nri::TopLevelInstance), firstDescriptorRow * sizeof(nri::TopLevelInstance))) ||
-			(firstShaderRow < endShaderRow && !cb->RT_WriteBuffer(m_InstanceBuffer->GetBuffer(), gpuInstances.data() + firstShaderRow,
-				(endShaderRow - firstShaderRow) * sizeof(GPUInstance), firstShaderRow * sizeof(GPUInstance))))
+		const bool descriptorsChanged = !descriptorUploads.Empty();
+		if (!descriptorUploads.Upload(*cb, m_TLASInstanceBuffer, topLevelInstances) ||
+			!shaderUploads.Upload(*cb, m_InstanceBuffer->GetBuffer(), gpuInstances))
 		{
 			LUX_CORE_ERROR_TAG("Renderer", "[RT] Failed to upload TLAS instances");
 			return false;

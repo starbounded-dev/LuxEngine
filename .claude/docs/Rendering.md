@@ -1548,6 +1548,8 @@ GPU runs. With every ray-traced option off the frame is bit-identical to before 
   already accepted by the render thread skips those comparisons while still checking for BLAS compaction.
   Caustics reuses the refractive-instance check and world bounds for an unchanged snapshot.
   Its `StorageBuffer`s are stable objects that `Resize` in place, so descriptor sets rebake by themselves.
+  Sparse TLAS updates stage a bounded set of dirty descriptor and shader ranges. Nearby changes share a copy,
+  and heavily fragmented changes use one bounding range per buffer.
   Vertex/index and TLAS instance uploads use the render command buffer's staging path and
   transition to `AccelStructBuildInput` before a build or refit. The build barrier orders traversal,
   and graphics frame-slot retirement makes compaction readback safe. Every ray-traced pass
