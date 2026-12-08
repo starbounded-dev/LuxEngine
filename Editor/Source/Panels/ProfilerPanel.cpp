@@ -15,7 +15,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <vector>
 
 namespace Lux {
 
@@ -150,25 +149,26 @@ namespace Lux {
 		const auto& zones = app.GetProfilerPreviousFrameData();
 		if (!zones.empty())
 		{
-			std::vector<std::pair<const char*, float>> sorted;
+			auto& sorted = m_SortedCPUZones;
 			sorted.reserve(zones.size());
+			float zoneMax = 0.0f;
 			for (const auto& [name, data] : zones)
+			{
 				sorted.emplace_back(name, data.Time);
+				zoneMax = std::max(zoneMax, data.Time);
+			}
 			std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
 
 			ImGui::Spacing();
 			ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Colors::Theme::textDarker), "Instrumented Zones");
 			ImGui::Spacing();
 
-			float zoneMax = 0.0f;
-			for (const auto& [name, ms] : sorted)
-				zoneMax = std::max(zoneMax, ms);
-
 			DrawProfilerRows(sorted.size(), [&](size_t row)
 			{
 				const auto& [name, ms] = sorted[row];
 				TimingRow(name, ms, zoneMax, Colors::Theme::accentTabActive);
 			});
+			sorted.clear();
 		}
 	}
 
@@ -183,7 +183,7 @@ namespace Lux {
 			return;
 
 		// Sort passes by GPU time, skipping inactive/zero-cost ones (RenderGraph skips disabled passes).
-		std::vector<const SceneRenderer::PassProfile*> passes;
+		auto& passes = m_SortedGPUPasses;
 		passes.reserve(stats.PassProfiles.size());
 		for (const SceneRenderer::PassProfile& p : stats.PassProfiles)
 		{
@@ -207,6 +207,7 @@ namespace Lux {
 			const auto* pass = passes[row];
 			TimingRow(pass->Name, pass->GPUTime, maxMs, Colors::Theme::titlebarOrange);
 		});
+		passes.clear();
 
 		if (ImGui::CollapsingHeader(LUX_ICON_BAR_CHART "  Pipeline Statistics"))
 		{

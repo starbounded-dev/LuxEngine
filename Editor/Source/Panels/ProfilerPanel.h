@@ -7,6 +7,9 @@
 #include "Lux/Renderer/SceneRenderer.h"
 #include "Lux/ImGui/DiagnosticPlot.h"
 
+#include <utility>
+#include <vector>
+
 namespace Lux {
 
 	// Consolidated in-editor performance view. Pure visualization over data the engine already
@@ -36,6 +39,8 @@ namespace Lux {
 		Ref<SceneRenderer> m_Context;
 
 		ImGuiEx::TimingPlotState m_TimingPlot;
+		std::vector<std::pair<const char*, float>> m_SortedCPUZones;
+		std::vector<const SceneRenderer::PassProfile*> m_SortedGPUPasses;
 	};
 
 }
