@@ -2152,10 +2152,10 @@ namespace Lux {
 		Ref<PathTraceLightBuffer> m_PathTraceLights;
 		Ref<PackedPathTraceLights> m_AnalyticRayTracingLights, m_RayTracingLightsWithMesh;
 		std::optional<size_t> m_LastChangedMeshEmitter;
+		uint64_t m_MeshLightSnapshotID = 0;
 		bool m_RayTracingPowerSampling = false;
 		bool m_RayTracingLightsUsed = false;
-		Ref<PackedPathTraceLights> GetRayTracingLights(std::span<const RayTracingScene::InstanceInput> instances = {},
-			std::span<const uint32_t> emitters = {});
+		Ref<PackedPathTraceLights> GetRayTracingLights(const RayTracingScene::InstanceSnapshot* meshSnapshot = nullptr);
 		Ref<LightmapData> m_Lightmap;
 		using LightmapRectKey = std::pair<uint64_t, uint32_t>;
 		struct LightmapRectKeyHasher

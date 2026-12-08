@@ -202,8 +202,7 @@ namespace Lux {
 		return params;
 	}
 
-	Ref<PackedPathTraceLights> SceneRenderer::GetRayTracingLights(
-		std::span<const RayTracingScene::InstanceInput> instances, std::span<const uint32_t> emitters)
+	Ref<PackedPathTraceLights> SceneRenderer::GetRayTracingLights(const RayTracingScene::InstanceSnapshot* meshSnapshot)
 	{
 		const bool powerSampling = m_Options.PathTracerPowerLightSampling;
 		if (m_RayTracingPowerSampling != powerSampling)
@@ -212,7 +211,14 @@ namespace Lux {
 			m_RayTracingLightsWithMesh = nullptr;
 			m_RayTracingPowerSampling = powerSampling;
 		}
+		m_RayTracingLightsUsed = true;
+		const auto emitters = meshSnapshot ? std::span(meshSnapshot->GetPathTraceLists().MeshEmitterIndices) : std::span<const uint32_t>{};
+		const uint64_t snapshotID = emitters.empty() ? 0 : meshSnapshot->m_ContentID;
 		auto& cached = emitters.empty() ? m_AnalyticRayTracingLights : m_RayTracingLightsWithMesh;
+		if (cached && (emitters.empty() || (snapshotID != 0 && snapshotID == m_MeshLightSnapshotID)))
+			return cached;
+
+		const auto instances = meshSnapshot ? std::span(meshSnapshot->GetInstances()) : std::span<const RayTracingScene::InstanceInput>{};
 		const auto match = cached && !emitters.empty() ?
 			MatchMeshLightRows(*cached, instances, emitters, m_LastChangedMeshEmitter) : MeshLightRowMatch{};
 		if (!cached || (!emitters.empty() && !match.Exact))
@@ -221,7 +227,8 @@ namespace Lux {
 				m_LastChangedMeshEmitter = match.ChangedEmitter;
 			cached = Ref<PackedPathTraceLights>::Create(PackLights(m_SceneData.SceneLightEnvironment, powerSampling, instances, emitters, match.Rows));
 		}
-		m_RayTracingLightsUsed = true;
+		if (!emitters.empty())
+			m_MeshLightSnapshotID = snapshotID;
 		return cached;
 	}
 
@@ -627,7 +634,6 @@ namespace Lux {
 			m_PathTraceMomentsImage->Resize(momentsWidth, momentsHeight);
 
 		const auto instanceSnapshot = GetRayTracingInstances();
-		const auto& instances = instanceSnapshot->GetInstances();
 		const auto* materials = m_SubmittedRenderScene ? &m_SubmittedRenderScene->GetMaterialScene() : nullptr;
 		const uint64_t materialVersion = materials ? materials->GetVersion() : 0;
 		WordHasher64 cutoutTextureSignature;
@@ -671,8 +677,7 @@ namespace Lux {
 		const bool diff = m_Options.PathTracerDiffHeatmap && EnsurePathTraceDiff();
 
 		const bool sampleMeshLights = m_Options.PathTracerSampleEmissiveMeshes && (m_Options.PathTracerMIS || restirDI);
-		const auto emitters = sampleMeshLights ? std::span<const uint32_t>(instanceSnapshot->GetPathTraceLists().MeshEmitterIndices) : std::span<const uint32_t>();
-		auto lights = GetRayTracingLights(instances, emitters);
+		auto lights = GetRayTracingLights(sampleMeshLights ? instanceSnapshot.Raw() : nullptr);
 
 		const bool uniformEnvironment = m_Options.PathTracerUniformEnvironment;
 		const float environmentIntensity = m_FrameEnvironment.EnvironmentIntensity;
