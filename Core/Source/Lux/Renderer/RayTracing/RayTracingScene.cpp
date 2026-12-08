@@ -21,6 +21,7 @@
 #include <bit>
 #include <bitset>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <limits>
 #include <span>
@@ -1153,17 +1154,19 @@ namespace Lux {
 			instance.shaderBindingTableRecordOffset = 0;
 			const auto flags = GetInstanceFlags(input.AlphaTested);
 
-			const auto [worldRow0, worldRow1, worldRow2] = GetWorldRows(input.ObjectToWorld);
-			// The first three components of each world row are independent of translation.
+			const auto worldRows = GetWorldRows(input.ObjectToWorld);
+			const auto& [worldRow0, worldRow1, worldRow2] = worldRows;
+			static_assert(offsetof(GPUInstance, WorldRow1) == offsetof(GPUInstance, WorldRow0) + sizeof(glm::vec4));
+			static_assert(offsetof(GPUInstance, WorldRow2) == offsetof(GPUInstance, WorldRow1) + sizeof(glm::vec4));
+			const auto* cachedWorldRows = reinterpret_cast<const std::byte*>(&gpu) + offsetof(GPUInstance, WorldRow0);
+			const bool transformChanged = i >= cachedCount ||
+				std::memcmp(worldRows.data(), cachedWorldRows, worldRows.size() * sizeof(glm::vec4)) != 0;
+			// Translation does not affect the normal matrix.
 			constexpr size_t basisRowBytes = 3 * sizeof(float);
-			const bool basisChanged = i >= cachedCount ||
+			const bool basisChanged = transformChanged && (i >= cachedCount ||
 				std::memcmp(&worldRow0, &gpu.WorldRow0, basisRowBytes) != 0 ||
 				std::memcmp(&worldRow1, &gpu.WorldRow1, basisRowBytes) != 0 ||
-				std::memcmp(&worldRow2, &gpu.WorldRow2, basisRowBytes) != 0;
-			const bool transformChanged = reuseInstanceGeometry && (basisChanged
-				|| std::bit_cast<uint32_t>(worldRow0.w) != std::bit_cast<uint32_t>(gpu.WorldRow0.w)
-				|| std::bit_cast<uint32_t>(worldRow1.w) != std::bit_cast<uint32_t>(gpu.WorldRow1.w)
-				|| std::bit_cast<uint32_t>(worldRow2.w) != std::bit_cast<uint32_t>(gpu.WorldRow2.w));
+				std::memcmp(&worldRow2, &gpu.WorldRow2, basisRowBytes) != 0);
 			if (reuseInstanceGeometry && (transformChanged || instance.flags != flags))
 				descriptorUploads.Include(i);
 			instance.flags = flags;
