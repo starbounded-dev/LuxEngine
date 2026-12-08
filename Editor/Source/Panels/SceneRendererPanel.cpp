@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <format>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace Lux {
@@ -124,24 +125,24 @@ namespace Lux {
 
 		// ---- Revamped-panel presentation helpers -------------------------------------------------
 
-		// True when the search box is empty or the label contains the (already-lowercased) query.
-		bool MatchesSearch(const std::string& queryLower, const char* label)
+		// True when the search box is empty or the label contains the query, ignoring ASCII case.
+		bool MatchesSearch(std::string_view query, const char* label)
 		{
-			if (queryLower.empty())
+			if (query.empty())
 				return true;
-			return Utils::String::ToLowerCopy(label).find(queryLower) != std::string::npos;
+			return ImStristr(label, nullptr, query.data(), query.data() + query.size()) != nullptr;
 		}
 
 		// Any of a card's row labels (or its title) match — used to hide empty cards while searching.
-		bool CardHasMatch(const std::string& queryLower, const char* title, std::initializer_list<const char*> labels)
+		bool CardHasMatch(std::string_view query, const char* title, std::initializer_list<const char*> labels)
 		{
-			if (queryLower.empty())
+			if (query.empty())
 				return true;
-			if (MatchesSearch(queryLower, title))
+			if (MatchesSearch(query, title))
 				return true;
 			for (const char* label : labels)
 			{
-				if (MatchesSearch(queryLower, label))
+				if (MatchesSearch(query, label))
 					return true;
 			}
 			return false;
@@ -342,8 +343,8 @@ namespace Lux {
 			ImGui::SetTooltip("Raster renderer quality (shadows, AO, reflections, AA, textures, resolution, post). Path tracing has its own selector under Path Tracing.");
 		ImGui::SetNextItemWidth(-1.0f);
 		ImGuiEx::Widgets::SearchWidget<sizeof(m_SearchBuffer)>(m_SearchBuffer, "Search settings...");
-		const std::string queryLower = Utils::String::ToLowerCopy(m_SearchBuffer);
-		const bool searching = !queryLower.empty();
+		const std::string_view query(m_SearchBuffer);
+		const bool searching = !query.empty();
 
 		if (!ImGui::BeginChild("renderer_content", {0.0f, 0.0f}))
 		{
@@ -389,7 +390,7 @@ namespace Lux {
 			ImGuiEx::EndPropertyGrid();
 		}
 
-		auto match = [&](const char* label) { return MatchesSearch(queryLower, label); };
+		auto match = [&](const char* label) { return MatchesSearch(query, label); };
 		// Categories whose tier-owned values were edited by hand this frame (see SceneRenderer::Apply*Quality).
 		bool editedCategories[static_cast<uint32_t>(QualityCategory::COUNT)] = {};
 		auto owned = [&](QualityCategory category, bool changed)
@@ -406,7 +407,7 @@ namespace Lux {
 		};
 
 		// ---- Debug Views ---------------------------------------------------------------------
-		if (CardHasMatch(queryLower, "Debug Views", { "Show Grid", "Show Selected Wireframe", "Show Physics Colliders", "Show Shadow Cascades", "Show Cascade Frustums", "Show Light Complexity", "Show Material Complexity" }))
+		if (CardHasMatch(query, "Debug Views", { "Show Grid", "Show Selected Wireframe", "Show Physics Colliders", "Show Shadow Cascades", "Show Cascade Frustums", "Show Light Complexity", "Show Material Complexity" }))
 		{
 			if (BeginSettingsCard("card_debug", LUX_ICON_EYE, "Debug Views", m_CardDebugViews, searching))
 			{
@@ -439,7 +440,7 @@ namespace Lux {
 		}
 
 		// ---- Quality & Performance -----------------------------------------------------------
-		if (CardHasMatch(queryLower, "Quality Performance", { "Frustum Culling", "Occlusion Culling", "Occlusion Depth Bias", "Occlusion Bounds Scale", "GPU Driven Indirect", "Mesh LODs", "LOD Distance Scale", "Mesh Shaders", "Variable Rate Shading", "Render Scale", "Fixed Render Width", "Fixed Render Height", "Dynamic Min Scale", "Dynamic Max Scale", "Target GPU ms", "Texture Mip Bias", "Distance Mip Bias", "Mip Bias Start", "Mip Bias End", "Mip Bias Max" }))
+		if (CardHasMatch(query, "Quality Performance", { "Frustum Culling", "Occlusion Culling", "Occlusion Depth Bias", "Occlusion Bounds Scale", "GPU Driven Indirect", "Mesh LODs", "LOD Distance Scale", "Mesh Shaders", "Variable Rate Shading", "Render Scale", "Fixed Render Width", "Fixed Render Height", "Dynamic Min Scale", "Dynamic Max Scale", "Target GPU ms", "Texture Mip Bias", "Distance Mip Bias", "Mip Bias Start", "Mip Bias End", "Mip Bias Max" }))
 		{
 			if (BeginSettingsCard("card_quality", LUX_ICON_TACHOMETER, "Quality & Performance", m_CardQuality, searching))
 			{
@@ -577,7 +578,7 @@ namespace Lux {
 		}
 
 		// ---- Screen-Space Effects ------------------------------------------------------------
-		if (CardHasMatch(queryLower, "Screen Space Effects", { "GTAO", "GTAO Bent Normals", "GTAO Visibility Bitmask", "GTAO Thickness", "GTAO Noise Passes", "GTAO Resolution", "GTAO Denoise Passes", "SSR", "SSR Quality", "SMAA", "SMAA Threshold", "SMAA Local Contrast", "Jump Flood Outline", "Async Compute" }))
+		if (CardHasMatch(query, "Screen Space Effects", { "GTAO", "GTAO Bent Normals", "GTAO Visibility Bitmask", "GTAO Thickness", "GTAO Noise Passes", "GTAO Resolution", "GTAO Denoise Passes", "SSR", "SSR Quality", "SMAA", "SMAA Threshold", "SMAA Local Contrast", "Jump Flood Outline", "Async Compute" }))
 		{
 			if (BeginSettingsCard("card_ss", LUX_ICON_MAGIC, "Screen-Space Effects", m_CardScreenSpace, searching))
 			{
@@ -637,7 +638,7 @@ namespace Lux {
 		}
 
 		// ---- Shadows -------------------------------------------------------------------------
-		if (CardHasMatch(queryLower, "Shadows", { "Soft Shadows", "Shadow Culling", "Max Distance", "Distance Fade", "Active Cascades", "Split Lambda", "Near Offset", "Far Offset", "Cascade Fade", "Filter", "PCSS Cascades", "PCSS Blocker Samples", "PCSS Filter Samples", "PCF Radius", "Spot PCF Radius", "Resolution Limit" }))
+		if (CardHasMatch(query, "Shadows", { "Soft Shadows", "Shadow Culling", "Max Distance", "Distance Fade", "Active Cascades", "Split Lambda", "Near Offset", "Far Offset", "Cascade Fade", "Filter", "PCSS Cascades", "PCSS Blocker Samples", "PCSS Filter Samples", "PCF Radius", "Spot PCF Radius", "Resolution Limit" }))
 		{
 			if (BeginSettingsCard("card_shadows", LUX_ICON_SUN_O, "Shadows", m_CardShadows, searching))
 			{
@@ -690,7 +691,7 @@ namespace Lux {
 		}
 
 		// ---- Path Tracing --------------------------------------------------------------------
-		if (CardHasMatch(queryLower, "Path Tracing", { "Enable Path Tracer", "Path Tracing Quality", "DLSS Ray Reconstruction", "Uniform Environment (furnace test)", "Diff vs Raster (heat map)", "Diff Scale", "Diff Peak (HDR)", "Max Bounces", "Target Samples", "Firefly Clamp", "Pause Accumulation", "Step Sample", "Reset Accumulation", "Use Lightmaps", "Bake Lightmaps", "Diff Lightmap", "Realtime GI", "GI Rays Per Probe", "Adaptive Probe Placement", "GI Bounces", "Diff Realtime GI", "Ray-Traced GI", "RTGI Bounces", "Diff RTGI", "Power Light Sampling", "Sample Emissive Meshes", "Multiple Importance Sampling", "Adaptive Threshold", "Sample Count Heat Map", "ReSTIR DI (biased)", "Ray Sorting (experimental, slower)", "Shader Execution Reordering", "RTGI History", "ReSTIR GI Reuse (biased)", "RTGI Denoiser", "NVIDIA NRD", "Half-Resolution RTGI", "Compact BLASes", "Refit Skinned BLASes", "Refit TLAS", "Lobes (clearcoat, sheen, anisotropy)", "Glass (refraction)", "Subsurface Scattering", "Fog Density", "Fog Albedo", "Fog Anisotropy", "Fog Radius", "Fog Center", "Ray-Traced Reflections", "Reflection Roughness Cutoff", "Reflection Rays", "Adaptive Reflection Rays", "Reflection Denoiser", "Reflections Replace Sky", "Ray-Traced Shadows", "RT Translucent Shadows", "RT Caustics", "Caustic Photons", "RT Area-Light Shadows", "Area Shadow Rays", "RT Contact Shadows", "Contact Shadow Distance", "RT Ambient Occlusion", "Ambient Occlusion Radius", "Ambient Occlusion Rays", "Shadow Light Radius", "Shadow Rays", "Debug View", "Probe Spacing" }))
+		if (CardHasMatch(query, "Path Tracing", { "Enable Path Tracer", "Path Tracing Quality", "DLSS Ray Reconstruction", "Uniform Environment (furnace test)", "Diff vs Raster (heat map)", "Diff Scale", "Diff Peak (HDR)", "Max Bounces", "Target Samples", "Firefly Clamp", "Pause Accumulation", "Step Sample", "Reset Accumulation", "Use Lightmaps", "Bake Lightmaps", "Diff Lightmap", "Realtime GI", "GI Rays Per Probe", "Adaptive Probe Placement", "GI Bounces", "Diff Realtime GI", "Ray-Traced GI", "RTGI Bounces", "Diff RTGI", "Power Light Sampling", "Sample Emissive Meshes", "Multiple Importance Sampling", "Adaptive Threshold", "Sample Count Heat Map", "ReSTIR DI (biased)", "Ray Sorting (experimental, slower)", "Shader Execution Reordering", "RTGI History", "ReSTIR GI Reuse (biased)", "RTGI Denoiser", "NVIDIA NRD", "Half-Resolution RTGI", "Compact BLASes", "Refit Skinned BLASes", "Refit TLAS", "Lobes (clearcoat, sheen, anisotropy)", "Glass (refraction)", "Subsurface Scattering", "Fog Density", "Fog Albedo", "Fog Anisotropy", "Fog Radius", "Fog Center", "Ray-Traced Reflections", "Reflection Roughness Cutoff", "Reflection Rays", "Adaptive Reflection Rays", "Reflection Denoiser", "Reflections Replace Sky", "Ray-Traced Shadows", "RT Translucent Shadows", "RT Caustics", "Caustic Photons", "RT Area-Light Shadows", "Area Shadow Rays", "RT Contact Shadows", "Contact Shadow Distance", "RT Ambient Occlusion", "Ambient Occlusion Radius", "Ambient Occlusion Rays", "Shadow Light Radius", "Shadow Rays", "Debug View", "Probe Spacing" }))
 		{
 			if (BeginSettingsCard("card_pathtracing", LUX_ICON_CUBE, "Path Tracing", m_CardPathTracing, searching))
 			{
@@ -1003,7 +1004,7 @@ namespace Lux {
 		}
 
 		// ---- Post FX -------------------------------------------------------------------------
-		if (CardHasMatch(queryLower, "Post FX", { "Bloom", "Bloom Resolution", "Bloom Threshold", "Bloom Knee", "Bloom Intensity", "Bloom Dirt Intensity", "Bloom Streaks", "Bloom Streak Length", "Bloom Streak Intensity", "Bloom Streak Rotation", "Bloom Halo Intensity", "Bloom Chromatic Spread", "DOF", "DOF Resolution", "DOF Focus Distance", "DOF Blur Size", "SSR Max Steps", "SSR Brightness", "SSR Depth Tolerance" }))
+		if (CardHasMatch(query, "Post FX", { "Bloom", "Bloom Resolution", "Bloom Threshold", "Bloom Knee", "Bloom Intensity", "Bloom Dirt Intensity", "Bloom Streaks", "Bloom Streak Length", "Bloom Streak Intensity", "Bloom Streak Rotation", "Bloom Halo Intensity", "Bloom Chromatic Spread", "DOF", "DOF Resolution", "DOF Focus Distance", "DOF Blur Size", "SSR Max Steps", "SSR Brightness", "SSR Depth Tolerance" }))
 		{
 			if (BeginSettingsCard("card_postfx", LUX_ICON_FILM, "Post FX", m_CardPostFX, searching))
 			{
@@ -1065,7 +1066,7 @@ namespace Lux {
 			EndSettingsCard();
 		}
 
-		if (m_Scene && CardHasMatch(queryLower, "Height Fog", { "Enable Height Fog", "Density at Reference Height", "Reference Height", "Height Falloff", "Fog Start Distance", "Fog Max Distance", "Fog Colour" }))
+		if (m_Scene && CardHasMatch(query, "Height Fog", { "Enable Height Fog", "Density at Reference Height", "Reference Height", "Height Falloff", "Fog Start Distance", "Fog Max Distance", "Fog Colour" }))
 		{
 			if (BeginSettingsCard("card_height_fog", LUX_ICON_SUN_O, "Height Fog", m_CardHeightFog, searching))
 			{
@@ -1090,7 +1091,7 @@ namespace Lux {
 		}
 
 		// ---- Color Grading (scene post-processing) -------------------------------------------
-		if (m_Scene && CardHasMatch(queryLower, "Color Grading Exposure Tonemap", { "Mode", "Aperture (f-stop)", "Shutter Speed (s)", "ISO", "EV100", "Exposure Compensation", "Min EV100", "Max EV100", "Adapt Up (EV/s)", "Adapt Down (EV/s)", "Tonemap", "Gamma", "Color Filter", "Saturation", "Contrast", "White Temperature", "White Tint", "Lift", "Gamma (grade)", "Gain" }))
+		if (m_Scene && CardHasMatch(query, "Color Grading Exposure Tonemap", { "Mode", "Aperture (f-stop)", "Shutter Speed (s)", "ISO", "EV100", "Exposure Compensation", "Min EV100", "Max EV100", "Adapt Up (EV/s)", "Adapt Down (EV/s)", "Tonemap", "Gamma", "Color Filter", "Saturation", "Contrast", "White Temperature", "White Tint", "Lift", "Gamma (grade)", "Gain" }))
 		{
 			if (BeginSettingsCard("card_grade", LUX_ICON_PAINT_BRUSH, "Color Grading", m_CardColorGrading, searching))
 			{
