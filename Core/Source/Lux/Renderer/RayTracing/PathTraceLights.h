@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -25,8 +26,8 @@ namespace Lux {
 
 	struct PackedPathTraceLights final : RefCounted
 	{
-		explicit PackedPathTraceLights(std::vector<glm::vec4> rows, bool powerSampling)
-			: Rows(std::move(rows)), PowerSampling(powerSampling)
+		explicit PackedPathTraceLights(std::vector<glm::vec4> rows, bool powerSampling, uint64_t reusedSuffixSourceID = 0, size_t uploadPrefixRows = 0)
+			: Rows(std::move(rows)), PowerSampling(powerSampling), ReusedSuffixSourceID(reusedSuffixSourceID), UploadPrefixRows(uploadPrefixRows)
 		{
 		}
 
@@ -58,7 +59,12 @@ namespace Lux {
 
 		const std::vector<glm::vec4> Rows;
 		const bool PowerSampling;
+		const uint64_t ContentID = s_NextContentID.fetch_add(1, std::memory_order_relaxed);
+		// The rows after UploadPrefixRows were copied from the identified table.
+		const uint64_t ReusedSuffixSourceID;
+		const size_t UploadPrefixRows;
 	private:
+		inline static std::atomic<uint64_t> s_NextContentID{ 1 };
 		std::optional<uint64_t> m_ContentHash;
 	};
 
@@ -86,13 +92,18 @@ namespace Lux {
 				m_RecordedLights = nullptr;
 				Resize(static_cast<uint32_t>(bytes));
 			}
-			if (m_RecordedLights && m_RecordedLights->Rows.size() == lights->Rows.size() &&
-				std::memcmp(m_RecordedLights->Rows.data(), lights->Rows.data(), bytes) == 0)
+			size_t uploadBytes = bytes;
+			if (m_RecordedLights && m_RecordedLights->Rows.size() == lights->Rows.size())
 			{
-				m_RecordedLights = lights;
-				return true;
+				if (m_RecordedLights->ContentID == lights->ReusedSuffixSourceID)
+					uploadBytes = lights->UploadPrefixRows * sizeof(glm::vec4);
+				if (std::memcmp(m_RecordedLights->Rows.data(), lights->Rows.data(), uploadBytes) == 0)
+				{
+					m_RecordedLights = lights;
+					return true;
+				}
 			}
-			if (!cb.RT_WriteBuffer(GetBuffer(), lights->Rows.data(), bytes))
+			if (!cb.RT_WriteBuffer(GetBuffer(), lights->Rows.data(), uploadBytes))
 			{
 				LUX_CORE_ERROR_TAG("Renderer", "[RTLights] Failed to record the light table upload");
 				return false;
@@ -222,7 +233,7 @@ namespace Lux {
 	// Mesh emitter indices follow instance order so the table matches the TLAS emitter ordinals.
 	// D.w stores the light's probability mass. In the alias table, x is the probability of keeping the selected
 	// column and y is the alternative light index (as bits). powerSampling weights the choice by expected irradiance.
-	inline std::vector<glm::vec4> PackLights(const LightEnvironment& environment, bool powerSampling = true,
+	inline Ref<PackedPathTraceLights> PackLights(const LightEnvironment& environment, bool powerSampling = true,
 		std::span<const RayTracingScene::InstanceInput> meshInstances = {}, std::span<const uint32_t> meshEmitterIndices = {},
 		std::span<const glm::vec4> matchingMeshRows = {}, const PackedPathTraceLights* matchingMeshTable = nullptr)
 	{
@@ -233,7 +244,7 @@ namespace Lux {
 			+ std::ranges::count_if(environment.AreaLights, enabled);
 		const size_t count = analyticCount + meshEmitterIndices.size();
 		if (count == 0)
-			return {};
+			return Ref<PackedPathTraceLights>::Create(std::vector<glm::vec4>{}, powerSampling);
 
 		std::vector<glm::vec4> packed(count * k_PathTraceLightElementsPerEntry);
 		glm::vec4* entry = packed.data();
@@ -303,7 +314,7 @@ namespace Lux {
 				for (size_t analytic = 0; analytic < analyticCount; ++analytic)
 					packed[4 * analytic + 3].w = previous[4 * analytic + 3].w;
 				std::memcpy(packed.data() + aliasBase, previous.data() + aliasBase, count * sizeof(glm::vec4));
-				return packed;
+				return Ref<PackedPathTraceLights>::Create(std::move(packed), powerSampling, matchingMeshTable->ContentID, analyticCount * 4);
 			}
 		}
 
@@ -316,7 +327,7 @@ namespace Lux {
 				packed[aliasBase + i] = glm::vec4(1.0f, std::bit_cast<float>(i), 0.0f, 0.0f);
 			}
 			packed[aliasBase].z = std::bit_cast<float>(firstMeshLight);
-			return packed;
+			return Ref<PackedPathTraceLights>::Create(std::move(packed), powerSampling);
 		}
 
 		constexpr size_t stackLightCount = 32;
@@ -339,7 +350,7 @@ namespace Lux {
 			const double pmf = total > 0.0 ? 0.9 * scratch[0].Weight / total + 0.1 : 1.0;
 			packed[3].w = static_cast<float>(pmf);
 			packed[aliasBase] = glm::vec4(1.0f, 0.0f, std::bit_cast<float>(firstMeshLight), 0.0f);
-			return packed;
+			return Ref<PackedPathTraceLights>::Create(std::move(packed), powerSampling);
 		}
 
 		// The uniform component preserves a nonzero probability for every light. Build the
@@ -373,7 +384,7 @@ namespace Lux {
 			pushPending(replacement);
 		}
 		packed[aliasBase].z = std::bit_cast<float>(firstMeshLight);
-		return packed;
+		return Ref<PackedPathTraceLights>::Create(std::move(packed), powerSampling);
 	}
 
 	template<typename Push>

@@ -1641,7 +1641,8 @@ Each item has its own `SceneRendererOptions` switch and its own check in `tests/
 - **Light choice** uses the alias table built by `PackLights`. `D.w` stores the probability mass.
   `ChooseLight`, `LightPmf` and `SampleLight` in `PathTraceCommon.glslh` are shared across the ray-traced passes.
   All writers of the shared `RTLights` buffer compare packed bytes against the last upload recorded on the
-  graphics queue. Empty tables need no upload because the dispatch carries the light count.
+  graphics queue. When a table reuses a suffix from the table already recorded, only the analytic prefix needs
+  comparison and upload. Empty tables need no upload because the dispatch carries the light count.
   Passes share an immutable analytic light table across submissions while the packed light inputs and sampling mode
   stay the same. Raster shadow settings can change independently. Path tracing keeps a second table for emissive meshes
   and compares the exact packed mesh payloads before reusing it. A mismatch at the last changed emitter triggers an
