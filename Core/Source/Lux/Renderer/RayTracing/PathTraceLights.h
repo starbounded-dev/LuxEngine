@@ -32,6 +32,16 @@ namespace Lux {
 
 		uint32_t GetLightCount() const { return static_cast<uint32_t>(Rows.size() / k_PathTraceLightElementsPerEntry); }
 
+		std::span<const glm::vec4> GetMeshRows() const
+		{
+			const size_t aliasBase = GetLightCount() * size_t{4};
+			if (aliasBase == 0)
+				return {};
+			// The first alias row records the analytic prefix length.
+			const size_t firstMeshRow = std::bit_cast<uint32_t>(Rows[aliasBase].z) * size_t{4};
+			return std::span(Rows).subspan(firstMeshRow, aliasBase - firstMeshRow);
+		}
+
 		// Scene submission only. Render commands read the immutable rows.
 		void AddToSignature(WordHasher64& signature)
 		{
@@ -150,18 +160,15 @@ namespace Lux {
 		std::span<const RayTracingScene::InstanceInput> instances, std::span<const uint32_t> emitters,
 		std::optional<size_t> lastChangedEmitter)
 	{
-		const size_t count = packed.GetLightCount();
-		// The first alias row records the analytic prefix length.
-		const size_t firstMesh = std::bit_cast<uint32_t>(packed.Rows[count * 4].z);
-		const glm::vec4* meshRows = packed.Rows.data() + firstMesh * 4;
-		const size_t previousMeshCount = count - firstMesh;
+		const auto meshRows = packed.GetMeshRows();
+		const size_t previousMeshCount = meshRows.size() / 4;
 		// Repeated animation can invalidate the same row each frame.
 		if (lastChangedEmitter && *lastChangedEmitter < previousMeshCount && previousMeshCount == emitters.size())
 		{
 			const size_t ordinal = *lastChangedEmitter;
 			const uint32_t instanceIndex = emitters[ordinal];
 			const auto current = PackMeshLight(instances[instanceIndex], instanceIndex);
-			if (std::memcmp(meshRows + ordinal * 4 + 1, current.data(), current.size() * sizeof(glm::vec4)) != 0)
+			if (std::memcmp(meshRows.data() + ordinal * 4 + 1, current.data(), current.size() * sizeof(glm::vec4)) != 0)
 				return { {}, lastChangedEmitter, false };
 		}
 
@@ -171,10 +178,10 @@ namespace Lux {
 		{
 			const uint32_t instanceIndex = emitters[matched];
 			const auto current = PackMeshLight(instances[instanceIndex], instanceIndex);
-			if (std::memcmp(meshRows + matched * 4 + 1, current.data(), current.size() * sizeof(glm::vec4)) != 0)
+			if (std::memcmp(meshRows.data() + matched * 4 + 1, current.data(), current.size() * sizeof(glm::vec4)) != 0)
 				break;
 		}
-		return { { meshRows, matched * 4 }, matched < candidates ? std::optional{matched} : std::nullopt,
+		return { meshRows.first(matched * 4), matched < candidates ? std::optional{matched} : std::nullopt,
 			matched == emitters.size() && matched == previousMeshCount };
 	}
 

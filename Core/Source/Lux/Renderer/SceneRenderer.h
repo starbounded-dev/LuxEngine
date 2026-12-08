@@ -2153,6 +2153,7 @@ namespace Lux {
 		Ref<PackedPathTraceLights> m_AnalyticRayTracingLights, m_RayTracingLightsWithMesh;
 		std::optional<size_t> m_LastChangedMeshEmitter;
 		uint64_t m_MeshLightSnapshotID = 0;
+		bool m_RayTracingLightsWithMeshValid = false;
 		bool m_RayTracingPowerSampling = false;
 		bool m_RayTracingLightsUsed = false;
 		Ref<PackedPathTraceLights> GetRayTracingLights(const RayTracingScene::InstanceSnapshot* meshSnapshot = nullptr);

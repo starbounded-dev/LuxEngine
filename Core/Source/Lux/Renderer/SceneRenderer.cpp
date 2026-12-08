@@ -3676,11 +3676,17 @@ namespace Lux {
 
 	void SceneRenderer::SetLightEnvironment(const LightEnvironment& lightEnvironment)
 	{
-		if ((m_AnalyticRayTracingLights || m_RayTracingLightsWithMesh) &&
-			(!m_RayTracingLightsUsed || !EqualAnalyticRayTracingLights(m_SceneData.SceneLightEnvironment, lightEnvironment)))
+		if (!m_RayTracingLightsUsed)
 		{
 			m_AnalyticRayTracingLights = nullptr;
 			m_RayTracingLightsWithMesh = nullptr;
+			m_RayTracingLightsWithMeshValid = false;
+		}
+		else if ((m_AnalyticRayTracingLights || m_RayTracingLightsWithMeshValid) &&
+			!EqualAnalyticRayTracingLights(m_SceneData.SceneLightEnvironment, lightEnvironment))
+		{
+			m_AnalyticRayTracingLights = nullptr;
+			m_RayTracingLightsWithMeshValid = false;
 		}
 		m_RayTracingLightsUsed = false;
 		m_SceneData.SceneLightEnvironment = lightEnvironment;

@@ -208,27 +208,38 @@ namespace Lux {
 		if (m_RayTracingPowerSampling != powerSampling)
 		{
 			m_AnalyticRayTracingLights = nullptr;
-			m_RayTracingLightsWithMesh = nullptr;
+			m_RayTracingLightsWithMeshValid = false;
 			m_RayTracingPowerSampling = powerSampling;
 		}
 		m_RayTracingLightsUsed = true;
 		const auto emitters = meshSnapshot ? std::span(meshSnapshot->GetPathTraceLists().MeshEmitterIndices) : std::span<const uint32_t>{};
-		const uint64_t snapshotID = emitters.empty() ? 0 : meshSnapshot->m_ContentID;
-		auto& cached = emitters.empty() ? m_AnalyticRayTracingLights : m_RayTracingLightsWithMesh;
-		if (cached && (emitters.empty() || (snapshotID != 0 && snapshotID == m_MeshLightSnapshotID)))
+		if (emitters.empty())
+		{
+			if (!m_AnalyticRayTracingLights)
+				m_AnalyticRayTracingLights = Ref<PackedPathTraceLights>::Create(PackLights(m_SceneData.SceneLightEnvironment, powerSampling));
+			return m_AnalyticRayTracingLights;
+		}
+
+		const uint64_t snapshotID = meshSnapshot->m_ContentID;
+		auto& cached = m_RayTracingLightsWithMesh;
+		const bool sameSnapshot = cached && snapshotID != 0 && snapshotID == m_MeshLightSnapshotID;
+		if (m_RayTracingLightsWithMeshValid && sameSnapshot)
 			return cached;
 
-		const auto instances = meshSnapshot ? std::span(meshSnapshot->GetInstances()) : std::span<const RayTracingScene::InstanceInput>{};
-		const auto match = cached && !emitters.empty() ?
-			MatchMeshLightRows(*cached, instances, emitters, m_LastChangedMeshEmitter) : MeshLightRowMatch{};
-		if (!cached || (!emitters.empty() && !match.Exact))
+		const auto instances = std::span(meshSnapshot->GetInstances());
+		MeshLightRowMatch match;
+		if (sameSnapshot)
+			match = { cached->GetMeshRows(), std::nullopt, true };
+		else if (cached)
+			match = MatchMeshLightRows(*cached, instances, emitters, m_LastChangedMeshEmitter);
+		if (!m_RayTracingLightsWithMeshValid || !match.Exact)
 		{
-			if (!emitters.empty())
+			if (!sameSnapshot)
 				m_LastChangedMeshEmitter = match.ChangedEmitter;
 			cached = Ref<PackedPathTraceLights>::Create(PackLights(m_SceneData.SceneLightEnvironment, powerSampling, instances, emitters, match.Rows));
+			m_RayTracingLightsWithMeshValid = true;
 		}
-		if (!emitters.empty())
-			m_MeshLightSnapshotID = snapshotID;
+		m_MeshLightSnapshotID = snapshotID;
 		return cached;
 	}
 
