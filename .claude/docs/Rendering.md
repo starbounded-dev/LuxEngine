@@ -1089,7 +1089,9 @@ reads. Reading the previous frame then is safe because frame pacing has retired 
 queries need one command list per frame in flight (`Create(0, …)`; others get none, with a
 warning). A timer name used several times in a frame reports its total. Recorded queries reference
 stable per-name entries. The render thread inserts names and publishes smoothed values under the
-same mutex used by main-thread lookups. Names absent from a resolved frame retain their previous timing.
+same mutex used by main-thread lookups. Scene statistics read their active pass timings as one batch,
+so publication cannot interrupt the read. Names absent from a resolved frame retain
+their previous timing.
 Queued performance markers own their label bytes. Short labels fit inside the render command and long
 labels use an owned string.
 

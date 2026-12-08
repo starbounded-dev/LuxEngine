@@ -2715,6 +2715,7 @@ namespace Lux {
 
 		SceneRendererOptions m_Options;
 		Statistics           m_Statistics;
+		std::vector<RenderCommandBuffer::TimerQueryReadback> m_GPUProfileReads;
 		Ref<ClusterCounterReadback> m_ClusterCounterReadback = Ref<ClusterCounterReadback>::Create();
 		bool m_ClusterOverflowWarned = false;
 	};

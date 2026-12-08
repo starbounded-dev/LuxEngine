@@ -1127,16 +1127,30 @@ namespace Lux {
 
 	float RenderCommandBuffer::GetTimerQueryTime(std::string_view name) const
 	{
+		float time = 0.0f;
+		const TimerQueryReadback request{ name, time };
+		ReadTimerQueryTimes(std::span(&request, 1));
+		return time;
+	}
+
+	void RenderCommandBuffer::ReadTimerQueryTimes(std::span<const TimerQueryReadback> requests) const
+	{
 		LUX_PROFILE_FUNCTION_AUTO;
-		if (m_QueryEnabled)
+		if (requests.empty())
+			return;
+		if (!m_QueryEnabled)
 		{
-			const std::lock_guard lock(m_NamedTimerQueryMutex);
-			const auto it = m_NamedTimerQueryResults.find(name);
-			if (it != m_NamedTimerQueryResults.end())
-				return it->second.Time;
+			for (const auto& request : requests)
+				request.Time = 0.0f;
+			return;
 		}
 
-		return 0.0f;
+		const std::lock_guard lock(m_NamedTimerQueryMutex);
+		for (const auto& request : requests)
+		{
+			const auto it = m_NamedTimerQueryResults.find(request.Name);
+			request.Time = it != m_NamedTimerQueryResults.end() ? it->second.Time : 0.0f;
+		}
 	}
 
 	void RenderCommandBuffer::LockQueue()

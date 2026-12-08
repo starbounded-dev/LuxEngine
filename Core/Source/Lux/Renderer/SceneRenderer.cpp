@@ -4008,12 +4008,11 @@ namespace Lux {
 			return;
 
 		for (PassProfile& profile : m_Statistics.PassProfiles)
-		{
-			if (!profile.GPUActive)
-				continue;
+			if (profile.GPUActive)
+				m_GPUProfileReads.push_back({ profile.Name, profile.GPUTime });
 
-			profile.GPUTime = m_CommandBuffer->GetTimerQueryTime(profile.Name);
-		}
+		m_CommandBuffer->ReadTimerQueryTimes(m_GPUProfileReads);
+		m_GPUProfileReads.clear();
 	}
 
 	void SceneRenderer::UpdateMemoryStatistics()

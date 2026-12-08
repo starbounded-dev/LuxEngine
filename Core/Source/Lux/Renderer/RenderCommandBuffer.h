@@ -18,6 +18,7 @@
 #include <atomic>
 #include <functional>
 #include <mutex>
+#include <span>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
@@ -235,6 +236,13 @@ namespace Lux {
 		void RT_EndTimerQuery();
 
 		float GetTimerQueryTime(std::string_view name) const;
+		struct TimerQueryReadback
+		{
+			std::string_view Name;
+			float& Time;
+		};
+		// Fills the destinations synchronously from one publication of the named timings.
+		void ReadTimerQueryTimes(std::span<const TimerQueryReadback> requests) const;
 	public:
 		static void LockQueue();
 		static void UnlockQueue();
