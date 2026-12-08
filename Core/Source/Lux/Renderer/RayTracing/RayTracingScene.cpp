@@ -562,7 +562,7 @@ namespace Lux {
 			m_ObservedGeometryRevision++;
 	}
 
-	bool RayTracingScene::RT_InstancesMatch(const std::vector<InstanceInput>& instances) const
+	bool RayTracingScene::RT_InstancesMatch(const std::vector<InstanceInput>& instances)
 	{
 		if (!IsValid())
 			return instances.empty();
@@ -570,20 +570,32 @@ namespace Lux {
 			return false;
 
 		// An unsuccessful TLAS update invalidates the scene before these staging rows can be reused.
-		for (size_t i = 0; i < instances.size(); ++i)
+		const auto rowMatches = [&](size_t i)
 		{
 			const InstanceInput& input = instances[i];
 			const GPUInstance& cached = m_TLASGPUInstances[i];
 			const auto [worldRow0, worldRow1, worldRow2] = GetWorldRows(input.ObjectToWorld);
 			const glm::vec4 albedoMetal(input.Albedo, input.Metalness);
 			const glm::vec4 emissionRough(input.Emission, input.Roughness);
-			if (input.MaterialID != cached.Info.z || GetInstanceFlags(input.AlphaTested) != m_TLASBuildInstances[i].flags ||
-				std::memcmp(&worldRow0, &cached.WorldRow0, sizeof(glm::vec4)) != 0 ||
-				std::memcmp(&worldRow1, &cached.WorldRow1, sizeof(glm::vec4)) != 0 ||
-				std::memcmp(&worldRow2, &cached.WorldRow2, sizeof(glm::vec4)) != 0 ||
-				std::memcmp(&albedoMetal, &cached.AlbedoMetal, sizeof(glm::vec4)) != 0 ||
-				std::memcmp(&emissionRough, &cached.EmissionRough, sizeof(glm::vec4)) != 0)
+			return input.MaterialID == cached.Info.z && GetInstanceFlags(input.AlphaTested) == m_TLASBuildInstances[i].flags &&
+				std::memcmp(&worldRow0, &cached.WorldRow0, sizeof(glm::vec4)) == 0 &&
+				std::memcmp(&worldRow1, &cached.WorldRow1, sizeof(glm::vec4)) == 0 &&
+				std::memcmp(&worldRow2, &cached.WorldRow2, sizeof(glm::vec4)) == 0 &&
+				std::memcmp(&albedoMetal, &cached.AlbedoMetal, sizeof(glm::vec4)) == 0 &&
+				std::memcmp(&emissionRough, &cached.EmissionRough, sizeof(glm::vec4)) == 0;
+		};
+
+		// Editing or animating the same object can invalidate this row every frame.
+		if (m_LastChangedInstance != 0 && m_LastChangedInstance < instances.size() && !rowMatches(m_LastChangedInstance))
+			return false;
+
+		for (size_t i = 0; i < instances.size(); ++i)
+		{
+			if (!rowMatches(i))
+			{
+				m_LastChangedInstance = i;
 				return false;
+			}
 		}
 		return true;
 	}

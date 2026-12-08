@@ -1545,6 +1545,7 @@ GPU runs. With every ray-traced option off the frame is bit-identical to before 
   Pose checks compare skinned instance keys and pose hashes against the last successful BLAS update. Reordered
   instances are checked against their built BLAS by key before requesting a pose update. Transform and shading checks
   compare the fields read by the GPU against the staging rows from the last successful TLAS update.
+  The last mismatching instance is checked first. If that row matches, the renderer scans the ordered rows.
   A confirmed geometry or pose change already requires an update and skips that preliminary comparison.
   A snapshot already accepted by the render thread skips those comparisons while still checking for BLAS compaction.
   Caustics reuses the refractive-instance check and world bounds for an unchanged snapshot.
