@@ -216,7 +216,7 @@ namespace Lux {
 		if (emitters.empty())
 		{
 			if (!m_AnalyticRayTracingLights)
-				m_AnalyticRayTracingLights = Ref<PackedPathTraceLights>::Create(PackLights(m_SceneData.SceneLightEnvironment, powerSampling));
+				m_AnalyticRayTracingLights = Ref<PackedPathTraceLights>::Create(PackLights(m_SceneData.SceneLightEnvironment, powerSampling), powerSampling);
 			return m_AnalyticRayTracingLights;
 		}
 
@@ -236,7 +236,8 @@ namespace Lux {
 		{
 			if (!sameSnapshot)
 				m_LastChangedMeshEmitter = match.ChangedEmitter;
-			cached = Ref<PackedPathTraceLights>::Create(PackLights(m_SceneData.SceneLightEnvironment, powerSampling, instances, emitters, match.Rows));
+			cached = Ref<PackedPathTraceLights>::Create(PackLights(m_SceneData.SceneLightEnvironment, powerSampling,
+				instances, emitters, match.Rows, match.Exact ? cached.Raw() : nullptr), powerSampling);
 			m_RayTracingLightsWithMeshValid = true;
 		}
 		m_MeshLightSnapshotID = snapshotID;

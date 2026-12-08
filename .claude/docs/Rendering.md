@@ -1647,8 +1647,9 @@ Each item has its own `SceneRendererOptions` switch and its own check in `tests/
   and compares the exact packed mesh payloads before reusing it. A mismatch at the last changed emitter triggers an
   immediate rebuild. Otherwise the comparison follows TLAS emitter order to find reusable rows. An unchanged
   instance snapshot reuses the mesh light table while analytic lights and sampling mode match. If those inputs
-  change, it copies the existing mesh rows into the new table and rebuilds the sampling probabilities. Temporal
-  signatures mix a content hash computed once per packed table on the submission thread.
+  change, it copies the existing mesh rows into the new table. It also copies the probabilities and alias rows
+  when the sampling mode and distribution inputs match. Temporal signatures mix a content hash computed
+  once per packed table on the submission thread.
   ReSTIR DI shares candidate choices within a workgroup in large light lists and evaluates the selected light at each pixel.
 - **`PathTracePush` is shared** by PathTrace, PathTraceBake, GIProbeUpdate, RTGITrace and the ReSTIR and wavefront kernels.
   `Counts.y` carries flags and `Counts.z/w` are pass-specific. The reconstruction trace uses `Counts.z/w` for jitter.

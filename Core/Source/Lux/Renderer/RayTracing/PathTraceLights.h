@@ -25,8 +25,8 @@ namespace Lux {
 
 	struct PackedPathTraceLights final : RefCounted
 	{
-		explicit PackedPathTraceLights(std::vector<glm::vec4> rows)
-			: Rows(std::move(rows))
+		explicit PackedPathTraceLights(std::vector<glm::vec4> rows, bool powerSampling)
+			: Rows(std::move(rows)), PowerSampling(powerSampling)
 		{
 		}
 
@@ -57,6 +57,7 @@ namespace Lux {
 		}
 
 		const std::vector<glm::vec4> Rows;
+		const bool PowerSampling;
 	private:
 		std::optional<uint64_t> m_ContentHash;
 	};
@@ -185,6 +186,33 @@ namespace Lux {
 			matched == emitters.size() && matched == previousMeshCount };
 	}
 
+	inline float GetPackedLightPower(const glm::vec4* rows)
+	{
+		// Expected irradiance at a reference distance of 4 m: directional lum, point / spot lum / d^2, area lum * area / d^2.
+		auto luminance = [](const glm::vec4& v) { return 0.2126f * v.x + 0.7152f * v.y + 0.0722f * v.z; };
+		constexpr float referenceDistance2 = 16.0f;
+		const int type = static_cast<int>(rows[0].w + 0.5f);
+		const float lum = std::max(luminance(rows[1]), 0.0f);
+		float area = 1.0f;
+		if (type == 7)
+			area = rows[1].w;
+		else if (type >= 3)
+		{
+			const glm::vec3 c = glm::vec3(rows[2]), d = glm::vec3(rows[3]);
+			const float crossLength = glm::length(glm::cross(c, d));
+			if (type == 3)
+				area = 4.0f * crossLength;
+			else if (type == 4)
+				area = 3.14159265f * crossLength;
+			else if (type == 5)
+				area = 4.0f * 3.14159265f * glm::dot(c, c);
+			else
+				area = 4.0f * 3.14159265f * glm::length(c) * glm::length(d);
+		}
+		const float power = type == 0 ? lum : lum * area / referenceDistance2;
+		return std::max(power, 0.0f);
+	}
+
 	// Four consecutive vec4 per light, followed by one alias-table vec4 per light:
 	//   directional: A = (toward light, 0)  B = (radiance * intensity)
 	//   point:       A = (position, 1)      B = (radiance * intensity, range)
@@ -196,7 +224,7 @@ namespace Lux {
 	// column and y is the alternative light index (as bits). powerSampling weights the choice by expected irradiance.
 	inline std::vector<glm::vec4> PackLights(const LightEnvironment& environment, bool powerSampling = true,
 		std::span<const RayTracingScene::InstanceInput> meshInstances = {}, std::span<const uint32_t> meshEmitterIndices = {},
-		std::span<const glm::vec4> matchingMeshRows = {})
+		std::span<const glm::vec4> matchingMeshRows = {}, const PackedPathTraceLights* matchingMeshTable = nullptr)
 	{
 		const auto enabled = [](const auto& light) { return light.Intensity > 0.0f; };
 		const size_t analyticCount = std::ranges::count_if(environment.DirectionalLights, enabled)
@@ -258,6 +286,27 @@ namespace Lux {
 		}
 
 		const size_t aliasBase = count * 4;
+		// Mesh rows already carry their old PMFs. A change to position or direction can
+		// leave every sampling weight intact, in which case the alias rows still apply.
+		if (matchingMeshTable && matchingMeshTable->PowerSampling == powerSampling && matchingMeshTable->GetLightCount() == count)
+		{
+			const auto& previous = matchingMeshTable->Rows;
+			size_t i = powerSampling ? 0 : analyticCount;
+			for (; i < analyticCount; ++i)
+			{
+				if (std::bit_cast<uint32_t>(GetPackedLightPower(packed.data() + 4 * i)) !=
+					std::bit_cast<uint32_t>(GetPackedLightPower(previous.data() + 4 * i)))
+					break;
+			}
+			if (i == analyticCount)
+			{
+				for (size_t analytic = 0; analytic < analyticCount; ++analytic)
+					packed[4 * analytic + 3].w = previous[4 * analytic + 3].w;
+				std::memcpy(packed.data() + aliasBase, previous.data() + aliasBase, count * sizeof(glm::vec4));
+				return packed;
+			}
+		}
+
 		if (!powerSampling)
 		{
 			const float pmf = static_cast<float>(1.0 / static_cast<double>(count));
@@ -270,9 +319,6 @@ namespace Lux {
 			return packed;
 		}
 
-		// Expected irradiance at a reference distance of 4 m: directional lum, point / spot lum / d^2, area lum * area / d^2.
-		auto luminance = [](const glm::vec4& v) { return 0.2126f * v.x + 0.7152f * v.y + 0.0722f * v.z; };
-		constexpr float referenceDistance2 = 16.0f;
 		constexpr size_t stackLightCount = 32;
 		struct AliasScratch
 		{
@@ -285,26 +331,7 @@ namespace Lux {
 		double total = 0.0;
 		for (size_t i = 0; i < count; i++)
 		{
-			const int type = static_cast<int>(packed[4 * i].w + 0.5f);
-			const float lum = std::max(luminance(packed[4 * i + 1]), 0.0f);
-			float area = 1.0f;
-			if (type == 7)
-				area = packed[4 * i + 1].w;
-			else if (type >= 3)
-			{
-				const glm::vec3 c = glm::vec3(packed[4 * i + 2]), d = glm::vec3(packed[4 * i + 3]);
-				const float crossLength = glm::length(glm::cross(c, d));
-				if (type == 3)
-					area = 4.0f * crossLength;
-				else if (type == 4)
-					area = 3.14159265f * crossLength;
-				else if (type == 5)
-					area = 4.0f * 3.14159265f * glm::dot(c, c);
-				else
-					area = 4.0f * 3.14159265f * glm::length(c) * glm::length(d);
-			}
-			const float power = type == 0 ? lum : lum * area / referenceDistance2;
-			scratch[i].Weight = std::max(power, 0.0f);
+			scratch[i].Weight = GetPackedLightPower(packed.data() + 4 * i);
 			total += scratch[i].Weight;
 		}
 		if (count == 1)
