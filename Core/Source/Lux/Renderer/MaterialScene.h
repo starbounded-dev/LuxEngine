@@ -159,6 +159,7 @@ namespace Lux {
 		void Clear();
 
 		const std::vector<GPUMaterialData>& GetMaterials() const { return m_Materials; }
+		bool AreAssetRowsCurrent() const;
 		// Borrowed on the main thread from the asset retained by the synchronized material row.
 		const MaterialAsset* GetMaterialAsset(RenderMaterialID id) const
 		{

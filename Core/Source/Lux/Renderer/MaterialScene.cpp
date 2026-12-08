@@ -553,6 +553,14 @@ namespace Lux {
 		m_DirtyRanges.push_back(range);
 	}
 
+	bool MaterialScene::AreAssetRowsCurrent() const
+	{
+		return std::ranges::all_of(m_Rows, [](const MaterialRow& row)
+		{
+			return !row.Asset || row.Asset->GetRevision() == row.BuiltRevision;
+		});
+	}
+
 	void MaterialScene::Clear()
 	{
 		LUX_PROFILE_FUNCTION_AUTO;

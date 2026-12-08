@@ -144,6 +144,7 @@ namespace Lux {
 		m_RemovedPrimitives.clear();
 		m_SyncOrder.clear();
 		m_SyncCursor = 0;
+		m_SameSyncOrder = true;
 		m_SyncedProxyCount = 0;
 		const uint64_t materialTableGlobalRevision = MaterialTable::GetGlobalRevision();
 		m_MaterialTablesChanged = materialTableGlobalRevision != m_MaterialTableGlobalRevision;
@@ -220,11 +221,14 @@ namespace Lux {
 		{
 			if (m_PreviousSyncOrder[index].EntityID == entityID)
 			{
+				if (index != m_SyncCursor)
+					m_SameSyncOrder = false;
 				m_SyncCursor = index + 1;
 				return &m_PreviousSyncOrder[index];
 			}
 		}
 
+		m_SameSyncOrder = false;
 		return nullptr;
 	}
 
@@ -442,6 +446,7 @@ namespace Lux {
 			}
 		}
 
+		m_SameSyncOrder = m_SameSyncOrder && m_SyncOrder.size() == m_PreviousSyncOrder.size();
 		std::swap(m_SyncOrder, m_PreviousSyncOrder);
 
 		m_GPUScene.EndSync();
@@ -469,6 +474,7 @@ namespace Lux {
 		m_SyncOrder.clear();
 		m_PreviousSyncOrder.clear();
 		m_SyncCursor = 0;
+		m_SameSyncOrder = false;
 		m_SyncedProxyCount = 0;
 		m_MaterialTablesChanged = true;
 		m_AssetDataChanged = true;

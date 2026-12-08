@@ -122,10 +122,12 @@ namespace Lux {
 				m_Instances.clear();
 				m_PathTrace.CutoutTextureSlots.clear();
 				m_PathTrace.MeshEmitterIndices.clear();
+				m_HasUntrackedMaterial = false;
 			}
 
 			std::vector<InstanceInput> m_Instances;
 			PathTraceInstanceLists m_PathTrace;
+			bool m_HasUntrackedMaterial = false;
 		};
 
 		// Acceleration-structure tuning, process-wide (set from SceneRendererOptions; render thread reads it in RT_Update).

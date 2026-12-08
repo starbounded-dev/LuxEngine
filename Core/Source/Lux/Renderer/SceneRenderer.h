@@ -2113,7 +2113,22 @@ namespace Lux {
 		bool m_PathTracerCompiling = false;         // pipelines are compiling on a worker: raster is shown until they are ready
 		bool m_PathTracerUnavailable = false;       // shader failed to load: do not retry every frame
 		Ref<RayTracingScene> m_RayTracingScene;
+		struct RayTracingInstanceInputs
+		{
+			uint64_t SceneGeneration = 0;
+			uint64_t MaterialVersion = 0;
+			uint64_t MaterialAssetRevision = 0;
+			uint64_t MaterialTableRevision = 0;
+			uint64_t AssetGeneration = 0;
+			bool CollectCutouts = false;
+			bool CollectMeshEmitters = false;
+
+			bool operator==(const RayTracingInstanceInputs&) const = default;
+		};
 		Ref<RayTracingScene::InstanceSnapshot> m_FrameRayTracingInstances;
+		RayTracingInstanceInputs m_RayTracingInstanceInputs;
+		uint32_t m_RayTracingInstanceSceneFrame = 0;
+		bool m_RayTracingInstancesSubmitted = false;
 		std::array<Ref<RayTracingScene::InstanceSnapshot>, 3> m_RayTracingInstancePool;
 		Ref<RayTracingScene::InstanceSnapshot> GetRayTracingInstances();
 		Ref<ComputePass> m_PathTracePass;

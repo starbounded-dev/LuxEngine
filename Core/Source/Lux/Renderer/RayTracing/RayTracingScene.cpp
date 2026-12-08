@@ -262,7 +262,10 @@ namespace Lux {
 				{
 					const AssetHandle materialHandle = proxy->ResolveMaterialHandle(submesh.MaterialIndex);
 					if (materialHandle)
+					{
+						snapshot.m_HasUntrackedMaterial = true;
 						fallbackMaterial = AssetManager::GetAsset<MaterialAsset>(materialHandle);
+					}
 					material = fallbackMaterial.Raw();
 				}
 				if (material)

@@ -5446,26 +5446,54 @@ namespace Lux {
 
 	Ref<RayTracingScene::InstanceSnapshot> SceneRenderer::GetRayTracingInstances()
 	{
-		if (!m_FrameRayTracingInstances)
-		{
-			Ref<RayTracingScene::InstanceSnapshot> overflow;
-			auto* storage = &overflow;
-			for (auto& candidate : m_RayTracingInstancePool)
-			{
-				if (!candidate || candidate->GetRefCount() == 1)
-				{
-					storage = &candidate;
-					break;
-				}
-			}
+		if (m_RayTracingInstancesSubmitted)
+			return m_FrameRayTracingInstances;
+		m_RayTracingInstancesSubmitted = true;
 
-			if (!*storage)
-				*storage = Ref<RayTracingScene::InstanceSnapshot>::Create();
-			const bool collectMeshEmitters = m_Options.PathTracerSampleEmissiveMeshes
-				&& (m_Options.PathTracerMIS || m_Options.PathTracerReSTIRDI);
-			RayTracingScene::GatherInstances(m_SubmittedRenderScene.Raw(), **storage, m_Options.EnablePathTracer, collectMeshEmitters);
-			m_FrameRayTracingInstances = *storage;
+		const RenderScene* scene = m_SubmittedRenderScene.Raw();
+		const bool collectMeshEmitters = m_Options.EnablePathTracer && m_Options.PathTracerSampleEmissiveMeshes
+			&& (m_Options.PathTracerMIS || m_Options.PathTracerReSTIRDI);
+		RayTracingInstanceInputs inputs;
+		inputs.CollectCutouts = m_Options.EnablePathTracer;
+		inputs.CollectMeshEmitters = collectMeshEmitters;
+		uint32_t sceneFrame = 0;
+		if (scene)
+		{
+			const auto& materials = scene->GetMaterialScene();
+			inputs.SceneGeneration = scene->GetGeneration();
+			inputs.MaterialVersion = materials.GetVersion();
+			inputs.MaterialAssetRevision = materials.GetAssetRevision();
+			inputs.MaterialTableRevision = MaterialTable::GetGlobalRevision();
+			inputs.AssetGeneration = AssetManager::GetDataGeneration();
+			sceneFrame = scene->GetFrameIndex();
+			const bool sameProxies = sceneFrame == m_RayTracingInstanceSceneFrame ||
+				(sceneFrame > 0 && sceneFrame - 1 == m_RayTracingInstanceSceneFrame && scene->HasSameSyncOrder() &&
+					scene->GetChangedPrimitives().empty() && scene->GetRemovedPrimitives().empty());
+			if (m_FrameRayTracingInstances && !m_FrameRayTracingInstances->m_HasUntrackedMaterial &&
+				inputs == m_RayTracingInstanceInputs && sameProxies && materials.AreAssetRowsCurrent())
+			{
+				m_RayTracingInstanceSceneFrame = sceneFrame;
+				return m_FrameRayTracingInstances;
+			}
 		}
+
+		m_FrameRayTracingInstances = nullptr;
+		Ref<RayTracingScene::InstanceSnapshot> overflow;
+		auto* storage = &overflow;
+		for (auto& candidate : m_RayTracingInstancePool)
+		{
+			if (!candidate || candidate->GetRefCount() == 1)
+			{
+				storage = &candidate;
+				break;
+			}
+		}
+		if (!*storage)
+			*storage = Ref<RayTracingScene::InstanceSnapshot>::Create();
+		RayTracingScene::GatherInstances(scene, **storage, inputs.CollectCutouts, inputs.CollectMeshEmitters);
+		m_FrameRayTracingInstances = *storage;
+		m_RayTracingInstanceInputs = inputs;
+		m_RayTracingInstanceSceneFrame = sceneFrame;
 		return m_FrameRayTracingInstances;
 	}
 
@@ -5487,7 +5515,9 @@ namespace Lux {
 		m_ShadowCascadeFrustumCount = 0;
 		m_SpotShadowFrustumCount = 0;
 		m_SubmittedRenderScene = nullptr;
-		m_FrameRayTracingInstances = nullptr;
+		if (!m_RayTracingInstancesSubmitted)
+			m_FrameRayTracingInstances = nullptr;
+		m_RayTracingInstancesSubmitted = false;
 		// Queued passes own their snapshots. Drop retired asset references while keeping the arrays' capacity.
 		for (auto& snapshot : m_RayTracingInstancePool)
 		{
