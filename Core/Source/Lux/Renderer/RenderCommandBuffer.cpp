@@ -244,7 +244,11 @@ namespace Lux {
 
 		if (!m_TimerQueryStack.empty())
 		{
-			LUX_CORE_WARN_TAG("Renderer", "{}: timer query '{}' was not ended", m_DebugName, m_TimerQueryStack.back().first);
+			const auto* timer = m_TimerQueryStack.back().first;
+			if (timer)
+				LUX_CORE_WARN_TAG("Renderer", "{}: timer query '{}' was not ended", m_DebugName, timer->first);
+			else
+				LUX_CORE_WARN_TAG("Renderer", "{}: an unmeasured timer query was not ended", m_DebugName);
 			m_TimerQueryStack.clear();
 		}
 		if (m_ActiveQuerySlot)
@@ -1016,7 +1020,7 @@ namespace Lux {
 			const std::lock_guard lock(m_NamedTimerQueryMutex);
 			for (const QueryTimer& timer : slot.Timers)
 			{
-				auto& result = m_NamedTimerQueryResults.try_emplace(timer.Name).first->second;
+				auto& result = *timer.Result;
 				if (!result.Pending)
 				{
 					m_PendingNamedTimers.push_back(&result);
@@ -1024,7 +1028,6 @@ namespace Lux {
 				}
 				result.FrameTotal += elapsed(timer.BeginTimestamp, timer.EndTimestamp);
 			}
-			// The map keeps result addresses stable even when new names cause a rehash.
 			for (NamedTimerQueryResult* result : m_PendingNamedTimers)
 			{
 				result->Time = result->HasSample ? result->FrameTotal * kGPUTimeSmoothing + result->Time * (1.0f - kGPUTimeSmoothing) : result->FrameTotal;
@@ -1047,9 +1050,19 @@ namespace Lux {
 		// Timestamps are legal inside rendering, so a timer does not split an NRI render pass. One
 		// timestamp stays free for each open timer's end.
 		QuerySlot& slot = *m_ActiveQuerySlot;
+		NamedTimerQueryMap::value_type* entry = nullptr;
 		uint32_t begin = UINT32_MAX;
 		if (slot.TimestampCount + 2 + m_TimerQueryStack.size() <= k_MaxTimestamps)
 		{
+			// Only the render thread inserts names. Hits are reads on both threads.
+			auto it = m_NamedTimerQueryResults.find(name);
+			if (it == m_NamedTimerQueryResults.end())
+			{
+				const std::lock_guard lock(m_NamedTimerQueryMutex);
+				it = m_NamedTimerQueryResults.try_emplace(name).first;
+			}
+			// The node stays valid through rehashes and until all query slots are destroyed.
+			entry = &*it;
 			begin = slot.TimestampCount++;
 			RHIDevice::API().CmdEndQuery(*m_NRICommandBuffer, *slot.Timestamps, begin);
 		}
@@ -1073,7 +1086,7 @@ namespace Lux {
 		}
 #endif
 
-		m_TimerQueryStack.emplace_back(name, begin);
+		m_TimerQueryStack.emplace_back(entry, begin);
 	}
 
 	void RenderCommandBuffer::RT_EndTimerQuery()
@@ -1088,11 +1101,11 @@ namespace Lux {
 			return;
 		}
 
-		auto [name, begin] = std::move(m_TimerQueryStack.back());
+		const auto [entry, begin] = m_TimerQueryStack.back();
 		m_TimerQueryStack.pop_back();
 
 #if LUX_ENABLE_PROFILING
-		// Popped alongside the name, so the two stacks stay in step. Destroying the scope writes
+		// Popped alongside the timer, so the two stacks stay in step. Destroying the scope writes
 		// the closing timestamp.
 		if (!m_TracyGPUZones.empty())
 			m_TracyGPUZones.pop_back();
@@ -1104,7 +1117,7 @@ namespace Lux {
 		QuerySlot& slot = *m_ActiveQuerySlot;
 		const uint32_t end = slot.TimestampCount++;
 		RHIDevice::API().CmdEndQuery(*m_NRICommandBuffer, *slot.Timestamps, end);
-		slot.Timers.push_back({ std::move(name), begin, end });
+		slot.Timers.push_back({ &entry->second, begin, end });
 	}
 
 	float RenderCommandBuffer::GetTimerQueryTime(std::string_view name) const

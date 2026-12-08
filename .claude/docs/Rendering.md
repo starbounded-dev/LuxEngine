@@ -1087,9 +1087,9 @@ results buffer. The slot's first `RT_Begin` of a render frame publishes the slot
 resets the pools; every `RT_End` copies what it wrote (`CmdCopyQueries`) and adds a barrier into host
 reads. Reading the previous frame then is safe because frame pacing has retired it, which is why
 queries need one command list per frame in flight (`Create(0, …)`; others get none, with a
-warning). A timer name used several times in a frame reports its total. The render thread accumulates
-named timings in retained entries and publishes their smoothed values under the same mutex used by
-main-thread lookups. Times for names absent from a resolved frame retain their previous value.
+warning). A timer name used several times in a frame reports its total. Recorded queries reference
+stable per-name entries. The render thread inserts names and publishes smoothed values under the
+same mutex used by main-thread lookups. Names absent from a resolved frame retain their previous timing.
 
 **Pipeline statistics are counted only on demand.** An open PIPELINE_STATISTICS query serializes
 mesh-shader work on NVIDIA: with one open around every segment, the mesh-shader prepass on Benchmark

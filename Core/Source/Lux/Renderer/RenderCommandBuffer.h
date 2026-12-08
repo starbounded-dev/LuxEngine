@@ -336,9 +336,23 @@ namespace Lux {
 			bool HasStatistics = false; // the statistics query was open for this segment
 			bool Ended = false;
 		};
+		struct NamedTimerQueryResult
+		{
+			float Time = 0.0f;
+			float FrameTotal = 0.0f;
+			bool HasSample = false;
+			bool Pending = false;
+		};
+		struct NamedTimerNameHash
+		{
+			using is_transparent = void;
+			size_t operator()(std::string_view name) const noexcept { return std::hash<std::string_view>{}(name); }
+		};
+		using NamedTimerQueryMap = std::unordered_map<std::string, NamedTimerQueryResult, NamedTimerNameHash, std::equal_to<>>;
+
 		struct QueryTimer
 		{
-			std::string Name;
+			NamedTimerQueryResult* Result = nullptr;
 			uint32_t BeginTimestamp = 0;
 			uint32_t EndTimestamp = 0;
 		};
@@ -369,24 +383,11 @@ namespace Lux {
 		QuerySegment* m_ActiveSegment = nullptr;
 		uint64_t m_StatisticsSize = 0;
 		bool m_ReportedTimerOverflow = false;
-		// Open timers: name and begin timestamp (UINT32_MAX when not measured).
-		std::vector<std::pair<std::string, uint32_t>> m_TimerQueryStack;
-		struct NamedTimerQueryResult
-		{
-			float Time = 0.0f;
-			float FrameTotal = 0.0f;
-			bool HasSample = false;
-			bool Pending = false;
-		};
-		struct NamedTimerNameHash
-		{
-			using is_transparent = void;
-			size_t operator()(std::string_view name) const noexcept { return std::hash<std::string_view>{}(name); }
-		};
-
+		// Open timers: stable map entry and begin timestamp (UINT32_MAX when not measured).
+		std::vector<std::pair<NamedTimerQueryMap::value_type*, uint32_t>> m_TimerQueryStack;
 		// Render-thread publication and main-thread lookups share the map under this mutex.
 		mutable std::mutex m_NamedTimerQueryMutex;
-		std::unordered_map<std::string, NamedTimerQueryResult, NamedTimerNameHash, std::equal_to<>> m_NamedTimerQueryResults;
+		NamedTimerQueryMap m_NamedTimerQueryResults;
 		std::vector<NamedTimerQueryResult*> m_PendingNamedTimers;
 
 #if LUX_ENABLE_PROFILING
