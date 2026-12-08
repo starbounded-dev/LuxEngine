@@ -1544,8 +1544,9 @@ GPU runs. With every ray-traced option off the frame is bit-identical to before 
   revision that triggers a BLAS rebuild. Rebuilds use the observed first instance of each key, in input order.
   Pose checks compare skinned instance keys and pose hashes against the last successful BLAS update. Reordered
   instances are checked against their built BLAS by key before requesting a pose update. Transform and shading checks
-  compare the fields read by the GPU against the staging rows from the last successful TLAS update. A snapshot
-  already accepted by the render thread skips those comparisons while still checking for BLAS compaction.
+  compare the fields read by the GPU against the staging rows from the last successful TLAS update.
+  A confirmed geometry or pose change already requires an update and skips that preliminary comparison.
+  A snapshot already accepted by the render thread skips those comparisons while still checking for BLAS compaction.
   Caustics reuses the refractive-instance check and world bounds for an unchanged snapshot.
   Its `StorageBuffer`s are stable objects that `Resize` in place, so descriptor sets rebake by themselves.
   Sparse TLAS updates stage a bounded set of dirty descriptor and shader ranges. Nearby changes share a copy,

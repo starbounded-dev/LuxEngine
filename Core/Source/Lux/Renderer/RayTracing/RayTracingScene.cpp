@@ -623,11 +623,13 @@ namespace Lux {
 				const auto built = m_BLASes.find(m_ObservedGeometryKeys[index]);
 				return built == m_BLASes.end() || built->second.PoseHash != instances[index].PoseHash;
 			}));
-		const bool instancesChanged = !sameSnapshot && (!sameGeometryOrder || !RT_InstancesMatch(instances));
+		// Geometry and pose changes already require an update and a new scene revision.
+		const bool sceneChanged = geometryChanged || poseChanged ||
+			(!sameSnapshot && (!sameGeometryOrder || !RT_InstancesMatch(instances)));
 
 		// Compaction swaps BLASes a few frames after their build; the TLAS then points at the new ones.
 		const bool compacted = !geometryChanged && ProcessCompaction(cb);
-		if (!geometryChanged && !poseChanged && !instancesChanged && !compacted && (instances.empty() || IsValid()))
+		if (!sceneChanged && !compacted && (instances.empty() || IsValid()))
 		{
 			m_BuiltSnapshotID = snapshot.m_ContentID;
 			return m_Revision;
@@ -673,7 +675,7 @@ namespace Lux {
 			return wasValid ? ++m_Revision : m_Revision;
 		}
 		m_BuiltSnapshotID = snapshot.m_ContentID;
-		if (instancesChanged || geometryChanged || poseChanged || !wasValid)
+		if (sceneChanged || !wasValid)
 			m_Revision++; // A successful compaction of an otherwise unchanged scene preserves the image.
 		return m_Revision;
 	}
