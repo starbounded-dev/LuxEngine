@@ -1011,14 +1011,28 @@ namespace Lux {
 		}
 
 		// A timer used more than once in the frame reports its total.
-		std::unordered_map<std::string_view, float> frameTimers;
-		for (const QueryTimer& timer : slot.Timers)
-			frameTimers[timer.Name] += elapsed(timer.BeginTimestamp, timer.EndTimestamp);
-		for (const auto& [name, time] : frameTimers)
+		if (!slot.Timers.empty())
 		{
-			auto [it, inserted] = m_NamedTimerQueryResults.try_emplace(std::string(name), time);
-			if (!inserted)
-				it->second = time * kGPUTimeSmoothing + it->second * (1.0f - kGPUTimeSmoothing);
+			const std::lock_guard lock(m_NamedTimerQueryMutex);
+			for (const QueryTimer& timer : slot.Timers)
+			{
+				auto& result = m_NamedTimerQueryResults.try_emplace(timer.Name).first->second;
+				if (!result.Pending)
+				{
+					m_PendingNamedTimers.push_back(&result);
+					result.Pending = true;
+				}
+				result.FrameTotal += elapsed(timer.BeginTimestamp, timer.EndTimestamp);
+			}
+			// The map keeps result addresses stable even when new names cause a rehash.
+			for (NamedTimerQueryResult* result : m_PendingNamedTimers)
+			{
+				result->Time = result->HasSample ? result->FrameTotal * kGPUTimeSmoothing + result->Time * (1.0f - kGPUTimeSmoothing) : result->FrameTotal;
+				result->HasSample = true;
+				result->FrameTotal = 0.0f;
+				result->Pending = false;
+			}
+			m_PendingNamedTimers.clear();
 		}
 
 		api.UnmapBuffer(*slot.Results);
@@ -1093,14 +1107,15 @@ namespace Lux {
 		slot.Timers.push_back({ std::move(name), begin, end });
 	}
 
-	float RenderCommandBuffer::GetTimerQueryTime(const std::string& name) const
+	float RenderCommandBuffer::GetTimerQueryTime(std::string_view name) const
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		if (m_QueryEnabled)
 		{
-			auto it = m_NamedTimerQueryResults.find(name);
+			const std::lock_guard lock(m_NamedTimerQueryMutex);
+			const auto it = m_NamedTimerQueryResults.find(name);
 			if (it != m_NamedTimerQueryResults.end())
-				return it->second;
+				return it->second.Time;
 		}
 
 		return 0.0f;

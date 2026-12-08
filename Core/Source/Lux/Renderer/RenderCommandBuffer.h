@@ -16,6 +16,7 @@
 
 #include <array>
 #include <atomic>
+#include <functional>
 #include <mutex>
 #include <string_view>
 #include <unordered_map>
@@ -231,7 +232,7 @@ namespace Lux {
 		void RT_BeginTimerQuery(const std::string& name);
 		void RT_EndTimerQuery();
 
-		float GetTimerQueryTime(const std::string& name) const;
+		float GetTimerQueryTime(std::string_view name) const;
 	public:
 		static void LockQueue();
 		static void UnlockQueue();
@@ -312,8 +313,7 @@ namespace Lux {
 		// reported a ~0.01 ms frame time against multi-millisecond pass timings, when the
 		// render-thread index was still the (non-monotonic) back-buffer index.
 		//
-		// This mirrors m_NamedTimerQueryResults, which is keyed by name only and has
-		// always reported correctly for exactly this reason.
+		// Named timings also publish the latest resolved values independently of frame indices.
 		std::atomic<float> m_LastGPUWorkTime = 0.0f;
 
 		bool m_QueryEnabled = false;
@@ -371,7 +371,23 @@ namespace Lux {
 		bool m_ReportedTimerOverflow = false;
 		// Open timers: name and begin timestamp (UINT32_MAX when not measured).
 		std::vector<std::pair<std::string, uint32_t>> m_TimerQueryStack;
-		std::unordered_map<std::string, float> m_NamedTimerQueryResults;
+		struct NamedTimerQueryResult
+		{
+			float Time = 0.0f;
+			float FrameTotal = 0.0f;
+			bool HasSample = false;
+			bool Pending = false;
+		};
+		struct NamedTimerNameHash
+		{
+			using is_transparent = void;
+			size_t operator()(std::string_view name) const noexcept { return std::hash<std::string_view>{}(name); }
+		};
+
+		// Render-thread publication and main-thread lookups share the map under this mutex.
+		mutable std::mutex m_NamedTimerQueryMutex;
+		std::unordered_map<std::string, NamedTimerQueryResult, NamedTimerNameHash, std::equal_to<>> m_NamedTimerQueryResults;
+		std::vector<NamedTimerQueryResult*> m_PendingNamedTimers;
 
 #if LUX_ENABLE_PROFILING
 		// Tracy GPU zones, pushed and popped in lockstep with m_TimerQueryStack so every
