@@ -2184,6 +2184,15 @@ namespace Lux {
 		Ref<ComputePass> m_RTCausticResolve;
 		Ref<Image2D> m_RTCausticFlux;
 		Ref<Image2D> m_RTCausticResult;
+		struct RTCausticBounds
+		{
+			glm::vec3 Centre{ 0.0f };
+			float Radius = 0.0f;
+			float DirectionalDistance = 0.0f;
+		};
+		std::optional<RTCausticBounds> m_RTCausticBounds;
+		uint64_t m_RTCausticBoundsSnapshotID = 0;
+		bool m_RTCausticHasRefraction = false;
 		Ref<StorageImageClear> m_RTCausticClear;
 		bool m_RTCausticsUnavailable = false;
 		bool EnsureRTShadows();

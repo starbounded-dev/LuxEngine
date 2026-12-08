@@ -1538,6 +1538,7 @@ GPU runs. With every ray-traced option off the frame is bit-identical to before 
   instances are checked against their built BLAS by key before requesting a pose update. Transform and shading checks
   compare the fields read by the GPU against the staging rows from the last successful TLAS update. A snapshot
   already accepted by the render thread skips those comparisons while still checking for BLAS compaction.
+  Caustics reuses the refractive-instance check and world bounds for an unchanged snapshot.
   Its `StorageBuffer`s are stable objects that `Resize` in place, so descriptor sets rebake by themselves.
   Vertex/index and TLAS instance uploads use the render command buffer's staging path and
   transition to `AccelStructBuildInput` before a build or refit. The build barrier orders traversal,

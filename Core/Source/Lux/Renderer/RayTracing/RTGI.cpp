@@ -1088,29 +1088,43 @@ namespace Lux {
 			return;
 		const auto instanceSnapshot = GetRayTracingInstances();
 		const auto& instances = instanceSnapshot->GetInstances();
-		if (std::none_of(instances.begin(), instances.end(), [](const auto& instance) { return instance.Refractive; }))
+		const uint64_t snapshotID = instanceSnapshot->m_ContentID;
+		if (snapshotID == 0 || snapshotID != m_RTCausticBoundsSnapshotID)
+		{
+			m_RTCausticHasRefraction = std::ranges::any_of(instances, &RayTracingScene::InstanceInput::Refractive);
+			m_RTCausticBounds.reset();
+			m_RTCausticBoundsSnapshotID = snapshotID;
+		}
+		if (!m_RTCausticHasRefraction)
 			return;
 		const auto lights = GetRayTracingLights();
 		if (lights->Rows.empty() || !EnsureRTCaustics())
 			return;
 		ApplyRTTuning();
 
-		AABB bounds(glm::vec3(FLT_MAX), glm::vec3(-FLT_MAX));
-		AABB glassBounds = bounds;
-		for (const auto& instance : instances)
+		if (!m_RTCausticBounds)
 		{
-			const AABB instanceBounds = instance.Source->GetSubmeshes()[instance.Submesh].BoundingBox.Transformed(instance.ObjectToWorld);
-			bounds.Min = glm::min(bounds.Min, instanceBounds.Min);
-			bounds.Max = glm::max(bounds.Max, instanceBounds.Max);
-			if (instance.Refractive)
+			AABB bounds(glm::vec3(FLT_MAX), glm::vec3(-FLT_MAX));
+			AABB glassBounds = bounds;
+			for (const auto& instance : instances)
 			{
-				glassBounds.Min = glm::min(glassBounds.Min, instanceBounds.Min);
-				glassBounds.Max = glm::max(glassBounds.Max, instanceBounds.Max);
+				const AABB instanceBounds = instance.Source->GetSubmeshes()[instance.Submesh].BoundingBox.Transformed(instance.ObjectToWorld);
+				bounds.Min = glm::min(bounds.Min, instanceBounds.Min);
+				bounds.Max = glm::max(bounds.Max, instanceBounds.Max);
+				if (instance.Refractive)
+				{
+					glassBounds.Min = glm::min(glassBounds.Min, instanceBounds.Min);
+					glassBounds.Max = glm::max(glassBounds.Max, instanceBounds.Max);
+				}
 			}
+			const glm::vec3 centre = glassBounds.Center();
+			m_RTCausticBounds = RTCausticBounds{
+				centre,
+				0.5f * glm::length(glassBounds.Size()) + 0.01f,
+				glm::length(glm::max(glm::abs(bounds.Min - centre), glm::abs(bounds.Max - centre))) + 0.1f
+			};
 		}
-		const glm::vec3 centre = glassBounds.Center();
-		const float radius = 0.5f * glm::length(glassBounds.Size()) + 0.01f;
-		const float directionalDistance = glm::length(glm::max(glm::abs(bounds.Min - centre), glm::abs(bounds.Max - centre))) + 0.1f;
+		const auto [centre, radius, directionalDistance] = *m_RTCausticBounds;
 		const uint32_t width = m_ViewportWidth, height = m_ViewportHeight;
 		const uint32_t photons = std::clamp(m_Options.RTCausticPhotons, 4096u, 262144u);
 		if (m_RTCausticResult->GetWidth() != width || m_RTCausticResult->GetHeight() != height)
