@@ -43,6 +43,7 @@
 #include <glm/gtc/type_ptr.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <filesystem>
 #include <format>
@@ -1251,13 +1252,27 @@ namespace Lux {
 			});
 	}
 
-	void Renderer::BeginGPUPerfMarker(Ref<RenderCommandBuffer> renderCommandBuffer, const std::string& label, const glm::vec4& markerColor)
+	void Renderer::BeginGPUPerfMarker(Ref<RenderCommandBuffer> renderCommandBuffer, std::string_view label, const glm::vec4& markerColor)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
-		Renderer::Submit([renderCommandBuffer, s = label]() mutable
+		constexpr size_t inlineCapacity = 32;
+		if (label.size() < inlineCapacity)
+		{
+			std::array<char, inlineCapacity> copy{};
+			if (!label.empty())
+				std::memcpy(copy.data(), label.data(), label.size());
+			Renderer::Submit([renderCommandBuffer, copy, size = label.size()]() mutable
+				{
+					renderCommandBuffer->RT_BeginMarker(copy.data(), size);
+					renderCommandBuffer->RT_BeginTimerQuery(std::string_view(copy.data(), size));
+				});
+			return;
+		}
+
+		Renderer::Submit([renderCommandBuffer, copy = std::string(label)]() mutable
 			{
-				renderCommandBuffer->RT_BeginMarker(s);
-				renderCommandBuffer->RT_BeginTimerQuery(s);
+				renderCommandBuffer->RT_BeginMarker(copy);
+				renderCommandBuffer->RT_BeginTimerQuery(copy);
 			});
 	}
 
@@ -1276,6 +1291,14 @@ namespace Lux {
 		LUX_PROFILE_FUNCTION_AUTO;
 		renderCommandBuffer->RT_BeginMarker(label);
 		renderCommandBuffer->RT_BeginTimerQuery(label);
+	}
+
+	void Renderer::RT_BeginGPUPerfMarker(Ref<RenderCommandBuffer> renderCommandBuffer, const char* label, const glm::vec4& markerColor)
+	{
+		LUX_PROFILE_FUNCTION_AUTO;
+		const std::string_view name(label);
+		renderCommandBuffer->RT_BeginMarker(label, name.size());
+		renderCommandBuffer->RT_BeginTimerQuery(name);
 	}
 
 	void Renderer::RT_EndGPUPerfMarker(Ref<RenderCommandBuffer> renderCommandBuffer)

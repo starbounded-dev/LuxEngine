@@ -1090,6 +1090,8 @@ queries need one command list per frame in flight (`Create(0, …)`; others get 
 warning). A timer name used several times in a frame reports its total. Recorded queries reference
 stable per-name entries. The render thread inserts names and publishes smoothed values under the
 same mutex used by main-thread lookups. Names absent from a resolved frame retain their previous timing.
+Queued performance markers own their label bytes. Short labels fit inside the render command and long
+labels use an owned string.
 
 **Pipeline statistics are counted only on demand.** An open PIPELINE_STATISTICS query serializes
 mesh-shader work on NVIDIA: with one open around every segment, the mesh-shader prepass on Benchmark

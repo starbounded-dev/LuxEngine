@@ -747,13 +747,18 @@ namespace Lux {
 	// Labels and checkpoints are legal inside rendering, so markers do not close an NRI scope.
 	void RenderCommandBuffer::RT_BeginMarker(const std::string& label)
 	{
+		RT_BeginMarker(label.c_str(), label.size());
+	}
+
+	void RenderCommandBuffer::RT_BeginMarker(const char* label, size_t size)
+	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		if (!m_NRICommandBuffer)
 			return;
 		const NRIInterface& api = RHIDevice::API();
-		api.CmdBeginAnnotation(*m_NRICommandBuffer, label.c_str(), nri::BGRA_UNUSED);
+		api.CmdBeginAnnotation(*m_NRICommandBuffer, label, nri::BGRA_UNUSED);
 		if (Aftermath::IsEnabled())
-			Aftermath::SetCheckpoint(static_cast<VkCommandBuffer>(api.GetCommandBufferNativeObject(m_NRICommandBuffer)), label);
+			Aftermath::SetCheckpoint(static_cast<VkCommandBuffer>(api.GetCommandBufferNativeObject(m_NRICommandBuffer)), std::string_view(label, size));
 	}
 
 	void RenderCommandBuffer::RT_EndMarker()
@@ -1041,7 +1046,7 @@ namespace Lux {
 		api.UnmapBuffer(*slot.Results);
 	}
 
-	void RenderCommandBuffer::RT_BeginTimerQuery(const std::string& name)
+	void RenderCommandBuffer::RT_BeginTimerQuery(std::string_view name)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		if (!m_ActiveQuerySlot)
@@ -1059,7 +1064,7 @@ namespace Lux {
 			if (it == m_NamedTimerQueryResults.end())
 			{
 				const std::lock_guard lock(m_NamedTimerQueryMutex);
-				it = m_NamedTimerQueryResults.try_emplace(name).first;
+				it = m_NamedTimerQueryResults.try_emplace(std::string(name)).first;
 			}
 			// The node stays valid through rehashes and until all query slots are destroyed.
 			entry = &*it;
@@ -1081,7 +1086,7 @@ namespace Lux {
 				tracyContext,
 				uint32_t(__LINE__), __FILE__, std::strlen(__FILE__),
 				m_DebugName.c_str(), m_DebugName.size(),
-				name.c_str(), name.size(),
+				name.data(), name.size(),
 				vkCommandBuffer, true));
 		}
 #endif

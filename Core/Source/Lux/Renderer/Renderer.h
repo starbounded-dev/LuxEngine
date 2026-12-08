@@ -23,6 +23,7 @@
 #include "GPUStats.h"
 
 #include <functional>
+#include <string_view>
 #include "Material.h"
 #include "SceneEnvironment.h"
 #include "Texture.h"
@@ -212,10 +213,11 @@ namespace Lux {
 		static void EndComputePass(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<ComputePass> computePass);
 		static void DispatchCompute(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<ComputePass> computePass, Ref<Material> material, const glm::uvec3& workGroups, Buffer constants = Buffer());
 
-		static void BeginGPUPerfMarker(Ref<RenderCommandBuffer> renderCommandBuffer, const std::string& label, const glm::vec4& markerColor = {});
+		static void BeginGPUPerfMarker(Ref<RenderCommandBuffer> renderCommandBuffer, std::string_view label, const glm::vec4& markerColor = {});
 		static void EndGPUPerfMarker(Ref<RenderCommandBuffer> renderCommandBuffer);
 
 		static void RT_BeginGPUPerfMarker(Ref<RenderCommandBuffer> renderCommandBuffer, const std::string& label, const glm::vec4& markerColor = {});
+		static void RT_BeginGPUPerfMarker(Ref<RenderCommandBuffer> renderCommandBuffer, const char* label, const glm::vec4& markerColor = {});
 		static void RT_EndGPUPerfMarker(Ref<RenderCommandBuffer> renderCommandBuffer);
 
 		static void BeginFrame();

@@ -68,6 +68,8 @@ namespace Lux {
 		bool RT_WaitForCompletion();
 
 		void RT_BeginMarker(const std::string& label);
+		// label must be null-terminated at size for NRI annotations.
+		void RT_BeginMarker(const char* label, size_t size);
 		void RT_EndMarker();
 
 		// Resource states (NRI migration Phase 4). The tracker places every barrier (NVRHI's automatic
@@ -229,7 +231,7 @@ namespace Lux {
 		// asking, however its panel was closed.
 		static void RequestPipelineStatistics();
 
-		void RT_BeginTimerQuery(const std::string& name);
+		void RT_BeginTimerQuery(std::string_view name);
 		void RT_EndTimerQuery();
 
 		float GetTimerQueryTime(std::string_view name) const;
