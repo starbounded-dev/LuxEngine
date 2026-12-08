@@ -1569,7 +1569,9 @@ Split between engine-owned framework (`Core/Source/Lux/Editor/`) and the editor 
   changing their saved collapse choices. Project save failures retain dirty state and show a retry
   message. Text/numeric editing consumes keyboard events while focused; hide/project change clears
   focus and project-specific transient state. Existing renderer/project owners still apply settings
-  and rebuild affected resources only when changed. Game View wraps and centers its no-camera
+  and rebuild affected resources only when changed. The Path Tracing card reads GPU timings by name
+  through the renderer's main-thread profile lookup and retains the last positive timing for each pass.
+  Game View wraps and centers its no-camera
   guidance within the available viewport; neither empty-state drawing nor reflow creates a renderer.
   Asset Manager, Light Settings, Audio Mixer and Profiler also supply FirstUseEver floating-window
   sizes: wrapped content and filling children cannot establish a useful auto-fit width on their own.

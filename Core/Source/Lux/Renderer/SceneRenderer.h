@@ -45,6 +45,7 @@
 #include <limits>
 #include <map>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -1098,6 +1099,8 @@ namespace Lux {
 
 		const glm::mat4& GetScreenSpaceProjectionMatrix() const { return m_ScreenSpaceProjectionMatrix; }
 		const Statistics& GetStatistics() const { return m_Statistics; }
+		// Main-thread statistics. The returned entry is valid until the profile list is modified.
+		const PassProfile* FindPassProfile(std::string_view name) const;
 		RenderGraphDebugSnapshot GetRenderGraphDebugSnapshot();
 		RendererFrameDebugSnapshot GetRendererFrameDebugSnapshot() const;
 		const GPUSceneDebugSnapshot& GetGPUSceneDebugSnapshot() const { return m_GPUSceneDebugSnapshot; }
@@ -1661,6 +1664,7 @@ namespace Lux {
 
 		void UpdateStatistics();
 		void ResetProfilingData();
+		size_t FindPassProfileIndex(std::string_view name) const;
 		PassProfile& GetOrCreatePassProfile(const char* name);
 		void RecordCPUProfile(const char* name, float cpuTime);
 		void BeginProfiledGPU(const char* name);

@@ -3914,15 +3914,40 @@ namespace Lux {
 		Renderer.RecordCPUProfile(Name, ProfileTimer.ElapsedMillis());
 	}
 
+	size_t SceneRenderer::FindPassProfileIndex(std::string_view name) const
+	{
+		static const auto indices = []
+		{
+			std::unordered_map<std::string_view, size_t> result;
+			result.reserve(s_ProfiledSceneRendererPasses.size());
+			for (size_t i = 0; i < s_ProfiledSceneRendererPasses.size(); ++i)
+				result.emplace(s_ProfiledSceneRendererPasses[i], i);
+			return result;
+		}();
+
+		const auto& profiles = m_Statistics.PassProfiles;
+		if (const auto it = indices.find(name); it != indices.end() && it->second < profiles.size() && name == profiles[it->second].Name)
+			return it->second;
+
+		// Profiles can be recorded before BeginScene seeds the standard entries, or added by name.
+		const auto it = std::ranges::find_if(profiles, [name](const PassProfile& profile) { return name == profile.Name; });
+		return static_cast<size_t>(it - profiles.begin());
+	}
+
+	const SceneRenderer::PassProfile* SceneRenderer::FindPassProfile(std::string_view name) const
+	{
+		const size_t index = FindPassProfileIndex(name);
+		return index < m_Statistics.PassProfiles.size() ? &m_Statistics.PassProfiles[index] : nullptr;
+	}
+
 	SceneRenderer::PassProfile& SceneRenderer::GetOrCreatePassProfile(const char* name)
 	{
-		for (PassProfile& profile : m_Statistics.PassProfiles)
-		{
-			if (std::strcmp(profile.Name, name) == 0)
-				return profile;
-		}
+		const size_t index = FindPassProfileIndex(name);
+		auto& profiles = m_Statistics.PassProfiles;
+		if (index < profiles.size())
+			return profiles[index];
 
-		PassProfile& profile = m_Statistics.PassProfiles.emplace_back();
+		PassProfile& profile = profiles.emplace_back();
 		profile.Name = name;
 		return profile;
 	}

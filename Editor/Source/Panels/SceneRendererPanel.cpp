@@ -731,11 +731,9 @@ namespace Lux {
 				}};
 				if (m_Context && RHIDevice::SupportsRayQuery())
 				{
-					for (const auto& entry : m_Context->GetStatistics().PassProfiles)
-						if (entry.GPUTime > 0.0f)
-							for (size_t i = 0; i < timingLabels.size(); ++i)
-								if (timingLabels[i].first == entry.Name)
-									m_LastRTTimings[i] = entry.GPUTime;
+					for (size_t i = 0; i < timingLabels.size(); ++i)
+						if (const auto* entry = m_Context->FindPassProfile(timingLabels[i].first); entry && entry->GPUTime > 0.0f)
+							m_LastRTTimings[i] = entry->GPUTime;
 					for (size_t i = 0; i < timingLabels.size(); ++i)
 						if (m_LastRTTimings[i] > 0.0f)
 							ImGui::TextWrapped("%s %.3f ms GPU", timingLabels[i].second, m_LastRTTimings[i]);
