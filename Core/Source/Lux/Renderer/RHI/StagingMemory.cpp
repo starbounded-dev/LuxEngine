@@ -15,15 +15,22 @@ namespace Lux {
 
 	namespace {
 
-		// Uploads are mostly a few KiB to a few MiB; anything larger gets a page of its own.
+		// Uploads are mostly a few KiB to a few MiB; anything larger gets a page of its own (a power-of-two multiple of this).
 		constexpr uint64_t k_PageSize = 4ull * 1024 * 1024;
-		constexpr uint64_t k_LargePageGranularity = 64ull * 1024;
 		// Recycled pages kept for reuse (64 MiB); further ones are freed.
 		constexpr size_t k_MaxFreePages = 16;
 		constexpr size_t k_InitialPages = 2;
 
+		// Larger pages (a big texture's upload) are kept too, in power-of-two sizes so one fits the next: freeing one
+		// of these host-visible buffers costs the render thread 65 to 200 ms, and a project streaming in its textures
+		// freed one per texture. The cap bounds the pinned memory they hold while idle.
+		constexpr uint64_t k_MaxFreeLargeBytes = 256ull * 1024 * 1024;
+
 		std::mutex s_PoolMutex;
 		std::vector<nri::Buffer*> s_FreePages;
+		struct LargePage { nri::Buffer* Buffer; uint64_t Size; };
+		std::vector<LargePage> s_FreeLargePages;
+		uint64_t s_FreeLargeBytes = 0;
 		// Open from the start: the swapchain's first uploads come before Renderer::Init.
 		bool s_PoolOpen = true;
 
@@ -69,6 +76,10 @@ namespace Lux {
 		for (nri::Buffer* page : s_FreePages)
 			RHIDevice::API().DestroyBuffer(page);
 		s_FreePages.clear();
+		for (const LargePage& page : s_FreeLargePages)
+			RHIDevice::API().DestroyBuffer(page.Buffer);
+		s_FreeLargePages.clear();
+		s_FreeLargeBytes = 0;
 	}
 
 	StagingStream::StagingStream(const char* debugName)
@@ -158,7 +169,22 @@ namespace Lux {
 			return { CreatePage(k_PageSize), k_PageSize };
 		}
 
-		const uint64_t size = AlignUp(minSize, k_LargePageGranularity);
+		uint64_t size = k_PageSize * 2;
+		while (size < minSize)
+			size *= 2;
+		{
+			std::scoped_lock lock(s_PoolMutex);
+			for (size_t i = 0; i < s_FreeLargePages.size(); i++)
+			{
+				if (s_FreeLargePages[i].Size == size)
+				{
+					const LargePage page = s_FreeLargePages[i];
+					s_FreeLargePages.erase(s_FreeLargePages.begin() + i);
+					s_FreeLargeBytes -= page.Size;
+					return { page.Buffer, page.Size };
+				}
+			}
+		}
 		LUX_CORE_TRACE_TAG("Renderer", "{}: {} byte staging page for one upload", debugName, size);
 		return { CreatePage(size), size };
 	}
@@ -172,6 +198,11 @@ namespace Lux {
 				continue;
 			if (s_PoolOpen && page.Size == k_PageSize && s_FreePages.size() < k_MaxFreePages)
 				s_FreePages.push_back(page.Buffer);
+			else if (s_PoolOpen && page.Size > k_PageSize && s_FreeLargeBytes + page.Size <= k_MaxFreeLargeBytes)
+			{
+				s_FreeLargePages.push_back({ page.Buffer, page.Size });
+				s_FreeLargeBytes += page.Size;
+			}
 			else
 				RHIDevice::API().DestroyBuffer(page.Buffer);
 		}

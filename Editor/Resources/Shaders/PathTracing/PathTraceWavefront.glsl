@@ -20,24 +20,7 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 #include <PathTraceCommon.glslh>
 
 // Identical to the Camera block in Buffers.glslh (same (set,binding), same name).
-layout(std140, set = 2, binding = 0) uniform Camera
-{
-	mat4 ViewProjectionMatrix;
-	mat4 InverseViewProjectionMatrix;
-	mat4 ProjectionMatrix;
-	mat4 InverseProjectionMatrix;
-	mat4 ViewMatrix;
-	mat4 InverseViewMatrix;
-	vec2 NDCToViewMul;
-	vec2 NDCToViewAdd;
-	vec2 DepthUnpackConsts;
-	vec2 CameraTanHalfFOV;
-	mat4 UnjitteredViewProjectionMatrix;
-	mat4 PreviousViewProjectionMatrix;
-	vec2 Jitter;
-	vec2 PreviousJitter;
-	int IsOrthographic;
-} u_Camera;
+#include <PathTraceCamera.glslh>
 
 layout(rgba32f, set = 1, binding = 65) uniform image2D o_PathTraceAccum;
 layout(rgba16f, set = 1, binding = 66) uniform writeonly image2D o_PathTraceImage;
@@ -92,14 +75,11 @@ PathState LoadState(uint index)
 // Firefly clamp and the running mean, as PathTrace.glsl.
 void Finalize(uvec2 pixel, uint frame, vec3 radiance)
 {
-	const float maxSample = 64.0;
-	const float peak = max(radiance.r, max(radiance.g, radiance.b));
-	if (peak > maxSample)
-		radiance *= maxSample / peak;
+	radiance = FinishPathTraceSample(radiance);
 	const vec3 previous = frame == 0u ? vec3(0.0) : imageLoad(o_PathTraceAccum, ivec2(pixel)).rgb;
 	const vec3 mean = (previous * float(frame) + radiance) / float(frame + 1u);
 	imageStore(o_PathTraceAccum, ivec2(pixel), vec4(mean, float(frame + 1u)));
-	imageStore(o_PathTraceImage, ivec2(pixel), vec4(mean, 1.0));
+	imageStore(o_PathTraceImage, ivec2(pixel), vec4(min(mean, vec3(65504.0)), 1.0));
 }
 
 void main()
@@ -138,7 +118,6 @@ void main()
 			return;
 		const uint index = Sorted[linear];
 		PathState st = LoadState(index);
-		g_InitialConeAngle = 2.0 / (u_Camera.ProjectionMatrix[1][1] * float(height));
 		TraceBounces(st, 1u, maxBounces, maxBounces);
 		Finalize(uvec2(index % width, index / width), frame, st.Radiance);
 		return;
@@ -152,18 +131,11 @@ void main()
 	{
 		g_Rng = PCG(pixel.x + PCG(pixel.y + PCG(frame * 9781u + 1u)));
 		vec2 uv = (vec2(pixel) + vec2(Rand(), Rand())) / vec2(width, height);
-		vec2 ndc = vec2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
-		vec4 viewPoint = u_Camera.InverseProjectionMatrix * vec4(ndc, 1.0, 1.0);
-		vec3 viewDir = normalize(viewPoint.xyz / viewPoint.w);
 		PathState st;
-		st.Origin = u_Camera.InverseViewMatrix[3].xyz;
-		st.Dir = normalize((u_Camera.InverseViewMatrix * vec4(viewDir, 0.0)).xyz);
+		GeneratePathTraceCameraRay(uv, height, st.Origin, st.Dir, st.ConeWidth, st.ConeAngle);
 		st.Throughput = vec3(1.0);
 		st.Radiance = vec3(0.0);
 		st.PrevPdf = 0.0;
-		st.ConeWidth = 0.0;
-		g_InitialConeAngle = 2.0 / (u_Camera.ProjectionMatrix[1][1] * float(height));
-		st.ConeAngle = g_InitialConeAngle;
 		st.SigmaA = vec3(0.0);
 		st.SigmaS = vec3(0.0);
 		st.InObject = false;

@@ -15,7 +15,9 @@
 #include "Lux/Renderer/RenderScene.h"
 #include "Lux/Renderer/Renderer.h"
 #include "Lux/Renderer/Shader.h"
+#include "Lux/Core/Hash.h"
 #include "Lux/Renderer/RayTracing/PathTraceLights.h"
+#include "Lux/Renderer/RayTracing/ShaderWarmup.h"
 #include "Lux/Renderer/RayTracing/RayReconstruction.h"
 
 #include <glm/gtc/constants.hpp>
@@ -30,17 +32,27 @@ namespace Lux {
 	// Render-thread accumulation state. Written only by the lambdas SceneRenderer::PathTracePass queues.
 	struct SceneRenderer::PathTraceState
 	{
+		struct DiffReadback
+		{
+			NRIBuffer Buffer;
+			uint32_t Groups = 0;
+			uint32_t Pixels = 0;
+			uint64_t Frame = 0;
+		};
+
 		std::atomic<uint32_t> Frame{ 0 }; // samples already in the accumulation image (read by the editor panel)
 		std::atomic<float> DiffMAE{ -1.0f };  // < 0 until the first diff has been read back
 		std::atomic<float> DiffPSNR{ 0.0f };
-		uint32_t DiffGroups = 0;              // partial sums the last diff dispatch wrote (0: none pending)
-		uint32_t DiffPixels = 0;
+		std::vector<DiffReadback> DiffReadbacks;
 		uint32_t DiffReads = 0;
 		uint32_t ResetCounter = 0;
+		uint32_t StepCounter = 0;
 		uint32_t ReSTIRParity = 0; // which of the two reservoir sets this frame writes
 		uint64_t Signature = 0;
+		uint64_t SceneRevision = 0;
 		uint64_t ReconstructionSignature = 0;
 		uint64_t ReconstructionFrame = 0;
+		bool TracePipelineAvailable = true;
 		std::atomic<bool> ReconstructionActive{ false };
 	};
 
@@ -54,17 +66,6 @@ namespace Lux {
 	};
 
 	namespace {
-
-		uint64_t HashBytes(uint64_t hash, const void* data, size_t size)
-		{
-			const uint8_t* bytes = static_cast<const uint8_t*>(data);
-			for (size_t i = 0; i < size; i++)
-			{
-				hash ^= bytes[i];
-				hash *= 1099511628211ull;
-			}
-			return hash;
-		}
 
 		float RadicalInverse(uint32_t index, uint32_t base)
 		{
@@ -103,6 +104,13 @@ namespace Lux {
 		return m_PathTraceState ? m_PathTraceState->Frame.load() : 0u;
 	}
 
+	Ref<Image2D> SceneRenderer::GetPathTraceReferenceImage() const
+	{
+		if (!m_Options.EnablePathTracer || GetPathTraceSampleCount() == 0 || IsUsingRayReconstruction())
+			return nullptr;
+		return m_PathTraceAccumImage;
+	}
+
 	bool SceneRenderer::GetPathTraceDiffStats(float& mae, float& psnr) const
 	{
 		if (!m_PathTraceState || m_PathTraceState->DiffMAE.load() < 0.0f)
@@ -121,6 +129,8 @@ namespace Lux {
 			library->Load("Resources/Shaders/PathTracing/PathTraceDiff.glsl");
 		if (library->GetShaders().find("PathTraceDiff") == library->GetShaders().end())
 			return false;
+		if (!RayTracingShadersReady({ "PathTraceDiff" }))
+			return false;
 
 		ImageSpecification spec;
 		spec.Format = ImageFormat::RGBA16F;
@@ -131,7 +141,6 @@ namespace Lux {
 		m_PathTraceDiffImage = Image2D::Create(spec);
 		m_PathTraceDiffImage->Invalidate();
 		StorageBufferSpecification bufferSpec;
-		bufferSpec.GPUOnly = false;
 		bufferSpec.DebugName = "PathTrace Diff Partials";
 		m_PathTraceDiffPartials = StorageBuffer::Create(256, bufferSpec);
 
@@ -149,11 +158,11 @@ namespace Lux {
 			m_PathTraceDiffPass = nullptr;
 			return false;
 		}
-		m_PathTraceDiffPass->Bake();
+		Renderer::Submit([pass = m_PathTraceDiffPass]() mutable { pass->Bake(); });
 		return true;
 	}
 
-	PathTraceEnvParams SceneRenderer::PreparePathTraceEnvironment(Ref<ComputePass> pass)
+	PathTraceEnvParams SceneRenderer::PreparePathTraceEnvironment(Ref<ComputePass> pass, bool initialize)
 	{
 		PathTraceEnvParams params;
 		Ref<TextureCube> radiance;
@@ -164,13 +173,21 @@ namespace Lux {
 			params.Flags = 2;
 			params.Intensity = m_FrameEnvironment.EnvironmentIntensity;
 			params.Rotation = m_FrameEnvironment.EnvironmentRotation;
+			params.RadianceIdentity = radiance->GetHash();
 		}
-		pass->SetInput("u_PTEnvironment", radiance ? radiance : Renderer::GetBlackCubeTexture());
-		pass->SetInput("u_PTEnvironmentSampler", Renderer::GetClampSampler());
-		// The raster renderer's material rows and bindless textures, so albedo / metalness / roughness / emissive maps apply.
-		pass->SetInput("GPUMaterials", m_SBSGPUMaterials);
-		pass->SetInput("u_PTMaterialSampler", Renderer::GetRepeatSampler());
-		pass->SetBindlessTextures(m_BindlessTextures);
+		const Ref<TextureCube> cube = radiance ? radiance : Renderer::GetBlackCubeTexture();
+		if (initialize)
+		{
+			pass->SetInput("u_PTEnvironment", cube);
+			pass->SetInput("u_PTEnvironmentSampler", Renderer::GetClampSampler());
+			pass->SetInput("GPUMaterials", m_SBSGPUMaterials);
+			pass->SetInput("u_PTMaterialSampler", Renderer::GetRepeatSampler());
+			pass->SetBindlessTextures(m_BindlessTextures);
+		}
+		else
+		{
+			Renderer::Submit([pass, cube]() mutable { pass->SetInput("u_PTEnvironment", cube); });
+		}
 		if (m_Options.PathTracerMIS)
 			params.Flags |= 4; // FLAG_MIS
 		if (m_Options.PathTracerLobes)
@@ -183,6 +200,57 @@ namespace Lux {
 		params.FogAlbedo = glm::vec4(m_Options.PathTracerFogAlbedo, 0.0f);
 		params.FogCenter = glm::vec4(m_Options.PathTracerFogCenter, 0.0f);
 		return params;
+	}
+
+	Ref<PackedPathTraceLights> SceneRenderer::GetRayTracingLights(const RayTracingScene::InstanceSnapshot* meshSnapshot)
+	{
+		const bool powerSampling = m_Options.PathTracerPowerLightSampling;
+		if (m_RayTracingPowerSampling != powerSampling)
+		{
+			m_AnalyticRayTracingLights = nullptr;
+			m_RayTracingLightsWithMeshValid = false;
+			m_RayTracingPowerSampling = powerSampling;
+		}
+		m_RayTracingLightsUsed = true;
+		const auto emitters = meshSnapshot ? std::span(meshSnapshot->GetPathTraceLists().MeshEmitterIndices) : std::span<const uint32_t>{};
+		if (emitters.empty())
+		{
+			if (!m_AnalyticRayTracingLights)
+				m_AnalyticRayTracingLights = PackLights(m_SceneData.SceneLightEnvironment, powerSampling);
+			return m_AnalyticRayTracingLights;
+		}
+
+		const uint64_t snapshotID = meshSnapshot->m_ContentID;
+		auto& cached = m_RayTracingLightsWithMesh;
+		const bool sameSnapshot = cached && snapshotID != 0 && snapshotID == m_MeshLightSnapshotID;
+		if (m_RayTracingLightsWithMeshValid && sameSnapshot)
+			return cached;
+
+		const auto instances = std::span(meshSnapshot->GetInstances());
+		MeshLightRowMatch match;
+		if (sameSnapshot)
+			match = { cached->GetMeshRows(), std::nullopt, true };
+		else if (cached)
+			match = MatchMeshLightRows(*cached, instances, emitters, m_LastChangedMeshEmitter);
+		if (!m_RayTracingLightsWithMeshValid || !match.Exact)
+		{
+			if (!sameSnapshot)
+				m_LastChangedMeshEmitter = match.ChangedEmitter;
+			cached = PackLights(m_SceneData.SceneLightEnvironment, powerSampling,
+				instances, emitters, match.Rows, match.Exact ? cached.Raw() : nullptr);
+			m_RayTracingLightsWithMeshValid = true;
+		}
+		m_MeshLightSnapshotID = snapshotID;
+		return cached;
+	}
+
+	void SceneRenderer::EnsurePathTraceLights()
+	{
+		if (m_PathTraceLights)
+			return;
+		StorageBufferSpecification spec;
+		spec.DebugName = "PathTrace Lights";
+		m_PathTraceLights = Ref<PathTraceLightBuffer>::Create(spec);
 	}
 
 	bool SceneRenderer::EnsurePathTracer()
@@ -203,15 +271,24 @@ namespace Lux {
 			return false;
 		}
 
+		// The first compile of the ray-query pipelines takes tens of seconds. Do it on a worker, with the
+		// pipeline cache, and keep drawing raster until it is done (RHIDevice::WarmComputePipeline). The
+		// cutout variant is warmed alongside, so a scene with alpha-tested materials does not stall later.
+		// Nothing is latched while it runs: this returns false and is asked again next frame.
+		{
+			if (!library->GetShaders().contains("PathTraceCutout"))
+				library->Load("Resources/Shaders/PathTracing/PathTraceCutout.glsl");
+			bool compiling = RHIDevice::WarmComputePipeline(library->Get("PathTrace").As<RHIShader>()) == RHIDevice::PipelineWarmState::Compiling;
+			if (library->GetShaders().contains("PathTraceCutout"))
+				compiling |= RHIDevice::WarmComputePipeline(library->Get("PathTraceCutout").As<RHIShader>()) == RHIDevice::PipelineWarmState::Compiling;
+			m_PathTracerCompiling = compiling;
+			if (compiling)
+				return false;
+		}
+
 		if (!m_RayTracingScene)
 			m_RayTracingScene = Ref<RayTracingScene>::Create();
-		if (!m_PathTraceLights)
-		{
-			StorageBufferSpecification lightSpec;
-			lightSpec.GPUOnly = false;
-			lightSpec.DebugName = "PathTrace Lights";
-			m_PathTraceLights = StorageBuffer::Create(256, lightSpec);
-		}
+		EnsurePathTraceLights();
 		m_PathTraceState = std::make_shared<PathTraceState>();
 
 		ImageSpecification accumSpec;
@@ -222,13 +299,15 @@ namespace Lux {
 		accumSpec.DebugName = "PathTrace-Accum";
 		m_PathTraceAccumImage = Image2D::Create(accumSpec);
 		m_PathTraceAccumImage->Invalidate();
-		accumSpec.DebugName = "PathTrace-Moments";
-		m_PathTraceMomentsImage = Image2D::Create(accumSpec);
-		m_PathTraceMomentsImage->Invalidate();
 		accumSpec.Format = ImageFormat::RGBA16F;
 		accumSpec.DebugName = "PathTrace-Image";
 		m_PathTraceImage = Image2D::Create(accumSpec);
 		m_PathTraceImage->Invalidate();
+		accumSpec.Format = ImageFormat::RGBA32F;
+		accumSpec.Width = accumSpec.Height = 1;
+		accumSpec.DebugName = "PathTrace-Moments";
+		m_PathTraceMomentsImage = Image2D::Create(accumSpec);
+		m_PathTraceMomentsImage->Invalidate();
 
 		m_PathTracePass = CreatePathTracePass(library->Get("PathTrace"));
 		if (!m_PathTracePass)
@@ -237,6 +316,35 @@ namespace Lux {
 			return false;
 		}
 		LUX_CORE_INFO_TAG("Renderer", "[PathTracer] ready (ray queries on this device)");
+		return true;
+	}
+
+	bool SceneRenderer::EnsurePathTraceCutout()
+	{
+		if (m_PathTraceCutoutPass)
+			return true;
+		if (m_PathTraceCutoutUnavailable)
+			return false;
+
+		auto library = Renderer::GetShaderLibrary();
+		if (!library->GetShaders().contains("PathTraceCutout"))
+			library->Load("Resources/Shaders/PathTracing/PathTraceCutout.glsl");
+		if (library->GetShaders().contains("PathTraceCutout") && !RayTracingShadersReady({ "PathTraceCutout" }))
+			return false;
+		if (library->GetShaders().contains("PathTraceCutout"))
+			m_PathTraceCutoutPass = CreatePathTracePass(library->Get("PathTraceCutout"));
+		if (!m_PathTraceCutoutPass)
+		{
+			LUX_CORE_ERROR_TAG("Renderer", "[PathTracer] could not initialize cutout visibility; using raster for scenes with cutouts");
+			m_PathTraceCutoutUnavailable = true;
+			Renderer::Submit([state = m_PathTraceState]()
+			{
+				state->Frame.store(0, std::memory_order_release);
+				state->DiffMAE.store(-1.0f, std::memory_order_release);
+				state->ReconstructionActive.store(false, std::memory_order_release);
+			});
+			return false;
+		}
 		return true;
 	}
 
@@ -273,13 +381,13 @@ namespace Lux {
 			// Keep the inactive sampled descriptor separate from the writable path-trace image.
 			pass->SetInput("u_ReSTIRDirect", Renderer::GetBlackTexture());
 		}
-		PreparePathTraceEnvironment(pass);
+		PreparePathTraceEnvironment(pass, true);
 		if (!pass->Validate())
 		{
 			LUX_CORE_ERROR_TAG("Renderer", "[PathTracer] the {} pass inputs do not match its shader", shader->GetName());
 			return nullptr;
 		}
-		pass->Bake();
+		Renderer::Submit([pass]() mutable { pass->Bake(); });
 		return pass;
 	}
 
@@ -365,6 +473,8 @@ namespace Lux {
 		auto library = Renderer::GetShaderLibrary();
 		if (!library->GetShaders().contains("PathTraceSER"))
 			library->Load("Resources/Shaders/PathTracing/PathTraceSER.glsl");
+		if (library->GetShaders().contains("PathTraceSER") && !RayTracingShadersReady({ "PathTraceSER" }))
+			return false;
 		if (library->GetShaders().contains("PathTraceSER"))
 			m_PathTraceSERPass = CreatePathTracePass(library->Get("PathTraceSER"));
 		if (!m_PathTraceSERPass)
@@ -392,6 +502,8 @@ namespace Lux {
 			m_PathTraceWavefrontUnavailable = true;
 			return false;
 		}
+		if (!RayTracingShadersReady({ "PathTraceWavefront" }))
+			return false;
 		StorageBufferSpecification spec;
 		spec.GPUOnly = true;
 		spec.DebugName = "PathTrace States";
@@ -419,14 +531,14 @@ namespace Lux {
 		pass->SetInput("PathKeys", m_PTWKeys);
 		pass->SetInput("PathBins", m_PTWBins);
 		pass->SetInput("PathSorted", m_PTWSorted);
-		PreparePathTraceEnvironment(pass);
+		PreparePathTraceEnvironment(pass, true);
 		if (!pass->Validate())
 		{
 			LUX_CORE_ERROR_TAG("Renderer", "[PathTracer] the wavefront pass inputs do not match its shader; ray sorting is off for this session");
 			m_PathTraceWavefrontUnavailable = true;
 			return false;
 		}
-		pass->Bake();
+		Renderer::Submit([pass]() mutable { pass->Bake(); });
 		m_PathTraceWavefrontPass = pass;
 		LUX_CORE_INFO_TAG("Renderer", "[PathTracer] ray sorting ready");
 		return true;
@@ -447,6 +559,8 @@ namespace Lux {
 			m_ReSTIRDIUnavailable = true;
 			return false;
 		}
+		if (!RayTracingShadersReady({ "ReSTIRDI" }))
+			return false;
 		auto createImage = [&](ImageFormat format, const char* name) -> Ref<Image2D>
 		{
 			ImageSpecification spec;
@@ -491,10 +605,10 @@ namespace Lux {
 			pass->SetInput("u_RDPrevResB", m_ReSTIRResB[prev]);
 			pass->SetInput("u_RDPrevGPos", m_ReSTIRGPos[prev]);
 			pass->SetInput("u_RDPrevGNormal", m_ReSTIRGNormal[prev]);
-			PreparePathTraceEnvironment(pass);
+			PreparePathTraceEnvironment(pass, true);
 			valid = pass->Validate();
 			if (valid)
-				pass->Bake();
+				Renderer::Submit([pass]() mutable { pass->Bake(); });
 			m_ReSTIRDIPasses[i] = pass;
 		}
 		if (!valid)
@@ -514,22 +628,47 @@ namespace Lux {
 		ApplyRTTuning();
 		if (m_ViewportWidth == 0 || m_ViewportHeight == 0 || !EnsurePathTracer())
 			return;
-		GetOrCreatePassProfile("RTPathTrace").GPUActive = true;
+		const float adaptiveThreshold = std::max(m_Options.PathTracerAdaptiveThreshold, 0.0f);
+		const uint32_t debugView = m_Options.PathTracerDebugView != 0 ? std::min(m_Options.PathTracerDebugView, 4u) : (m_Options.PathTracerSampleHeatmap ? 4u : 0u);
+		const bool trackVariance = adaptiveThreshold > 0.0f || debugView == 3u;
 
 		// Targets follow the viewport.
 		if (m_PathTraceImage->GetWidth() != m_ViewportWidth || m_PathTraceImage->GetHeight() != m_ViewportHeight)
 		{
 			m_PathTraceAccumImage->Resize(m_ViewportWidth, m_ViewportHeight);
-			m_PathTraceMomentsImage->Resize(m_ViewportWidth, m_ViewportHeight);
 			m_PathTraceImage->Resize(m_ViewportWidth, m_ViewportHeight);
 			if (m_PathTraceDiffImage)
 				m_PathTraceDiffImage->Resize(m_ViewportWidth, m_ViewportHeight);
 		}
+		const uint32_t momentsWidth = trackVariance ? m_ViewportWidth : 1u;
+		const uint32_t momentsHeight = trackVariance ? m_ViewportHeight : 1u;
+		if (m_PathTraceMomentsImage->GetWidth() != momentsWidth || m_PathTraceMomentsImage->GetHeight() != momentsHeight)
+			m_PathTraceMomentsImage->Resize(momentsWidth, momentsHeight);
 
-		Ref<ComputePass> pass = m_PathTracePass;
-		Ref<ComputePass> serPass = m_Options.PathTracerShaderExecutionReordering && EnsurePathTraceSER() ? m_PathTraceSERPass : nullptr;
-		const bool raySort = !serPass && m_Options.PathTracerRaySort && !m_Options.PathTracerReSTIRDI && EnsurePathTraceWavefront();
+		const auto instanceSnapshot = GetRayTracingInstances();
+		const auto* materials = m_SubmittedRenderScene ? &m_SubmittedRenderScene->GetMaterialScene() : nullptr;
+		const uint64_t materialVersion = materials ? materials->GetVersion() : 0;
+		WordHasher64 cutoutTextureSignature;
+		const auto& pathTraceLists = instanceSnapshot->GetPathTraceLists();
+		const bool hasCutouts = pathTraceLists.HasCutouts;
+		for (uint32_t slot : pathTraceLists.CutoutTextureSlots)
+		{
+			if (slot < m_GPUMaterialTextures.size())
+			{
+				const Ref<Texture2D>& texture = m_GPUMaterialTextures[slot];
+				const uint64_t identity = texture ? texture->GetHash() : 0;
+				cutoutTextureSignature.AddValue(identity);
+			}
+		}
+		if (hasCutouts && !EnsurePathTraceCutout())
+			return;
+		GetOrCreatePassProfile("RTPathTrace").GPUActive = true;
+		// The SER pipeline has no any-hit stage. Keep ordinary cutouts on the query path.
+		Ref<ComputePass> pass = hasCutouts ? m_PathTraceCutoutPass : m_PathTracePass;
+		Ref<ComputePass> serPass = !hasCutouts && m_Options.PathTracerShaderExecutionReordering && EnsurePathTraceSER() ? m_PathTraceSERPass : nullptr;
 		const bool restirDI = m_Options.PathTracerReSTIRDI && EnsureReSTIRDI();
+		const bool raySort = !serPass && m_Options.PathTracerRaySort && !restirDI &&
+			adaptiveThreshold == 0.0f && debugView == 0u && EnsurePathTraceWavefront();
 		if (restirDI)
 			GetOrCreatePassProfile("ReSTIRDI").GPUActive = true;
 		if (restirDI)
@@ -545,41 +684,32 @@ namespace Lux {
 					m_ReSTIRGNormal[i]->Resize(m_ViewportWidth, m_ViewportHeight);
 				}
 			}
-			pass->SetInput("u_ReSTIRDirect", m_ReSTIRDirect);
-			if (serPass)
-				serPass->SetInput("u_ReSTIRDirect", m_ReSTIRDirect);
 		}
 
 		const bool diff = m_Options.PathTracerDiffHeatmap && EnsurePathTraceDiff();
-		if (diff)
-			m_PathTraceDiffPass->SetInput("u_DiffRasterColor", GetSceneColorOutput()); // follows scene colour recreations
 
-		// Snapshot everything the render thread needs; proxies and light arrays are not stable after this call.
-		std::vector<const StaticMeshRenderProxy*> proxies;
-		if (m_SubmittedRenderScene)
-			proxies = m_SubmittedRenderScene->GetStaticMeshProxies();
-		std::vector<RayTracingScene::InstanceInput> instances = RayTracingScene::GatherInstances(proxies);
 		const bool sampleMeshLights = m_Options.PathTracerSampleEmissiveMeshes && (m_Options.PathTracerMIS || restirDI);
-		const auto emitters = sampleMeshLights ? std::span<const RayTracingScene::InstanceInput>(instances) : std::span<const RayTracingScene::InstanceInput>();
-		std::vector<glm::vec4> lights = PackLights(m_SceneData.SceneLightEnvironment, m_Options.PathTracerPowerLightSampling, emitters);
+		auto lights = GetRayTracingLights(sampleMeshLights ? instanceSnapshot.Raw() : nullptr);
 
 		const bool uniformEnvironment = m_Options.PathTracerUniformEnvironment;
 		const float environmentIntensity = m_FrameEnvironment.EnvironmentIntensity;
 		const uint32_t maxBounces = std::clamp(m_Options.PathTracerMaxBounces, 1u, 16u);
 		const uint32_t targetSamples = std::max(1u, m_Options.PathTracerTargetSamples);
 		const uint32_t resetCounter = m_Options.PathTracerResetCounter;
+		const uint32_t stepCounter = m_Options.PathTracerStepCounter;
+		const bool paused = m_Options.PathTracerPaused;
+		const float fireflyClamp = std::isfinite(m_Options.PathTracerFireflyClamp)
+			? std::clamp(m_Options.PathTracerFireflyClamp, 0.0f, 65504.0f) : ScenePathTracingSettings{}.FireflyClamp;
 		const glm::vec4 fogMedium(std::max(m_Options.PathTracerFogDensity, 0.0f), std::clamp(m_Options.PathTracerFogAnisotropy, -0.99f, 0.99f), std::max(m_Options.PathTracerFogRadius, 0.0f), 0.0f);
 		const glm::vec4 fogAlbedo(m_Options.PathTracerFogAlbedo, 0.0f);
 		const glm::vec4 fogCenter(m_Options.PathTracerFogCenter, 0.0f);
 		const float furnaceRadiance = m_Options.PathTracerFurnaceRadiance;
-		const float adaptiveThreshold = std::max(m_Options.PathTracerAdaptiveThreshold, 0.0f);
-		const uint32_t debugView = m_Options.PathTracerDebugView != 0 ? std::min(m_Options.PathTracerDebugView, 4u) : (m_Options.PathTracerSampleHeatmap ? 4u : 0u);
 		const uint32_t width = m_ViewportWidth;
 		const uint32_t height = m_ViewportHeight;
 		const auto view = m_SceneData.SceneCamera.ViewMatrix;
 		const glm::mat4 projection = m_SceneData.SceneCamera.Camera.GetProjectionMatrix();
-		const bool wantsReconstruction = m_Options.PathTracerReconstruction && !raySort && !serPass && !restirDI &&
-			!diff && !debugView && projection[3][3] != 1.0f;
+		const bool wantsReconstruction = m_Options.PathTracerReconstruction && !paused && !raySort && !serPass && !restirDI &&
+			!diff && !debugView && adaptiveThreshold == 0.0f && projection[3][3] != 1.0f;
 		auto reconstruction = wantsReconstruction ? EnsurePathTraceReconstruction() : Ref<PathTraceReconstruction>{};
 		if (reconstruction)
 		{
@@ -589,26 +719,28 @@ namespace Lux {
 		else if (!wantsReconstruction)
 			m_PathTraceReconstruction = nullptr;
 
-		uint64_t signature = 1469598103934665603ull;
-		signature = HashBytes(signature, &projection, sizeof(glm::mat4));
-		if (!lights.empty())
-			signature = HashBytes(signature, lights.data(), lights.size() * sizeof(glm::vec4));
-		signature = HashBytes(signature, &maxBounces, sizeof(maxBounces));
-		signature = HashBytes(signature, &width, sizeof(width));
-		signature = HashBytes(signature, &height, sizeof(height));
-		signature = HashBytes(signature, &uniformEnvironment, sizeof(uniformEnvironment));
-		signature = HashBytes(signature, &environmentIntensity, sizeof(environmentIntensity));
-		signature = HashBytes(signature, &adaptiveThreshold, sizeof(adaptiveThreshold));
-		signature = HashBytes(signature, &debugView, sizeof(debugView));
-		signature = HashBytes(signature, &raySort, sizeof(raySort));
-		signature = HashBytes(signature, &fogMedium, sizeof(fogMedium));
-		signature = HashBytes(signature, &furnaceRadiance, sizeof(furnaceRadiance));
-		signature = HashBytes(signature, &fogAlbedo, sizeof(fogAlbedo));
-		signature = HashBytes(signature, &fogCenter, sizeof(fogCenter));
+		WordHasher64 signatureHasher;
+		signatureHasher.AddValue(projection);
+		lights->AddToSignature(signatureHasher);
+		signatureHasher.AddValue(maxBounces);
+		signatureHasher.AddValue(width);
+		signatureHasher.AddValue(height);
+		signatureHasher.AddValue(uniformEnvironment);
+		signatureHasher.AddValue(environmentIntensity);
+		signatureHasher.AddValue(materialVersion);
+		signatureHasher.AddValue(cutoutTextureSignature.Get());
+		signatureHasher.AddValue(adaptiveThreshold);
+		signatureHasher.AddValue(debugView);
+		signatureHasher.AddValue(raySort);
+		signatureHasher.AddValue(fogMedium);
+		signatureHasher.AddValue(furnaceRadiance);
+		signatureHasher.AddValue(fireflyClamp);
+		signatureHasher.AddValue(fogAlbedo);
+		signatureHasher.AddValue(fogCenter);
 
 		Ref<RenderCommandBuffer> cb = m_CommandBuffer;
 		Ref<RayTracingScene> scene = m_RayTracingScene;
-		Ref<StorageBuffer> lightBuffer = m_PathTraceLights;
+		Ref<PathTraceLightBuffer> lightBuffer = m_PathTraceLights;
 		Ref<Image2D> image = m_PathTraceImage;
 		Ref<Image2D> sceneColor = GetSceneColorOutput();
 		std::shared_ptr<PathTraceState> state = m_PathTraceState;
@@ -620,22 +752,38 @@ namespace Lux {
 		Ref<ComputePass> wavefront = raySort ? m_PathTraceWavefrontPass : nullptr;
 		Ref<StorageBuffer> wavefrontBuffers[4] = { m_PTWStates, m_PTWKeys, m_PTWBins, m_PTWSorted };
 		Ref<ComputePass> restirPasses[2] = { restirDI ? m_ReSTIRDIPasses[0] : nullptr, restirDI ? m_ReSTIRDIPasses[1] : nullptr };
-		signature = HashBytes(signature, &envParams.Flags, sizeof(envParams.Flags));
+		const Ref<Texture2D> defaultDirect = Renderer::GetBlackTexture();
+		const Ref<Image2D> restirDirect = restirDI ? m_ReSTIRDirect : nullptr;
+		if (wavefront)
+			PreparePathTraceEnvironment(wavefront);
+		if (restirDI)
+		{
+			PreparePathTraceEnvironment(restirPasses[0]);
+			PreparePathTraceEnvironment(restirPasses[1]);
+		}
+		signatureHasher.AddValue(envParams.Flags);
+		signatureHasher.AddValue(envParams.RadianceIdentity);
+		signatureHasher.AddValue(envParams.Rotation);
+		const uint64_t signature = signatureHasher.Get();
 		Ref<ComputePass> diffPass = diff ? m_PathTraceDiffPass : nullptr;
 		Ref<Image2D> diffImage = diff ? m_PathTraceDiffImage : nullptr;
 		Ref<StorageBuffer> diffPartials = diff ? m_PathTraceDiffPartials : nullptr;
 		const float diffScale = m_Options.PathTracerDiffScale;
 		const float diffPeak = std::max(m_Options.PathTracerDiffPeak, 0.01f);
 
-		Renderer::Submit([=, instances = std::move(instances), lights = std::move(lights)]() mutable
+		Renderer::Submit([=]() mutable
 		{
 			const bool ser = serPass && serPass->GetPipeline()->GetNRIPipeline();
-			const bool reconstruct = reconstruction && !reconstruction->Failed.load(std::memory_order_acquire);
+			const bool reconstruct = reconstruction && reconstruction->Trace->GetPipeline()->GetNRIPipeline()
+				&& !reconstruction->Failed.load(std::memory_order_acquire);
 			state->ReconstructionActive.store(false, std::memory_order_release);
-			uint64_t dispatchSignature = HashBytes(signature, &view, sizeof(view));
-			dispatchSignature = HashBytes(dispatchSignature, &ser, sizeof(ser));
-			dispatchSignature = HashBytes(dispatchSignature, &reconstruct, sizeof(reconstruct));
-			const bool sceneChanged = scene->RT_Update(cb, instances);
+			signatureHasher.AddValue(view);
+			signatureHasher.AddValue(ser);
+			signatureHasher.AddValue(reconstruct);
+			const uint64_t dispatchSignature = signatureHasher.Get();
+			const uint64_t sceneRevision = scene->RT_Update(cb, *instanceSnapshot);
+			const bool sceneChanged = state->SceneRevision != sceneRevision;
+			state->SceneRevision = sceneRevision;
 			const bool resetRequested = state->ResetCounter != resetCounter;
 			if (sceneChanged || state->Signature != dispatchSignature || state->ResetCounter != resetCounter)
 			{
@@ -646,22 +794,37 @@ namespace Lux {
 			if (!scene->IsValid())
 				return; // nothing to trace: leave the raster frame in scene colour
 
-			if (reconstruct || state->Frame < targetSamples)
+			const bool stepRequested = paused && state->StepCounter != stepCounter;
+			state->StepCounter = stepCounter;
+			const uint32_t accumulated = state->Frame.load();
+			if (reconstruct || (accumulated < targetSamples && (!paused || accumulated == 0 || stepRequested)))
 			{
-				const uint32_t lightBytes = static_cast<uint32_t>(lights.size() * sizeof(glm::vec4));
-				if (lightBuffer->GetSize() < lightBytes)
-					lightBuffer->Resize(lightBytes);
-				if (lightBytes > 0)
-					lightBuffer->RT_SetData(cb, lights.data(), lightBytes);
+				Ref<ComputePass>& activeTrace = wavefront ? wavefront : (ser ? serPass : pass);
+				if (!activeTrace->GetPipeline()->GetNRIPipeline())
+				{
+					// Rebuilding on a worker after a shader reload: keep the accumulation, draw nothing new, say nothing.
+					if (activeTrace->GetPipeline()->IsNRIPipelinePending())
+						return;
+					if (state->TracePipelineAvailable)
+						LUX_CORE_ERROR_TAG("Renderer", "[PathTracer] {} pipeline is unavailable", activeTrace->GetSpecification().DebugName);
+					state->TracePipelineAvailable = false;
+					state->Frame = 0;
+					return;
+				}
+				state->TracePipelineAvailable = true;
+
+				if (!lightBuffer->RT_Upload(*cb, lights))
+					return;
 
 				PathTracePush push = {};
 				push.SizeFrameBounces = glm::uvec4(width, height, state->Frame.load(), maxBounces);
-				push.Counts = glm::uvec4(PathTraceLightCount(lights), uniformEnvironment ? 1u : 0u, std::bit_cast<uint32_t>(adaptiveThreshold), debugView);
+				push.Counts = glm::uvec4(lights->GetLightCount(), uniformEnvironment ? 1u : 0u, std::bit_cast<uint32_t>(adaptiveThreshold), debugView);
 				push.SkyRadiance = glm::vec4(uniformEnvironment ? glm::vec3(furnaceRadiance) : glm::vec3(0.35f, 0.5f, 0.8f) * environmentIntensity, 0.0f);
 				push.GroundRadiance = glm::vec4(uniformEnvironment ? glm::vec3(furnaceRadiance) : glm::vec3(0.12f, 0.1f, 0.09f) * environmentIntensity, 0.0f);
 				ApplyPathTraceEnvironment(push, envParams);
 				push.Medium = fogMedium;
 				push.MediumAlbedo = fogAlbedo;
+				push.MediumAlbedo.w = fireflyClamp;
 				push.MediumCenter = fogCenter;
 
 				if (reconstruct && sceneColor)
@@ -735,16 +898,15 @@ namespace Lux {
 				else
 				{
 					cb->RT_BeginMarker(ser ? "PathTraceSER" : "PathTrace");
-					if (ser)
-					{
-						serPass->Prepare();
-						Renderer::RT_DispatchRays(*cb, *serPass, glm::uvec3(width, height, 1u), Buffer(&push, sizeof(push)));
-					}
+					if (restirDirect)
+						activeTrace->SetInput("u_ReSTIRDirect", restirDirect);
 					else
-					{
-						pass->Prepare();
+						activeTrace->SetInput("u_ReSTIRDirect", defaultDirect);
+					activeTrace->Prepare();
+					if (ser)
+						Renderer::RT_DispatchRays(*cb, *serPass, glm::uvec3(width, height, 1u), Buffer(&push, sizeof(push)));
+					else
 						Renderer::RT_DispatchCompute(*cb, *pass, glm::uvec3((width + 7u) / 8u, (height + 7u) / 8u, 1u), Buffer(&push, sizeof(push)));
-					}
 					cb->RT_EndMarker();
 				}
 				Renderer::RT_EndGPUPerfMarker(cb);
@@ -756,43 +918,76 @@ namespace Lux {
 
 			if (diffPass)
 			{
+				diffPass->SetInput("u_DiffRasterColor", sceneColor);
 				// The diff goes first: scene colour still holds the raster frame here.
 				const uint32_t groupsX = (width + 7u) / 8u, groupsY = (height + 7u) / 8u;
 				const uint32_t groups = groupsX * groupsY;
-				if (state->DiffGroups > 0 && diffPartials->GetSize() >= state->DiffGroups * sizeof(glm::vec2) && state->DiffPixels > 0)
+				const uint32_t slot = Renderer::RT_GetCurrentFrameIndex();
+				const uint64_t frame = Renderer::RT_GetFrameNumber();
+				if (state->DiffReadbacks.size() <= slot)
+					state->DiffReadbacks.resize(slot + 1);
+				auto& readback = state->DiffReadbacks[slot];
+				if (readback.Groups > 0 && frame - readback.Frame == Renderer::GetConfig().FramesInFlight)
 				{
-					// Read the previous dispatch's sums (a frame or more old, so the GPU has finished with them).
-					const void* mapped = diffPartials->GetBuffer().Map(0, state->DiffGroups * sizeof(glm::vec2));
-					if (mapped)
+					// BeginFrame waited for the submission that last used this slot.
+					const auto* partials = static_cast<const glm::vec2*>(readback.Buffer.Map(0, readback.Groups * sizeof(glm::vec2)));
+					if (partials)
 					{
 						double sumAbs = 0.0, sumSq = 0.0;
-						const glm::vec2* partials = static_cast<const glm::vec2*>(mapped);
-						for (uint32_t i = 0; i < state->DiffGroups; i++)
+						for (uint32_t i = 0; i < readback.Groups; i++)
 						{
 							sumAbs += partials[i].x;
 							sumSq += partials[i].y;
 						}
-						diffPartials->GetBuffer().Unmap();
-						const double mse = sumSq / state->DiffPixels;
-						state->DiffMAE = static_cast<float>(sumAbs / state->DiffPixels);
+						readback.Buffer.Unmap();
+						const double mse = sumSq / readback.Pixels;
+						state->DiffMAE = static_cast<float>(sumAbs / readback.Pixels);
 						state->DiffPSNR = mse > 1e-12 ? static_cast<float>(-10.0 * std::log10(mse)) : 99.0f;
 						// Logged now and then so a headless run (the golden harness) can assert on it.
 						if (++state->DiffReads % 60 == 0)
 							LUX_CORE_INFO_TAG("Core", "[PathTracer] diff vs raster: MAE {:.5f}, PSNR {:.2f} dB", state->DiffMAE.load(), state->DiffPSNR.load());
 					}
 				}
+				readback.Groups = 0;
 
-				if (diffPartials->GetSize() < groups * sizeof(glm::vec2))
-					diffPartials->Resize(groups * static_cast<uint32_t>(sizeof(glm::vec2)));
+				const uint32_t bytes = groups * static_cast<uint32_t>(sizeof(glm::vec2));
+				if (diffPartials->GetSize() < bytes)
+					diffPartials->Resize(bytes);
 				DiffPush diffPush = {};
 				diffPush.SizeGroups = glm::uvec4(width, height, groupsX, 0u);
 				diffPush.Params = glm::vec4(diffScale, 1.0f / diffPeak, 0.0f, 0.0f);
 				cb->RT_BeginMarker("PathTraceDiff");
 				diffPass->Prepare();
 				Renderer::RT_DispatchCompute(*cb, *diffPass, glm::uvec3(groupsX, groupsY, 1u), Buffer(&diffPush, sizeof(diffPush)));
+				if (readback.Buffer.GetSize() < bytes)
+				{
+					RHIBufferDesc desc;
+					desc.Size = bytes;
+					desc.Access = CPUAccess::Read;
+					desc.DebugName = "PathTrace Diff Readback";
+					readback.Buffer = NRIBuffer::Create(desc);
+				}
+				if (const NRIBuffer& partials = diffPartials->GetBuffer(); readback.Buffer && partials)
+				{
+					cb->RT_RequireBufferState(partials.GetTracked(), ResourceState::CopySource);
+					if (auto* commands = cb->RT_BeginNRITransfer())
+					{
+						RHIDevice::API().CmdCopyBuffer(*commands, *readback.Buffer.Get(), 0, *partials.Get(), 0, bytes);
+						const nri::GlobalBarrierDesc toHost{
+							{ nri::AccessBits::COPY_DESTINATION, nri::StageBits::COPY },
+							{ nri::AccessBits::HOST_READ, nri::StageBits::HOST }
+						};
+						nri::BarrierDesc barrier{};
+						barrier.globals = &toHost;
+						barrier.globalNum = 1;
+						RHIDevice::API().CmdBarrier(*commands, barrier);
+						cb->RT_EndNRISegment();
+						readback.Groups = groups;
+						readback.Pixels = width * height;
+						readback.Frame = frame;
+					}
+				}
 				cb->RT_EndMarker();
-				state->DiffGroups = groups;
-				state->DiffPixels = width * height;
 				Renderer::RT_CopyImage(cb, diffImage, sceneColor);
 				return;
 			}

@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Renderer/RayTracing/PathTraceQuality.h"
 #include "Lux/Utilities/FileSystem.h"
 #include "SceneSerializer.h"
 #include "Lux/Project/FormatVersion.h"
@@ -20,6 +21,7 @@
 #include "Lux/Scripting/ScriptEngine.h"
 #include "Lux/Core/Hash.h"
 
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -2200,6 +2202,8 @@ namespace Lux {
 			out << Yaml::Key << "MaxBounces" << Yaml::Value << settings.MaxBounces;
 			out << Yaml::Key << "TargetSamples" << Yaml::Value << settings.TargetSamples;
 			out << Yaml::Key << "RayReconstruction" << Yaml::Value << settings.RayReconstruction;
+			out << Yaml::Key << "FireflyClamp" << Yaml::Value << settings.FireflyClamp;
+			out << Yaml::Key << "Quality" << Yaml::Value << PathTraceQuality::Name(settings.Quality);
 			out << Yaml::EndMap;
 		}
 		if (const auto& settings = scene->GetRayTracedGISettings(); settings != SceneRayTracedGISettings{})
@@ -2207,6 +2211,7 @@ namespace Lux {
 			out << Yaml::Key << "RayTracedGI" << Yaml::Value << Yaml::BeginMap;
 			out << Yaml::Key << "Enabled" << Yaml::Value << settings.Enabled;
 			out << Yaml::Key << "UseNRD" << Yaml::Value << settings.UseNRD;
+			out << Yaml::Key << "RadianceCascades" << Yaml::Value << settings.RadianceCascades;
 			out << Yaml::EndMap;
 		}
 		if (!scene->GetSoundBanks().empty())
@@ -2286,6 +2291,11 @@ namespace Lux {
 			pathTracing.MaxBounces = std::clamp(settings["MaxBounces"].as<uint32_t>(pathTracing.MaxBounces), 1u, 16u);
 			pathTracing.TargetSamples = std::clamp(settings["TargetSamples"].as<uint32_t>(pathTracing.TargetSamples), 1u, 65536u);
 			pathTracing.RayReconstruction = settings["RayReconstruction"].as<bool>(pathTracing.RayReconstruction);
+			const float fireflyClamp = settings["FireflyClamp"].as<float>(pathTracing.FireflyClamp);
+			if (std::isfinite(fireflyClamp))
+				pathTracing.FireflyClamp = std::clamp(fireflyClamp, 0.0f, 65504.0f);
+			// A scene saved before presets has no key: its values are its own, so it is Custom (they may equal High).
+			pathTracing.Quality = settings["Quality"] ? PathTraceQuality::FromName(settings["Quality"].as<std::string>("Custom")) : PathTraceQuality::k_Custom;
 		}
 		scene->GetPathTracingSettings() = pathTracing;
 		SceneRayTracedGISettings rayTracedGI;
@@ -2293,6 +2303,7 @@ namespace Lux {
 		{
 			rayTracedGI.Enabled = settings["Enabled"].as<bool>(rayTracedGI.Enabled);
 			rayTracedGI.UseNRD = settings["UseNRD"].as<bool>(rayTracedGI.UseNRD);
+			rayTracedGI.RadianceCascades = settings["RadianceCascades"].as<bool>(rayTracedGI.RadianceCascades);
 		}
 		scene->GetRayTracedGISettings() = rayTracedGI;
 
@@ -2852,8 +2863,8 @@ namespace Lux {
 		// Switched-off state: an inactive entity and a disabled component must come back off.
 		childA.GetComponent<TagComponent>().Active = false;
 		childA.GetComponent<PointLightComponent>().Enabled = false;
-		src->GetPathTracingSettings() = { true, 7, 192, true };
-		src->GetRayTracedGISettings() = { true, true };
+		src->GetPathTracingSettings() = { true, 7, 192, true, 128.0f, PathTraceQuality::k_Custom };
+		src->GetRayTracedGISettings() = { true, true, true };
 
 		std::string meta1;
 		std::map<UUID, std::string> ents1 = SceneSerializer(src).SerializeEntitySnapshots(meta1);

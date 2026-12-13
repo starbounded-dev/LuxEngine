@@ -40,6 +40,7 @@ namespace Lux {
 			case ImageFormat::RG32F:                return nri::Format::RG32_SFLOAT;
 			case ImageFormat::RGBA:                 return nri::Format::RGBA8_UNORM;
 			case ImageFormat::SRGBA:                return nri::Format::RGBA8_SRGB;
+			case ImageFormat::RGBA16UN:             return nri::Format::RGBA16_UNORM;
 			case ImageFormat::RGBA16F:              return nri::Format::RGBA16_SFLOAT;
 			case ImageFormat::RGBA32F:              return nri::Format::RGBA32_SFLOAT;
 			case ImageFormat::B10R11G11UF:          return nri::Format::R11_G11_B10_UFLOAT;

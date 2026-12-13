@@ -227,6 +227,14 @@ namespace Lux {
 		CreateFromFile(specification, filepath);
 	}
 
+	Texture2D::Texture2D(const TextureSpecification& specification, const std::filesystem::path& filepath, DecodeOnlyTag)
+		: m_Specification(specification), m_Path(filepath)
+	{
+		if (m_Specification.DebugName.empty())
+			m_Specification.DebugName = filepath.string();
+		DecodeFromFile(specification, filepath);
+	}
+
 	Texture2D::Texture2D(const TextureSpecification& specification, Buffer data)
 		: m_Specification(specification)
 	{
@@ -310,8 +318,15 @@ namespace Lux {
 
 	void Texture2D::CreateFromFile(const TextureSpecification& specification, const std::filesystem::path& filepath)
 	{
+		DecodeFromFile(specification, filepath);
+		Realize();
+	}
+
+	void Texture2D::DecodeFromFile(const TextureSpecification& specification, const std::filesystem::path& filepath)
+	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		Utils::ValidateSpecification(specification);
+		m_RealizeDebugName = specification.DebugName;
 
 		::Lux::Log::PrintMessage(::Lux::Log::Type::Core, ::Lux::Log::Level::Info, "loading image {}", filepath);
 
@@ -332,6 +347,13 @@ namespace Lux {
 		}
 		if (Utils::IsBlockCompressed(m_Specification.Format))
 			m_Specification.GenerateMips = false;
+	}
+
+	void Texture2D::Realize()
+	{
+		LUX_PROFILE_FUNCTION_AUTO;
+		if (m_Image)
+			return;
 
 		ImageSpecification imageSpec;
 		imageSpec.DebugName = m_Specification.DebugName;
@@ -339,13 +361,18 @@ namespace Lux {
 		imageSpec.Width = m_Specification.Width;
 		imageSpec.Height = m_Specification.Height;
 		imageSpec.Mips = m_Specification.GenerateMips ? GetMipLevelCount() : 1;
-		imageSpec.DebugName = specification.DebugName;
-		imageSpec.MipBias = specification.MipBias;
+		imageSpec.DebugName = m_RealizeDebugName;
+		imageSpec.MipBias = m_Specification.MipBias;
 		m_Image = Image2D::Create(imageSpec);
 
 		LUX_CORE_ASSERT(m_Specification.Format != ImageFormat::None);
 
 		Invalidate();
+	}
+
+	Ref<Texture2D> Texture2D::CreateDecoded(const TextureSpecification& specification, const std::filesystem::path& filepath)
+	{
+		return Ref<Texture2D>::Create(specification, filepath, Texture2D::DecodeOnlyTag{});
 	}
 
 	void Texture2D::ReplaceFromFile(const TextureSpecification& specification, const std::filesystem::path& filepath)

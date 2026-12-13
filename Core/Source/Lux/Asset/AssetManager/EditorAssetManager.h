@@ -10,11 +10,16 @@
 #include "Lux/Asset/AssetRegistry.h"
 #include "Lux/Asset/AssetSystem/EditorAssetSystem.h"
 
+#include <atomic>
+#include <chrono>
+#include <deque>
 #include <mutex>
 #include <shared_mutex>
 
 namespace Lux
 {
+	class Texture2D;
+
 	class EditorAssetManager : public AssetManagerBase
 	{
 	public:
@@ -86,7 +91,14 @@ namespace Lux
 
 		void LoadAssetAsync(AssetHandle handle);
 		// Async loads not yet committed to the registry. Zero means streaming is idle.
-		uint32_t GetPendingAsyncLoadCount() const { return m_AssetThread ? m_AssetThread->GetPendingLoadCount() : 0; }
+		// Includes the decoded textures still waiting for their GPU image (see SyncWithAssetThread).
+		// The texture behind a handle without stalling the frame. In the editor, on the main thread, a resident texture that is
+		// not loaded yet is requested from the asset thread: null comes back with `pending` set and the caller keeps a placeholder
+		// (the white texture) until a later frame finds it ready. Everything else (the runtime, other threads, streamed
+		// textures, a failed load) is the synchronous load it always was.
+		static Ref<Texture2D> FetchTexture(AssetHandle handle, bool& pending);
+
+		uint32_t GetPendingAsyncLoadCount() const { return (m_AssetThread ? m_AssetThread->GetPendingLoadCount() : 0) + m_DeferredRealizeCount.load(std::memory_order_relaxed); }
 		void SyncLoadedAssets();
 		void SerializeAssetRegistry();
 		bool DeserializeAssetRegistry();
@@ -111,6 +123,11 @@ namespace Lux
 		mutable std::shared_mutex m_AssetDependenciesMutex;
 
 		Ref<EditorAssetSystem> m_AssetThread;
+		// Textures the asset thread decoded, waiting for the main thread to create their GPU image a few at a time.
+		std::deque<EditorAssetLoadResponse> m_DeferredRealize;
+		std::atomic<uint32_t> m_DeferredRealizeCount{ 0 };
+		uint64_t m_RealizeFrame = ~0ull;
+		uint64_t m_RealizePixelsUsed = 0;
 
 		AssetRegistry m_AssetRegistry;
 		mutable std::shared_mutex m_AssetRegistryMutex;

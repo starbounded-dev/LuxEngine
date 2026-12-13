@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 
@@ -28,9 +29,13 @@ from golden_compare import Capture  # noqa: E402
 LABELS = []
 
 
-def capture(tag, scene, options, config, frame, *, perf_frames=10, size=None, project=None, threading=None):
+def capture(tag, scene, options, config, frame, *, perf_frames=10, size=None, project=None, threading=None, user_data=None):
     label = f"rt-check-{tag}"
     LABELS.append(label)
+    # NVIDIA NRD is the scene default for RTGI. Every check here measures the built-in filters, reuse or
+    # denoiser unless it asks for NRD itself, so pin the default off.
+    if "RTGINRD" not in options:
+        options = f"{options},RTGINRD=0"
     command = [sys.executable, str(ROOT / "tests/rendering/golden_run.py"), "--label", label, "--scenes", scene, "--config", config,
                "--options", options, "--frame", str(frame), "--perf-frames", str(perf_frames), "--perf-warmup", "5", "--timeout", "600"]
     if size:
@@ -39,7 +44,8 @@ def capture(tag, scene, options, config, frame, *, perf_frames=10, size=None, pr
         command.extend(["--project", str(project)])
     if threading:
         command.extend(["--threading", threading])
-    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
+    env = dict(os.environ, LUX_USER_DATA_DIR=str(user_data)) if user_data else None
+    result = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True)
     if result.returncode != 0 or " OK " not in result.stdout:
         print(result.stdout[-2000:], result.stderr[-1000:])
         raise SystemExit(f"capture {label} failed")
@@ -317,6 +323,44 @@ def check_rtgi_upscale(config):
           f"half-resolution GI reduces trace time ({trace_full:.3f} -> {trace_half:.3f} ms) and total time ({native_total:.3f} -> {half_total:.3f} ms)")
 
 
+def check_rtgi_orthographic(config):
+    """Compare traced indirect light against raster on both sides of a parallel-ray view."""
+    from run_path_tracing_samples import prepare_project
+
+    scene = "PT_OpticalGallery"
+    options = "PrimaryCamera=1,PathTracer=0,Bloom=0,DOF=0,Lightmaps=0,RTGINRD=0"
+    gi = f"{options},RTGI=1,RTGIDenoise=1"
+    captures = {}
+    with TemporaryDirectory(prefix="ortho-rtgi-", dir=ROOT / "bin") as directory:
+        project = prepare_project(Path(directory), (scene,), config)
+        for name, settings in (("raster", f"{options},RTGI=0"), ("full", gi),
+                               ("reuse", f"{gi},RTGIReuse=1"), ("half", f"{gi},RTGIHalfResolution=1")):
+            tag = f"ortho-gi-{name}"
+            captures[name] = capture(tag, scene, settings, config, 72, size="641x361", project=project)
+            check_validation(tag, scene)
+    raster = captures["raster"]
+    height, width, _ = raster.shape
+    rows = slice(height // 6, height * 5 // 6)
+    side_columns = (slice(width // 8, width * 3 // 8), slice(width * 5 // 8, width * 7 // 8))
+    for name in ("full", "reuse", "half"):
+        image = captures[name]
+        differences = [rmse(image[rows, cols], raster[rows, cols]) for cols in side_columns]
+        check(np.isfinite(image).all() and min(differences) > 0.01,
+              f"orthographic {name} RTGI lights both off-axis receiver regions ({differences[0]:.4f}, {differences[1]:.4f} RMSE)")
+        blackout = np.mean((image.max(axis=-1) < 0.001) & (raster.max(axis=-1) > 0.05))
+        check(blackout < 0.005, f"orthographic {name} RTGI preserves lit receivers ({blackout:.2%} black pixels)")
+    delta = rmse(captures["half"], captures["full"])
+    # The upscaler uses opaque raster receivers, so compare their striped back wall separately
+    # from the transparent exhibits in the whole-frame difference.
+    wall = np.s_[height // 12:height // 3, width // 8:width * 7 // 8]
+    wall_delta = rmse(captures["half"][wall], captures["full"][wall])
+    check(delta < 0.075 and wall_delta < 0.02,
+          f"orthographic half-resolution reconstruction tracks full-resolution RTGI ({delta:.4f} frame, {wall_delta:.4f} opaque wall RMSE)")
+    timings = ROOT / "bin/golden/rt-check-ortho-gi-half" / f"{scene}.perf.json"
+    passes = json.loads(timings.read_text(encoding="utf-8"))["passes"]
+    check(passes.get("RTGIUpscale", {}).get("gpuMs", 0.0) > 0.0, "orthographic RTGI dispatched the half-resolution upscaler")
+
+
 def check_nrd(config):
     """#231: verify NRD dispatch, convergence and camera reprojection, or the SDK-free fallback."""
     scene = "GI_BounceSpot"
@@ -567,6 +611,41 @@ def check_glass(config):
     plain_off = capture("gl-plain-off", "GI_CornellBox", "PathTracer=1,PathTracerSamples=16,PTGlass=0", config, spp(16))
     plain_on = capture("gl-plain-on", "GI_CornellBox", "PathTracer=1,PathTracerSamples=16,PTGlass=1", config, spp(16))
     check(rmse(plain_on, plain_off) < 1e-6, f"a scene without glass renders identically (RMSE {rmse(plain_on, plain_off):.7f})")
+
+
+def check_rough_glass(config):
+    """The same sphere loses grid edge contrast when only its dielectric roughness changes."""
+    from run_path_tracing_samples import prepare_project
+
+    scene = "PT_OpticalGallery"
+    options = ("PrimaryCamera=1,PathTracer=1,PTGlass=1,PathTracerSamples=128,"
+               "PathTracerBounces=8,Bloom=0,DOF=0,Lightmaps=0")
+    with TemporaryDirectory(prefix="rough-glass-", dir=ROOT / "bin") as directory:
+        root = Path(directory)
+        project = prepare_project(root, (scene,), config)
+        material = root / "Assets/Materials/RenderFeatures/RF_GlassBall_Frosted.lmat"
+        text = material.read_text(encoding="utf-8")
+        check("Roughness: 0.25" in text, "the frosted sample uses roughness 0.25")
+        capture_args = {"project": project, "size": "640x360", "user_data": root / "UserData"}
+        frosted = capture("glass-frosted", scene, options, config, spp(128), **capture_args)
+        material.write_text(text.replace("Roughness: 0.25", "Roughness: 0.02", 1), encoding="utf-8")
+        smooth = capture("glass-smooth-control", scene, options, config, spp(128), **capture_args)
+        check_validation("glass-frosted", scene)
+        check_validation("glass-smooth-control", scene)
+
+    def horizontal_edge_contrast(image):
+        # The grid is seen through the middle of the right-hand sphere. Smooth vertically
+        # before measuring horizontal edges so Monte Carlo noise contributes less to the measurement.
+        luminance = image[185:213, 360:406] @ np.array([0.2126, 0.7152, 0.0722])
+        filtered = (luminance[:-2] + 2.0 * luminance[1:-1] + luminance[2:]) * 0.25
+        return float(np.percentile(np.abs(filtered[:, 2:] - filtered[:, :-2]), 90))
+
+    check(np.isfinite(smooth).all() and np.isfinite(frosted).all(), "both dielectric renders have finite pixels")
+    sharp, blurred = horizontal_edge_contrast(smooth), horizontal_edge_contrast(frosted)
+    check(sharp > 0.02 and blurred < sharp * 0.9,
+          f"frosting blurs the same transmitted grid edges ({sharp:.4f} to {blurred:.4f})")
+    unchanged = rmse(smooth[185:213, 234:279], frosted[185:213, 234:279])
+    check(unchanged < 0.01, f"the neighboring clear sphere stays sharp (RMSE {unchanged:.4f})")
 
 
 def check_glass_shadow(config):
@@ -1268,7 +1347,34 @@ def check_unwrap_skinned(config):
           f"re-indexed skinned geometry preserves the posed image (RMSE {difference:.5f})")
 
 
-CHECKS = {"path_tracing_settings": check_path_tracing_settings, "power": check_power, "many_lights": check_many_lights, "mesh_lights": check_mesh_lights, "mis": check_mis, "adaptive": check_adaptive, "restir_di": check_restir_di, "restir_gi": check_restir_gi, "denoise": check_denoise, "rtgi_upscale": check_rtgi_upscale, "nrd": check_nrd, "ray_reconstruction": check_ray_reconstruction, "compact": check_compact, "tlas": check_tlas, "refit": check_refit, "sort": check_sort, "ser": check_ser, "lobes": check_lobes, "glass": check_glass, "fog": check_fog, "fog_sun": check_fog_sun, "height_fog": check_height_fog, "glass_shadow": check_glass_shadow, "fog_gi": check_fog_gi, "sss": check_sss, "reflections": check_reflections, "reflection_sky": check_reflection_sky, "rough_reflection": check_rough_reflection, "shadows": check_shadows, "rt_visibility": check_rt_visibility, "rt_area": check_rt_area, "rt_translucent": check_rt_translucent, "rt_caustic": check_rt_caustic, "debug": check_debug, "lmdenoise": check_lmdenoise, "probes": check_probes, "adaptive_probes": check_adaptive_probes, "unwrap": check_unwrap, "unwrap_apply": check_unwrap_apply, "unwrap_skinned": check_unwrap_skinned, "texlib": check_texlib, "texture_streaming": check_texture_streaming}
+def check_radiance_cascades(config):
+    """Radiance cascades (docs/RADIANCE_CASCADES.md) as the RTGI trace: the raster frame with cascade GI must be closer to a converged
+    path-traced reference than the raster frame alone, must show Cornell colour bleed, and must stay finite and validation-clean."""
+    scene = "GI_CornellDark"
+    gi = "Lightmaps=0"
+    reference = capture("rc-ref", scene, f"PathTracer=1,PathTracerSamples=256,{gi}", config, 330)
+    raster = capture("rc-off", scene, f"RTGI=0,{gi}", config, 400)
+    plain = capture("rc-rtgi", scene, f"RTGI=1,{gi}", config, 400)
+    cascades = capture("rc-on", scene, f"RTGI=1,RTGICascades=1,{gi}", config, 400)
+    check_validation("rc-on", scene)
+    check("[RadianceCascades] ready" in read_log("rc-on", scene), "radiance cascades initialised from the RTGI pass")
+    check(bool(np.isfinite(cascades).all()), "cascade GI output is finite")
+    er, ep, ec = rmse(raster, reference), rmse(plain, reference), rmse(cascades, reference)
+    print(f"INFO: RMSE vs converged path tracer: raster {er:.4f}, per-pixel RTGI {ep:.4f}, radiance cascades {ec:.4f}")
+    check(ec < er * 0.92, f"cascade GI lowers the error against the path tracer (raster {er:.4f} -> cascades {ec:.4f})")
+    check(rmse(cascades, plain) < 0.05, f"settled cascades stay close to settled per-pixel RTGI (RMSE {rmse(cascades, plain):.4f})")
+
+    # Colour bleed: the back wall picks up red near the red wall and green near the green wall.
+    box = capture("rc-box", "GI_CornellBox", f"RTGI=1,RTGICascades=1,{gi}", config, 400)
+    h, w = box.shape[:2]
+    def region(y0, y1, x0, x1):
+        return box[int(h * y0):int(h * y1), int(w * x0):int(w * x1)].reshape(-1, 3).mean(axis=0)
+    near_red, near_green = region(0.50, 0.58, 0.40, 0.42), region(0.50, 0.58, 0.595, 0.60)
+    left_tint, right_tint = near_red[0] - near_red[1], near_green[0] - near_green[1]
+    check(left_tint > right_tint + 0.03, f"cascade GI tints the back wall red near the red wall and greener near the green wall (R-G: left {left_tint:.3f}, right {right_tint:.3f})")
+
+
+CHECKS = {"path_tracing_settings": check_path_tracing_settings, "power": check_power, "many_lights": check_many_lights, "mesh_lights": check_mesh_lights, "mis": check_mis, "adaptive": check_adaptive, "restir_di": check_restir_di, "restir_gi": check_restir_gi, "radiance_cascades": check_radiance_cascades, "denoise": check_denoise, "rtgi_upscale": check_rtgi_upscale, "rtgi_orthographic": check_rtgi_orthographic, "nrd": check_nrd, "ray_reconstruction": check_ray_reconstruction, "compact": check_compact, "tlas": check_tlas, "refit": check_refit, "sort": check_sort, "ser": check_ser, "lobes": check_lobes, "glass": check_glass, "rough_glass": check_rough_glass, "fog": check_fog, "fog_sun": check_fog_sun, "height_fog": check_height_fog, "glass_shadow": check_glass_shadow, "fog_gi": check_fog_gi, "sss": check_sss, "reflections": check_reflections, "reflection_sky": check_reflection_sky, "rough_reflection": check_rough_reflection, "shadows": check_shadows, "rt_visibility": check_rt_visibility, "rt_area": check_rt_area, "rt_translucent": check_rt_translucent, "rt_caustic": check_rt_caustic, "debug": check_debug, "lmdenoise": check_lmdenoise, "probes": check_probes, "adaptive_probes": check_adaptive_probes, "unwrap": check_unwrap, "unwrap_apply": check_unwrap_apply, "unwrap_skinned": check_unwrap_skinned, "texlib": check_texlib, "texture_streaming": check_texture_streaming}
 
 
 def main():

@@ -153,6 +153,11 @@ namespace Lux {
 
 		virtual void OnDependencyUpdated(AssetHandle handle) override;
 
+		// In the editor a map texture that is not loaded yet loads on the asset thread, and the material shows a
+		// placeholder (white; no normal map) until it arrives. EditorAssetManager calls this when textures have been
+		// committed, and every material still waiting for one tries again. Main thread.
+		static void ResolvePendingTextureMaps();
+
 		glm::vec3 GetAlbedoColor() const { return m_Values.AlbedoColor; }
 		void SetAlbedoColor(const glm::vec3& color);
 
@@ -195,13 +200,14 @@ namespace Lux {
 		void SetSurfaceParameters(const MaterialSurfaceParameters& parameters);
 
 		bool IsShadowCasting() const { return !m_Material->GetFlag(MaterialFlag::DisableShadowCasting); }
-		void SetShadowCasting(bool castsShadows) { m_Material->SetFlag(MaterialFlag::DisableShadowCasting, !castsShadows); m_Revision++; }
+		void SetShadowCasting(bool castsShadows) { m_Material->SetFlag(MaterialFlag::DisableShadowCasting, !castsShadows); MarkChanged(); }
 		void UpdateMaterialComplexityMetadata();
 
 		// Bumped by every change to the asset's values, maps, surface parameters, shadow casting or
 		// material. MaterialScene rebuilds a material's GPU row only when this (or the asset object)
 		// changes, so a new setter must bump it too.
-		uint64_t GetRevision() const { return m_Revision; }
+		uint64_t GetRevision() const { return m_Revision.Value; }
+		static uint64_t GetGlobalRevision() { return s_GlobalRevision.load(std::memory_order_relaxed); }
 
 		// The shared sRGB copy of a colour texture (albedo, emissive): the same bytes read as sRGB, with
 		// a mip chain averaged in linear space. Built on first use and rebuilt when the source changes.
@@ -222,7 +228,7 @@ namespace Lux {
 		virtual AssetType GetAssetType() const override { return GetStaticType(); }
 
 		Ref<Material> GetMaterial() const { return m_Material; }
-		void SetMaterial(Ref<Material> material) { m_Material = material; m_Revision++; }
+		void SetMaterial(Ref<Material> material) { m_Material = material; MarkChanged(); }
 
 		bool IsTransparent() const { return m_Transparent; }
 
@@ -265,15 +271,15 @@ namespace Lux {
 		Ref<MaterialGraph> GetGraph() const { return m_Graph; }
 		// Owns `graph` (null makes this a standard material again). Registering it for compilation is
 		// the caller's: MaterialGraphRegistry::Register.
-		void SetGraph(Ref<MaterialGraph> graph) { m_Graph = std::move(graph); m_Revision++; }
+		void SetGraph(Ref<MaterialGraph> graph) { m_Graph = std::move(graph); MarkChanged(); }
 		// A parameter's value here: this material's own, else the graph's default.
 		MaterialGraphParameterValue GetGraphParameter(const MaterialGraphParameter& parameter) const;
 		void SetGraphParameter(std::string_view name, const MaterialGraphParameterValue& value);
 		const std::map<std::string, MaterialGraphParameterValue, std::less<>>& GetGraphParameters() const { return m_GraphParameters; }
-		void SetGraphParameters(std::map<std::string, MaterialGraphParameterValue, std::less<>> values) { m_GraphParameters = std::move(values); m_Revision++; }
+		void SetGraphParameters(std::map<std::string, MaterialGraphParameterValue, std::less<>> values) { m_GraphParameters = std::move(values); MarkChanged(); }
 
 		// Makes MaterialScene rebuild this material's GPU row (its graph or graph index changed).
-		void MarkChanged() { m_Revision++; }
+		void MarkChanged() { ++m_Revision.Value; s_GlobalRevision.fetch_add(1, std::memory_order_relaxed); }
 	private:
 		void SetDefaults();
 		template<typename T>
@@ -282,8 +288,27 @@ namespace Lux {
 		// Binds the albedo map's copy for the current alpha mode: coverage-preserving for Cutout, else sRGB.
 		void WriteAlbedoTexture(AssetHandle handle, const Ref<Texture2D>& texture);
 	private:
+		// Asset loaders may build materials on worker threads. Copy assignment also
+		// invalidates the global check when it changes the destination revision.
+		inline static std::atomic<uint64_t> s_GlobalRevision{ 1 };
+		struct Revision
+		{
+			Revision() = default;
+			Revision(const Revision&) = default;
+			Revision& operator=(const Revision& other)
+			{
+				if (Value != other.Value)
+				{
+					Value = other.Value;
+					s_GlobalRevision.fetch_add(1, std::memory_order_relaxed);
+				}
+				return *this;
+			}
+			uint64_t Value = 1;
+		};
+
 		Ref<Material> m_Material;
-		uint64_t m_Revision = 1;
+		Revision m_Revision;
 
 		// The asset's own copy of its scalar properties. The shader's push-constant block is not a
 		// reliable store: the opaque shader has no Transparency member and the transparent shader
@@ -310,6 +335,8 @@ namespace Lux {
 		MaterialSurfaceParameters m_Surface;
 
 		bool m_Transparent = false;
+		// The normal map is still loading: UseNormalMap stays off in the shader until it has arrived.
+		bool m_NormalMapPending = false;
 		int32_t m_AcousticTag = -1;
 
 		AssetHandle m_Parent = 0;

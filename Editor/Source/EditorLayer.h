@@ -61,6 +61,7 @@ namespace Lux
 		virtual void OnDetach() override;
 
 		virtual void OnUpdate(Timestep ts) override;
+		virtual void OnRenderThreadIdle() override { if (m_GoldenCapture) m_GoldenCapture->OnIdleTick(); }
 		virtual void OnImGuiRender() override;
 		virtual void OnEvent(Event& e) override;
 	private:

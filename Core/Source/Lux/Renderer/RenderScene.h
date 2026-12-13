@@ -34,6 +34,7 @@ namespace Lux {
 		Ref<MaterialTable> MaterialTable;
 		// StaticMesh's own table. A StaticMesh sets it only when constructed, and StaticMesh keeps it alive.
 		const ::Lux::MaterialTable* MeshMaterialTable = nullptr;
+		AssetHandle ResolveMaterialHandle(uint32_t materialIndex) const;
 
 		glm::mat4 WorldTransform{ 1.0f };
 		BoundingSphere WorldBounds;
@@ -122,6 +123,7 @@ namespace Lux {
 		size_t GetStaticMeshProxyCount() const { return m_StaticMeshProxiesByEntity.size(); }
 		size_t GetVisibleStaticMeshProxyCount() const { return m_StaticMeshProxies.size(); }
 		uint32_t GetFrameIndex() const { return m_FrameIndex; }
+		bool HasSameSyncOrder() const { return m_SameSyncOrder; }
 		// Unique across every RenderScene and renewed by Clear (which restarts primitive IDs), so a
 		// cache keyed by RenderPrimitiveID can tell a cleared or reallocated scene from the one it saw.
 		uint64_t GetGeneration() const { return m_Generation; }
@@ -178,6 +180,7 @@ namespace Lux {
 		std::vector<StaticMeshSyncRecord> m_SyncOrder;
 		std::vector<StaticMeshSyncRecord> m_PreviousSyncOrder;
 		size_t m_SyncCursor = 0;
+		bool m_SameSyncOrder = false;
 		// Proxies synced this frame: EndSync skips its removal walk when that is all of them.
 		size_t m_SyncedProxyCount = 0;
 		// MaterialTable::GetGlobalRevision() at the last sync; when it moved, every entity re-reads its table.

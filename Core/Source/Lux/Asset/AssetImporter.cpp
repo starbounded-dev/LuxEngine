@@ -122,6 +122,18 @@ namespace Lux
 		return false;
 	}
 
+	bool AssetImporter::TryLoadDataOffThread(const AssetMetadata& metadata, Ref<Asset>& asset)
+	{
+		EnsureInitialized();
+
+		auto serializerIt = s_Serializers.find(metadata.Type);
+		if (serializerIt != s_Serializers.end())
+			return serializerIt->second->TryLoadDataOffThread(metadata, asset);
+
+		LUX_CORE_WARN("AssetImporter: no loader for asset type {}", (uint16_t)metadata.Type);
+		return false;
+	}
+
 	void AssetImporter::RegisterDependencies(const AssetMetadata& metadata)
 	{
 		EnsureInitialized();

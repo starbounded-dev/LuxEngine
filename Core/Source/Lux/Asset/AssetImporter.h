@@ -17,6 +17,8 @@ namespace Lux
 		static void Serialize(const Ref<Asset>& asset);
 		static bool TrySerialize(const Ref<Asset>& asset);
 		static bool TryLoadData(const AssetMetadata& metadata, Ref<Asset>& asset);
+		// TryLoadData for the asset thread (AssetSerializer::TryLoadDataOffThread).
+		static bool TryLoadDataOffThread(const AssetMetadata& metadata, Ref<Asset>& asset);
 		static void RegisterDependencies(const AssetMetadata& metadata);
 		static Ref<Asset> ImportAsset(AssetHandle handle, const AssetMetadata& metadata);
 

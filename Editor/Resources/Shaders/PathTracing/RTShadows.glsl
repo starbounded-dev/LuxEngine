@@ -47,12 +47,9 @@ const uint RS_REFRACTIVE_CAUSTICS = 1u << 9u;
 
 float LocalAmbientVisibility(vec3 origin, vec3 direction, float radius)
 {
-	rayQueryEXT query;
-	rayQueryInitializeEXT(query, u_RTScene, gl_RayFlagsOpaqueEXT, 0xff, origin, 1e-4, direction, radius);
-	while (rayQueryProceedEXT(query)) {}
-	if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT)
-		return 1.0;
-	return smoothstep(0.0, radius, rayQueryGetIntersectionTEXT(query, true));
+	float distance;
+	bool backface;
+	return TraceDistance(origin, direction, radius, distance, backface) ? smoothstep(0.0, radius, distance) : 1.0;
 }
 
 void main()

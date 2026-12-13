@@ -52,6 +52,9 @@ process CPU; the simulation result is the same for any count.
 | **VR head tracker** (`LuxOpticTracker`, "Head Tracker", only while a `VRSession` exists) | Blocking HID reads (100 ms timeout) and writing the latest pose under its mutex; logging | Everything else: no ECS, assets, ImGui, `Renderer::Submit` or NRI. It runs under **both** policies, because it never touches the engine |
 | **spdlog flusher** (`spdlog::flush_every`, started by `Log::Init`) | Flushing the registered loggers once a second, so a custom sink's `flush_()` runs off the logging thread | Anything engine-side |
 | **Editor build worker** (`RuntimeExport::RuntimeBuildJob`, "Runtime Build", only while a build runs) | The blocking MSBuild/make/dotnet subprocess for Lux-Runtime and script builds, on paths the main thread resolved in `Start`; file-existence checks; logging | `Project` (including `Project::GetActive()`), ImGui, ECS, assets, `Renderer::Submit`. It is a `Lux::Thread`, not a job, so it runs off the main thread under **both** policies. The main thread collects the result with `Poll()` at the top of `EditorLayer::OnImGuiRender` and resumes a waiting export there |
+| **Pipeline warm-up** (`RHIDevice::WarmComputePipeline`, one `std::thread` per shader (compute or ray-generation), only while a pipeline compiles for the first time; started by the path tracer and by every ray-tracing `Ensure*` function through `RayTracingShadersReady`) | `nri::CreateComputePipeline` with the shader's SPIR-V and layout (NRI core creation is free-threaded), `DestroyPipeline` on the throwaway result, logging, and `FlushPipelineCache` (try-lock) | Everything else: no `ShaderLibrary`, no `Renderer::Submit`, no passes or descriptor sets. The main/render thread loads the shader and builds the pipeline layout first and polls the state each frame. It runs under **both** policies, like the build worker; `RHIDevice::Shutdown` joins it, so closing the editor mid-compile waits for the driver call to return |
+| **Shader recompile worker** (`VulkanShaderCompiler::QueueRecompile`, one `std::thread`, in order, started on first use, joined by `Renderer::Shutdown` through `DrainRecompiles`) | `VulkanShaderCompiler::Reload` (preprocess, shaderc/DXC, SPIR-V cache, reflection) under `s_CompileMutex`, on a compiler object the queueing thread made | Everything else: the compiler owns a copy of the global macros, a job names its shader only by `WeakRef`, and a `RHIShader` is touched only when the finished result is swapped in. `ApplyRecompiles` (main, from `Renderer::UpdateDirtyShaders`) seals the jobs queued since the last call into a batch and, once all of a batch is done, submits one render-thread command that swaps it in; a job superseded by a newer one for the same shader is dropped. The synchronous paths (`Compile`, `TryRecompile`, `TryCompileGLSL`) take the same mutex |
+| **Pipeline compile pool** (`RHIDevice::EnqueueBackgroundCompile`: up to `clamp(cores / 2, 2, 8)` threads started as work arrives, FIFO, joined by `RHIDevice::Shutdown` after it has run what is queued; used by `Pipeline::RT_Invalidate` after the first three frames and by `PipelineCompute` after a reload) | `nri::CreateGraphicsPipeline` over a heap `BuildData` that owns copies of the SPIR-V and the attribute and attachment arrays, `SetDebugName`, logging, and a `FlushPipelineCache` try-lock | Everything else: it holds no `Ref`, touches no pass or framebuffer. The render thread builds `BuildData`, launches the worker, and adopts the result in `GetNRIPipeline()` under `m_AsyncMutex`. The job shares its `AsyncBuild` with the owner (`State`: 0 compiling or queued, 1 finished, 2 abandoned), so a re-invalidation or `~Pipeline` never waits: an abandoned job that has not started does nothing, one that is running frees its own result. `PipelineCompute` does the same for a compute pipeline recreated by a shader reload. A shader's pipeline layout is destroyed only when `RHIDevice::TryLockPipelineCreationExclusive()` succeeds: while a build that reads it is in flight, the destroy is queued again for the next frame |
 | **Simulation thread** | (scaffolded, currently unwired — see below) | — |
 
 Detection helpers: `Application::IsMainThread()` / `Application::GetMainThreadID()`, and
@@ -268,6 +271,16 @@ The contract:
   that can now see the asset. Without it, an asset synced mid-frame was drawn that frame and its
   mips or environment-map compute ran the frame after.
 
+**Textures decode on the worker and realize on the main thread.** The editor worker loads through
+`AssetImporter::TryLoadDataOffThread` (default: `TryLoadData`). A texture comes back from
+`TextureSerializer::TryLoadDataOffThread` decoded (`Texture2D::CreateDecoded`) without its GPU image. The
+main thread's `SyncWithAssetThread` calls `Texture2D::Realize()` on those, at most `k_PixelBudget` pixels
+per frame (`EditorAssetManager::m_DeferredRealize`, keyed on `Application::GetFrameNumber()`; the rest
+waits for the next frame), so a scene with dozens of large textures does not create them all in one frame.
+`GetPendingAsyncLoadCount` includes the ones still waiting to be realized. A decoded texture is not
+usable until realized: the draw path asks `EditorAssetManager::FetchTexture(handle, pending)`, which never
+blocks on a load (it starts one and reports `pending`), and the caller retries next frame.
+
 `AssetManager::GetAsset<T>(handle)` is synchronous and will load on the calling thread if needed.
 `GetAssetAsync(handle)` returns an `AsyncAssetResult` immediately; pump it with
 `SyncWithAssetThread()`.
@@ -357,8 +370,9 @@ the main thread.
 ## Shader compilation
 
 The `(set, binding)` reflection registries in `VulkanShaderCompiler.cpp` are **process-global
-statics**, guarded by `s_ShaderBuffersMutex`. Reflection is written to be correct if shaders are ever
-compiled off the main thread. If you add a new reflected resource kind, take that lock — the
+statics**, guarded by `s_ShaderBuffersMutex`. Shader recompiles after the first frames run on one
+background worker (see the table above); every `Reload` and `TryCompileGLSL` holds `s_CompileMutex`, so
+the shared shaderc and DXC objects, the registry file and these registries see one compile at a time. If you add a new reflected resource kind, take that lock — the
 consequences of not doing so are silent cross-shader binding corruption. See
 `.claude/docs/Rendering.md`.
 

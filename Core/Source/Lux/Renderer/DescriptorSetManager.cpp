@@ -401,7 +401,12 @@ namespace Lux {
 			target.IsWriteable = isWriteable;
 		}
 
+		// A new permutation can declare inputs the old one did not (the GTAO variant of the AO composite adds the camera
+		// and the GTAO texture), which the owner binds after the reload: failing to validate here is expected, and the
+		// owner's rebake (or the draw, which reports a pass it cannot record) is where a real gap shows.
+		m_QuietValidation = true;
 		Bake();
+		m_QuietValidation = false;
 	}
 
 	void DescriptorSetManager::SetInput(std::string_view name, Ref<UniformBufferSet> uniformBufferSet)
@@ -592,6 +597,7 @@ namespace Lux {
 	bool DescriptorSetManager::Validate()
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
+		const bool report = !m_QuietValidation;
 		// Go through pipeline requirements to make sure we have all required resource
 		const auto& shaderDescriptorSets = m_Specification.Shader->GetShaderDescriptorSets();
 
@@ -610,7 +616,8 @@ namespace Lux {
 
 			if (InputResources.find(set) == InputResources.end())
 			{
-				LUX_CORE_ERROR_TAG("Renderer", "[RenderPass ({})] No input resources for Set {}", m_Specification.DebugName, set);
+				if (report)
+					LUX_CORE_ERROR_TAG("Renderer", "[RenderPass ({})] No input resources for Set {}", m_Specification.DebugName, set);
 				return false;
 			}
 
@@ -622,21 +629,25 @@ namespace Lux {
 				uint32_t binding = inputDecl.Binding;
 				if (setInputResources.find(binding) == setInputResources.end())
 				{
-					LUX_CORE_ERROR_TAG("Renderer", "[RenderPass ({})] No input resource for {}.{}", m_Specification.DebugName, set, binding);
-					LUX_CORE_ERROR_TAG("Renderer", "[RenderPass ({})] Required resource is {} ({})", m_Specification.DebugName, name, (int)inputDecl.Type);
+					if (report)
+						LUX_CORE_ERROR_TAG("Renderer", "[RenderPass ({})] No input resource for {}.{}", m_Specification.DebugName, set, binding);
+					if (report)
+						LUX_CORE_ERROR_TAG("Renderer", "[RenderPass ({})] Required resource is {} ({})", m_Specification.DebugName, name, (int)inputDecl.Type);
 					return false;
 				}
 
 				const auto& resource = setInputResources.at(binding);
 				if (!IsCompatibleInput(resource.Type, inputDecl.Type))
 				{
-					LUX_CORE_ERROR_TAG("Renderer", "[RenderPass ({})] Required resource is wrong type! {} but needs {}", m_Specification.DebugName, (uint16_t)resource.Type, (int)inputDecl.Type);
+					if (report)
+						LUX_CORE_ERROR_TAG("Renderer", "[RenderPass ({})] Required resource is wrong type! {} but needs {}", m_Specification.DebugName, (uint16_t)resource.Type, (int)inputDecl.Type);
 					return false;
 				}
 
 				if (resource.Type != RenderResourceType::Image2D && resource.Input[0] == nullptr)
 				{
-					LUX_CORE_ERROR_TAG("Renderer", "[RenderPass ({})] Resource is null! {} ({}.{})", m_Specification.DebugName, name, set, binding);
+					if (report)
+						LUX_CORE_ERROR_TAG("Renderer", "[RenderPass ({})] Resource is null! {} ({}.{})", m_Specification.DebugName, name, set, binding);
 					return false;
 				}
 			}
@@ -653,7 +664,8 @@ namespace Lux {
 		// Make sure all resources are present and we can properly bake
 		if (!Validate())
 		{
-			LUX_CORE_ERROR_TAG("Renderer", "[RenderPass] Bake - Validate failed! {}", m_Specification.DebugName);
+			if (!m_QuietValidation)
+				LUX_CORE_ERROR_TAG("Renderer", "[RenderPass] Bake - Validate failed! {}", m_Specification.DebugName);
 			return;
 		}
 

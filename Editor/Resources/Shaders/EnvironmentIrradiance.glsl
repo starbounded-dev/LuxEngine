@@ -15,7 +15,10 @@ layout(push_constant) uniform Uniforms
 	uint Samples;
 } u_Uniforms;
 
-layout(local_size_x=32, local_size_y=32, local_size_z=1) in;
+// Small groups: the whole map is only 32x32x6 texels, each doing tens of thousands of samples. 32x32 groups made it 6 groups on the
+// GPU (about 48 ms for one environment map, the longest GPU stall of a scene load); 8x8 groups give 96 and a few ms, bit for bit
+// the same result since every texel is computed on its own.
+layout(local_size_x=8, local_size_y=8, local_size_z=1) in;
 void main()
 {
 	vec3 N = GetCubeMapTexCoord(vec2(imageSize(o_IrradianceMap).xy));

@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2025-2026 starbounded-dev
+
+#ifndef LUX_PATH_TRACE_CAMERA_GLSLH
+#define LUX_PATH_TRACE_CAMERA_GLSLH
+
+// Matches the Camera block in Buffers.glslh without pulling in the raster pass's other inputs.
+layout(std140, set = 2, binding = 0) uniform Camera
+{
+	mat4 ViewProjectionMatrix;
+	mat4 InverseViewProjectionMatrix;
+	mat4 ProjectionMatrix;
+	mat4 InverseProjectionMatrix;
+	mat4 ViewMatrix;
+	mat4 InverseViewMatrix;
+	vec2 NDCToViewMul;
+	vec2 NDCToViewAdd;
+	vec2 DepthUnpackConsts;
+	vec2 CameraTanHalfFOV;
+	mat4 UnjitteredViewProjectionMatrix;
+	mat4 PreviousViewProjectionMatrix;
+	vec2 Jitter;
+	vec2 PreviousJitter;
+	int IsOrthographic;
+} u_Camera;
+
+void GetPathTraceCameraRay(vec2 uv, out vec3 origin, out vec3 direction)
+{
+	const vec2 ndc = uv * vec2(2.0, -2.0) + vec2(-1.0, 1.0);
+	const vec4 viewPoint = u_Camera.InverseProjectionMatrix * vec4(ndc, 1.0, 1.0); // near plane, reverse Z
+	if (u_Camera.IsOrthographic != 0)
+	{
+		origin = (u_Camera.InverseViewMatrix * vec4(viewPoint.xyz / viewPoint.w, 1.0)).xyz;
+		direction = normalize(-u_Camera.InverseViewMatrix[2].xyz);
+	}
+	else
+	{
+		origin = u_Camera.InverseViewMatrix[3].xyz;
+		const vec3 viewDir = normalize(viewPoint.xyz / viewPoint.w);
+		direction = normalize((u_Camera.InverseViewMatrix * vec4(viewDir, 0.0)).xyz);
+	}
+}
+
+void GeneratePathTraceCameraRay(vec2 uv, uint height, out vec3 origin, out vec3 direction, out float coneWidth, out float coneAngle)
+{
+	GetPathTraceCameraRay(uv, origin, direction);
+	const float pixelSpan = 2.0 / (u_Camera.ProjectionMatrix[1][1] * float(height));
+	const bool orthographic = u_Camera.IsOrthographic != 0;
+	coneWidth = orthographic ? pixelSpan : 0.0;
+	coneAngle = orthographic ? 0.0 : pixelSpan;
+}
+
+float PathTraceOrthographicFarDistance()
+{
+	// Reversed depth changes linearly from 1 at the ray origin to 0 at the far plane.
+	return 1.0 / u_Camera.ProjectionMatrix[2][2];
+}
+
+#endif

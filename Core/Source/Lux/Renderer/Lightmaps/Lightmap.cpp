@@ -6,6 +6,7 @@
 
 #include "Lux/Project/Project.h"
 
+#include <array>
 #include <fstream>
 
 namespace Lux {
@@ -14,6 +15,7 @@ namespace Lux {
 
 		constexpr char k_Magic[4] = { 'L', 'X', 'L', 'M' };
 		constexpr uint32_t k_Version = 1;
+		constexpr size_t k_EntryBatchSize = 256;
 
 		struct FileHeader
 		{
@@ -59,10 +61,24 @@ namespace Lux {
 		header.Height = Height;
 		header.EntryCount = static_cast<uint32_t>(Entries.size());
 		file.write(reinterpret_cast<const char*>(&header), sizeof(header));
-		for (const Entry& entry : Entries)
+		std::array<FileEntry, k_EntryBatchSize> records;
+		std::memset(records.data(), 0, sizeof(records));
+		for (size_t offset = 0; offset < Entries.size(); offset += records.size())
 		{
-			FileEntry out = { entry.EntityID, entry.Submesh, { entry.Rect.x, entry.Rect.y, entry.Rect.z, entry.Rect.w } };
-			file.write(reinterpret_cast<const char*>(&out), sizeof(out));
+			const size_t count = std::min(records.size(), Entries.size() - offset);
+			for (size_t i = 0; i < count; i++)
+			{
+				const Entry& entry = Entries[offset + i];
+				FileEntry& record = records[i];
+				record.EntityID = entry.EntityID;
+				record.Submesh = entry.Submesh;
+				record.Rect[0] = entry.Rect.x;
+				record.Rect[1] = entry.Rect.y;
+				record.Rect[2] = entry.Rect.z;
+				record.Rect[3] = entry.Rect.w;
+			}
+			if (!file.write(reinterpret_cast<const char*>(records.data()), static_cast<std::streamsize>(count * sizeof(FileEntry))))
+				return false;
 		}
 		file.write(reinterpret_cast<const char*>(Texels.data()), static_cast<std::streamsize>(Texels.size() * sizeof(uint16_t)));
 		return static_cast<bool>(file);
@@ -84,11 +100,17 @@ namespace Lux {
 		result->Width = header.Width;
 		result->Height = header.Height;
 		result->Entries.reserve(header.EntryCount);
-		for (uint32_t i = 0; i < header.EntryCount; i++)
+		std::array<FileEntry, k_EntryBatchSize> records;
+		for (size_t offset = 0; offset < header.EntryCount; offset += records.size())
 		{
-			FileEntry in = {};
-			file.read(reinterpret_cast<char*>(&in), sizeof(in));
-			result->Entries.push_back({ in.EntityID, in.Submesh, glm::vec4(in.Rect[0], in.Rect[1], in.Rect[2], in.Rect[3]) });
+			const size_t count = std::min(records.size(), header.EntryCount - offset);
+			if (!file.read(reinterpret_cast<char*>(records.data()), static_cast<std::streamsize>(count * sizeof(FileEntry))))
+				return nullptr;
+			for (size_t i = 0; i < count; i++)
+			{
+				const FileEntry& record = records[i];
+				result->Entries.push_back({ record.EntityID, record.Submesh, glm::vec4(record.Rect[0], record.Rect[1], record.Rect[2], record.Rect[3]) });
+			}
 		}
 		result->Texels.resize(static_cast<size_t>(header.Width) * header.Height * 4);
 		file.read(reinterpret_cast<char*>(result->Texels.data()), static_cast<std::streamsize>(result->Texels.size() * sizeof(uint16_t)));

@@ -10,6 +10,7 @@
 #extension GL_EXT_samplerless_texture_functions : require
 
 #define LUX_PATH_TRACE_SER
+#define LUX_PATH_TRACE_OPAQUE_ONLY
 #include <PathTracePixel.glslh>
 
 void main()

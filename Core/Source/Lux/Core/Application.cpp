@@ -389,6 +389,7 @@ namespace Lux {
 
 			//LUX_CORE_INFO("-- END FRAME {0}", frameCounter);
 			frameCounter++;
+			m_FrameNumber++;
 
 			LUX_PROFILE_MARK_FRAME;
 

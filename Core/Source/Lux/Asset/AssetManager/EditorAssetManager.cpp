@@ -4,12 +4,14 @@
 #include "lpch.h"
 #include "Lux/Asset/AssetManager/EditorAssetManager.h"
 
+#include "Lux/Asset/AssetManager.h"
 #include "Lux/Asset/AssetImporter.h"
 #include "Lux/Asset/AssetReference.h"
 #include "Lux/Project/Project.h"
 #include "Lux/Renderer/MaterialAsset.h"
 #include "Lux/Renderer/Mesh.h"
 #include "Lux/Renderer/Renderer.h"
+#include "Lux/Renderer/Texture.h"
 #include "Lux/Utilities/FileSystem.h"
 
 #include <algorithm>
@@ -126,6 +128,8 @@ namespace Lux
 			m_AssetThread->Stop();
 			m_AssetThread = nullptr;
 		}
+		m_DeferredRealize.clear();
+		m_DeferredRealizeCount.store(0, std::memory_order_relaxed);
 
 		if (Project::GetActive() && !Project::GetActiveProjectDirectory().empty())
 			WriteRegistryToFile();
@@ -456,6 +460,25 @@ namespace Lux
 		return it != m_AssetDependencies.end() ? it->second : std::unordered_set<AssetHandle>{};
 	}
 
+	Ref<Texture2D> EditorAssetManager::FetchTexture(AssetHandle handle, bool& pending)
+	{
+		pending = false;
+		auto* editor = dynamic_cast<EditorAssetManager*>(Project::GetAssetManager().Raw());
+		if (!editor || !Application::IsMainThread())
+			return AssetManager::GetAsset<Texture2D>(handle);
+
+		const AssetMetadata metadata = editor->GetMetadata(handle);
+		if (!metadata.IsValid() || metadata.Type != AssetType::Texture || metadata.Residency != TextureResidency::Resident
+			|| metadata.IsDataLoaded || metadata.Status == AssetStatus::Invalid || metadata.Status == AssetStatus::Missing)
+			return AssetManager::GetAsset<Texture2D>(handle);
+
+		AsyncAssetResult<Asset> result = editor->GetAssetAsync(handle);
+		if (result.IsReady)
+			return result.Asset.As<Texture2D>();
+		pending = true;
+		return nullptr;
+	}
+
 	void EditorAssetManager::SyncWithAssetThread()
 	{
 		if (!m_AssetThread)
@@ -463,15 +486,67 @@ namespace Lux
 
 		std::vector<EditorAssetLoadResponse> loadedAssets;
 		m_AssetThread->SyncLoadedAssets(loadedAssets);
-		if (loadedAssets.empty())
+
+		const bool onMainThread = Application::IsMainThread();
+		auto isUnrealizedTexture = [](const EditorAssetLoadResponse& response)
+		{
+			return response.Asset && response.Asset->GetAssetType() == AssetType::Texture && !response.Asset.As<Texture2D>()->IsRealized();
+		};
+
+		// A decoded texture still needs its GPU image, and the upload and mip chain that come with it cost the render
+		// thread about half a millisecond each (a project with a hundred textures stalled a frame for 70 ms when
+		// they all came at once). They are realized under a budget of 4 megapixels per frame, oldest first, and the
+		// asset is committed once it is whole. Off the main thread there is no budget: the image is made at once.
+		std::vector<EditorAssetLoadResponse> ready;
+		for (auto& response : loadedAssets)
+		{
+			if (!isUnrealizedTexture(response))
+			{
+				ready.push_back(std::move(response));
+				continue;
+			}
+			if (!onMainThread)
+			{
+				response.Asset.As<Texture2D>()->Realize();
+				ready.push_back(std::move(response));
+				continue;
+			}
+			m_DeferredRealize.push_back(std::move(response));
+		}
+
+		if (onMainThread && !m_DeferredRealize.empty())
+		{
+			// The cost is on the render thread, so the budget counts pixels (upload plus a mip chain) instead of
+			// measuring the main thread's few microseconds of recording. One texture always goes through.
+			constexpr uint64_t k_PixelBudget = 4ull * 1024 * 1024;
+			const uint64_t frame = Application::Get().GetFrameNumber();
+			if (frame != m_RealizeFrame)
+			{
+				m_RealizeFrame = frame;
+				m_RealizePixelsUsed = 0;
+			}
+			while (!m_DeferredRealize.empty() && m_RealizePixelsUsed < k_PixelBudget)
+			{
+				EditorAssetLoadResponse response = std::move(m_DeferredRealize.front());
+				m_DeferredRealize.pop_front();
+				Ref<Texture2D> texture = response.Asset.As<Texture2D>();
+				m_RealizePixelsUsed += static_cast<uint64_t>(texture->GetWidth()) * texture->GetHeight();
+				texture->Realize();
+				ready.push_back(std::move(response));
+			}
+		}
+		m_DeferredRealizeCount.store(static_cast<uint32_t>(m_DeferredRealize.size()), std::memory_order_relaxed);
+
+		if (ready.empty())
 			return;
 
-		// The worker queued these assets' GPU work (uploads, mips, environment maps) before handing
-		// them over, so queue it now: the next draw of the asset must come after it.
-		if (Application::IsMainThread())
+		// The worker queued these assets' GPU work (uploads, mips, environment maps) before handing them
+		// over, so queue it now: the next draw of the asset must come after it.
+		if (onMainThread)
 			Renderer::ExecuteBackgroundThreadSubmits();
 
-		for (auto& response : loadedAssets)
+		bool committedTexture = false;
+		for (auto& response : ready)
 		{
 			AssetMetadata metadata = GetMetadata(response.Metadata.Handle);
 			if (!metadata.IsValid())
@@ -479,9 +554,14 @@ namespace Lux
 
 			if (response.Asset)
 			{
+				// Loaded synchronously while this one was on its way (a reload clears IsDataLoaded first): keep that one.
+				if (metadata.IsDataLoaded && m_LoadedAssets.contains(metadata.Handle))
+					continue;
+
 				response.Asset->Handle = metadata.Handle;
 				response.Asset->Flags = (uint16_t)AssetFlag::None;
 				m_LoadedAssets[metadata.Handle] = response.Asset;
+				committedTexture |= response.Asset->GetAssetType() == AssetType::Texture;
 
 				metadata.IsDataLoaded = true;
 				metadata.Status = AssetStatus::Ready;
@@ -499,6 +579,10 @@ namespace Lux
 				SetMetadata(metadata.Handle, metadata);
 			}
 		}
+
+		// Materials that were given a placeholder while their textures loaded take them now.
+		if (committedTexture)
+			MaterialAsset::ResolvePendingTextureMaps();
 	}
 
 	std::unordered_set<AssetHandle> EditorAssetManager::GetAllAssetsWithType(AssetType type)

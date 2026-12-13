@@ -8,7 +8,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def export_and_capture(project, scene, label, config):
+def export_and_capture(project, scene, label, config, *, player_timeout=120):
     golden = ROOT / "bin/golden" / label
     subprocess.run([
         sys.executable, str(ROOT / "tests/rendering/golden_run.py"),
@@ -24,5 +24,5 @@ def export_and_capture(project, scene, label, config):
     env = dict(os.environ, LUX_NO_WATCHDOG="1", LUX_RUNTIME_CAPTURE=str(image), LUX_RUNTIME_CAPTURE_FRAME="120")
     with logfile.open("w", encoding="utf-8") as log:
         subprocess.run([str(executable), "--project=" + str(package)], cwd=package, env=env,
-                       stdout=log, stderr=subprocess.STDOUT, timeout=120, check=True)
+                       stdout=log, stderr=subprocess.STDOUT, timeout=player_timeout, check=True)
     return package, image, logfile.read_text(encoding="utf-8", errors="replace")

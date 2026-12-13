@@ -164,6 +164,8 @@ namespace Lux {
 
 		RenderThread& GetRenderThread() { return m_RenderThread; }
 		uint32_t GetCurrentFrameIndex() const { return m_CurrentFrameIndex; }
+		// Frames the main loop has finished: unlike the frame index it never wraps.
+		uint64_t GetFrameNumber() const { return m_FrameNumber; }
 		const PerformanceTimers& GetPerformanceTimers() const { return m_PerformanceTimers; }
 		PerformanceTimers& GetPerformanceTimers() { return m_PerformanceTimers; }
 		const std::unordered_map<const char*, PerformanceProfiler::PerFrameData>& GetProfilerPreviousFrameData() const { return m_ProfilerPreviousFrameData; }
@@ -213,6 +215,7 @@ namespace Lux {
 
 		float m_LastFrameTime = 0.0f;
 		uint32_t m_CurrentFrameIndex = 0;
+		uint64_t m_FrameNumber = 0;
 
 		// 0 == unpaced. Deadline is carried between frames rather than recomputed from
 		// "now" each time, so per-frame oversleep cannot accumulate into rate drift.

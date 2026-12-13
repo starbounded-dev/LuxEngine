@@ -1,0 +1,276 @@
+FormatVersion: 1
+Scene: PT_BounceStudio
+PostProcess:
+  ExposureMode: 0
+  Exposure: 0.65
+  Tonemap: 1
+PathTracing:
+  Enabled: true
+  MaxBounces: 6
+  TargetSamples: 128
+Entities:
+  - Entity: 17400000000000001
+    TagComponent:
+      Tag: Sample Camera
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 2.65, 11.0]
+      Rotation: [-0.07, 0, 0]
+      Scale: [1, 1, 1]
+    CameraComponent:
+      Camera:
+        ProjectionType: 0
+        PerspectiveFOV: 45
+        PerspectiveNear: 0.1
+        PerspectiveFar: 120
+        OrthographicSize: 10
+        OrthographicNear: 0.1
+        OrthographicFar: 120
+      Primary: true
+      FixedAspectRatio: false
+  - Entity: 17400000000000002
+    TagComponent:
+      Tag: No Sky
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    SkyLightComponent:
+      EnvironmentMap: 0
+      Intensity: 0
+      Lod: 0
+      DynamicSky: true
+      TurbidityAzimuthInclination: [2, 0, 0.2]
+  - Entity: 17400000000000003
+    TagComponent:
+      Tag: White bounce floor
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, -0.06, 0]
+      Rotation: [0, 0, 0]
+      Scale: [10.4, 0.12, 10]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000000004
+    TagComponent:
+      Tag: White bounce ceiling
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 4.62, 0]
+      Rotation: [0, 0, 0]
+      Scale: [10.4, 0.12, 10]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000000005
+    TagComponent:
+      Tag: White back wall
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 2.3, -5]
+      Rotation: [0, 0, 0]
+      Scale: [10.4, 4.6, 0.12]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000000006
+    TagComponent:
+      Tag: Red wall
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-5.15, 2.3, 0]
+      Rotation: [0, 0, 0]
+      Scale: [0.12, 4.6, 10]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_Red.lmat
+      Visible: true
+  - Entity: 17400000000000007
+    TagComponent:
+      Tag: Green wall
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [5.15, 2.3, 0]
+      Rotation: [0, 0, 0]
+      Scale: [0.12, 4.6, 10]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_Green.lmat
+      Visible: true
+  - Entity: 17400000000000008
+    TagComponent:
+      Tag: Shadow baffle
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0.4, 3.4, -1.2]
+      Rotation: [0, 0, 0]
+      Scale: [0.25, 2.4, 4.25]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000000009
+    TagComponent:
+      Tag: Neutral sphere for color bleed
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-2.5, 1.22, 0.2]
+      Rotation: [0, 0, 0]
+      Scale: [1.85, 1.85, 1.85]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Sphere.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000000010
+    TagComponent:
+      Tag: Sphere plinth
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-2.5, 0.15, 0.2]
+      Rotation: [0, 0, 0]
+      Scale: [1.9, 0.3, 1.9]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cylinder.gltf
+      MaterialTable:
+        0: Materials/RenderFeatures/RF_Stand.lmat
+      Visible: true
+  - Entity: 17400000000000011
+    TagComponent:
+      Tag: Clear-coated block
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [1.85, 0.65, 0.1]
+      Rotation: [0, 0.35, 0]
+      Scale: [1.45, 1.3, 1.45]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_Coat.lmat
+      Visible: true
+  - Entity: 17400000000000012
+    TagComponent:
+      Tag: Brushed metal sphere
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [3.3, 0.66, -2.2]
+      Rotation: [0, 0, 0]
+      Scale: [1.32, 1.32, 1.32]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Sphere.gltf
+      MaterialTable:
+        0: Materials/GI/GI_Brushed.lmat
+      Visible: true
+  - Entity: 17400000000000013
+    TagComponent:
+      Tag: Cloth bench
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-0.8, 0.29, -3.4]
+      Rotation: [0, 0, 0]
+      Scale: [3.3, 0.58, 0.9]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_Cloth.lmat
+      Visible: true
+  - Entity: 17400000000000014
+    TagComponent:
+      Tag: Warm mesh emitter
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [3, 3.35, -4.85]
+      Rotation: [0, 0, 0]
+      Scale: [2.6, 0.14, 0.12]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_ReflectionEmitter.lmat
+      Visible: true
+  - Entity: 17400000000000015
+    TagComponent:
+      Tag: Large ceiling softbox
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-2.3, 4.49, -0.6]
+      Rotation: [-1.5707963267948966, 0, 0]
+      Scale: [1, 1, 1]
+    AreaLightComponent:
+      Shape: 0
+      Radiance: [1, 0.95, 0.85]
+      Intensity: 13
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      Width: 2.8
+      Height: 2.1
+      Radius: 0.5
+      Length: 1.6
+      TwoSided: false
+      Range: 30
+      CastsShadows: true
+  - Entity: 17400000000000016
+    TagComponent:
+      Tag: Small disk fill
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [3, 4.45, 0.5]
+      Rotation: [-1.5707963267948966, 0, 0]
+      Scale: [1, 1, 1]
+    AreaLightComponent:
+      Shape: 1
+      Radiance: [1, 0.95, 0.85]
+      Intensity: 5
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      Width: 1.0
+      Height: 1.0
+      Radius: 0.5
+      Length: 1.6
+      TwoSided: false
+      Range: 30
+      CastsShadows: true

@@ -6,8 +6,23 @@
 
 #include "Lux/Renderer/RenderCommandBuffer.h"
 #include "Lux/Renderer/RHI/RHIResources.h"
+#include "Lux/Renderer/RHI/RHIShader.h"
+#include "Lux/Utilities/FileSystem.h"
 
 #include <vulkan/vulkan_core.h>
+
+#include <filesystem>
+#include <format>
+#include <atomic>
+#include <cstdlib>
+#include <chrono>
+#include <condition_variable>
+#include <deque>
+#include <thread>
+#include <fstream>
+#include <memory>
+#include <mutex>
+#include <unordered_map>
 
 namespace Lux {
 
@@ -20,7 +35,38 @@ namespace Lux {
 			bool ShaderExecutionReordering = false;
 			bool FragmentStorageAtomics = false;
 			std::array<nri::Queue*, static_cast<size_t>(GPUQueue::Count)> Queues = {};
+			nri::PipelineCache* PipelineCache = nullptr;
+			std::filesystem::path PipelineCachePath;
+			uint64_t PipelineCacheSavedSize = 0;
+			std::shared_mutex PipelineCacheMutex;
+
+			// Background pipeline compiles (WarmComputePipeline), one worker thread each.
+			struct WarmEntry
+			{
+				std::atomic<uint8_t> State{ 0 }; // 0 compiling, 1 ready, 2 failed
+				std::thread Worker;
+			};
+			std::mutex WarmMutex;
+			// Keyed by what is compiled (the SPIR-V and the name), not by the shader object: a reload gives the same
+			// shader new code, which is a new compile, and an object freed and reallocated is not the old one.
+			// Entries are kept until Shutdown (a worker may still be running), a few bytes each.
+			std::unordered_map<uint64_t, std::unique_ptr<WarmEntry>> Warm;
+			bool SynchronousWarmup = false;
+
+			// The shared pipeline-compile pool (EnqueueBackgroundCompile). Threads start as work arrives, up to PoolSize.
+			std::mutex PoolMutex;
+			std::condition_variable PoolWake;
+			std::deque<std::function<void()>> PoolJobs;
+			std::vector<std::thread> PoolThreads;
+			uint32_t PoolIdle = 0;
+			std::atomic<uint32_t> PoolPending{ 0 }; // queued or running
+			bool PoolStop = false;
+			std::atomic<uint32_t> FramesPresented{ 0 };
 		};
+
+		// A blob bigger than this is dropped on load: the cache only ever grows, and a runaway one
+		// would cost more to read than the compiles it saves.
+		constexpr uint64_t k_MaxPipelineCacheBytes = 512ull * 1024 * 1024;
 
 		RHIDeviceData* s_Data = nullptr;
 
@@ -86,6 +132,60 @@ namespace Lux {
 	{
 		LUX_CORE_ASSERT(queue < GPUQueue::Count);
 		return k_QueueTypes[static_cast<size_t>(queue)];
+	}
+
+	namespace
+	{
+		void CreatePipelineCache(const NRIInterface& api, nri::Device& device)
+		{
+			const nri::DeviceDesc& desc = api.GetDeviceDesc(device);
+			if (!desc.features.pipelineCache || !api.CreatePipelineCache)
+				return;
+			// Diagnostic switch: LUX_NO_PIPELINE_CACHE=1 compiles every pipeline from scratch and never touches the file.
+			if (const char* disabled = std::getenv("LUX_NO_PIPELINE_CACHE"); disabled && disabled[0] == '1')
+				return;
+
+			// One file per adapter and driver: Vulkan rejects a blob from another driver anyway, this only
+			// keeps a second GPU from overwriting the first one's cache.
+			const std::string file = std::format("vk-{:04x}-{:04x}-{:08x}.cache", static_cast<uint32_t>(desc.adapterDesc.vendor),
+				desc.adapterDesc.deviceId, desc.adapterDesc.driverVersion);
+			s_Data->PipelineCachePath = FileSystem::GetPersistentStoragePath() / "PipelineCache" / file;
+
+			std::vector<char> blob;
+			std::error_code error;
+			const uint64_t onDisk = std::filesystem::is_regular_file(s_Data->PipelineCachePath, error) ? std::filesystem::file_size(s_Data->PipelineCachePath, error) : 0;
+			if (onDisk > 0 && onDisk <= k_MaxPipelineCacheBytes)
+			{
+				std::ifstream stream(s_Data->PipelineCachePath, std::ios::binary);
+				blob.resize(static_cast<size_t>(onDisk));
+				if (!stream.read(blob.data(), static_cast<std::streamsize>(blob.size())))
+					blob.clear();
+			}
+
+			nri::PipelineCacheDesc cacheDesc = {};
+			cacheDesc.data = blob.empty() ? nullptr : blob.data();
+			cacheDesc.size = blob.size();
+			nri::Result result = api.CreatePipelineCache(device, cacheDesc, s_Data->PipelineCache);
+			if (result == nri::Result::OUT_OF_DATE)
+			{
+				LUX_CORE_INFO_TAG("Renderer", "[RHI] The pipeline cache is from another driver or build; starting over with an empty one");
+				if (s_Data->PipelineCache)
+					api.DestroyPipelineCache(s_Data->PipelineCache);
+				s_Data->PipelineCache = nullptr;
+				blob.clear();
+				cacheDesc = {};
+				result = api.CreatePipelineCache(device, cacheDesc, s_Data->PipelineCache);
+			}
+			if (result != nri::Result::SUCCESS)
+			{
+				LUX_CORE_WARN_TAG("Renderer", "[RHI] No pipeline cache; pipelines compile from scratch every run");
+				s_Data->PipelineCache = nullptr;
+				return;
+			}
+			s_Data->PipelineCacheSavedSize = blob.size();
+			LUX_CORE_INFO_TAG("Renderer", "[RHI] Pipeline cache: {:.2f} MiB loaded from {}", static_cast<double>(blob.size()) / (1024.0 * 1024.0),
+				s_Data->PipelineCachePath.filename().string());
+		}
 	}
 
 	bool RHIDevice::Init(const RHIDeviceCreateInfo& createInfo)
@@ -163,6 +263,8 @@ namespace Lux {
 				VK_EXT_RAY_TRACING_INVOCATION_REORDER_EXTENSION_NAME) != createInfo.DeviceExtensions.end();
 #endif
 
+		CreatePipelineCache(api, *device);
+
 		for (size_t i = 0; i < k_QueueTypes.size(); i++)
 		{
 			if (createInfo.QueueFamilies[i] >= 0 && api.GetQueue(*device, k_QueueTypes[i], 0, s_Data->Queues[i]) != nri::Result::SUCCESS)
@@ -185,6 +287,30 @@ namespace Lux {
 		LUX_PROFILE_FUNCTION_AUTO;
 		if (!s_Data)
 			return;
+
+		// A worker is inside a driver call that cannot be cancelled; the device must outlive it. The pool runs
+		// what is queued (an abandoned job returns at once) and then stops.
+		{
+			{
+				std::scoped_lock lock(s_Data->PoolMutex);
+				s_Data->PoolStop = true;
+			}
+			s_Data->PoolWake.notify_all();
+			for (std::thread& thread : s_Data->PoolThreads)
+				thread.join();
+			s_Data->PoolThreads.clear();
+		}
+		for (auto& [shader, entry] : s_Data->Warm)
+		{
+			if (entry->Worker.joinable())
+				entry->Worker.join();
+		}
+		s_Data->Warm.clear();
+
+		FlushPipelineCache();
+		if (s_Data->PipelineCache)
+			s_Data->API.DestroyPipelineCache(s_Data->PipelineCache);
+		s_Data->PipelineCache = nullptr;
 
 		if (const size_t leaked = ReportLiveNRIResources())
 			LUX_CORE_ERROR_TAG("Renderer", "[RHI] {} NRI texture(s)/buffer(s) outlive the device", leaked);
@@ -214,6 +340,265 @@ namespace Lux {
 	{
 		LUX_CORE_ASSERT(s_Data, "RHIDevice is not initialized");
 		return s_Data->Queues[static_cast<size_t>(queue)];
+	}
+
+	nri::PipelineCache* RHIDevice::GetPipelineCache()
+	{
+		return s_Data ? s_Data->PipelineCache : nullptr;
+	}
+
+	void RHIDevice::NotePipelineCreated(double milliseconds)
+	{
+		if (milliseconds >= 250.0)
+			FlushPipelineCache();
+	}
+
+	void RHIDevice::FlushPipelineCache()
+	{
+		if (!s_Data || !s_Data->PipelineCache)
+			return;
+
+		// A flush must not overlap a creation using the cache (NRI), and must not make the caller wait out a
+		// 35 s compile: skip when one is running. Shutdown has joined every worker first, so it gets the lock.
+		std::unique_lock lock(s_Data->PipelineCacheMutex, std::try_to_lock);
+		if (!lock.owns_lock())
+			return;
+
+		uint64_t size = 0;
+		if (s_Data->API.GetPipelineCacheData(*s_Data->PipelineCache, nullptr, size) != nri::Result::SUCCESS || size == 0 || size == s_Data->PipelineCacheSavedSize)
+			return;
+
+		std::vector<char> blob(static_cast<size_t>(size));
+		if (s_Data->API.GetPipelineCacheData(*s_Data->PipelineCache, blob.data(), size) != nri::Result::SUCCESS || size == 0)
+			return;
+
+		std::error_code error;
+		std::filesystem::create_directories(s_Data->PipelineCachePath.parent_path(), error);
+		if (FileSystem::WriteFileAtomically(s_Data->PipelineCachePath, std::string_view(blob.data(), static_cast<size_t>(size)), true))
+		{
+			s_Data->PipelineCacheSavedSize = size;
+			LUX_CORE_INFO_TAG("Renderer", "[RHI] Pipeline cache saved: {:.2f} MiB", static_cast<double>(size) / (1024.0 * 1024.0));
+		}
+	}
+
+	std::shared_lock<std::shared_mutex> RHIDevice::LockPipelineCreation()
+	{
+		static std::shared_mutex s_NoDevice;
+		return std::shared_lock<std::shared_mutex>(s_Data ? s_Data->PipelineCacheMutex : s_NoDevice);
+	}
+
+	std::unique_lock<std::shared_mutex> RHIDevice::TryLockPipelineCreationExclusive()
+	{
+		static std::shared_mutex s_NoDevice;
+		return std::unique_lock<std::shared_mutex>(s_Data ? s_Data->PipelineCacheMutex : s_NoDevice, std::try_to_lock);
+	}
+
+	std::unique_lock<std::shared_mutex> RHIDevice::LockPipelineCreationExclusive()
+	{
+		static std::shared_mutex s_NoDevice;
+		return std::unique_lock<std::shared_mutex>(s_Data ? s_Data->PipelineCacheMutex : s_NoDevice);
+	}
+
+	bool RHIDevice::AsyncPipelineCreation()
+	{
+		// LUX_ASYNC_PIPELINES=1 forces it from the first frame (tests of the adoption path).
+		static const bool s_Forced = []() { const char* value = std::getenv("LUX_ASYNC_PIPELINES"); return value && value[0] == '1'; }();
+		return s_Data && (s_Forced || (!s_Data->SynchronousWarmup && s_Data->FramesPresented.load(std::memory_order_relaxed) >= 3));
+	}
+
+	void RHIDevice::NoteFramePresented()
+	{
+		if (s_Data && s_Data->FramesPresented.load(std::memory_order_relaxed) < 1000)
+			s_Data->FramesPresented.fetch_add(1, std::memory_order_relaxed);
+	}
+
+	void RHIDevice::SetSynchronousPipelineWarmup(bool synchronous)
+	{
+		if (s_Data)
+			s_Data->SynchronousWarmup = synchronous;
+	}
+
+	void RHIDevice::EnqueueBackgroundCompile(std::function<void()> job)
+	{
+		if (!s_Data)
+		{
+			job();
+			return;
+		}
+
+		const uint32_t poolSize = std::clamp(std::thread::hardware_concurrency() / 2, 2u, 8u);
+		{
+			std::scoped_lock lock(s_Data->PoolMutex);
+			s_Data->PoolJobs.push_back(std::move(job));
+			s_Data->PoolPending.fetch_add(1, std::memory_order_acq_rel);
+			// A thread for every queued job that has no idle one to take it, up to the pool size.
+			if (s_Data->PoolIdle < s_Data->PoolJobs.size() && s_Data->PoolThreads.size() < poolSize)
+			{
+				s_Data->PoolThreads.emplace_back([data = s_Data]()
+				{
+					std::unique_lock lock(data->PoolMutex);
+					for (;;)
+					{
+						if (data->PoolJobs.empty())
+						{
+							if (data->PoolStop)
+								return;
+							data->PoolIdle++;
+							data->PoolWake.wait(lock);
+							data->PoolIdle--;
+							continue;
+						}
+						std::function<void()> next = std::move(data->PoolJobs.front());
+						data->PoolJobs.pop_front();
+						lock.unlock();
+						next();
+						data->PoolPending.fetch_sub(1, std::memory_order_acq_rel);
+						lock.lock();
+					}
+				});
+			}
+		}
+		s_Data->PoolWake.notify_one();
+	}
+
+	uint32_t RHIDevice::BackgroundCompileCount()
+	{
+		if (!s_Data)
+			return 0;
+		return s_Data->PoolPending.load(std::memory_order_acquire) + WarmingPipelineCount();
+	}
+
+	uint32_t RHIDevice::WarmingPipelineCount()
+	{
+		if (!s_Data)
+			return 0;
+		std::scoped_lock lock(s_Data->WarmMutex);
+		uint32_t count = 0;
+		for (const auto& [shader, entry] : s_Data->Warm)
+			if (entry->State.load(std::memory_order_acquire) == 0)
+				count++;
+		return count;
+	}
+
+	RHIDevice::PipelineWarmState RHIDevice::WarmComputePipeline(const Ref<RHIShader>& shader)
+	{
+		if (!s_Data || !shader)
+			return PipelineWarmState::Failed;
+
+		nri::PipelineLayout* layout = shader->GetNRIPipelineLayout();
+		const std::vector<uint32_t>& spirv = shader->GetSPIRV(ShaderStage::Compute);
+		// A ray-generation shader (the path tracer's reordering pipeline) warms its ray-tracing pipeline instead.
+		constexpr std::array rtStages = { ShaderStage::RayGeneration, ShaderStage::Miss, ShaderStage::ClosestHit };
+		const bool rayTracing = spirv.empty() && !shader->GetSPIRV(ShaderStage::RayGeneration).empty() && s_Data->API.CreateRayTracingPipeline;
+		if (!layout || (spirv.empty() && !rayTracing))
+			return PipelineWarmState::Failed;
+		std::array<std::vector<uint32_t>, 3> rtCode;
+		if (rayTracing)
+		{
+			for (size_t i = 0; i < rtStages.size(); i++)
+			{
+				rtCode[i] = shader->GetSPIRV(rtStages[i]);
+				if (rtCode[i].empty())
+					return PipelineWarmState::Failed;
+			}
+		}
+
+		// FNV-1a over the code and the name.
+		uint64_t key = 1469598103934665603ull;
+		for (const uint32_t word : spirv)
+			key = (key ^ word) * 1099511628211ull;
+		for (const auto& code : rtCode)
+			for (const uint32_t word : code)
+				key = (key ^ word) * 1099511628211ull;
+		for (const char character : shader->GetName())
+			key = (key ^ static_cast<uint8_t>(character)) * 1099511628211ull;
+
+		RHIDeviceData::WarmEntry* entry = nullptr;
+		{
+			std::scoped_lock lock(s_Data->WarmMutex);
+			auto it = s_Data->Warm.find(key);
+			if (it != s_Data->Warm.end())
+			{
+				const uint8_t state = it->second->State.load(std::memory_order_acquire);
+				return state == 0 ? PipelineWarmState::Compiling : (state == 1 ? PipelineWarmState::Ready : PipelineWarmState::Failed);
+			}
+			entry = s_Data->Warm.emplace(key, std::make_unique<RHIDeviceData::WarmEntry>()).first->second.get();
+		}
+
+		// The worker owns a copy of everything it reads and holds no Ref: the shader may be reloaded, or freed,
+		// while a compile that cannot be cancelled is still running.
+		const auto compile = [name = shader->GetName(), code = spirv, rtCode = std::move(rtCode), rayTracing, layout, entry]()
+		{
+			if (rayTracing)
+			{
+				constexpr std::array nriStages = { nri::StageBits::RAYGEN_SHADER, nri::StageBits::MISS_SHADER, nri::StageBits::CLOSEST_HIT_SHADER };
+				std::array<nri::ShaderDesc, 3> shaders = {};
+				std::array<nri::ShaderGroupDesc, 3> groups = {};
+				for (uint32_t i = 0; i < 3; i++)
+				{
+					shaders[i] = { nriStages[i], rtCode[i].data(), rtCode[i].size() * sizeof(uint32_t), "main" };
+					groups[i].shaderIndices[0] = i + 1;
+				}
+				const nri::ShaderLibraryDesc library{ shaders.data(), 3 };
+				nri::RayTracingPipelineDesc desc = {};
+				desc.pipelineLayout = layout;
+				desc.shaderLibrary = &library;
+				desc.shaderGroups = groups.data();
+				desc.shaderGroupNum = 3;
+				desc.recursionMaxDepth = 1;
+				desc.rayPayloadMaxSize = 2 * sizeof(glm::uvec4);
+				desc.rayHitAttributeMaxSize = sizeof(glm::vec2);
+				desc.cache = s_Data->PipelineCache;
+				nri::Pipeline* pipeline = nullptr;
+				const auto start = std::chrono::steady_clock::now();
+				bool ok;
+				{
+					auto creation = LockPipelineCreation();
+					ok = s_Data->API.CreateRayTracingPipeline(*s_Data->Device, desc, pipeline) == nri::Result::SUCCESS;
+				}
+				const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+				if (pipeline)
+					s_Data->API.DestroyPipeline(pipeline);
+				if (seconds >= 1.0)
+					LUX_CORE_INFO_TAG("Renderer", "[PipelineWarmup] {} compiled in {:.1f} s", name, seconds);
+				NotePipelineCreated(seconds * 1000.0);
+				entry->State.store(ok ? 1 : 2, std::memory_order_release);
+				return;
+			}
+
+			nri::ComputePipelineDesc desc = {};
+			desc.pipelineLayout = layout;
+			desc.shader.stage = nri::StageBits::COMPUTE_SHADER;
+			desc.shader.bytecode = code.data();
+			desc.shader.size = code.size() * sizeof(uint32_t);
+			desc.shader.entryPointName = "main";
+			desc.cache = s_Data->PipelineCache;
+
+			nri::Pipeline* pipeline = nullptr;
+			const auto start = std::chrono::steady_clock::now();
+			bool ok;
+			{
+				auto creation = LockPipelineCreation();
+				ok = s_Data->API.CreateComputePipeline(*s_Data->Device, desc, pipeline) == nri::Result::SUCCESS;
+			}
+			const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+			if (pipeline)
+				s_Data->API.DestroyPipeline(pipeline);
+			if (seconds >= 1.0)
+				LUX_CORE_INFO_TAG("Renderer", "[PipelineWarmup] {} compiled in {:.1f} s", name, seconds);
+			NotePipelineCreated(seconds * 1000.0);
+			entry->State.store(ok ? 1 : 2, std::memory_order_release);
+		};
+
+		if (s_Data->SynchronousWarmup)
+		{
+			compile();
+			return entry->State.load(std::memory_order_acquire) == 1 ? PipelineWarmState::Ready : PipelineWarmState::Failed;
+		}
+
+		LUX_CORE_INFO_TAG("Renderer", "[PipelineWarmup] compiling {} in the background", shader->GetName());
+		entry->Worker = std::thread(compile);
+		return PipelineWarmState::Compiling;
 	}
 
 	bool RHIDevice::SupportsRayQuery()

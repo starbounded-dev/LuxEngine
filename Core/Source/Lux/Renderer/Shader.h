@@ -29,6 +29,18 @@ namespace Lux
 		// The compiler's messages for one GLSL stage, empty when it compiled (generated-code checks).
 		std::string (*TryCompileGLSL)(const std::string& source, ShaderStage stage) = nullptr;
 		void (*ClearUniformBuffers)() = nullptr;
+		// Compiles `shader` again on a background thread, with the global macros as they are now. The shader
+		// keeps running its old program until ApplyRecompiles lands the new one. False: not queued, the caller
+		// recompiles in place (Recompile).
+		bool (*QueueRecompile)(Ref<RHIShader> shader, bool forceCompile) = nullptr;
+		// Hands the recompiles that finished to the render thread, which swaps in every shader of one batch in one
+		// command between two frames, so a frame never mixes variants. Returns how many it handed over. Main thread,
+		// once a frame.
+		uint32_t (*ApplyRecompiles)() = nullptr;
+		// Recompiles still running.
+		uint32_t (*PendingRecompiles)() = nullptr;
+		// Shutdown: stops the worker and drops what it did not finish.
+		void (*DrainRecompiles)() = nullptr;
 	};
 
 	namespace ShaderCompiler {

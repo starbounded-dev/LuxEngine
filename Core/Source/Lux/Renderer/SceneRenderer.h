@@ -45,13 +45,20 @@
 #include <limits>
 #include <map>
 #include <string>
+#include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
+
+#include <optional>
+#include <span>
 
 namespace Lux {
 
 	struct ProjectSceneRendererSettings;
 	class RenderScene;
+	class PathTraceLightBuffer;
+	struct PackedPathTraceLights;
 	class TextureStreamingCache;
 	struct StaticMeshRenderProxy;
 
@@ -357,11 +364,19 @@ namespace Lux {
 		bool     RTGINRD = false;
 		// Half-resolution tracing and temporal denoising with a depth/normal-guided full-resolution resolve.
 		bool     RTGIHalfResolution = false;
+		// Radiance cascades (RayTracing/RadianceCascades.cpp, docs/RADIANCE_CASCADES.md): replaces the per-pixel RTGI trace with screen-space
+		// probe cascades traced by ray queries (one bounce of direct light at hits), merged top-down and cosine-integrated per pixel. The RTGI
+		// filters and denoisers still follow it. Not combined with ReSTIR GI reuse or NRD, which keep their own traces.
+		bool     RTGIRadianceCascades = false;
+		uint32_t RTGIRadianceCascadeLevels = 5;    // 2..6 cascades; each level reaches 4x further
+		uint32_t RTGIRadianceCascadeSpacing = 8;   // pixels between level-0 probes, 2..32
+		float    RTGIRadianceCascadeRange = 0.25f; // world-space length of the level-0 ray interval in metres; level i ends at range * 4^i
 		uint32_t RealtimeGIRaysPerProbe = 64;
 		// Probe auto placement: grid spacing in metres (0 = the fixed 16x8x16 grid over the scene bounds); the dimensions follow the scene size
 		// (clamped to 2..64 per axis and 16384 probes) and probes found inside solid geometry are only refreshed now and then.
 		float    RealtimeGIProbeSpacing = 0.0f;
 		bool     RealtimeGIAdaptiveProbes = false;
+		bool     RealtimeGIProbeVisibility = true;
 		uint32_t RealtimeGIBounces = 2;
 		// Debug: a uniform white environment and no lights, for the white-furnace test (an albedo-1 sphere must
 		// converge to the environment radiance).
@@ -412,6 +427,11 @@ namespace Lux {
 		// Debug view replacing the image: 0 none, 1 bounces per path, 2 rays per path, 3 noise estimate, 4 sample count (the heat map above).
 		uint32_t PathTracerDebugView = 0;
 		uint32_t PathTracerTargetSamples = ScenePathTracingSettings{}.TargetSamples;
+		// PathTraceQuality tier shown by the panel; the three cost fields (bounces, target samples, firefly clamp) are what renders.
+		uint32_t PathTracerQuality = ScenePathTracingSettings{}.Quality;
+		float PathTracerFireflyClamp = ScenePathTracingSettings{}.FireflyClamp;
+		bool PathTracerPaused = false;
+		uint32_t PathTracerStepCounter = 0;
 		uint32_t PathTracerResetCounter = 0; // bumped by the panel's Reset button; the backend restarts accumulation when it changes
 		bool  SoftShadows = true;
 		bool  EnableShadowCulling = true;
@@ -889,6 +909,8 @@ namespace Lux {
 		void SetScene(Ref<Scene> scene);
 		void ApplySceneRayTracingSettings();
 		static bool HasNRDSdk();
+		// True while the path tracer's pipelines compile on a worker (first run after a shader change): raster is shown meanwhile.
+		bool IsPathTracerCompiling() const { return m_PathTracerCompiling; }
 		static bool HasRayReconstruction();
 		bool IsUsingRayReconstruction() const;
 		void SetViewportSize(uint32_t width, uint32_t height);
@@ -1077,6 +1099,8 @@ namespace Lux {
 
 		const glm::mat4& GetScreenSpaceProjectionMatrix() const { return m_ScreenSpaceProjectionMatrix; }
 		const Statistics& GetStatistics() const { return m_Statistics; }
+		// Main-thread statistics. The returned entry is valid until the profile list is modified.
+		const PassProfile* FindPassProfile(std::string_view name) const;
 		RenderGraphDebugSnapshot GetRenderGraphDebugSnapshot();
 		RendererFrameDebugSnapshot GetRendererFrameDebugSnapshot() const;
 		const GPUSceneDebugSnapshot& GetGPUSceneDebugSnapshot() const { return m_GPUSceneDebugSnapshot; }
@@ -1570,7 +1594,8 @@ namespace Lux {
 		struct RealtimeGIState;
 		struct RTGIState;
 		void RTGIPass();
-		bool EnsureRTGI();
+		bool EnsureRTGIResources();
+		bool EnsureBuiltinRTGI();
 		void RealtimeGIPass();
 		bool EnsureRealtimeGI();
 		void SyncRealtimeGI();
@@ -1590,15 +1615,18 @@ namespace Lux {
 		void ClearLightmap();
 		// Samples accumulated by the path tracer so far (0 while it is off or has nothing to trace).
 		uint32_t GetPathTraceSampleCount() const;
+		Ref<Image2D> GetPathTraceReferenceImage() const;
 		// MAE and PSNR (linear light, [0, 1]) of the last diff; false until one has been read back.
 		bool GetPathTraceDiffStats(float& mae, float& psnr) const;
 	private:
 		bool EnsurePathTracer();
+		bool EnsurePathTraceCutout();
+		void EnsurePathTraceLights();
 		Ref<PathTraceReconstruction> EnsurePathTraceReconstruction();
 		bool EnsurePathTraceSER();
 		Ref<ComputePass> CreatePathTracePass(const Ref<Shader>& shader, const PathTraceReconstruction* reconstruction = nullptr);
 		// Binds the scene's radiance map (or a black cube) and its sampler to a ray-traced compute pass; returns what the push constants need.
-		PathTraceEnvParams PreparePathTraceEnvironment(Ref<ComputePass> pass);
+		PathTraceEnvParams PreparePathTraceEnvironment(Ref<ComputePass> pass, bool initialize = false);
 		bool EnsurePathTraceDiff();
 		void ClusterLightCullingPass();
 		void SkyboxPass();
@@ -1636,6 +1664,7 @@ namespace Lux {
 
 		void UpdateStatistics();
 		void ResetProfilingData();
+		size_t FindPassProfileIndex(std::string_view name) const;
 		PassProfile& GetOrCreatePassProfile(const char* name);
 		void RecordCPUProfile(const char* name, float cpuTime);
 		void BeginProfiledGPU(const char* name);
@@ -2085,11 +2114,32 @@ namespace Lux {
 		// is the ObjectIndexes buffer too.
 		Ref<ComputePass> m_ShadowCullingPass;
 		Ref<ComputePass> m_ClusterBuildPass;        // builds m_SBSClusterAABBs
+		bool m_PathTracerCompiling = false;         // pipelines are compiling on a worker: raster is shown until they are ready
 		bool m_PathTracerUnavailable = false;       // shader failed to load: do not retry every frame
 		Ref<RayTracingScene> m_RayTracingScene;
+		struct RayTracingInstanceInputs
+		{
+			uint64_t SceneGeneration = 0;
+			uint64_t MaterialVersion = 0;
+			uint64_t MaterialAssetRevision = 0;
+			uint64_t MaterialTableRevision = 0;
+			uint64_t AssetGeneration = 0;
+			bool CollectCutouts = false;
+			bool CollectMeshEmitters = false;
+
+			bool operator==(const RayTracingInstanceInputs&) const = default;
+		};
+		Ref<RayTracingScene::InstanceSnapshot> m_FrameRayTracingInstances;
+		RayTracingInstanceInputs m_RayTracingInstanceInputs;
+		uint32_t m_RayTracingInstanceSceneFrame = 0;
+		bool m_RayTracingInstancesSubmitted = false;
+		std::array<Ref<RayTracingScene::InstanceSnapshot>, 3> m_RayTracingInstancePool;
+		Ref<RayTracingScene::InstanceSnapshot> GetRayTracingInstances();
 		Ref<ComputePass> m_PathTracePass;
+		Ref<ComputePass> m_PathTraceCutoutPass;
 		Ref<ComputePass> m_PathTraceSERPass;
 		Ref<RefCounted> m_PathTraceReconstruction;
+		bool m_PathTraceCutoutUnavailable = false;
 		bool m_PathTraceReconstructionUnavailable = false;
 		bool m_PathTraceSERUnavailable = false;
 		Ref<Image2D> m_PathTraceMomentsImage;
@@ -2103,11 +2153,33 @@ namespace Lux {
 		bool m_ReSTIRDIUnavailable = false;
 		Ref<Image2D> m_PathTraceAccumImage;         // RGBA32F running mean
 		Ref<Image2D> m_PathTraceImage;              // RGBA16F, copied into scene colour
-		Ref<StorageBuffer> m_PathTraceLights;
+		Ref<PathTraceLightBuffer> m_PathTraceLights;
+		Ref<PackedPathTraceLights> m_AnalyticRayTracingLights, m_RayTracingLightsWithMesh;
+		std::optional<size_t> m_LastChangedMeshEmitter;
+		uint64_t m_MeshLightSnapshotID = 0;
+		bool m_RayTracingLightsWithMeshValid = false;
+		bool m_RayTracingPowerSampling = false;
+		bool m_RayTracingLightsUsed = false;
+		Ref<PackedPathTraceLights> GetRayTracingLights(const RayTracingScene::InstanceSnapshot* meshSnapshot = nullptr);
 		Ref<LightmapData> m_Lightmap;
+		using LightmapRectKey = std::pair<uint64_t, uint32_t>;
+		struct LightmapRectKeyHasher
+		{
+			size_t operator()(const LightmapRectKey& key) const noexcept
+			{
+				const size_t seed = std::hash<uint64_t>{}(key.first);
+				return seed ^ (std::hash<uint32_t>{}(key.second) + 0x9e3779b97f4a7c15ull + (seed << 6) + (seed >> 2));
+			}
+		};
+		std::unordered_map<LightmapRectKey, glm::vec4, LightmapRectKeyHasher> m_LightmapRectLookup;
 		Ref<StorageBuffer> m_GIProbes;              // grid header + SH probes (G-buffer pass input, written by the probe pass)
 		Ref<ComputePass> m_GIProbePass;
 		Ref<ComputePass> m_RTGITracePass;
+		// Radiance cascades, RayTracing/RadianceCascades.cpp.
+		bool EnsureRadianceCascades(uint32_t width, uint32_t height, uint32_t levels, uint32_t spacing);
+		Ref<ComputePass> m_RCProbePass, m_RCLinkPass, m_RCTracePasses[2], m_RCResolvePass;
+		Ref<Image2D> m_RCProbePos, m_RCProbeNormal, m_RCProbeLinks, m_RCCascades[2];
+		bool m_RCUnavailable = false;
 		bool EnsureRTGIReSTIR();
 		void RTReflectionsPass();
 		void RTShadowsPass();
@@ -2117,6 +2189,15 @@ namespace Lux {
 		Ref<ComputePass> m_RTCausticResolve;
 		Ref<Image2D> m_RTCausticFlux;
 		Ref<Image2D> m_RTCausticResult;
+		struct RTCausticBounds
+		{
+			glm::vec3 Centre{ 0.0f };
+			float Radius = 0.0f;
+			float DirectionalDistance = 0.0f;
+		};
+		std::optional<RTCausticBounds> m_RTCausticBounds;
+		uint64_t m_RTCausticBoundsSnapshotID = 0;
+		bool m_RTCausticHasRefraction = false;
 		Ref<StorageImageClear> m_RTCausticClear;
 		bool m_RTCausticsUnavailable = false;
 		bool EnsureRTShadows();
@@ -2172,20 +2253,29 @@ namespace Lux {
 		Ref<ComputePass> m_RTGIFilterPasses[3];
 		Ref<Image2D> m_RTGIAccum, m_RTGIAlbedo, m_RTGINormal, m_RTGITempA, m_RTGITempB, m_RTGIResult;
 		std::shared_ptr<RTGIState> m_RTGIState;
-		bool m_RTGIUnavailable = false;
+		bool m_RTGIBuiltinUnavailable = false;
 		std::shared_ptr<RealtimeGIState> m_RealtimeGIState;
 		bool m_RealtimeGIUnavailable = false;
 		bool m_GIProbesActive = false;
+		bool m_ClearGIProbes = false;
 		Ref<StorageBuffer> m_LightmapRects;         // [0] atlas size, [1 + GPU-scene instance ID] rect (G-buffer pass input)
 		Ref<StorageBuffer> m_LightmapAtlas;         // RGBA16F texels packed into uvec2 (G-buffer pass input)
-		uint64_t m_LightmapRectsSignature = 0;
+		struct LightmapRectItem
+		{
+			uint32_t InstanceID;
+			glm::vec4 Rect;
+		};
+		enum class LightmapRectState { Empty, Uploaded, NeedsUpload };
+		std::vector<LightmapRectItem> m_LightmapRectItems;
+		LightmapRectState m_LightmapRectState = LightmapRectState::Empty;
+		uint32_t m_LightmapRectActiveBytes = 0;
 		std::shared_ptr<LightmapBakeState> m_LightmapBake;
 		Ref<ComputePass> m_LightmapBakePass;
 		Ref<StorageBuffer> m_LightmapBakeTexels;
 		Ref<StorageBuffer> m_LightmapBakeAccum;
 		Ref<ComputePass> m_PathTraceDiffPass;
 		Ref<Image2D> m_PathTraceDiffImage;          // RGBA16F heat map
-		Ref<StorageBuffer> m_PathTraceDiffPartials; // per-workgroup sums, host-visible
+		Ref<StorageBuffer> m_PathTraceDiffPartials; // per-workgroup sums copied to frame-slot readback
 		std::shared_ptr<PathTraceState> m_PathTraceState; // render-thread accumulation state
 		Ref<ComputePass> m_ClusterLightCullingPass; // assigns lights to clusters
 		uint32_t         m_MeshCullDrawCount = 0;
@@ -2625,6 +2715,7 @@ namespace Lux {
 
 		SceneRendererOptions m_Options;
 		Statistics           m_Statistics;
+		std::vector<RenderCommandBuffer::TimerQueryReadback> m_GPUProfileReads;
 		Ref<ClusterCounterReadback> m_ClusterCounterReadback = Ref<ClusterCounterReadback>::Create();
 		bool m_ClusterOverflowWarned = false;
 	};

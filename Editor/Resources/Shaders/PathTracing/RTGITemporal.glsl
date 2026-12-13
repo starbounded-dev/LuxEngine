@@ -14,25 +14,7 @@
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
-// Identical to the Camera block in Buffers.glslh (same (set,binding), same name).
-layout(std140, set = 2, binding = 0) uniform Camera
-{
-	mat4 ViewProjectionMatrix;
-	mat4 InverseViewProjectionMatrix;
-	mat4 ProjectionMatrix;
-	mat4 InverseProjectionMatrix;
-	mat4 ViewMatrix;
-	mat4 InverseViewMatrix;
-	vec2 NDCToViewMul;
-	vec2 NDCToViewAdd;
-	vec2 DepthUnpackConsts;
-	vec2 CameraTanHalfFOV;
-	mat4 UnjitteredViewProjectionMatrix;
-	mat4 PreviousViewProjectionMatrix;
-	vec2 Jitter;
-	vec2 PreviousJitter;
-	int IsOrthographic;
-} u_Camera;
+#include <PathTraceCamera.glslh>
 
 layout(set = 1, binding = 94) uniform texture2D u_RTGIAlbedoTex;  // rgb albedo * (1 - metalness), a = hit distance
 layout(set = 1, binding = 95) uniform texture2D u_RTGINormalTex;  // xyz world normal
@@ -71,15 +53,13 @@ void main()
 
 	// World position of the visible surface from the camera ray and the hit distance the trace stored.
 	const vec2 uv = (vec2(pixel) + vec2(0.5)) / vec2(size);
-	const vec2 ndc = vec2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
-	const vec4 viewPoint = u_Camera.InverseProjectionMatrix * vec4(ndc, 1.0, 1.0);
-	const vec3 viewDir = normalize(viewPoint.xyz / viewPoint.w);
-	const vec3 origin = u_Camera.InverseViewMatrix[3].xyz;
-	const vec3 dir = normalize((u_Camera.InverseViewMatrix * vec4(viewDir, 0.0)).xyz);
+	vec3 origin, dir;
+	GetPathTraceCameraRay(uv, origin, dir);
 	const float dist = texelFetch(u_RTGIAlbedoTex, pixel, 0).a;
 	const vec3 position = origin + dir * dist;
 	const vec3 normal = texelFetch(u_RTGINormalTex, pixel, 0).xyz;
-	const float depth = (u_Camera.ViewProjectionMatrix * vec4(position, 1.0)).w;
+	const bool orthographic = u_Camera.IsOrthographic != 0;
+	const float depth = orthographic ? dist : (u_Camera.ViewProjectionMatrix * vec4(position, 1.0)).w;
 	const float lum = Lum(noisy.rgb);
 
 	vec3 history = vec3(0.0);
@@ -88,7 +68,9 @@ void main()
 	if (u_Push.SizeValidAge.z != 0u)
 	{
 		const vec4 prevClip = u_Camera.PreviousViewProjectionMatrix * vec4(position, 1.0);
-		if (prevClip.w > 1e-4)
+		// Orthographic clip.w is always one. Compare distances from the near plane instead.
+		const float prevDepth = orthographic ? (1.0 - prevClip.z) * PathTraceOrthographicFarDistance() : prevClip.w;
+		if (prevDepth > 1e-4 && (!orthographic || prevClip.z > 0.0))
 		{
 			const vec2 prevNdc = prevClip.xy / prevClip.w;
 			const vec2 prevPos = vec2(prevNdc.x * 0.5 + 0.5, 0.5 - prevNdc.y * 0.5) * vec2(size) - 0.5;
@@ -100,7 +82,7 @@ void main()
 				if (q.x < 0 || q.y < 0 || q.x >= size.x || q.y >= size.y)
 					continue;
 				const vec4 prev1 = texelFetch(u_TDPrev1, q, 0);
-				if (prev1.z <= 0.0 || dot(texelFetch(u_TDPrevNormal, q, 0).xyz, normal) < 0.9 || abs(prev1.z - prevClip.w) > 0.05 * prevClip.w + 0.02)
+				if (prev1.z <= 0.0 || dot(texelFetch(u_TDPrevNormal, q, 0).xyz, normal) < 0.9 || abs(prev1.z - prevDepth) > 0.05 * prevDepth + 0.02)
 					continue;
 				const float w = ((i & 1) != 0 ? f.x : 1.0 - f.x) * ((i >> 1) != 0 ? f.y : 1.0 - f.y);
 				const vec4 prev0 = texelFetch(u_TDPrev0, q, 0);

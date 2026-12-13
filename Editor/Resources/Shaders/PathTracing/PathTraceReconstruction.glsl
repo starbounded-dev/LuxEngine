@@ -18,12 +18,10 @@ layout(r32f,    set = 1, binding = 191) uniform writeonly image2D o_RRSpecularHi
 
 float ReflectedHitDistance(vec3 origin, vec3 direction)
 {
-	rayQueryEXT ray;
-	rayQueryInitializeEXT(ray, u_RTScene, gl_RayFlagsOpaqueEXT, 0xff, origin, 1e-4, direction, 65504.0);
-	while (rayQueryProceedEXT(ray)) {}
-	if (rayQueryGetIntersectionTypeEXT(ray, true) == gl_RayQueryCommittedIntersectionTriangleEXT)
-		return rayQueryGetIntersectionTEXT(ray, true);
-	return 65504.0;
+	float distance;
+	bool backface;
+	TraceDistance(origin, direction, 65504.0, distance, backface);
+	return distance;
 }
 
 vec3 SpecularGuide(Surface surface, vec3 viewDirection)
@@ -47,21 +45,16 @@ void main()
 	g_Rng = PCG(pixel.x + PCG(pixel.y + PCG(frame * 9781u + 1u)));
 	const vec2 jitter = vec2(uintBitsToFloat(u_Push.Counts.z), uintBitsToFloat(u_Push.Counts.w));
 	const vec2 uv = (vec2(pixel) + 0.5 + jitter) / vec2(size);
-	const vec2 ndc = vec2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
-	const vec4 viewPoint = u_Camera.InverseProjectionMatrix * vec4(ndc, 1.0, 1.0);
-	const vec3 origin = u_Camera.InverseViewMatrix[3].xyz;
-	const vec3 direction = normalize((u_Camera.InverseViewMatrix * vec4(normalize(viewPoint.xyz / viewPoint.w), 0.0)).xyz);
-	g_InitialConeAngle = 2.0 / (u_Camera.ProjectionMatrix[1][1] * float(size.y));
+	vec3 origin, direction;
+	GeneratePathTraceCameraRay(uv, size.y, origin, direction, g_InitialConeWidth, g_InitialConeAngle);
 
-	vec3 radiance = TracePath(origin, direction, u_Push.SizeFrameBounces.w);
-	const float peak = max(radiance.r, max(radiance.g, radiance.b));
-	radiance *= min(1.0, 64.0 / max(peak, 1e-6));
+	const vec3 radiance = FinishPathTraceSample(TracePath(origin, direction, u_Push.SizeFrameBounces.w));
 	const ivec2 p = ivec2(pixel);
-	imageStore(o_PathTraceImage, p, vec4(radiance, 1.0));
+	imageStore(o_PathTraceImage, p, vec4(min(radiance, vec3(65504.0)), 1.0));
 
 	// Use the same primary ray for all guides. The sky's motion is only rotational.
 	// Reset the ray cone before shading the first surface after the illumination path.
-	g_ConeWidth = 0.0;
+	g_ConeWidth = g_InitialConeWidth;
 	g_ConeAngle = g_InitialConeAngle;
 	Surface surface;
 	const bool hit = TraceClosest(origin, direction, surface);

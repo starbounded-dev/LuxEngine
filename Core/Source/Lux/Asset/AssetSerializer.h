@@ -37,6 +37,9 @@ namespace Lux
 		// Attempt to load the asset described by metadata.
 		// Returns true and sets asset on success; returns false on failure.
 		virtual bool TryLoadData(const AssetMetadata& metadata, Ref<Asset>& asset) const = 0;
+		// TryLoadData for the asset thread: does what needs no GPU and the main thread and leaves the rest to the
+		// returned asset's Realize (a texture comes back decoded, without its image). By default it is TryLoadData.
+		virtual bool TryLoadDataOffThread(const AssetMetadata& metadata, Ref<Asset>& asset) const { return TryLoadData(metadata, asset); }
 
 		virtual void RegisterDependencies(const AssetMetadata& metadata) const {}
 		virtual bool SerializeToAssetPack(AssetHandle handle, FileStreamWriter& stream, AssetSerializationInfo& outInfo) const { return false; }

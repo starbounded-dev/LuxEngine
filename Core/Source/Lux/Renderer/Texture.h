@@ -80,6 +80,13 @@ namespace Lux {
 		static Ref<Texture2D> Create(const TextureSpecification& specification, const std::filesystem::path& filepath) { return Ref<Texture2D>::Create(specification, filepath); }
 		static Ref<Texture2D> Create(const TextureSpecification& specification, Buffer imageData) { return Ref<Texture2D>::Create(specification, imageData); }
 		static Ref<Texture2D> CreateStreamed(TextureResidency mode, const TextureSpecification& specification, Buffer imageData);
+		// The first half of Create(specification, filepath): reads and decodes the file, and makes no GPU object. Any thread.
+		// The texture is unusable until Realize() has run (on the main thread). Used by the asset thread, so a scene's
+		// textures are decoded off the main thread and reach the GPU a few at a time (EditorAssetManager::SyncWithAssetThread).
+		static Ref<Texture2D> CreateDecoded(const TextureSpecification& specification, const std::filesystem::path& filepath);
+		// The second half: creates the image, uploads the pixels and builds the mip chain. Main thread. No-op when done.
+		void Realize();
+		bool IsRealized() const { return m_Image != nullptr; }
 		const Ref<TextureStreamSource>& GetStreamSource() const { return m_StreamSource; }
 
 		virtual ResourceDescriptorInfo GetDescriptorInfo() const override { return m_Image->GetDescriptorInfo(); }
@@ -133,13 +140,22 @@ namespace Lux {
 	public:
 		Texture2D(const TextureSpecification& specification, const std::filesystem::path& filepath);
 		Texture2D(const TextureSpecification& specification, Buffer data = Buffer());
+		struct DecodeOnlyTag {};
+		Texture2D(const TextureSpecification& specification, const std::filesystem::path& filepath, DecodeOnlyTag);
 
 		virtual ~Texture2D();
 	private:
+		// CreateFromFile without the GPU half: reads and decodes the file into m_ImageData.
+		void DecodeFromFile(const TextureSpecification& specification, const std::filesystem::path& filepath);
+
 		TextureSpecification m_Specification;
 		std::filesystem::path m_Path;
 
 		Buffer m_ImageData;
+
+		// What CreateFromFile reads from its `specification` argument after decoding (the member copy can differ: an empty
+		// debug name is replaced by the path there), kept for Realize().
+		std::string m_RealizeDebugName;
 
 		Ref<Image2D> m_Image;
 		Ref<TextureStreamSource> m_StreamSource;

@@ -37,6 +37,18 @@ Choose **File → Export Runtime…**, check the settings, and click **Export...
 
 The game is written to a folder named `<Game>-<Platform>`: the executable (named after the game), the libraries it loads, and one `Data` folder holding the game's assets, engine resources, scripts and logs. The editor only replaces a folder it exported before; it never overwrites another folder with that name. Copy the folder anywhere and run the executable inside it. It finds its files whichever folder it is started from, so a shortcut or a launcher works.
 
+## Include baked lighting
+
+Bake each scene in the editor before exporting. The [lightmap baking guide](diagnostics) walks
+through mesh UVs, baking, and previewing the result. Save the scene with **Enable Path Tracer**
+off to ship it in raster mode with baked diffuse lighting.
+
+Choose **Dist** in **Target Config** and use **Export and Run**. Export copies each saved
+`Assets/Lightmaps/<scene name>.lxlm` to `Data/Assets/Lightmaps/` in the package. The player
+loads it automatically by scene name, with lightmaps enabled by default. Keep the whole
+exported folder together and check the lighting in the standalone game, including after a
+scene change. If the lightmap is missing, check the bake output in the project and export again.
+
 ## What players need
 
 Nothing else. A game with scripts carries its own copy of the .NET runtime in its `DotNet/Runtime` folder, so players do not install .NET. (The export copies the runtime installed on your machine, so this adds roughly 70 MB for a game that has scripts; a game without scripts is much smaller.) Players do need a graphics driver with Vulkan.

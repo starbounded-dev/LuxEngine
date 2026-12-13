@@ -67,6 +67,9 @@ namespace Lux {
 		uint32_t MaxBounces = 4;
 		uint32_t TargetSamples = 256;
 		bool RayReconstruction = false;
+		float FireflyClamp = 64.0f;
+		// PathTraceQuality tier (2 = High = the values above). Custom (5) when MaxBounces, TargetSamples and FireflyClamp are the scene's own.
+		uint32_t Quality = 2;
 
 		bool operator==(const ScenePathTracingSettings&) const = default;
 	};
@@ -74,7 +77,8 @@ namespace Lux {
 	struct SceneRayTracedGISettings
 	{
 		bool Enabled = false;
-		bool UseNRD = false;
+		bool UseNRD = true; // falls back to the Lux denoiser when NRD.dll is not shipped (Dist, --no-nrd)
+		bool RadianceCascades = false;
 
 		bool operator==(const SceneRayTracedGISettings&) const = default;
 	};
