@@ -1,4 +1,4 @@
-#include "lpch.h"
+#include "AudioTestLog.h"
 #include "Lux/Serialization/FileStream.h"
 #include <cassert>
 #include <iostream>

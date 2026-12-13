@@ -116,11 +116,11 @@ def main():
             raise RuntimeError("Production AudioAcoustics.o contains no AddressSanitizer memory-access instrumentation")
         (directory / "asan-audio-acoustics.log").write_text("\n".join(instrumented) + "\n", encoding="utf-8")
         print("Verified AddressSanitizer memory-access instrumentation: production AudioAcoustics.o", flush=True)
-    run(["clang++", *flags, TESTS / "FileStreamTests.cpp", objects["FileStream"],
+    run(["clang++", *flags, TESTS / "FileStreamTests.cpp", objects["FileStream"], objects["Obfuscation"],
          "-pthread", "-Wl,--gc-sections", "-o", directory / "stream-test"], cwd=ROOT / "Core")
     run([directory / "stream-test", directory], timeout=30)
     run(["clang++", *flags, TESTS / "AssetPackFailureTests.cpp",
-         *[objects[name] for name in ("AssetPackSerializer", "FileStream", "StreamWriter", "StreamReader", "UUID", "Ref")],
+         *[objects[name] for name in ("AssetPackSerializer", "FileStream", "Obfuscation", "StreamWriter", "StreamReader", "UUID", "Ref")],
          "-pthread", "-Wl,--gc-sections", "-o", directory / "pack-test"], cwd=ROOT / "Core")
     run([directory / "pack-test", directory], timeout=30)
     jolt = ROOT / f"Core/vendor/JoltPhysics/bin/{native_configuration}-linux-x86_64/JoltPhysics/libJoltPhysics.a"
@@ -143,7 +143,7 @@ def main():
     occlusion_objects = [objects[path.stem] for path in kernel_sources] + [objects[name] for name in (
         "AudioAcoustics", "JobSystem", "AudioOcclusion", "AudioOcclusionSettings",
         "AcousticMaterial", "AudioGeometrySystem", "UUID", "Ref",
-        "FileStream", "StreamWriter", "StreamReader")]
+        "FileStream", "Obfuscation", "StreamWriter", "StreamReader")]
     run(["clang++", *flags, TESTS / "OcclusionTests.cpp", TESTS / "AudioAcousticsTests.cpp", *occlusion_objects, *yaml,
          "-Wl,--gc-sections", "-pthread",
          "-o", directory / "occlusion-test"], cwd=ROOT / "Core")
