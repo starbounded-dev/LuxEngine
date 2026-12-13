@@ -73,8 +73,11 @@ namespace Lux {
 		s_Data.CaptureManager = Ref<PhysicsCaptureManager>::Create();
 		s_Data.ColliderCache.Init();
 
-		const uint32_t hardwareThreads = std::max(1u, std::thread::hardware_concurrency());
-		const uint32_t workerThreads = hardwareThreads > 1 ? hardwareThreads - 1 : 1;
+		// More workers cost more than they give: on an 8-core, 16-thread CPU, 3 of them stepped 560 and
+		// 3700 active bodies faster than 7 or 15 did, using far less CPU, with bit-identical results.
+		constexpr uint32_t maxWorkerThreads = 3;
+		const uint32_t hardwareThreads = std::max(2u, std::thread::hardware_concurrency());
+		const uint32_t workerThreads = std::min(hardwareThreads - 1, maxWorkerThreads);
 		s_Data.JobSystem = CreateScope<JPH::JobSystemThreadPool>(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, workerThreads);
 		s_Data.Initialized = true;
 

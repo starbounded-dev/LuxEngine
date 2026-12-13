@@ -26,6 +26,17 @@ hand.
    The `outputdir` pattern is `%{cfg.buildcfg}-%{cfg.system}-%{cfg.architecture}`, e.g.
    `bin/Debug-windows-x86_64/Editor/Editor.exe`.
 
+**Optional developer tools** (`scripts/DevTools.py`): Tracy's capture/csvexport/profiler, RenderDoc
+and Nsight Graphics. The menu-driven `Setup.bat` reports which are installed and asks before
+installing each missing one; on Linux run `scripts/Linux-Setup.sh`. `--check` only reports, and
+nothing is asked or installed without a terminal, with flags or with `--last`. Portable tools go to
+`bin/tools/<name>-<version>/` (git-ignored); the RenderDoc launch scripts look there. Tracy's version
+is read from the vendored submodule (a new one needs its release hash in `TRACY_WINDOWS_SHA256`);
+Windows Tracy is the hash-checked release zip, Linux builds it with CMake. RenderDoc is checked
+against its author's GPG key, Nsight's Windows installer against NVIDIA's Authenticode signature;
+Nsight installs system-wide and its Linux installer cannot be verified. Adding a tool is one entry
+in `DevTools.TOOLS`. These are for engine developers; games and the editor never need them.
+
 Both Python entry points are thin wrappers: `Setup.bat` → `Setup.py`,
 `Win-GenProjects.bat` → `Win-GenProjects.py`. Both call `Configure.run(...)`, which shows the
 interactive menus, remembers your choices in `scripts/.luxsetup.json`, and invokes
@@ -179,7 +190,7 @@ Two kinds of toggle, both driven off the single `OPTIONS` table in `scripts/Buil
 | Acoustics | The in-tree Soundwave library (`Core/vendor/soundwave/`, globbed into `Core`): no SDK and no flag. |
 
 **Script options** (change what the Python does; premake never sees them): `skip-submodules`,
-`skip-vulkan-check`, `skip-scripts`.
+`skip-vulkan-check`, `skip-scripts`, `skip-dev-tools`.
 
 Adding a new toggle = one entry in `BuildOptions.OPTIONS` + (for a premake kind) one `newoption` in
 `premake5.lua`. The checklist UI, the saved config, and the command line are all driven off that

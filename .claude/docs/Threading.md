@@ -33,6 +33,10 @@ must work under both policies.
 every `Submit`/`ParallelFor` run inline. This disables the engine JobSystem as well as the render thread. Third-party internal pools,
 such as Jolt's and miniaudio's device thread, have their own scheduling and are not controlled by that setting.
 
+Jolt's pool has at most 3 workers (`PhysicsSystem::Init`). Measured on an 8-core, 16-thread CPU, more
+workers made steps slower and used more CPU. Don't raise the cap without measuring step time and
+process CPU; the simulation result is the same for any count.
+
 ---
 
 ## Quick reference
@@ -225,7 +229,9 @@ Two cores are reserved for the main and render threads, leaving headroom for Jol
 
 `fn` must be safe to run concurrently across disjoint indices — no shared writes without
 synchronisation. The current production use is `Scene::SyncRenderScene`'s world-transform
-computation (`Scene.cpp`), which writes only per-item output slots.
+computation (`Scene.cpp`), which writes only per-item output slots and each item's own entry in the
+scene's transform snapshot cache. Parents' world matrices are resolved serially before the fan-out,
+so the workers only read them.
 
 The editor's `WaveformThumbnailer` (`Editor/Source/Panels/ContentBrowser/`) `Submit`s one job at a
 time: it decodes one audio file with miniaudio into a `Ref`-owned result and sets an atomic `Done`,

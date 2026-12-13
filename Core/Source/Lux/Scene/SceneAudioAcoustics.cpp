@@ -198,7 +198,7 @@ namespace Lux
 		Ref<SharedMesh> PortalMesh;
 		std::vector<uint64_t> Active;
 		uint64_t Revision = 0;
-		float SinceGeometryRequest = 0, GeometryInterval = 0.05f;
+		float SinceGeometryWalk = 0, GeometryInterval = 0.05f;
 		std::array<bool, 2> Dirty{true,true};
 	};
 
@@ -238,8 +238,12 @@ namespace Lux
 		}
 		if (!needsGeometry)
 			return; // retain immutable caches for sources that become audible again
+		// The walk below builds an input for every mesh (about 2 ms for 7000 of them), so it runs at the rate
+		// geometry can be requested (UpdateRateHz), not every frame. A change, including removed or disabled
+		// geometry, is picked up by the next walk.
+		if (m_Data->Revision && m_Data->SinceGeometryWalk < m_Data->GeometryInterval)
+			return;
 		bool dirty[2]{m_Data->Dirty[0],m_Data->Dirty[1]};
-		const bool due = !m_Data->Revision || m_Data->SinceGeometryRequest >= m_Data->GeometryInterval;
 		for (auto& [id, entry] : m_Data->Entries)
 			entry.Seen = false;
 		const uint64_t generation = AssetManager::GetDataGeneration();
@@ -248,8 +252,6 @@ namespace Lux
 		{
 			auto& entry = m_Data->Entries[entity.GetUUID()];
 			entry.Seen = true;
-			if (!due && entry.Capture)
-				return;
 			if (entry.Capture && !input.Portal)
 			{
 				if (automatic && input.Transform != entry.Capture->Description.Transform)
@@ -409,20 +411,20 @@ namespace Lux
 		{
 			m_Data->Active.push_back(id);
 			const size_t layer = entry.Capture->Description.Mode == AcousticGeometryMode::Dynamic ? 1 : 0;
-			if (due && dirty[layer])
+			if (dirty[layer])
 				captures[layer].push_back(entry.Capture);
 		}
 		if (!m_Kernel.SetActiveInstances(m_Data->Active))
 			return; // adapter reports the concrete error
 		m_Data->Dirty = {dirty[0],dirty[1]};
-		if (due && (dirty[0] || dirty[1]))
+		if (dirty[0] || dirty[1])
 		{
 			if (!m_Kernel.RequestGeometry(++m_Data->Revision, dirty[0] ? Builder(std::move(captures[0])) : AudioAcoustics::Builder{},
 				dirty[1] ? Builder(std::move(captures[1])) : AudioAcoustics::Builder{}))
 				return;
 			m_Data->Dirty = {};
-			m_Data->SinceGeometryRequest = 0;
 		}
+		m_Data->SinceGeometryWalk = 0;
 		m_Kernel.PollGeometry();
 	}
 	void SceneAudioAcoustics::Update(Scene& scene, float timestep, Soundwave::Position listener)
@@ -430,7 +432,7 @@ namespace Lux
 		if (!m_Configured)
 			return;
 		if (std::isfinite(timestep) && timestep >= 0)
-			m_Data->SinceGeometryRequest = std::min(m_Data->SinceGeometryRequest + timestep, m_Data->GeometryInterval);
+			m_Data->SinceGeometryWalk = std::min(m_Data->SinceGeometryWalk + timestep, m_Data->GeometryInterval);
 		m_Sources.clear();
 		for (auto handle : scene.m_Registry.view<TransformComponent, AudioSourceComponent>())
 		{
@@ -455,7 +457,7 @@ namespace Lux
 		m_Data->PortalMesh = nullptr;
 		m_Data->Active.clear();
 		m_Data->Revision = 0;
-		m_Data->SinceGeometryRequest = 0;
+		m_Data->SinceGeometryWalk = 0;
 		m_Data->Dirty = {true,true};
 		m_Sources.clear();
 		m_Zones.clear();

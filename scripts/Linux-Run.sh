@@ -84,8 +84,18 @@ fi
 
 # RenderDoc mode: open qrenderdoc with a capture-settings file that launches the editor straight
 # away. The editor inherits everything set up above (Vulkan SDK, layers, library paths).
-if ! command -v qrenderdoc >/dev/null 2>&1; then
-	echo "qrenderdoc not found. Install RenderDoc (Arch: sudo pacman -S renderdoc)." >&2
+QRENDERDOC=""
+if [ -n "${RENDERDOC_DIR:-}" ] && [ -x "$RENDERDOC_DIR/qrenderdoc" ]; then
+	QRENDERDOC="$RENDERDOC_DIR/qrenderdoc"
+else
+	# The portable copy scripts/Linux-Setup.sh installs, then PATH.
+	for candidate in "$LUX_DIR"/bin/tools/renderdoc-*/bin/qrenderdoc; do
+		[ -x "$candidate" ] && QRENDERDOC="$candidate"
+	done
+	[ -n "$QRENDERDOC" ] || QRENDERDOC=$(command -v qrenderdoc || true)
+fi
+if [ -z "$QRENDERDOC" ]; then
+	echo "qrenderdoc not found. Run scripts/Linux-Setup.sh (or, on Arch: sudo pacman -S renderdoc)." >&2
 	exit 1
 fi
 
@@ -143,4 +153,4 @@ EOF_CAP
 
 echo "Launching $BUILD_CONFIG editor in RenderDoc ($SETTINGS)."
 echo "Capture with F12 or Print Screen in the editor, or Trigger Capture in RenderDoc's Launch tab."
-exec qrenderdoc "$SETTINGS"
+exec "$QRENDERDOC" "$SETTINGS"

@@ -185,6 +185,7 @@ namespace Lux
 			Soundwave::ReverbResult Reverb;
 			uint64_t SeenUpdate = 0, GeometryGeneration = 0, SettingsGeneration = 0;
 			Soundwave::EvaluationError LastError = Soundwave::EvaluationError::None;
+			float SinceMeasure = 0;
 			bool Valid = false, Attempted = false;
 		};
 		struct ZoneJob : RefCounted
@@ -192,7 +193,7 @@ namespace Lux
 			std::atomic<bool> Done{ false };
 			UUID Entity = 0;
 			Soundwave::Position Position;
-			uint64_t GeometryGeneration = 0, SettingsGeneration = 0;
+			uint64_t SettingsGeneration = 0;
 			Soundwave::Echogram Echogram;
 			Soundwave::ReverbResult Reverb;
 			Soundwave::EvaluationError Error = Soundwave::EvaluationError::None;

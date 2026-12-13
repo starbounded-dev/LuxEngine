@@ -11,6 +11,7 @@ import colorama
 from colorama import Back, Style
 
 import Configure
+import DevTools
 import Vulkan
 
 colorama.init()
@@ -66,5 +67,10 @@ if not config.enabled("skip-scripts"):
     # editor's ScriptBuilder against the already-built ScriptCore.dll.
     scripts_dir = os.path.join("Editor", "LuxSampleProject", "Assets", "Scripts")
     Configure.run_premake(config, os.path.join(ROOT, PREMAKE), cwd=scripts_dir, include_options=False)
+
+# After the submodules, since Tracy's version comes from its vendored source. Only the menu-driven
+# run asks; a run given flags or --last stays unattended and just reports.
+if not config.enabled("skip-dev-tools"):
+    DevTools.run(check_only=bool(sys.argv[1:]))
 
 print(f"{Style.BRIGHT}{Back.GREEN}Setup complete.{Style.RESET_ALL}")

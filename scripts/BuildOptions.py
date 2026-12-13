@@ -76,6 +76,13 @@ OPTIONS = [
         "description": "don't generate the sample project's script solution",
         "default": False,
     },
+    {
+        "key": "skip-dev-tools",
+        "kind": "script",
+        "label": "Skip optional developer tools",
+        "description": "don't offer to install Tracy, RenderDoc or Nsight Graphics",
+        "default": False,
+    },
 ]
 
 OPTIONS_BY_KEY = {option["key"]: option for option in OPTIONS}

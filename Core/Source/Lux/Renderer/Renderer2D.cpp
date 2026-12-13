@@ -136,6 +136,7 @@ namespace Lux {
 			pipelineSpecification.TargetFramebuffer = framebuffer;
 			pipelineSpecification.Topology = PrimitiveTopology::Lines;
 			pipelineSpecification.LineWidth = 2.0f;
+			pipelineSpecification.DepthWrite = false;
 			pipelineSpecification.Layout = {
 				{ ShaderDataType::Float3, "a_Position" },
 				{ ShaderDataType::Float4, "a_Color" }
@@ -149,6 +150,18 @@ namespace Lux {
 				m_LinePass->SetInput("Camera", m_UBSCamera);
 				LUX_CORE_VERIFY(m_LinePass->Validate());
 				m_LinePass->Bake();
+			}
+
+			{
+				pipelineSpecification.DebugName = "Renderer2D-LineOnTop";
+				pipelineSpecification.DepthTest = false;
+				RenderPassSpecification lineSpec;
+				lineSpec.DebugName = "Renderer2D-LineOnTop";
+				lineSpec.Pipeline = Pipeline::Create(pipelineSpecification);
+				m_LineOnTopPass = RenderPass::Create(lineSpec);
+				m_LineOnTopPass->SetInput("Camera", m_UBSCamera);
+				LUX_CORE_VERIFY(m_LineOnTopPass->Validate());
+				m_LineOnTopPass->Bake();
 			}
 
 			m_LineVertexBuffers.resize(1);
@@ -453,7 +466,6 @@ namespace Lux {
 		}
 
 		// Lines (depth-tested)
-		m_LinePass->GetPipeline()->GetSpecification().DepthTest = m_DepthTest;
 		for (uint32_t i = 0; i <= m_LineBufferWriteIndex; i++)
 		{
 			dataSize = (uint32_t)((uint8_t*)m_LineVertexBufferPtr[i] - (uint8_t*)m_LineVertexBufferBases[i][frameIndex]);
@@ -472,7 +484,6 @@ namespace Lux {
 		}
 
 		// Lines on top (no depth test)
-		m_LinePass->GetPipeline()->GetSpecification().DepthTest = false;
 		for (uint32_t i = 0; i <= m_LineOnTopBufferWriteIndex; i++)
 		{
 			dataSize = (uint32_t)((uint8_t*)m_LineOnTopVertexBufferPtr[i] - (uint8_t*)m_LineOnTopVertexBufferBases[i][frameIndex]);
@@ -481,8 +492,8 @@ namespace Lux {
 				uint32_t indexCount = i == m_LineOnTopBufferWriteIndex ? m_LineOnTopIndexCount - (c_MaxLineIndices * i) : c_MaxLineIndices;
 				m_LineOnTopVertexBuffers[i][frameIndex]->SetData(m_LineOnTopVertexBufferBases[i][frameIndex], dataSize);
 
-				Renderer::BeginRenderPass(m_RenderCommandBuffer, m_LinePass);
-				Renderer::RenderGeometry(m_RenderCommandBuffer, m_LinePass->GetSpecification().Pipeline, m_LineMaterial, m_LineOnTopVertexBuffers[i][frameIndex], m_LineOnTopIndexBuffer, glm::mat4(1.0f), indexCount);
+				Renderer::BeginRenderPass(m_RenderCommandBuffer, m_LineOnTopPass);
+				Renderer::RenderGeometry(m_RenderCommandBuffer, m_LineOnTopPass->GetSpecification().Pipeline, m_LineMaterial, m_LineOnTopVertexBuffers[i][frameIndex], m_LineOnTopIndexBuffer, glm::mat4(1.0f), indexCount);
 				Renderer::EndRenderPass(m_RenderCommandBuffer);
 
 				m_DrawStats.DrawCalls++;
@@ -575,6 +586,7 @@ namespace Lux {
 				PipelineSpecification pipelineSpec = m_LinePass->GetSpecification().Pipeline->GetSpecification();
 				pipelineSpec.TargetFramebuffer = framebuffer;
 				pipelineSpec.DepthTest = m_DepthTest;
+				pipelineSpec.DepthWrite = false;
 				pipelineSpec.LineWidth = m_LineWidth;
 				RenderPassSpecification& renderpassSpec = m_LinePass->GetSpecification();
 				renderpassSpec.Pipeline = Pipeline::Create(pipelineSpec);
@@ -582,6 +594,17 @@ namespace Lux {
 				m_LinePass->SetInput("Camera", m_UBSCamera);
 				LUX_CORE_VERIFY(m_LinePass->Validate());
 				m_LinePass->Bake();
+			}
+
+			{
+				PipelineSpecification pipelineSpec = m_LineOnTopPass->GetSpecification().Pipeline->GetSpecification();
+				pipelineSpec.TargetFramebuffer = framebuffer;
+				pipelineSpec.LineWidth = m_LineWidth;
+				RenderPassSpecification& renderpassSpec = m_LineOnTopPass->GetSpecification();
+				renderpassSpec.Pipeline = Pipeline::Create(pipelineSpec);
+				m_LineOnTopPass->SetInput("Camera", m_UBSCamera);
+				LUX_CORE_VERIFY(m_LineOnTopPass->Validate());
+				m_LineOnTopPass->Bake();
 			}
 
 			{
@@ -1536,8 +1559,11 @@ namespace Lux {
 		LUX_PROFILE_FUNCTION_AUTO;
 		m_LineWidth = lineWidth;
 
+		// Line width is dynamic state, read when each draw is recorded, so it may change after creation.
 		if (m_LinePass)
 			m_LinePass->GetPipeline()->GetSpecification().LineWidth = lineWidth;
+		if (m_LineOnTopPass)
+			m_LineOnTopPass->GetPipeline()->GetSpecification().LineWidth = lineWidth;
 	}
 
 	void Renderer2D::ResetStats()

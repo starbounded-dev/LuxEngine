@@ -20,6 +20,8 @@ namespace Lux
 		// means frames are not rendering (minimized, paused) and is reported, not waited on.
 		constexpr uint32_t kReverbStallUpdates = 30;
 		constexpr float kReflattenSeconds = 1.0f;
+		// A zone measurement costs tens of milliseconds, so moving geometry re-measures a zone this often at most.
+		constexpr float kZoneRemeasureSeconds = 1.0f;
 		// Below Vulkan's guaranteed 128 MiB storage-buffer range, including all upload arrays.
 		constexpr size_t kFlatUploadBudget = 64u * 1024u * 1024u;
 		constexpr size_t kMaximumVisibilitySegments = 262144;
@@ -338,6 +340,7 @@ namespace Lux
 		{
 			auto& state = m_Zones[zone.Entity];
 			state.SeenUpdate = m_UpdateIndex;
+			state.SinceMeasure = std::min(state.SinceMeasure + timestep, kZoneRemeasureSeconds);
 			if (state.Position.X != zone.Position.X || state.Position.Y != zone.Position.Y || state.Position.Z != zone.Position.Z)
 			{
 				state.Valid = false;
@@ -362,16 +365,19 @@ namespace Lux
 			{
 				const auto& zone = zones[(firstZone + i) % zones.size()];
 				auto& state = m_Zones[zone.Entity];
-				if (state.Attempted && state.GeometryGeneration == m_GeometryGeneration &&
-					state.SettingsGeneration == m_SettingsGeneration)
+				// A new position or setting measures at once. After a geometry change alone the last response
+				// stands until the zone is due again.
+				const bool measured = state.Attempted && state.SettingsGeneration == m_SettingsGeneration;
+				if (measured && (state.GeometryGeneration == m_GeometryGeneration || state.SinceMeasure < kZoneRemeasureSeconds))
 					continue;
 				m_ZonePending = Ref<ZoneJob>::Create();
 				m_ZonePending->Entity = zone.Entity;
 				m_ZonePending->Position = zone.Position;
-				m_ZonePending->GeometryGeneration = m_GeometryGeneration;
 				m_ZonePending->SettingsGeneration = m_SettingsGeneration;
 				state.Attempted = true;
-				state.Valid = false;
+				if (!measured)
+					state.Valid = false;
+				state.SinceMeasure = 0;
 				state.GeometryGeneration = m_GeometryGeneration;
 				state.SettingsGeneration = m_SettingsGeneration;
 				m_NextZone = (firstZone + i + 1) % zones.size();
@@ -577,8 +583,9 @@ namespace Lux
 		{
 			auto& state = found->second;
 			const auto& job = *m_ZonePending;
+			// Geometry that moved during the job does not discard it, or continuous motion would starve the zone.
 			if (state.Position.X == job.Position.X && state.Position.Y == job.Position.Y && state.Position.Z == job.Position.Z &&
-				job.GeometryGeneration == m_GeometryGeneration && job.SettingsGeneration == m_SettingsGeneration)
+				job.SettingsGeneration == m_SettingsGeneration)
 			{
 				if (job.Error == Soundwave::EvaluationError::None)
 				{
@@ -592,6 +599,7 @@ namespace Lux
 					if (state.LastError != job.Error)
 						LUX_CORE_ERROR_TAG("Audio", "Soundwave zone {} measurement failed (error {})",
 							static_cast<uint64_t>(job.Entity), static_cast<uint32_t>(job.Error));
+					state.Valid = false;
 					state.LastError = job.Error;
 				}
 			}

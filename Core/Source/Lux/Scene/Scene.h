@@ -519,6 +519,21 @@ namespace Lux {
 		std::unordered_set<UUID> m_PendingScriptCreates;
 
 		mutable std::unordered_set<entt::entity> m_InactiveEntities;
+		// What SyncRenderSceneMirror last computed each static-mesh entity's world transform from, in sync order. An
+		// entity whose local transform and parent's world matrix are bit-identical keeps its matrix instead of
+		// rebuilding it; nothing is marked dirty by writers, so no change can be missed. Checked by value (entity ID
+		// and inputs), so it stays correct when two render scenes sync this scene in turn.
+		struct SyncTransformSnapshot
+		{
+			uint64_t EntityID = 0;
+			glm::vec3 Translation{ 0.0f };
+			glm::quat Rotation{ 1.0f, 0.0f, 0.0f, 0.0f };
+			glm::vec3 Scale{ 1.0f };
+			bool HasParent = false;
+			glm::mat4 Parent{ 1.0f };
+			glm::mat4 World{ 1.0f };
+		};
+		mutable std::vector<SyncTransformSnapshot> m_SyncTransformCache;
 
 		// Live particles per ParticleSystemComponent entity: runtime state, never serialized or copied.
 		std::unordered_map<UUID, Particles::State> m_ParticleStates;
