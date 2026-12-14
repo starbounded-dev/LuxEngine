@@ -71,7 +71,7 @@ namespace Lux
 			}
 
 			Ref<Asset> asset;
-			if (AssetImporter::TryLoadData(metadata, asset) && asset)
+			if (AssetImporter::TryLoadDataOffThread(metadata, asset) && asset)
 				asset->Handle = metadata.Handle;
 
 			{

@@ -14,6 +14,7 @@
 #include "Lux/Renderer/VertexBuffer.h"
 #include "Lux/Renderer/RHI/DescriptorSetGroup.h"
 
+#include <atomic>
 #include <vector>
 #include <glm/glm.hpp>
 
@@ -43,6 +44,7 @@ namespace Lux {
 		// Orthonormalizes the frame (Gram-Schmidt on the tangent), keeps the binormal's handedness,
 		// and builds a tangent from the normal alone when the vertex has none.
 		explicit PackedVertex(const Vertex& vertex);
+		glm::vec3 GetNormal() const;
 	};
 	static_assert(sizeof(PackedVertex) == 28, "PackedVertex must match the mesh vertex layout and MESH_VERTEX_STRIDE");
 
@@ -262,6 +264,7 @@ namespace Lux {
 		const std::vector<Submesh>& GetSubmeshes() const { return m_Submeshes; }
 
 		const std::vector<Vertex>& GetVertices() const { return m_Vertices; }
+		const std::vector<PackedVertex>& GetPackedCPUVertices() const { return m_PackedCPUVertices; }
 		const std::vector<Index>& GetIndices() const { return m_Indices; }
 		uint32_t GetSubmeshLODCount(uint32_t submeshIndex) const;
 		SubmeshLOD GetSubmeshLOD(uint32_t submeshIndex, uint32_t lodIndex) const;
@@ -275,17 +278,16 @@ namespace Lux {
 		// be built (logged once per layout) or the buffers are not there yet.
 		BoundDescriptorSet RT_GetOrCreateMeshletSet(const RHIShader& shader);
 
-		// CPU-side position access that works whether or not the full vertex
-		// array was compacted away (the standalone runtime keeps positions only —
-		// physics cooking is the sole CPU consumer and reads positions + indices).
-		size_t GetVertexCount() const { return m_Vertices.empty() ? m_CollisionPositions.size() : m_Vertices.size(); }
-		glm::vec3 GetVertexPosition(size_t index) const { return m_Vertices.empty() ? m_CollisionPositions[index] : m_Vertices[index].Position; }
+		// Physics cooking and acoustic queries use positions regardless of the CPU representation.
+		size_t GetVertexCount() const;
+		glm::vec3 GetVertexPosition(size_t index) const;
 
-		// When retention is disabled (set once at startup by the standalone
-		// runtime), CompactCPUGeometry frees the full CPU vertex array after GPU
-		// upload, keeping positions + indices for physics. The editor retains
-		// everything (mesh export/serialization reads the full vertices).
-		static void SetRetainFullCPUGeometry(bool retain) { s_RetainFullCPUGeometry = retain; }
+		enum class CPUGeometryRetention { Full, Packed, PositionsOnly };
+		// The standalone player chooses a representation before loading project assets.
+		static void SetCPUGeometryRetention(CPUGeometryRetention mode) { s_CPUGeometryRetention = mode; }
+		// Capture override for repairing overlapping UVs on source imports. Authored import settings are per mesh source.
+		static void SetAutoUnwrapLightmapUVs(bool enable) { s_AutoUnwrapLightmapUVs.store(enable, std::memory_order_relaxed); }
+		static bool GetAutoUnwrapLightmapUVs() { return s_AutoUnwrapLightmapUVs.load(std::memory_order_relaxed); }
 		// Where BuildRenderGeometry keeps generated LODs between loads, keyed by the geometry's contents
 		// (the editor sets the open project's Cache/Geometry); empty, the default, means no cache. Any thread.
 		static void SetGeometryCacheDirectory(const std::filesystem::path& directory);
@@ -363,10 +365,13 @@ namespace Lux {
 
 		inline static bool s_BuildMeshlets = false;
 
-		// Positions-only fallback populated by CompactCPUGeometry when m_Vertices
-		// is released (runtime); read via GetVertexPosition/GetVertexCount.
+		// A player that can trace rays retains the packed render vertices for BLAS inputs.
+		// Other players keep only positions for physics and acoustic queries.
+		std::vector<PackedVertex> m_PackedCPUVertices;
 		std::vector<glm::vec3> m_CollisionPositions;
-		static bool s_RetainFullCPUGeometry;
+		static CPUGeometryRetention s_CPUGeometryRetention;
+		static std::atomic_bool s_AutoUnwrapLightmapUVs;
+		void UnwrapLightmapUVs(bool onlyOverlapping);
 
 		std::vector<BoneInfluence> m_BoneInfluences; // empty, or one per vertex
 		std::vector<BoneInfo> m_BoneInfo;

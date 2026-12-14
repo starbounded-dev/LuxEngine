@@ -38,7 +38,9 @@ namespace Lux
 
 #include "Lux/EntryPoint.h"
 #include "Lux/Renderer/Mesh.h"
+#include "Lux/Renderer/RHI/RHIDevice.h"
 #include "Lux/Renderer/Renderer.h"
+#include "Lux/Renderer/Shader.h"
 #include "Lux/Utilities/CommandLineParser.h"
 #include "Lux/Utilities/FileSystem.h"
 #include "Lux/Core/ApplicationSettings.h"
@@ -151,9 +153,9 @@ namespace Lux
 		{
 			s_IsRuntime = true;
 
-			// The runtime never exports/serializes meshes, so meshes keep only
-			// positions + indices on the CPU (physics cooking) after GPU upload.
-			MeshSource::SetRetainFullCPUGeometry(false);
+			const bool canTraceRays = ShaderCompiler::IsAvailable() && RHIDevice::SupportsRayQuery();
+			MeshSource::SetCPUGeometryRetention(canTraceRays
+				? MeshSource::CPUGeometryRetention::Packed : MeshSource::CPUGeometryRetention::PositionsOnly);
 		}
 
 		void OnInit() override

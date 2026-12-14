@@ -13,6 +13,7 @@
 #include "Lux/Renderer/RHI/CommandBufferPool.h"
 #include "Lux/Renderer/RHI/RHIDevice.h"
 #include "Lux/Renderer/RHI/RHIQueueTimeline.h"
+#include "Lux/Renderer/RHI/RHISwapChain.h"
 
 #include <cstring>
 #include <unordered_map>
@@ -243,7 +244,11 @@ namespace Lux {
 
 		if (!m_TimerQueryStack.empty())
 		{
-			LUX_CORE_WARN_TAG("Renderer", "{}: timer query '{}' was not ended", m_DebugName, m_TimerQueryStack.back().first);
+			const auto* timer = m_TimerQueryStack.back().first;
+			if (timer)
+				LUX_CORE_WARN_TAG("Renderer", "{}: timer query '{}' was not ended", m_DebugName, timer->first);
+			else
+				LUX_CORE_WARN_TAG("Renderer", "{}: an unmeasured timer query was not ended", m_DebugName);
 			m_TimerQueryStack.clear();
 		}
 		if (m_ActiveQuerySlot)
@@ -308,24 +313,25 @@ namespace Lux {
 		return RT_BeginNRISegment();
 	}
 
-	void RenderCommandBuffer::RT_WriteBuffer(const NRIBuffer& buffer, const void* data, uint64_t size, uint64_t offset)
+	bool RenderCommandBuffer::RT_WriteBuffer(const NRIBuffer& buffer, const void* data, uint64_t size, uint64_t offset)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		if (!buffer || !data || size == 0)
-			return;
+			return false;
 
 		// vkCmdCopyBuffer takes any offset; 16 keeps the staged data vector-aligned.
 		const StagingStream::Allocation source = m_Staging.Write(data, size, 16);
 		if (!source)
-			return;
+			return false;
 
 		RT_RequireBufferState(buffer.GetTracked(), ResourceState::CopyDest);
 		nri::CommandBuffer* commandBuffer = RT_BeginNRITransfer();
 		if (!commandBuffer)
-			return;
+			return false;
 
 		RHIDevice::API().CmdCopyBuffer(*commandBuffer, *buffer.Get(), offset, *source.Buffer, source.Offset, size);
 		RT_EndNRISegment();
+		return true;
 	}
 
 	bool RenderCommandBuffer::RT_BeginNRIRenderPass(const NRIRenderPassDesc& desc, std::string_view name, const nri::Viewport& viewport, const nri::Rect& scissor, const nri::ShadingRateDesc& shadingRate)
@@ -591,9 +597,10 @@ namespace Lux {
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		LUX_CORE_ASSERT(desc.PipelineLayout && desc.Pipeline);
-		RT_SuspendNRIRendering("a compute dispatch");
+		RT_SuspendNRIRendering("a shader dispatch");
 
-		RT_BeginRequirements(RequiredBindPoint::Compute);
+		RT_BeginRequirements(desc.RayTracing ? RequiredBindPoint::RayTracing : RequiredBindPoint::Compute);
+		const nri::BindPoint bindPoint = desc.RayTracing ? nri::BindPoint::RAY_TRACING : nri::BindPoint::COMPUTE;
 		for (uint32_t setIndex = 0; setIndex < desc.DescriptorSets.size(); setIndex++)
 			RT_RequireSet(setIndex, desc.DescriptorSets[setIndex]);
 
@@ -603,7 +610,7 @@ namespace Lux {
 			return nullptr;
 
 		const NRIInterface& api = RHIDevice::API();
-		api.CmdSetPipelineLayout(*commandBuffer, nri::BindPoint::COMPUTE, *desc.PipelineLayout);
+		api.CmdSetPipelineLayout(*commandBuffer, bindPoint, *desc.PipelineLayout);
 		api.CmdSetPipeline(*commandBuffer, *desc.Pipeline);
 		for (uint32_t setIndex = 0; setIndex < desc.DescriptorSets.size(); setIndex++)
 		{
@@ -613,7 +620,7 @@ namespace Lux {
 			nri::SetDescriptorSetDesc setDesc = {};
 			setDesc.setIndex = setIndex;
 			setDesc.descriptorSet = desc.DescriptorSets[setIndex].Set;
-			setDesc.bindPoint = nri::BindPoint::COMPUTE;
+			setDesc.bindPoint = bindPoint;
 			api.CmdSetDescriptorSet(*commandBuffer, setDesc);
 		}
 
@@ -623,7 +630,7 @@ namespace Lux {
 			rootConstants.rootConstantIndex = 0;
 			rootConstants.data = desc.RootConstants;
 			rootConstants.size = desc.RootConstantsSize;
-			rootConstants.bindPoint = nri::BindPoint::COMPUTE;
+			rootConstants.bindPoint = bindPoint;
 			api.CmdSetRootConstants(*commandBuffer, rootConstants);
 		}
 		return commandBuffer;
@@ -695,10 +702,11 @@ namespace Lux {
 		RHIDevice::API().CmdSetRootConstants(*m_NRICommandBuffer, rootConstants);
 	}
 
-	void RenderCommandBuffer::RT_Submit(nri::Fence* waitSemaphore)
+	void RenderCommandBuffer::RT_Submit(RHISwapChain* swapchain)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		LUX_CORE_ASSERT(!m_Recording, "RT_Submit inside RT_Begin/RT_End ({})", m_DebugName);
+		LUX_CORE_ASSERT(!swapchain || m_Queue == GPUQueue::Graphics, "Swapchain work must submit on the graphics queue");
 
 		// Flush batched resource uploads first: anything this command list may
 		// consume (mesh buffers, texture data) must reach the queue ahead of it.
@@ -718,8 +726,7 @@ namespace Lux {
 		RHIQueueTimeline::Submission submission;
 		if (commandBuffer)
 			submission.CommandBuffers = { &commandBuffer, 1 };
-		submission.WaitSemaphore = waitSemaphore;
-		const uint64_t value = RHIQueueTimeline::Submit(m_Queue, submission);
+		const uint64_t value = swapchain ? swapchain->RT_Submit(commandBuffer) : RHIQueueTimeline::Submit(m_Queue, submission);
 		if (commandBuffer && value)
 			m_CommandBuffers->MarkSubmitted(*commandBuffer, value);
 		// The value another queue waits for (Renderer::QueueWaitForCommandList).
@@ -740,13 +747,18 @@ namespace Lux {
 	// Labels and checkpoints are legal inside rendering, so markers do not close an NRI scope.
 	void RenderCommandBuffer::RT_BeginMarker(const std::string& label)
 	{
+		RT_BeginMarker(label.c_str(), label.size());
+	}
+
+	void RenderCommandBuffer::RT_BeginMarker(const char* label, size_t size)
+	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		if (!m_NRICommandBuffer)
 			return;
 		const NRIInterface& api = RHIDevice::API();
-		api.CmdBeginAnnotation(*m_NRICommandBuffer, label.c_str(), nri::BGRA_UNUSED);
+		api.CmdBeginAnnotation(*m_NRICommandBuffer, label, nri::BGRA_UNUSED);
 		if (Aftermath::IsEnabled())
-			Aftermath::SetCheckpoint(static_cast<VkCommandBuffer>(api.GetCommandBufferNativeObject(m_NRICommandBuffer)), label);
+			Aftermath::SetCheckpoint(static_cast<VkCommandBuffer>(api.GetCommandBufferNativeObject(m_NRICommandBuffer)), std::string_view(label, size));
 	}
 
 	void RenderCommandBuffer::RT_EndMarker()
@@ -1008,20 +1020,33 @@ namespace Lux {
 		}
 
 		// A timer used more than once in the frame reports its total.
-		std::unordered_map<std::string_view, float> frameTimers;
-		for (const QueryTimer& timer : slot.Timers)
-			frameTimers[timer.Name] += elapsed(timer.BeginTimestamp, timer.EndTimestamp);
-		for (const auto& [name, time] : frameTimers)
+		if (!slot.Timers.empty())
 		{
-			auto [it, inserted] = m_NamedTimerQueryResults.try_emplace(std::string(name), time);
-			if (!inserted)
-				it->second = time * kGPUTimeSmoothing + it->second * (1.0f - kGPUTimeSmoothing);
+			const std::lock_guard lock(m_NamedTimerQueryMutex);
+			for (const QueryTimer& timer : slot.Timers)
+			{
+				auto& result = *timer.Result;
+				if (!result.Pending)
+				{
+					m_PendingNamedTimers.push_back(&result);
+					result.Pending = true;
+				}
+				result.FrameTotal += elapsed(timer.BeginTimestamp, timer.EndTimestamp);
+			}
+			for (NamedTimerQueryResult* result : m_PendingNamedTimers)
+			{
+				result->Time = result->HasSample ? result->FrameTotal * kGPUTimeSmoothing + result->Time * (1.0f - kGPUTimeSmoothing) : result->FrameTotal;
+				result->HasSample = true;
+				result->FrameTotal = 0.0f;
+				result->Pending = false;
+			}
+			m_PendingNamedTimers.clear();
 		}
 
 		api.UnmapBuffer(*slot.Results);
 	}
 
-	void RenderCommandBuffer::RT_BeginTimerQuery(const std::string& name)
+	void RenderCommandBuffer::RT_BeginTimerQuery(std::string_view name)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		if (!m_ActiveQuerySlot)
@@ -1030,9 +1055,19 @@ namespace Lux {
 		// Timestamps are legal inside rendering, so a timer does not split an NRI render pass. One
 		// timestamp stays free for each open timer's end.
 		QuerySlot& slot = *m_ActiveQuerySlot;
+		NamedTimerQueryMap::value_type* entry = nullptr;
 		uint32_t begin = UINT32_MAX;
 		if (slot.TimestampCount + 2 + m_TimerQueryStack.size() <= k_MaxTimestamps)
 		{
+			// Only the render thread inserts names. Hits are reads on both threads.
+			auto it = m_NamedTimerQueryResults.find(name);
+			if (it == m_NamedTimerQueryResults.end())
+			{
+				const std::lock_guard lock(m_NamedTimerQueryMutex);
+				it = m_NamedTimerQueryResults.try_emplace(std::string(name)).first;
+			}
+			// The node stays valid through rehashes and until all query slots are destroyed.
+			entry = &*it;
 			begin = slot.TimestampCount++;
 			RHIDevice::API().CmdEndQuery(*m_NRICommandBuffer, *slot.Timestamps, begin);
 		}
@@ -1051,12 +1086,12 @@ namespace Lux {
 				tracyContext,
 				uint32_t(__LINE__), __FILE__, std::strlen(__FILE__),
 				m_DebugName.c_str(), m_DebugName.size(),
-				name.c_str(), name.size(),
+				name.data(), name.size(),
 				vkCommandBuffer, true));
 		}
 #endif
 
-		m_TimerQueryStack.emplace_back(name, begin);
+		m_TimerQueryStack.emplace_back(entry, begin);
 	}
 
 	void RenderCommandBuffer::RT_EndTimerQuery()
@@ -1071,11 +1106,11 @@ namespace Lux {
 			return;
 		}
 
-		auto [name, begin] = std::move(m_TimerQueryStack.back());
+		const auto [entry, begin] = m_TimerQueryStack.back();
 		m_TimerQueryStack.pop_back();
 
 #if LUX_ENABLE_PROFILING
-		// Popped alongside the name, so the two stacks stay in step. Destroying the scope writes
+		// Popped alongside the timer, so the two stacks stay in step. Destroying the scope writes
 		// the closing timestamp.
 		if (!m_TracyGPUZones.empty())
 			m_TracyGPUZones.pop_back();
@@ -1087,20 +1122,35 @@ namespace Lux {
 		QuerySlot& slot = *m_ActiveQuerySlot;
 		const uint32_t end = slot.TimestampCount++;
 		RHIDevice::API().CmdEndQuery(*m_NRICommandBuffer, *slot.Timestamps, end);
-		slot.Timers.push_back({ std::move(name), begin, end });
+		slot.Timers.push_back({ &entry->second, begin, end });
 	}
 
-	float RenderCommandBuffer::GetTimerQueryTime(const std::string& name) const
+	float RenderCommandBuffer::GetTimerQueryTime(std::string_view name) const
+	{
+		float time = 0.0f;
+		const TimerQueryReadback request{ name, time };
+		ReadTimerQueryTimes(std::span(&request, 1));
+		return time;
+	}
+
+	void RenderCommandBuffer::ReadTimerQueryTimes(std::span<const TimerQueryReadback> requests) const
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
-		if (m_QueryEnabled)
+		if (requests.empty())
+			return;
+		if (!m_QueryEnabled)
 		{
-			auto it = m_NamedTimerQueryResults.find(name);
-			if (it != m_NamedTimerQueryResults.end())
-				return it->second;
+			for (const auto& request : requests)
+				request.Time = 0.0f;
+			return;
 		}
 
-		return 0.0f;
+		const std::lock_guard lock(m_NamedTimerQueryMutex);
+		for (const auto& request : requests)
+		{
+			const auto it = m_NamedTimerQueryResults.find(request.Name);
+			request.Time = it != m_NamedTimerQueryResults.end() ? it->second.Time : 0.0f;
+		}
 	}
 
 	void RenderCommandBuffer::LockQueue()

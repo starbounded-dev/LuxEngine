@@ -1,0 +1,809 @@
+FormatVersion: 1
+Scene: PT_FogArcade
+PostProcess:
+  ExposureMode: 0
+  Exposure: 1
+  Tonemap: 1
+  HeightFog:
+    Enabled: true
+    Density: 0.08
+    ReferenceHeight: 0
+    HeightFalloff: 0.24
+    StartDistance: 3
+    MaxDistance: 45
+    Colour: [0.18, 0.28, 0.42]
+PathTracing:
+  Enabled: false
+  MaxBounces: 4
+  TargetSamples: 64
+Entities:
+  - Entity: 17400000000002001
+    TagComponent:
+      Tag: Sample Camera
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 2.7, 9.2]
+      Rotation: [-0.07, 0, 0]
+      Scale: [1, 1, 1]
+    CameraComponent:
+      Camera:
+        ProjectionType: 0
+        PerspectiveFOV: 45
+        PerspectiveNear: 0.1
+        PerspectiveFar: 120
+        OrthographicSize: 10
+        OrthographicNear: 0.1
+        OrthographicFar: 120
+      Primary: true
+      FixedAspectRatio: false
+  - Entity: 17400000000002002
+    TagComponent:
+      Tag: Sky
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    SkyLightComponent:
+      EnvironmentMap: Environment/pink_sunrise_4k.hdr
+      Intensity: 0.55
+      Lod: 0
+      DynamicSky: false
+  - Entity: 17400000000002003
+    TagComponent:
+      Tag: Arcade floor
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, -0.13, -13.0]
+      Rotation: [0, 0, 0]
+      Scale: [10.6, 0.26, 53.0]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/RenderFeatures/RF_Ground.lmat
+      Visible: true
+  - Entity: 17400000000002004
+    TagComponent:
+      Tag: Low sun
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0, 0]
+      Rotation: [-0.45, -0.65, 0]
+      Scale: [1, 1, 1]
+    DirectionalLightComponent:
+      Intensity: 2.1
+      Radiance: [1, 0.72, 0.48]
+      Unit: 0
+      CastShadows: true
+      SoftShadows: true
+      LightSize: 0.4
+      ShadowAmount: 1
+      ShadowDistance: 75
+  - Entity: 17400000000002005
+    TagComponent:
+      Tag: Bay 1 left pier
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-3.6, 2.2, 1.0]
+      Rotation: [0, 0, 0]
+      Scale: [0.7, 4.4, 0.75]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000002006
+    TagComponent:
+      Tag: Bay 1 left base
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-3.6, 0.24, 1.0]
+      Rotation: [0, 0, 0]
+      Scale: [1.0, 0.48, 1.08]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/RenderFeatures/RF_Stand.lmat
+      Visible: true
+  - Entity: 17400000000002007
+    TagComponent:
+      Tag: Bay 1 left marker
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-3.1, 1.9, 1.0]
+      Rotation: [0, 0, 0]
+      Scale: [0.08, 0.35, 0.35]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_ReflectionEmitter.lmat
+      Visible: true
+  - Entity: 17400000000002008
+    TagComponent:
+      Tag: Bay 1 right pier
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [3.6, 2.2, 1.0]
+      Rotation: [0, 0, 0]
+      Scale: [0.7, 4.4, 0.75]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000002009
+    TagComponent:
+      Tag: Bay 1 right base
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [3.6, 0.24, 1.0]
+      Rotation: [0, 0, 0]
+      Scale: [1.0, 0.48, 1.08]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/RenderFeatures/RF_Stand.lmat
+      Visible: true
+  - Entity: 17400000000002010
+    TagComponent:
+      Tag: Bay 1 right marker
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [3.1, 1.9, 1.0]
+      Rotation: [0, 0, 0]
+      Scale: [0.08, 0.35, 0.35]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_ReflectionEmitter.lmat
+      Visible: true
+  - Entity: 17400000000002011
+    TagComponent:
+      Tag: Bay 1 lintel
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 4.28, 1.0]
+      Rotation: [0, 0, 0]
+      Scale: [7.8, 0.52, 0.8]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000002012
+    TagComponent:
+      Tag: Bay 1 distance tile
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0.015, 1.0]
+      Rotation: [0, 0, 0]
+      Scale: [7.3, 0.03, 0.2]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000002013
+    TagComponent:
+      Tag: Bay 2 left pier
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-3.6, 2.2, -5.0]
+      Rotation: [0, 0, 0]
+      Scale: [0.7, 4.4, 0.75]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000002014
+    TagComponent:
+      Tag: Bay 2 left base
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-3.6, 0.24, -5.0]
+      Rotation: [0, 0, 0]
+      Scale: [1.0, 0.48, 1.08]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/RenderFeatures/RF_Stand.lmat
+      Visible: true
+  - Entity: 17400000000002015
+    TagComponent:
+      Tag: Bay 2 left marker
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-3.1, 1.9, -5.0]
+      Rotation: [0, 0, 0]
+      Scale: [0.08, 0.35, 0.35]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_ReflectionEmitter.lmat
+      Visible: true
+  - Entity: 17400000000002016
+    TagComponent:
+      Tag: Bay 2 right pier
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [3.6, 2.2, -5.0]
+      Rotation: [0, 0, 0]
+      Scale: [0.7, 4.4, 0.75]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000002017
+    TagComponent:
+      Tag: Bay 2 right base
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [3.6, 0.24, -5.0]
+      Rotation: [0, 0, 0]
+      Scale: [1.0, 0.48, 1.08]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/RenderFeatures/RF_Stand.lmat
+      Visible: true
+  - Entity: 17400000000002018
+    TagComponent:
+      Tag: Bay 2 right marker
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [3.1, 1.9, -5.0]
+      Rotation: [0, 0, 0]
+      Scale: [0.08, 0.35, 0.35]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_ReflectionEmitter.lmat
+      Visible: true
+  - Entity: 17400000000002019
+    TagComponent:
+      Tag: Bay 2 lintel
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 4.28, -5.0]
+      Rotation: [0, 0, 0]
+      Scale: [7.8, 0.52, 0.8]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000002020
+    TagComponent:
+      Tag: Bay 2 distance tile
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0.015, -5.0]
+      Rotation: [0, 0, 0]
+      Scale: [7.3, 0.03, 0.2]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000002021
+    TagComponent:
+      Tag: Bay 3 left pier
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-3.6, 2.2, -11.0]
+      Rotation: [0, 0, 0]
+      Scale: [0.7, 4.4, 0.75]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000002022
+    TagComponent:
+      Tag: Bay 3 left base
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-3.6, 0.24, -11.0]
+      Rotation: [0, 0, 0]
+      Scale: [1.0, 0.48, 1.08]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/RenderFeatures/RF_Stand.lmat
+      Visible: true
+  - Entity: 17400000000002023
+    TagComponent:
+      Tag: Bay 3 left marker
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-3.1, 1.9, -11.0]
+      Rotation: [0, 0, 0]
+      Scale: [0.08, 0.35, 0.35]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_ReflectionEmitter.lmat
+      Visible: true
+  - Entity: 17400000000002024
+    TagComponent:
+      Tag: Bay 3 right pier
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [3.6, 2.2, -11.0]
+      Rotation: [0, 0, 0]
+      Scale: [0.7, 4.4, 0.75]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000002025
+    TagComponent:
+      Tag: Bay 3 right base
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [3.6, 0.24, -11.0]
+      Rotation: [0, 0, 0]
+      Scale: [1.0, 0.48, 1.08]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/RenderFeatures/RF_Stand.lmat
+      Visible: true
+  - Entity: 17400000000002026
+    TagComponent:
+      Tag: Bay 3 right marker
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [3.1, 1.9, -11.0]
+      Rotation: [0, 0, 0]
+      Scale: [0.08, 0.35, 0.35]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_ReflectionEmitter.lmat
+      Visible: true
+  - Entity: 17400000000002027
+    TagComponent:
+      Tag: Bay 3 lintel
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 4.28, -11.0]
+      Rotation: [0, 0, 0]
+      Scale: [7.8, 0.52, 0.8]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000002028
+    TagComponent:
+      Tag: Bay 3 distance tile
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0.015, -11.0]
+      Rotation: [0, 0, 0]
+      Scale: [7.3, 0.03, 0.2]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000002029
+    TagComponent:
+      Tag: Bay 4 left pier
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-3.6, 2.2, -17.0]
+      Rotation: [0, 0, 0]
+      Scale: [0.7, 4.4, 0.75]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000002030
+    TagComponent:
+      Tag: Bay 4 left base
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-3.6, 0.24, -17.0]
+      Rotation: [0, 0, 0]
+      Scale: [1.0, 0.48, 1.08]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/RenderFeatures/RF_Stand.lmat
+      Visible: true
+  - Entity: 17400000000002031
+    TagComponent:
+      Tag: Bay 4 left marker
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-3.1, 1.9, -17.0]
+      Rotation: [0, 0, 0]
+      Scale: [0.08, 0.35, 0.35]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_ReflectionEmitter.lmat
+      Visible: true
+  - Entity: 17400000000002032
+    TagComponent:
+      Tag: Bay 4 right pier
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [3.6, 2.2, -17.0]
+      Rotation: [0, 0, 0]
+      Scale: [0.7, 4.4, 0.75]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000002033
+    TagComponent:
+      Tag: Bay 4 right base
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [3.6, 0.24, -17.0]
+      Rotation: [0, 0, 0]
+      Scale: [1.0, 0.48, 1.08]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/RenderFeatures/RF_Stand.lmat
+      Visible: true
+  - Entity: 17400000000002034
+    TagComponent:
+      Tag: Bay 4 right marker
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [3.1, 1.9, -17.0]
+      Rotation: [0, 0, 0]
+      Scale: [0.08, 0.35, 0.35]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_ReflectionEmitter.lmat
+      Visible: true
+  - Entity: 17400000000002035
+    TagComponent:
+      Tag: Bay 4 lintel
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 4.28, -17.0]
+      Rotation: [0, 0, 0]
+      Scale: [7.8, 0.52, 0.8]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000002036
+    TagComponent:
+      Tag: Bay 4 distance tile
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0.015, -17.0]
+      Rotation: [0, 0, 0]
+      Scale: [7.3, 0.03, 0.2]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000002037
+    TagComponent:
+      Tag: Bay 5 left pier
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-3.6, 2.2, -23.0]
+      Rotation: [0, 0, 0]
+      Scale: [0.7, 4.4, 0.75]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000002038
+    TagComponent:
+      Tag: Bay 5 left base
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-3.6, 0.24, -23.0]
+      Rotation: [0, 0, 0]
+      Scale: [1.0, 0.48, 1.08]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/RenderFeatures/RF_Stand.lmat
+      Visible: true
+  - Entity: 17400000000002039
+    TagComponent:
+      Tag: Bay 5 left marker
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-3.1, 1.9, -23.0]
+      Rotation: [0, 0, 0]
+      Scale: [0.08, 0.35, 0.35]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_ReflectionEmitter.lmat
+      Visible: true
+  - Entity: 17400000000002040
+    TagComponent:
+      Tag: Bay 5 right pier
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [3.6, 2.2, -23.0]
+      Rotation: [0, 0, 0]
+      Scale: [0.7, 4.4, 0.75]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000002041
+    TagComponent:
+      Tag: Bay 5 right base
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [3.6, 0.24, -23.0]
+      Rotation: [0, 0, 0]
+      Scale: [1.0, 0.48, 1.08]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/RenderFeatures/RF_Stand.lmat
+      Visible: true
+  - Entity: 17400000000002042
+    TagComponent:
+      Tag: Bay 5 right marker
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [3.1, 1.9, -23.0]
+      Rotation: [0, 0, 0]
+      Scale: [0.08, 0.35, 0.35]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_ReflectionEmitter.lmat
+      Visible: true
+  - Entity: 17400000000002043
+    TagComponent:
+      Tag: Bay 5 lintel
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 4.28, -23.0]
+      Rotation: [0, 0, 0]
+      Scale: [7.8, 0.52, 0.8]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000002044
+    TagComponent:
+      Tag: Bay 5 distance tile
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0.015, -23.0]
+      Rotation: [0, 0, 0]
+      Scale: [7.3, 0.03, 0.2]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000002045
+    TagComponent:
+      Tag: Bay 6 left pier
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-3.6, 2.2, -29.0]
+      Rotation: [0, 0, 0]
+      Scale: [0.7, 4.4, 0.75]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000002046
+    TagComponent:
+      Tag: Bay 6 left base
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-3.6, 0.24, -29.0]
+      Rotation: [0, 0, 0]
+      Scale: [1.0, 0.48, 1.08]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/RenderFeatures/RF_Stand.lmat
+      Visible: true
+  - Entity: 17400000000002047
+    TagComponent:
+      Tag: Bay 6 left marker
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-3.1, 1.9, -29.0]
+      Rotation: [0, 0, 0]
+      Scale: [0.08, 0.35, 0.35]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_ReflectionEmitter.lmat
+      Visible: true
+  - Entity: 17400000000002048
+    TagComponent:
+      Tag: Bay 6 right pier
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [3.6, 2.2, -29.0]
+      Rotation: [0, 0, 0]
+      Scale: [0.7, 4.4, 0.75]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000002049
+    TagComponent:
+      Tag: Bay 6 right base
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [3.6, 0.24, -29.0]
+      Rotation: [0, 0, 0]
+      Scale: [1.0, 0.48, 1.08]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/RenderFeatures/RF_Stand.lmat
+      Visible: true
+  - Entity: 17400000000002050
+    TagComponent:
+      Tag: Bay 6 right marker
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [3.1, 1.9, -29.0]
+      Rotation: [0, 0, 0]
+      Scale: [0.08, 0.35, 0.35]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_ReflectionEmitter.lmat
+      Visible: true
+  - Entity: 17400000000002051
+    TagComponent:
+      Tag: Bay 6 lintel
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 4.28, -29.0]
+      Rotation: [0, 0, 0]
+      Scale: [7.8, 0.52, 0.8]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000002052
+    TagComponent:
+      Tag: Bay 6 distance tile
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0.015, -29.0]
+      Rotation: [0, 0, 0]
+      Scale: [7.3, 0.03, 0.2]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true

@@ -15,7 +15,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <vector>
 
 namespace Lux {
 
@@ -55,6 +54,9 @@ namespace Lux {
 			const float rowHeight = ImGui::GetFrameHeight();
 			const ImVec2 p0 = ImGui::GetCursorScreenPos();
 			ImGui::InvisibleButton(name, ImVec2(rowWidth, rowHeight));
+			if (!ImGui::IsItemVisible())
+				return;
+
 			const ImVec2 p1 = ImVec2(p0.x + rowWidth, p0.y + rowHeight);
 
 			ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -71,6 +73,21 @@ namespace Lux {
 			std::snprintf(valueBuffer, sizeof(valueBuffer), "%.3f ms", ms);
 			const float valueWidth = ImGui::CalcTextSize(valueBuffer).x;
 			dl->AddText(ImVec2(p1.x - valueWidth - 8.0f, textY), Colors::Theme::textBrighter, valueBuffer);
+		}
+
+		template<typename DrawRow>
+		void DrawProfilerRows(size_t rowCount, DrawRow drawRow)
+		{
+			ImGuiListClipper clipper;
+			clipper.Begin(static_cast<int>(rowCount));
+			while (clipper.Step())
+			{
+				for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
+				{
+					drawRow(static_cast<size_t>(row));
+					ImGui::Spacing();
+				}
+			}
 		}
 
 		// A plain label/value row for a 2-column stretch table (counts, memory sizes).
@@ -132,25 +149,26 @@ namespace Lux {
 		const auto& zones = app.GetProfilerPreviousFrameData();
 		if (!zones.empty())
 		{
-			std::vector<std::pair<const char*, float>> sorted;
+			auto& sorted = m_SortedCPUZones;
 			sorted.reserve(zones.size());
+			float zoneMax = 0.0f;
 			for (const auto& [name, data] : zones)
+			{
 				sorted.emplace_back(name, data.Time);
+				zoneMax = std::max(zoneMax, data.Time);
+			}
 			std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
 
 			ImGui::Spacing();
 			ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Colors::Theme::textDarker), "Instrumented Zones");
 			ImGui::Spacing();
 
-			float zoneMax = 0.0f;
-			for (const auto& [name, ms] : sorted)
-				zoneMax = std::max(zoneMax, ms);
-
-			for (const auto& [name, ms] : sorted)
+			DrawProfilerRows(sorted.size(), [&](size_t row)
 			{
+				const auto& [name, ms] = sorted[row];
 				TimingRow(name, ms, zoneMax, Colors::Theme::accentTabActive);
-				ImGui::Spacing();
-			}
+			});
+			sorted.clear();
 		}
 	}
 
@@ -165,7 +183,7 @@ namespace Lux {
 			return;
 
 		// Sort passes by GPU time, skipping inactive/zero-cost ones (RenderGraph skips disabled passes).
-		std::vector<const SceneRenderer::PassProfile*> passes;
+		auto& passes = m_SortedGPUPasses;
 		passes.reserve(stats.PassProfiles.size());
 		for (const SceneRenderer::PassProfile& p : stats.PassProfiles)
 		{
@@ -184,11 +202,12 @@ namespace Lux {
 		}
 
 		const float maxMs = passes.front()->GPUTime;
-		for (const SceneRenderer::PassProfile* p : passes)
+		DrawProfilerRows(passes.size(), [&](size_t row)
 		{
-			TimingRow(p->Name, p->GPUTime, maxMs, Colors::Theme::titlebarOrange);
-			ImGui::Spacing();
-		}
+			const auto* pass = passes[row];
+			TimingRow(pass->Name, pass->GPUTime, maxMs, Colors::Theme::titlebarOrange);
+		});
+		passes.clear();
 
 		if (ImGui::CollapsingHeader(LUX_ICON_BAR_CHART "  Pipeline Statistics"))
 		{

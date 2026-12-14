@@ -9,9 +9,13 @@
 #include "Lux/ImGui/ImGuiWidgets.h"
 #include "Lux/ImGui/PanelControls.h"
 #include "Lux/Core/Events/KeyEvent.h"
+#include "Lux/Editor/EditorStack.h"
 #include "Lux/Editor/FontAwesome.h"
 #include "Lux/Project/Project.h"
 #include "Lux/Renderer/Renderer.h"
+#include "Lux/Renderer/Shader.h"
+#include "Lux/Renderer/RHI/RHIDevice.h"
+#include "Lux/Renderer/RayTracing/PathTraceQuality.h"
 #include "Lux/Serialization/Yaml.h"
 #include "Lux/Utilities/StringUtils.h"
 
@@ -21,6 +25,7 @@
 #include <algorithm>
 #include <format>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace Lux {
@@ -120,24 +125,24 @@ namespace Lux {
 
 		// ---- Revamped-panel presentation helpers -------------------------------------------------
 
-		// True when the search box is empty or the label contains the (already-lowercased) query.
-		bool MatchesSearch(const std::string& queryLower, const char* label)
+		// True when the search box is empty or the label contains the query, ignoring ASCII case.
+		bool MatchesSearch(std::string_view query, const char* label)
 		{
-			if (queryLower.empty())
+			if (query.empty())
 				return true;
-			return Utils::String::ToLowerCopy(label).find(queryLower) != std::string::npos;
+			return ImStristr(label, nullptr, query.data(), query.data() + query.size()) != nullptr;
 		}
 
 		// Any of a card's row labels (or its title) match — used to hide empty cards while searching.
-		bool CardHasMatch(const std::string& queryLower, const char* title, std::initializer_list<const char*> labels)
+		bool CardHasMatch(std::string_view query, const char* title, std::initializer_list<const char*> labels)
 		{
-			if (queryLower.empty())
+			if (query.empty())
 				return true;
-			if (MatchesSearch(queryLower, title))
+			if (MatchesSearch(query, title))
 				return true;
 			for (const char* label : labels)
 			{
-				if (MatchesSearch(queryLower, label))
+				if (MatchesSearch(query, label))
 					return true;
 			}
 			return false;
@@ -183,6 +188,8 @@ namespace Lux {
 
 	void SceneRendererPanel::SetContext(const Ref<SceneRenderer>& context)
 	{
+		if (m_Context != context)
+			m_LastRTTimings.fill(0.0f);
 		m_Context = context;
 		ApplyProjectSettingsToContext();
 	}
@@ -270,6 +277,25 @@ namespace Lux {
 			return;
 		}
 
+		// Shaders and pipelines compile on worker threads after the first frames. Say so while any is running, since a pass
+		// that waits for its pipeline is left out of the picture until it is ready.
+		{
+			const uint32_t pipelines = RHIDevice::BackgroundCompileCount();
+			const uint32_t shaders = ShaderCompiler::IsAvailable() && ShaderCompiler::Get().PendingRecompiles ? ShaderCompiler::Get().PendingRecompiles() : 0;
+			if (pipelines + shaders > 0)
+			{
+				ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.85f, 0.4f, 1.0f));
+				if (shaders > 0 && pipelines > 0)
+					ImGui::TextWrapped("Compiling in the background: %u shader%s and %u pipeline%s. A pass waiting for its pipeline is skipped until it is ready.", shaders, shaders == 1 ? "" : "s", pipelines, pipelines == 1 ? "" : "s");
+				else if (shaders > 0)
+					ImGui::TextWrapped("Compiling %u shader%s in the background. The old version keeps drawing until the new one is ready.", shaders, shaders == 1 ? "" : "s");
+				else
+					ImGui::TextWrapped("Compiling %u pipeline%s in the background. A pass waiting for its pipeline is skipped until it is ready.", pipelines, pipelines == 1 ? "" : "s");
+				ImGui::PopStyleColor();
+				ImGui::Separator();
+			}
+		}
+
 		auto& options = m_Context->GetOptions();
 		auto& bloom = m_Context->GetBloomSettings();
 		auto& dof = m_Context->GetDOFSettings();
@@ -300,7 +326,7 @@ namespace Lux {
 		const char* qualityLabels[] = {"Low", "Medium", "High", "Ultra", "Cinematic", "Custom"};
 		const int currentQuality = std::clamp(static_cast<int>(options.Quality), 0, 5);
 		ImGui::SetNextItemWidth(-1.0f);
-		const std::string qualityPreview = std::format("Quality: {}", qualityLabels[currentQuality]);
+		const std::string qualityPreview = std::format("Raster Quality: {}", qualityLabels[currentQuality]);
 		if (ImGui::BeginCombo("##renderer_quality", qualityPreview.c_str()))
 		{
 			for (int i = 0; i < 5; ++i)
@@ -314,11 +340,11 @@ namespace Lux {
 			ImGui::EndCombo();
 		}
 		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("Overall renderer quality. Individual categories are below.");
+			ImGui::SetTooltip("Raster renderer quality (shadows, AO, reflections, AA, textures, resolution, post). Path tracing has its own selector under Path Tracing.");
 		ImGui::SetNextItemWidth(-1.0f);
 		ImGuiEx::Widgets::SearchWidget<sizeof(m_SearchBuffer)>(m_SearchBuffer, "Search settings...");
-		const std::string queryLower = Utils::String::ToLowerCopy(m_SearchBuffer);
-		const bool searching = !queryLower.empty();
+		const std::string_view query(m_SearchBuffer);
+		const bool searching = !query.empty();
 
 		if (!ImGui::BeginChild("renderer_content", {0.0f, 0.0f}))
 		{
@@ -364,7 +390,7 @@ namespace Lux {
 			ImGuiEx::EndPropertyGrid();
 		}
 
-		auto match = [&](const char* label) { return MatchesSearch(queryLower, label); };
+		auto match = [&](const char* label) { return MatchesSearch(query, label); };
 		// Categories whose tier-owned values were edited by hand this frame (see SceneRenderer::Apply*Quality).
 		bool editedCategories[static_cast<uint32_t>(QualityCategory::COUNT)] = {};
 		auto owned = [&](QualityCategory category, bool changed)
@@ -381,7 +407,7 @@ namespace Lux {
 		};
 
 		// ---- Debug Views ---------------------------------------------------------------------
-		if (CardHasMatch(queryLower, "Debug Views", { "Show Grid", "Show Selected Wireframe", "Show Physics Colliders", "Show Shadow Cascades", "Show Cascade Frustums", "Show Light Complexity", "Show Material Complexity" }))
+		if (CardHasMatch(query, "Debug Views", { "Show Grid", "Show Selected Wireframe", "Show Physics Colliders", "Show Shadow Cascades", "Show Cascade Frustums", "Show Light Complexity", "Show Material Complexity" }))
 		{
 			if (BeginSettingsCard("card_debug", LUX_ICON_EYE, "Debug Views", m_CardDebugViews, searching))
 			{
@@ -414,7 +440,7 @@ namespace Lux {
 		}
 
 		// ---- Quality & Performance -----------------------------------------------------------
-		if (CardHasMatch(queryLower, "Quality Performance", { "Frustum Culling", "Occlusion Culling", "Occlusion Depth Bias", "Occlusion Bounds Scale", "GPU Driven Indirect", "Mesh LODs", "LOD Distance Scale", "Mesh Shaders", "Variable Rate Shading", "Render Scale", "Fixed Render Width", "Fixed Render Height", "Dynamic Min Scale", "Dynamic Max Scale", "Target GPU ms", "Texture Mip Bias", "Distance Mip Bias", "Mip Bias Start", "Mip Bias End", "Mip Bias Max" }))
+		if (CardHasMatch(query, "Quality Performance", { "Frustum Culling", "Occlusion Culling", "Occlusion Depth Bias", "Occlusion Bounds Scale", "GPU Driven Indirect", "Mesh LODs", "LOD Distance Scale", "Mesh Shaders", "Variable Rate Shading", "Render Scale", "Fixed Render Width", "Fixed Render Height", "Dynamic Min Scale", "Dynamic Max Scale", "Target GPU ms", "Texture Mip Bias", "Distance Mip Bias", "Mip Bias Start", "Mip Bias End", "Mip Bias Max" }))
 		{
 			if (BeginSettingsCard("card_quality", LUX_ICON_TACHOMETER, "Quality & Performance", m_CardQuality, searching))
 			{
@@ -552,7 +578,7 @@ namespace Lux {
 		}
 
 		// ---- Screen-Space Effects ------------------------------------------------------------
-		if (CardHasMatch(queryLower, "Screen Space Effects", { "GTAO", "GTAO Bent Normals", "GTAO Visibility Bitmask", "GTAO Thickness", "GTAO Noise Passes", "GTAO Resolution", "GTAO Denoise Passes", "SSR", "SSR Quality", "SMAA", "SMAA Threshold", "SMAA Local Contrast", "Jump Flood Outline", "Async Compute" }))
+		if (CardHasMatch(query, "Screen Space Effects", { "GTAO", "GTAO Bent Normals", "GTAO Visibility Bitmask", "GTAO Thickness", "GTAO Noise Passes", "GTAO Resolution", "GTAO Denoise Passes", "SSR", "SSR Quality", "SMAA", "SMAA Threshold", "SMAA Local Contrast", "Jump Flood Outline", "Async Compute" }))
 		{
 			if (BeginSettingsCard("card_ss", LUX_ICON_MAGIC, "Screen-Space Effects", m_CardScreenSpace, searching))
 			{
@@ -612,7 +638,7 @@ namespace Lux {
 		}
 
 		// ---- Shadows -------------------------------------------------------------------------
-		if (CardHasMatch(queryLower, "Shadows", { "Soft Shadows", "Shadow Culling", "Max Distance", "Distance Fade", "Active Cascades", "Split Lambda", "Near Offset", "Far Offset", "Cascade Fade", "Filter", "PCSS Cascades", "PCSS Blocker Samples", "PCSS Filter Samples", "PCF Radius", "Spot PCF Radius", "Resolution Limit" }))
+		if (CardHasMatch(query, "Shadows", { "Soft Shadows", "Shadow Culling", "Max Distance", "Distance Fade", "Active Cascades", "Split Lambda", "Near Offset", "Far Offset", "Cascade Fade", "Filter", "PCSS Cascades", "PCSS Blocker Samples", "PCSS Filter Samples", "PCF Radius", "Spot PCF Radius", "Resolution Limit" }))
 		{
 			if (BeginSettingsCard("card_shadows", LUX_ICON_SUN_O, "Shadows", m_CardShadows, searching))
 			{
@@ -664,8 +690,319 @@ namespace Lux {
 			EndSettingsCard();
 		}
 
+		// ---- Path Tracing --------------------------------------------------------------------
+		if (CardHasMatch(query, "Path Tracing", { "Enable Path Tracer", "Path Tracing Quality", "DLSS Ray Reconstruction", "Uniform Environment (furnace test)", "Diff vs Raster (heat map)", "Diff Scale", "Diff Peak (HDR)", "Max Bounces", "Target Samples", "Firefly Clamp", "Pause Accumulation", "Step Sample", "Reset Accumulation", "Use Lightmaps", "Bake Lightmaps", "Diff Lightmap", "Realtime GI", "GI Rays Per Probe", "Adaptive Probe Placement", "GI Bounces", "Diff Realtime GI", "Ray-Traced GI", "RTGI Bounces", "Diff RTGI", "Power Light Sampling", "Sample Emissive Meshes", "Multiple Importance Sampling", "Adaptive Threshold", "Sample Count Heat Map", "ReSTIR DI (biased)", "Ray Sorting (experimental, slower)", "Shader Execution Reordering", "RTGI History", "ReSTIR GI Reuse (biased)", "RTGI Denoiser", "NVIDIA NRD", "Half-Resolution RTGI", "Compact BLASes", "Refit Skinned BLASes", "Refit TLAS", "Lobes (clearcoat, sheen, anisotropy)", "Glass (refraction)", "Subsurface Scattering", "Fog Density", "Fog Albedo", "Fog Anisotropy", "Fog Radius", "Fog Center", "Ray-Traced Reflections", "Reflection Roughness Cutoff", "Reflection Rays", "Adaptive Reflection Rays", "Reflection Denoiser", "Reflections Replace Sky", "Ray-Traced Shadows", "RT Translucent Shadows", "RT Caustics", "Caustic Photons", "RT Area-Light Shadows", "Area Shadow Rays", "RT Contact Shadows", "Contact Shadow Distance", "RT Ambient Occlusion", "Ambient Occlusion Radius", "Ambient Occlusion Rays", "Shadow Light Radius", "Shadow Rays", "Debug View", "Probe Spacing" }))
+		{
+			if (BeginSettingsCard("card_pathtracing", LUX_ICON_CUBE, "Path Tracing", m_CardPathTracing, searching))
+			{
+				if (RHIDevice::IsInitialized())
+				{
+					const auto& device = RHIDevice::GetDesc();
+					ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+					ImGui::TextWrapped("%s | NRI ray tracing tier %u", device.adapterDesc.name, static_cast<unsigned>(device.tiers.rayTracing));
+					ImGui::PopStyleColor();
+				}
+				if (!RHIDevice::SupportsRayQuery())
+				{
+					ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.7f, 0.3f, 1.0f));
+					ImGui::TextWrapped("Path tracing requires GPU support for ray queries.");
+					ImGui::PopStyleColor();
+				}
+				else if (options.EnablePathTracer && m_Context && m_Context->IsPathTracerCompiling())
+				{
+					ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.85f, 0.4f, 1.0f));
+					ImGui::TextWrapped("Compiling path tracer shaders in the background (first run only, up to a minute). The viewport stays raster until they are ready.");
+					ImGui::PopStyleColor();
+				}
+				else if (options.EnablePathTracer)
+				{
+					if (m_Context && m_Context->IsUsingRayReconstruction())
+						ImGui::TextWrapped("DLSS Ray Reconstruction active");
+					else
+						ImGui::TextWrapped("Samples: %u / %u", m_Context ? m_Context->GetPathTraceSampleCount() : 0u, options.PathTracerTargetSamples);
+					float mae = 0.0f, psnr = 0.0f;
+					if (options.PathTracerDiffHeatmap && m_Context && m_Context->GetPathTraceDiffStats(mae, psnr))
+						ImGui::TextWrapped("Diff vs raster: MAE %.4f, PSNR %.1f dB", mae, psnr);
+				}
+				constexpr std::array<std::pair<std::string_view, const char*>, 6> timingLabels {{
+					{ "RTBLASBuild", "BLAS build" }, { "RTBLASRefit", "BLAS refit" },
+					{ "RTTLASBuild", "TLAS build" }, { "RTTLASRefit", "TLAS refit" },
+					{ "RTPathTrace", "Path trace" }, { "RTGITrace", "RTGI trace" }
+				}};
+				if (m_Context && RHIDevice::SupportsRayQuery())
+				{
+					for (size_t i = 0; i < timingLabels.size(); ++i)
+						if (const auto* entry = m_Context->FindPassProfile(timingLabels[i].first); entry && entry->GPUTime > 0.0f)
+							m_LastRTTimings[i] = entry->GPUTime;
+					for (size_t i = 0; i < timingLabels.size(); ++i)
+						if (m_LastRTTimings[i] > 0.0f)
+							ImGui::TextWrapped("%s %.3f ms GPU", timingLabels[i].second, m_LastRTTimings[i]);
+				}
+				ImGuiEx::BeginPropertyGrid(2, ImGui::GetFontSize() * 14.0f, ImGui::GetFontSize() * 28.0f);
+				if (const uint32_t compiling = RHIDevice::WarmingPipelineCount(); compiling > 0)
+				{
+					ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.85f, 0.4f, 1.0f));
+					ImGui::TextWrapped("Compiling %u ray-tracing shader%s in the background (first use only, it can take minutes). The viewport keeps rendering; the option turns on when it is ready.", compiling, compiling == 1 ? "" : "s");
+					ImGui::PopStyleColor();
+				}
+				bool sceneSettingsChanged = false;
+				auto* pathTracing = m_Scene ? &m_Scene->GetPathTracingSettings() : nullptr;
+				if (toggle("Enable Path Tracer", options.EnablePathTracer))
+				{
+					options.PathTracerResetCounter++;
+					if (pathTracing)
+					{
+						pathTracing->Enabled = options.EnablePathTracer;
+						sceneSettingsChanged = true;
+					}
+				}
+				if (match("Path Tracing Quality"))
+				{
+					int tier = static_cast<int>(std::min(options.PathTracerQuality, PathTraceQuality::k_Custom));
+					const char* tierNames[] = { "Low", "Medium", "High", "Ultra", "Cinematic", "Custom" };
+					if (ImGuiEx::PropertyDropdown("Path Tracing Quality", tierNames, 6, &tier,
+						"Bounces, target samples and firefly clamp as one tier. Separate from the raster Quality selector. It changes no feature toggle."))
+					{
+						options.PathTracerQuality = static_cast<uint32_t>(tier);
+						if (tier < static_cast<int>(PathTraceQuality::k_PresetCount))
+						{
+							const PathTraceQuality::Values& preset = PathTraceQuality::k_Presets[tier];
+							options.PathTracerMaxBounces = preset.MaxBounces;
+							options.PathTracerTargetSamples = preset.TargetSamples;
+							options.PathTracerFireflyClamp = preset.FireflyClamp;
+						}
+						options.PathTracerResetCounter++; // a new tier restarts accumulation
+						if (pathTracing)
+						{
+							pathTracing->Quality = options.PathTracerQuality;
+							pathTracing->MaxBounces = options.PathTracerMaxBounces;
+							pathTracing->TargetSamples = options.PathTracerTargetSamples;
+							pathTracing->FireflyClamp = options.PathTracerFireflyClamp;
+							sceneSettingsChanged = true;
+						}
+					}
+				}
+				toggle("Uniform Environment (furnace test)", options.PathTracerUniformEnvironment);
+				toggle("Diff vs Raster (heat map)", options.PathTracerDiffHeatmap);
+				if (match("Diff Scale"))
+					ImGuiEx::Property("Diff Scale", options.PathTracerDiffScale, 0.01f, 0.01f, 1.0f);
+				if (match("Diff Peak (HDR)"))
+					ImGuiEx::Property("Diff Peak (HDR)", options.PathTracerDiffPeak, 0.1f, 1.0f, 64.0f);
+				if (match("Max Bounces") && ImGuiEx::Property("Max Bounces", options.PathTracerMaxBounces, 1u, 16u) && pathTracing)
+				{
+					pathTracing->MaxBounces = options.PathTracerMaxBounces;
+					pathTracing->Quality = options.PathTracerQuality = PathTraceQuality::Match(options.PathTracerMaxBounces, options.PathTracerTargetSamples, options.PathTracerFireflyClamp);
+					sceneSettingsChanged = true;
+				}
+				if (match("Target Samples") && ImGuiEx::Property("Target Samples", options.PathTracerTargetSamples, 1u, 65536u) && pathTracing)
+				{
+					pathTracing->TargetSamples = options.PathTracerTargetSamples;
+					pathTracing->Quality = options.PathTracerQuality = PathTraceQuality::Match(options.PathTracerMaxBounces, options.PathTracerTargetSamples, options.PathTracerFireflyClamp);
+					sceneSettingsChanged = true;
+				}
+				if (match("Firefly Clamp") && ImGuiEx::Property("Firefly Clamp", options.PathTracerFireflyClamp,
+					1.0f, 0.0f, 65504.0f, "Limits the brightest channel of each HDR sample while preserving its hue. Zero disables the clamp.") && pathTracing)
+				{
+					pathTracing->FireflyClamp = options.PathTracerFireflyClamp;
+					pathTracing->Quality = options.PathTracerQuality = PathTraceQuality::Match(options.PathTracerMaxBounces, options.PathTracerTargetSamples, options.PathTracerFireflyClamp);
+					sceneSettingsChanged = true;
+				}
+				ImGui::BeginDisabled(!options.EnablePathTracer);
+				toggle("Pause Accumulation", options.PathTracerPaused);
+				ImGui::EndDisabled();
+				if (match("DLSS Ray Reconstruction"))
+				{
+					ImGui::BeginDisabled(!SceneRenderer::HasRayReconstruction());
+					if (ImGuiEx::Property("DLSS Ray Reconstruction", options.PathTracerReconstruction,
+						"Reconstructs one path-traced sample per frame at native resolution. Pause, debug and diff views, adaptive sampling, ReSTIR DI, sorting and SER use accumulation.", false))
+					{
+						options.PathTracerResetCounter++;
+						if (pathTracing)
+						{
+							pathTracing->RayReconstruction = options.PathTracerReconstruction;
+							sceneSettingsChanged = true;
+						}
+					}
+					ImGui::EndDisabled();
+				}
+				if (sceneSettingsChanged)
+					EditorStack::Get().MarkSceneEdited("Path Tracing Settings");
+				toggle("Power Light Sampling", options.PathTracerPowerLightSampling);
+				toggle("Sample Emissive Meshes", options.PathTracerSampleEmissiveMeshes);
+				toggle("Multiple Importance Sampling", options.PathTracerMIS);
+				if (match("Adaptive Threshold"))
+					ImGuiEx::Property("Adaptive Threshold", options.PathTracerAdaptiveThreshold, 0.005f, 0.0f, 0.5f);
+				toggle("Sample Count Heat Map", options.PathTracerSampleHeatmap);
+				toggle("ReSTIR DI (biased)", options.PathTracerReSTIRDI);
+				toggle("Ray Sorting (experimental, slower)", options.PathTracerRaySort);
+				if (RHIDevice::SupportsShaderExecutionReordering())
+					toggle("Shader Execution Reordering", options.PathTracerShaderExecutionReordering);
+				toggle("Lobes (clearcoat, sheen, anisotropy)", options.PathTracerLobes);
+				toggle("Glass (refraction)", options.PathTracerGlass);
+				toggle("Subsurface Scattering", options.PathTracerSubsurface);
+				if (match("Fog Density"))
+					ImGuiEx::Property("Fog Density", options.PathTracerFogDensity, 0.01f, 0.0f, 10.0f, "Extinction per unit distance for direct lighting and ray-traced transport.");
+				if (match("Fog Albedo"))
+					ImGuiEx::PropertyColor("Fog Albedo", options.PathTracerFogAlbedo);
+				if (match("Fog Anisotropy"))
+					ImGuiEx::Property("Fog Anisotropy", options.PathTracerFogAnisotropy, 0.01f, -0.95f, 0.95f);
+				if (match("Fog Radius"))
+					ImGuiEx::Property("Fog Radius", options.PathTracerFogRadius, 0.1f, 0.0f, 1000.0f, "Sphere radius in world units. Zero selects unbounded fog.");
+				if (match("Fog Center"))
+					ImGuiEx::Property("Fog Center", options.PathTracerFogCenter, 0.1f, 0.0f, 0.0f, "World position of the bounded fog sphere.");
+				ImGuiEx::EndPropertyGrid();
+				if (match("Debug View"))
+				{
+					static const char* views[] = { "Off", "Bounces per path", "Rays per path", "Noise estimate", "Samples per pixel" };
+					int view = static_cast<int>(std::min(options.PathTracerDebugView, 4u));
+					ImGui::TextUnformatted("Debug View");
+					ImGui::SetNextItemWidth(-FLT_MIN);
+					if (ImGui::Combo("##path_trace_debug_view", &view, views, 5))
+						options.PathTracerDebugView = static_cast<uint32_t>(view);
+				}
+				if (match("Step Sample"))
+				{
+					ImGui::BeginDisabled(!options.EnablePathTracer || !options.PathTracerPaused || !m_Context ||
+						m_Context->GetPathTraceSampleCount() >= options.PathTracerTargetSamples);
+					if (ImGui::Button("Step Sample", ImVec2(-FLT_MIN, 0.0f)))
+						options.PathTracerStepCounter++;
+					ImGui::EndDisabled();
+				}
+				if (match("Reset Accumulation") && ImGui::Button("Reset Accumulation", ImVec2(-FLT_MIN, 0.0f)))
+					options.PathTracerResetCounter++;
+
+				ImGui::Separator();
+				ImGui::TextWrapped("Ray-Traced GI");
+				ImGuiEx::BeginPropertyGrid(2, ImGui::GetFontSize() * 14.0f, ImGui::GetFontSize() * 28.0f);
+				auto* rayTracedGI = m_Scene ? &m_Scene->GetRayTracedGISettings() : nullptr;
+				if (toggle("Ray-Traced GI", options.EnableRTGI) && rayTracedGI)
+				{
+					rayTracedGI->Enabled = options.EnableRTGI;
+					EditorStack::Get().MarkSceneEdited("Ray-Traced GI Settings");
+				}
+				if (match("RTGI Bounces"))
+					ImGuiEx::Property("RTGI Bounces", options.RTGIBounces, 1u, 4u);
+				if (match("RTGI History"))
+					ImGuiEx::Property("RTGI History", options.RTGIHistoryLength, 1u, 256u);
+				toggle("ReSTIR GI Reuse (biased)", options.RTGIReuse);
+				toggle("RTGI Denoiser", options.RTGIDenoiser);
+				if (match("NVIDIA NRD"))
+				{
+					ImGui::BeginDisabled(!SceneRenderer::HasNRDSdk());
+					if (ImGuiEx::Property("NVIDIA NRD", options.RTGINRD,
+						"RELAX diffuse denoises native-resolution ray-traced GI. Half-resolution and ReSTIR GI use the built-in denoiser.", false) && rayTracedGI)
+					{
+						rayTracedGI->UseNRD = options.RTGINRD;
+						EditorStack::Get().MarkSceneEdited("Ray-Traced GI Settings");
+					}
+					ImGui::EndDisabled();
+				}
+				toggle("Half-Resolution RTGI", options.RTGIHalfResolution);
+				if (toggle("Radiance Cascades", options.RTGIRadianceCascades) && rayTracedGI)
+				{
+					rayTracedGI->RadianceCascades = options.RTGIRadianceCascades;
+					EditorStack::Get().MarkSceneEdited("Ray-Traced GI Settings");
+				}
+				if (options.RTGIRadianceCascades)
+				{
+					if (match("Cascade Levels"))
+						ImGuiEx::Property("Cascade Levels", options.RTGIRadianceCascadeLevels, 2u, 6u, "Each level reaches four times further than the one below it and holds four times the directions.");
+					if (match("Cascade Probe Spacing"))
+						ImGuiEx::Property("Cascade Probe Spacing", options.RTGIRadianceCascadeSpacing, 2u, 32u, "Pixels between level-0 probes. Wider is cheaper and softer.");
+					if (match("Cascade Range"))
+						ImGuiEx::Property("Cascade Range", options.RTGIRadianceCascadeRange, 0.01f, 0.01f, 10.0f, "Length in metres of the level-0 ray interval. Replaces the ReSTIR GI and NRD traces.");
+				}
+				toggle("Ray-Traced Reflections", options.EnableRTReflections);
+				if (match("Reflection Roughness Cutoff"))
+					ImGuiEx::Property("Reflection Roughness Cutoff", options.RTReflectionRoughnessCutoff, 0.01f, 0.0f, 1.0f);
+				if (match("Reflection Rays"))
+					ImGuiEx::Property("Reflection Rays", options.RTReflectionRays, 1u, 16u, "Maximum rays per rough surface pixel.");
+				toggle("Adaptive Reflection Rays", options.RTReflectionAdaptiveBudget);
+				toggle("Reflection Denoiser", options.RTReflectionDenoiser);
+				toggle("Reflections Replace Sky", options.RTReflectionReplaceEnvironment);
+				toggle("Ray-Traced Shadows", options.EnableRTShadows);
+				toggle("RT Translucent Shadows", options.EnableRTTranslucentShadows);
+				toggle("RT Caustics", options.EnableRTCaustics);
+				if (match("Caustic Photons"))
+					ImGuiEx::Property("Caustic Photons", options.RTCausticPhotons, 4096u, 262144u);
+				toggle("RT Area-Light Shadows", options.EnableRTAreaLightShadows);
+				if (match("Area Shadow Rays"))
+					ImGuiEx::Property("Area Shadow Rays", options.RTAreaShadowRays, 1u, 32u);
+				toggle("RT Contact Shadows", options.EnableRTContactShadows);
+				if (match("Contact Shadow Distance"))
+					ImGuiEx::Property("Contact Shadow Distance", options.RTContactShadowDistance, 0.01f, 0.01f, 10.0f);
+				toggle("RT Ambient Occlusion", options.EnableRTAmbientOcclusion);
+				if (match("Ambient Occlusion Radius"))
+					ImGuiEx::Property("Ambient Occlusion Radius", options.RTAmbientOcclusionRadius, 0.02f, 0.01f, 25.0f);
+				if (match("Ambient Occlusion Rays"))
+					ImGuiEx::Property("Ambient Occlusion Rays", options.RTAmbientOcclusionRays, 1u, 16u);
+				if (match("Shadow Light Radius"))
+					ImGuiEx::Property("Shadow Light Radius", options.RTShadowAngularRadiusDegrees, 0.05f, 0.0f, 30.0f);
+				if (match("Shadow Rays"))
+					ImGuiEx::Property("Shadow Rays", options.RTShadowRays, 1u, 64u);
+				toggle("Compact BLASes", options.RTCompactBLAS);
+				toggle("Refit Skinned BLASes", options.RTRefitSkinned);
+				toggle("Refit TLAS", options.RTUpdateTLAS);
+				ImGuiEx::EndPropertyGrid();
+				if (match("Diff RTGI") && ImGui::Button("Diff RTGI", ImVec2(-FLT_MIN, 0.0f)) && m_Context)
+				{
+					options.EnablePathTracer = true;
+					options.PathTracerDiffHeatmap = true;
+					options.EnableRTGI = true;
+					options.EnableLightmaps = false;
+					options.EnableRealtimeGI = false;
+				}
+
+				ImGui::Separator();
+				ImGui::TextWrapped("Light Probes");
+				ImGuiEx::BeginPropertyGrid(2, ImGui::GetFontSize() * 14.0f, ImGui::GetFontSize() * 28.0f);
+				toggle("Realtime GI", options.EnableRealtimeGI);
+				if (match("GI Rays Per Probe"))
+					ImGuiEx::Property("GI Rays Per Probe", options.RealtimeGIRaysPerProbe, 8u, 128u);
+				if (match("Probe Spacing"))
+					ImGuiEx::Property("Probe Spacing", options.RealtimeGIProbeSpacing, 0.05f, 0.0f, 10.0f);
+				toggle("Adaptive Probe Placement", options.RealtimeGIAdaptiveProbes);
+				if (match("GI Bounces"))
+					ImGuiEx::Property("GI Bounces", options.RealtimeGIBounces, 1u, 4u);
+				ImGuiEx::EndPropertyGrid();
+				if (match("Diff Realtime GI") && ImGui::Button("Diff Realtime GI", ImVec2(-FLT_MIN, 0.0f)) && m_Context)
+				{
+					options.EnablePathTracer = true;
+					options.PathTracerDiffHeatmap = true;
+					options.EnableRealtimeGI = true;
+					options.EnableLightmaps = false;
+				}
+
+				ImGui::Separator();
+				ImGui::TextWrapped("Lightmaps");
+				ImGuiEx::BeginPropertyGrid(2, ImGui::GetFontSize() * 14.0f, ImGui::GetFontSize() * 28.0f);
+				toggle("Use Lightmaps", options.EnableLightmaps);
+				ImGuiEx::EndPropertyGrid();
+				const bool baking = m_Context && m_Context->IsLightmapBaking();
+				if (match("Bake Lightmaps"))
+				{
+					ImGui::BeginDisabled(baking || !RHIDevice::SupportsRayQuery());
+					if (ImGui::Button("Bake Lightmaps", ImVec2(-FLT_MIN, 0.0f)) && m_Context)
+						m_Context->StartLightmapBake();
+					ImGui::EndDisabled();
+					if (baking)
+						ImGui::ProgressBar(m_Context->GetLightmapBakeProgress(), ImVec2(-FLT_MIN, 0.0f));
+					else
+						ImGui::TextWrapped("%s", m_Context && m_Context->HasLightmap() ? "Lightmap loaded" : "No lightmap for this scene");
+				}
+				if (match("Diff Lightmap") && ImGui::Button("Diff Lightmap", ImVec2(-FLT_MIN, 0.0f)) && m_Context)
+				{
+					// The raster frame with the lightmap against the path-traced reference.
+					options.EnablePathTracer = true;
+					options.PathTracerDiffHeatmap = true;
+					options.EnableLightmaps = true;
+				}
+			}
+			EndSettingsCard();
+		}
+
 		// ---- Post FX -------------------------------------------------------------------------
-		if (CardHasMatch(queryLower, "Post FX", { "Bloom", "Bloom Resolution", "Bloom Threshold", "Bloom Knee", "Bloom Intensity", "Bloom Dirt Intensity", "Bloom Streaks", "Bloom Streak Length", "Bloom Streak Intensity", "Bloom Streak Rotation", "Bloom Halo Intensity", "Bloom Chromatic Spread", "DOF", "DOF Resolution", "DOF Focus Distance", "DOF Blur Size", "SSR Max Steps", "SSR Brightness", "SSR Depth Tolerance" }))
+		if (CardHasMatch(query, "Post FX", { "Bloom", "Bloom Resolution", "Bloom Threshold", "Bloom Knee", "Bloom Intensity", "Bloom Dirt Intensity", "Bloom Streaks", "Bloom Streak Length", "Bloom Streak Intensity", "Bloom Streak Rotation", "Bloom Halo Intensity", "Bloom Chromatic Spread", "DOF", "DOF Resolution", "DOF Focus Distance", "DOF Blur Size", "SSR Max Steps", "SSR Brightness", "SSR Depth Tolerance" }))
 		{
 			if (BeginSettingsCard("card_postfx", LUX_ICON_FILM, "Post FX", m_CardPostFX, searching))
 			{
@@ -727,8 +1064,32 @@ namespace Lux {
 			EndSettingsCard();
 		}
 
+		if (m_Scene && CardHasMatch(query, "Height Fog", { "Enable Height Fog", "Density at Reference Height", "Reference Height", "Height Falloff", "Fog Start Distance", "Fog Max Distance", "Fog Colour" }))
+		{
+			if (BeginSettingsCard("card_height_fog", LUX_ICON_SUN_O, "Height Fog", m_CardHeightFog, searching))
+			{
+				auto& fog = m_Scene->GetPostProcessSettings().HeightFog;
+				ImGuiEx::BeginPropertyGrid();
+				toggle("Enable Height Fog", fog.Enabled);
+				if (match("Density at Reference Height"))
+					ImGuiEx::Property("Density at Reference Height", fog.Density, 0.001f, 0.0f, 10.0f);
+				if (match("Reference Height"))
+					ImGuiEx::Property("Reference Height", fog.ReferenceHeight, 0.1f, -10000.0f, 10000.0f);
+				if (match("Height Falloff"))
+					ImGuiEx::Property("Height Falloff", fog.HeightFalloff, 0.01f, 0.0f, 10.0f);
+				if (match("Fog Start Distance"))
+					ImGuiEx::Property("Fog Start Distance", fog.StartDistance, 0.1f, 0.0f, 10000.0f);
+				if (match("Fog Max Distance"))
+					ImGuiEx::Property("Fog Max Distance", fog.MaxDistance, 0.1f, 0.0f, 10000.0f);
+				if (match("Fog Colour"))
+					ImGuiEx::PropertyColor("Fog Colour", fog.Colour);
+				ImGuiEx::EndPropertyGrid();
+			}
+			EndSettingsCard();
+		}
+
 		// ---- Color Grading (scene post-processing) -------------------------------------------
-		if (m_Scene && CardHasMatch(queryLower, "Color Grading Exposure Tonemap", { "Mode", "Aperture (f-stop)", "Shutter Speed (s)", "ISO", "EV100", "Exposure Compensation", "Min EV100", "Max EV100", "Adapt Up (EV/s)", "Adapt Down (EV/s)", "Tonemap", "Gamma", "Color Filter", "Saturation", "Contrast", "White Temperature", "White Tint", "Lift", "Gamma (grade)", "Gain" }))
+		if (m_Scene && CardHasMatch(query, "Color Grading Exposure Tonemap", { "Mode", "Aperture (f-stop)", "Shutter Speed (s)", "ISO", "EV100", "Exposure Compensation", "Min EV100", "Max EV100", "Adapt Up (EV/s)", "Adapt Down (EV/s)", "Tonemap", "Gamma", "Color Filter", "Saturation", "Contrast", "White Temperature", "White Tint", "Lift", "Gamma (grade)", "Gain" }))
 		{
 			if (BeginSettingsCard("card_grade", LUX_ICON_PAINT_BRUSH, "Color Grading", m_CardColorGrading, searching))
 			{
@@ -832,6 +1193,7 @@ namespace Lux {
 		out << Yaml::Key << "ShadowsOpen" << Yaml::Value << m_CardShadows;
 		out << Yaml::Key << "PostFXOpen" << Yaml::Value << m_CardPostFX;
 		out << Yaml::Key << "ColorGradingOpen" << Yaml::Value << m_CardColorGrading;
+		out << Yaml::Key << "HeightFogOpen" << Yaml::Value << m_CardHeightFog;
 		out << Yaml::Key << "QualityCategoriesOpen" << Yaml::Value << m_QualityCategoriesOpen;
 	}
 
@@ -843,6 +1205,7 @@ namespace Lux {
 		m_CardShadows = state["ShadowsOpen"].as<bool>(m_CardShadows);
 		m_CardPostFX = state["PostFXOpen"].as<bool>(m_CardPostFX);
 		m_CardColorGrading = state["ColorGradingOpen"].as<bool>(m_CardColorGrading);
+		m_CardHeightFog = state["HeightFogOpen"].as<bool>(m_CardHeightFog);
 		m_QualityCategoriesOpen = state["QualityCategoriesOpen"].as<bool>(m_QualityCategoriesOpen);
 	}
 

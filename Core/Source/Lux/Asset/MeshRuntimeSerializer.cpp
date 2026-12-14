@@ -547,8 +547,7 @@ namespace Lux
 
 		meshSource->BuildRenderGeometry();
 
-		// In the standalone runtime, drop the full CPU vertex array now that the
-		// GPU has it (positions + indices are kept for physics cooking).
+		// The standalone player's CPU representation preserves physics positions and optional BLAS inputs.
 		meshSource->CompactCPUGeometry();
 
 		return meshSource;

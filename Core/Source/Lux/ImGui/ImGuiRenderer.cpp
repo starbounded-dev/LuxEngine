@@ -435,10 +435,12 @@ namespace Lux {
 		LUX_PROFILE_FUNC("ImGuiRenderer::RenderToSwapchain");
 
 		nri::Descriptor* target = swapchain->GetCurrentNRIColorAttachment();
+		if (!target)
+			return false;
+
 		nri::Pipeline* pipeline = GetOrCreatePipeline(swapchain->GetNRIColorFormat());
 		const char* problem = !snapshot ? nullptr
 			: !pipeline ? "no NRI pipeline for the target format"
-			: !target ? "the back buffer has no NRI view"
 			: !m_Sampler->GetRHIDescriptor() ? "the sampler has no NRI descriptor"
 			: (m_ImGuiLayout.SetIndex == RHIShader::k_NoNRISet || m_ImGuiLayout.TextureRange == RHIShader::k_NoNRISet || m_ImGuiLayout.SamplerRange == RHIShader::k_NoNRISet) ? "the ImGui shader's set 0 has no NRI ranges"
 			: nullptr;
@@ -509,7 +511,8 @@ namespace Lux {
 			}
 		}
 
-		drawData->ScaleClipRects(drawData->FramebufferScale);
+		// Clip rects stay in ImGui units: the draw loop and DrawGlassBackdrop apply FramebufferScale
+		// themselves, so pre-scaling here would apply it twice on a scaled (Wayland, macOS) output.
 		const float framebufferWidth = drawData->DisplaySize.x * drawData->FramebufferScale.x;
 		const float framebufferHeight = drawData->DisplaySize.y * drawData->FramebufferScale.y;
 
@@ -644,8 +647,7 @@ namespace Lux {
 		}
 
 		m_RenderCommandBuffer->RT_End();
-		// The first submission that touches the back buffer waits for its acquire.
-		m_RenderCommandBuffer->RT_Submit(swapchain->TakeAcquireSemaphore());
+		m_RenderCommandBuffer->RT_Submit(swapchain);
 		return true;
 	}
 

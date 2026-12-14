@@ -47,9 +47,10 @@ namespace Lux {
 				case ResourceState::ResolveDest:		return { Access::RESOLVE_DESTINATION, Layout::RESOLVE_DESTINATION, Stages::RESOLVE };
 				case ResourceState::ResolveSource:		return { Access::RESOLVE_SOURCE, Layout::RESOLVE_SOURCE, Stages::RESOLVE };
 				case ResourceState::Present:			return { Access::NONE, Layout::PRESENT, Stages::ALL };
+				case ResourceState::AccelStructBuildInput: return { Access::SHADER_RESOURCE, Layout::UNDEFINED, Stages::ACCELERATION_STRUCTURE };
 				case ResourceState::ShadingRateSurface:	return { Access::SHADING_RATE_ATTACHMENT, Layout::SHADING_RATE_ATTACHMENT, Stages::SHADING_RATE_ATTACHMENT };
 				default:
-					// Stream-out, acceleration-structure, micromap and cooperative-vector states: Lux uses none.
+					// These legacy states have no Lux users.
 					LUX_CORE_ASSERT(false, "Resource state 0x{:X} has no NRI mapping", static_cast<uint32_t>(bit));
 					return {};
 			}

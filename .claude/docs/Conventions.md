@@ -211,6 +211,9 @@ call sites exist; match the surrounding density rather than instrumenting every 
 
 ## Helper reuse — look here before writing a utility
 
+`WordHasher64` in `Lux/Core/Hash.h` hashes byte ranges in native word order. It mixes the length
+of each `Add`, so keep the call boundaries and input layout stable for persisted cache keys.
+
 If an existing helper *almost* does what you need, **extend the helper** in its home namespace
 rather than writing a one-off at the call site. A near-miss utility is a signal to grow it, not to
 route around it.
@@ -248,6 +251,12 @@ Dialogs: `OpenFileDialog`, `OpenFolderDialog`, `SaveFileDialog` (also `Utilities
 
 Note the `#undef CreateDirectory / DeleteFile / MoveFile / CopyFile` block at the top of the header —
 that is deliberate (Windows headers macro-define those names). Don't "clean it up".
+
+`std::filesystem::relative` and `weakly_canonical` ask the file system about every component (about 0.1 ms
+per path on Windows). For a path built under a root you already hold (a directory iteration under the
+asset directory), use `lexically_relative` and, for registry lookups, `AssetRegistry::PathKey` with
+`GetAssetHandleFromPathKey`. The Content Browser's refresh scanned 900 files with `relative` and cost
+70-150 ms per registry change; it costs about 12 ms now.
 
 ### Optional shared libraries — `Lux::SharedLibrary`
 
@@ -333,7 +342,11 @@ zero ID returns false normally. It does not dismiss unrelated popup stacks.
 For display scaling, `ImGuiScaling.h` supplies `DpiStyle` (metrics recomputed from an unscaled
 baseline) and `ScopedWindowScale` (per-panel detached-window metrics, restored exactly). Fonts
 are registered at logical sizes and ImGui 1.92 dynamically bakes at viewport DPI; do not bake a
-startup DPI multiplier into the base size and then apply DPI again. Explicit `PushFont` sizes
+startup DPI multiplier into the base size and then apply DPI again. On Wayland (and macOS) window
+coordinates are logical and `DisplayFramebufferScale` carries the output scale, so the vendored GLFW backend
+(`ImGui_ImplGlfw_GetContentScaleForWindow/Monitor`) returns 1.0 there; reporting the content scale would double
+fonts and viewport sizes. `ImGuiRenderer` must not pre-scale clip rects (`ScaleClipRects`) because the draw loop and
+`DrawGlassBackdrop` already apply `FramebufferScale`. GLFW reports 1.0 until the window enters an output, then flips. Explicit `PushFont` sizes
 are logical; direct draw-list font sizes and fixed geometry use the current style `_MainScale`.
 
 ### ImGui correctness — close every scope, give every widget a unique ID
@@ -477,9 +490,9 @@ data through `Renderer::RecordResourceUpload`'s `UploadContext`; never allocate 
 hand (`StagingStream` recycles it after the GPU is done). Clear a storage image with
 `Renderer::ClearImage` and a `StorageImageClear` built next to the image's other views, not with a
 raw clear. Read textures back with `ReadbackTexture` (`Renderer/TextureReadback.h`). Submit only
-through `RenderCommandBuffer::RT_Submit` (or `RHIQueueTimeline::Submit`); pass a swapchain's
-acquire semaphore with the submission that draws to the back buffer
-(`RHISwapChain::TakeAcquireSemaphore`).
+through `RenderCommandBuffer::RT_Submit` (or `RHIQueueTimeline::Submit`). Pass the swapchain to
+`RenderCommandBuffer::RT_Submit` when the command buffer draws to its back buffer so it can order
+the work after acquiring the image.
 
 ### Configuration macros
 

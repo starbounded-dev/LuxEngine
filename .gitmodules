@@ -39,3 +39,7 @@
 	path = Core/vendor/NRI
 	url = https://github.com/starbounded-dev/NRI
 	branch = lux
+[submodule "Core/vendor/NRD"]
+	path = Core/vendor/NRD
+	url = https://github.com/sheazywi/NRD
+	branch = lux
