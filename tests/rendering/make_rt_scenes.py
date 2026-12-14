@@ -232,6 +232,23 @@ def write_mesh_emitter_scene():
     ])
 
 
+def write_glass_light_scenes():
+    """A horizontal IOR 1.5 slab between one light and the floor, seen by a camera under the slab: every lit floor pixel gets
+    its direct light through refractive glass. GI_GlassMeshLight uses an emissive mesh, GI_GlassAreaLight a rect area light.
+    Needs GI_Glass, GI_Emit and GI_White from main()."""
+    def setup(light):
+        return [
+            nosky(),
+            floor("Materials/GI/GI_White.lmat"),
+            mesh("Glass slab", "Cube", (0, 1.3, 0), (5.0, 0.1, 5.0), "GI_Glass"),
+            light,
+            camera((0, 0.9, 1.5), (-0.9, 0, 0)),
+        ]
+
+    write("GI_GlassMeshLight", setup(mesh("Emitter", "Cube", (0, 2.4, 0), (1.2, 0.04, 1.2), "GI_Emit")))
+    write("GI_GlassAreaLight", setup(area("Rectangle", (0, 2.4, 0), (-math.pi / 2, 0, 0), 0, 5.0, 1.2, 1.2)))
+
+
 def write_rt_visibility_scenes():
     sun = entity("Sun", (0, 0, 0), rot=(-0.84, 0, 0), body="""    DirectionalLightComponent:
       Intensity: 3

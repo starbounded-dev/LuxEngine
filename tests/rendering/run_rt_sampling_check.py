@@ -221,6 +221,40 @@ def check_mesh_lights(config):
             fixture.write_bytes(saved)
 
 
+def check_glass_light(config):
+    """Next-event estimation through refractive glass must not count a light twice. A slab of IOR 1.5 lies between the light and
+    the floor the camera sees. For an emissive mesh, BSDF hits alone (PTMeshLights=0) are the reference: the converged default
+    (direct sampling plus MIS) must match it, where a straight shadow ray through the glass would add the light a second time.
+    For a rect area light, MIS on (the refracted BSDF path) must match MIS off (one tinted straight shadow ray), which agree for
+    a parallel slab."""
+    from make_rt_scenes import SCENES, write_glass_light_scenes
+
+    names = ("GI_GlassMeshLight", "GI_GlassAreaLight")
+    saved = {name: (SCENES / f"{name}.luxscene").read_bytes() if (SCENES / f"{name}.luxscene").exists() else None for name in names}
+    try:
+        write_glass_light_scenes()
+        base = "PathTracer=1,PTGlass=1,PathTracerBounces=4,Bloom=0,DOF=0,PathTracerSamples=1024"
+
+        def centre_mean(image):
+            h, w = image.shape[:2]
+            return float(image[int(h * 0.2):int(h * 0.8), int(w * 0.2):int(w * 0.8)].mean())
+
+        reference = centre_mean(capture("glass-mesh-bsdf", names[0], f"{base},PTMeshLights=0", config, spp(1024)))
+        sampled = centre_mean(capture("glass-mesh-nee", names[0], base, config, spp(1024)))
+        check(reference > 0.02 and abs(sampled - reference) < reference * 0.1,
+              f"a mesh light behind refractive glass is counted once ({reference:.4f} BSDF only vs {sampled:.4f} with direct sampling)")
+        straight = centre_mean(capture("glass-area-nee", names[1], f"{base},PTMIS=0", config, spp(1024)))
+        refracted = centre_mean(capture("glass-area-mis", names[1], f"{base},PTMIS=1", config, spp(1024)))
+        check(straight > 0.02 and abs(refracted - straight) < straight * 0.1,
+              f"an area light behind a refractive slab is counted once ({straight:.4f} MIS off vs {refracted:.4f} MIS on)")
+    finally:
+        for name, data in saved.items():
+            if data is None:
+                (SCENES / f"{name}.luxscene").unlink(missing_ok=True)
+            else:
+                (SCENES / f"{name}.luxscene").write_bytes(data)
+
+
 def check_adaptive(config):
     """#234: adaptive sampling. The sample-count heat map gives the effective samples per pixel; at that equal budget the
     adaptive image must beat plain progressive accumulation, and the saving must be real."""
@@ -1381,7 +1415,7 @@ def check_radiance_cascades(config):
     check(left_tint > right_tint + 0.03, f"cascade GI tints the back wall red near the red wall and greener near the green wall (R-G: left {left_tint:.3f}, right {right_tint:.3f})")
 
 
-CHECKS = {"path_tracing_settings": check_path_tracing_settings, "power": check_power, "many_lights": check_many_lights, "mesh_lights": check_mesh_lights, "mis": check_mis, "adaptive": check_adaptive, "restir_di": check_restir_di, "restir_gi": check_restir_gi, "radiance_cascades": check_radiance_cascades, "denoise": check_denoise, "rtgi_upscale": check_rtgi_upscale, "rtgi_orthographic": check_rtgi_orthographic, "nrd": check_nrd, "ray_reconstruction": check_ray_reconstruction, "compact": check_compact, "tlas": check_tlas, "refit": check_refit, "sort": check_sort, "ser": check_ser, "lobes": check_lobes, "glass": check_glass, "rough_glass": check_rough_glass, "fog": check_fog, "fog_sun": check_fog_sun, "height_fog": check_height_fog, "glass_shadow": check_glass_shadow, "fog_gi": check_fog_gi, "sss": check_sss, "reflections": check_reflections, "reflection_sky": check_reflection_sky, "rough_reflection": check_rough_reflection, "shadows": check_shadows, "rt_visibility": check_rt_visibility, "rt_area": check_rt_area, "rt_translucent": check_rt_translucent, "rt_caustic": check_rt_caustic, "debug": check_debug, "lmdenoise": check_lmdenoise, "probes": check_probes, "adaptive_probes": check_adaptive_probes, "unwrap": check_unwrap, "unwrap_apply": check_unwrap_apply, "unwrap_skinned": check_unwrap_skinned, "texlib": check_texlib, "texture_streaming": check_texture_streaming}
+CHECKS = {"path_tracing_settings": check_path_tracing_settings, "power": check_power, "many_lights": check_many_lights, "mesh_lights": check_mesh_lights, "glass_light": check_glass_light, "mis": check_mis, "adaptive": check_adaptive, "restir_di": check_restir_di, "restir_gi": check_restir_gi, "radiance_cascades": check_radiance_cascades, "denoise": check_denoise, "rtgi_upscale": check_rtgi_upscale, "rtgi_orthographic": check_rtgi_orthographic, "nrd": check_nrd, "ray_reconstruction": check_ray_reconstruction, "compact": check_compact, "tlas": check_tlas, "refit": check_refit, "sort": check_sort, "ser": check_ser, "lobes": check_lobes, "glass": check_glass, "rough_glass": check_rough_glass, "fog": check_fog, "fog_sun": check_fog_sun, "height_fog": check_height_fog, "glass_shadow": check_glass_shadow, "fog_gi": check_fog_gi, "sss": check_sss, "reflections": check_reflections, "reflection_sky": check_reflection_sky, "rough_reflection": check_rough_reflection, "shadows": check_shadows, "rt_visibility": check_rt_visibility, "rt_area": check_rt_area, "rt_translucent": check_rt_translucent, "rt_caustic": check_rt_caustic, "debug": check_debug, "lmdenoise": check_lmdenoise, "probes": check_probes, "adaptive_probes": check_adaptive_probes, "unwrap": check_unwrap, "unwrap_apply": check_unwrap_apply, "unwrap_skinned": check_unwrap_skinned, "texlib": check_texlib, "texture_streaming": check_texture_streaming}
 
 
 def main():
