@@ -27,6 +27,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from golden_compare import Capture  # noqa: E402
 
 LABELS = []
+# Set from the command line: extra golden_run.py arguments for every capture (synchronization validation, a longer timeout
+# for Debug, a threading policy).
+CAPTURE_ARGS = {"sync_validation": False, "timeout": 600, "threading": None}
 
 
 def capture(tag, scene, options, config, frame, *, perf_frames=10, size=None, project=None, threading=None, user_data=None):
@@ -37,7 +40,11 @@ def capture(tag, scene, options, config, frame, *, perf_frames=10, size=None, pr
     if "RTGINRD" not in options:
         options = f"{options},RTGINRD=0"
     command = [sys.executable, str(ROOT / "tests/rendering/golden_run.py"), "--label", label, "--scenes", scene, "--config", config,
-               "--options", options, "--frame", str(frame), "--perf-frames", str(perf_frames), "--perf-warmup", "5", "--timeout", "600"]
+               "--options", options, "--frame", str(frame), "--perf-frames", str(perf_frames), "--perf-warmup", "5",
+               "--timeout", str(CAPTURE_ARGS["timeout"])]
+    if CAPTURE_ARGS["sync_validation"]:
+        command.append("--sync-validation")
+    threading = threading or CAPTURE_ARGS["threading"]
     if size:
         command.extend(["--size", size])
     if project:
@@ -1382,11 +1389,31 @@ def main():
     parser.add_argument("features", nargs="*", default=list(CHECKS))
     parser.add_argument("--config", default="release")
     parser.add_argument("--keep", action="store_true")
+    parser.add_argument("--sync-validation", action="store_true",
+                        help="pass --sync-validation to every capture (Debug builds, where the editor loads the Khronos layer)")
+    parser.add_argument("--require-clean-validation", action="store_true",
+                        help="fail when any capture's log has a Vulkan validation message, not only the checks that assert it")
+    parser.add_argument("--timeout", type=int, default=600, help="seconds per capture (Debug with validation needs more)")
+    parser.add_argument("--threading", choices=("single", "multi"), help="threading policy for captures that do not set one")
     args = parser.parse_args()
+    CAPTURE_ARGS.update(sync_validation=args.sync_validation, timeout=args.timeout, threading=args.threading)
     try:
         for name in args.features:
             print(f"== {name}")
             CHECKS[name](args.config)
+        if args.require_clean_validation:
+            dirty = []
+            for label in LABELS:
+                summary_path = ROOT / "bin/golden" / label / "summary.json"
+                if not summary_path.exists():
+                    continue
+                for run in json.loads(summary_path.read_text(encoding="utf-8"))["runs"]:
+                    if run.get("validationMessages", 0) or run.get("validationIds"):
+                        dirty.append(f"{label}/{run['name']}: {run.get('validationMessages', 0)} message(s) {' '.join(run.get('validationIds', []))}")
+            print(f"validation: {len(dirty)} of the captures had messages")
+            for line in dirty:
+                print(f"  {line}")
+            check(not dirty, f"all {len(LABELS)} capture labels passed Vulkan validation")
     finally:
         if not args.keep:
             for label in LABELS:

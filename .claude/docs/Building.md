@@ -736,6 +736,11 @@ in the editor and the exported player. When using the bundled Vulkan SDK on Linu
 `VK_LAYER_PATH` to its `share/vulkan/explicit_layer.d` directory and add its `lib` directory
 to `LD_LIBRARY_PATH` for the Debug player.
 
+For a Vulkan validation pass over the ray-tracing checks, build the Debug editor (only Debug loads the Khronos layer) and run
+`python tests/rendering/run_rt_sampling_check.py <checks> --config debug --sync-validation --require-clean-validation --timeout 3600 --keep`.
+`--require-clean-validation` fails on a validation message in any capture, not only in the checks that assert it. Timing
+comparisons are measured in Release; in Debug read only the image and validation results.
+
 ### Optional NVIDIA DLSS Ray Reconstruction SDK
 
 For a Windows developer build, set `LUX_DLSS_SDK` to the NVIDIA DLSS 310.9.1 SDK

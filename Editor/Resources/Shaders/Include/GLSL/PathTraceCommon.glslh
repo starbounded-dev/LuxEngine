@@ -1027,23 +1027,32 @@ bool SampleLight(uint index, float u1, float u2, vec3 P, vec3 N, out vec3 L, out
 // What a shadow ray lets through: 0 when an opaque surface blocks it, otherwise the colour of the glass it crosses (white when it is
 // free). With glass enabled the ray walks through up to 6 glass surfaces, applying the Beer-Lambert tint for the path it spent inside
 // (the front face starts the run, the back face ends it). Without glass it is the cheap any-hit test.
-vec3 ShadowTransmittance(vec3 o, vec3 d, float tMax, bool blockRefractiveGlass)
+//
+// refractiveBudget is for next-event estimation inside a path: the bounces a BSDF-sampled path from the shading point still has.
+// When the light is one that such a path also collects on a hit (see NEELightCollectedByBSDF) and that path can cross every
+// refractive surface found here (one bounce each) and still reach the light, the light through that glass is already carried by
+// the refracted path, so the straight shadow ray returns 0 instead of counting it a second time. 0 never blocks.
+vec3 ShadowTransmittance(vec3 o, vec3 d, float tMax, bool blockRefractiveGlass, uint refractiveBudget)
 {
 	if ((u_Push.Counts.y & FLAG_GLASS) == 0u)
 		return Occluded(o, d, tMax) ? vec3(0.0) : vec3(1.0);
 	vec3 visibility = vec3(1.0);
 	float travelled = 0.0;
 	float enteredAt = 0.0;
+	uint refractiveCrossings = 0u;
 	for (int crossing = 0; crossing < 6; crossing++)
 	{
 		Surface s;
 		if (!TraceClosest(o, d, s))
-			return visibility;
+			return refractiveCrossings > 0u && refractiveCrossings < refractiveBudget ? vec3(0.0) : visibility;
 		const float t = distance(o, s.P);
 		if (t >= tMax - 1e-3)
-			return visibility;
-		if (!s.Glass || (blockRefractiveGlass && s.IOR > 1.001))
+			return refractiveCrossings > 0u && refractiveCrossings < refractiveBudget ? vec3(0.0) : visibility;
+		const bool refractive = s.IOR > 1.001;
+		if (!s.Glass || (blockRefractiveGlass && refractive))
 			return vec3(0.0);
+		if (refractive)
+			refractiveCrossings++;
 		if (s.FrontFace)
 			enteredAt = travelled + t;
 		else
@@ -1057,16 +1066,36 @@ vec3 ShadowTransmittance(vec3 o, vec3 d, float tMax, bool blockRefractiveGlass)
 	return vec3(0.0);
 }
 
-vec3 ShadowTransmittance(vec3 o, vec3 d, float tMax)
+vec3 ShadowTransmittance(vec3 o, vec3 d, float tMax, bool blockRefractiveGlass)
 {
-	return ShadowTransmittance(o, d, tMax, false);
+	return ShadowTransmittance(o, d, tMax, blockRefractiveGlass, 0u);
 }
 
-vec3 ShadowTransmittanceToLight(vec3 position, vec3 normal, vec3 direction, float distanceToLight)
+vec3 ShadowTransmittance(vec3 o, vec3 d, float tMax)
+{
+	return ShadowTransmittance(o, d, tMax, false, 0u);
+}
+
+// Whether a BSDF-sampled ray that reaches light `index` adds its emission: mesh emitters always (with full weight after glass,
+// where no next-event estimation competes), analytic area lights only through AreaLightEmission, which runs with MIS. Delta
+// lights (directional, point, spot) cannot be hit.
+bool NEELightCollectedByBSDF(uint index)
+{
+	const int type = int(Lights[4u * index].w + 0.5);
+	if (type == 7)
+		return true;
+	return type >= 3 && (u_Push.Counts.y & FLAG_MIS) != 0u;
+}
+
+// Bounces left after the current shading point for a BSDF-sampled continuation: set by the path loop around next-event
+// estimation (and by ReSTIR DI for its first hit). 0 outside a path, which keeps the straight glass transmission.
+uint g_NEERefractiveBudget = 0u;
+
+vec3 ShadowTransmittanceToLight(vec3 position, vec3 normal, vec3 direction, float distanceToLight, uint refractiveBudget)
 {
 	const vec3 offset = normal * 1e-3;
 	if (distanceToLight >= 1.0e29)
-		return ShadowTransmittance(position + offset, direction, distanceToLight);
+		return ShadowTransmittance(position + offset, direction, distanceToLight, false, refractiveBudget);
 
 	// Keep the ray endpoint at the sampled light position after the receiver bias. An offset
 	// along the old direction could cross an emitter at a grazing angle before the ray ends.
@@ -1074,7 +1103,12 @@ vec3 ShadowTransmittanceToLight(vec3 position, vec3 normal, vec3 direction, floa
 	const float rayLength = length(segment);
 	if (rayLength <= 2e-3)
 		return vec3(1.0);
-	return ShadowTransmittance(position + offset, segment / rayLength, rayLength - 2e-3);
+	return ShadowTransmittance(position + offset, segment / rayLength, rayLength - 2e-3, false, refractiveBudget);
+}
+
+vec3 ShadowTransmittanceToLight(vec3 position, vec3 normal, vec3 direction, float distanceToLight)
+{
+	return ShadowTransmittanceToLight(position, normal, direction, distanceToLight, 0u);
 }
 
 float PowerHeuristic(float sampledPdf, float competingPdf)
@@ -1101,7 +1135,8 @@ vec3 DirectLight(Surface s, vec3 V, bool lastBounce)
 	vec3 radiance;
 	if (!SampleLight(index, u1, u2, s.P, s.N, L, dist, radiance, solidFactor))
 		return vec3(0.0);
-	const vec3 shadow = ShadowTransmittanceToLight(s.P, s.N, L, dist);
+	const uint refractiveBudget = !lastBounce && NEELightCollectedByBSDF(index) ? g_NEERefractiveBudget : 0u;
+	const vec3 shadow = ShadowTransmittanceToLight(s.P, s.N, L, dist, refractiveBudget);
 	if (max(shadow.r, max(shadow.g, shadow.b)) <= 0.0)
 		return vec3(0.0);
 
@@ -1132,7 +1167,7 @@ vec3 MediumDirectLight(vec3 P, vec3 dir, float g)
 	vec3 radiance;
 	if (!SampleLight(index, u1, u2, P, vec3(0.0), L, dist, radiance, solidFactor))
 		return vec3(0.0);
-	const vec3 shadow = ShadowTransmittance(P, L, dist - 2e-3);
+	const vec3 shadow = ShadowTransmittance(P, L, dist - 2e-3, false, NEELightCollectedByBSDF(index) ? g_NEERefractiveBudget : 0u);
 	if (max(shadow.r, max(shadow.g, shadow.b)) <= 0.0)
 		return vec3(0.0);
 	const float phase = PhaseHG(dot(L, dir), g);
@@ -1337,7 +1372,11 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 				bounce--; // the loop adds it back: a walk step is not a bounce
 			}
 			if (!objectMedium)
+			{
+				g_NEERefractiveBudget = maxBounces - bounce;
 				radiance += throughput * MediumDirectLight(scatterPoint, dir, phaseG);
+				g_NEERefractiveBudget = 0u;
+			}
 			const vec3 scattered = SamplePhaseHG(dir, phaseG);
 			prevPdf = PhaseHG(dot(scattered, dir), phaseG); // the phase value is the sampling pdf (weight 1)
 			dir = scattered;
@@ -1395,7 +1434,9 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 			outer.F0 = vec3(0.0);
 			outer.Lobes = 0u;
 			g_InObject = false;
+			g_NEERefractiveBudget = maxBounces - bounce;
 			radiance += throughput * DirectLight(outer, outer.N, bounce == maxBounces);
+			g_NEERefractiveBudget = 0u;
 			vec3 t, b;
 			Basis(outer.N, t, b);
 			dir = SampleCosine(outer, t, b);
@@ -1489,7 +1530,9 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 		}
 
 		vec3 V = -dir;
+		g_NEERefractiveBudget = maxBounces - bounce;
 		radiance += throughput * (bsdfScale * ((g_UseExternalDirect && bounce == 0u) ? g_ExternalDirect : DirectLight(s, V, bounce == maxBounces)));
+		g_NEERefractiveBudget = 0u;
 
 		if (bounce == maxBounces)
 		{
