@@ -106,11 +106,11 @@ bool EmitPhoton(uint light, out vec3 origin, out vec3 direction, out vec3 flux, 
 	float solidAngle;
 	direction = AimAtGlass(origin, centre, radius, solidAngle);
 	flux *= solidAngle;
+	range = b.w;
 	if (type >= 3)
 		flux *= emitterArea * max(dot(emitterNormal, direction), 0.0);
 	else
 	{
-		range = b.w;
 		if (type == 2)
 			flux *= clamp((dot(direction, c.xyz) - c.w) / max(1.0 - c.w, 1e-3), 0.0, 1.0);
 	}

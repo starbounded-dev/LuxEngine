@@ -163,7 +163,7 @@ namespace Lux {
 				sameFloat(a.Range, b.Range) && sameFloat(a.Angle, b.Angle);
 		}) && equalLights(previous.AreaLights, current.AreaLights, [&](const AreaLight& a, const AreaLight& b)
 		{
-			return a.Shape == b.Shape && sameVec3(a.Position, b.Position) &&
+			return a.Shape == b.Shape && sameFloat(a.Range, b.Range) && sameVec3(a.Position, b.Position) &&
 				sameVec3(a.HalfRight, b.HalfRight) && sameVec3(a.HalfUp, b.HalfUp);
 		});
 	}
@@ -247,7 +247,7 @@ namespace Lux {
 	//   directional: A = (toward light, 0)  B = (radiance * intensity)
 	//   point:       A = (position, 1)      B = (radiance * intensity, range)
 	//   spot:        A = (position, 2)      B = (radiance * intensity, range)   C = (direction, cos half angle)
-	//   area:        A = (centre, 3 + shape: rect 3, disk 4, sphere 5, tube 6)        B = (radiance * intensity)   C = half right   D = half up
+	//   area:        A = (centre, 3 + shape: rect 3, disk 4, sphere 5, tube 6)        B = (radiance * intensity, range)   C = half right   D = half up
 	//   mesh:        A.w = 7                B = (emissive radiance, approximate area)   C.xy = instance and triangle count (as bits)
 	// Mesh emitter indices follow instance order so the table matches the TLAS emitter ordinals.
 	// D.w stores the light's probability mass. In the alias table, x is the probability of keeping the selected
@@ -298,7 +298,7 @@ namespace Lux {
 			{
 				// Type code 3 + shape (rect 3, disk 4, sphere 5, tube 6); the half vectors mean what AreaLight documents.
 				if (light.Intensity > 0.0f)
-					add(glm::vec4(light.Position, 3.0f + static_cast<float>(light.Shape)), glm::vec4(light.Radiance * light.Intensity, 0.0f), glm::vec4(light.HalfRight, 0.0f), glm::vec4(light.HalfUp, 0.0f));
+					add(glm::vec4(light.Position, 3.0f + static_cast<float>(light.Shape)), glm::vec4(light.Radiance * light.Intensity, light.Range), glm::vec4(light.HalfRight, 0.0f), glm::vec4(light.HalfUp, 0.0f));
 			}
 		}
 

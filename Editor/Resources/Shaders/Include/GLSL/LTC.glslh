@@ -351,7 +351,7 @@ float LTC_AreaLightShadow(AreaLight light, vec3 worldPosition, vec3 N, bool fron
 #include <AreaLightRayShadow.glslh>
 #endif
 
-// Outgoing radiance from every area light at a surface point: Lambert diffuse and GGX specular, each
+// Outgoing radiance from every area light at a surface point: Frostbite diffuse and GGX specular, each
 // light's shadow (if it casts one) applied to both. shadowAtlas is the spot shadow atlas.
 vec3 LuxEvaluateAreaLights(vec3 worldPosition, vec3 N, vec3 V, vec3 albedo, float metalness, float roughness, vec3 F0, texture2D shadowAtlas)
 {
@@ -405,6 +405,12 @@ vec3 LuxEvaluateAreaLights(vec3 worldPosition, vec3 N, vec3 V, vec3 albedo, floa
 		if (all(lessThanEqual(visibility, vec3(0.0))))
 			continue;
 
+		// The punctual lights' and the path tracer's diffuse (Frostbite), taken at the light's centre; Lambert is its 1 / PI.
+		vec3 L = normalize(-fromLight);
+		float LdotH = max(dot(L, normalize(L + V)), 0.0);
+		vec3 fresnel = F0 + (1.0 - F0) * pow(1.0 - LdotH, 5.0);
+		vec3 diffuseWeight = (1.0 - fresnel) * PI * LuxDiffuseFrostbite(diffuseColor, roughness, NdotV, max(dot(N, L), 0.0), LdotH);
+
 		if (!flatShape)
 			light = LTC_FacingShape(light, worldPosition);
 
@@ -414,7 +420,7 @@ vec3 LuxEvaluateAreaLights(vec3 worldPosition, vec3 N, vec3 V, vec3 albedo, floa
 		float specular = LTC_FormFactor(facing * LTC_PolygonFormFactor(light, worldPosition, specularTransform));
 		// The analytic shape integral uses the centre ray for medium transmittance.
 		float fog = LocalLightFogTransmittance(worldPosition, -fromLight * inversesqrt(max(distanceSq, 1e-12)), distanceSq);
-		result += light.Radiance * (light.Intensity * window * visibility * fog) * (diffuseColor * diffuse + specularScale * specular);
+		result += light.Radiance * (light.Intensity * window * visibility * fog) * (diffuseWeight * diffuse + specularScale * specular);
 	}
 	return result;
 }

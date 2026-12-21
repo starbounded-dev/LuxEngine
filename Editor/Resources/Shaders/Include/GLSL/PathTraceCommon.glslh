@@ -908,6 +908,15 @@ vec3 MeshEmitterRadiance(RTInstance instance, uvec3 triangle, vec3 bary, vec3 wo
 	return emission * PTSampleMapped(map, mode, uvX, uvX, uvY, uvZ, weights, 0.0).rgb;
 }
 
+// The raster area lights' range window (LTC.glslh), measured to the light's centre.
+float AreaLightWindow(vec3 P, vec3 centre, float range)
+{
+	const vec3 toCentre = P - centre;
+	const float ratio = dot(toCentre, toCentre) / max(range * range, 1e-4);
+	const float window = clamp(1.0 - ratio * ratio, 0.0, 1.0);
+	return window * window;
+}
+
 // One sample of light `index` seen from P, placed by u1, u2 (so the same numbers rebuild the same point from another surface:
 // ReSTIR). Returns false when the light cannot reach P. radiance has the area / distance^2 / emitter cosine folded in, so the
 // contribution of the sample is EvalBRDF * radiance / (probability of choosing the sample). solidFactor is, for area lights,
@@ -1001,7 +1010,7 @@ bool SampleLight(uint index, float u1, float u2, vec3 P, vec3 N, out vec3 L, out
 		dist = sqrt(d2);
 		L = toLight / dist;
 		float cosLight = max(dot(emitNormal, -L), 0.0);
-		radiance = b.rgb * (cosLight * area / d2);
+		radiance = b.rgb * (cosLight * area / d2 * AreaLightWindow(P, a.xyz, b.a));
 		solidFactor = d2 / (area * max(cosLight, 1e-6));
 	}
 	else // point (1) / spot (2): a.xyz position, b.rgb radiance * intensity, b.a range
@@ -1260,7 +1269,7 @@ vec3 AreaLightEmission(vec3 o, vec3 d, float tMax, float bsdfPdf)
 		const float pmf = LightPmf(index);
 		const float pLight = pmf * t * t / (area * max(cosLight, 1e-4));
 		const float weight = bsdfPdf == PT_UNOPPOSED_PDF ? 1.0 : PowerHeuristic(bsdfPdf, pLight);
-		sum += b.rgb * FogTransmittance(o, d, t) * weight;
+		sum += b.rgb * AreaLightWindow(o, a.xyz, b.a) * FogTransmittance(o, d, t) * weight;
 	}
 	return sum;
 }

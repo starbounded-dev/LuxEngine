@@ -820,6 +820,7 @@ namespace Lux {
 			const PathTraceEnvParams envParams = PreparePathTraceEnvironment(m_LightmapBakePass);
 			if (state->Frame.load() < target)
 			{
+				const float environmentIntensity = m_FrameEnvironment.EnvironmentIntensity;
 				const auto lights = GetRayTracingLights();
 				const auto instanceSnapshot = GetRayTracingInstances();
 				Renderer::Submit([=]() mutable
@@ -833,8 +834,8 @@ namespace Lux {
 					BakePush push = {};
 					push.SizeFrameBounces = glm::uvec4(size, size, state->Frame.load(), maxBounces);
 					push.Counts = glm::uvec4(lights->GetLightCount(), 0u, 0u, 0u);
-					push.SkyRadiance = glm::vec4(0.35f, 0.5f, 0.8f, 0.0f);
-					push.GroundRadiance = glm::vec4(0.12f, 0.1f, 0.09f, 0.0f);
+					push.SkyRadiance = glm::vec4(glm::vec3(0.35f, 0.5f, 0.8f) * environmentIntensity, 0.0f);
+					push.GroundRadiance = glm::vec4(glm::vec3(0.12f, 0.1f, 0.09f) * environmentIntensity, 0.0f);
 					ApplyPathTraceEnvironment(push, envParams);
 					cb->RT_BeginMarker("LightmapBake");
 					pass->Prepare();

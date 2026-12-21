@@ -1299,6 +1299,7 @@ namespace Lux {
 		signatureHasher.AddValue(historyLength);
 		signatureHasher.AddValue(envParams.Flags);
 		signatureHasher.AddValue(envParams.Intensity);
+		signatureHasher.AddValue(environmentIntensity); // the gradient sky's; envParams holds a map's only
 		signatureHasher.AddValue(envParams.Rotation);
 		signatureHasher.AddValue(envParams.RadianceIdentity);
 		const uint64_t materialVersion = m_SubmittedRenderScene->GetMaterialScene().GetVersion();
