@@ -192,7 +192,8 @@ namespace Lux {
 			params.Flags |= 4; // FLAG_MIS
 		if (m_Options.PathTracerLobes)
 			params.Flags |= 16; // FLAG_LOBES
-		if (m_Options.PathTracerGlass)
+		// Glass turns every shadow ray into a shaded closest-hit walk, so only ask for it when the scene has some.
+		if (m_Options.PathTracerGlass && (initialize || GetRayTracingInstances()->HasGlass()))
 			params.Flags |= 32; // FLAG_GLASS
 		if (m_Options.PathTracerSubsurface)
 			params.Flags |= 64; // FLAG_SSS
@@ -422,6 +423,9 @@ namespace Lux {
 			auto library = Renderer::GetShaderLibrary();
 			if (!library->GetShaders().contains("PathTraceReconstruction"))
 				library->Load("Resources/Shaders/PathTracing/PathTraceReconstruction.glsl");
+			// Accumulate as usual while a worker compiles it; nothing is latched.
+			if (library->GetShaders().contains("PathTraceReconstruction") && !RayTracingShadersReady({ "PathTraceReconstruction" }))
+				return nullptr;
 			if (library->GetShaders().contains("PathTraceReconstruction"))
 			{
 				auto state = Ref<PathTraceReconstruction>::Create();

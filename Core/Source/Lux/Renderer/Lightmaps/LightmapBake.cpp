@@ -26,6 +26,7 @@
 #include "Lux/Renderer/RHI/RHIDevice.h"
 #include "Lux/Renderer/RHI/RHIQueueTimeline.h"
 #include "Lux/Renderer/RayTracing/PathTraceLights.h"
+#include "Lux/Renderer/RayTracing/ShaderWarmup.h"
 #include "Lux/Renderer/RenderPass.h"
 #include "Lux/Renderer/RenderScene.h"
 #include "Lux/Renderer/Renderer.h"
@@ -590,6 +591,17 @@ namespace Lux {
 		if (bake.CurrentStage == Stage::Prepare)
 		{
 			bake.Status = "preparing";
+			// The bake pipeline takes tens of seconds to compile cold: wait for a worker to do it, before any other work.
+			auto library = Renderer::GetShaderLibrary();
+			if (!library->GetShaders().contains("PathTraceBake"))
+				library->Load("Resources/Shaders/PathTracing/PathTraceBake.glsl");
+			if (!library->GetShaders().contains("PathTraceBake"))
+				return fail("PathTraceBake.glsl did not compile");
+			if (!RayTracingShadersReady({ "PathTraceBake" }))
+			{
+				bake.Status = "compiling shaders";
+				return;
+			}
 			for (const StaticMeshRenderProxy* proxy : m_SubmittedRenderScene->GetStaticMeshProxies())
 			{
 				if (!proxy || !proxy->Visible || !proxy->MeshSource || !proxy->StaticMesh || proxy->IsSkinned())
@@ -763,11 +775,6 @@ namespace Lux {
 			}
 
 			// GPU resources for this bake.
-			auto library = Renderer::GetShaderLibrary();
-			if (library->GetShaders().find("PathTraceBake") == library->GetShaders().end())
-				library->Load("Resources/Shaders/PathTracing/PathTraceBake.glsl");
-			if (library->GetShaders().find("PathTraceBake") == library->GetShaders().end())
-				return fail("PathTraceBake.glsl did not compile");
 			if (!m_RayTracingScene)
 				m_RayTracingScene = Ref<RayTracingScene>::Create();
 

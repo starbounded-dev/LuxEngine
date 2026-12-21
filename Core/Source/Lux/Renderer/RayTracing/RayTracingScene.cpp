@@ -351,6 +351,7 @@ namespace Lux {
 				{
 					const GPUMaterialData& row = materialRows[input.MaterialID];
 					const float cutoff = row.Surface.z;
+					snapshot.m_HasGlass |= row.Refraction.x > 0.0f; // nonzero only for transparent materials
 					input.AlphaTested = row.Metadata.y == static_cast<uint32_t>(GPUMaterialAlphaMode::Masked)
 						&& row.TransmissionTextureIndices.y == 0 && cutoff > 0.0f
 						&& (row.TextureIndices.x != InvalidGPUTextureIndex || row.BaseColor.a < cutoff);

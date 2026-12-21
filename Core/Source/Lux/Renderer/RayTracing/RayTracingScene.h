@@ -113,6 +113,8 @@ namespace Lux {
 		public:
 			const std::vector<InstanceInput>& GetInstances() const { return m_Instances; }
 			const PathTraceInstanceLists& GetPathTraceLists() const { return m_PathTrace; }
+			// Whether any traced instance has a transmissive material row. Without one, shadow rays can stop at the first hit.
+			bool HasGlass() const { return m_HasGlass; }
 
 		private:
 			friend class RayTracingScene;
@@ -125,12 +127,14 @@ namespace Lux {
 				m_PathTrace.MeshEmitterIndices.clear();
 				m_PathTrace.HasCutouts = false;
 				m_HasUntrackedMaterial = false;
+				m_HasGlass = false;
 				m_ContentID = 0;
 			}
 
 			std::vector<InstanceInput> m_Instances;
 			PathTraceInstanceLists m_PathTrace;
 			bool m_HasUntrackedMaterial = false;
+			bool m_HasGlass = false;
 			uint64_t m_ContentID = 0;
 		};
 
