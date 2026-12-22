@@ -106,6 +106,16 @@ first. Verify the updated status. Close the issue through the repository's norma
 
 ---
 
+## README
+
+Every pull request re-reads `README.md` against its diff and fixes what the change makes wrong, in
+the same PR, without being asked: the "What works today" table, "Platforms", the SDK versions,
+"Repository layout" and "Roadmap". Keep it short and in plain words: one line per feature, details
+go to `docs/Editor/`. `python3 tools/check_readme.py` verifies versions, license and links, and the
+"PR checklist" job runs it.
+
+---
+
 ## Architecture Doc Maintenance
 
 When implementation work changes an interface, adds an integration point, or modifies a dependency
