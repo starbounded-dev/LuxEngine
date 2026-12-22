@@ -847,20 +847,6 @@ namespace Lux {
 			}
 			ImGui::EndCombo();
 		}
-
-		int32_t irradianceSamplesIndex = ResolutionToComboIndex(rendererConfig.IrradianceMapComputeSamples);
-		if (ImGui::BeginCombo("Irradiance Samples", s_RenderResolutionOptions[irradianceSamplesIndex]))
-		{
-			for (int32_t i = 0; i < (int32_t)s_RenderResolutionOptionCount; i++)
-			{
-				const bool selected = (irradianceSamplesIndex == i);
-				if (ImGui::Selectable(s_RenderResolutionOptions[i], selected))
-					rendererConfig.IrradianceMapComputeSamples = ComboIndexToResolution(i);
-				if (selected)
-					ImGui::SetItemDefaultFocus();
-			}
-			ImGui::EndCombo();
-		}
 		ImGuiEx::EndPropertyGrid();
 
 		ImGui::TreePop();

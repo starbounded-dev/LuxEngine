@@ -1,0 +1,123 @@
+#pragma once
+#include <Common.glslh>
+
+// Clear-sky atmosphere shared by the multiple-scattering table, the sky cube map and the sun disc.
+//
+// Single scattering is marched along the view ray. Every further bounce comes from a small table
+// (AtmosphereMultiScattering.glsl), after Hillaire, "A Scalable and Production Ready Sky and
+// Atmosphere Rendering Technique" (EGSR 2020). Distances are kilometres, +Y is up, and a point is
+// described by its height above the ground and the cosines it sees, which keeps 32-bit precision
+// that planet-centred positions lose.
+
+const float ATMOSPHERE_GROUND_RADIUS = 6360.0;
+const float ATMOSPHERE_THICKNESS     = 100.0;
+const float ATMOSPHERE_VIEW_HEIGHT   = 0.2;
+
+// Per kilometre, at sea level.
+const vec3  ATMOSPHERE_RAYLEIGH       = vec3(5.802e-3, 13.558e-3, 33.1e-3);
+const float ATMOSPHERE_MIE_SCATTERING = 3.996e-3;
+const float ATMOSPHERE_MIE_EXTINCTION = 4.440e-3;
+const vec3  ATMOSPHERE_OZONE          = vec3(0.650e-3, 1.881e-3, 0.085e-3);
+const float ATMOSPHERE_MIE_G          = 0.8;
+
+const float ATMOSPHERE_GROUND_ALBEDO  = 0.12;
+
+// Brings the sky to the brightness lights and exposure are authored against (a clear noon sky of about 1).
+const float ATMOSPHERE_SUN_ILLUMINANCE = 16.76;
+
+const int ATMOSPHERE_VIEW_STEPS = 24;
+const int ATMOSPHERE_SUN_STEPS  = 12;
+
+struct AtmosphereSample
+{
+	vec3 Rayleigh;   // scattering
+	float Mie;       // scattering
+	vec3 Extinction;
+};
+
+// Turbidity 1 is air with no haze; 2 is a clear day.
+float AtmosphereHaze(float turbidity)
+{
+	return max(turbidity - 1.0, 0.0);
+}
+
+AtmosphereSample SampleAtmosphere(float height, float haze)
+{
+	float mieDensity = exp(-height / 1.2) * haze;
+	float ozoneDensity = clamp(1.0 - abs(height - 25.0) / 15.0, 0.0, 1.0);
+
+	AtmosphereSample s;
+	s.Rayleigh = ATMOSPHERE_RAYLEIGH * exp(-height / 8.0);
+	s.Mie = ATMOSPHERE_MIE_SCATTERING * mieDensity;
+	s.Extinction = s.Rayleigh + ATMOSPHERE_MIE_EXTINCTION * mieDensity + ATMOSPHERE_OZONE * ozoneDensity;
+	return s;
+}
+
+// Height reached after travelling `distance` from `height` along a direction at cosine `mu` to the local up.
+float AtmosphereHeightAlong(float height, float mu, float distance)
+{
+	float radius = ATMOSPHERE_GROUND_RADIUS + height;
+	float q = height * (2.0 * ATMOSPHERE_GROUND_RADIUS + height) + distance * (2.0 * radius * mu + distance);
+	float reached = sqrt(max(ATMOSPHERE_GROUND_RADIUS * ATMOSPHERE_GROUND_RADIUS + q, 0.0));
+	return max(q / (reached + ATMOSPHERE_GROUND_RADIUS), 0.0);
+}
+
+float AtmosphereDistanceToTop(float height, float mu)
+{
+	float radius = ATMOSPHERE_GROUND_RADIUS + height;
+	float top = ATMOSPHERE_GROUND_RADIUS + ATMOSPHERE_THICKNESS;
+	float projected = radius * mu;
+	return max(-projected + sqrt(max(projected * projected + (top - radius) * (top + radius), 0.0)), 0.0);
+}
+
+// Negative when the ray misses the ground.
+float AtmosphereDistanceToGround(float height, float mu)
+{
+	float projected = (ATMOSPHERE_GROUND_RADIUS + height) * mu;
+	float above = height * (2.0 * ATMOSPHERE_GROUND_RADIUS + height);
+	float discriminant = projected * projected - above;
+	if (mu >= 0.0 || discriminant < 0.0)
+		return -1.0;
+	return above / (-projected + sqrt(discriminant));
+}
+
+// Sunlight left at `height` after the atmosphere, including the planet's own shadow with a penumbra the size of the sun.
+vec3 AtmosphereSunTransmittance(float height, float sunMu, float haze)
+{
+	float radius = ATMOSPHERE_GROUND_RADIUS + height;
+	float ratio = ATMOSPHERE_GROUND_RADIUS / radius;
+	float horizonMu = -sqrt(max(1.0 - ratio * ratio, 0.0));
+	float visible = smoothstep(-0.5, 0.5, (sunMu - horizonMu) / 0.00935);
+	if (visible <= 0.0)
+		return vec3(0.0);
+
+	float distance = AtmosphereDistanceToTop(height, sunMu);
+	vec3 opticalDepth = vec3(0.0);
+	float previous = 0.0;
+	for (int i = 0; i < ATMOSPHERE_SUN_STEPS; i++)
+	{
+		float next = float(i + 1) / float(ATMOSPHERE_SUN_STEPS);
+		next *= next;
+		float sampleHeight = AtmosphereHeightAlong(height, sunMu, 0.5 * (previous + next) * distance);
+		opticalDepth += SampleAtmosphere(sampleHeight, haze).Extinction * ((next - previous) * distance);
+		previous = next;
+	}
+	return exp(-opticalDepth) * visible;
+}
+
+vec2 AtmosphereMultiScatteringUV(float height, float sunMu)
+{
+	return vec2(sunMu * 0.5 + 0.5, sqrt(clamp(height / ATMOSPHERE_THICKNESS, 0.0, 1.0)));
+}
+
+float RayleighPhase(float cosTheta)
+{
+	return 3.0 / (16.0 * PI) * (1.0 + cosTheta * cosTheta);
+}
+
+float CornetteShanksPhase(float cosTheta)
+{
+	const float g = ATMOSPHERE_MIE_G;
+	float denominator = 1.0 + g * g - 2.0 * g * cosTheta;
+	return 3.0 / (8.0 * PI) * (1.0 - g * g) * (1.0 + cosTheta * cosTheta) / ((2.0 + g * g) * denominator * sqrt(denominator));
+}

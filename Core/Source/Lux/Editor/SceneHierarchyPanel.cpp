@@ -5607,28 +5607,44 @@ namespace Lux {
 					});
 				}
 
-				if (ImGuiEx::Property("Turbidity", firstComponent.TurbidityAzimuthInclination.x, 0.01f, 0.0f, 20.0f))
+				if (firstComponent.DynamicSky)
 				{
-					ApplyToSelection<SkyLightComponent>(m_Context, selectedEntities, [&firstComponent](SkyLightComponent& component, Entity)
+					if (ImGuiEx::Property("Turbidity", firstComponent.TurbidityAzimuthInclination.x, 0.01f, 1.0f, 20.0f, "Haze: 1 is perfectly clean air, 2 a clear day, 10 thick haze"))
 					{
-						component.TurbidityAzimuthInclination.x = firstComponent.TurbidityAzimuthInclination.x;
-					});
-				}
+						ApplyToSelection<SkyLightComponent>(m_Context, selectedEntities, [&firstComponent](SkyLightComponent& component, Entity)
+						{
+							component.TurbidityAzimuthInclination.x = firstComponent.TurbidityAzimuthInclination.x;
+						});
+					}
 
-				if (ImGuiEx::Property("Azimuth", firstComponent.TurbidityAzimuthInclination.y, 0.01f, -360.0f, 360.0f))
-				{
-					ApplyToSelection<SkyLightComponent>(m_Context, selectedEntities, [&firstComponent](SkyLightComponent& component, Entity)
+					if (ImGuiEx::Property("Sun Follows Light", firstComponent.SunFollowsLight, "The sky's sun sits where the scene's first directional light comes from"))
 					{
-						component.TurbidityAzimuthInclination.y = firstComponent.TurbidityAzimuthInclination.y;
-					});
-				}
+						ApplyToSelection<SkyLightComponent>(m_Context, selectedEntities, [&firstComponent](SkyLightComponent& component, Entity)
+						{
+							component.SunFollowsLight = firstComponent.SunFollowsLight;
+						});
+					}
 
-				if (ImGuiEx::Property("Inclination", firstComponent.TurbidityAzimuthInclination.z, 0.01f, -180.0f, 180.0f))
-				{
-					ApplyToSelection<SkyLightComponent>(m_Context, selectedEntities, [&firstComponent](SkyLightComponent& component, Entity)
+					if (!firstComponent.SunFollowsLight)
 					{
-						component.TurbidityAzimuthInclination.z = firstComponent.TurbidityAzimuthInclination.z;
-					});
+						glm::vec2 angles = glm::degrees(glm::vec2(firstComponent.TurbidityAzimuthInclination.y, firstComponent.TurbidityAzimuthInclination.z));
+						if (ImGuiEx::Property("Sun Azimuth", angles.x, 0.5f, -360.0f, 360.0f, "Compass direction of the sun, in degrees"))
+						{
+							firstComponent.TurbidityAzimuthInclination.y = glm::radians(angles.x);
+							ApplyToSelection<SkyLightComponent>(m_Context, selectedEntities, [&firstComponent](SkyLightComponent& component, Entity)
+							{
+								component.TurbidityAzimuthInclination.y = firstComponent.TurbidityAzimuthInclination.y;
+							});
+						}
+						if (ImGuiEx::Property("Sun Inclination", angles.y, 0.5f, -180.0f, 180.0f, "Angle of the sun from straight up, in degrees; 90 is the horizon"))
+						{
+							firstComponent.TurbidityAzimuthInclination.z = glm::radians(angles.y);
+							ApplyToSelection<SkyLightComponent>(m_Context, selectedEntities, [&firstComponent](SkyLightComponent& component, Entity)
+							{
+								component.TurbidityAzimuthInclination.z = firstComponent.TurbidityAzimuthInclination.z;
+							});
+						}
+					}
 				}
 
 				ImGuiEx::EndPropertyGrid();

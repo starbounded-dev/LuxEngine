@@ -243,16 +243,28 @@ namespace Lux {
 				ImGuiEx::BeginPropertyGrid(2, ImGui::GetFontSize() * 12.0f, ImGui::GetFontSize() * 28.0f);
 				ImGuiEx::Property("Intensity", light.Intensity, 0.1f, 0.0f, 100.0f);
 				ImGuiEx::Property("Lod", light.Lod, 0.01f, 0.0f, 10.0f);
-				ImGuiEx::Property("Dynamic Sky", light.DynamicSky);
-				ImGuiEx::Property("Turbidity", light.TurbidityAzimuthInclination.x, 0.01f, 0.0f, 20.0f);
-				ImGuiEx::Property("Azimuth", light.TurbidityAzimuthInclination.y, 0.01f, -360.0f, 360.0f);
-				ImGuiEx::Property("Inclination", light.TurbidityAzimuthInclination.z, 0.01f, -180.0f, 180.0f);
+				if (ImGuiEx::Property("Dynamic Sky", light.DynamicSky) && light.DynamicSky)
+					light.SceneEnvironment = 0;
+				if (light.DynamicSky)
+				{
+					ImGuiEx::Property("Turbidity", light.TurbidityAzimuthInclination.x, 0.01f, 1.0f, 20.0f, "Haze: 1 is perfectly clean air, 2 a clear day, 10 thick haze");
+					ImGuiEx::Property("Sun Follows Light", light.SunFollowsLight, "The sky's sun sits where the scene's first directional light comes from");
+					if (!light.SunFollowsLight)
+					{
+						glm::vec2 angles = glm::degrees(glm::vec2(light.TurbidityAzimuthInclination.y, light.TurbidityAzimuthInclination.z));
+						if (ImGuiEx::Property("Sun Azimuth", angles.x, 0.5f, -360.0f, 360.0f, "Compass direction of the sun, in degrees"))
+							light.TurbidityAzimuthInclination.y = glm::radians(angles.x);
+						if (ImGuiEx::Property("Sun Inclination", angles.y, 0.5f, -180.0f, 180.0f, "Angle of the sun from straight up, in degrees; 90 is the horizon"))
+							light.TurbidityAzimuthInclination.z = glm::radians(angles.y);
+					}
+				}
 				ImGuiEx::EndPropertyGrid();
 
 				ImGuiEx::BeginPropertyGrid(2, ImGui::GetFontSize() * 12.0f, ImGui::GetFontSize() * 28.0f);
-				ImGuiEx::PropertyAssetReference<Environment>(
+				if (ImGuiEx::PropertyAssetReference<Environment>(
 					"Environment Map", light.SceneEnvironment,
-					"Choose an environment map from the project, or drag one from Content Browser.");
+					"Choose an environment map from the project, or drag one from Content Browser."))
+					light.DynamicSky = !light.SceneEnvironment;
 				ImGuiEx::EndPropertyGrid();
 			}
 

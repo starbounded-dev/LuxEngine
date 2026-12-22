@@ -7,15 +7,6 @@
 // Pre-filters environment cube map using GGX NDF importance sampling.
 // Part of specular IBL split-sum approximation.
 
-
-const uint NumSamples = 1024;
-const float InvNumSamples = 1.0 / float(NumSamples);
-
-vec2 SampleHammersley(uint i)
-{
-	return vec2(i * InvNumSamples, RadicalInverse_VdC(i));
-}
-
 //const int NumMipLevels = 1;
 layout(binding = 0, rgba16f) restrict writeonly uniform image2DArray outputTexture;//[NumMipLevels];
 layout(binding = 1) uniform textureCube inputTexture;
@@ -23,6 +14,7 @@ layout(binding = 1) uniform textureCube inputTexture;
 layout (push_constant) uniform Uniforms
 {
 	float Roughness;
+	uint Samples; // a detailed photograph needs about 1024, a clear sky far fewer
 } u_Uniforms;
 
 #define PARAM_LEVEL     0
@@ -55,9 +47,9 @@ void main(void)
 
 	// Convolve environment map using GGX NDF importance sampling.
 	// Weight by cosine term since Epic claims it generally improves quality.
-	for(uint i = 0; i < NumSamples; i++)
+	for(uint i = 0; i < u_Uniforms.Samples; i++)
 	{
-		vec2 u = SampleHammersley(i);
+		vec2 u = SampleHammersley(i, u_Uniforms.Samples);
 		vec3 Lh = TangentToWorld(SampleGGX(u.x, u.y, PARAM_ROUGHNESS), N, S, T);
 
 		// Compute incident direction (Li) by reflecting viewing direction (Lo) around half-vector (Lh).
@@ -75,7 +67,7 @@ void main(void)
 			float pdf = NdfGGX(cosLh, PARAM_ROUGHNESS) * 0.25;
 
 			// Solid angle associated with this sample.
-			float ws = 1.0 / (NumSamples * pdf);
+			float ws = 1.0 / (float(u_Uniforms.Samples) * pdf);
 
 			// Mip level to sample from.
 			float mipLevel = max(0.5 * log2(ws / wt) + 1.0, 0.0);

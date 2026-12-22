@@ -226,8 +226,9 @@ namespace Lux {
 		//static void SetSceneEnvironment(Ref<SceneRenderer> sceneRenderer, Ref<Environment> environment, Ref<Image2D> shadow, Ref<Image2D> spotShadow);
 		static std::pair<Ref<TextureCube>, Ref<TextureCube>> CreateEnvironmentMap(const std::string& filepath);
 		static std::pair<Ref<TextureCube>, Ref<TextureCube>> CreateEnvironmentMap(Ref<Texture2D> equirectangularTexture);
-		static Ref<TextureCube> CreatePreethamSky(float turbidity, float azimuth, float inclination);
-		static Ref<Environment> CreatePreethamSkyEnvironment(float turbidity, float azimuth, float inclination);
+		// A clear daytime, sunset or night sky with the light it gives. `sunDirection` points towards the sun and is
+		// normalized; `turbidity` is haze (1 none, 2 clear, 10 thick). The maps leave the sun's disc out.
+		static Ref<Environment> CreateSkyEnvironment(const glm::vec3& sunDirection, float turbidity);
 
 		static void RenderQuad(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<Pipeline> pipeline, Ref<Material> material, const glm::mat4& transform);
 		static void SubmitFullscreenQuad(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<Pipeline> pipeline, Ref<Material> material);
