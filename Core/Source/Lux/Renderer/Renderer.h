@@ -288,7 +288,8 @@ namespace Lux {
 		static bool RT_DrawMeshTasks(RenderCommandBuffer& renderCommandBuffer, const BoundDescriptorSet& meshletSet, const void* constants, uint32_t constantsSize, const glm::uvec3& groups);
 		// Clears a storage image mip prepared by `clear` (see StorageImageClear).
 		static void ClearImage(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<StorageImageClear> clear, const glm::vec4& clearColor);
-		static void CopyImage(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<Image2D> sourceImage, Ref<Image2D> destinationImage);
+		// layerMask picks the array layers to copy, one bit each.
+		static void CopyImage(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<Image2D> sourceImage, Ref<Image2D> destinationImage, uint32_t layerMask = ~0u);
 		static void BlitImage(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<Image2D> sourceImage, Ref<Image2D> destinationImage);
 		// Render thread only: records a compute dispatch / an image copy at once, for passes whose inputs the
 		// render thread decides (the path tracer). The main-thread versions queue the same work.

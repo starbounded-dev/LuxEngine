@@ -1027,9 +1027,16 @@ crash or corruption on some driver even if it renders correctly on yours.
   keeps a static cache image: the shadow map is the static depth plus the dynamic casters drawn over
   it. A frame with dynamic casters copies the cache into the map first (bandwidth-bound: ~0.3 ms per
   4096² cascade on an RTX 4070 Ti). A frame without them renders static casters straight into the
-  map and copies nothing; the cache is filled from the map the first frame dynamic casters need it
-  (`m_StaticShadowCacheImageStale`, `m_ShadowMapHoldsStaticOnly` and their spot twins). A new path
-  that writes a shadow map or its cache must keep those flags true to what the images hold.
+  map and copies nothing; the cache is filled from the map the first frame dynamic casters need it.
+  The directional state is one bit per cascade (`m_StaticShadowValidCascades`,
+  `m_StaticShadowCacheStaleCascades`, `m_ShadowMapStaticOnlyCascades`; the spot atlas keeps bools). A
+  new path that writes a shadow map or its cache must keep those true to what the images hold.
+- **Cascade margin.** `CalculateCascades` fits each cascade 15% wider than its slice of the view, and
+  `BeginScene` keeps a cascade's matrix while its cached sphere still covers the slice, so moving and
+  turning re-render only the cascades that ran out of margin (cascade 0 often, the far ones rarely).
+  A light turning more than ~1.8 degrees, or changed shadow settings, refit all four. The camera
+  position is not part of `ShadowCullCameraState` for the cascades; the spot atlas re-renders after
+  the camera has moved 2 m, for its casters' LODs.
 - PCSS reads its taps from the `RendererData` uniform buffer (`ShadowKernel`), never from a local
   array. Dynamic indexing of a local sample array expands into repeated per-fragment scratch arrays
   on RADV Renoir and can cause a GPU timeout.

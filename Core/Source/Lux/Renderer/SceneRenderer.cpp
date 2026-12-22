@@ -3861,10 +3861,16 @@ namespace Lux {
 				frustumCenter += corner;
 			frustumCenter /= 8.0f;
 
-			float radius = 0.0f;
+			float sliceRadius = 0.0f;
 			for (const glm::vec3& corner : frustumCorners)
-				radius = glm::max(radius, glm::length(corner - frustumCenter));
-			radius = glm::max(std::ceil(radius * 16.0f) / 16.0f, 0.01f);
+				sliceRadius = glm::max(sliceRadius, glm::length(corner - frustumCenter));
+			// The margin costs that much texel density, and lets the camera move and turn while the
+			// cascade's static casters stay cached.
+			constexpr float cacheMargin = 0.15f;
+			const float radius = glm::max(std::ceil(sliceRadius * (1.0f + cacheMargin) * 16.0f) / 16.0f, 0.01f);
+			cascades[cascade].Center = frustumCenter;
+			cascades[cascade].SliceRadius = sliceRadius;
+			cascades[cascade].Radius = radius;
 
 			const glm::vec3 maxExtents(radius);
 			const glm::vec3 minExtents = -maxExtents;
@@ -5614,7 +5620,7 @@ namespace Lux {
 			ResizeScreenSpaceEffectResources();
 			ApplyRenderTargetAliasing();
 			m_ShadowCascadeCacheValid = false;
-			m_StaticShadowMapCacheValid = false;
+			InvalidateStaticShadowCascades();
 			m_DirectionalShadowMapNeedsRender = true;
 		}
 
@@ -6313,21 +6319,16 @@ namespace Lux {
 			{
 				m_ShadowCascadeCacheValid = false;
 				m_DirectionalShadowMapCacheValid = false;
-				m_StaticShadowMapCacheValid = false;
+				InvalidateStaticShadowCascades();
 				m_DirectionalShadowMapNeedsRender = true;
 			}
 
 			if (dirLight.Intensity > 0.0f && dirLight.CastShadows)
 			{
-				constexpr float cameraMoveThreshold = 0.25f;
 				constexpr float directionDotThreshold = 0.9995f;
 				constexpr float floatThreshold = 0.0001f;
 
-				const glm::mat4 viewInverse = glm::inverse(camera.ViewMatrix);
-				const glm::vec3 cameraPosition = glm::vec3(viewInverse[3]);
-				const glm::vec3 cameraForward = NormalizeOrFallback(-glm::vec3(viewInverse[2]), m_CachedShadowCameraForward);
 				const glm::vec3 lightDirection = NormalizeOrFallback(dirLight.Direction, m_CachedShadowLightDirection);
-				const glm::vec3 cachedCameraForward = NormalizeOrFallback(m_CachedShadowCameraForward, cameraForward);
 				const glm::vec3 cachedLightDirection = NormalizeOrFallback(m_CachedShadowLightDirection, lightDirection);
 				const uint32_t shadowMapResolution = m_ShadowMapPass && m_ShadowMapPass->GetTargetFramebuffer()
 					? m_ShadowMapPass->GetTargetFramebuffer()->GetWidth()
@@ -6356,40 +6357,10 @@ namespace Lux {
 					}
 				}
 
-				const bool cameraMoved =
-					glm::dot(cameraPosition - m_CachedShadowCameraPosition, cameraPosition - m_CachedShadowCameraPosition)
-					> cameraMoveThreshold * cameraMoveThreshold;
-				const bool cameraRotated = glm::dot(cameraForward, cachedCameraForward) < directionDotThreshold;
 				const bool lightMoved = glm::dot(lightDirection, cachedLightDirection) < directionDotThreshold;
-				const bool shouldRecalculateCascades =
-					!m_ShadowCascadeCacheValid || cascadeSettingsChanged || cameraMoved || cameraRotated || lightMoved;
-
-				if (shouldRecalculateCascades)
+				const bool refitAll = !m_ShadowCascadeCacheValid || cascadeSettingsChanged || lightMoved;
+				if (refitAll)
 				{
-					CascadeData cascades[ShadowCascadeCount];
-					CalculateCascades(cascades, camera, lightDirection, directionalShadowDistance, activeShadowCascadeCount);
-					for (uint32_t cascade = 0; cascade < ShadowCascadeCount; cascade++)
-					{
-						m_ShadowUB.ViewProjection[cascade] = cascades[cascade].ViewProj;
-						m_ShadowCascadeFrustums[cascade] = cascade < activeShadowCascadeCount
-							? Frustum::FromViewProjection(cascades[cascade].ViewProj)
-							: Frustum{};
-						// The caster volume is the cascade extruded toward the light: no near plane, since the
-						// shadow pass clamps depth (DepthClamp). A tall caster outside the view, sunward of the
-						// cascade, still shadows it. Feeds the CPU caster mask and the GPU shadow culling.
-						if (cascade < activeShadowCascadeCount)
-							m_ShadowCascadeFrustums[cascade].Planes[4] = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
-					}
-
-					m_RendererDataUB.CascadeSplits = {
-						cascades[0].SplitDepth,
-						cascades[1].SplitDepth,
-						cascades[2].SplitDepth,
-						cascades[3].SplitDepth
-					};
-
-					m_CachedShadowCameraPosition = cameraPosition;
-					m_CachedShadowCameraForward = cameraForward;
 					m_CachedShadowLightDirection = lightDirection;
 					m_CachedShadowFOV = camera.FOV;
 					m_CachedShadowNear = camera.Near;
@@ -6405,7 +6376,45 @@ namespace Lux {
 					m_CachedActiveShadowCascadeCount = activeShadowCascadeCount;
 					m_CachedShadowMapResolution = shadowMapResolution;
 					m_ShadowCascadeCacheValid = true;
-					m_StaticShadowMapCacheValid = false;
+				}
+
+				// Each cascade keeps its matrix, and with it its cached static casters, for as long as
+				// that still covers its slice of the view.
+				CascadeData cascades[ShadowCascadeCount];
+				CalculateCascades(cascades, camera, m_CachedShadowLightDirection, directionalShadowDistance, activeShadowCascadeCount);
+				uint32_t refitted = 0;
+				for (uint32_t cascade = 0; cascade < ShadowCascadeCount; cascade++)
+				{
+					ShadowCascadeFit& fit = m_ShadowCascadeFits[cascade];
+					const bool covered = !refitAll
+						&& glm::distance(cascades[cascade].Center, fit.Center) + cascades[cascade].SliceRadius <= fit.Radius
+						&& fit.Radius <= cascades[cascade].Radius * 1.05f; // not much wider than it needs to be
+					if (covered)
+						continue;
+
+					refitted |= 1u << cascade;
+					fit = { cascades[cascade].Center, cascades[cascade].Radius };
+					m_ShadowUB.ViewProjection[cascade] = cascades[cascade].ViewProj;
+					m_ShadowCascadeFrustums[cascade] = cascade < activeShadowCascadeCount
+						? Frustum::FromViewProjection(cascades[cascade].ViewProj)
+						: Frustum{};
+					// The caster volume is the cascade extruded toward the light: no near plane, since the
+					// shadow pass clamps depth (DepthClamp). A tall caster outside the view, sunward of the
+					// cascade, still shadows it. Feeds the CPU caster mask and the GPU shadow culling.
+					if (cascade < activeShadowCascadeCount)
+						m_ShadowCascadeFrustums[cascade].Planes[4] = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+				}
+
+				m_RendererDataUB.CascadeSplits = {
+					cascades[0].SplitDepth,
+					cascades[1].SplitDepth,
+					cascades[2].SplitDepth,
+					cascades[3].SplitDepth
+				};
+
+				if (refitted != 0)
+				{
+					InvalidateStaticShadowCascades(refitted);
 					m_DirectionalShadowMapNeedsRender = true;
 				}
 
@@ -8404,6 +8413,12 @@ namespace Lux {
 			m_ShadowCullCameraState = cameraState;
 			m_ShadowCullCameraStateValid = true;
 		}
+		// The spot atlas has no margin to leave: its casters' LODs follow the camera in steps.
+		constexpr float spotShadowLODDistance = 2.0f;
+		const bool spotShadowLODsStale = m_UseGPUCullGroups && m_SpotShadowCount > 0
+			&& glm::distance(m_SceneData.CameraPosition, m_SpotShadowLODPosition) > spotShadowLODDistance;
+		if (spotShadowLODsStale || groupStaticShadowCastersChanged)
+			m_SpotShadowLODPosition = m_SceneData.CameraPosition;
 
 		for (ShadowCasterMotionState& state : m_ShadowCasterMotion)
 		{
@@ -8415,15 +8430,16 @@ namespace Lux {
 		const bool directionalShadowsEnabled = dirLight.Intensity > 0.0f && dirLight.CastShadows;
 		const bool staticDirectionalShadowCastersChanged = staticDirectionalShadowCasterHash != m_LastStaticShadowCasterHash || groupStaticShadowCastersChanged;
 		const bool dynamicDirectionalShadowCastersChanged = dynamicDirectionalShadowCasterHash != m_LastDynamicShadowCasterHash;
-		const bool staticSpotShadowCastersChanged = staticSpotShadowCasterHash != m_LastStaticSpotShadowCasterHash || groupStaticShadowCastersChanged;
+		const bool staticSpotShadowCastersChanged = staticSpotShadowCasterHash != m_LastStaticSpotShadowCasterHash || groupStaticShadowCastersChanged
+			|| spotShadowLODsStale;
 		const bool dynamicSpotShadowCastersChanged = dynamicSpotShadowCasterHash != m_LastDynamicSpotShadowCasterHash;
 		if (staticDirectionalShadowCastersChanged)
-			m_StaticShadowMapCacheValid = false;
+			InvalidateStaticShadowCascades();
 		if (staticSpotShadowCastersChanged)
 			m_StaticSpotShadowMapCacheValid = false;
 		if (directionalShadowsEnabled
 			&& (!m_DirectionalShadowMapCacheValid
-				|| !m_StaticShadowMapCacheValid
+				|| !AreStaticShadowCascadesValid()
 				|| dynamicDirectionalShadowCastersChanged))
 		{
 			m_DirectionalShadowMapNeedsRender = true;
@@ -9010,6 +9026,22 @@ namespace Lux {
 		return key.GPUCullGroup ? tmd.VisibleInstanceCount > 0 : !tmd.ObjectIndices.empty();
 	}
 
+	uint32_t SceneRenderer::GetActiveShadowCascadeMask() const
+	{
+		return (1u << SanitizeActiveShadowCascadeCount(m_Options.ActiveShadowCascadeCount)) - 1u;
+	}
+
+	bool SceneRenderer::AreStaticShadowCascadesValid() const
+	{
+		return (GetActiveShadowCascadeMask() & ~m_StaticShadowValidCascades) == 0;
+	}
+
+	void SceneRenderer::InvalidateStaticShadowCascades(uint32_t cascadeMask)
+	{
+		m_StaticShadowValidCascades &= ~cascadeMask;
+		m_ShadowMapStaticOnlyCascades &= ~cascadeMask;
+	}
+
 	void SceneRenderer::ShadowMapPass()
 	{
 		ScopedCPUProfile cpuProfile(*this, "ShadowMapPass");
@@ -9031,9 +9063,9 @@ namespace Lux {
 				Renderer::EndRenderPass(m_CommandBuffer);
 			}
 			m_DirectionalShadowMapCacheValid = true;
-			m_StaticShadowMapCacheValid = true;
-			m_StaticShadowCacheImageStale = false;
-			m_ShadowMapHoldsStaticOnly = true;
+			m_StaticShadowValidCascades = ~0u;
+			m_StaticShadowCacheStaleCascades = 0;
+			m_ShadowMapStaticOnlyCascades = ~0u;
 			m_DirectionalShadowMapNeedsRender = false;
 			return;
 		}
@@ -9123,33 +9155,42 @@ namespace Lux {
 		};
 
 		// Without dynamic casters the static casters render straight into the shadow map, and the copy is
-		// skipped; the cache image is only needed once dynamic casters must be redrawn over a clean base.
+		// skipped; a cache layer is only needed once dynamic casters must be redrawn over a clean base.
+		// Only the cascades that were refitted, or lost their casters, are rendered again.
+		const uint32_t activeCascades = GetActiveShadowCascadeMask();
+		const uint32_t invalidCascades = activeCascades & ~m_StaticShadowValidCascades;
 		const bool hasDynamicCasters = hasShadowCasters(false);
-		if (!m_StaticShadowMapCacheValid)
+		auto renderStaticCasters = [&](const std::array<Ref<RenderPass>, ShadowCascadeCount>& passes, uint32_t cascades)
 		{
-			const auto& staticPasses = hasDynamicCasters ? m_ShadowMapStaticCachePasses : m_ShadowMapPasses;
 			for (uint32_t cascade = 0; cascade < activeShadowCascadeCount; cascade++)
 			{
-				Renderer::BeginRenderPass(m_CommandBuffer, staticPasses[cascade], /*explicitClear=*/true);
-				drawShadowCasters(staticPasses[cascade], cascade, true);
+				if ((cascades & (1u << cascade)) == 0)
+					continue;
+				Renderer::BeginRenderPass(m_CommandBuffer, passes[cascade], /*explicitClear=*/true);
+				drawShadowCasters(passes[cascade], cascade, true);
 				Renderer::EndRenderPass(m_CommandBuffer);
 			}
-			m_StaticShadowMapCacheValid = true;
-			m_StaticShadowCacheImageStale = !hasDynamicCasters;
-			m_ShadowMapHoldsStaticOnly = !hasDynamicCasters;
-		}
+		};
 
-		if (m_StaticShadowCacheImageStale && hasDynamicCasters)
+		if (hasDynamicCasters)
 		{
-			// The shadow map holds exactly the static depth: keep it in the cache, then draw over it.
-			Renderer::CopyImage(m_CommandBuffer, m_ShadowMapImage, m_ShadowMapStaticCacheImage);
-			m_StaticShadowCacheImageStale = false;
+			// Those layers of the map hold exactly the static depth: keep it, then draw over it.
+			if (const uint32_t stale = activeCascades & m_StaticShadowValidCascades & m_StaticShadowCacheStaleCascades)
+				Renderer::CopyImage(m_CommandBuffer, m_ShadowMapImage, m_ShadowMapStaticCacheImage, stale);
+			renderStaticCasters(m_ShadowMapStaticCachePasses, invalidCascades);
+			m_StaticShadowCacheStaleCascades &= ~activeCascades;
+			if (const uint32_t restore = activeCascades & ~m_ShadowMapStaticOnlyCascades)
+				Renderer::CopyImage(m_CommandBuffer, m_ShadowMapStaticCacheImage, m_ShadowMapImage, restore);
 		}
-		else if (!m_ShadowMapHoldsStaticOnly)
+		else
 		{
-			Renderer::CopyImage(m_CommandBuffer, m_ShadowMapStaticCacheImage, m_ShadowMapImage);
+			if (const uint32_t restore = activeCascades & m_StaticShadowValidCascades & ~m_ShadowMapStaticOnlyCascades)
+				Renderer::CopyImage(m_CommandBuffer, m_ShadowMapStaticCacheImage, m_ShadowMapImage, restore);
+			renderStaticCasters(m_ShadowMapPasses, invalidCascades);
+			m_StaticShadowCacheStaleCascades |= invalidCascades;
 		}
-		m_ShadowMapHoldsStaticOnly = !hasDynamicCasters;
+		m_StaticShadowValidCascades |= activeCascades;
+		m_ShadowMapStaticOnlyCascades |= activeCascades;
 
 		if (hasDynamicCasters)
 		{
@@ -9160,6 +9201,7 @@ namespace Lux {
 				Renderer::BeginRenderPass(m_CommandBuffer, m_ShadowMapDynamicPasses[cascade], /*explicitClear=*/false);
 				drawShadowCasters(m_ShadowMapDynamicPasses[cascade], cascade, false);
 				Renderer::EndRenderPass(m_CommandBuffer);
+				m_ShadowMapStaticOnlyCascades &= ~(1u << cascade);
 			}
 		}
 
@@ -9918,7 +9960,7 @@ namespace Lux {
 		ScopedCPUProfile cpuProfile(*this, "ShadowMeshCullingPass");
 		// The groups hold static casters: only a static cache about to re-render reads this frame's lists.
 		if (!m_UseGPUCullGroups || !m_ShadowCullingPass || m_ShadowCullDrawCount == 0
-			|| (m_StaticShadowMapCacheValid && m_StaticSpotShadowMapCacheValid))
+			|| (AreStaticShadowCascadesValid() && m_StaticSpotShadowMapCacheValid))
 			return;
 
 		// ShadowCulling.glsl's push constants.

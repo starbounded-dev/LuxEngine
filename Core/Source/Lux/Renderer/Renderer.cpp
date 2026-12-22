@@ -1817,14 +1817,14 @@ namespace Lux {
 			});
 	}
 
-	void Renderer::CopyImage(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<Image2D> sourceImage, Ref<Image2D> destinationImage)
+	void Renderer::CopyImage(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<Image2D> sourceImage, Ref<Image2D> destinationImage, uint32_t layerMask)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		LUX_CORE_VERIFY(renderCommandBuffer);
 		LUX_CORE_VERIFY(sourceImage);
 		LUX_CORE_VERIFY(destinationImage);
 
-		Renderer::Submit([renderCommandBuffer, sourceImage, destinationImage]() mutable
+		Renderer::Submit([renderCommandBuffer, sourceImage, destinationImage, layerMask]() mutable
 		{
 			const ImageInfo& source = sourceImage->GetImageInfo();
 			const ImageInfo& destination = destinationImage->GetImageInfo();
@@ -1850,6 +1850,8 @@ namespace Lux {
 			const NRIInterface& api = RHIDevice::API();
 			for (uint32_t layer = 0; layer < copyLayerCount; layer++)
 			{
+				if (layer < 32 && (layerMask & (1u << layer)) == 0)
+					continue;
 				nri::TextureRegionDesc region = {};
 				region.width = static_cast<nri::Dim_t>(copyWidth);
 				region.height = static_cast<nri::Dim_t>(copyHeight);

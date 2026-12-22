@@ -1737,6 +1737,11 @@ namespace Lux {
 		{
 			glm::mat4 ViewProj{ 1.0f };
 			float SplitDepth = 0.0f;
+			// The bounding sphere of the cascade's slice of the view, and the radius ViewProj covers
+			// around Center: wider than the slice, so the camera can move before it has to be refitted.
+			glm::vec3 Center{ 0.0f };
+			float SliceRadius = 0.0f;
+			float Radius = 0.0f;
 		};
 		void CalculateCascades(CascadeData* cascades, const SceneRendererCamera& sceneCamera, const glm::vec3& lightDirection, float maxShadowDistance, uint32_t activeCascadeCount) const;
 
@@ -2548,11 +2553,18 @@ namespace Lux {
 			bool LODEnabled = false;
 			bool ShadowCullingEnabled = false;
 
-			bool operator==(const ShadowCullCameraState& other) const = default;
+			// Without the position: a cascade re-renders when the camera leaves its margin, and the spot
+			// atlas when the camera has gone far enough to change LODs.
+			bool operator==(const ShadowCullCameraState& other) const
+			{
+				return TinyCasterPixelsPerRadian == other.TinyCasterPixelsPerRadian && LODDistanceScale == other.LODDistanceScale
+					&& LODEnabled == other.LODEnabled && ShadowCullingEnabled == other.ShadowCullingEnabled;
+			}
 		};
 		ShadowCullCameraState GetShadowCullCameraState() const;
 		ShadowCullCameraState m_ShadowCullCameraState;
 		bool m_ShadowCullCameraStateValid = false;
+		glm::vec3 m_SpotShadowLODPosition{ 0.0f };
 		std::vector<glm::vec4> m_ScratchShadowCullPlanes;
 		std::vector<GPUSceneInstanceData>    m_TransientGPUSceneInstances;
 		std::vector<GPUMaterialData>         m_TransientGPUMaterials;
@@ -2661,12 +2673,16 @@ namespace Lux {
 		bool  m_ShadowCascadeCacheValid = false;
 		bool  m_DirectionalShadowMapCacheValid = false;
 		bool  m_DirectionalShadowMapNeedsRender = true;
-		bool  m_StaticShadowMapCacheValid = false;
-		// Where the current static caster depth lives. With no dynamic casters the static casters render
-		// straight into the shadow map and the cache image goes stale; it is filled from the map the first
-		// frame dynamic casters need it. HoldsStaticOnly: the shadow map has no dynamic depth in it.
-		bool  m_StaticShadowCacheImageStale = false;
-		bool  m_ShadowMapHoldsStaticOnly = false;
+		// One bit per cascade. Valid: its static caster depth exists for its current matrix.
+		uint32_t m_StaticShadowValidCascades = 0;
+		// Where that depth lives. With no dynamic casters the static casters render straight into the
+		// shadow map and the cache layer goes stale; it is filled from the map the first frame dynamic
+		// casters need it. MapStaticOnly: the map layer holds exactly the static depth.
+		uint32_t m_StaticShadowCacheStaleCascades = 0;
+		uint32_t m_ShadowMapStaticOnlyCascades = 0;
+		uint32_t GetActiveShadowCascadeMask() const;
+		bool AreStaticShadowCascadesValid() const;
+		void InvalidateStaticShadowCascades(uint32_t cascadeMask = ~0u);
 		bool  m_SpotShadowMapCacheValid = false;
 		bool  m_SpotShadowMapNeedsRender = true;
 		bool  m_StaticSpotShadowMapCacheValid = false;
@@ -2692,8 +2708,13 @@ namespace Lux {
 		std::vector<ShadowCasterMotionState> m_ShadowCasterMotion;
 		uint32_t m_ShadowMotionFrameIndex = 0;
 		uint64_t m_LastSpotShadowStateHash = 0;
-		glm::vec3 m_CachedShadowCameraPosition{ 0.0f };
-		glm::vec3 m_CachedShadowCameraForward{ 0.0f, 0.0f, -1.0f };
+		// The sphere each cascade's cached matrix covers.
+		struct ShadowCascadeFit
+		{
+			glm::vec3 Center{ 0.0f };
+			float Radius = 0.0f;
+		};
+		std::array<ShadowCascadeFit, ShadowCascadeCount> m_ShadowCascadeFits{};
 		glm::vec3 m_CachedShadowLightDirection{ 0.0f, 1.0f, 0.0f }; // toward the light
 		float m_CachedShadowFOV = 0.0f;
 		float m_CachedShadowNear = 0.0f;
