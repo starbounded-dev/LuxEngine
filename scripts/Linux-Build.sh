@@ -191,8 +191,10 @@ step "Generating C# projects"
 # so use the vs2022 action instead - it emits SDK-style .csproj files that `dotnet build`
 # consumes on any platform. --os=linux is required: without it os.target() reports "windows"
 # and Coral's nethost probe looks for win-* runtime packs and aborts.
+# --no-nrd: only the C# projects of this generation are used, and NRD's shader project makes
+# premake's vcxproj writer fail when it runs on Linux.
 # shellcheck disable=SC2086  # PREMAKE_OPTIONS is a deliberately word-split flag list.
-"$PREMAKE" --os=linux $PREMAKE_OPTIONS vs2022
+"$PREMAKE" --os=linux --no-nrd $PREMAKE_OPTIONS vs2022
 
 # ---------------------------------------------------------------------------
 step "Building managed assemblies ($BUILD_CONFIG)"
@@ -214,6 +216,14 @@ step "Building engine ($BUILD_CONFIG, -j$JOBS)"
 # ScriptCore is skipped by the gmake action on Linux (built above via dotnet).
 # shellcheck disable=SC2086  # PREMAKE_OPTIONS is a deliberately word-split flag list.
 "$PREMAKE" gmake2 --cc=clang $PREMAKE_OPTIONS
+
+# premake's gmake2 writer leaves the target name of a Utility project empty, so the command that
+# compiles NRD's shaders is never run and NRD then fails on its missing shader headers. Name one.
+if [ -f Core/vendor/NRD/NRD-Shaders.make ] && grep -q "^NRD-Shaders:" Makefile; then
+	make -j"$JOBS" config="$CONFIG" NRD-ShaderMake
+	make -C Core/vendor/NRD -f NRD-Shaders.make config="$CONFIG" TARGET=compile-shaders
+fi
+
 make -j"$JOBS" config="$CONFIG" Dependencies Dependencies/Renderer "$@"
 
 make -j"$JOBS" -C Core -f Makefile config="$CONFIG"
@@ -244,7 +254,8 @@ fi
 SAMPLE_SCRIPTS="$LUX_DIR/Editor/LuxSampleProject/Assets/Scripts"
 if [ -f "$SAMPLE_SCRIPTS/premake5.lua" ]; then
 	step "Building sample project scripts ($BUILD_CONFIG)"
-	"$SAMPLE_SCRIPTS/Linux-GenProjects.sh" >/dev/null
+	# Through sh: a commit made on Windows can drop the executable bit.
+	sh "$SAMPLE_SCRIPTS/Linux-GenProjects.sh" >/dev/null
 	# C# has no sanitizer build; the sample workspace defines only Debug, Release and Dist.
 	SCRIPT_CONFIG=$BUILD_CONFIG
 	[ "$BUILD_CONFIG" = "Debug-AS" ] && SCRIPT_CONFIG=Debug
