@@ -18,4 +18,5 @@
 #extension GL_EXT_samplerless_texture_functions : require
 
 #define LUX_PATH_TRACE_OPAQUE_ONLY
+#define LUX_PATH_TRACE_CACHE
 #include <PathTraceDispatch.glslh>

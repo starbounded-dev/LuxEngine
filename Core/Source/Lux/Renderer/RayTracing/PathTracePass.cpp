@@ -76,8 +76,14 @@ namespace Lux {
 		static constexpr uint32_t Iterations = 3;
 		static constexpr uint32_t Steps[Iterations] = { 1, 3, 7 };
 		static constexpr float CarriedSamples = 48.0f;
+		// Radiance cache (RadianceHash.glslh): 2^20 cells of 24 bytes, one slice aged per frame.
+		static constexpr uint32_t CacheBits = 20;
+		static constexpr uint32_t CacheSlices = 16;
+		static constexpr uint32_t CacheEntryBytes = 24;
+		// A still view stops using the cache after this many samples, so its small bias fades out of the finished image.
+		static constexpr uint32_t CacheSamples = 128;
 
-		Ref<ComputePass> Reproject;
+		Ref<ComputePass> Reproject, CacheSweep;
 		Ref<ComputePass> Resolve[Iterations];
 		Ref<Image2D> Accum, Temp[2], Guide, Reflectance;
 	};
@@ -387,6 +393,10 @@ namespace Lux {
 		m_PathTraceMomentsImage = Image2D::Create(accumSpec);
 		m_PathTraceMomentsImage->Invalidate();
 
+		StorageBufferSpecification cacheSpec;
+		cacheSpec.DebugName = "PathTrace-RadianceCache";
+		m_PathTraceCache = StorageBuffer::Create(PathTraceFast::CacheEntryBytes, cacheSpec); // grows when the fast mode starts
+
 		m_PathTracePass = CreatePathTracePass(library->Get("PathTrace"));
 		if (!m_PathTracePass)
 		{
@@ -457,6 +467,8 @@ namespace Lux {
 		{
 			pass->SetInput("o_PathTraceAccum", m_PathTraceAccumImage);
 			pass->SetInput("o_PathTraceMoments", m_PathTraceMomentsImage);
+			if (shader->GetName() == "PathTrace" || shader->GetName() == "PathTraceCutout")
+				pass->SetInput("RadianceHash", m_PathTraceCache);
 			// Keep the inactive sampled descriptor separate from the writable path-trace image.
 			pass->SetInput("u_ReSTIRDirect", Renderer::GetBlackTexture());
 		}
@@ -546,7 +558,7 @@ namespace Lux {
 		if (!m_PathTraceFast)
 		{
 			auto library = Renderer::GetShaderLibrary();
-			for (const char* name : { "PathTraceReproject", "PathTraceResolve" })
+			for (const char* name : { "PathTraceReproject", "PathTraceResolve", "RadianceHashSweep" })
 			{
 				if (!library->GetShaders().contains(name))
 					library->Load(std::string("Resources/Shaders/PathTracing/") + name + ".glsl");
@@ -557,7 +569,7 @@ namespace Lux {
 					return nullptr;
 				}
 			}
-			if (!RayTracingShadersReady({ "PathTraceReproject", "PathTraceResolve" }))
+			if (!RayTracingShadersReady({ "PathTraceReproject", "PathTraceResolve", "RadianceHashSweep" }))
 				return nullptr;
 
 			auto fast = Ref<PathTraceFast>::Create();
@@ -609,6 +621,13 @@ namespace Lux {
 				fast->Resolve[i]->SetInput("o_PTFReflectance", fast->Reflectance);
 				valid &= fast->Resolve[i]->Validate();
 			}
+			m_PathTraceCache->Resize(PathTraceFast::CacheEntryBytes << PathTraceFast::CacheBits);
+			ComputePassSpecification sweepSpec;
+			sweepSpec.DebugName = "RadianceHashSweep";
+			sweepSpec.Pipeline = PipelineCompute::Create(library->Get("RadianceHashSweep"));
+			fast->CacheSweep = ComputePass::Create(sweepSpec);
+			fast->CacheSweep->SetInput("RadianceHash", m_PathTraceCache);
+			valid &= fast->CacheSweep->Validate();
 			if (!valid)
 			{
 				LUX_CORE_ERROR_TAG("Renderer", "[PathTracer] fast mode inputs do not match its shaders; every pixel is traced every frame");
@@ -618,6 +637,7 @@ namespace Lux {
 			Renderer::Submit([fast]() mutable
 			{
 				fast->Reproject->Bake();
+				fast->CacheSweep->Bake();
 				for (auto& pass : fast->Resolve)
 					pass->Bake();
 			});
@@ -898,6 +918,7 @@ namespace Lux {
 			m_PathTraceReconstruction = nullptr;
 		const bool wantsFast = m_Options.PathTracerFast && !reconstruction && !raySort && !serPass && !restirDI && !diff && !debugView
 			&& adaptiveThreshold == 0.0f && projection[3][3] != 1.0f && !(m_Options.PathTracerGlass && instanceSnapshot->HasGlass());
+		const bool radianceCache = m_Options.PathTracerRadianceCache;
 		auto fast = wantsFast ? EnsurePathTraceFast() : Ref<PathTraceFast>{};
 		if (fast)
 		{
@@ -995,6 +1016,7 @@ namespace Lux {
 			const bool stepRequested = paused && state->StepCounter != stepCounter;
 			state->StepCounter = stepCounter;
 			const uint32_t accumulated = state->Frame.load();
+			const uint32_t cachedFrames = std::min(PathTraceFast::CacheSamples, targetSamples / 4u) * state->FramesPerSample;
 			if (reconstruct || (accumulated < targetSamples * state->FramesPerSample && (!paused || accumulated == 0 || stepRequested)))
 			{
 				Ref<ComputePass>& activeTrace = wavefront ? wavefront : (ser ? serPass : pass);
@@ -1087,6 +1109,15 @@ namespace Lux {
 						Renderer::RT_CopyImage(cb, fast->Accum, accum);
 						Renderer::RT_EndGPUPerfMarker(cb);
 						state->ViewProjection = viewProjection;
+					}
+					if (restart || (radianceCache && state->Frame.load() < cachedFrames))
+					{
+						const bool everything = restart || sceneChanged;
+						const uint32_t slice = (1u << PathTraceFast::CacheBits) / PathTraceFast::CacheSlices;
+						const glm::uvec4 sweep(everything ? 0u : state->Sequence % PathTraceFast::CacheSlices * slice, sceneChanged ? 32u : 4096u, restart, 0u);
+						fast->CacheSweep->Prepare();
+						Renderer::RT_DispatchCompute(*cb, *fast->CacheSweep, glm::uvec3(slice / 256u * (everything ? PathTraceFast::CacheSlices : 1u), 1u, 1u), Buffer(&sweep, sizeof(sweep)));
+						push.SkyRadiance.w = radianceCache ? static_cast<float>(PathTraceFast::CacheBits) : 0.0f;
 					}
 					// Never 0: the accumulation was cleared above, and most pixels do not trace in the first frame.
 					push.SizeFrameBounces.z = ++state->Sequence;

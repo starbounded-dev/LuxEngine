@@ -8,4 +8,5 @@
 #extension GL_EXT_samplerless_texture_functions : require
 
 // Used when the viewport TLAS contains ordinary masked instances.
+#define LUX_PATH_TRACE_CACHE
 #include <PathTraceDispatch.glslh>

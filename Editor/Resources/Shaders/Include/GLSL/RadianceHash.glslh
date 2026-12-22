@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2025-2026 starbounded-dev
+
+// World-space radiance cache of the fast path tracer: a hash table of small surface cells, each holding the mean light its
+// surface reflects, divided by the surface's reflectance. A path that reaches a known cell takes that mean and ends; a few
+// paths carry on past it and keep it up to date. Same family as SHaRC (NVIDIA) and GI-1.0 (AMD), written for Lux.
+#ifndef LUX_RADIANCE_HASH_GLSLH
+#define LUX_RADIANCE_HASH_GLSLH
+
+struct RadianceHashEntry
+{
+	uint Key;     // 0 = free
+	uint Samples;
+	uint R, G, B; // fixed-point sums over Samples
+	uint Seen;    // Samples at the last sweep in the low 24 bits, idle sweeps in the high 8
+};
+
+layout(std430, set = 1, binding = 221) coherent buffer RadianceHash { RadianceHashEntry Entries[]; } b_RadianceHash;
+
+const float RADIANCE_HASH_SCALE = 1024.0;
+const float RADIANCE_HASH_MAX = 64.0; // brightest stored value
+
+#endif

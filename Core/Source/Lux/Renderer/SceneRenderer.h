@@ -327,6 +327,8 @@ namespace Lux {
 		// moves, and a G-buffer guided filter hides the noise until a pixel has enough samples of its own. A still view converges to the
 		// same image as with this off. Perspective cameras, scenes without refractive glass; debug, diff and the experimental modes trace every pixel.
 		bool     PathTracerFast = true;
+		// The fast mode ends paths in a world-space radiance cache (RadianceHash.glslh) until a still view has gathered enough samples.
+		bool     PathTracerRadianceCache = true;
 		// Use the scene's baked lightmap (a sidecar written by the baker) as indirect diffuse. No effect without one.
 		bool     EnableLightmaps = true;
 		// Realtime GI: a probe volume updated by ray queries every frame (RayTracing/RealtimeGI.cpp), read as indirect diffuse.
@@ -2152,6 +2154,7 @@ namespace Lux {
 		Ref<ComputePass> m_PathTraceSERPass;
 		Ref<RefCounted> m_PathTraceReconstruction;
 		Ref<RefCounted> m_PathTraceFast;
+		Ref<StorageBuffer> m_PathTraceCache;
 		bool m_PathTraceFastUnavailable = false;
 		bool m_PathTraceCutoutUnavailable = false;
 		bool m_PathTraceReconstructionUnavailable = false;
