@@ -5,8 +5,7 @@
 // The fast path tracer traces one pixel of each 4x4 block per frame. This edge-aware a-trous filter fills the pixels that have no
 // sample yet and removes the noise of those with few, on radiance divided by the surface's reflectance so textures stay sharp.
 // Each tap counts by its number of samples. A pixel with enough samples of its own is passed through untouched, so the picture
-// converges to exactly the accumulated path-traced image. The last iteration also keeps this frame's guides for the
-// reprojection (PathTraceReproject.glsl). See docs/GI_PLAN.md.
+// converges to the accumulated path-traced image. PathTraceGuides.glsl prepares the inputs. See docs/GI_PLAN.md.
 //
 #version 460 core
 #pragma stage : comp
@@ -16,10 +15,10 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
 #include <PathTraceFast.glslh>
 
-layout(set = 1, binding = 217) uniform texture2D u_PTFInput; // first iteration: accumulated radiance; then demodulated. a = samples
+layout(set = 1, binding = 217) uniform texture2D u_PTFInput; // radiance / reflectance, a = samples
 layout(rgba16f, set = 1, binding = 218) uniform writeonly image2D o_PTFOutput;
-layout(rgba16f, set = 1, binding = 219) uniform writeonly image2D o_PTFGuide;
-layout(rgba16f, set = 1, binding = 220) uniform writeonly image2D o_PTFReflectance;
+layout(set = 1, binding = 219) uniform texture2D u_PTFGuide; // xyz world normal, w = view depth (0 = sky)
+layout(set = 1, binding = 220) uniform texture2D u_PTFReflectance;
 
 layout(push_constant) uniform PathTraceResolvePush
 {
@@ -42,15 +41,14 @@ void main()
 		return;
 	const bool first = u_Push.StepFirstLast.y != 0u, last = u_Push.StepFirstLast.z != 0u;
 
-	const float deviceDepth = texelFetch(u_PTFDepth, pixel, 0).r;
-	const bool sky = deviceDepth <= 1e-6;
-	const vec3 P = PTFViewPosition(pixel, size, sky ? 1.0 : deviceDepth);
-	const vec3 N = texelFetch(u_PTFNormal, pixel, 0).xyz;
-	const vec2 metalRough = texelFetch(u_PTFMetalRough, pixel, 0).xy;
-	const vec3 reflectance = sky ? vec3(1.0) : PTFReflectance(texelFetch(u_PTFBaseColor, pixel, 0).rgb, metalRough.x);
+	const vec4 guide = texelFetch(u_PTFGuide, pixel, 0);
+	const bool sky = guide.w <= 0.0;
+	const vec3 P = PTFViewPositionAt(pixel, size, guide.w);
+	const vec3 N = guide.xyz;
+	const vec3 viewN = N * mat3(u_Camera.InverseViewMatrix);
 
 	const vec4 centre = texelFetch(u_PTFInput, pixel, 0);
-	const vec3 own = first ? centre.rgb / reflectance : centre.rgb;
+	const vec3 own = centre.rgb;
 	vec3 result = own;
 	float samples = centre.a;
 	if (centre.a < PTF_FADE_END)
@@ -64,11 +62,11 @@ void main()
 			for (int i = 0; i < 4; i++)
 			{
 				const ivec2 q = clamp(pixel + ivec2((i & 1) * 2 - 1, (i & 2) - 1), ivec2(0), size - 1);
-				if (sky != (texelFetch(u_PTFDepth, q, 0).r <= 1e-6) || dot(N, texelFetch(u_PTFNormal, q, 0).xyz) < 0.7)
+				const vec4 tapGuide = texelFetch(u_PTFGuide, q, 0);
+				if (sky != (tapGuide.w <= 0.0) || (!sky && dot(N, tapGuide.xyz) < 0.7))
 					continue;
 				const vec4 tap = texelFetch(u_PTFInput, q, 0);
-				const vec3 tapReflectance = sky ? vec3(1.0) : PTFReflectance(texelFetch(u_PTFBaseColor, q, 0).rgb, texelFetch(u_PTFMetalRough, q, 0).x);
-				local += vec2(Lum(tap.rgb / tapReflectance), 1.0) * tap.a;
+				local += vec2(Lum(tap.rgb), 1.0) * tap.a;
 			}
 			ownLum = local.x / local.y;
 		}
@@ -81,7 +79,8 @@ void main()
 		{
 			for (int x = -radius; x <= radius; x++)
 			{
-				if (x == 0 && y == 0)
+				// With samples in most pixels, every other tap is enough.
+				if ((x == 0 && y == 0) || (radius == 2 && ((x + y) & 1) == 0))
 					continue;
 				const ivec2 q = pixel + ivec2(x, y) * int(u_Push.StepFirstLast.x);
 				if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size)))
@@ -89,21 +88,24 @@ void main()
 				const vec4 tap = texelFetch(u_PTFInput, q, 0);
 				if (tap.a <= 0.0)
 					continue;
-				const float z = texelFetch(u_PTFDepth, q, 0).r;
-				if (sky != (z <= 1e-6))
+				const vec4 tapGuide = texelFetch(u_PTFGuide, q, 0);
+				if (sky != (tapGuide.w <= 0.0))
 					continue;
-				float weight = exp(-float(x * x + y * y) / (0.5 * float(radius * radius)));
-				vec3 value = tap.rgb;
+				float falloff = float(x * x + y * y) / (0.5 * float(radius * radius));
+				float facing = 1.0;
 				if (!sky)
 				{
-					weight *= pow(max(dot(N, texelFetch(u_PTFNormal, q, 0).xyz), 0.0), 16.0);
-					weight *= exp(-abs(dot(PTFViewPosition(q, size, z) - P, N)) / planeTolerance);
-					if (first)
-						value /= PTFReflectance(texelFetch(u_PTFBaseColor, q, 0).rgb, texelFetch(u_PTFMetalRough, q, 0).x);
+					facing = max(dot(N, tapGuide.xyz), 0.0);
+					facing *= facing;
+					facing *= facing;
+					facing *= facing;
+					facing *= facing; // ^16
+					falloff += abs(dot(PTFViewPositionAt(q, size, tapGuide.w) - P, viewN)) / planeTolerance;
 				}
 				if (centre.a >= PTF_KEEP_EDGES || !first)
-					weight *= exp(-abs(Lum(value) - ownLum) / sigma);
-				sum += value * (weight * tap.a);
+					falloff += abs(Lum(tap.rgb) - ownLum) / sigma;
+				const float weight = facing * exp(-falloff);
+				sum += tap.rgb * (weight * tap.a);
 				weightSum += weight * tap.a;
 				sampleSum += weight * tap.a;
 			}
@@ -131,7 +133,5 @@ void main()
 		imageStore(o_PTFOutput, pixel, vec4(min(result, vec3(65504.0)), min(samples, 65504.0)));
 		return;
 	}
-	imageStore(o_PTFOutput, pixel, vec4(min(result * reflectance, vec3(65504.0)), 1.0));
-	imageStore(o_PTFGuide, pixel, vec4(normalize(mat3(u_Camera.InverseViewMatrix) * N), sky ? 0.0 : -P.z));
-	imageStore(o_PTFReflectance, pixel, vec4(reflectance, 0.0));
+	imageStore(o_PTFOutput, pixel, vec4(min(result * texelFetch(u_PTFReflectance, pixel, 0).rgb, vec3(65504.0)), 1.0));
 }

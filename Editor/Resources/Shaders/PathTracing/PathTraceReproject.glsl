@@ -3,7 +3,7 @@
 // --------------------------------------------------------------
 //
 // When the camera or the scene moves, the accumulated samples are moved to where their surfaces are now instead of being thrown
-// away. Four neighbours of the previous position are tested by normal and depth against the guides PathTraceResolve.glsl kept, and
+// away. Four neighbours of the previous position are tested by normal and depth against the guides PathTraceGuides.glsl kept, and
 // the carried sample count is capped so that new samples replace old ones. A reset clears every pixel. See docs/GI_PLAN.md.
 //
 #version 460 core

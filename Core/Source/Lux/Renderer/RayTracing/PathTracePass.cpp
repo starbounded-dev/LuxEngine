@@ -73,8 +73,8 @@ namespace Lux {
 	struct SceneRenderer::PathTraceFast : RefCounted
 	{
 		static constexpr uint32_t Stride = 4; // one pixel of each Stride x Stride block per frame
-		static constexpr uint32_t Iterations = 3;
-		static constexpr uint32_t Steps[Iterations] = { 1, 3, 7 };
+		static constexpr uint32_t Iterations = 2;
+		static constexpr uint32_t Steps[Iterations] = { 1, 4 };
 		static constexpr float CarriedSamples = 48.0f;
 		// Radiance cache (RadianceHash.glslh): 2^20 cells of 24 bytes, one slice aged per frame.
 		static constexpr uint32_t CacheBits = 20;
@@ -83,7 +83,7 @@ namespace Lux {
 		// A still view stops using the cache after this many samples, so its small bias fades out of the finished image.
 		static constexpr uint32_t CacheSamples = 128;
 
-		Ref<ComputePass> Reproject, CacheSweep;
+		Ref<ComputePass> Reproject, Guides, CacheSweep;
 		Ref<ComputePass> Resolve[Iterations];
 		Ref<Image2D> Accum, Temp[2], Guide, Reflectance;
 	};
@@ -558,7 +558,7 @@ namespace Lux {
 		if (!m_PathTraceFast)
 		{
 			auto library = Renderer::GetShaderLibrary();
-			for (const char* name : { "PathTraceReproject", "PathTraceResolve", "RadianceHashSweep" })
+			for (const char* name : { "PathTraceReproject", "PathTraceGuides", "PathTraceResolve", "RadianceHashSweep" })
 			{
 				if (!library->GetShaders().contains(name))
 					library->Load(std::string("Resources/Shaders/PathTracing/") + name + ".glsl");
@@ -569,7 +569,7 @@ namespace Lux {
 					return nullptr;
 				}
 			}
-			if (!RayTracingShadersReady({ "PathTraceReproject", "PathTraceResolve", "RadianceHashSweep" }))
+			if (!RayTracingShadersReady({ "PathTraceReproject", "PathTraceGuides", "PathTraceResolve", "RadianceHashSweep" }))
 				return nullptr;
 
 			auto fast = Ref<PathTraceFast>::Create();
@@ -586,8 +586,8 @@ namespace Lux {
 				return image;
 			};
 			fast->Accum = createImage(ImageFormat::RGBA32F, "PathTrace-Reprojected");
-			fast->Temp[0] = createImage(ImageFormat::RGBA16F, "PathTrace-FilterA");
-			fast->Temp[1] = createImage(ImageFormat::RGBA16F, "PathTrace-FilterB");
+			fast->Temp[0] = createImage(ImageFormat::RGBA16F, "PathTrace-Light");
+			fast->Temp[1] = createImage(ImageFormat::RGBA16F, "PathTrace-Filter");
 			fast->Guide = createImage(ImageFormat::RGBA16F, "PathTrace-Guide");
 			fast->Reflectance = createImage(ImageFormat::RGBA16F, "PathTrace-Reflectance");
 
@@ -610,15 +610,24 @@ namespace Lux {
 			fast->Reproject->SetInput("u_PTFPrevReflectance", fast->Reflectance);
 			fast->Reproject->SetInput("o_PTFAccum", fast->Accum);
 			bool valid = fast->Reproject->Validate();
-			// accumulation -> A -> B -> image
-			const Ref<Image2D> chain[PathTraceFast::Iterations + 1] = { m_PathTraceAccumImage, fast->Temp[0], fast->Temp[1], m_PathTraceImage };
+			fast->Guides = createPass("PathTraceGuides");
+			fast->Guides->SetInput("u_PTFAccumulated", m_PathTraceAccumImage);
+			fast->Guides->SetInput("o_PTFLight", fast->Temp[0]);
+			fast->Guides->SetInput("o_PTFGuide", fast->Guide);
+			fast->Guides->SetInput("o_PTFReflectance", fast->Reflectance);
+			valid &= fast->Guides->Validate();
+			const Ref<Image2D> chain[PathTraceFast::Iterations + 1] = { fast->Temp[0], fast->Temp[1], m_PathTraceImage };
 			for (uint32_t i = 0; i < PathTraceFast::Iterations; i++)
 			{
-				fast->Resolve[i] = createPass("PathTraceResolve");
+				ComputePassSpecification spec;
+				spec.DebugName = "PathTraceResolve";
+				spec.Pipeline = PipelineCompute::Create(library->Get("PathTraceResolve"));
+				fast->Resolve[i] = ComputePass::Create(spec);
+				fast->Resolve[i]->SetInput("Camera", m_UBSCamera);
 				fast->Resolve[i]->SetInput("u_PTFInput", chain[i]);
 				fast->Resolve[i]->SetInput("o_PTFOutput", chain[i + 1]);
-				fast->Resolve[i]->SetInput("o_PTFGuide", fast->Guide);
-				fast->Resolve[i]->SetInput("o_PTFReflectance", fast->Reflectance);
+				fast->Resolve[i]->SetInput("u_PTFGuide", fast->Guide);
+				fast->Resolve[i]->SetInput("u_PTFReflectance", fast->Reflectance);
 				valid &= fast->Resolve[i]->Validate();
 			}
 			m_PathTraceCache->Resize(PathTraceFast::CacheEntryBytes << PathTraceFast::CacheBits);
@@ -637,6 +646,7 @@ namespace Lux {
 			Renderer::Submit([fast]() mutable
 			{
 				fast->Reproject->Bake();
+				fast->Guides->Bake();
 				fast->CacheSweep->Bake();
 				for (auto& pass : fast->Resolve)
 					pass->Bake();
@@ -1174,6 +1184,8 @@ namespace Lux {
 				if (fast)
 				{
 					Renderer::RT_BeginGPUPerfMarker(cb, "RTPathTraceResolve");
+					fast->Guides->Prepare();
+					Renderer::RT_DispatchCompute(*cb, *fast->Guides, glm::uvec3((width + 7u) / 8u, (height + 7u) / 8u, 1u), Buffer());
 					for (uint32_t i = 0; i < PathTraceFast::Iterations; i++)
 					{
 						const glm::uvec4 resolve(PathTraceFast::Steps[i], i == 0u, i + 1u == PathTraceFast::Iterations, 0u);
