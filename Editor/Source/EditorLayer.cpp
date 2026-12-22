@@ -2609,7 +2609,8 @@ namespace Lux {
 		}
 		status.FramesPerSecond = ImGui::GetIO().Framerate;
 		// The frame rate is already an average; smooth the GPU time beside it so it can be read.
-		m_StatusGPUTime = ImLerp(m_StatusGPUTime, GetGPUFrameTime(), 0.05f);
+		if (const float gpuTime = GetGPUFrameTime(); std::isfinite(gpuTime))
+			m_StatusGPUTime = ImLerp(m_StatusGPUTime, gpuTime, 0.05f);
 		status.GPUTime = m_StatusGPUTime;
 		if (m_SceneRenderer)
 		{
