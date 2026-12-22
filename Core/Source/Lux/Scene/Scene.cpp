@@ -1391,79 +1391,6 @@ namespace Lux {
 			}
 		}
 
-		// Render 2D
-		Camera* mainCamera = nullptr;
-		glm::mat4 cameraTransform;
-		{
-			auto view = m_Registry.view<TransformComponent, CameraComponent>();
-			for (auto entity : view)
-			{
-				auto& camera = view.get<CameraComponent>(entity);
-				if (camera.Primary && !IsInactive(entity))
-				{
-					mainCamera = &camera.Camera;
-					cameraTransform = GetWorldSpaceTransformMatrix(Entity{ entity, this });
-					break;
-				}
-			}
-		}
-
-		if (mainCamera)
-		{
-			glm::mat4 view = glm::inverse(cameraTransform);
-			m_Renderer2D->BeginScene(mainCamera->GetProjectionMatrix() * view, view);
-
-			// Draw sprites
-			{
-				auto group = m_Registry.group<TransformComponent>(entt::get<SpriteRendererComponent>);
-				for (auto entity : group)
-				{
-					auto& sprite = group.get<SpriteRendererComponent>(entity);
-					if (!sprite.Enabled || IsInactive(entity))
-						continue;
-
-					Ref<Texture2D> texture = AssetManager::GetAsset<Texture2D>(sprite.Texture);
-					const glm::mat4 worldTransform = GetWorldSpaceTransformMatrix(Entity{ entity, this });
-					if (texture)
-						m_Renderer2D->DrawQuad(worldTransform, texture, sprite.TilingFactor, sprite.Color);
-					else
-						m_Renderer2D->DrawQuad(worldTransform, sprite.Color); // fallback to solid color
-				}
-			}
-
-			// Draw circles
-			{
-				auto view = m_Registry.view<TransformComponent, CircleRendererComponent>();
-				for (auto entity : view)
-				{
-					auto& circle = view.get<CircleRendererComponent>(entity);
-					if (!circle.Enabled || IsInactive(entity))
-						continue;
-
-					m_Renderer2D->DrawCircle(GetWorldSpaceTransformMatrix(Entity{ entity, this }), circle.Color);
-				}
-			}
-
-			// Draw text
-			{
-				auto view = m_Registry.view<TransformComponent, TextComponent>();
-				for (auto entity : view)
-				{
-					auto& text = view.get<TextComponent>(entity);
-					if (!text.Enabled || IsInactive(entity))
-						continue;
-
-					Ref<Font> font = Font::GetFontAssetForTextComponent(text);
-					if (font)
-					{
-						m_Renderer2D->DrawString(text.TextString, font, GetWorldSpaceTransformMatrix(Entity{ entity, this }), text.MaxWidth, text.Color, text.LineSpacing, text.Kerning);
-					}
-				}
-			}
-
-			m_Renderer2D->EndScene();
-		}
-
 		for (auto& func : m_PostUpdateQueue)
 			func();
 		m_PostUpdateQueue.clear();
@@ -1554,7 +1481,7 @@ namespace Lux {
 		}
 	}
 
-	void Scene::OnUpdateSimulation(Timestep ts, EditorCamera& camera)
+	void Scene::OnUpdateSimulation(Timestep ts)
 	{
 		AdvanceAnimators(m_Registry, ts, true, m_IsPaused, false, [this](entt::entity e, const FiredAnimationEvent& event) { DispatchAnimationEvent(Entity{ e, this }, event); });
 		ApplyBoneAttachments();
@@ -1570,9 +1497,6 @@ namespace Lux {
 			if (m_PhysicsScene)
 				m_PhysicsScene->DrainContactEvents(m_PhysicsContactEvents);
 		}
-
-		// Render
-		RenderScene(camera);
 
 		for (auto& func : m_PostUpdateQueue)
 			func();
@@ -3062,7 +2986,7 @@ namespace Lux {
 				auto& circle = view.get<CircleRendererComponent>(entity);
 				if (!circle.Enabled || IsInactive(entity))
 					continue;
-				m_Renderer2D->DrawCircle(GetWorldSpaceTransformMatrix(Entity{ entity, this }), circle.Color);
+				m_Renderer2D->FillCircle(GetWorldSpaceTransformMatrix(Entity{ entity, this }), circle.Color, circle.Thickness, circle.Fade);
 			}
 		}
 		// Draw text
@@ -4049,6 +3973,8 @@ namespace Lux {
 
 				Draw2DItem item;
 				item.Type = Draw2DItem::Kind::Circle;
+				item.Thickness = circle.Thickness;
+				item.Fade = circle.Fade;
 				item.Transform = GetWorldSpaceTransformMatrix(Entity{ entity, const_cast<Scene*>(this) });
 				item.Color = circle.Color;
 				const float depth = depthOf(item.Transform);
@@ -4200,6 +4126,7 @@ namespace Lux {
 				return;
 
 			renderer2D->ResetStats();
+			renderer2D->SetGlassMask(renderer->GetGlassMask());
 			renderer2D->BeginScene(overlayViewProjection, overlayView, true);
 			renderer2D->SetTargetFramebuffer(renderer->GetDepthCompositeFramebuffer());
 
@@ -4215,7 +4142,7 @@ namespace Lux {
 						renderer2D->DrawQuad(item.Transform, item.Color);
 						break;
 						case FrameRenderPacket::Draw2DItem::Kind::Circle:
-						renderer2D->DrawCircle(item.Transform, item.Color);
+						renderer2D->FillCircle(item.Transform, item.Color, item.Thickness, item.Fade);
 						break;
 					case FrameRenderPacket::Draw2DItem::Kind::Particles:
 							for (const Particles::Instance& particle : item.ParticleInstances)
@@ -4258,6 +4185,7 @@ namespace Lux {
 			if (!uiItems.empty())
 			{
 				Ref<Renderer2D> uiRenderer = renderer->GetScreenSpaceRenderer2D();
+				uiRenderer->SetGlassMask(nullptr);
 				uiRenderer->BeginScene(glm::ortho(0.0f, uiScreenSize.x, 0.0f, uiScreenSize.y), glm::mat4(1.0f), false);
 				uiRenderer->SetTargetFramebuffer(renderer->GetDepthCompositeFramebuffer());
 				for (const FrameRenderPacket::Draw2DItem& item : uiItems)

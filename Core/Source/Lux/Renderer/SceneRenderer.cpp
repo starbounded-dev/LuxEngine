@@ -2188,6 +2188,10 @@ namespace Lux {
 			forwardSceneColor.Blend = false;
 			forwardNormal.Blend = false;
 			forwardMetalRough.Blend = false;
+			// Depth and coverage of the nearest transparent surface, for the world 2D drawn over the frame.
+			FramebufferTextureSpecification forwardGlassMask = ImageFormat::RG32F;
+			forwardGlassMask.Blend = false;
+			forwardGlassMask.LoadOp = AttachmentLoadOp::Clear;
 			FramebufferSpecification transparentSpec;
 			transparentSpec.Width = m_ViewportWidth;
 			transparentSpec.Height = m_ViewportHeight;
@@ -2195,12 +2199,13 @@ namespace Lux {
 				forwardSceneColor,
 				forwardNormal,
 				forwardMetalRough,
+				forwardGlassMask,
 				ImageFormat::DEPTH32FSTENCIL8UINT
 			};
 			transparentSpec.ExistingImages[0] = m_SceneColorFramebuffer->GetImage(0);
 			transparentSpec.ExistingImages[1] = m_GeometryPassFramebuffer->GetImage(1);
 			transparentSpec.ExistingImages[2] = m_GeometryPassFramebuffer->GetImage(2);
-			transparentSpec.ExistingImages[3] = m_PreDepthPass->GetDepthOutput();
+			transparentSpec.ExistingImages[4] = m_PreDepthPass->GetDepthOutput();
 			transparentSpec.ClearColorOnLoad = false;
 			transparentSpec.ClearDepthOnLoad = false;
 			transparentSpec.Blend = true;
@@ -11576,6 +11581,14 @@ namespace Lux {
 			return finalPass->GetTargetFramebuffer();
 
 		return m_CompositingFramebuffer;
+	}
+
+	Ref<Image2D> SceneRenderer::GetGlassMask()
+	{
+		// The pass is skipped without transparent draws, which leaves last frame's mask behind.
+		if (GetMeshPass(MeshPassType::Transparent).DrawList.empty())
+			return nullptr;
+		return m_GeometryPassTransparent->GetOutput(3);
 	}
 
 	Ref<Framebuffer> SceneRenderer::GetDepthCompositeFramebuffer()

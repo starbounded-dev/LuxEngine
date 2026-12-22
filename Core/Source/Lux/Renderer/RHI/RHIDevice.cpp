@@ -62,6 +62,7 @@ namespace Lux {
 			std::atomic<uint32_t> PoolPending{ 0 }; // queued or running
 			bool PoolStop = false;
 			std::atomic<uint32_t> FramesPresented{ 0 };
+			std::atomic<bool> ForceAsync{ false };
 		};
 
 		// A blob bigger than this is dropped on load: the cache only ever grows, and a runaway one
@@ -288,11 +289,12 @@ namespace Lux {
 		if (!s_Data)
 			return;
 
-		// A worker is inside a driver call that cannot be cancelled; the device must outlive it. The pool runs
-		// what is queued (an abandoned job returns at once) and then stops.
+		// A worker is inside a driver call that cannot be cancelled; the device must outlive it. What is only
+		// queued is dropped: nothing will draw with it.
 		{
 			{
 				std::scoped_lock lock(s_Data->PoolMutex);
+				s_Data->PoolJobs.clear();
 				s_Data->PoolStop = true;
 			}
 			s_Data->PoolWake.notify_all();
@@ -403,7 +405,19 @@ namespace Lux {
 	{
 		// LUX_ASYNC_PIPELINES=1 forces it from the first frame (tests of the adoption path).
 		static const bool s_Forced = []() { const char* value = std::getenv("LUX_ASYNC_PIPELINES"); return value && value[0] == '1'; }();
-		return s_Data && (s_Forced || (!s_Data->SynchronousWarmup && s_Data->FramesPresented.load(std::memory_order_relaxed) >= 3));
+		return s_Data && (s_Forced || (!s_Data->SynchronousWarmup
+			&& (s_Data->ForceAsync.load(std::memory_order_relaxed) || s_Data->FramesPresented.load(std::memory_order_relaxed) >= 3)));
+	}
+
+	void RHIDevice::ForceAsyncPipelineCreation()
+	{
+		if (s_Data)
+			s_Data->ForceAsync.store(true, std::memory_order_relaxed);
+	}
+
+	uint32_t RHIDevice::PendingPipelineCount()
+	{
+		return s_Data ? s_Data->PoolPending.load(std::memory_order_acquire) : 0;
 	}
 
 	void RHIDevice::NoteFramePresented()

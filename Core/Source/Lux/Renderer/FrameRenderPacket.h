@@ -44,6 +44,10 @@ namespace Lux {
 			glm::mat4 Transform{ 1.0f };
 			glm::vec4 Color{ 1.0f };
 
+			// Circle: 1 is a filled disc, less a ring; Fade softens the edges.
+			float Thickness = 1.0f;
+			float Fade = 0.005f;
+
 			// TexturedQuad
 			Ref<Texture2D> Texture;
 			float TilingFactor = 1.0f;

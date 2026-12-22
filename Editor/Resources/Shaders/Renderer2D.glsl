@@ -43,6 +43,8 @@ void main()
 
 #include <Samplers.glslh>
 
+#include <GlassMask.glslh>
+
 layout(location = 0) out vec4 color;
 
 struct VertexOutput
@@ -65,6 +67,7 @@ void main()
 		? texture(sampler2D(u_Textures[int(TexIndex)], r_PointSampler), uv)
 		: SampleDefault(u_Textures[int(TexIndex)], uv);
 	color = texel * Input.Color;
+	color.a *= GlassTransmittance();
 	// Discard to avoid depth write
 	if (color.a == 0.0)
 		discard;

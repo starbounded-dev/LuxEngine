@@ -135,7 +135,10 @@ namespace Lux {
 		void OnSimulationStop();
 
 		void OnUpdateRuntime(Timestep ts);
-		void OnUpdateSimulation(Timestep ts, EditorCamera& camera);
+		void OnUpdateSimulation(Timestep ts);
+		// The scene's own 2D renderer, for the editor while its scene renderer is not ready yet. Every other
+		// 2D draw goes through the frame packet (SubmitRenderPacket).
+		void RenderScene(EditorCamera& camera);
 		void OnUpdateEditor(Timestep ts, EditorCamera& camera);
 		void OnViewportResize(uint32_t width, uint32_t height);
 
@@ -384,7 +387,6 @@ namespace Lux {
 		// Steps 3D physics at its fixed rate; with runScripts, C# OnFixedUpdate(fixedDt) runs before each step.
 		void StepPhysics(Timestep ts, bool runScripts = false);
 		void InvokeScriptFixedUpdate(float fixedTimestep);
-		void RenderScene(EditorCamera& camera);
 		Ref<AudioEventInstance> GetOrCreateRuntimeEventInstance(Entity entity, const AudioSourceComponent& source, const glm::mat4& worldTransform, bool allowPlayOnAwake = true, float timestep = 0.0f);
 		void ReleaseRuntimeAudio(Entity entity);
 		void ReleaseAllRuntimeAudio();

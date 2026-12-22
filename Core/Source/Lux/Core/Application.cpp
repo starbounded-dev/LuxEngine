@@ -142,6 +142,10 @@ namespace Lux {
 
 		m_Window->SetEventCallback([](Event& e) {});
 
+		// Teardown pumps no messages, and RHIDevice::Shutdown waits out a pipeline compile the driver cannot
+		// cancel (up to 40 s cold). Hidden, the window cannot show as "Not responding".
+		m_Window->Hide();
+
 		m_RenderThread.Terminate();
 
 		for (Layer* layer : m_LayerStack)

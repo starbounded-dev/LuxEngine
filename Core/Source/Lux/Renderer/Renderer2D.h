@@ -63,8 +63,12 @@ namespace Lux {
 		// Thickness is between 0 and 1
 		void DrawCircle(const glm::vec3& p0, const glm::vec3& rotation, float radius, const glm::vec4& color, const bool onTop = false);
 		void DrawCircle(const glm::mat4& transform, const glm::vec4& color, bool const onTop = false);
+		// Transparent depth and coverage the quads, circles and text are seen through; null for none.
+		void SetGlassMask(Ref<Image2D> mask);
 		void FillCircle(const glm::vec2& p0, float radius, const glm::vec4& color, float thickness = 0.05f);
 		void FillCircle(const glm::vec3& p0, float radius, const glm::vec4& color, float thickness = 0.05f);
+		// A Circle Renderer: a disc of diameter 1 under `transform`. Thickness 1 fills it, less makes a ring.
+		void FillCircle(const glm::mat4& transform, const glm::vec4& color, float thickness, float fade);
 
 		void DrawLine(const glm::vec3& p0, const glm::vec3& p1, const glm::vec4& color = glm::vec4(1.0f), const bool onTop = false);
 
@@ -146,12 +150,14 @@ namespace Lux {
 			float Thickness;
 			glm::vec2 LocalPosition;
 			glm::vec4 Color;
+			float Fade;
 		};
 
 		QuadVertex*& GetWriteableQuadBuffer();
 		LineVertex*& GetWriteableLineBuffer(const bool onTop);
 		TextVertex*& GetWriteableTextBuffer();
 		CircleVertex*& GetWriteableCircleBuffer();
+		static void SetGlassMaskInput(Ref<RenderPass> pass, const Ref<Image2D>& mask);
 
 		static const uint32_t MaxTextureSlots = 32; // TODO: RenderCaps
 
@@ -255,6 +261,7 @@ namespace Lux {
 		MemoryStatistics m_MemoryStats;
 
 		Ref<UniformBufferSet> m_UBSCamera;
+		Ref<Image2D> m_GlassMask;
 
 		struct UBCamera
 		{
