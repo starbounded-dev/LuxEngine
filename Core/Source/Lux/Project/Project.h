@@ -201,7 +201,7 @@ namespace Lux
 
 		bool SSRHalfRes = true;
 		int SSRMaxSteps = 70;
-		float SSRBrightness = 0.7f;
+		float SSRBrightness = 1.0f;
 		float SSRDepthTolerance = 0.8f;
 
 		bool operator==(const ProjectSceneRendererSettings&) const = default;

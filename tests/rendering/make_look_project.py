@@ -6,7 +6,7 @@ boxes; only the sun, the sky and the camera change. Capture them with golden_run
 
     python tests/rendering/make_look_project.py [--output bin/LuxLookProject]
     python tests/rendering/golden_run.py --label look --project bin/LuxLookProject/LuxLook.luxproj \\
-        --scenes Look_Noon,Look_Afternoon,Look_Sunset,Look_Dusk,Look_Side,Look_Far,Look_Hdr
+        --scenes Look_Noon,Look_Afternoon,Look_Sunset,Look_Dusk,Look_Side,Look_Wet,Look_Far,Look_Hdr
 """
 import argparse
 import math
@@ -50,7 +50,7 @@ class Scene:
     def sun(self, elevation, yaw):
         """Elevation above the horizon and yaw in degrees; yaw 180 puts the sun ahead of the camera."""
         self.add("Sun", rotation=(-math.radians(elevation), math.radians(yaw), 0), body="""    DirectionalLightComponent:
-      Intensity: 4
+      Intensity: 9.4248
       Radiance: [1, 0.95, 0.88]
       Unit: 0
       ColorTemperature: 6500
@@ -109,12 +109,12 @@ Material:
 """, encoding="utf-8", newline="\n")
 
 
-def write_scene(scenes, name, elevation, yaw, camera=((0, 2.0, 7.5), (-0.03, 0, 0)), environment="0", origin=(0, 0, 0)):
+def write_scene(scenes, name, elevation, yaw, camera=((0, 2.0, 7.5), (-0.03, 0, 0)), environment="0", origin=(0, 0, 0), ground="Ground"):
     scene = Scene(name)
     at = lambda x, y, z: (x + origin[0], y + origin[1], z + origin[2])
     scene.sun(elevation, yaw)
     scene.sky(environment)
-    scene.mesh("Ground", "Cube", "Ground", at(0, -0.5, 0), (600, 1, 600))
+    scene.mesh("Ground", "Cube", ground, at(0, -0.5, 0), (600, 1, 600))
     for i, _ in enumerate(ROUGHNESS):
         x = (i - 2.5) * 1.6
         scene.mesh(f"Plastic {i}", "Sphere", f"Plastic{i}", at(x, 0.6, 1.5), (1.2, 1.2, 1.2))
@@ -146,6 +146,7 @@ def main():
     (args.output / "LuxLook.luxproj").write_text(project, encoding="utf-8", newline="\n")
 
     write_material(materials, "Ground", (0.32, 0.31, 0.29), 0, 0.8)
+    write_material(materials, "WetGround", (0.12, 0.12, 0.13), 0, 0.12)
     write_material(materials, "Box", (0.6, 0.58, 0.55), 0, 0.6)
     for i, roughness in enumerate(ROUGHNESS):
         write_material(materials, f"Plastic{i}", (0.55, 0.08, 0.06), 0, roughness)
@@ -156,6 +157,7 @@ def main():
     write_scene(scenes, "Look_Sunset", 5, 175)
     write_scene(scenes, "Look_Dusk", -4, 180)
     write_scene(scenes, "Look_Side", 35, 60)
+    write_scene(scenes, "Look_Wet", 35, 60, ground="WetGround")
     write_scene(scenes, "Look_Far", 30, 170, origin=(4000, 0, 3000))
     write_scene(scenes, "Look_Hdr", 35, 60, environment=f"Environment/{HDR}")
     print(f"Wrote {args.output / 'LuxLook.luxproj'}")

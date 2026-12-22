@@ -95,7 +95,7 @@ Project:
       SSR:
         HalfRes: false
         MaxSteps: 128
-        Brightness: 0.7
+        Brightness: 1
         DepthTolerance: 0.8
   Audio:
     FileStreamingDurationThreshold: 1

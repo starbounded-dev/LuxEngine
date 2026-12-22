@@ -975,7 +975,7 @@ namespace Lux {
 		m_Options.EnableSSR = true;
 		// NEVER enabled by a tier. Reprojected reflections ghost badly on moving geometry
 		// and on the camera cut. Ray count carries the quality instead.
-		m_SSROptions.Brightness = 0.7f;
+		m_SSROptions.Brightness = 1.0f;
 		m_SSROptions.DepthTolerance = 0.8f;
 
 		switch (level)
@@ -2549,8 +2549,12 @@ namespace Lux {
 			m_SSRPass->SetInput("u_HiZBuffer", m_HierarchicalDepthTexture.Texture);
 			m_SSRPass->SetInput("u_MetalnessRoughness", GetGeometryMetalRoughOutput());
 			m_SSRPass->SetInput("u_VisibilityBuffer", m_PreIntegrationVisibilityTexture.Texture);
-			if (m_SSRPass->IsInputValid("u_GTAOTex"))
-				m_SSRPass->SetInput("u_GTAOTex", m_GTAOFinalImage);
+			m_SSRPass->SetInput("u_BaseColor", GetGeometryBaseColorOutput());
+			// Replaced every frame with the frame's environment and ambient occlusion, as deferred lighting's are.
+			m_SSRPass->SetInput("u_EnvRadianceTex", Renderer::GetBlackCubeTexture());
+			m_SSRPass->SetInput("u_AmbientOcclusion", Renderer::GetWhiteTexture());
+			m_SSRPass->SetInput("u_BRDFLUTTexture", Renderer::GetBRDFLutTexture());
+			m_SSRPass->SetInput("SceneData", m_UBSScene);
 			m_SSRPass->SetInput("Camera", m_UBSCamera);
 			m_SSRPass->SetInput("ScreenData", m_UBSScreenData);
 			m_SSRPass->SetInput("r_DefaultSampler", Renderer::GetDefaultSampler());
@@ -2566,7 +2570,8 @@ namespace Lux {
 			ssrCompositeFBSpec.ExistingImages[0] = GetSceneColorOutput();
 			ssrCompositeFBSpec.ClearColorOnLoad = false;
 			ssrCompositeFBSpec.Blend = true;
-			ssrCompositeFBSpec.BlendMode = FramebufferBlendMode::SrcAlphaOneMinusSrcAlpha;
+			// The SSR buffer holds what to add to the lit image (SSR.glsl), negative where it replaces brighter sky.
+			ssrCompositeFBSpec.BlendMode = FramebufferBlendMode::Additive;
 			ssrCompositeFBSpec.DebugName = "SSR-Composite";
 
 			PipelineSpecification ssrCompositePipelineSpec;
@@ -3414,8 +3419,6 @@ namespace Lux {
 				m_AODebugPass->SetInput("u_Depth", m_PreDepthPass->GetDepthOutput());
 				m_AODebugPass->SetInput("u_Normal", GetGeometryNormalOutput());
 			}
-			if (m_SSRPass && m_SSRPass->IsInputValid("u_GTAOTex"))
-				m_SSRPass->SetInput("u_GTAOTex", m_GTAOFinalImage);
 		}
 
 
@@ -6497,8 +6500,16 @@ namespace Lux {
 		const uint32_t visibilityFlags = GetRTVisibilityFlags();
 		const bool filteredVisibility = (visibilityFlags & (k_RTContactShadow | k_RTAmbientOcclusion)) != 0u && m_RTFilteredVisibility;
 		Ref<Image2D> shadowMask = filteredVisibility ? m_RTFilteredVisibility : (visibilityFlags != 0u ? m_RTShadowMask : nullptr);
-		Renderer::Submit([deferredPass = m_DeferredLightingPass, transparentPass = m_GeometryPassTransparent, radianceMap, irradianceMap, ambientOcclusion, shadowMask]() mutable
+		Renderer::Submit([deferredPass = m_DeferredLightingPass, transparentPass = m_GeometryPassTransparent, ssrPass = m_SSRPass, radianceMap, irradianceMap, ambientOcclusion, shadowMask]() mutable
 		{
+			if (ssrPass)
+			{
+				ssrPass->SetInput("u_EnvRadianceTex", radianceMap);
+				if (ambientOcclusion)
+					ssrPass->SetInput("u_AmbientOcclusion", ambientOcclusion);
+				else
+					ssrPass->SetInput("u_AmbientOcclusion", Renderer::GetWhiteTexture());
+			}
 			if (deferredPass)
 			{
 				if (shadowMask)
@@ -10429,8 +10440,6 @@ namespace Lux {
 				m_AOCompositePass->SetInput("u_Depth", m_PreDepthPass->GetDepthOutput());
 				m_AOCompositePass->SetInput("u_Normal", GetGeometryNormalOutput());
 			}
-			if (m_SSRPass && m_SSRPass->IsInputValid("u_GTAOTex"))
-				m_SSRPass->SetInput("u_GTAOTex", m_GTAOFinalImage);
 			return;
 		}
 
@@ -10457,8 +10466,6 @@ namespace Lux {
 			m_AOCompositePass->SetInput("u_Depth", m_PreDepthPass->GetDepthOutput());
 			m_AOCompositePass->SetInput("u_Normal", GetGeometryNormalOutput());
 		}
-		if (m_SSRPass && m_SSRPass->IsInputValid("u_GTAOTex"))
-			m_SSRPass->SetInput("u_GTAOTex", m_GTAOFinalImage);
 
 		Renderer::EndGPUPerfMarker(m_CommandBuffer);
 	}
@@ -10638,10 +10645,6 @@ namespace Lux {
 		m_Options.SSRResolutionScale = GetSSRQualityResolutionScale(m_Options.SSRQuality);
 		ssrOptions.ResolutionScale = GetEffectResolutionDivisor(m_Options.SSRResolutionScale);
 		ssrOptions.HalfRes = ssrOptions.ResolutionScale > 1u;
-		ssrOptions.BentNormals = m_Options.GTAOBentNormals ? 1u : 0u;
-
-		if (m_SSRPass->IsInputValid("u_GTAOTex") && m_GTAOFinalImage)
-			m_SSRPass->SetInput("u_GTAOTex", m_GTAOFinalImage);
 
 		BeginProfiledGPU("SSR");
 		Renderer::BeginComputePass(m_CommandBuffer, m_SSRPass);

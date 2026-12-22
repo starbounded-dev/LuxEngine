@@ -554,7 +554,7 @@ namespace Lux {
 	{
 		glm::vec2 HZBUvFactor = { 1.0f, 1.0f };
 		glm::vec2 FadeIn = { 0.1f, 0.15f };
-		float Brightness = 0.7f;
+		float Brightness = 1.0f;
 		float DepthTolerance = 0.8f;
 		float FacingReflectionsFading = 0.1f;
 		int MaxSteps = 70;
@@ -564,13 +564,8 @@ namespace Lux {
 		char Padding[3]{ 0, 0, 0 };
 		bool EnableConeTracing = true;
 		char Padding1[3]{ 0, 0, 0 };
-		float LuminanceFactor = 1.0f;
 		uint32_t ResolutionScale = 2;
-		// Which byte the GTAO visibility term lives in (high byte for bent normals,
-		// low byte otherwise). Decoded at runtime in SSR.glsl so it can't desync
-		// from the GTAO producer's packing. Was previously named Padding2.
 		// NOTE: mirrors the u_SSRInfo block in SSR.glsl field-for-field - edit both.
-		uint32_t BentNormals = 0;
 	};
 
 	// One particle system's particles for the frame (Scene::CaptureParticles): drawn by the Particles pass as one instanced
