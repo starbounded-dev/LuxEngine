@@ -1322,9 +1322,11 @@ namespace Lux {
 
 			// Update simulation first so the rendered frame matches the latest
 			// physics state, then render the composed 3D + 2D scene.
-			m_ActiveScene->OnUpdateSimulation(ts, viewportCamera);
+			m_ActiveScene->OnUpdateSimulation(ts);
 			if (m_SceneRenderer && m_SceneRenderer->IsReady())
 				m_ActiveScene->OnRenderSimulation(m_SceneRenderer, viewportCamera, isEntitySelected);
+			else
+				m_ActiveScene->RenderScene(viewportCamera); // 2D only, until the scene renderer is ready
 			break;
 		}
 		case SceneState::Play:

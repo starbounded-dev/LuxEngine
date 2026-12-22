@@ -80,6 +80,7 @@ namespace Lux {
 			quadSpec.Pipeline = Pipeline::Create(pipelineSpecification);
 			m_QuadPass = RenderPass::Create(quadSpec);
 			m_QuadPass->SetInput("Camera", m_UBSCamera);
+			SetGlassMaskInput(m_QuadPass, m_GlassMask);
 			LUX_CORE_VERIFY(m_QuadPass->Validate());
 			m_QuadPass->Bake();
 
@@ -218,6 +219,7 @@ namespace Lux {
 			textSpec.Pipeline = Pipeline::Create(pipelineSpecification);
 			m_TextPass = RenderPass::Create(textSpec);
 			m_TextPass->SetInput("Camera", m_UBSCamera);
+			SetGlassMaskInput(m_TextPass, m_GlassMask);
 			LUX_CORE_VERIFY(m_TextPass->Validate());
 			m_TextPass->Bake();
 
@@ -273,7 +275,8 @@ namespace Lux {
 				{ ShaderDataType::Float3, "a_WorldPosition" },
 				{ ShaderDataType::Float,  "a_Thickness" },
 				{ ShaderDataType::Float2, "a_LocalPosition" },
-				{ ShaderDataType::Float4, "a_Color" }
+				{ ShaderDataType::Float4, "a_Color" },
+				{ ShaderDataType::Float,  "a_Fade" }
 			};
 
 			RenderPassSpecification circleSpec;
@@ -281,6 +284,7 @@ namespace Lux {
 			circleSpec.Pipeline = Pipeline::Create(pipelineSpecification);
 			m_CirclePass = RenderPass::Create(circleSpec);
 			m_CirclePass->SetInput("Camera", m_UBSCamera);
+			SetGlassMaskInput(m_CirclePass, m_GlassMask);
 			LUX_CORE_VERIFY(m_CirclePass->Validate());
 			m_CirclePass->Bake();
 
@@ -578,6 +582,7 @@ namespace Lux {
 				renderpassSpec.Pipeline = Pipeline::Create(pipelineSpec);
 				// FIX: re-validate and re-bake after pipeline recreation so descriptor sets stay consistent
 				m_QuadPass->SetInput("Camera", m_UBSCamera);
+				SetGlassMaskInput(m_QuadPass, m_GlassMask);
 				LUX_CORE_VERIFY(m_QuadPass->Validate());
 				m_QuadPass->Bake();
 			}
@@ -616,6 +621,7 @@ namespace Lux {
 				renderpassSpec.Pipeline = Pipeline::Create(pipelineSpec);
 				// FIX: re-validate and re-bake
 				m_TextPass->SetInput("Camera", m_UBSCamera);
+				SetGlassMaskInput(m_TextPass, m_GlassMask);
 				LUX_CORE_VERIFY(m_TextPass->Validate());
 				m_TextPass->Bake();
 			}
@@ -628,6 +634,7 @@ namespace Lux {
 				RenderPassSpecification& renderpassSpec = m_CirclePass->GetSpecification();
 				renderpassSpec.Pipeline = Pipeline::Create(pipelineSpec);
 				m_CirclePass->SetInput("Camera", m_UBSCamera);
+				SetGlassMaskInput(m_CirclePass, m_GlassMask);
 				LUX_CORE_VERIFY(m_CirclePass->Validate());
 				m_CirclePass->Bake();
 				m_CirclePipeline = m_CirclePass->GetPipeline();
@@ -1180,6 +1187,27 @@ namespace Lux {
 		}
 	}
 
+	void Renderer2D::SetGlassMaskInput(Ref<RenderPass> pass, const Ref<Image2D>& mask)
+	{
+		if (mask)
+			pass->SetInput("u_GlassMask", mask);
+		else
+			pass->SetInput("u_GlassMask", Renderer::GetBlackTexture());
+	}
+
+	void Renderer2D::SetGlassMask(Ref<Image2D> mask)
+	{
+		if (mask == m_GlassMask)
+			return;
+		m_GlassMask = mask;
+		Renderer::Submit([mask, quad = m_QuadPass, text = m_TextPass, circle = m_CirclePass]()
+			{
+				SetGlassMaskInput(quad, mask);
+				SetGlassMaskInput(text, mask);
+				SetGlassMaskInput(circle, mask);
+			});
+	}
+
 	void Renderer2D::FillCircle(const glm::vec2& position, float radius, const glm::vec4& color, const float thickness)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
@@ -1188,10 +1216,14 @@ namespace Lux {
 
 	void Renderer2D::FillCircle(const glm::vec3& position, float radius, const glm::vec4& color, const float thickness)
 	{
-		LUX_PROFILE_FUNCTION_AUTO;
-		glm::mat4 transform = glm::translate(glm::mat4(1.0f), position)
+		const glm::mat4 transform = glm::translate(glm::mat4(1.0f), position)
 			* glm::scale(glm::mat4(1.0f), { radius * 2.0f, radius * 2.0f, 1.0f });
+		FillCircle(transform, color, thickness, 0.01f);
+	}
 
+	void Renderer2D::FillCircle(const glm::mat4& transform, const glm::vec4& color, const float thickness, const float fade)
+	{
+		LUX_PROFILE_FUNCTION_AUTO;
 		auto& bufferPtr = GetWriteableCircleBuffer();
 		for (int i = 0; i < 4; i++)
 		{
@@ -1199,6 +1231,7 @@ namespace Lux {
 			bufferPtr->Thickness = thickness;
 			bufferPtr->LocalPosition = m_QuadVertexPositions[i] * 2.0f;
 			bufferPtr->Color = color;
+			bufferPtr->Fade = fade;
 			bufferPtr++;
 		}
 

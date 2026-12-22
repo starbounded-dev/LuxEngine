@@ -886,11 +886,14 @@ every engine feature stays available in both.
   the default, runtime project format 32). `SpriteRendererComponent`, `CircleRendererComponent` and
   `TextComponent` carry `SortingLayer` (an ID) and `OrderInLayer` (written only when not 0).
   `Scene::CaptureDraw2D` stable-sorts the three kinds together by (layer rank, order, view depth farthest first)
-  after the camera background; `Renderer2D` still batches quads, text and circle outlines separately, so the
-  order holds within each kind (text and outlines draw after quads). An unknown layer ID draws as Default.
+  after the camera background; `Renderer2D` still batches quads, text and circles separately, so the
+  order holds within each kind (text and circles draw after quads). An unknown layer ID draws as Default.
   `Scene::GetDrawOrder` is the same key for the editor's click picking. Project Settings > 2D edits the list
-  (and the project type). The legacy direct 2D paths in `OnUpdateRuntime` / `RenderScene` draw into an
-  undisplayed framebuffer and are not sorted.
+  (and the project type). The frame packet is the only 2D path; `Scene::RenderScene` (unsorted) serves the
+  editor's Edit and Simulate views only while the scene renderer is not ready.
+- **2D behind glass.** The transparent forward pass also writes each surface's depth and coverage to an unblended
+  RG32F attachment (the nearest wins); the overlay's quad, circle and text shaders fade by it
+  (`GlassMask.glslh`, `SceneRenderer::GetGlassMask`). Particles do not write it.
 - **Pixel perfect.** `SceneCamera::SetPixelPerfect` (`PixelsPerUnit`, `ReferenceHeight`, serialized only when on):
   the orthographic height is `viewport pixels / (PPU x scale)` with `scale = max(1, floor(height / reference))`, so
   a sprite pixel is a whole number of screen pixels; `BuildRenderPacketRuntime` rounds the camera position to
@@ -2075,7 +2078,8 @@ authored on the Sound's clips.
 **Acoustics:** `Scene` owns a `SceneAudioAcoustics` (main-thread capture of acoustic geometry) and
 through it an `AudioAcoustics` (prepared snapshots, per-UUID source state, listener reverb and
 zone echograms). Both
-start on Play. Soundwave simulates one listener: highest weight wins, lowest index breaks ties, and
+start on Play. A mesh without a Mesh Collider, over 128 triangles and at most 4 m across is
+captured as its bounding box, so thousands of instanced props fit the GPU upload budget. Soundwave simulates one listener: highest weight wins, lowest index breaks ties, and
 an attenuation target overrides its acoustic position. Vercidium Audio was removed on 2026-11-02;
 nothing in the build, deploy or tests references it.
 

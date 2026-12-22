@@ -39,6 +39,7 @@ void main()
 #pragma stage : frag
 
 #include <Samplers.glslh>
+#include <GlassMask.glslh>
 
 layout(location = 0) out vec4 color;
 
@@ -87,4 +88,5 @@ void main()
     float screenPxDistance = ScreenPxRange() * (sd - 0.5f);
     float opacity = clamp(screenPxDistance + 0.5, 0.0, 1.0);
     color = mix(bgColor, fgColor, opacity);
+	color.a *= GlassTransmittance();
 }

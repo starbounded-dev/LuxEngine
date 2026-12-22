@@ -525,8 +525,10 @@ namespace Lux
 		if (!m_Renderer2D || (!m_ShowDebugDisplay && !showVRStats && !ShouldShowIntroVersion()))
 			return;
 
+		// Screen text: never depth tested, or a mesh near the camera would hide it. The target comes second
+		// because it is what rebuilds the pipelines for the new setting.
+		m_Renderer2D->BeginScene(m_Renderer2DProjection, glm::mat4(1.0f), false);
 		m_Renderer2D->SetTargetFramebuffer(m_SceneRenderer->GetExternalCompositeFramebuffer());
-		m_Renderer2D->BeginScene(m_Renderer2DProjection, glm::mat4(1.0f));
 
 		glm::vec2 statsPosition = { 20.0f, (float)m_Height - 35.0f };
 		if (m_ShowDebugDisplay)

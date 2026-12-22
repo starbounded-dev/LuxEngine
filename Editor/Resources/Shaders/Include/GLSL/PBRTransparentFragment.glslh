@@ -78,6 +78,8 @@ layout(location = 20) in vec2 InputTexCoord1;
 layout(location = 0) out vec4 color;
 layout(location = 1) out vec4 o_ViewNormalsLuminance;
 layout(location = 2) out vec4 o_MetalnessRoughness;
+// Nearest transparent surface: depth and coverage, read by the world 2D overlay (GlassMask.glslh).
+layout(location = 3) out vec2 o_GlassMask;
 
 layout(push_constant) uniform Material
 {
@@ -331,6 +333,9 @@ void main()
 			m_Params.Roughness, materialEnvMapRotation + u_Scene.EnvironmentMapRotation);
 		color.rgb += transmission * (1.0 - fresnel) * background * transmissionTint;
 	}
+
+	// Draws are sorted back to front and this attachment does not blend, so the nearest surface wins.
+	o_GlassMask = vec2(gl_FragCoord.z, color.a * (1.0 - clamp(transmission, 0.0, 1.0)));
 
 	// TODO: Temporary bug fix.
 	if (u_Scene.DirectionalLights.Multiplier <= 0.0f)

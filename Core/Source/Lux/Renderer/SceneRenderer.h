@@ -1023,6 +1023,8 @@ namespace Lux {
 		Ref<RenderPass>  GetFinalRenderPass();
 		Ref<RenderPass>  GetCompositeRenderPass() { return m_CompositePass; }
 		Ref<Framebuffer> GetDepthCompositeFramebuffer();
+		// This frame's transparent depth and coverage for the world 2D overlay; null when nothing transparent drew.
+		Ref<Image2D> GetGlassMask();
 		Ref<Framebuffer> GetExternalCompositeFramebuffer();
 		Ref<RenderCommandBuffer> GetCommandBuffer() { return m_CommandBuffer; }
 		void SetWorldOverlayRenderCallback(std::function<void()> callback) { m_WorldOverlayRenderCallback = std::move(callback); }
