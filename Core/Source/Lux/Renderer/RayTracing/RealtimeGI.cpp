@@ -38,7 +38,6 @@ namespace Lux {
 		constexpr uint32_t k_PlacementWarmupFrames = 32;
 		// GIPush::Counts.w flags shared with GIProbeUpdate.glsl.
 		constexpr uint32_t k_AutoRefresh = 1;
-		constexpr uint32_t k_MeasureError = 2;
 		constexpr uint32_t k_UsePlacement = 4;
 		constexpr uint32_t k_BuildPlacement = 8;
 
@@ -266,8 +265,8 @@ namespace Lux {
 			GIPush push = {};
 			push.SizeFrameBounces = glm::uvec4(probeCount, rays, framesAtCurrentPositions, bounces);
 			push.Counts = glm::uvec4(lights->GetLightCount(), 0u, 0u, autoPlacement ? k_AutoRefresh : 0u);
-			if (adaptivePlacement)
-				push.Counts.w |= usePlacement ? k_UsePlacement : k_MeasureError;
+			if (usePlacement)
+				push.Counts.w |= k_UsePlacement;
 			push.SkyRadiance = glm::vec4(glm::vec3(0.35f, 0.5f, 0.8f) * environmentIntensity, 0.0f);
 			push.GroundRadiance = glm::vec4(glm::vec3(0.12f, 0.1f, 0.09f) * environmentIntensity, 0.0f);
 			ApplyPathTraceEnvironment(push, envParams);

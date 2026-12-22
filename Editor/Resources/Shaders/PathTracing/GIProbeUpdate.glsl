@@ -34,7 +34,6 @@ const float Y1 = 0.488603;
 const uint MAX_RAYS = 128u;
 const int MAP_SIZE = 8;
 const uint GI_AUTO_REFRESH = 1u;
-const uint GI_MEASURE_ERROR = 2u;
 const uint GI_USE_PLACEMENT = 4u;
 const uint GI_BUILD_PLACEMENT = 8u;
 
@@ -49,8 +48,9 @@ vec3 OctDecode(vec2 uv)
 	return normalize(n);
 }
 
-// A plane pair shares one spacing interval along its axis. Measure radiance variation across
-// the planes and changes observed at the probes while warming up on the uniform lattice.
+// A plane pair shares one spacing interval along its axis. Measure how much radiance changes between the two
+// planes after warming up on the uniform lattice. Per-probe ray noise is left out: it drew planes to wherever
+// the rays were noisiest, not to where the light changes.
 float ProbeIntervalError(uint interval, uint axis, uvec3 dims)
 {
 	const uint first = (axis + 1u) % 3u;
@@ -73,8 +73,7 @@ float ProbeIntervalError(uint interval, uint axis, uvec3 dims)
 			const vec4 shB = u_GIProbes[b];
 			if (max(shA.w, shB.w) > 0.8)
 				continue;
-			const float variance = max(u_GIProbes[a + 1u].w, u_GIProbes[b + 1u].w);
-			error += sqrt(max(variance, 0.0)) + length(shB.xyz - shA.xyz);
+			error += length(shB.xyz - shA.xyz);
 			count += 1.0;
 		}
 	}
@@ -138,8 +137,7 @@ void main()
 	const vec3 position = GIProbePosition(origin, cell, coord, dims, placement);
 
 	const uint frame = u_Push.SizeFrameBounces.z;
-	const bool measureError = (placementFlags & GI_MEASURE_ERROR) != 0u;
-	if (measureError && frame == 0u && index == 0u)
+	if (frame == 0u && index == 0u && u_GIProbes[2].w > 0.5 && placement == 0u)
 		u_GIProbes[GIPlacementBase(dims)] = vec4(0.0);
 	// Auto placement: a probe found inside solid geometry on an earlier update (most of its rays hit back faces) is refreshed every 16th frame only.
 	if ((placementFlags & GI_AUTO_REFRESH) != 0u && frame > 8u && u_GIProbes[GI_PROBE_HEADER + index * GI_PROBE_STRIDE].w > 0.8 && (frame & 15u) != 0u)
@@ -205,16 +203,9 @@ void main()
 	const bool replaceHistory = frame < 4u;
 	const float alpha = 0.06;
 	const uint base = GI_PROBE_HEADER + index * GI_PROBE_STRIDE;
-	float error = 0.0;
-	if (measureError && frame > 0u)
-	{
-		const vec3 residual = sh0 - u_GIProbes[base].xyz;
-		const float sampleError = dot(residual, residual);
-		error = mix(u_GIProbes[base + 1u].w, sampleError, max(1.0 / float(frame), 0.08));
-	}
 	const vec4 first = vec4(sh0, backfaceShare);
 	u_GIProbes[base + 0u] = replaceHistory ? first : mix(u_GIProbes[base + 0u], first, alpha);
-	u_GIProbes[base + 1u] = vec4(replaceHistory ? sh1 : mix(u_GIProbes[base + 1u].xyz, sh1, alpha), error);
+	u_GIProbes[base + 1u] = vec4(replaceHistory ? sh1 : mix(u_GIProbes[base + 1u].xyz, sh1, alpha), 0.0);
 	u_GIProbes[base + 2u] = vec4(replaceHistory ? sh2 : mix(u_GIProbes[base + 2u].xyz, sh2, alpha), 0.0);
 	u_GIProbes[base + 3u] = vec4(replaceHistory ? sh3 : mix(u_GIProbes[base + 3u].xyz, sh3, alpha), 0.0);
 
