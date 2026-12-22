@@ -476,7 +476,7 @@ namespace Lux::ImGuiEx {
 					if (level < 3)
 					{
 						const ImVec2 lineStart = ImGui::GetCursorScreenPos();
-						ImGui::GetWindowDrawList()->AddLine(lineStart, ImVec2(lineStart.x + ImGui::GetContentRegionAvail().x, lineStart.y), Colors::Theme::groupHeader);
+						ImGui::GetWindowDrawList()->AddLine(lineStart, ImVec2(lineStart.x + ImGui::GetContentRegionAvail().x, lineStart.y), Colors::Theme::borderSubtle);
 						ImGui::Dummy(ImVec2(0.0f, style.ItemSpacing.y));
 					}
 					break;
@@ -526,7 +526,7 @@ namespace Lux::ImGuiEx {
 				{
 					const ImVec2 ruleStart = ImGui::GetCursorScreenPos();
 					const float y = ruleStart.y + style.ItemSpacing.y;
-					ImGui::GetWindowDrawList()->AddLine(ImVec2(ruleStart.x, y), ImVec2(ruleStart.x + ImGui::GetContentRegionAvail().x, y), Colors::Theme::groupHeader);
+					ImGui::GetWindowDrawList()->AddLine(ImVec2(ruleStart.x, y), ImVec2(ruleStart.x + ImGui::GetContentRegionAvail().x, y), Colors::Theme::borderSubtle);
 					ImGui::Dummy(ImVec2(0.0f, style.ItemSpacing.y * 2.0f));
 					break;
 				}

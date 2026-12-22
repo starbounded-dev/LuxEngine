@@ -227,7 +227,7 @@ namespace Lux {
 				if (showAssetTypes && m_Type == ItemType::Asset)
 				{
 					const AssetType assetType = AssetManager::GetAssetType(m_ID);
-					std::string assetTypeText = Utils::String::ToUpperCopy(std::string(AssetTypeToString(assetType)));
+					std::string assetTypeText = std::string(AssetTypeToString(assetType));
 					ImGuiEx::ScopedColour muted(ImGuiCol_Text, Colors::Theme::textDarker);
 					ImGui::RenderTextEllipsis(
 						drawList, ImGui::GetCursorScreenPos(), {infoRect.Max.x - textPadding, infoRect.Max.y},

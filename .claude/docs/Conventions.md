@@ -310,7 +310,7 @@ Preview and graph Details use this contract; presentation state stays with their
 `DiagnosticPlot.h` provides `TimingHistory` (a bounded 240-sample ring), `TimingPlotState`,
 `TimingPlotControls` and `DrawTimingPlot`. Owners record existing published CPU/GPU milliseconds on
 main while visible; the helper creates no telemetry or renderer resources. GPU <= 0/nonfinite is
-missing data, represented as a gap. CPU is accent lime and GPU is titlebar orange. Pass the actual
+missing data, represented as a gap. CPU is `Theme::chartCPU` and GPU is `Theme::chartGPU`. Pass the actual
 CPU source in the caption. Pause stops recording; inspection disables live-follow before ImPlot's
 axis locking, and Fit resets the retained range. Keep audio/curve units and ownership separate.
 `ImGuiEx::DragScalar` honors keyboard activation with `ImGuiActivateFlags_PreferInput` as well
@@ -408,8 +408,11 @@ Use the named constants (`Theme::accent`, `Theme::background`, `Theme::titlebar`
 `constexpr` so a new colour means adding a constant, not a literal at the call site.
 
 `Colors::Brand` (same header) holds the brand sheet's tokens (`ground`, `line`, `ink`, `inkMuted`,
-`lux`) for brand surfaces only: the Lux mark, the startup splash, the welcome banner. Editor UI stays
-on `Theme`. Draw the mark and the dot texture with `ImGuiEx::Draw::LuxMark` / `Draw::DotGrid`
+`lux`), which `Theme` is built on. Only brand surfaces (the Lux mark, the startup splash, the welcome
+banner) use them directly; editor UI stays on `Theme`. Meaning is fixed: `accent` = selection, focus,
+primary action; `signal` = running/live/succeeded; `textWarning` / `textError` for problems; `muted` is
+a line colour, too dark for text. `Fonts::PushFont(name)` is safe in a context with its own font atlas
+(self-tests); `Fonts::Get` is not. Draw the mark and the dot texture with `ImGuiEx::Draw::LuxMark` / `Draw::DotGrid`
 (`ImGuiUtilities.h`) rather than re-deriving their geometry.
 
 ### Assets and project — `AssetManager`, `Project`

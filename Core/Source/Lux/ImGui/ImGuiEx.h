@@ -190,12 +190,14 @@ namespace Lux::ImGuiEx {
 		const float framePaddingX = 6.0f;
 		const float framePaddingY = 6.0f; // affects height of the header
 
-		ImGuiEx::ScopedStyle headerRounding(ImGuiStyleVar_FrameRounding, 0.0f);
+		ImGuiEx::ScopedStyle headerBorder(ImGuiStyleVar_FrameBorderSize, 0.0f);
 		ImGuiEx::ScopedStyle headerPaddingAndHeight(ImGuiStyleVar_FramePadding, ImVec2{ framePaddingX, framePaddingY });
 
 		//UI::PushID();
 		ImGui::PushID(name.c_str());
-		open = ImGui::TreeNodeEx("##dummy_id", treeNodeFlags, Utils::String::ToUpperCopy(name).c_str());
+		ImGuiEx::Fonts::PushFont("BoldTitle");
+		open = ImGui::TreeNodeEx("##dummy_id", treeNodeFlags, "%s", name.c_str());
+		ImGuiEx::Fonts::PopFont();
 		//UI::PopID();
 		ImGui::PopID();
 
@@ -216,7 +218,7 @@ namespace Lux::ImGuiEx {
 		const float framePaddingX = 6.0f;
 		const float framePaddingY = 6.0f; // affects height of the header
 
-		ImGuiEx::ScopedStyle headerRounding(ImGuiStyleVar_FrameRounding, 0.0f);
+		ImGuiEx::ScopedStyle headerBorder(ImGuiStyleVar_FrameBorderSize, 0.0f);
 		ImGuiEx::ScopedStyle headerPaddingAndHeight(ImGuiStyleVar_FramePadding, ImVec2{ framePaddingX, framePaddingY });
 
 		ImGui::PushID(label.c_str());
@@ -247,7 +249,7 @@ namespace Lux::ImGuiEx {
 		ImGui::GetWindowDrawList()->AddText(
 			ImVec2(textX, textY),
 			ImGui::GetColorU32(ImGui::GetStyleColorVec4(ImGuiCol_Text)),
-			Utils::String::ToUpperCopy(label).c_str());
+			label.c_str());
 
 		ImGui::PopID();
 
@@ -389,7 +391,7 @@ namespace Lux::ImGuiEx {
 		return modified;
 	}
 
-	// A lime switch toggle: a rounded track + knob, accent when on. Fits the property-grid control
+	// A switch toggle: a rounded track + knob, accent when on. Fits the property-grid control
 	// column and returns true when toggled. Replaces the plain checkbox for boolean properties.
 	static bool ToggleSwitch(const char* strId, bool& value)
 	{
@@ -410,9 +412,9 @@ namespace Lux::ImGuiEx {
 
 		ImDrawList* dl = ImGui::GetWindowDrawList();
 		const ImU32 trackOn  = Colors::Theme::accent;
-		const ImU32 trackOff = Colors::Theme::backgroundDark;
-		const ImU32 knobOn   = Colors::Theme::titlebar;      // dark knob reads on the lime track
-		const ImU32 knobOff  = hovered ? Colors::Theme::text : Colors::Theme::textDarker;
+		const ImU32 trackOff = Colors::Theme::muted;
+		const ImU32 knobOn   = Colors::Theme::titlebar;      // dark knob reads on the accent track
+		const ImU32 knobOff  = hovered ? Colors::Theme::textBrighter : Colors::Theme::text;
 		dl->AddRectFilled(p, ImVec2(p.x + width, p.y + height), value ? trackOn : trackOff, radius);
 		const float knobX = value ? (p.x + width - radius) : (p.x + radius);
 		dl->AddCircleFilled(ImVec2(knobX, p.y + radius), radius - 2.0f, value ? knobOn : knobOff);
@@ -2281,7 +2283,7 @@ namespace Lux::ImGuiEx {
 			{
 				if ((GImGui->CurrentItemFlags & ImGuiItemFlags_MixedValue) != 0)
 				{
-					ImGuiEx::ScopedColour text(ImGuiCol_Text, ImVec4(0.9f, 0.4f, 0.3f, 1.0f));
+					ImGuiEx::ScopedColour text(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(Colors::Theme::textError));
 					if (ImGui::Button("---", { buttonWidth, 0.0f }))
 						clicked = true;
 				}
@@ -2297,13 +2299,13 @@ namespace Lux::ImGuiEx {
 		{
 			if ((GImGui->CurrentItemFlags & ImGuiItemFlags_MixedValue) != 0)
 			{
-				ImGuiEx::ScopedColour text(ImGuiCol_Text, Colors::Theme::muted);
+				ImGuiEx::ScopedColour text(ImGuiCol_Text, Colors::Theme::textDarker);
 				if (ImGui::Button("---", { buttonWidth, 0.0f }))
 					clicked = true;
 			}
 			else
 			{
-				ImGuiEx::ScopedColour text(ImGuiCol_Text, Colors::Theme::muted);
+				ImGuiEx::ScopedColour text(ImGuiCol_Text, Colors::Theme::textDarker);
 				if (ImGui::Button("Select Asset", { buttonWidth, 0.0f }))
 					clicked = true;
 			}

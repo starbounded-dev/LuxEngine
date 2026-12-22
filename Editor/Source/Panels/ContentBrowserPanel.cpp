@@ -566,7 +566,7 @@ namespace Lux {
 			return;
 
 		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(Colors::Theme::textDarker));
-		ImGui::TextUnformatted("FAVORITES");
+		ImGui::TextUnformatted("Favorites");
 		ImGui::PopStyleColor();
 
 		// A removal (ToggleFavorite) mutates m_Favorites, so it can't run inside the range-for over it —

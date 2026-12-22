@@ -680,12 +680,7 @@ namespace Lux
 
 	void SoundEditorPanel::UI_Tabs()
 	{
-		ImGuiEx::ScopedColourStack tabColours(
-			ImGuiCol_Tab, Colors::Theme::backgroundDark,
-			ImGuiCol_TabHovered, Colors::Theme::backgroundPopup,
-			ImGuiCol_TabSelected, Colors::Theme::groupHeader,
-			ImGuiCol_TabDimmed, Colors::Theme::backgroundDark,
-			ImGuiCol_TabDimmedSelected, Colors::Theme::groupHeader);
+		const auto tabColours = ImGuiEx::PanelTabColours();
 		int closeRequest = -1;
 		if (ImGui::BeginTabBar("##sound_editor_tabs", ImGuiTabBarFlags_Reorderable | ImGuiTabBarFlags_FittingPolicyScroll))
 		{
@@ -1495,7 +1490,7 @@ namespace Lux
 		const auto timeToX = [&](float seconds) { return min.x + width * std::clamp(seconds / duration, 0.0f, 1.0f); };
 		const auto xToTime = [&](float x) { return std::clamp((x - min.x) / width, 0.0f, 1.0f) * duration; };
 		if (node.Loop && node.HasLoopRegion)
-			drawList->AddRectFilled(ImVec2(timeToX(node.LoopStart), min.y), ImVec2(timeToX(node.LoopEnd), max.y), IM_COL32(200, 255, 77, 40));
+			drawList->AddRectFilled(ImVec2(timeToX(node.LoopStart), min.y), ImVec2(timeToX(node.LoopEnd), max.y), ImGuiEx::ColourWithAlpha(Colors::Theme::accent, 0.16f));
 
 		// Handles: 0 start offset, 1 loop start, 2 loop end.
 		std::vector<std::pair<int, float>> handles{ { 0, node.StartOffset } };

@@ -761,8 +761,8 @@ namespace Lux {
 
 		auto drawStatus = [](const char* label, bool ok, const char* okText, const char* failText)
 		{
-			ImGuiEx::ScopedColour color(ImGuiCol_Text, ok ? ImVec4(0.35f, 0.85f, 0.45f, 1.0f)
-														  : ImVec4(0.95f, 0.55f, 0.35f, 1.0f));
+			ImGuiEx::ScopedColour color(ImGuiCol_Text, ok ? ImGui::ColorConvertU32ToFloat4(Colors::Theme::signal)
+														  : ImGui::ColorConvertU32ToFloat4(Colors::Theme::textWarning));
 			ImGui::TextWrapped("%s: %s", label, ok ? okText : failText);
 		};
 
@@ -782,11 +782,11 @@ namespace Lux {
 		drawStatus("AssetPack.lap", std::filesystem::exists(assetPack, ec), "created", "will be created during export");
 		drawStatus("Resources", !resources.empty(), "found", "missing");
 		if (config.ScriptModulePath.empty())
-			ImGui::TextColored(ImVec4(0.35f, 0.85f, 0.45f, 1.0f), "Script Module: optional");
+			ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Colors::Theme::signal), "Script Module: optional");
 		else if (!scriptModuleExists)
-			ImGui::TextColored(ImVec4(0.95f, 0.55f, 0.35f, 1.0f), "Script Module: missing");
+			ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Colors::Theme::textWarning), "Script Module: missing");
 		else
-			ImGui::TextColored(scriptModuleStale ? ImVec4(0.95f, 0.75f, 0.35f, 1.0f) : ImVec4(0.35f, 0.85f, 0.45f, 1.0f),
+			ImGui::TextColored(scriptModuleStale ? ImGui::ColorConvertU32ToFloat4(Colors::Theme::textWarning) : ImGui::ColorConvertU32ToFloat4(Colors::Theme::signal),
 				"Script Module: %s", scriptModuleStale ? "stale" : "found");
 		drawStatus("DotNet", !dotnet.empty(), "found", "missing");
 
@@ -1358,7 +1358,7 @@ namespace Lux {
 		}
 
 		for (const std::string& error : m_LegacyErrors)
-			ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s", error.c_str());
+			ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Colors::Theme::textError), "%s", error.c_str());
 		if (!m_LegacyScan)
 		{
 			ImGui::TreePop();
@@ -1367,7 +1367,7 @@ namespace Lux {
 
 		const auto& scan = *m_LegacyScan;
 		for (const std::string& error : scan.Errors)
-			ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "Skipped %s", error.c_str());
+			ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Colors::Theme::textWarning), "Skipped %s", error.c_str());
 		if (scan.Files.empty())
 			ImGui::TextUnformatted("No FMOD data found.");
 		else

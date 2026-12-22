@@ -715,7 +715,7 @@ namespace Lux {
 			case DiscordSocial::State::Failed:
 			{
 				const std::string& error = DiscordSocial::GetLastError();
-				ImGui::TextColored(ImVec4(0.9f, 0.4f, 0.4f, 1.0f), "Failed: %s", error.empty() ? "unknown error" : error.c_str());
+				ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Colors::Theme::textError), "Failed: %s", error.empty() ? "unknown error" : error.c_str());
 
 				if (ImGui::Button("Retry"))
 					DiscordSocial::Connect();

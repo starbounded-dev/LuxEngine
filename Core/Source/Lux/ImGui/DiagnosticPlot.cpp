@@ -193,9 +193,9 @@ namespace Lux::ImGuiEx
 				spec.Marker = ImPlotMarker_Circle;
 				spec.MarkerSize = ImGui::GetFontSize() * 0.2f;
 			}
-			spec.LineColor = ImGui::ColorConvertU32ToFloat4(Colors::Theme::accent);
+			spec.LineColor = ImGui::ColorConvertU32ToFloat4(Colors::Theme::chartCPU);
 			ImPlot::PlotLineG("CPU", SamplePoint, &cpu, static_cast<int>(count), spec);
-			spec.LineColor = ImGui::ColorConvertU32ToFloat4(Colors::Theme::titlebarOrange);
+			spec.LineColor = ImGui::ColorConvertU32ToFloat4(Colors::Theme::chartGPU);
 			ImPlot::PlotLineG("GPU", SamplePoint, &gpu, static_cast<int>(count), spec);
 			const double budget = state.BudgetMs;
 			spec.LineColor = ImGui::ColorConvertU32ToFloat4(Colors::Theme::textCaption);

@@ -96,7 +96,7 @@ namespace Lux
 			if (state->Dropped > 0)
 			{
 				ImGui::SameLine();
-				ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "   %u dropped: raise Max Particles", state->Dropped);
+				ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Colors::Theme::textWarning), "   %u dropped: raise Max Particles", state->Dropped);
 			}
 		}
 

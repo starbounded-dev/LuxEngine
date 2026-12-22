@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <sstream>
 #include <unordered_set>
+#include <imgui/imgui_internal.h>
 
 namespace Lux
 {
@@ -579,7 +580,8 @@ namespace Lux
 			m_Rebuild = false;
 		}
 		m_Docking.Prepare(root, size);
-		ImGui::DockSpace(root, size);
+		// Each tab has its own close button; the dock node's would be a second one beside it.
+		ImGui::DockSpace(root, size, ImGuiDockNodeFlags_NoCloseButton);
 		// New windows join their dock nodes after DockSpace. Select their intended
 		// tabs once those tab bars exist rather than losing the request on creation.
 		std::erase_if(m_PendingDockTabs,

@@ -407,7 +407,7 @@ namespace Lux {
 				const std::string_view name = SectionName(topic.Section);
 				ImGui::Spacing();
 				ImGuiEx::ScopedColour heading(ImGuiCol_Text, Colors::Theme::textDarker);
-				ImGui::TextUnformatted(Utils::String::ToUpperCopy(std::string(name)).c_str());
+				ImGui::TextUnformatted(name.data(), name.data() + name.size());
 			}
 			topicRow(topic);
 		}

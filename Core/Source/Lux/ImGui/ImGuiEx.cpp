@@ -96,9 +96,12 @@ namespace Lux::ImGuiEx {
 		const ImVec2 minimum = ImGui::GetCursorScreenPos();
 		const float width = std::min(textSize.x, available);
 		ImGui::Dummy({width, textSize.y});
-		ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), minimum,
-								  {minimum.x + width, minimum.y + textSize.y}, minimum.x + width, label,
-								  label + std::strlen(label), &textSize);
+		{
+			ScopedColour labelColour(ImGuiCol_Text, Colors::Theme::textCaption);
+			ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), minimum,
+									  {minimum.x + width, minimum.y + textSize.y}, minimum.x + width, label,
+									  label + std::strlen(label), &textSize);
+		}
 		if (textSize.x > width && ImGui::BeginItemTooltip())
 		{
 			ImGui::PushTextWrapPos(ImGui::GetFontSize() * 32.0f);
@@ -136,8 +139,10 @@ namespace Lux::ImGuiEx {
 	{
 		LUX_CORE_ASSERT(!s_PropertyGridControlWidths.empty());
 		s_PropertyGridControlWidths.pop_back();
-		ImGui::Columns(1);
-		Draw::Underline();
+		{
+			ScopedColour divider(ImGuiCol_Separator, Colors::Theme::groupHeader);
+			ImGui::Columns(1);
+		}
 		ImGui::PopStyleVar(2); // ItemSpacing, FramePadding
 		ShiftCursorY(18.0f);
 		ImGui::Dummy({ 0.0f,0.0f }); // From ImGui 1.89, extending content size via SetCursorPos (which ShiftCursorY() calls), requires submission of an item. Refer ImGui::ErrorCheckUsingSetCursorPosToExtendParentBoundaries()

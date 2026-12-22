@@ -36,7 +36,7 @@ namespace Lux {
 
 			ImDrawList* dl = ImGui::GetWindowDrawList();
 			dl->PushClipRect(p0, p1, true);
-			dl->AddRectFilled(p0, p1, Colors::Theme::groupHeader, 5.0f);
+			dl->AddRectFilled(p0, p1, Colors::Theme::groupHeader, 4.0f);
 			dl->AddText(ImVec2(p0.x + pad.x, p0.y + pad.y), Colors::Theme::textDarker, label);
 			dl->AddText(ImVec2(p0.x + pad.x, p0.y + pad.y + labelSize.y + innerGap), valueColor, value);
 			dl->PopClipRect();
@@ -140,7 +140,7 @@ namespace Lux {
 		for (const NamedTime& t : coarse)
 		{
 			const bool overBudget = &t == &coarse[0] && t.Ms > m_TimingPlot.BudgetMs;
-			TimingRow(t.Name, t.Ms, maxMs, overBudget ? Colors::Theme::titlebarRed : Colors::Theme::selectionMuted);
+			TimingRow(t.Name, t.Ms, maxMs, overBudget ? Colors::Theme::barOverBudget : Colors::Theme::selectionMuted);
 			ImGui::Spacing();
 		}
 
@@ -205,7 +205,7 @@ namespace Lux {
 		DrawProfilerRows(passes.size(), [&](size_t row)
 		{
 			const auto* pass = passes[row];
-			TimingRow(pass->Name, pass->GPUTime, maxMs, Colors::Theme::titlebarOrange);
+			TimingRow(pass->Name, pass->GPUTime, maxMs, Colors::Theme::chartGPU);
 		});
 		passes.clear();
 
@@ -301,7 +301,7 @@ namespace Lux {
 			StatChip("##chip_cpu", "CPU", cpuBuf, cpuColor);
 			ImGui::TableNextColumn();
 			StatChip("##chip_gpu", "GPU", std::isfinite(gpuMs) && gpuMs > 0.0f ? gpuBuf : "Unavailable",
-					 Colors::Theme::titlebarOrange);
+					 Colors::Theme::chartGPU);
 			ImGui::EndTable();
 		}
 		ImGui::Spacing();

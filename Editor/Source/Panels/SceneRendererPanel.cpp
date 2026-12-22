@@ -284,7 +284,7 @@ namespace Lux {
 			const uint32_t shaders = ShaderCompiler::IsAvailable() && ShaderCompiler::Get().PendingRecompiles ? ShaderCompiler::Get().PendingRecompiles() : 0;
 			if (pipelines + shaders > 0)
 			{
-				ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.85f, 0.4f, 1.0f));
+				ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(Colors::Theme::textWarning));
 				if (shaders > 0 && pipelines > 0)
 					ImGui::TextWrapped("Compiling in the background: %u shader%s and %u pipeline%s. A pass waiting for its pipeline is skipped until it is ready.", shaders, shaders == 1 ? "" : "s", pipelines, pipelines == 1 ? "" : "s");
 				else if (shaders > 0)
@@ -704,13 +704,13 @@ namespace Lux {
 				}
 				if (!RHIDevice::SupportsRayQuery())
 				{
-					ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.7f, 0.3f, 1.0f));
+					ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(Colors::Theme::textWarning));
 					ImGui::TextWrapped("Path tracing requires GPU support for ray queries.");
 					ImGui::PopStyleColor();
 				}
 				else if (options.EnablePathTracer && m_Context && m_Context->IsPathTracerCompiling())
 				{
-					ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.85f, 0.4f, 1.0f));
+					ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(Colors::Theme::textWarning));
 					ImGui::TextWrapped("Compiling path tracer shaders in the background (first run only, up to a minute). The viewport stays raster until they are ready.");
 					ImGui::PopStyleColor();
 				}
@@ -741,7 +741,7 @@ namespace Lux {
 				ImGuiEx::BeginPropertyGrid(2, ImGui::GetFontSize() * 14.0f, ImGui::GetFontSize() * 28.0f);
 				if (const uint32_t compiling = RHIDevice::WarmingPipelineCount(); compiling > 0)
 				{
-					ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.85f, 0.4f, 1.0f));
+					ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(Colors::Theme::textWarning));
 					ImGui::TextWrapped("Compiling %u ray-tracing shader%s in the background (first use only, it can take minutes). The viewport keeps rendering; the option turns on when it is ready.", compiling, compiling == 1 ? "" : "s");
 					ImGui::PopStyleColor();
 				}

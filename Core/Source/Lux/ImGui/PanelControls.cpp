@@ -83,11 +83,13 @@ namespace Lux::ImGuiEx
 			ScopedID id(action.ID);
 			ScopedDisable disabled(!action.Enabled);
 			ScopedColourStack colors(ImGuiCol_Button,
-									 action.Selected ? Colors::Theme::selectionMuted
-													 : Colors::Theme::backgroundDark,
+									 action.Selected || action.Primary ? Colors::Theme::button
+																	   : Colors::Theme::background,
 									 ImGuiCol_ButtonHovered, Colors::Theme::backgroundHover,
 									 ImGuiCol_ButtonActive, Colors::Theme::accentTabActive, ImGuiCol_Text,
-									 action.Selected ? Colors::Theme::accent : Colors::Theme::textBrighter);
+									 action.Selected || action.Primary ? Colors::Theme::textBrighter
+																	   : Colors::Theme::textCaption);
+			ScopedStyle border(ImGuiStyleVar_FrameBorderSize, action.Selected || action.Primary ? 1.0f : 0.0f);
 			const bool pressed = ImGui::Button("##action", {width, ImGui::GetFrameHeight()});
 			const ImVec2 minimum = ImGui::GetItemRectMin();
 			const ImVec2 maximum = ImGui::GetItemRectMax();
@@ -123,7 +125,7 @@ namespace Lux::ImGuiEx
 		const auto& style = ImGui::GetStyle();
 		const float padding = style.FramePadding.y;
 		ScopedStyle childPadding(ImGuiStyleVar_WindowPadding, ImVec2(padding, padding));
-		ScopedColour background(ImGuiCol_ChildBg, Colors::Theme::backgroundDark);
+		ScopedColour background(ImGuiCol_ChildBg, Colors::Theme::background);
 		const bool visible = ImGui::BeginChild(
 			id, {0.0f, ImGui::GetFrameHeight() + padding * 2.0f}, ImGuiChildFlags_AlwaysUseWindowPadding,
 			ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);

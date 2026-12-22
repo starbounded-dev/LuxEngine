@@ -113,7 +113,7 @@ namespace Lux {
 					const AnimationGraphState& graphState = graph->States[i];
 					const bool isCurrent = state.Graph.Initialized && state.Graph.CurrentState == i;
 					Ref<Animation> stateClip = AssetManager::GetAsset<Animation>(graphState.Clip);
-					ImGui::TextColored(isCurrent ? ImVec4(0.3f, 1.0f, 0.5f, 1.0f) : ImGui::GetStyleColorVec4(ImGuiCol_Text), "%s %s  (%s, x%.2f%s)", isCurrent ? ">" : " ", graphState.Name.c_str(),
+					ImGui::TextColored(isCurrent ? ImGui::ColorConvertU32ToFloat4(Colors::Theme::signal) : ImGui::GetStyleColorVec4(ImGuiCol_Text), "%s %s  (%s, x%.2f%s)", isCurrent ? ">" : " ", graphState.Name.c_str(),
 						stateClip ? stateClip->GetName().c_str() : "no clip", graphState.Speed, graphState.Loop ? "" : ", once");
 					ImGui::PopID();
 				}
@@ -505,8 +505,7 @@ namespace Lux {
 			const bool inlineAxes = axesWidth >= minimumAxis * 3.0f + spacing * 2.0f;
 			const float axisWidth = inlineAxes ? (axesWidth - spacing * 2.0f) / 3.0f : axesWidth;
 			constexpr const char* axes[] = {"X", "Y", "Z"};
-			constexpr ImVec4 colors[] = {
-				{0.8f, 0.1f, 0.15f, 1.0f}, {0.2f, 0.7f, 0.2f, 1.0f}, {0.1f, 0.25f, 0.8f, 1.0f}};
+			constexpr ImU32 colors[] = {Colors::Theme::axisX, Colors::Theme::axisY, Colors::Theme::axisZ};
 			uint32_t changedAxes = 0;
 			for (int axis = 0; axis < 3; ++axis)
 			{
@@ -516,7 +515,7 @@ namespace Lux {
 					ImGui::SameLine(0.0f, spacing);
 				ImGui::BeginGroup();
 				{
-					ImGuiEx::ScopedColour button(ImGuiCol_Button, colors[axis]);
+					ImGuiEx::ScopedColour axisLetter(ImGuiCol_Text, colors[axis]);
 					if (ImGui::Button(axes[axis], {buttonWidth, 0.0f}))
 					{
 						values[axis] = resetValue;
@@ -611,12 +610,16 @@ namespace Lux {
 					labelX = ImGui::GetItemRectMax().x + g.Style.ItemInnerSpacing.x;
 				}
 
+				ImGui::GetWindowDrawList()->AddLine(secRect.Min, {secRect.Max.x, secRect.Min.y}, Colors::Theme::borderSubtle);
+
+				ImGuiEx::Fonts::PushFont("BoldTitle");
 				const float labelY = secRect.Min.y + (secRect.GetHeight() - ImGui::GetTextLineHeight()) * 0.5f;
 				ImGuiEx::ScopedColour title(ImGuiCol_Text, enabled ? Colors::Theme::textBrighter
 																   : Colors::Theme::textDarker);
 				ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), {labelX, labelY},
 										  {std::max(labelX, labelRight), secRect.Max.y},
 										  std::max(labelX, labelRight), name, nullptr, nullptr);
+				ImGuiEx::Fonts::PopFont();
 			}
 
 			bool resetComponent = false;
@@ -841,14 +844,11 @@ namespace Lux {
 
 		if (m_IsWindow)
 		{
-			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
 			if (!ImGui::Begin("Scene Hierarchy", &isOpen))
 			{
 				ImGui::End();
-				ImGui::PopStyleVar();
 				return;
 			}
-			ImGui::PopStyleVar();
 		}
 
 		s_ActiveSelectionContext = m_SelectionContext;
@@ -1338,13 +1338,13 @@ namespace Lux {
 		if (!hasChildren)
 			flags |= ImGuiTreeNodeFlags_Leaf;
 
-		// Lime selection fill + a faint hover highlight, via the tree-node header colours.
+		// Accent selection fill + a faint hover highlight, via the tree-node header colours.
 		ImGui::PushStyleColor(ImGuiCol_Header, Colors::Theme::selectionMuted);
 		ImGui::PushStyleColor(ImGuiCol_HeaderHovered, IM_COL32(255, 255, 255, 12));
 		ImGui::PushStyleColor(ImGuiCol_HeaderActive, Colors::Theme::selectionMuted);
 
 		// Empty label: the type icon and name are drawn manually below so the icon keeps its own
-		// category tint and the name turns accent-lime when selected.
+		// category tint and the name turns accent when selected.
 		const bool opened = ImGui::TreeNodeEx((void*)(uint64_t)(uint32_t)entity, flags, "");
 		ImGui::PopStyleColor(3);
 
@@ -1386,7 +1386,9 @@ namespace Lux {
 
 			const ImU32 iconColor = isSelected ? Colors::Theme::accent : iconInfo.Color;
 			const ImVec2 iconSize = ImGui::CalcTextSize(iconInfo.Glyph);
-			dl->AddText(ImVec2(iconX, centerY - iconSize.y * 0.5f), iconColor, iconInfo.Glyph);
+			// Glyph widths differ: centre them in one column so the names line up.
+			const float iconColumn = g.FontSize * 1.2f;
+			dl->AddText(ImVec2(iconX + (iconColumn - iconSize.x) * 0.5f, centerY - iconSize.y * 0.5f), iconColor, iconInfo.Glyph);
 
 			// Right-side reservations: the visibility eye (if any), then a lock badge (if locked).
 			float contentRight = hasVisToggle ? eyeRect.Min.x - 4.0f : rowRect.Max.x - 4.0f;
@@ -1397,7 +1399,7 @@ namespace Lux {
 				contentRight -= lockSize.x + 4.0f;
 			}
 
-			const float nameX = iconX + iconSize.x + g.Style.ItemInnerSpacing.x + 2.0f;
+			const float nameX = iconX + iconColumn + g.Style.ItemInnerSpacing.x;
 			const float nameRight = contentRight;
 			const ImU32 baseName = isSelected ? Colors::Theme::accent : Colors::Theme::text;
 			const bool inactive = !m_Context->IsEntityActiveInHierarchy(entity);
@@ -1808,12 +1810,6 @@ namespace Lux {
 		const bool isMultiSelect = entityIDs.size() > 1;
 		// A folder is purely organizational: no editable transform, no components to add.
 		const bool isFolder = !isMultiSelect && firstEntity.HasComponent<FolderComponent>();
-		// Inspector-wide: every input renders as a bordered, slightly-inset "field box" (the
-		// concept's .field look). Scoped RAII so it unwinds cleanly across this function's returns.
-		ImGuiEx::ScopedStyle frameBorderSize(ImGuiStyleVar_FrameBorderSize, 1.0f);
-		ImGuiEx::ScopedStyle frameRounding(ImGuiStyleVar_FrameRounding, 3.0f);
-		ImGuiEx::ScopedColour frameBg(ImGuiCol_FrameBg, Colors::Theme::backgroundDark);
-		ImGuiEx::ScopedColour frameBorder(ImGuiCol_Border, Colors::Theme::muted);
 
 		// A locked, single-selected entity is read-only in the inspector. The unlock control is drawn
 		// before the disable scope opens, so it stays clickable.
@@ -1929,8 +1925,6 @@ namespace Lux {
 			}
 		}
 
-		ImGui::Spacing();
-		ImGui::Separator();
 		ImGui::Spacing();
 
 		ImGui::SetNextWindowSize(
@@ -3016,7 +3010,7 @@ namespace Lux {
 				const auto& scriptEngine = ScriptEngine::GetInstance();
 				const bool valid = scriptEngine.IsValidScript(firstComponent.ScriptID);
 				if (!valid && !firstComponent.ClassName.empty())
-					ImGui::TextColored(ImVec4(0.9f, 0.2f, 0.3f, 1.0f), "Script class not found.");
+					ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Colors::Theme::textError), "Script class not found.");
 
 				if (isMultiEdit)
 					ImGui::TextDisabled("Script field editing is shown for the first selected entity.");
@@ -3028,7 +3022,7 @@ namespace Lux {
 				// controls below reflect and edit the running object rather than the stored snapshot.
 				if (m_Context && m_Context->IsRunning())
 				{
-					ImGuiEx::ScopedColour live(ImGuiCol_Text, Colors::Theme::titlebarGreen);
+					ImGuiEx::ScopedColour live(ImGuiCol_Text, Colors::Theme::signal);
 					ImGui::TextUnformatted("\xE2\x97\x8F  Live \xE2\x80\x94 editing the running instance");
 				}
 
@@ -4614,7 +4608,7 @@ namespace Lux {
 					ImGui::TextWrapped("Raw-file playback has been removed. Legacy asset %llu is preserved for migration. Create a Sound from it and assign it above.",
 						static_cast<unsigned long long>(component.LegacyAudio));
 				else if (!component.Event.IsValid() && component.Event.HasReference())
-					ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "This source names an FMOD event (%s) but no Sound, so it is silent. Create a Sound and assign it above.",
+					ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Colors::Theme::textWarning), "This source names an FMOD event (%s) but no Sound, so it is silent. Create a Sound and assign it above.",
 						component.Event.Path.empty() ? component.Event.Guid.c_str() : component.Event.Path.c_str());
 				ImGui::TextDisabled("Looping and spatialization are set on the Sound.");
 

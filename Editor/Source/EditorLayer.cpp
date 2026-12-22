@@ -1425,7 +1425,7 @@ namespace Lux {
 			UI_DrawTitlebar();
 			if (!isWindowMaximized)
 			{
-				ImGuiEx::ScopedColour borderColour(ImGuiCol_Border, IM_COL32(50, 50, 50, 255));
+				ImGuiEx::ScopedColour borderColour(ImGuiCol_Border, Colors::Theme::borderSubtle);
 				ImGuiEx::RenderWindowOuterBorders(ImGui::GetCurrentWindow());
 			}
 
@@ -1977,9 +1977,9 @@ namespace Lux {
 		ImGui::BeginGroup();
 
 		ImGuiEx::ScopedColourStack menuColors(
-			ImGuiCol_Header, ImGui::ColorConvertU32ToFloat4(Colors::Theme::accent),
-			ImGuiCol_HeaderHovered, ImGui::ColorConvertU32ToFloat4(Colors::Theme::accent),
-			ImGuiCol_HeaderActive, ImGui::ColorConvertU32ToFloat4(Colors::Theme::accent),
+			ImGuiCol_Header, ImGui::ColorConvertU32ToFloat4(Colors::Theme::backgroundHover),
+			ImGuiCol_HeaderHovered, ImGui::ColorConvertU32ToFloat4(Colors::Theme::backgroundHover),
+			ImGuiCol_HeaderActive, ImGui::ColorConvertU32ToFloat4(Colors::Theme::backgroundHover),
 			ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(Colors::Theme::text));
 
 		if (ImGuiEx::BeginMenuBar(menuBarRect))
@@ -2188,21 +2188,19 @@ namespace Lux {
 		const ImVec2 windowPos = window->Pos;
 		const ImVec2 windowMax = ImVec2(window->Pos.x + window->Size.x, window->Pos.y + m_TitlebarHeight);
 
-		ImU32 stateAccentColor = Colors::Theme::titlebar;
+		ImU32 stateAccentColor = Colors::Theme::borderSubtle;
 		if (m_SceneState == SceneState::Play)
-			stateAccentColor = Colors::Theme::titlebarGreen;
+			stateAccentColor = Colors::Theme::signal;
 		else if (m_SceneState == SceneState::Simulate)
-			stateAccentColor = Colors::Theme::titlebarOrange;
+			stateAccentColor = Colors::Theme::accent;
 
 		const ImVec4 targetColor = ImGui::ColorConvertU32ToFloat4(stateAccentColor);
 		const float dt = ImGui::GetIO().DeltaTime;
 		m_AnimatedTitlebarColor = ImLerp(m_AnimatedTitlebarColor, targetColor, std::clamp(dt * 8.0f, 0.0f, 1.0f));
-		const ImU32 activeTitlebarColor = ImGui::ColorConvertFloat4ToU32(m_AnimatedTitlebarColor);
 		drawList->AddRectFilled(windowPos, windowMax, Colors::Theme::titlebar);
-		drawList->AddRectFilledMultiColor(windowPos, ImVec2(windowPos.x + 380.0f, windowMax.y),
-			activeTitlebarColor, Colors::Theme::titlebar, Colors::Theme::titlebar, activeTitlebarColor);
 
-		drawList->AddLine(ImVec2(windowPos.x, windowPos.y + m_TitlebarHeight), ImVec2(windowPos.x + window->Size.x, windowPos.y + m_TitlebarHeight), Colors::Theme::backgroundDark);
+		// The line under the title bar carries the scene state: teal in Play, amber in Simulate.
+		drawList->AddRectFilled(ImVec2(windowPos.x, windowMax.y - (m_SceneState == SceneState::Edit ? 1.0f : 2.0f)), windowMax, ImGui::ColorConvertFloat4ToU32(m_AnimatedTitlebarColor));
 
 		// --- LUX wordmark: the Lux mark + the Display wordmark. ---
 		const float kNoWrap = std::numeric_limits<float>::max();
@@ -2392,7 +2390,7 @@ namespace Lux {
 				const ImVec2 sceneSz = monoFont->CalcTextSizeA(bcSize, kNoWrap, 0.0f, sceneName.c_str());
 				drawList->AddText(monoFont, bcSize, ImVec2(x, textY), Colors::Theme::textBrighter,
 								  sceneName.c_str());
-				// Subtle lime accent under the active scene segment.
+				// Accent underline under the active scene segment.
 				drawList->AddLine(ImVec2(x, textY + sceneSz.y + 2.0f),
 								  ImVec2(x + sceneSz.x, textY + sceneSz.y + 2.0f), Colors::Theme::accent,
 								  1.5f);
@@ -2540,16 +2538,16 @@ namespace Lux {
 				const ImVec2 mn = ImGui::GetItemRectMin();
 				const ImVec2 mx = ImGui::GetItemRectMax();
 				if (active)
-					dl->AddRectFilled(mn, mx, Colors::Theme::selectionMuted, 2.0f);
+					dl->AddRectFilled(mn, mx, Colors::Theme::selectionMuted, 4.0f);
 				else if (hovered)
-					dl->AddRectFilled(mn, mx, IM_COL32(255, 255, 255, 16), 2.0f);
+					dl->AddRectFilled(mn, mx, IM_COL32(255, 255, 255, 16), 4.0f);
 				const ImU32 col = active ? Colors::Theme::accent : (hovered ? Colors::Theme::textBrighter : Colors::Theme::text);
 				DrawToolGlyph(dl, mn, mx, glyph, col);
 				if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
 					m_GizmoType = mode;
 			};
 
-		auto controlButton = [&](const char* id, ToolGlyph glyph, ImU32 normalCol, ImU32 hoverCol, bool active, const std::function<void()>& onClick)
+		auto controlButton = [&](const char* id, ToolGlyph glyph, ImU32 normalCol, ImU32 hoverCol, bool active, const std::function<void()>& onClick, bool primary = false)
 			{
 				ImGui::SetNextItemAllowOverlap();
 				ImGui::InvisibleButton(id, buttonSize);
@@ -2557,11 +2555,13 @@ namespace Lux {
 				ImDrawList* dl = ImGui::GetWindowDrawList();
 				const ImVec2 mn = ImGui::GetItemRectMin();
 				const ImVec2 mx = ImGui::GetItemRectMax();
-				if (hovered)
-					dl->AddRectFilled(mn, mx, IM_COL32(255, 255, 255, 16), 2.0f);
+				if (primary)
+					dl->AddRectFilled(mn, mx, hovered ? Colors::Theme::highlight : Colors::Theme::accent, 4.0f);
+				else if (hovered)
+					dl->AddRectFilled(mn, mx, IM_COL32(255, 255, 255, 16), 4.0f);
 				DrawToolGlyph(dl, mn, mx, glyph, hovered ? hoverCol : normalCol);
 				if (active)
-					dl->AddRect(mn, mx, Colors::Theme::accent, 2.0f, 0, 1.5f);
+					dl->AddRect(mn, mx, Colors::Theme::signal, 4.0f, 0, 1.5f);
 				if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
 					onClick();
 			};
@@ -2596,9 +2596,9 @@ namespace Lux {
 
 		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(transportSpacing, 0.0f));
 		controlButton("##tb_play", ToolGlyph::Play,
-			playing ? Colors::Theme::muted : Colors::Theme::accent,
-			playing ? Colors::Theme::textDarker : Colors::Theme::accent,
-			playing, [this]() { if (m_SceneState != SceneState::Play) OnScenePlay(); });
+			playing ? Colors::Theme::signal : Colors::Theme::titlebar,
+			playing ? Colors::Theme::signal : Colors::Theme::titlebar,
+			playing, [this]() { if (m_SceneState != SceneState::Play) OnScenePlay(); }, !playing);
 		ImGui::SameLine();
 		controlButton("##tb_simulate", ToolGlyph::Simulate,
 			simulating ? Colors::Theme::accent : Colors::Theme::textDarker,
@@ -2608,7 +2608,7 @@ namespace Lux {
 		controlButton("##tb_stop", ToolGlyph::Stop,
 			editing ? Colors::Theme::textDarker : Colors::Theme::text,
 			editing ? Colors::Theme::textDarker : Colors::Theme::textBrighter,
-			editing, [this]() { if (m_SceneState != SceneState::Edit) OnSceneStop(); });
+			false, [this]() { if (m_SceneState != SceneState::Edit) OnSceneStop(); });
 		ImGui::PopStyleVar();
 
 	}
@@ -2951,12 +2951,12 @@ namespace Lux {
 
 		struct Axis { glm::vec3 world; ImU32 color; const char* label; };
 		const Axis axes[6] = {
-			{ { 1.0f, 0.0f, 0.0f }, IM_COL32(210, 74, 74, 255), "X" },
-			{ { 0.0f, 1.0f, 0.0f }, IM_COL32(120, 190, 90, 255), "Y" },
-			{ { 0.0f, 0.0f, 1.0f }, IM_COL32(90, 140, 220, 255), "Z" },
-			{ { -1.0f, 0.0f, 0.0f }, IM_COL32(210, 74, 74, 255), "-X" },
-			{ { 0.0f, -1.0f, 0.0f }, IM_COL32(120, 190, 90, 255), "-Y" },
-			{ { 0.0f, 0.0f, -1.0f }, IM_COL32(90, 140, 220, 255), "-Z" },
+			{ { 1.0f, 0.0f, 0.0f }, Colors::Theme::axisX, "X" },
+			{ { 0.0f, 1.0f, 0.0f }, Colors::Theme::axisY, "Y" },
+			{ { 0.0f, 0.0f, 1.0f }, Colors::Theme::axisZ, "Z" },
+			{ { -1.0f, 0.0f, 0.0f }, Colors::Theme::axisX, "-X" },
+			{ { 0.0f, -1.0f, 0.0f }, Colors::Theme::axisY, "-Y" },
+			{ { 0.0f, 0.0f, -1.0f }, Colors::Theme::axisZ, "-Z" },
 		};
 
 		struct Projected { ImVec2 tip; float depth; ImU32 color; const char* label; };
@@ -3028,7 +3028,7 @@ namespace Lux {
 		if (m_SelectionBadgeName != selectedEntity.Name() || m_SelectionBadgeLabel.empty())
 		{
 			m_SelectionBadgeName = selectedEntity.Name();
-			m_SelectionBadgeLabel = Utils::String::ToUpperCopy(m_SelectionBadgeName) + " SELECTED";
+			m_SelectionBadgeLabel = m_SelectionBadgeName + " selected";
 		}
 		const float fontSize = m_EditorViewport->GetOverlayFontSize();
 		const float margin = ImGui::GetStyle().ItemSpacing.x;
@@ -3056,7 +3056,7 @@ namespace Lux {
 		const ImVec2 rectMin = ImGui::GetItemRectMin();
 		const ImVec2 rectMax = ImGui::GetItemRectMax();
 		ImDrawList* drawList = ImGui::GetWindowDrawList();
-		drawList->AddRectFilled(rectMin, rectMax, Colors::Theme::accent, 2.0f);
+		drawList->AddRectFilled(rectMin, rectMax, Colors::Theme::accent, 4.0f);
 		{
 			ImGuiEx::ScopedColour text(ImGuiCol_Text, Colors::Theme::titlebar);
 			ImGui::RenderTextEllipsis(drawList, {rectMin.x + pad.x, rectMin.y + pad.y},
@@ -4961,7 +4961,7 @@ namespace Lux {
 
 		auto drawStatus = [](const char* label, bool ok, const std::string& okText, const char* failText)
 		{
-			ImGui::TextColored(ok ? ImVec4(0.35f, 0.85f, 0.45f, 1.0f) : ImVec4(0.95f, 0.55f, 0.35f, 1.0f),
+			ImGui::TextColored(ok ? ImGui::ColorConvertU32ToFloat4(Colors::Theme::signal) : ImGui::ColorConvertU32ToFloat4(Colors::Theme::textWarning),
 				"%s: %s", label, ok ? okText.c_str() : failText);
 		};
 
@@ -4988,11 +4988,11 @@ namespace Lux {
 		drawStatus("AssetPack.lap", std::filesystem::exists(assetPack, ec), "created", "will be created during export");
 		drawStatus("Resources", !resources.empty(), resources.string(), "missing");
 		if (config.ScriptModulePath.empty())
-			ImGui::TextColored(ImVec4(0.35f, 0.85f, 0.45f, 1.0f), "Script Module: optional");
+			ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Colors::Theme::signal), "Script Module: optional");
 		else if (!scriptModuleExists)
-			ImGui::TextColored(ImVec4(0.95f, 0.55f, 0.35f, 1.0f), "Script Module: missing");
+			ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Colors::Theme::textWarning), "Script Module: missing");
 		else
-			ImGui::TextColored(scriptModuleStale ? ImVec4(0.95f, 0.75f, 0.35f, 1.0f) : ImVec4(0.35f, 0.85f, 0.45f, 1.0f),
+			ImGui::TextColored(scriptModuleStale ? ImGui::ColorConvertU32ToFloat4(Colors::Theme::textWarning) : ImGui::ColorConvertU32ToFloat4(Colors::Theme::signal),
 				"Script Module: %s", scriptModuleStale ? "stale" : "found");
 		drawStatus("DotNet", !dotnet.empty(), dotnet.string(), "missing");
 		ImGui::TextWrapped("Audio: every Sound, Sound Bank and clip is packed into the asset pack. Export stops on audio validation errors.");
@@ -6292,7 +6292,7 @@ namespace Lux {
 		else
 			m_ScriptToastText = std::format("{}  C# reload failed: {}", LUX_ICON_TIMES, status.Message);
 
-		m_ScriptToastColor = status.Success ? Colors::Theme::titlebarGreen : Colors::Theme::titlebarRed;
+		m_ScriptToastColor = status.Success ? Colors::Theme::signal : Colors::Theme::textError;
 		m_ScriptToastTime = ImGui::GetTime();
 	}
 

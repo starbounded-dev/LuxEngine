@@ -312,6 +312,7 @@ namespace Lux
 	void NodeCanvasPanel::UI_Tabs()
 	{
 		int closeRequest = -1;
+		const auto tabColours = ImGuiEx::PanelTabColours();
 		if (ImGui::BeginTabBar("##node_canvas_tabs", ImGuiTabBarFlags_FittingPolicyScroll | ImGuiTabBarFlags_TabListPopupButton))
 		{
 			const auto& registry = Project::GetEditorAssetManager()->GetAssetRegistry();

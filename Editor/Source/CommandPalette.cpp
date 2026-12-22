@@ -92,7 +92,7 @@ namespace Lux {
 
 		ImGui::PushStyleColor(ImGuiCol_WindowBg, ImGui::ColorConvertU32ToFloat4(Colors::Theme::backgroundPopup));
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f, 10.0f));
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f);
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f);
 
 		if (!ImGui::Begin("##command_palette", nullptr, flags))
 		{
@@ -190,10 +190,10 @@ namespace Lux {
 
 				ImDrawList* dl = ImGui::GetWindowDrawList();
 				if (selected)
-					dl->AddRectFilled(rowMin, ImVec2(rowMin.x + rowWidth, rowMin.y + rowHeight), Colors::Theme::selectionMuted, 4.0f);
+					dl->AddRectFilled(rowMin, ImVec2(rowMin.x + rowWidth, rowMin.y + rowHeight), Colors::Theme::selectionMuted, 2.0f);
 
 				const float textY = rowMin.y + (rowHeight - ImGui::GetTextLineHeight()) * 0.5f;
-				const ImU32 nameColor = !enabled ? Colors::Theme::muted : (selected ? Colors::Theme::textBrighter : Colors::Theme::text);
+				const ImU32 nameColor = !enabled ? Colors::Theme::textDarker : (selected ? Colors::Theme::textBrighter : Colors::Theme::text);
 				dl->AddText(ImVec2(rowMin.x + 10.0f, textY), nameColor, command.Name.c_str());
 
 				// Right side: shortcut then category, both dim.
@@ -209,7 +209,7 @@ namespace Lux {
 				{
 					const float w = ImGui::CalcTextSize(command.Shortcut.c_str()).x;
 					rightX -= w;
-					dl->AddText(ImVec2(rightX, textY), Colors::Theme::muted, command.Shortcut.c_str());
+					dl->AddText(ImVec2(rightX, textY), Colors::Theme::textCaption, command.Shortcut.c_str());
 				}
 
 				ImGui::PopID();

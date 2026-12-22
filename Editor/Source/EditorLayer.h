@@ -471,7 +471,7 @@ namespace Lux
 		RendererDebugViewState m_PlayModeDebugViewState;
 		bool m_PlayModeDebugViewsSuspended = false;
 
-		ImVec4 m_AnimatedTitlebarColor = ImGui::ColorConvertU32ToFloat4(Colors::Theme::titlebar);
+		ImVec4 m_AnimatedTitlebarColor = ImGui::ColorConvertU32ToFloat4(Colors::Theme::borderSubtle);
 		ImVec2 m_TitleBarDragRectMin = { 0.0f, 0.0f };
 		ImVec2 m_TitleBarDragRectMax = { 0.0f, 0.0f };
 		// Local-space rect of the titlebar transport, excluded from the drag zone so its buttons

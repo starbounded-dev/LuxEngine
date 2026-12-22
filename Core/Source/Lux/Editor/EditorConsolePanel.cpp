@@ -52,8 +52,8 @@ namespace Lux {
 
 	// Severity tints from the editor concept palette: cool blue info, warm amber warning, red error.
 	static const ImVec4 s_InfoTint = ImVec4(0.471f, 0.667f, 1.0f, 1.0f);
-	static const ImVec4 s_WarningTint = ImVec4(0.878f, 0.635f, 0.302f, 1.0f);
-	static const ImVec4 s_ErrorTint = ImVec4(0.910f, 0.329f, 0.329f, 1.0f);
+	static const ImVec4 s_WarningTint = ImGui::ColorConvertU32ToFloat4(Colors::Theme::textWarning);
+	static const ImVec4 s_ErrorTint = ImGui::ColorConvertU32ToFloat4(Colors::Theme::textError);
 
 	EditorConsolePanel::EditorConsolePanel()
 	{

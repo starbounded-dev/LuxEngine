@@ -1,7 +1,7 @@
 # Inspecting CPU and GPU timings
 
 Open **Profiler** or **Renderer Debugger** from **View → Panels → Diagnostics**, the command
-palette, or the Debugging workspace. Both history charts use CPU in lime, GPU in orange and
+palette, or the Debugging workspace. Both history charts use CPU in amber, GPU in teal and
 milliseconds on the vertical axis. The horizontal axis counts samples recorded while the panel
 is visible; it does not measure seconds.
 

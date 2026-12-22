@@ -274,12 +274,12 @@ namespace Lux::ImGuiEx
 				const ImGuiIO& io = ImGui::GetIO();
 				auto boldFont = io.Fonts->Fonts[0];
 
-				auto drawControl = [&](const std::string& label, float& value, const ImVec4& colourN, const ImVec4& colourH, const ImVec4& colourP, bool renderMultiSelect, float speed, float v_min, float v_max, const char* format, ImGuiSliderFlags flags)
+				auto drawControl = [&](const std::string& label, float& value, ImU32 axisColour, bool renderMultiSelect, float speed, float v_min, float v_max, const char* format, ImGuiSliderFlags flags)
 					{
 						{
 							ImGuiEx::ScopedStyle buttonFrame(ImGuiStyleVar_FramePadding, ImVec2(framePadding, 0.0f));
 							ImGuiEx::ScopedStyle buttonRounding(ImGuiStyleVar_FrameRounding, 1.0f);
-							ImGuiEx::ScopedColourStack buttonColours(ImGuiCol_Button, colourN, ImGuiCol_ButtonHovered, colourH, ImGuiCol_ButtonActive, colourP);
+							ImGuiEx::ScopedColour buttonColour(ImGuiCol_Text, axisColour);
 
 							ImGuiEx::ScopedFont buttonFont(boldFont);
 
@@ -312,15 +312,15 @@ namespace Lux::ImGuiEx
 							manuallyEdited |= ImGui::IsItemDeactivatedAfterEdit();
 					};
 
-				drawControl("X", value.x, ImVec4{ 0.8f, 0.1f, 0.15f, 1.0f }, ImVec4{ 0.9f, 0.2f, 0.2f, 1.0f }, ImVec4{ 0.8f, 0.1f, 0.15f, 1.0f }, (renderMultiSelectAxes & VectorAxis::X) == VectorAxis::X, speed, v_min.x, v_max.x, format, flags);
+				drawControl("X", value.x, Colors::Theme::axisX, (renderMultiSelectAxes & VectorAxis::X) == VectorAxis::X, speed, v_min.x, v_max.x, format, flags);
 
 				if (!stacked)
 					ImGui::SameLine(0.0f, outlineSpacing);
-				drawControl("Y", value.y, ImVec4{ 0.2f, 0.7f, 0.2f, 1.0f }, ImVec4{ 0.3f, 0.8f, 0.3f, 1.0f }, ImVec4{ 0.2f, 0.7f, 0.2f, 1.0f }, (renderMultiSelectAxes & VectorAxis::Y) == VectorAxis::Y, speed, v_min.y, v_max.y, format, flags);
+				drawControl("Y", value.y, Colors::Theme::axisY, (renderMultiSelectAxes & VectorAxis::Y) == VectorAxis::Y, speed, v_min.y, v_max.y, format, flags);
 
 				if (!stacked)
 					ImGui::SameLine(0.0f, outlineSpacing);
-				drawControl("Z", value.z, ImVec4{ 0.1f, 0.25f, 0.8f, 1.0f }, ImVec4{ 0.2f, 0.35f, 0.9f, 1.0f }, ImVec4{ 0.1f, 0.25f, 0.8f, 1.0f }, (renderMultiSelectAxes & VectorAxis::Z) == VectorAxis::Z, speed, v_min.z, v_max.z, format, flags);
+				drawControl("Z", value.z, Colors::Theme::axisZ, (renderMultiSelectAxes & VectorAxis::Z) == VectorAxis::Z, speed, v_min.z, v_max.z, format, flags);
 
 				//				ImGui::EndChild();
 				ImGui::EndVertical();

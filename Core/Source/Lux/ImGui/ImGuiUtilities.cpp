@@ -45,21 +45,8 @@ namespace Lux::ImGuiEx {
 		if (ImGui::BeginPopup(str_id, flags))
 		{
 			opened = true;
-			// Fill background wiht nice gradient
-			const float padding = ImGui::GetStyle().WindowBorderSize;
-			const ImRect windowRect = ImGuiEx::RectExpanded(ImGui::GetCurrentWindow()->Rect(), -padding, -padding);
-			if (IsValidClipRect(windowRect))
-			{
-				ImGui::PushClipRect(windowRect.Min, windowRect.Max, false);
-				const ImColor col1 = ImGui::GetStyleColorVec4(ImGuiCol_PopupBg);// Colors::Theme::backgroundPopup;
-				const ImColor col2 = ImGuiEx::ColourWithMultipliedValue(col1, 0.8f);
-				ImGui::GetWindowDrawList()->AddRectFilledMultiColor(windowRect.Min, windowRect.Max, col1, col1, col2, col2);
-				ImGui::GetWindowDrawList()->AddRect(windowRect.Min, windowRect.Max, ImGuiEx::ColourWithMultipliedValue(col1, 1.1f));
-				ImGui::PopClipRect();
-			}
-
 			// Popped in EndPopup()
-			ImGui::PushStyleColor(ImGuiCol_HeaderHovered, IM_COL32(0, 0, 0, 80));
+			ImGui::PushStyleColor(ImGuiCol_HeaderHovered, Colors::Theme::backgroundHover);
 			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(1.0f, 1.0f));
 		}
 
