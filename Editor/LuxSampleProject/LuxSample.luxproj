@@ -33,7 +33,7 @@ Project:
       MeshShaders: false
       GTAO: true
       GTAOBentNormals: true
-      GTAODenoisePasses: 8
+      GTAODenoisePasses: 3
       GTAOSliceCount: 9
       GTAOStepsPerSlice: 3
       GTAOVisibilityBitmask: false

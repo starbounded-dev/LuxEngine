@@ -129,7 +129,7 @@ namespace Lux
 		bool EnableMeshShaders = false;
 		bool EnableGTAO = true;
 		bool GTAOBentNormals = false;
-		int GTAODenoisePasses = 4;
+		int GTAODenoisePasses = 3;
 		// XeGTAO sample counts. Serialized like every other resolved quality value,
 		// because the tier in the project file is only a label on load.
 		uint32_t GTAOSliceCount = 9;

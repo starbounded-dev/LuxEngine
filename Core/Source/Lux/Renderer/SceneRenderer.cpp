@@ -940,16 +940,16 @@ namespace Lux {
 				break;
 			case QualityPreset::High:
 				m_Options.GTAOResolutionScale = SceneRendererOptions::EffectResolutionScale::Full;
-				// 4 rather than 2: with temporal accumulation off, spatial denoising is the
-				// only thing cleaning up GTAO's noise.
-				m_Options.GTAODenoisePasses = 4;
+				// 3 rather than 2: with temporal accumulation off, spatial denoising is the
+				// only thing cleaning up GTAO's noise. More passes only smear the detail.
+				m_Options.GTAODenoisePasses = 3;
 				m_Options.GTAOSliceCount = 3;
 				m_Options.GTAOStepsPerSlice = 3;
 				break;
 			case QualityPreset::Ultra:
 				m_Options.GTAOBentNormals = true;
 				m_Options.GTAOResolutionScale = SceneRendererOptions::EffectResolutionScale::Full;
-				m_Options.GTAODenoisePasses = 6;
+				m_Options.GTAODenoisePasses = 3;
 				m_Options.GTAONoisePasses = 2;
 				m_Options.GTAOSliceCount = 9;
 				m_Options.GTAOStepsPerSlice = 3;
@@ -957,7 +957,7 @@ namespace Lux {
 			case QualityPreset::Cinematic:
 				m_Options.GTAOBentNormals = true;
 				m_Options.GTAOResolutionScale = SceneRendererOptions::EffectResolutionScale::Full;
-				m_Options.GTAODenoisePasses = 8;
+				m_Options.GTAODenoisePasses = 3;
 				m_Options.GTAONoisePasses = 3;
 				m_Options.GTAOSliceCount = 9;
 				m_Options.GTAOStepsPerSlice = 3;

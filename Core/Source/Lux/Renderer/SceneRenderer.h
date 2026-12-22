@@ -457,7 +457,7 @@ namespace Lux {
 		RendererQualityCategories QualityCategories;
 		bool  EnableGTAO = true;
 		bool  GTAOBentNormals = false;
-		int   GTAODenoisePasses = 4;
+		int   GTAODenoisePasses = 3;
 		// XeGTAO sampling: SliceCount * StepsPerSlice * 2 depth samples per pixel, and
 		// the dominant cost of the GTAO pass. Driven by the AO quality tier - see
 		// ApplyAmbientOcclusionQuality - using XeGTAO's own preset values.
