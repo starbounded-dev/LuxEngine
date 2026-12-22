@@ -187,11 +187,7 @@ namespace Lux::ImGuiEx {
 			treeNodeFlags |= ImGuiTreeNodeFlags_DefaultOpen;
 
 		bool open = false;
-		const float framePaddingX = 6.0f;
-		const float framePaddingY = 6.0f; // affects height of the header
-
 		ImGuiEx::ScopedStyle headerBorder(ImGuiStyleVar_FrameBorderSize, 0.0f);
-		ImGuiEx::ScopedStyle headerPaddingAndHeight(ImGuiStyleVar_FramePadding, ImVec2{ framePaddingX, framePaddingY });
 
 		//UI::PushID();
 		ImGui::PushID(name.c_str());
@@ -215,11 +211,7 @@ namespace Lux::ImGuiEx {
 			treeNodeFlags |= ImGuiTreeNodeFlags_DefaultOpen;
 
 		bool open = false;
-		const float framePaddingX = 6.0f;
-		const float framePaddingY = 6.0f; // affects height of the header
-
 		ImGuiEx::ScopedStyle headerBorder(ImGuiStyleVar_FrameBorderSize, 0.0f);
-		ImGuiEx::ScopedStyle headerPaddingAndHeight(ImGuiStyleVar_FramePadding, ImVec2{ framePaddingX, framePaddingY });
 
 		ImGui::PushID(label.c_str());
 		open = ImGui::TreeNodeEx("##dummy_id", treeNodeFlags, "");
@@ -268,18 +260,15 @@ namespace Lux::ImGuiEx {
 	{
 		bool modified = false;
 
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		modified = ImGui::Button(std::format("{0}##{1}", buttonText, label).c_str());
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
@@ -288,11 +277,9 @@ namespace Lux::ImGuiEx {
 	{
 		bool modified = false;
 
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		std::optional<std::string> hold;
@@ -308,7 +295,6 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
@@ -340,11 +326,9 @@ namespace Lux::ImGuiEx {
 
 	static void Property(const char* label, const std::string& value, const char* helpText = "")
 	{
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 		BeginDisabled();
 		ImGuiEx::InputText(std::format("##{0}", label).c_str(), (char*)value.c_str(), value.size(), ImGuiInputTextFlags_ReadOnly);
@@ -352,16 +336,13 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 	}
 
 	static void Property(const char* label, const char* value, const char* helpText = "")
 	{
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 		BeginDisabled();
 		ImGuiEx::InputText(std::format("##{0}", label).c_str(), (char*)value, 256, ImGuiInputTextFlags_ReadOnly);
@@ -369,16 +350,13 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 	}
 
 	static bool Property(const char* label, char* value, size_t length, const char* helpText = "", bool doPushUndo = true)
 	{
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		/* `TODO`: Needs `EditorStack::Get().PushRaw(&value, *hold);`. */
@@ -386,7 +364,6 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
@@ -395,15 +372,17 @@ namespace Lux::ImGuiEx {
 	// column and returns true when toggled. Replaces the plain checkbox for boolean properties.
 	static bool ToggleSwitch(const char* strId, bool& value)
 	{
-		const float height = ImGui::GetFrameHeight() * 0.72f;
+		const float rowHeight = ImGui::GetFrameHeight();
+		const float height = std::round(rowHeight * 0.7f);
 		const float width = height * 1.8f;
 		const float radius = height * 0.5f;
-		const ImVec2 p = ImGui::GetCursorScreenPos();
+		ImVec2 p = ImGui::GetCursorScreenPos();
+		p.y += std::floor((rowHeight - height) * 0.5f);
 
 		// EnableNav so the toggle is keyboard/gamepad-activatable, and the return value catches that
 		// activation — IsItemClicked() alone only reports a mouse click.
 		bool changed = false;
-		if (ImGui::InvisibleButton(strId, ImVec2(width, height), ImGuiButtonFlags_EnableNav))
+		if (ImGui::InvisibleButton(strId, ImVec2(width, rowHeight), ImGuiButtonFlags_EnableNav))
 		{
 			value = !value;
 			changed = true;
@@ -425,11 +404,9 @@ namespace Lux::ImGuiEx {
 	{
 		bool modified = false;
 
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		auto hold = value;
@@ -442,18 +419,15 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
 
 	static bool Property(const char* label, int8_t& value, int8_t min = 0, int8_t max = 0, const char* helpText = "", bool doPushUndo = true)
 	{
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		auto hold = value;
@@ -466,18 +440,15 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
 
 	static bool Property(const char* label, int16_t& value, int16_t min = 0, int16_t max = 0, const char* helpText = "", bool doPushUndo = true)
 	{
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		auto hold = value;
@@ -490,18 +461,15 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
 
 	static bool Property(const char* label, int32_t& value, int32_t min = 0, int32_t max = 0, const char* helpText = "", bool doPushUndo = true)
 	{
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		auto hold = value;
@@ -514,18 +482,15 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
 
 	static bool Property(const char* label, int64_t& value, int64_t min = 0, int64_t max = 0, const char* helpText = "", bool doPushUndo = true)
 	{
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		auto hold = value;
@@ -538,18 +503,15 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
 
 	static bool Property(const char* label, uint8_t& value, uint8_t minValue = 0, uint8_t maxValue = 0, const char* helpText = "", bool doPushUndo = true)
 	{
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		auto hold = value;
@@ -562,18 +524,15 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
 
 	static bool Property(const char* label, uint16_t& value, uint16_t minValue = 0, uint16_t maxValue = 0, const char* helpText = "", bool doPushUndo = true)
 	{
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		auto hold = value;
@@ -586,18 +545,15 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
 
 	static bool Property(const char* label, uint32_t& value, uint32_t minValue = 0, uint32_t maxValue = 0, const char* helpText = "", bool doPushUndo = true, std::optional<uint32_t> defaultValue = {})
 	{
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		auto hold = value;
@@ -611,18 +567,15 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
 
 	static bool Property(const char* label, uint64_t& value, uint64_t minValue = 0, uint64_t maxValue = 0, const char* helpText = "", bool doPushUndo = true)
 	{
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		auto hold = value;
@@ -635,7 +588,6 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
@@ -644,7 +596,6 @@ namespace Lux::ImGuiEx {
 	{
 		bool modified = false;
 
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
@@ -674,18 +625,15 @@ namespace Lux::ImGuiEx {
 #endif
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
 
 	static bool Property(const char* label, float& value, float delta = 0.1f, float min = 0.0f, float max = 0.0f, const char* helpText = "", bool doPushUndo = true, std::optional<float> defaultValue = {})
 	{
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		auto hold = value;
@@ -699,18 +647,15 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
 
 	static bool Property(const char* label, double& value, float delta = 0.1f, double min = 0.0, double max = 0.0, const char* helpText = "", bool doPushUndo = true)
 	{
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		auto hold = value;
@@ -723,18 +668,15 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
 
 	static bool Property(const char* label, glm::vec2& value, float delta = 0.1f, float min = 0.0f, float max = 0.0f, const char* helpText = "", bool doPushUndo = true)
 	{
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		auto hold = value;
@@ -747,18 +689,15 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
 
 	static bool Property(const char* label, glm::vec3& value, float delta = 0.1f, float min = 0.0f, float max = 0.0f, const char* helpText = "", bool doPushUndo = true)
 	{
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		auto hold = value;
@@ -775,18 +714,15 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
 
 	static bool Property(const char* label, glm::vec4& value, float delta = 0.1f, float min = 0.0f, float max = 0.0f, const char* helpText = "", bool doPushUndo = true)
 	{
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		auto hold = value;
@@ -800,18 +736,15 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
 
 	static bool Property(const char* label, glm::bvec3& value, const char* helpText = "", bool doPushUndo = true)
 	{
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		auto hold = value;
@@ -831,7 +764,6 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 #if UndoDo
 		if (modified && doPushUndo)
@@ -843,11 +775,9 @@ namespace Lux::ImGuiEx {
 
 	static bool PropertySlider(const char* label, int& value, int min, int max, const char* helpText = "", bool doPushUndo = true)
 	{
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		auto hold = value;
@@ -861,18 +791,15 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
 
 	static bool PropertySlider(const char* label, float& value, float min, float max, const char* helpText = "", bool doPushUndo = true, std::optional<float> defaultValue = {})
 	{
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		auto hold = value;
@@ -886,18 +813,15 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
 
 	static bool PropertySlider(const char* label, glm::vec2& value, float min, float max, const char* helpText = "", bool doPushUndo = true)
 	{
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		auto hold = value;
@@ -911,18 +835,15 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
 
 	static bool PropertySlider(const char* label, glm::vec3& value, float min, float max, const char* helpText = "", bool doPushUndo = true)
 	{
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		auto hold = value;
@@ -936,18 +857,15 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
 
 	static bool PropertySlider(const char* label, glm::vec4& value, float min, float max, const char* helpText = "", bool doPushUndo = true)
 	{
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		auto hold = value;
@@ -961,18 +879,15 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
 
 	static bool PropertyInput(const char* label, int8_t& value, int8_t step = 1, int8_t stepFast = 1, ImGuiInputTextFlags flags = 0, const char* helpText = "", bool doPushUndo = true)
 	{
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		auto hold = value;
@@ -986,18 +901,15 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
 
 	static bool PropertyInput(const char* label, int16_t& value, int16_t step = 1, int16_t stepFast = 1, ImGuiInputTextFlags flags = 0, const char* helpText = "", bool doPushUndo = true)
 	{
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		auto hold = value;
@@ -1011,18 +923,15 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
 
 	static bool PropertyInput(const char* label, int32_t& value, int32_t step = 1, int32_t stepFast = 1, ImGuiInputTextFlags flags = 0, const char* helpText = "", bool doPushUndo = true)
 	{
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		auto hold = value;
@@ -1036,18 +945,15 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
 
 	static bool PropertyInput(const char* label, int64_t& value, int64_t step = 1, int64_t stepFast = 1, ImGuiInputTextFlags flags = 0, const char* helpText = "", bool doPushUndo = true)
 	{
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		auto hold = value;
@@ -1061,18 +967,15 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
 
 	static bool PropertyInput(const char* label, uint8_t& value, uint8_t step = 1, uint8_t stepFast = 1, ImGuiInputTextFlags flags = 0, const char* helpText = "", bool doPushUndo = true)
 	{
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		auto hold = value;
@@ -1086,18 +989,15 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
 
 	static bool PropertyInput(const char* label, uint16_t& value, uint16_t step = 1, uint16_t stepFast = 1, ImGuiInputTextFlags flags = 0, const char* helpText = "", bool doPushUndo = true)
 	{
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		auto hold = value;
@@ -1111,18 +1011,15 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
 
 	static bool PropertyInput(const char* label, uint32_t& value, uint32_t step = 1, uint32_t stepFast = 1, ImGuiInputTextFlags flags = 0, const char* helpText = "", bool doPushUndo = true)
 	{
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		auto hold = value;
@@ -1136,18 +1033,15 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
 
 	static bool PropertyInput(const char* label, uint64_t& value, uint64_t step = 0, uint64_t stepFast = 0, ImGuiInputTextFlags flags = 0, const char* helpText = "", bool doPushUndo = true)
 	{
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		auto hold = value;
@@ -1161,18 +1055,15 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
 
 	static bool PropertyColor(const char* label, glm::vec3& value, const char* helpText = "", bool doPushUndo = true)
 	{
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		auto hold = value;
@@ -1186,18 +1077,15 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
 
 	static bool PropertyColor(const char* label, glm::vec4& value, const char* helpText = "", bool doPushUndo = true)
 	{
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		auto hold = value;
@@ -1211,7 +1099,6 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
@@ -1222,11 +1109,9 @@ namespace Lux::ImGuiEx {
 		TUnderlying selectedIndex = (TUnderlying)selected;
 
 		const char* current = options[selectedIndex];
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		bool modified = false;
@@ -1259,7 +1144,6 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
@@ -1267,11 +1151,9 @@ namespace Lux::ImGuiEx {
 	static bool PropertyDropdown(const char* label, const char** options, int32_t optionCount, int32_t* selected, const char* helpText = "", bool doPushUndo = true)
 	{
 		const char* current = options[*selected];
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		bool modified = false;
@@ -1305,7 +1187,6 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
@@ -1313,7 +1194,6 @@ namespace Lux::ImGuiEx {
 	static bool PropertyDropdownNoLabel(const char* strID, const char** options, int32_t optionCount, int32_t* selected, bool doPushUndo = true)
 	{
 		const char* current = options[*selected];
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		bool modified = false;
@@ -1346,7 +1226,6 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
@@ -1354,7 +1233,6 @@ namespace Lux::ImGuiEx {
 	static bool PropertyDropdownNoLabel(const char* strID, const std::vector<std::string>& options, int32_t* selected, bool advanceColumn = true, bool fullWidth = true, bool doPushUndo = true)
 	{
 		const char* current = options[*selected].c_str();
-		ShiftCursorY(4.0f);
 
 		if (fullWidth)
 			ImGui::PushItemWidth(GetPropertyItemWidth());
@@ -1395,7 +1273,6 @@ namespace Lux::ImGuiEx {
 		if (advanceColumn)
 		{
 			ImGui::NextColumn();
-			Draw::Underline();
 		}
 
 #if UndoDo
@@ -1410,11 +1287,9 @@ namespace Lux::ImGuiEx {
 	{
 		const char* current = options[*selected].c_str();
 
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		bool modified = false;
@@ -1448,7 +1323,6 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
@@ -1458,11 +1332,9 @@ namespace Lux::ImGuiEx {
 	{
 		const char* current = getElementCb(*selected);
 
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		bool modified = false;
@@ -1495,7 +1367,6 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return modified;
 	}
@@ -1505,18 +1376,16 @@ namespace Lux::ImGuiEx {
 	{
 		bool modified = false;
 
-		ImGuiEx::ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label);
 
 		ImGui::NextColumn();
-		ImGuiEx::ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		ImVec2 originalButtonTextAlign = ImGui::GetStyle().ButtonTextAlign;
 		{
 			ImGui::GetStyle().ButtonTextAlign = { 0.0f, 0.5f };
 			const float width = ImGui::GetContentRegionAvail().x;// -settings.WidthOffset;
-			const float itemHeight = 28.0f;
+			const float itemHeight = ImGui::GetFrameHeight();
 
 			std::string buttonText = getItemNameCallback(selected);
 			const bool valid = selected >= 0;
@@ -1556,7 +1425,6 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		ImGuiEx::Draw::Underline();
 
 		return modified;
 	}
@@ -1625,7 +1493,6 @@ namespace Lux::ImGuiEx {
 		if (outError)
 			*outError = PropertyAssetReferenceError::None;
 
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label);
 
 		auto hold = outHandle;
@@ -1637,14 +1504,13 @@ namespace Lux::ImGuiEx {
 		}
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		ImVec2 originalButtonTextAlign = ImGui::GetStyle().ButtonTextAlign;
 		{
 			ImGui::GetStyle().ButtonTextAlign = { 0.0f, 0.5f };
 			float width = ImGui::GetContentRegionAvail().x - settings.WidthOffset;
-			float itemHeight = 28.0f;
+			float itemHeight = ImGui::GetFrameHeight();
 
 			auto [valid, buttonText] = AssetValidityAndName(outHandle, settings);
 
@@ -1713,7 +1579,6 @@ namespace Lux::ImGuiEx {
 		if (settings.AdvanceToNextColumn)
 		{
 			ImGui::NextColumn();
-			Draw::Underline();
 		}
 
 #if UndoDo
@@ -1737,7 +1602,6 @@ namespace Lux::ImGuiEx {
 		if (outError)
 			*outError = PropertyAssetReferenceError::None;
 
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label);
 
 		auto hold = outHandle;
@@ -1749,7 +1613,6 @@ namespace Lux::ImGuiEx {
 		}
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		std::initializer_list<AssetType> assetTypes = { TAssetTypes... };
@@ -1758,7 +1621,7 @@ namespace Lux::ImGuiEx {
 		{
 			ImGui::GetStyle().ButtonTextAlign = { 0.0f, 0.5f };
 			float width = ImGui::GetContentRegionAvail().x - settings.WidthOffset;
-			float itemHeight = 28.0f;
+			float itemHeight = ImGui::GetFrameHeight();
 
 			auto [valid, buttonText] = AssetValidityAndName(outHandle, settings);
 
@@ -1832,7 +1695,6 @@ namespace Lux::ImGuiEx {
 		if (settings.AdvanceToNextColumn)
 		{
 			ImGui::NextColumn();
-			Draw::Underline();
 		}
 
 #if UndoDo
@@ -1853,11 +1715,9 @@ namespace Lux::ImGuiEx {
 		if (outError)
 			*outError = PropertyAssetReferenceError::None;
 
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		ImVec2 originalButtonTextAlign = ImGui::GetStyle().ButtonTextAlign;
@@ -1865,7 +1725,7 @@ namespace Lux::ImGuiEx {
 		float width = ImGui::GetContentRegionAvail().x - settings.WidthOffset;
 		ImGuiEx::PushID();
 
-		float itemHeight = 28.0f;
+		float itemHeight = ImGui::GetFrameHeight();
 
 		auto [valid, buttonText] = AssetValidityAndName(outHandle, settings);
 
@@ -1958,7 +1818,6 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 
 		return succeeded;
 	}
@@ -1967,7 +1826,7 @@ namespace Lux::ImGuiEx {
 	{
 		bool receivedValidEntity = false;
 
-		ShiftCursor(10.0f, 9.0f);
+		ImGui::AlignTextToFramePadding();
 		ImGui::TextUnformatted(label);
 
 		auto hold = entityID;
@@ -1979,14 +1838,13 @@ namespace Lux::ImGuiEx {
 		}
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		ImVec2 originalButtonTextAlign = ImGui::GetStyle().ButtonTextAlign;
 		{
 			ImGui::GetStyle().ButtonTextAlign = { 0.0f, 0.5f };
 			float width = ImGui::GetContentRegionAvail().x;
-			float itemHeight = 28.0f;
+			float itemHeight = ImGui::GetFrameHeight();
 
 			std::string buttonText = "Null";
 
@@ -2046,7 +1904,6 @@ namespace Lux::ImGuiEx {
 
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		Draw::Underline();
 		
 #if UndoDo
 		if (receivedValidEntity && doPushUndo)
@@ -2070,18 +1927,16 @@ namespace Lux::ImGuiEx {
 		bool receivedValidEntity = false;
 		auto hold = entityID;
 
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		ImVec2 originalButtonTextAlign = ImGui::GetStyle().ButtonTextAlign;
 		{
 			ImGui::GetStyle().ButtonTextAlign = { 0.0f, 0.5f };
 			float width = ImGui::GetContentRegionAvail().x;
-			float itemHeight = 28.0f;
+			float itemHeight = ImGui::GetFrameHeight();
 
 			std::string buttonText = "Null";
 
@@ -2143,11 +1998,9 @@ namespace Lux::ImGuiEx {
 
 		auto hold = outHandle;
 
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 		if (settings.NoItemSpacing)
 			ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, { 0.0f, 0.0f });
@@ -2157,7 +2010,7 @@ namespace Lux::ImGuiEx {
 		float width = ImGui::GetContentRegionAvail().x - settings.WidthOffset;
 		ImGuiEx::PushID();
 
-		float itemHeight = 28.0f;
+		float itemHeight = ImGui::GetFrameHeight();
 
 		auto [valid, buttonText] = AssetValidityAndName(outHandle, settings);
 
@@ -2232,7 +2085,6 @@ namespace Lux::ImGuiEx {
 		if (settings.AdvanceToNextColumn)
 		{
 			ImGui::NextColumn();
-			Draw::Underline();
 		}
 		if (settings.NoItemSpacing)
 			ImGui::PopStyleVar();
@@ -2419,11 +2271,9 @@ namespace Lux::ImGuiEx {
 
 		ImGuiStyle& style = ImGui::GetStyle();
 
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		const float buttonSize = ImGui::GetFrameHeight();
@@ -2433,7 +2283,7 @@ namespace Lux::ImGuiEx {
 		ImVec2 originalButtonTextAlign = style.ButtonTextAlign;
 		{
 			ImGui::GetStyle().ButtonTextAlign = { 0.0f, 0.5f };
-			float itemHeight = 28.0f;
+			float itemHeight = ImGui::GetFrameHeight();
 
 			auto [valid, buttonText] = AssetValidityAndName(outHandle, settings);
 
@@ -2520,10 +2370,8 @@ namespace Lux::ImGuiEx {
 
 		ImGuiStyle& style = ImGui::GetStyle();
 
-		ShiftCursor(10.0f, 9.0f);
 		PropertyLabel(label);
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(GetPropertyItemWidth());
 
 		const float buttonSize = ImGui::GetFrameHeight();
@@ -2534,7 +2382,7 @@ namespace Lux::ImGuiEx {
 		{
 			ImGui::GetStyle().ButtonTextAlign = { 0.0f, 0.5f };
 			float width = ImGui::GetContentRegionAvail().x;
-			float itemHeight = 28.0f;
+			float itemHeight = ImGui::GetFrameHeight();
 
 			std::string buttonText = "Null";
 
@@ -2584,7 +2432,7 @@ namespace Lux::ImGuiEx {
 		std::string arrayID = std::format("{0}FieldArray", fieldName);
 		ImGui::PushID(arrayID.c_str());
 
-		ShiftCursor(10.0f, 9.0f);
+		ImGui::AlignTextToFramePadding();
 		ImGui::Text(fieldName.c_str());
 		ImGui::NextColumn();
 		ImGui::NextColumn();
@@ -2600,16 +2448,14 @@ namespace Lux::ImGuiEx {
 			modified = true;
 		}
 
-		ShiftCursorY(5.0f);
 
 		auto drawScalarElement = [&arrayStorage, &elementToRemove, &arrayID](std::string_view indexString, uintptr_t index, ImGuiDataType dataType, auto& data, int32_t components, const char* format)
 			{
 				ImGuiStyle& style = ImGui::GetStyle();
 
-				ShiftCursor(10.0f, 9.0f);
+				ImGui::AlignTextToFramePadding();
 				ImGui::Text(indexString.data());
 				ImGui::NextColumn();
-				ShiftCursorY(4.0f);
 				ImGui::PushItemWidth(GetPropertyItemWidth());
 
 				const float buttonSize = ImGui::GetFrameHeight();
@@ -2638,17 +2484,15 @@ namespace Lux::ImGuiEx {
 
 				ImGui::PopItemWidth();
 				ImGui::NextColumn();
-				Draw::Underline();
 			};
 
 		auto drawStringElement = [&arrayStorage, &elementToRemove](std::string_view indexString, uintptr_t index, std::string& data)
 			{
 				ImGuiStyle& style = ImGui::GetStyle();
 
-				ShiftCursor(10.0f, 9.0f);
+				ImGui::AlignTextToFramePadding();
 				ImGui::Text(indexString.data());
 				ImGui::NextColumn();
-				ShiftCursorY(4.0f);
 				ImGui::PushItemWidth(GetPropertyItemWidth());
 
 				const float buttonSize = ImGui::GetFrameHeight();
@@ -2668,7 +2512,6 @@ namespace Lux::ImGuiEx {
 
 				ImGui::PopItemWidth();
 				ImGui::NextColumn();
-				Draw::Underline();
 			};
 
 		for (uint32_t i = 0; i < (uint32_t)length; i++)

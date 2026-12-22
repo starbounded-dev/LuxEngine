@@ -547,27 +547,28 @@ namespace Lux
 				}
 			}
 			ImGui::GetStyle() = ImGuiStyle{};
-			controlsFrame(80.0f);
-			controlsFrame(80.0f);
-			const ImVec2 more((toolbar->InnerRect.Min.x + toolbar->InnerRect.Max.x) * 0.5f,
+			controlsFrame(48.0f);
+			controlsFrame(48.0f);
+			// Too narrow for any action, so only the overflow button is left, against the right edge.
+			const ImVec2 more(toolbar->InnerRect.Max.x - 4.0f,
 							  (toolbar->InnerRect.Min.y + toolbar->InnerRect.Max.y) * 0.5f);
 			io.AddMousePosEvent(more.x, more.y);
-			controlsFrame(80.0f);
+			controlsFrame(48.0f);
 			io.AddMouseButtonEvent(0, true);
-			controlsFrame(80.0f);
+			controlsFrame(48.0f);
 			io.AddMouseButtonEvent(0, false);
-			controlsFrame(80.0f);
-			controlsFrame(80.0f);
+			controlsFrame(48.0f);
+			controlsFrame(48.0f);
 			Require(!GImGui->OpenPopupStack.empty(), "Narrow action bar did not expose its overflow menu");
 			ImGuiWindow* popup = GImGui->OpenPopupStack.back().Window;
 			Require(popup, "Overflow menu did not render");
 			io.AddMousePosEvent(popup->WorkRect.Min.x + 10.0f,
 								popup->WorkRect.Min.y + ImGui::GetTextLineHeight() * 0.5f);
-			controlsFrame(80.0f);
+			controlsFrame(48.0f);
 			io.AddMouseButtonEvent(0, true);
-			controlsFrame(80.0f);
+			controlsFrame(48.0f);
 			io.AddMouseButtonEvent(0, false);
-			Require(controlsFrame(80.0f) == 11, "Overflow menu did not return its hidden primary action");
+			Require(controlsFrame(48.0f) == 11, "Overflow menu did not return its hidden primary action");
 
 			TextEditorPanel panel;
 			panel.SetText("// Beam phase one\n");

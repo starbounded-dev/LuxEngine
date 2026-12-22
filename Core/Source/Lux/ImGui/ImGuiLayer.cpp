@@ -115,33 +115,33 @@ namespace Lux {
 
 		// Configure Fonts
 		{
-			// UI text is IBM Plex Sans. ImGui sizes are line heights (ascent + descent), so 17 is a 13 px
-			// em, as is JetBrains Mono at 15. Font add-order is significant:
+			// UI text is IBM Plex Sans. ImGui sizes are line heights (ascent + descent), so 16 is a 12 px
+			// em. Font add-order is significant:
 			// several call sites index io.Fonts->Fonts[0] (= "Bold") and Fonts[1] (= "Large"), and
 			// the named lookups ("Default"/"Medium"/...) must keep the same keys.
 			ImGuiEx::FontConfiguration plexBold;
 			plexBold.FontName = "Bold";
 			plexBold.FilePath = "Resources/Fonts/IBMPlexSans/IBMPlexSans-Bold.ttf";
-			plexBold.Size = 20.0f;
+			plexBold.Size = 17.0f;
 			ImGuiEx::Fonts::Add(plexBold);
 
 			ImGuiEx::FontConfiguration plexLarge;
 			plexLarge.FontName = "Large";
 			plexLarge.FilePath = "Resources/Fonts/IBMPlexSans/IBMPlexSans-Regular.ttf";
-			plexLarge.Size = 28.0f;
+			plexLarge.Size = 22.0f;
 			ImGuiEx::Fonts::Add(plexLarge);
 
 			ImGuiEx::FontConfiguration plexDefault;
 			plexDefault.FontName = "Default";
 			plexDefault.FilePath = "Resources/Fonts/IBMPlexSans/IBMPlexSans-Regular.ttf";
-			plexDefault.Size = 17.0f;
+			plexDefault.Size = 16.0f;
 			ImGuiEx::Fonts::Add(plexDefault, true);
 
 			static const ImWchar s_FontAwesomeRanges[] = { LUX_ICON_MIN, LUX_ICON_MAX, 0 };
 			ImGuiEx::FontConfiguration fontAwesome;
 			fontAwesome.FontName = "FontAwesome";
 			fontAwesome.FilePath = "Resources/Fonts/FontAwesome/fontawesome-webfont.ttf";
-			fontAwesome.Size = 18.0f;
+			fontAwesome.Size = 16.0f;
 			fontAwesome.GlyphRanges = s_FontAwesomeRanges;
 			fontAwesome.MergeWithLast = true;
 			ImGuiEx::Fonts::Add(fontAwesome);
@@ -149,7 +149,7 @@ namespace Lux {
 			ImGuiEx::FontConfiguration plexMedium;
 			plexMedium.FontName = "Medium";
 			plexMedium.FilePath = "Resources/Fonts/IBMPlexSans/IBMPlexSans-Medium.ttf";
-			plexMedium.Size = 20.0f;
+			plexMedium.Size = 17.0f;
 			ImGuiEx::Fonts::Add(plexMedium);
 
 			ImGuiEx::FontConfiguration plexSmall;
@@ -167,7 +167,7 @@ namespace Lux {
 			ImGuiEx::FontConfiguration plexBoldTitle;
 			plexBoldTitle.FontName = "BoldTitle";
 			plexBoldTitle.FilePath = "Resources/Fonts/IBMPlexSans/IBMPlexSans-SemiBold.ttf";
-			plexBoldTitle.Size = 17.0f;
+			plexBoldTitle.Size = 16.0f;
 			ImGuiEx::Fonts::Add(plexBoldTitle);
 
 			// Appended after the UI fonts so existing Fonts[] indices are unchanged. Looked up by
@@ -176,7 +176,7 @@ namespace Lux {
 			ImGuiEx::FontConfiguration jetBrainsMono;
 			jetBrainsMono.FontName = "Mono";
 			jetBrainsMono.FilePath = "Resources/Fonts/JetBrainsMono/JetBrainsMono-Medium.ttf";
-			jetBrainsMono.Size = 15.0f;
+			jetBrainsMono.Size = 14.0f;
 			ImGuiEx::Fonts::Add(jetBrainsMono);
 
 			// Display face for wordmarks / large headers.
@@ -731,23 +731,23 @@ namespace Lux {
 		set(ImGuiCol_NavCursor, Colors::Theme::accent);
 		style.Colors[ImGuiCol_MenuBarBg] = ImVec4{ 0.0f, 0.0f, 0.0f, 0.0f };
 
-		// Controls are softened, docked surfaces stay square, and hairlines separate them.
-		style.WindowPadding = ImVec2(10.0f, 8.0f);
-		style.FramePadding = ImVec2(8.0f, 5.0f);
-		style.ItemSpacing = ImVec2(8.0f, 6.0f);
-		style.CellPadding = ImVec2(6.0f, 4.0f);
-		style.FrameRounding = 4.0f;
-		style.FrameBorderSize = 1.0f;
-		style.GrabRounding = 3.0f;
+		// Dense on purpose: a 20 px control on a 23 px row. A fill marks a control, never an outline.
+		style.WindowPadding = ImVec2(6.0f, 4.0f);
+		style.FramePadding = ImVec2(6.0f, 2.0f);
+		style.ItemSpacing = ImVec2(6.0f, 3.0f);
+		style.CellPadding = ImVec2(4.0f, 1.0f);
+		style.FrameRounding = 3.0f;
+		style.FrameBorderSize = 0.0f;
+		style.GrabRounding = 2.0f;
 		style.GrabMinSize = 7.0f;
 		style.TabRounding = 0.0f;
 		style.TabBarBorderSize = 0.0f;
 		style.WindowMenuButtonPosition = ImGuiDir_None;
 		style.TabBarOverlineSize = 2.0f;
-		style.ScrollbarRounding = 6.0f;
-		style.ScrollbarSize = 10.0f;
-		style.PopupRounding = 8.0f;
-		style.ChildRounding = 4.0f;
+		style.ScrollbarRounding = 4.0f;
+		style.ScrollbarSize = 8.0f;
+		style.PopupRounding = 4.0f;
+		style.ChildRounding = 0.0f;
 		style.PopupBorderSize = 1.0f;
 		style.IndentSpacing = 11.0f;
 	}

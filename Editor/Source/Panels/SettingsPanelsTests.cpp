@@ -404,7 +404,7 @@ namespace Lux
 			{
 				dpi.Apply(ImGui::GetStyle(), scale);
 				ImGui::GetStyle().FontScaleMain = scale;
-				m_TitlebarHeight = 57.0f * scale;
+				m_TitlebarHeight = k_TitlebarHeight * scale;
 				for (bool visible : {false, true})
 				{
 					for (float width : {640.0f, 958.0f, 1077.0f, 1920.0f})

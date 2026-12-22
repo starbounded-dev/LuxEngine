@@ -286,6 +286,8 @@ namespace being shared): `ScopedStyle`, `ScopedColour`, `ScopedFont`, `ScopedID`
 Use those instead of paired `ImGui::Push*` / `Pop*` — an early `return` between a push and its pop is
 a corrupted style stack, and the scopes make that unrepresentable.
 
+The editor is dense. Take spacing from the theme instead of adding `ShiftCursor`, `Spacing` or a
+separator per row, and give a toolbar one row.
 Widgets and layout helpers are in `ImGuiEx.h` / `ImGuiWidgets.h` (property rows, message boxes,
 collapsing headers, `ShiftCursor`, `HelpMarker`, `Draw::Underline`, …); fonts in `ImGuiFonts.h`.
 `ScopedDisable` and the `ImGuiEx::BeginDisabled`/`EndDisabled` pair follow ImGui's balanced
@@ -299,7 +301,9 @@ New reusable widgets go into `ImGuiEx`, not inline in a panel.
 caller-owned descriptors with stable integer IDs, labels, optional icons/shortcuts, enabled/selected
 state and primary/menu-only hints. The action bar returns an ID; it owns no callbacks or documents.
 It measures current font/style metrics, retains primary actions first, compacts them to icons when
-needed and exposes hidden actions in More. Use a stable child ID per bar; callers handle commands
+needed and exposes hidden actions behind the `…` button. `IconOnly` is for icons people already know
+(the label becomes the tooltip), and `fit` ends the bar at its last action so a search field can share
+the row. Use a stable child ID per bar; callers handle commands
 and keyboard shortcuts. Empty/message text wraps to the available width. These controls run on main.
 `PanelListItem` renders literal bounded selectable text with a stable caller ID. Clipped labels,
 or an optional complete tooltip, are available as wrapped hover text; the helper owns no selection.

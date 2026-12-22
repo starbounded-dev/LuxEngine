@@ -276,29 +276,23 @@ namespace Lux::ParticleWidgets
 
 	bool PropertyCurve(const char* label, Particles::Curve& curve, float maxValue, const char* helpText)
 	{
-		ImGuiEx::ShiftCursor(10.0f, 9.0f);
 		ImGuiEx::PropertyLabel(label, helpText);
 		ImGui::NextColumn();
-		ImGuiEx::ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(ImGuiEx::GetPropertyItemWidth());
 		const bool changed = Curve(label, curve, maxValue, { ImGui::GetContentRegionAvail().x, ImGui::GetFontSize() * 6.0f });
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		ImGuiEx::Draw::Underline();
 		return changed;
 	}
 
 	bool PropertyGradient(const char* label, Particles::Gradient& gradient, const char* helpText)
 	{
-		ImGuiEx::ShiftCursor(10.0f, 9.0f);
 		ImGuiEx::PropertyLabel(label, helpText);
 		ImGui::NextColumn();
-		ImGuiEx::ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(ImGuiEx::GetPropertyItemWidth());
 		const bool changed = Gradient(label, gradient, ImGui::GetContentRegionAvail().x);
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		ImGuiEx::Draw::Underline();
 		return changed;
 	}
 }

@@ -493,14 +493,18 @@ namespace Lux {
 			ImGuiEx::ScopedID id(label.c_str());
 			const float available = ImGui::GetContentRegionAvail().x;
 			const float spacing = ImGui::GetStyle().ItemSpacing.x;
-			const float buttonWidth = ImGui::GetFrameHeight();
-			const float minimumAxis = buttonWidth + ImGui::GetFontSize() * 4.5f;
-			const bool inlineLabel = available >= ImGui::GetFontSize() * 34.0f;
-			const float labelWidth = inlineLabel ? ImGui::GetFontSize() * 8.0f : 0.0f;
+			const float buttonWidth = ImGui::GetFontSize();
+			const float minimumAxis = buttonWidth + ImGui::GetFontSize() * 2.5f;
+			const bool inlineLabel = available >= ImGui::GetFontSize() * 17.0f;
+			const float labelWidth = inlineLabel ? ImGui::GetFontSize() * 5.0f : 0.0f;
+			const float labelX = ImGui::GetCursorPosX();
 			ImGui::AlignTextToFramePadding();
-			ImGui::TextUnformatted(label.c_str());
+			{
+				ImGuiEx::ScopedColour caption(ImGuiCol_Text, Colors::Theme::textCaption);
+				ImGui::TextUnformatted(label.c_str());
+			}
 			if (inlineLabel)
-				ImGui::SameLine(labelWidth);
+				ImGui::SameLine(labelX + labelWidth);
 			const float axesWidth = inlineLabel ? available - labelWidth : available;
 			const bool inlineAxes = axesWidth >= minimumAxis * 3.0f + spacing * 2.0f;
 			const float axisWidth = inlineAxes ? (axesWidth - spacing * 2.0f) / 3.0f : axesWidth;
@@ -857,22 +861,22 @@ namespace Lux {
 		m_IsHierarchyFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
 
 		const ImGuiEx::PanelAction actions[] = {
-			{0, "Create", LUX_ICON_PLUS, nullptr, m_Context != nullptr, false, true}};
-		if (ImGuiEx::PanelActionBar("##hierarchy_actions", actions) == 0)
+			{.ID = 0, .Label = "Create", .Icon = LUX_ICON_PLUS, .Enabled = m_Context != nullptr, .Primary = true, .IconOnly = true}};
+		if (ImGuiEx::PanelActionBar("##hierarchy_actions", actions, true) == 0)
 			ImGui::OpenPopup("CreateEntity");
 		if (ImGui::BeginPopup("CreateEntity"))
 		{
 			DrawEntityCreateMenu({});
 			ImGui::EndPopup();
 		}
+		ImGui::SameLine();
 		if (m_ActivateSearchWidget)
 		{
 			ImGui::SetKeyboardFocusHere();
 			m_ActivateSearchWidget = false;
 		}
 		ImGui::SetNextItemWidth(-FLT_MIN);
-		ImGui::InputTextWithHint("##hierarchy_search", "Search entities... (Ctrl+F)", &m_SearchString);
-		ImGui::Separator();
+		ImGui::InputTextWithHint("##hierarchy_search", "Search (Ctrl+F)", &m_SearchString);
 		ImGui::BeginChild("##hierarchy_entities");
 		m_VisibleEntityCount = 0;
 
@@ -933,7 +937,7 @@ namespace Lux {
 		if (!m_VisibleEntityCount)
 			ImGuiEx::PanelEmptyState(
 				"##hierarchy_empty", m_SearchString.empty() ? "No entities" : "No matching entities",
-				m_Context ? (m_SearchString.empty() ? "Use Create to add an entity."
+				m_Context ? (m_SearchString.empty() ? "Use + to add an entity."
 													: "Change the search to see other entities.")
 						  : "Open a scene to browse its entities.");
 
@@ -1783,7 +1787,6 @@ namespace Lux {
 		if (m_OpenSoundCallback && !mixed && sound && AssetManager::GetAssetType(sound) == AssetType::Sound)
 		{
 			ImGui::NextColumn();
-			ImGuiEx::ShiftCursorY(4.0f);
 			if (ImGui::SmallButton(std::format("{}  Edit Sound##edit_audio_source_sound", LUX_ICON_PENCIL).c_str()))
 				m_OpenSoundCallback(sound);
 			ImGui::NextColumn();
@@ -1901,8 +1904,9 @@ namespace Lux {
 					userTag = "---";
 				}
 
-				ImGui::SetNextItemWidth(-FLT_MIN);
-				if (ImGui::InputTextWithHint("##UserTag", "Tag (scripts find entities by it)", &userTag))
+				const float addWidth = isFolder ? 0.0f : ImGui::GetFontSize() * 9.0f;
+				ImGui::SetNextItemWidth(std::max(ImGui::GetFontSize() * 4.0f, ImGui::GetContentRegionAvail().x - addWidth));
+				if (ImGui::InputTextWithHint("##UserTag", "Tag", &userTag))
 				{
 					ApplyToSelection<TagComponent>(m_Context, entityIDs, [&userTag](TagComponent& component, Entity)
 					{
@@ -1910,22 +1914,22 @@ namespace Lux {
 					});
 					EditorStack::Get().MarkEntitiesEdited(entityIDs, "Set Tag");
 				}
+				ImGui::SetItemTooltip("Scripts find entities by this tag");
+			}
+			if (!isFolder)
+			{
+				ImGui::SameLine();
+				const ImGuiEx::PanelAction actions[] = {
+					{0, "Add component", LUX_ICON_PLUS, nullptr, true, false, true}};
+				if (ImGuiEx::PanelActionBar("##inspector_actions", actions) == 0)
+					ImGui::OpenPopup("AddComponentPanel");
 			}
 			if (isMultiSelect)
 			{
 				ImGuiEx::ScopedColour muted(ImGuiCol_Text, Colors::Theme::textDarker);
 				ImGui::TextWrapped("%zu entities selected", entityIDs.size());
 			}
-			if (!isFolder)
-			{
-				const ImGuiEx::PanelAction actions[] = {
-					{0, "Add component", LUX_ICON_PLUS, nullptr, true, false, true}};
-				if (ImGuiEx::PanelActionBar("##inspector_actions", actions) == 0)
-					ImGui::OpenPopup("AddComponentPanel");
-			}
 		}
-
-		ImGui::Spacing();
 
 		ImGui::SetNextWindowSize(
 			{std::min(ImGui::GetFontSize() * 24.0f, ImGui::GetMainViewport()->WorkSize.x * 0.9f), 0.0f});

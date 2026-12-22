@@ -13,7 +13,12 @@ palette is a single edit away.
 
 The design: **neutral near-black surfaces separated by hairlines, with a single amber accent**. The
 accent marks selection, focus and the primary action (Play). Teal (`signal`) means running, live or
-succeeded. There are no gradients or shadows on panels, and controls have 4 px corners (8 px on popups) while docked surfaces stay square.
+succeeded. There are no gradients or shadows on panels, and controls have 3 px corners (4 px on popups) while docked surfaces stay square.
+
+It is **dense**: a control is 20 px tall on a 23 px row, a toolbar is one row, and the title bar is
+32 px (`EditorLayer::k_TitlebarHeight`). A fill marks a control, never an outline, and rows carry no
+dividers. The metrics live in `ImGuiLayer::SetDarkThemeV2Colors`; panels should not push their own.
+The dock tab strip is 16 px taller than the font because the ImGui fork hard-codes that padding.
 
 ### The palette
 
@@ -86,18 +91,18 @@ class Fonts {
 
 | Name | File | Size | Purpose |
 |---|---|---|---|
-| `Bold` | IBMPlexSans-Bold | 20 | `io.Fonts->Fonts[0]` — bold UI text |
-| `Large` | IBMPlexSans-Regular | 28 | `Fonts[1]` — large headings |
-| `Default` | IBMPlexSans-Regular | 17 | The default UI face (`isDefault = true`) |
-| `FontAwesome` | fontawesome-webfont | 18 | **Merged into `Default`** (`MergeWithLast`) so icon glyphs render inline in normal text |
-| `Medium` | IBMPlexSans-Medium | 20 | |
+| `Bold` | IBMPlexSans-Bold | 17 | `io.Fonts->Fonts[0]` — bold UI text |
+| `Large` | IBMPlexSans-Regular | 22 | `Fonts[1]` — large headings |
+| `Default` | IBMPlexSans-Regular | 16 | The default UI face (`isDefault = true`) |
+| `FontAwesome` | fontawesome-webfont | 16 | **Merged into `Default`** (`MergeWithLast`) so icon glyphs render inline in normal text |
+| `Medium` | IBMPlexSans-Medium | 17 | |
 | `Small` | IBMPlexSans-Regular | 14 | |
 | `ExtraSmall` | IBMPlexSans-Regular | 12 | |
-| `BoldTitle` | IBMPlexSans-SemiBold | 17 | |
-| `Mono` | JetBrainsMono-Medium | 15 | **Numeric readouts** — perf HUD, stats, console, ImPlot |
+| `BoldTitle` | IBMPlexSans-SemiBold | 16 | |
+| `Mono` | JetBrainsMono-Medium | 14 | **Numeric readouts** — perf HUD, stats, console, ImPlot |
 | `Display` | BricolageGrotesque-Bold | 18 | Wordmarks / large headers (LUX, BEAM) |
 
-Sizes are ImGui line heights (ascent + descent), not em sizes: IBM Plex Sans at 17 is a 13 px em.
+Sizes are ImGui line heights (ascent + descent), not em sizes: IBM Plex Sans at 16 is a 12 px em.
 
 > **Order is load-bearing.** Several call sites index `io.Fonts->Fonts[0]` (= `Bold`) and `Fonts[1]`
 > (= `Large`), and named lookups depend on the keys — so `Add` order must not change. `Mono` and

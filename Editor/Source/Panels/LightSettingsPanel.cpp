@@ -45,13 +45,13 @@ namespace Lux {
 			return;
 		}
 
+		const float top = ImGui::GetCursorPosY();
 		RenderDirectionalLight();
-		ImGui::Separator();
 		RenderPointLights();
-		ImGui::Separator();
 		RenderSpotLights();
-		ImGui::Separator();
 		RenderSkyLight();
+		if (ImGui::GetCursorPosY() == top)
+			ImGuiEx::PanelEmptyState("##lights_none", "No lights", "Lights you add to the scene show up here.");
 
 		ImGui::End();
 	}
@@ -73,14 +73,14 @@ namespace Lux {
 			return;
 
 		auto view = scene->GetAllEntitiesWith<DirectionalLightComponent>();
+		if (view.begin() == view.end())
+			return;
 
 		if (ImGuiEx::BoundedCollapsingHeader("Directional Light", ImGuiTreeNodeFlags_DefaultOpen))
 		{
-			int lightCount = 0;
 			for (auto e : view)
 			{
 				Entity entity = { e, scene.get() };
-				lightCount++;
 				auto& light = entity.GetComponent<DirectionalLightComponent>();
 				const auto& name = entity.GetComponent<TagComponent>().Tag;
 
@@ -114,11 +114,6 @@ namespace Lux {
 
 				ImGuiEx::EndPropertyGrid();
 			}
-
-			if (lightCount == 0)
-			{
-				ImGui::Text("No directional light in scene");
-			}
 		}
 	}
 
@@ -130,14 +125,14 @@ namespace Lux {
 			return;
 
 		auto view = scene->GetAllEntitiesWith<PointLightComponent>();
+		if (view.begin() == view.end())
+			return;
 
 		if (ImGuiEx::BoundedCollapsingHeader("Point Lights", ImGuiTreeNodeFlags_DefaultOpen))
 		{
-			int lightCount = 0;
 			for (auto e : view)
 			{
 				Entity entity = { e, scene.get() };
-				lightCount++;
 				auto& light = entity.GetComponent<PointLightComponent>();
 				const auto& name = entity.GetComponent<TagComponent>().Tag;
 
@@ -160,11 +155,6 @@ namespace Lux {
 
 				ImGuiEx::EndPropertyGrid();
 			}
-
-			if (lightCount == 0)
-			{
-				ImGui::Text("No point lights in scene");
-			}
 		}
 	}
 
@@ -176,14 +166,14 @@ namespace Lux {
 			return;
 
 		auto view = scene->GetAllEntitiesWith<SpotLightComponent>();
+		if (view.begin() == view.end())
+			return;
 
 		if (ImGuiEx::BoundedCollapsingHeader("Spot Lights", ImGuiTreeNodeFlags_DefaultOpen))
 		{
-			int lightCount = 0;
 			for (auto e : view)
 			{
 				Entity entity = { e, scene.get() };
-				lightCount++;
 				auto& light = entity.GetComponent<SpotLightComponent>();
 				const auto& name = entity.GetComponent<TagComponent>().Tag;
 
@@ -210,11 +200,6 @@ namespace Lux {
 
 				ImGuiEx::EndPropertyGrid();
 			}
-
-			if (lightCount == 0)
-			{
-				ImGui::Text("No spot lights in scene");
-			}
 		}
 	}
 
@@ -226,14 +211,14 @@ namespace Lux {
 			return;
 
 		auto view = scene->GetAllEntitiesWith<SkyLightComponent>();
+		if (view.begin() == view.end())
+			return;
 
 		if (ImGuiEx::BoundedCollapsingHeader("Sky Light (IBL)", ImGuiTreeNodeFlags_DefaultOpen))
 		{
-			int lightCount = 0;
 			for (auto e : view)
 			{
 				Entity entity = { e, scene.get() };
-				lightCount++;
 				auto& light = entity.GetComponent<SkyLightComponent>();
 				const auto& name = entity.GetComponent<TagComponent>().Tag;
 
@@ -254,11 +239,6 @@ namespace Lux {
 					"Environment Map", light.SceneEnvironment,
 					"Choose an environment map from the project, or drag one from Content Browser.");
 				ImGuiEx::EndPropertyGrid();
-			}
-
-			if (lightCount == 0)
-			{
-				ImGui::Text("No sky light in scene");
 			}
 		}
 	}

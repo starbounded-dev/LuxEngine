@@ -131,8 +131,8 @@ namespace Lux {
 
 	namespace {
 		constexpr int s_MaxRecentProjects = 10;
-		constexpr float k_ViewportGearSize = 24.0f;
-		constexpr float k_ViewportGearPadding = 6.0f;
+		constexpr float k_ViewportGearSize = 20.0f;
+		constexpr float k_ViewportGearPadding = 2.0f;
 		constexpr float k_OrientationRadius = 30.0f;
 		constexpr float k_OrientationPadding = 14.0f;
 		constexpr float k_OrientationTipRadius = 10.0f;
@@ -1420,7 +1420,7 @@ namespace Lux {
 		if (dockspaceVisible)
 		{
 			ImGuiIO& io = ImGui::GetIO();
-			m_TitlebarHeight = 57.0f * ImGui::GetStyle()._MainScale;
+			m_TitlebarHeight = k_TitlebarHeight * ImGui::GetStyle()._MainScale;
 
 			UI_DrawTitlebar();
 			if (!isWindowMaximized)
@@ -2204,15 +2204,15 @@ namespace Lux {
 
 		// --- LUX wordmark: the Lux mark + the Display wordmark. ---
 		const float kNoWrap = std::numeric_limits<float>::max();
-		const float markX = windowPos.x + 14.0f;
+		const float markX = windowPos.x + 10.0f;
 		const float markSize = 15.0f; // a multiple of 3 keeps every cell of the 3x3 mark on whole pixels
 		const float markCY = windowPos.y + m_TitlebarHeight * 0.5f;
 		ImGuiEx::Draw::LuxMark(drawList, ImVec2(markX, markCY - markSize * 0.5f), markSize, Colors::Theme::textBrighter, Colors::Brand::lux);
 		const float fontScale = ImGui::GetStyle()._MainScale;
 		ImFont* displayFont = ImGuiEx::Fonts::Get("Display");
-		const float wordmarkSize = 17.0f * fontScale;
+		const float wordmarkSize = 16.0f * fontScale;
 		const char* wordmarkText = "LUX";
-		const float wordmarkX = markX + markSize + 9.0f;
+		const float wordmarkX = markX + markSize + 6.0f;
 		const ImVec2 wordmarkSizeVec = displayFont->CalcTextSizeA(wordmarkSize, kNoWrap, 0.0f, wordmarkText);
 		drawList->AddText(displayFont, wordmarkSize, ImVec2(wordmarkX, markCY - wordmarkSizeVec.y * 0.5f), Colors::Theme::textBrighter, wordmarkText);
 
@@ -2221,7 +2221,7 @@ namespace Lux {
 
 		// Cursor and native hit-test rectangles are window-local. The wordmark's
 		// draw-list position is desktop-relative when platform viewports are enabled.
-		const float menuBarX = wordmarkX - windowPos.x + wordmarkSizeVec.x + 18.0f;
+		const float menuBarX = wordmarkX - windowPos.x + wordmarkSizeVec.x + 8.0f;
 		const float iconWidth = 14.0f;
 		const float iconHeight = 14.0f;
 		const float buttonWidth = 46.0f;
@@ -2365,7 +2365,7 @@ namespace Lux {
 				}
 			}
 
-			float x = windowPos.x + menuBarRight + 16.0f * fontScale;
+			float x = windowPos.x + menuBarRight + 8.0f * fontScale;
 			const float right =
 				windowPos.x + (m_TitleBarTransportRectMax.x > m_TitleBarTransportRectMin.x
 								   ? std::min(dragZoneMaxX, m_TitleBarTransportRectMin.x - 8.0f * fontScale)
@@ -2374,10 +2374,10 @@ namespace Lux {
 			{
 				drawList->PushClipRect(ImVec2(x, windowPos.y), ImVec2(right, windowPos.y + m_TitlebarHeight),
 									   true);
-				drawList->AddLine(ImVec2(x, windowPos.y + 12.0f),
-								  ImVec2(x, windowPos.y + m_TitlebarHeight - 12.0f), Colors::Theme::muted,
+				drawList->AddLine(ImVec2(x, windowPos.y + 10.0f),
+								  ImVec2(x, windowPos.y + m_TitlebarHeight - 10.0f), Colors::Theme::muted,
 								  1.0f);
-				x += 12.0f;
+				x += 8.0f;
 
 				const float glyphH = monoFont->CalcTextSizeA(bcSize, kNoWrap, 0.0f, "X").y;
 				const float textY = markCY - glyphH * 0.5f;
@@ -2387,13 +2387,8 @@ namespace Lux {
 				x += monoFont->CalcTextSizeA(bcSize, kNoWrap, 0.0f, projectName.c_str()).x + 6.0f;
 				drawList->AddText(monoFont, bcSize, ImVec2(x, textY), Colors::Theme::muted, "/");
 				x += monoFont->CalcTextSizeA(bcSize, kNoWrap, 0.0f, "/").x + 6.0f;
-				const ImVec2 sceneSz = monoFont->CalcTextSizeA(bcSize, kNoWrap, 0.0f, sceneName.c_str());
 				drawList->AddText(monoFont, bcSize, ImVec2(x, textY), Colors::Theme::textBrighter,
 								  sceneName.c_str());
-				// Accent underline under the active scene segment.
-				drawList->AddLine(ImVec2(x, textY + sceneSz.y + 2.0f),
-								  ImVec2(x + sceneSz.x, textY + sceneSz.y + 2.0f), Colors::Theme::accent,
-								  1.5f);
 				drawList->PopClipRect();
 			}
 		}
@@ -2466,10 +2461,10 @@ namespace Lux {
 	void EditorLayer::UI_TitlebarTransport(float titlebarWidth, float minimumX, float maximumX)
 	{
 		const float scale = ImGui::GetStyle()._MainScale;
-		const ImVec2 buttonSize(24.0f * scale, 24.0f * scale);
-		const float transportSpacing = 6.0f * scale;
-		const float gizmoSpacing = 3.0f * scale;
-		const float dividerGap = 8.0f * scale;
+		const ImVec2 buttonSize(22.0f * scale, 22.0f * scale);
+		const float transportSpacing = 2.0f * scale;
+		const float gizmoSpacing = 2.0f * scale;
+		const float dividerGap = 6.0f * scale;
 		const float dividerWidth = scale;
 		const float dividerBlock = dividerGap * 2.0f + dividerWidth;
 		const float hitPadding = 4.0f * scale;
@@ -2649,7 +2644,7 @@ namespace Lux {
 		ImGui::SetNextWindowSize({width, 0.0f});
 		ImGui::SetNextWindowBgAlpha(0.48f);
 		const float scale = ImGui::GetStyle()._MainScale;
-		ImGuiEx::ScopedStyle padding(ImGuiStyleVar_WindowPadding, ImVec2(8.0f * scale, 6.0f * scale));
+		ImGuiEx::ScopedStyle padding(ImGuiStyleVar_WindowPadding, ImVec2(6.0f * scale, 4.0f * scale));
 		m_EditorViewport->BeginOverlay("##acoustic_material_legend", flags);
 		ImGuiLayer::RequestGlassBackdrop();
 		ImGui::TextWrapped("Acoustic materials");
@@ -2713,7 +2708,21 @@ namespace Lux {
 			ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs;
 
 		const float availableWidth = viewportBounds[1].x - viewportBounds[0].x;
-		const float width = std::min(m_EditorViewport->GetOverlayFontSize() * k_ViewportReadoutWidthInFonts,
+		const float scale = ImGui::GetStyle()._MainScale;
+		std::string memoryText = Utils::BytesToString(memory.UsedBytes);
+		if (memory.BudgetBytes > 0)
+			memoryText += " / " + Utils::BytesToString(memory.BudgetBytes);
+		const std::string readout = std::format(
+			"{:4.0f} fps {:6.2f} ms\nCPU {:5.2f}  GPU {:5.2f}\nDraws {}  Visible {} ({} GPU)\nVRAM {}\n{:.0f}%  {}x{}", fps,
+			frameTimeMs, wholeCPUTime, wholeGPUTime, stats.DrawCalls, stats.VisibleInstances,
+			stats.GPUVisibleInstances, memoryText, renderScale, m_SceneRenderer->GetOutputViewportWidth(),
+			m_SceneRenderer->GetOutputViewportHeight());
+		// Measured here, drawn at the Scene View's own DPI.
+		const float overlayScale = m_EditorViewport->GetOverlayFontSize() / ImGui::GetFontSize();
+		ImGuiEx::Fonts::PushFont("Mono");
+		const float textWidth = ImGui::CalcTextSize(readout.c_str()).x * overlayScale;
+		ImGuiEx::Fonts::PopFont();
+		const float width = std::min(std::ceil(textWidth) + 12.0f * scale,
 									 m_SceneRenderer->GetOptions().ShowDebugCategories
 										 ? (availableWidth - ImGui::GetStyle().ItemSpacing.x * 3.0f) * 0.5f
 										 : availableWidth - ImGui::GetStyle().ItemSpacing.x * 2.0f);
@@ -2723,23 +2732,12 @@ namespace Lux {
 			return;
 		ImGui::SetNextWindowSize({width, 0.0f});
 		ImGui::SetNextWindowBgAlpha(0.48f);
-		const float scale = ImGui::GetStyle()._MainScale;
-		ImGuiEx::ScopedStyle padding(ImGuiStyleVar_WindowPadding, ImVec2(8.0f * scale, 6.0f * scale));
+		ImGuiEx::ScopedStyle padding(ImGuiStyleVar_WindowPadding, ImVec2(6.0f * scale, 4.0f * scale));
 		m_EditorViewport->BeginOverlay("##viewport_performance_hud", flags);
 		ImGuiLayer::RequestGlassBackdrop();
 		// Numeric readout in the monospace face (JetBrains Mono), like the mock's fps/ms pill.
 		ImGuiEx::Fonts::PushFont("Mono");
-		ImGui::TextWrapped("FPS %.0f  %.2f ms", fps, frameTimeMs);
-		ImGui::TextWrapped("CPU %.2f ms  GPU %.2f ms", wholeCPUTime, wholeGPUTime);
-		ImGui::TextWrapped("Draws %u  Visible %u", stats.DrawCalls, stats.VisibleInstances);
-		ImGui::TextWrapped("GPU Visible %u", stats.GPUVisibleInstances);
-		if (memory.BudgetBytes > 0)
-			ImGui::TextWrapped("VRAM %s / %s", Utils::BytesToString(memory.UsedBytes).c_str(),
-							   Utils::BytesToString(memory.BudgetBytes).c_str());
-		else
-			ImGui::TextWrapped("VRAM %s", Utils::BytesToString(memory.UsedBytes).c_str());
-		ImGui::TextWrapped("Scale %.0f%%  %ux%u", renderScale, m_SceneRenderer->GetOutputViewportWidth(),
-						   m_SceneRenderer->GetOutputViewportHeight());
+		ImGui::TextWrapped("%s", readout.c_str());
 		ImGuiEx::Fonts::PopFont();
 		ImGui::End();
 	}
@@ -3056,9 +3054,9 @@ namespace Lux {
 		const ImVec2 rectMin = ImGui::GetItemRectMin();
 		const ImVec2 rectMax = ImGui::GetItemRectMax();
 		ImDrawList* drawList = ImGui::GetWindowDrawList();
-		drawList->AddRectFilled(rectMin, rectMax, Colors::Theme::accent, 4.0f);
+		drawList->AddRectFilled(rectMin, rectMax, Colors::Theme::backdropDim, 3.0f);
 		{
-			ImGuiEx::ScopedColour text(ImGuiCol_Text, Colors::Theme::titlebar);
+			ImGuiEx::ScopedColour text(ImGuiCol_Text, Colors::Theme::textBrighter);
 			ImGui::RenderTextEllipsis(drawList, {rectMin.x + pad.x, rectMin.y + pad.y},
 									  {rectMax.x - pad.x, rectMax.y - pad.y}, rectMax.x - pad.x,
 									  m_SelectionBadgeLabel.c_str(),
@@ -4270,7 +4268,7 @@ namespace Lux {
 		ImGui::SetNextWindowSize({width, 0.0f});
 		ImGui::SetNextWindowBgAlpha(0.48f);
 		const float scale = ImGui::GetStyle()._MainScale;
-		ImGuiEx::ScopedStyle padding(ImGuiStyleVar_WindowPadding, ImVec2(8.0f * scale, 6.0f * scale));
+		ImGuiEx::ScopedStyle padding(ImGuiStyleVar_WindowPadding, ImVec2(6.0f * scale, 4.0f * scale));
 		m_EditorViewport->BeginOverlay("##room_acoustics_readout", flags);
 		ImGuiLayer::RequestGlassBackdrop();
 		ImGui::TextWrapped("Room (Soundwave)");
@@ -6260,7 +6258,7 @@ namespace Lux {
 
 		ImGuiEx::ScopedStyle fade(ImGuiStyleVar_Alpha, alpha);   // fades text + background uniformly
 		ImGuiEx::ScopedStyle rounding(ImGuiStyleVar_WindowRounding, 6.0f);
-		ImGuiEx::ScopedStyle padding(ImGuiStyleVar_WindowPadding, ImVec2(14.0f, 8.0f));
+		ImGuiEx::ScopedStyle padding(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 4.0f));
 		ImGuiEx::ScopedColour text(ImGuiCol_Text, Colors::Theme::textBrighter);
 		if (ImGui::Begin("##UndoToast", nullptr, flags))
 			ImGui::TextUnformatted(m_UndoToastText.c_str());
@@ -6319,7 +6317,7 @@ namespace Lux {
 
 		ImGuiEx::ScopedStyle fade(ImGuiStyleVar_Alpha, alpha);
 		ImGuiEx::ScopedStyle rounding(ImGuiStyleVar_WindowRounding, 6.0f);
-		ImGuiEx::ScopedStyle padding(ImGuiStyleVar_WindowPadding, ImVec2(14.0f, 8.0f));
+		ImGuiEx::ScopedStyle padding(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 4.0f));
 		ImGuiEx::ScopedColour text(ImGuiCol_Text, m_ScriptToastColor);
 		if (ImGui::Begin("##ScriptToast", nullptr, flags))
 			ImGui::TextUnformatted(m_ScriptToastText.c_str());
@@ -6341,7 +6339,7 @@ namespace Lux {
 			| ImGuiWindowFlags_NoMove;
 
 		ImGuiEx::ScopedStyle rounding(ImGuiStyleVar_WindowRounding, 6.0f);
-		ImGuiEx::ScopedStyle padding(ImGuiStyleVar_WindowPadding, ImVec2(14.0f, 8.0f));
+		ImGuiEx::ScopedStyle padding(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 4.0f));
 		if (ImGui::Begin("##PrefabEditBanner", nullptr, flags))
 		{
 			{

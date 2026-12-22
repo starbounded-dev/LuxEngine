@@ -334,7 +334,7 @@ namespace Lux {
 		std::string m_ScriptCreateError;
 		bool m_FocusSearchWidget = false;
 
-		float m_ThumbnailSize = 128.0f;
+		float m_ThumbnailSize = 80.0f;
 		bool m_ShowAssetType = true;
 		std::function<void()> m_TextureLibraryDropCallback;
 

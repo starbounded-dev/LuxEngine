@@ -478,7 +478,8 @@ namespace Lux
 		// stay clickable instead of initiating a window move.
 		ImVec2 m_TitleBarTransportRectMin = { 0.0f, 0.0f };
 		ImVec2 m_TitleBarTransportRectMax = { 0.0f, 0.0f };
-		float m_TitlebarHeight = 57.0f;
+		static constexpr float k_TitlebarHeight = 32.0f;
+		float m_TitlebarHeight = k_TitlebarHeight;
 
 		bool m_ShowImGuiMetrics = false;
 		bool m_ShowImGuiStyleEditor = false;

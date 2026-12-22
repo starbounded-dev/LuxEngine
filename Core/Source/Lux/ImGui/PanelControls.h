@@ -20,11 +20,13 @@ namespace Lux::ImGuiEx
 		bool Selected = false;
 		bool Primary = false;
 		bool MenuOnly = false;
+		bool IconOnly = false; // for icons people already know; the label moves to the tooltip
 	};
 
 	// Main thread, inside a window. Returns an activated action ID, or -1.
 	// Primary actions retain space first, then compact to icons before moving into More.
-	int PanelActionBar(const char* id, std::span<const PanelAction> actions);
+	// It fills the row, or with `fit` takes only the width its actions need so the row can go on.
+	int PanelActionBar(const char* id, std::span<const PanelAction> actions, bool fit = false);
 	int PanelEmptyState(const char* id, const char* title, const char* description,
 						std::span<const PanelAction> actions = {});
 	void PanelMessage(const char* title, const char* description, bool error = false);

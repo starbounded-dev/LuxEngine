@@ -107,7 +107,7 @@ namespace Lux::ImGuiEx
 			const float framePaddingY = ImGui::GetStyle().FramePadding.y;
 
 			ImGuiEx::ScopedStyle rounding(ImGuiStyleVar_FrameRounding, 3.0f);
-			ImGuiEx::ScopedStyle padding(ImGuiStyleVar_FramePadding, ImVec2(28.0f, framePaddingY));
+			ImGuiEx::ScopedStyle padding(ImGuiStyleVar_FramePadding, ImVec2(24.0f, framePaddingY));
 
 			if constexpr (std::is_same<StringType, std::string>::value)
 			{
@@ -263,9 +263,9 @@ namespace Lux::ImGuiEx
 				const float framePadding = 2.0f;
 				const float outlineSpacing = 1.0f;
 				const float lineHeight = ImGui::GetTextLineHeight() + framePadding * 2.0f;
-				const ImVec2 buttonSize = { lineHeight + 2.0f, lineHeight };
+				const ImVec2 buttonSize = { ImGui::GetFontSize(), lineHeight };
 				const bool stacked =
-					size.x < 3.0f * (buttonSize.x + ImGui::GetFontSize() * 4.0f + outlineSpacing);
+					size.x < 3.0f * (buttonSize.x + ImGui::GetFontSize() * 2.5f + outlineSpacing);
 				const float axisWidth = stacked ? size.x : (size.x - outlineSpacing * 2.0f) / 3.0f;
 				const float inputItemWidth = std::max(1.0f, axisWidth - buttonSize.x - outlineSpacing);
 

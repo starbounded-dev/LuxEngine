@@ -26,8 +26,8 @@ namespace Lux {
 
 		// Rendered previews (materials, images) sit inset in the tile with rounded corners; type
 		// icons keep the tighter square layout they were drawn for.
-		constexpr float k_GridThumbnailPadding = 10.0f;
-		constexpr float k_GridThumbnailRounding = 6.0f;
+		constexpr float k_GridThumbnailPadding = 4.0f;
+		constexpr float k_GridThumbnailRounding = 3.0f;
 		constexpr float k_ListThumbnailRounding = 3.0f;
 
 		// Thumbnails are stored bottom-up, hence the flipped V.
@@ -68,7 +68,7 @@ namespace Lux {
 		if (context->IsListView())
 		{
 			// ---- Compact list row: small icon, name, type ----
-			const float rowHeight = ImGui::GetFrameHeight() + 6.0f;
+			const float rowHeight = ImGui::GetFrameHeight();
 			// At least a pixel wide: InvisibleButton asserts on a zero size.
 			const float rowWidth = std::max(1.0f, ImGui::GetContentRegionAvail().x);
 
@@ -81,16 +81,15 @@ namespace Lux {
 
 			if (isSelected)
 			{
-				drawList->AddRectFilled(itemRect.Min, itemRect.Max, Colors::Theme::selectionMuted, 3.0f);
-				drawList->AddRect(itemRect.Min, itemRect.Max, Colors::Theme::accent, 3.0f, 0, 1.0f);
+				drawList->AddRectFilled(itemRect.Min, itemRect.Max, Colors::Theme::selectionMuted);
 			}
 			else if (hovered)
 			{
-				drawList->AddRectFilled(itemRect.Min, itemRect.Max, IM_COL32(255, 255, 255, 14), 3.0f);
+				drawList->AddRectFilled(itemRect.Min, itemRect.Max, IM_COL32(255, 255, 255, 14));
 			}
 
-			const float iconSize = rowHeight - 8.0f;
-			const ImVec2 iconMin(itemRect.Min.x + 6.0f, itemRect.Min.y + 4.0f);
+			const float iconSize = rowHeight - 4.0f;
+			const ImVec2 iconMin(itemRect.Min.x + 4.0f, itemRect.Min.y + 2.0f);
 
 			const ImRect iconRect(iconMin, ImVec2(iconMin.x + iconSize, iconMin.y + iconSize));
 			Ref<Texture2D> thumbnail = m_Type == ItemType::Asset ? context->GetItemThumbnail(m_ID) : nullptr;
@@ -106,11 +105,11 @@ namespace Lux {
 			}
 
 			const float textY = itemRect.Min.y + (rowHeight - ImGui::GetTextLineHeight()) * 0.5f;
-			const float nameX = iconMin.x + iconSize + 8.0f;
+			const float nameX = iconMin.x + iconSize + 6.0f;
 
 			if (m_IsRenaming)
 			{
-				ImGui::SetCursorScreenPos(ImVec2(nameX, itemRect.Min.y + 3.0f));
+				ImGui::SetCursorScreenPos(ImVec2(nameX, itemRect.Min.y));
 				if (m_FocusRename)
 				{
 					ImGui::SetKeyboardFocusHere();
@@ -164,17 +163,17 @@ namespace Lux {
 			{
 				if (hovered || isSelected)
 				{
-					drawList->AddRectFilled(itemRect.Min, itemRect.Max, Colors::Theme::groupHeader, 6.0f);
-					drawList->AddRect(itemRect.Min, itemRect.Max, hovered ? Colors::Theme::accent : Colors::Theme::selection, 6.0f, 0, isSelected ? 1.5f : 1.0f);
+					drawList->AddRectFilled(itemRect.Min, itemRect.Max, Colors::Theme::groupHeader, 3.0f);
+					drawList->AddRect(itemRect.Min, itemRect.Max, hovered ? Colors::Theme::accent : Colors::Theme::selection, 3.0f, 0, isSelected ? 1.5f : 1.0f);
 				}
 			}
 			else
 			{
-				drawList->AddRectFilled(thumbRect.Min, thumbRect.Max, Colors::Theme::backgroundDark, 6.0f, ImDrawFlags_RoundCornersTop);
-				drawList->AddRectFilled(infoRect.Min, infoRect.Max, Colors::Theme::groupHeader, 6.0f, ImDrawFlags_RoundCornersBottom);
+				drawList->AddRectFilled(thumbRect.Min, thumbRect.Max, Colors::Theme::backgroundDark, 3.0f, ImDrawFlags_RoundCornersTop);
+				drawList->AddRectFilled(infoRect.Min, infoRect.Max, Colors::Theme::groupHeader, 3.0f, ImDrawFlags_RoundCornersBottom);
 
 				if (hovered || isSelected)
-					drawList->AddRect(itemRect.Min, itemRect.Max, hovered ? Colors::Theme::accent : Colors::Theme::selection, 6.0f, 0, isSelected ? 1.5f : 1.0f);
+					drawList->AddRect(itemRect.Min, itemRect.Max, hovered ? Colors::Theme::accent : Colors::Theme::selection, 3.0f, 0, isSelected ? 1.5f : 1.0f);
 			}
 
 			Ref<Texture2D> thumbnail = m_Type == ItemType::Asset ? context->GetItemThumbnail(m_ID) : nullptr;

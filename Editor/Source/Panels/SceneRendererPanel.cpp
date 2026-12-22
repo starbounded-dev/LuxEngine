@@ -35,10 +35,8 @@ namespace Lux {
 		bool DrawComboProperty(const char* label, int& value, const char* const* options, int optionCount)
 		{
 			bool modified = false;
-			ImGuiEx::ShiftCursor(10.0f, 9.0f);
 			ImGuiEx::PropertyLabel(label);
 			ImGui::NextColumn();
-			ImGuiEx::ShiftCursorY(4.0f);
 			ImGui::PushItemWidth(ImGuiEx::GetPropertyItemWidth());
 
 			const int clampedValue = std::clamp(value, 0, optionCount - 1);
@@ -154,10 +152,7 @@ namespace Lux {
 		{
 			ImGui::PushID(id);
 			ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::ColorConvertU32ToFloat4(Colors::Theme::background));
-			ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
-			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f, 8.0f));
-			const bool visible = ImGui::BeginChild("##card", ImVec2(0.0f, 0.0f),
-												   ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
+			const bool visible = ImGui::BeginChild("##card", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AutoResizeY);
 			if (!visible)
 				return false;
 
@@ -173,10 +168,8 @@ namespace Lux {
 		void EndSettingsCard()
 		{
 			ImGui::EndChild();
-			ImGui::PopStyleVar(2);
 			ImGui::PopStyleColor();
 			ImGui::PopID();
-			ImGui::Dummy(ImVec2(0.0f, 6.0f));
 		}
 
 		bool ToggleRow(const char* label, bool& value)
@@ -306,23 +299,10 @@ namespace Lux {
 		const Ref<Project> project = Project::GetActive();
 		const bool canSave = project && !project->GetProjectFilePath().empty();
 		const ImGuiEx::PanelAction actions[] = {
-			{0, "Save Renderer Settings", LUX_ICON_FLOPPY_O, nullptr, canSave, false, true},
+			{0, "Save Renderer Settings", LUX_ICON_FLOPPY_O, nullptr, canSave, false, true, false, true},
 			{1, "Reset Debug Views", nullptr, nullptr, !m_DebugViewsRuntimeSuspended, false, false, true}};
-		const int action = ImGuiEx::PanelActionBar("renderer_actions", actions);
-		if (action == 0)
-			SaveProjectRendererSettings();
-		else if (action == 1)
-		{
-			if (m_OnResetDebugViews)
-				m_OnResetDebugViews();
-			else
-				ResetDebugViews(options);
-		}
-		if (m_ProjectRendererSettingsDirty)
-			ImGuiEx::PanelMessage("Unsaved renderer settings", "Save to keep these settings in the project.");
-		if (!m_SaveError.empty())
-			ImGuiEx::PanelMessage("Renderer settings were not saved", m_SaveError.c_str(), true);
-
+		const int action = ImGuiEx::PanelActionBar("renderer_actions", actions, true);
+		ImGui::SameLine();
 		const char* qualityLabels[] = {"Low", "Medium", "High", "Ultra", "Cinematic", "Custom"};
 		const int currentQuality = std::clamp(static_cast<int>(options.Quality), 0, 5);
 		ImGui::SetNextItemWidth(-1.0f);
@@ -341,6 +321,19 @@ namespace Lux {
 		}
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("Raster renderer quality (shadows, AO, reflections, AA, textures, resolution, post). Path tracing has its own selector under Path Tracing.");
+		if (action == 0)
+			SaveProjectRendererSettings();
+		else if (action == 1)
+		{
+			if (m_OnResetDebugViews)
+				m_OnResetDebugViews();
+			else
+				ResetDebugViews(options);
+		}
+		if (m_ProjectRendererSettingsDirty)
+			ImGuiEx::PanelMessage("Unsaved renderer settings", "Save to keep these settings in the project.");
+		if (!m_SaveError.empty())
+			ImGuiEx::PanelMessage("Renderer settings were not saved", m_SaveError.c_str(), true);
 		ImGui::SetNextItemWidth(-1.0f);
 		ImGuiEx::Widgets::SearchWidget<sizeof(m_SearchBuffer)>(m_SearchBuffer, "Search settings...");
 		const std::string_view query(m_SearchBuffer);
