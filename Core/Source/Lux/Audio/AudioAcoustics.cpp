@@ -939,8 +939,13 @@ namespace Lux
 				{
 					auto geometry = Ref<ReverbBackend::Geometry>::Create();
 					geometry->Generation = generation;
-					job->Error = Soundwave::Flatten(Soundwave::GeometryView(snapshots[0]->Grid, &snapshots[1]->Grid, excluded),
-						geometry->Flat, kFlatUploadBudget);
+					const Soundwave::GeometryView view(snapshots[0]->Grid, &snapshots[1]->Grid, excluded);
+					job->Error = Soundwave::Flatten(view, geometry->Flat, kFlatUploadBudget);
+					if (job->Error == Soundwave::FlatError::BudgetExceeded)
+						LUX_CORE_WARN_TAG("Audio", "Soundwave GPU geometry needs {} triangles and {} nodes ({:.1f} MiB); the upload budget is {} MiB",
+							view.GetTriangleCount(), view.GetNodeCount(),
+							(static_cast<double>(view.GetNodeCount()) * sizeof(Soundwave::FlatNode) + static_cast<double>(view.GetTriangleCount()) * (sizeof(uint32_t) + sizeof(Soundwave::FlatTriangle))) / (1024.0 * 1024.0),
+							kFlatUploadBudget / (1024 * 1024));
 					if (job->Error == Soundwave::FlatError::None)
 						job->Result = geometry;
 				}

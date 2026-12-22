@@ -18,7 +18,7 @@ The ears of the scene. Put it on the camera or on the player.
 
 ## Acoustics
 
-The engine can trace how sound travels through the level: walls muffle, rooms reverberate and doorways let sound through. **Audio Zone**, **Audio Portal** and **Audio Surface** components describe rooms, openings and what surfaces are made of. The **Audio Debugger** panel shows what the listener hears and why.
+The engine can trace how sound travels through the level: walls muffle, rooms reverberate and doorways let sound through. **Audio Zone**, **Audio Portal** and **Audio Surface** components describe rooms, openings and what surfaces are made of. The **Audio Debugger** panel shows what the listener hears and why. A detailed prop up to 4 m across is traced as its bounding box; add a **Mesh Collider** to have its exact shape traced.
 
 ## From a script
 

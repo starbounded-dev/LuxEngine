@@ -40,7 +40,26 @@ namespace Lux
 			Ref<SharedMesh> Geometry;
 			std::vector<SurfaceCapture> Surfaces;
 			uint32_t ExpectedSurfaces = 0;
+			// Set for a prop that may be traced as its bounding box (see IsBoxProxy): the shared box, and the
+			// mesh bounds it has to cover.
+			Ref<SharedMesh> ProxyBox;
+			glm::vec3 BoundsMin{0}, BoundsMax{0};
 		};
+		// A detailed prop without a collider is traced as its bounding box: reverb is a room average, and a few
+		// thousand instanced primitives otherwise expand past the GPU upload budget (and slow the CPU solve).
+		// Rooms and level meshes are larger than this; a Mesh Collider keeps any mesh exact.
+		constexpr uint32_t k_BoxProxyMinTriangles = 128;
+		constexpr float k_BoxProxyMaxExtent = 4.0f; // metres
+		bool IsBoxProxy(const MeshCapture& capture)
+		{
+			if (!capture.ProxyBox || capture.Surfaces.empty())
+				return false;
+			const glm::mat4& world = capture.Description.Transform;
+			const glm::vec3 size = (capture.BoundsMax - capture.BoundsMin) *
+				glm::vec3(glm::length(glm::vec3(world[0])), glm::length(glm::vec3(world[1])), glm::length(glm::vec3(world[2])));
+			// A flat mesh has no box to stand in for it.
+			return glm::all(glm::greaterThan(size, glm::vec3(0.01f))) && glm::all(glm::lessThanEqual(size, glm::vec3(k_BoxProxyMaxExtent)));
+		}
 		Soundwave::Position Position(glm::vec3 point)
 		{
 			return {point.x,point.y,point.z};
@@ -133,7 +152,8 @@ namespace Lux
 					}
 					if (input.Portal && input.Open >= 1)
 						continue;
-					auto geometry = capture->Geometry;
+					const bool boxProxy = !input.Portal && IsBoxProxy(*capture);
+					auto geometry = boxProxy ? capture->ProxyBox : capture->Geometry;
 					if (!geometry || !geometry->Prepare(error))
 					{
 						error = std::format("{} for asset {} on entity {}", error.empty() ? "missing shared mesh" : error,
@@ -144,7 +164,10 @@ namespace Lux
 					instance.Geometry = geometry;
 					instance.Description.Instance = input.Entity;
 					instance.Description.Portal = input.Portal;
-					const auto world = input.Portal ? AudioGeometrySystem::PortalTransform(input) : input.Transform;
+					auto world = input.Portal ? AudioGeometrySystem::PortalTransform(input) : input.Transform;
+					if (boxProxy) // the box spans -1..1
+						world = world * glm::translate(glm::mat4(1.0f), (capture->BoundsMin + capture->BoundsMax) * 0.5f) *
+							glm::scale(glm::mat4(1.0f), (capture->BoundsMax - capture->BoundsMin) * 0.5f);
 					for (uint32_t c = 0; c < 4; ++c)
 						for (uint32_t r = 0; r < 4; ++r)
 							instance.Description.LocalToWorld[c*4+r] = world[c][r];
@@ -160,6 +183,8 @@ namespace Lux
 						output.Portals.push_back(portal);
 						instance.Description.Materials.push_back({0,portal.Material});
 					}
+					else if (boxProxy)
+						instance.Description.Materials.push_back({0,capture->Surfaces.front().Material});
 					else
 					{
 						for (const auto& surface : capture->Surfaces)
@@ -350,6 +375,35 @@ namespace Lux
 						shared->ExpectedSurfaces = next->ExpectedSurfaces;
 					}
 					next->Geometry = shared;
+					// Only geometry gathered by itself is simplified: a collider asks for this mesh as it is.
+					if (automatic && entry.Mesh)
+					{
+						uint32_t triangles = 0;
+						glm::vec3 lower(std::numeric_limits<float>::max()), upper(std::numeric_limits<float>::lowest());
+						for (const auto& surface : next->Surfaces)
+						{
+							triangles += surface.IndexCount / 3;
+							const AABB& bounds = entry.Mesh->GetSubmeshes()[surface.Index].BoundingBox;
+							for (uint32_t corner = 0; corner < 8; ++corner)
+							{
+								const glm::vec3 point(surface.Transform * glm::vec4(corner & 1 ? bounds.Max.x : bounds.Min.x,
+									corner & 2 ? bounds.Max.y : bounds.Min.y, corner & 4 ? bounds.Max.z : bounds.Min.z, 1.0f));
+								lower = glm::min(lower, point);
+								upper = glm::max(upper, point);
+							}
+						}
+						if (triangles > k_BoxProxyMinTriangles)
+						{
+							if (!m_Data->PortalMesh)
+							{
+								m_Data->PortalMesh = Ref<SharedMesh>::Create();
+								m_Data->PortalMesh->Box = true;
+							}
+							next->ProxyBox = m_Data->PortalMesh;
+							next->BoundsMin = lower;
+							next->BoundsMax = upper;
+						}
+					}
 				}
 				entry.Capture = next;
 				dirty[input.Mode == AcousticGeometryMode::Dynamic ? 1 : 0] = true;
