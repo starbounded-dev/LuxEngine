@@ -17,7 +17,7 @@ Every box must be ticked before this can merge: the "PR checklist" check fails u
 - [ ] **Tests:** the headless suites this touches pass (`ctest` for `tests/audio/native`, `tests/audio/run.py`, `tests/audio/run_managed.py`, `tests/rendering`, `tests/runtime`), and new behaviour has a test or a golden scene
 - [ ] **Rendering:** golden scenes are unchanged, or the new references are accepted and the reason is below (or: no rendering change)
 - [ ] **Standing rules:** nothing new a game maker has to install besides the .NET SDK
-- [ ] **Docs:** the README ("What works today", "Honest limitations"), `docs/Editor/` and the in-editor help match the new behaviour (or: no user-visible change)
+- [ ] **Docs:** I re-read the README ("What works today", "Roadmap") against this change; it, `docs/Editor/` and the in-editor help match the new behaviour (or: no user-visible change)
 
 ## When it applies
 

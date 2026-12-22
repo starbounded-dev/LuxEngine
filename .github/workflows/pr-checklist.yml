@@ -2,7 +2,8 @@ name: PR checklist
 
 # Fails while any box under "## Required" in the pull request description is
 # unticked. Branch protection requires this job, so the checklist in
-# .github/pull_request_template.md has to be completed before a merge.
+# .github/pull_request_template.md has to be completed before a merge. Also fails
+# when tools/check_readme.py finds the README out of date.
 
 on:
   pull_request:
@@ -17,6 +18,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # Versions, license and links the README quotes. Lives in this job because
+      # branch protection already requires it.
+      - name: Check the README
+        run: python3 tools/check_readme.py
+
       - name: Check the Required section
         env:
           # Passed through the environment, never interpolated into the
