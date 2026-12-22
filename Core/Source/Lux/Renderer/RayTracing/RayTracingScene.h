@@ -102,7 +102,6 @@ namespace Lux {
 
 		struct PathTraceInstanceLists
 		{
-			std::vector<uint32_t> CutoutTextureSlots;
 			std::vector<uint32_t> MeshEmitterIndices;
 			bool HasCutouts = false;
 		};
@@ -123,7 +122,6 @@ namespace Lux {
 			void Clear()
 			{
 				m_Instances.clear();
-				m_PathTrace.CutoutTextureSlots.clear();
 				m_PathTrace.MeshEmitterIndices.clear();
 				m_PathTrace.HasCutouts = false;
 				m_HasUntrackedMaterial = false;

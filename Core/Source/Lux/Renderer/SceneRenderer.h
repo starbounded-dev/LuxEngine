@@ -323,6 +323,10 @@ namespace Lux {
 		// the project, off by default, and the raster renderer is untouched while it is off (RayTracing/PathTracePass.cpp).
 		bool     EnablePathTracer = false;
 		bool     PathTracerReconstruction = false;
+		// Fast path tracing: each frame traces one pixel of every 4x4 block, samples follow their surfaces when the camera or the scene
+		// moves, and a G-buffer guided filter hides the noise until a pixel has enough samples of its own. A still view converges to the
+		// same image as with this off. Perspective cameras, scenes without refractive glass; debug, diff and the experimental modes trace every pixel.
+		bool     PathTracerFast = true;
 		// Use the scene's baked lightmap (a sidecar written by the baker) as indirect diffuse. No effect without one.
 		bool     EnableLightmaps = true;
 		// Realtime GI: a probe volume updated by ray queries every frame (RayTracing/RealtimeGI.cpp), read as indirect diffuse.
@@ -1587,7 +1591,10 @@ namespace Lux {
 		// SceneRendererOptions::EnablePathTracer is set and the device supports ray queries.
 		struct PathTraceState;
 		struct PathTraceReconstruction;
+		struct PathTraceFast;
 		void PathTracePass();
+		// The path-traced image overwrites this frame's raster lighting, so passes that only light it can be skipped.
+		bool PathTracerCoversRaster() const;
 		// Lightmaps, Lightmaps/LightmapBake.cpp.
 		struct LightmapBakeState;
 		// Realtime GI, RayTracing/RealtimeGI.cpp.
@@ -1623,6 +1630,7 @@ namespace Lux {
 		bool EnsurePathTraceCutout();
 		void EnsurePathTraceLights();
 		Ref<PathTraceReconstruction> EnsurePathTraceReconstruction();
+		Ref<PathTraceFast> EnsurePathTraceFast();
 		bool EnsurePathTraceSER();
 		Ref<ComputePass> CreatePathTracePass(const Ref<Shader>& shader, const PathTraceReconstruction* reconstruction = nullptr);
 		// Binds the scene's radiance map (or a black cube) and its sampler to a ray-traced compute pass; returns what the push constants need.
@@ -2143,6 +2151,8 @@ namespace Lux {
 		Ref<ComputePass> m_PathTraceCutoutPass;
 		Ref<ComputePass> m_PathTraceSERPass;
 		Ref<RefCounted> m_PathTraceReconstruction;
+		Ref<RefCounted> m_PathTraceFast;
+		bool m_PathTraceFastUnavailable = false;
 		bool m_PathTraceCutoutUnavailable = false;
 		bool m_PathTraceReconstructionUnavailable = false;
 		bool m_PathTraceSERUnavailable = false;

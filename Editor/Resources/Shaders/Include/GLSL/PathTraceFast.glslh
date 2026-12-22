@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2025-2026 starbounded-dev
+
+// Shared by the two passes of the fast path tracer (PathTraceReproject.glsl, PathTraceResolve.glsl): the raster G-buffer as guides.
+#ifndef LUX_PATH_TRACE_FAST_GLSLH
+#define LUX_PATH_TRACE_FAST_GLSLH
+
+#include <Buffers.glslh>
+
+layout(set = 1, binding = 209) uniform texture2D u_PTFDepth;      // device depth, reverse Z: 0 = sky
+layout(set = 1, binding = 210) uniform texture2D u_PTFNormal;     // view space
+layout(set = 1, binding = 211) uniform texture2D u_PTFBaseColor;
+layout(set = 1, binding = 212) uniform texture2D u_PTFMetalRough; // x metalness, y roughness
+
+vec3 PTFViewPosition(ivec2 pixel, ivec2 size, float deviceDepth)
+{
+	// Perspective only, which is all the fast mode runs with.
+	const vec2 uv = (vec2(pixel) + 0.5) / vec2(size);
+	const vec2 ndc = vec2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+	const mat4 projection = u_Camera.ProjectionMatrix;
+	const float depth = LinearizeDeviceDepth(deviceDepth);
+	return vec3((ndc + vec2(projection[2][0], projection[2][1])) / vec2(projection[0][0], projection[1][1]) * depth, -depth);
+}
+
+// What radiance is divided by before it is blurred or moved, so textures stay sharp: roughly the surface's total reflectance.
+vec3 PTFReflectance(vec3 baseColor, float metal)
+{
+	return max(baseColor + 0.04 * (1.0 - metal), vec3(0.02));
+}
+
+#endif

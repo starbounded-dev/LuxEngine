@@ -263,3 +263,29 @@ imported materials from disk in a second run.
 
 Open follow-ups cover isolated probe-leak evidence (#225), the Dist lightmap export
 (#226), and the Debug and Dist configuration sweep (#228).
+
+### Fast path tracing (2026-12-22)
+
+`PathTracerFast` (on by default, "Fast Path Tracing" in the panel, `PTFast=1` in golden captures, where it defaults to off) makes the
+path tracer interactive without changing what a still view converges to:
+
+- Each frame traces one pixel of every 4x4 block, with one shadow ray per bounce after the first hit (to a light or to the sky).
+- When the camera moves, `PathTraceReproject.glsl` moves the accumulated samples to where their surfaces are now instead of clearing them.
+  At most 48 samples are carried (4 when the scene changed, fewer on smooth surfaces, whose reflections move with the viewer).
+- `PathTraceResolve.glsl` fills and denoises with an edge-aware a-trous filter guided by the raster G-buffer. It fades out between 64 and
+  1,024 samples per pixel, so targets below 1,024 keep a light filter and higher targets end on the plain accumulated image.
+- While the path-traced image covers the frame, GTAO, deferred lighting, pre-convolution and SSR are skipped (also with the fast mode off).
+
+CPU-written storage buffers also moved from system memory to CPU-visible video memory (`DEVICE_UPLOAD`): every ray hit used to read its material
+row over PCIe. That alone took the path tracing pass from 27.8 to 16.9 ms, and it speeds up the raster G-buffer pass too.
+
+RTX 4070 Ti, Release, Sponza (`NewSceneSystem`, 12 bounces, one point light and an HDR sky), median frame while samples are still being traced:
+
+| Size | Before | Fast, still | Fast, camera moving |
+|---|---|---|---|
+| 1920x1080 | 38.1 ms (26 fps) | 4.2 ms (237 fps) | not measured |
+| 1280x720 | 9.3 ms (107 fps), buffer fix already in | 2.4 ms (414 fps) | 2.8 ms (352 fps) |
+
+**Limits:** scenes with refractive glass, orthographic cameras, the diff and debug views, adaptive sampling, ReSTIR DI, ray sorting, SER and Ray
+Reconstruction trace every pixel as before. The first frames show soft blotches in dark indirect light. A moving object's own
+shadow and reflections lag by a few frames.

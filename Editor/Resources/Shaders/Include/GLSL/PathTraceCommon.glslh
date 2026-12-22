@@ -80,6 +80,9 @@ float g_InitialConeAngle = 0.002;
 // Set by PathTrace.glsl when ReSTIR DI supplies the first hit's direct light (and then BSDF-sampled light hits from that hit are not counted).
 bool g_UseExternalDirect = false;
 vec3 g_ExternalDirect = vec3(0.0);
+// Set by the fast path tracer: after the first hit, one shadow ray goes to a light or to the sky (each half the time, counted
+// double) and Russian roulette starts a bounce earlier. The mean stays the same.
+bool g_CheapBounces = false;
 
 // uvFootprint: the ray cone's width at the hit expressed in uv units (width / cos * uv-per-world).
 vec4 PTSampleMaterialTexture(uint index, vec2 uv, float uvFootprint)
@@ -1681,8 +1684,13 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 
 		vec3 V = -dir;
 		g_NEERefractiveBudget = maxBounces - bounce;
-		radiance += throughput * (bsdfScale * ((g_UseExternalDirect && bounce == 0u) ? g_ExternalDirect : DirectLight(s, V, bounce == maxBounces)));
-		radiance += throughput * bsdfScale * EnvironmentDirectLight(s, V, bounce == maxBounces);
+		const bool oneShadowRay = g_CheapBounces && bounce > 0u && SamplesEnvironment() && u_Push.Counts.x > 0u;
+		const bool towardLight = !oneShadowRay || Rand() < 0.5;
+		const float directScale = oneShadowRay ? 2.0 * bsdfScale : bsdfScale;
+		if (towardLight)
+			radiance += throughput * (directScale * ((g_UseExternalDirect && bounce == 0u) ? g_ExternalDirect : DirectLight(s, V, bounce == maxBounces)));
+		if (!oneShadowRay || !towardLight)
+			radiance += throughput * directScale * EnvironmentDirectLight(s, V, bounce == maxBounces);
 		g_NEERefractiveBudget = 0u;
 
 		if (bounce == maxBounces)
@@ -1707,7 +1715,7 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 		prevPdf = pdf;
 
 		// Russian roulette after a few bounces.
-		if (bounce >= 2u)
+		if (bounce >= (g_CheapBounces ? 1u : 2u))
 		{
 			float p = clamp(max(throughput.r, max(throughput.g, throughput.b)), 0.05, 0.95);
 			if (Rand() > p)

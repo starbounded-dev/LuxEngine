@@ -259,7 +259,6 @@ namespace Lux {
 		const auto& materialRows = materialScene.GetMaterials();
 		auto& instances = snapshot.m_Instances;
 		auto* pathTrace = collectCutouts ? &snapshot.m_PathTrace : nullptr;
-		std::bitset<BindlessTextureTable::MaxCapacity> seenCutoutSlots;
 		for (const StaticMeshRenderProxy* proxy : scene->GetStaticMeshProxies())
 		{
 			if (!proxy || !proxy->Visible || !proxy->MeshSource || !proxy->StaticMesh)
@@ -359,15 +358,7 @@ namespace Lux {
 				if (pathTrace)
 				{
 					if (input.AlphaTested)
-					{
 						pathTrace->HasCutouts = true;
-						const uint32_t slot = materialRows[input.MaterialID].TextureIndices.x;
-						if (slot < seenCutoutSlots.size() && !seenCutoutSlots[slot])
-						{
-							seenCutoutSlots[slot] = true;
-							pathTrace->CutoutTextureSlots.push_back(slot);
-						}
-					}
 					else if (collectMeshEmitters && input.IsSampleableEmitter())
 						pathTrace->MeshEmitterIndices.push_back(static_cast<uint32_t>(instances.size() - 1));
 				}

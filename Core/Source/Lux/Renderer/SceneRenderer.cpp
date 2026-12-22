@@ -517,6 +517,8 @@ namespace Lux {
 			"RTTLASBuild",
 			"RTTLASRefit",
 			"RTPathTrace",
+			"RTPathTraceReproject",
+			"RTPathTraceResolve",
 			"RTShadowsPass",
 			"RTVisibilityFilter",
 			"RTCausticsPass",
@@ -10051,6 +10053,8 @@ namespace Lux {
 		ScopedCPUProfile cpuProfile(*this, "DeferredLightingPass");
 		if (!m_DeferredLightingPass || !m_DeferredLightingMaterial)
 			return;
+		if (PathTracerCoversRaster())
+			return;
 
 		BeginProfiledGPU("DeferredLightingPass");
 		Renderer::BeginRenderPass(m_CommandBuffer, m_DeferredLightingPass);
@@ -10396,6 +10400,8 @@ namespace Lux {
 		ScopedCPUProfile cpuProfile(*this, "GTAO");
 		if (!m_Options.EnableGTAO || !m_GTAOComputePass || !m_GTAOOutputImage)
 			return;
+		if (PathTracerCoversRaster())
+			return;
 
 		BeginProfiledGPU("GTAO");
 		Renderer::BeginComputePass(m_CommandBuffer, m_GTAOComputePass);
@@ -10410,6 +10416,8 @@ namespace Lux {
 	{
 		ScopedCPUProfile cpuProfile(*this, "GTAO-Denoise");
 		if (!m_Options.EnableGTAO || !m_GTAODenoisePass[0] || !m_GTAODenoisePass[1] || !m_GTAOOutputImage)
+			return;
+		if (PathTracerCoversRaster())
 			return;
 
 		const uint32_t denoisePasses = (uint32_t)glm::max(m_Options.GTAODenoisePasses, 0);
@@ -10495,6 +10503,8 @@ namespace Lux {
 		ScopedCPUProfile cpuProfile(*this, "AOComposite");
 		if (!m_AOCompositePass || !m_AOCompositeMaterial || !m_GTAOFinalImage)
 			return;
+		if (PathTracerCoversRaster())
+			return;
 
 		if (m_AOPassInputsDirty)
 			RebakeAOPassInputs();
@@ -10550,6 +10560,8 @@ namespace Lux {
 	{
 		ScopedCPUProfile cpuProfile(*this, "PreConvolution");
 		if (!(SSRActive() || m_FrameHasRefraction) || !m_PreConvolutionComputePass || !m_PreConvolutedTexture.Texture || m_PreConvolutionMaterials.empty())
+			return;
+		if (PathTracerCoversRaster())
 			return;
 
 		struct PreConvolutionComputePushConstants
@@ -10626,6 +10638,8 @@ namespace Lux {
 		ScopedCPUProfile cpuProfile(*this, "SSR");
 		if (!SSRActive() || !m_SSRPass || !m_SSRImage)
 			return;
+		if (PathTracerCoversRaster())
+			return;
 
 		SSROptionsUB ssrOptions = m_SSROptions;
 		m_Options.SSRResolutionScale = GetSSRQualityResolutionScale(m_Options.SSRQuality);
@@ -10651,6 +10665,8 @@ namespace Lux {
 	{
 		ScopedCPUProfile cpuProfile(*this, "SSRComposite");
 		if (!SSRActive() || !m_SSRCompositePass || !m_SSRCompositeMaterial)
+			return;
+		if (PathTracerCoversRaster())
 			return;
 
 		// The composite is a straight upsampling sample of the SSR buffer, matching Hazel.

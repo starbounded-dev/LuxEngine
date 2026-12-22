@@ -142,7 +142,7 @@ namespace Lux {
 		NRIBuffer(const NRIBuffer&) = delete;
 		NRIBuffer& operator=(const NRIBuffer&) = delete;
 
-		// Any thread. Memory: HOST_UPLOAD for CPUAccess::Write, HOST_READBACK for Read, DEVICE
+		// Any thread. Memory for CPUAccess::Write: DEVICE_UPLOAD for storage buffers, else HOST_UPLOAD; HOST_READBACK for Read, DEVICE
 		// otherwise. Empty, and logged, when NRI fails to create it.
 		static NRIBuffer Create(const RHIBufferDesc& desc);
 
