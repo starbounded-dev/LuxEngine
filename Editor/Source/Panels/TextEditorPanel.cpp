@@ -200,6 +200,8 @@ namespace Lux
 		doc.Editor.SetAutoIndentEnabled(true);
 		doc.Editor.SetLanguage(TextEditor::Language::Cpp());
 		auto palette = doc.Editor.GetPalette();
+		palette[static_cast<size_t>(TextEditor::Color::background)] = Colors::Theme::backgroundDark;
+		palette[static_cast<size_t>(TextEditor::Color::cursor)] = Colors::Theme::accent;
 		palette[static_cast<size_t>(TextEditor::Color::lineNumber)] = Colors::Theme::textCaption;
 		palette[static_cast<size_t>(TextEditor::Color::currentLineNumber)] = Colors::Theme::textBrighter;
 		doc.Editor.SetPalette(palette);
@@ -620,7 +622,7 @@ namespace Lux
 		if (ImGui::BeginChild("beam_problems", {0.0f, height}, ImGuiChildFlags_Borders))
 		{
 			const bool building = m_Build.IsRunning();
-			ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(building ? Colors::Theme::textCaption : (m_BuildFailed ? Colors::Theme::titlebarRed : Colors::Theme::titlebarGreen)),
+			ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(building ? Colors::Theme::textCaption : (m_BuildFailed ? Colors::Theme::textError : Colors::Theme::signal)),
 				"%s %s", building ? LUX_ICON_COGS : (m_BuildFailed ? LUX_ICON_TIMES_CIRCLE : LUX_ICON_CHECK), m_BuildStatus.c_str());
 			ImGui::SameLine();
 			if (building)
@@ -1184,12 +1186,7 @@ namespace Lux
 		const ImGuiTabBarFlags flags = ImGuiTabBarFlags_Reorderable | ImGuiTabBarFlags_FittingPolicyScroll
 			| ImGuiTabBarFlags_AutoSelectNewTabs | ImGuiTabBarFlags_TabListPopupButton;
 
-		ImGuiEx::ScopedColourStack tabColours(
-			ImGuiCol_Tab, Colors::Theme::backgroundDark,
-			ImGuiCol_TabHovered, Colors::Theme::backgroundPopup,
-			ImGuiCol_TabSelected, Colors::Theme::groupHeader,
-			ImGuiCol_TabDimmed, Colors::Theme::backgroundDark,
-			ImGuiCol_TabDimmedSelected, Colors::Theme::groupHeader);
+		const auto tabColours = ImGuiEx::PanelTabColours();
 
 		if (!ImGui::BeginTabBar("##beam_tabs", flags))
 			return;

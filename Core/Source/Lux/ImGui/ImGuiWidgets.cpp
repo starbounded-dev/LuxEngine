@@ -206,7 +206,7 @@ namespace Lux::ImGuiEx
 
 				ImGui::PushItemFlag(ImGuiItemFlags_NoNav, searching);
 
-				if (ImGui::Button("CLEAR", { ImGui::GetWindowWidth(), 0.0f }))
+				if (ImGui::Button("Clear", { ImGui::GetWindowWidth(), 0.0f }))
 				{
 					*cleared = true;
 					modified = true;
@@ -312,7 +312,7 @@ namespace Lux::ImGuiEx
 
 				ImGui::PushItemFlag(ImGuiItemFlags_NoNav, searching);
 
-				if (ImGui::Button("CLEAR", { ImGui::GetWindowWidth(), 0.0f }))
+				if (ImGui::Button("Clear", { ImGui::GetWindowWidth(), 0.0f }))
 				{
 					*cleared = true;
 					selected = -1;

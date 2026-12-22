@@ -151,12 +151,15 @@ namespace Lux::ImGuiEx
 		ScopedID scope(id);
 		const auto& history = state.History;
 		const size_t count = history.Size();
-		ImGui::TextWrapped("%s | %zu samples | Budget %.2f ms (%.0f fps)",
-						   state.Paused	  ? "Paused history"
-						   : state.Follow ? "Following live"
-										  : "Inspecting; history still records",
-						   count, state.BudgetMs, 1000.0f / state.BudgetMs);
-		ImGui::TextWrapped("CPU: %s. GPU: scene command buffer. Other panel metrics remain live.", cpuSource);
+		ImGui::BeginDisabled();
+		ImGui::TextWrapped("%s, %zu samples, budget %.2f ms",
+						   state.Paused	  ? "Paused"
+						   : state.Follow ? "Live"
+										  : "Inspecting, still recording",
+						   count, state.BudgetMs);
+		ImGui::EndDisabled();
+		if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled))
+			ImGui::SetTooltip("CPU: %s. GPU: scene command buffer.\nPausing stops this graph only.", cpuSource);
 		const float width = ImGui::GetContentRegionAvail().x;
 		const float height = ImGui::GetFontSize() * 12.0f;
 		if (width <= 1.0f)
@@ -193,9 +196,9 @@ namespace Lux::ImGuiEx
 				spec.Marker = ImPlotMarker_Circle;
 				spec.MarkerSize = ImGui::GetFontSize() * 0.2f;
 			}
-			spec.LineColor = ImGui::ColorConvertU32ToFloat4(Colors::Theme::accent);
+			spec.LineColor = ImGui::ColorConvertU32ToFloat4(Colors::Theme::chartCPU);
 			ImPlot::PlotLineG("CPU", SamplePoint, &cpu, static_cast<int>(count), spec);
-			spec.LineColor = ImGui::ColorConvertU32ToFloat4(Colors::Theme::titlebarOrange);
+			spec.LineColor = ImGui::ColorConvertU32ToFloat4(Colors::Theme::chartGPU);
 			ImPlot::PlotLineG("GPU", SamplePoint, &gpu, static_cast<int>(count), spec);
 			const double budget = state.BudgetMs;
 			spec.LineColor = ImGui::ColorConvertU32ToFloat4(Colors::Theme::textCaption);

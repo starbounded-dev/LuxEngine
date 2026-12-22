@@ -34,8 +34,8 @@ The editor is a single native window built on **Dear ImGui** (docking branch) re
 engine's **Vulkan** backend. Its one `Layer` — `EditorLayer` — owns the scene(s), the viewport, the
 scene renderer, and a `PanelManager` that holds every dockable panel. Each panel is a small class
 deriving from `EditorPanel`; the manager renders them, routes events to them, and persists which
-ones are open. The look — a warm-graphite base with a single acid-lime accent, called **"Monolith,
-warmed"** — comes from one theme table (`Colors::Theme`) and a small font stack (Archivo for UI,
+ones are open. The look — near-black surfaces, hairlines and a single amber accent, from the **Lux Studio** brand
+sheet — comes from one theme table (`Colors::Theme`) and a small font stack (IBM Plex Sans for UI,
 JetBrains Mono for numbers, Bricolage Grotesque for wordmarks, FontAwesome for icons).
 
 ## How the editor starts
@@ -58,7 +58,7 @@ The next page, [Architecture](Architecture.md), walks each of these in detail.
 
 ## Conventions used across these docs
 
-- **Accent** always means the signature lime `#C8FF4D` (`Colors::Theme::accent`).
+- **Accent** always means the brand amber `#FFB224` (`Colors::Theme::accent`).
 - Code references look like `Editor/Source/EditorLayer.cpp:651` and are exact at the time of writing;
   if a line has drifted, search for the symbol named next to it.
 - "**How it was made**" sub-sections explain the design decision behind a piece so you know what is

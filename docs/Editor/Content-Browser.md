@@ -26,7 +26,7 @@ The panel is laid out top-to-bottom:
 ```
 
 - **Top bar** — flat mono breadcrumb (dim path, accent current folder, muted `/` separators) on the
-  left; a right-aligned control group: a lime **＋ New**, a **view toggle** (grid ⇄ list), a **sort**
+  left; a right-aligned control group: an accent **＋ New**, a **view toggle** (grid ⇄ list), a **sort**
   button, and an **options** (⚙) button.
 - **Filter chips** — one row of asset-type chips; the active chip gets an accent background.
 - **Left column** — a **FAVORITES** section (pinned folders) above the folder tree.
@@ -45,7 +45,7 @@ The panel is laid out top-to-bottom:
 | Switch grid ⇄ list | the view-toggle button (icon `LUX_ICON_LIST` ⇄ `LUX_ICON_TH_LARGE`) |
 | Sort | the sort button → Name / Type / Modified, Ascending / Descending |
 | Filter by type | click a filter chip (All, Meshes, Materials, Textures, Scripts, Scenes, Prefabs) |
-| Pin a favourite | right-click a folder → **Add to Favorites** (a lime ★ appears in the FAVORITES list) |
+| Pin a favourite | right-click a folder → **Add to Favorites** (an accent ★ appears in the FAVORITES list) |
 | Create an asset | **＋ New** → Folder / Scene / Material / Import |
 | Rename | select + F2 |
 | Delete | select + Delete (confirmation dialog) |
@@ -131,7 +131,7 @@ static const char* s_FilterLabels[] =
 
 - `IsFavorite(genericPath)` / `ToggleFavorite(genericPath)` search/mutate `m_Favorites` (and call
   `SaveSettings`).
-- `RenderFavorites` draws a **FAVORITES** header, then a `Selectable` per entry with a lime ★; clicking
+- `RenderFavorites` draws a **FAVORITES** header, then a `Selectable` per entry with an accent ★; clicking
   navigates via `GetDirectory(path)`; right-click removes.
 - The folder tree adds these entries through a per-folder context menu
   (`BeginPopupContextItem("##DirectoryContext")`) with **Add / Remove Favorites**

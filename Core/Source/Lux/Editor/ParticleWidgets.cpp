@@ -106,7 +106,7 @@ namespace Lux::ParticleWidgets
 			ImGui::MarkItemEdited(itemID);
 
 		ImDrawList* draw = ImGui::GetWindowDrawList();
-		draw->AddRectFilled(min, max, IM_COL32(24, 24, 28, 255), 3.0f);
+		draw->AddRectFilled(min, max, Colors::Theme::propertyField, 3.0f);
 		for (int line = 1; line < 4; line++)
 		{
 			const float y = max.y - size.y * static_cast<float>(line) / 4.0f;
@@ -128,12 +128,12 @@ namespace Lux::ParticleWidgets
 		for (uint32_t i = 0; i < curve.Count; i++)
 			points.push_back(toScreen(curve.Keys[i].T, curve.Keys[i].Value));
 		points.push_back(toScreen(1.0f, curve.Keys[curve.Count - 1].Value));
-		draw->AddPolyline(points.data(), static_cast<int>(points.size()), IM_COL32(120, 200, 255, 255), ImDrawFlags_None, 2.0f);
+		draw->AddPolyline(points.data(), static_cast<int>(points.size()), Colors::Theme::axisZ, ImDrawFlags_None, 2.0f);
 		for (uint32_t i = 0; i < curve.Count; i++)
 		{
 			const ImVec2 point = toScreen(curve.Keys[i].T, curve.Keys[i].Value);
 			const bool isSelected = static_cast<int>(i) == selected;
-			draw->AddCircleFilled(point, isSelected ? 6.0f : 4.5f, isSelected ? IM_COL32(255, 220, 90, 255) : IM_COL32(230, 235, 245, 255));
+			draw->AddCircleFilled(point, isSelected ? 6.0f : 4.5f, isSelected ? Colors::Theme::accent : IM_COL32(230, 235, 245, 255));
 			draw->AddCircle(point, isSelected ? 6.0f : 4.5f, IM_COL32(0, 0, 0, 200));
 		}
 		draw->AddRect(min, max, hovered || active ? IM_COL32(255, 255, 255, 110) : IM_COL32(255, 255, 255, 50), 3.0f);
@@ -253,7 +253,7 @@ namespace Lux::ParticleWidgets
 			const ImVec2 right = { x + markerHeight * 0.5f, barMax.y + markerHeight };
 			const glm::vec4& color = gradient.Keys[i].Color;
 			draw->AddTriangleFilled(top, left, right, packed({ color.r, color.g, color.b, 1.0f }));
-			draw->AddTriangle(top, left, right, isSelected ? IM_COL32(255, 220, 90, 255) : IM_COL32(0, 0, 0, 220), isSelected ? 2.0f : 1.0f);
+			draw->AddTriangle(top, left, right, isSelected ? Colors::Theme::accent : IM_COL32(0, 0, 0, 220), isSelected ? 2.0f : 1.0f);
 		}
 
 		if (hovered && hit >= 0)
@@ -276,29 +276,23 @@ namespace Lux::ParticleWidgets
 
 	bool PropertyCurve(const char* label, Particles::Curve& curve, float maxValue, const char* helpText)
 	{
-		ImGuiEx::ShiftCursor(10.0f, 9.0f);
 		ImGuiEx::PropertyLabel(label, helpText);
 		ImGui::NextColumn();
-		ImGuiEx::ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(ImGuiEx::GetPropertyItemWidth());
 		const bool changed = Curve(label, curve, maxValue, { ImGui::GetContentRegionAvail().x, ImGui::GetFontSize() * 6.0f });
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		ImGuiEx::Draw::Underline();
 		return changed;
 	}
 
 	bool PropertyGradient(const char* label, Particles::Gradient& gradient, const char* helpText)
 	{
-		ImGuiEx::ShiftCursor(10.0f, 9.0f);
 		ImGuiEx::PropertyLabel(label, helpText);
 		ImGui::NextColumn();
-		ImGuiEx::ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(ImGuiEx::GetPropertyItemWidth());
 		const bool changed = Gradient(label, gradient, ImGui::GetContentRegionAvail().x);
 		ImGui::PopItemWidth();
 		ImGui::NextColumn();
-		ImGuiEx::Draw::Underline();
 		return changed;
 	}
 }

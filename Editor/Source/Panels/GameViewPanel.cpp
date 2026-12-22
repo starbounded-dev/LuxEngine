@@ -10,6 +10,7 @@
 #include "Lux/Editor/EditorStack.h"
 #include "Lux/Editor/SelectionManager.h"
 #include "Lux/ImGui/AudioAccessibilityWidgets.h"
+#include "Lux/ImGui/PanelControls.h"
 #include "Lux/ImGui/ImGuiCore.h"
 #include "Lux/ImGui/ImGuiUtilities.h"
 #include "Lux/Renderer/SceneRenderer.h"
@@ -132,7 +133,7 @@ namespace Lux {
 		}
 
 		ImGuiEx::ScopedStyle windowPadding(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-		ImGui::SetNextWindowSize({800.0f, 500.0f}, ImGuiCond_FirstUseEver);
+		ImGuiEx::SetNextPanelSize(800.0f, 500.0f);
 		if (m_Viewport->BeginImGui(&isOpen))
 		{
 			// A scene with only a canvas (a menu) has no camera and still has an image: the interface over an empty frame.

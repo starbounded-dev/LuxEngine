@@ -247,7 +247,7 @@ namespace Lux
 		m_KeyboardFocus = false;
 		if (std::exchange(m_RequestFocus, false))
 			ImGui::SetNextWindowFocus();
-		ImGui::SetNextWindowSize({ 900.0f, 560.0f }, ImGuiCond_FirstUseEver);
+		ImGuiEx::SetNextPanelSize(900.0f, 560.0f);
 		if (!ImGui::Begin(m_WindowName.c_str(), &isOpen))
 		{
 			OnClose();
@@ -312,6 +312,7 @@ namespace Lux
 	void NodeCanvasPanel::UI_Tabs()
 	{
 		int closeRequest = -1;
+		const auto tabColours = ImGuiEx::PanelTabColours();
 		if (ImGui::BeginTabBar("##node_canvas_tabs", ImGuiTabBarFlags_FittingPolicyScroll | ImGuiTabBarFlags_TabListPopupButton))
 		{
 			const auto& registry = Project::GetEditorAssetManager()->GetAssetRegistry();

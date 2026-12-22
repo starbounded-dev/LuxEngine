@@ -216,7 +216,7 @@ collects, so it adds no instrumentation of its own:
 
 - **Stat chips** — FPS, frame time, CPU (main-thread work), GPU (scene) — turning red over the
   selected frame budget (30/60/120/144 fps).
-- **Frame-time graph** — CPU (lime) and GPU (orange) history overlaid, with a dashed budget line;
+- **Frame-time graph** — CPU (amber) and GPU (teal) history overlaid, with a dashed budget line;
   pausable.
 - **CPU** — the coarse `Application::PerformanceTimers` (main/render thread work & wait, script,
   physics) plus every named `ScopePerfTimer` zone (`Application::GetProfilerPreviousFrameData()`),

@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <sstream>
 #include <unordered_set>
+#include <imgui/imgui_internal.h>
 
 namespace Lux
 {
@@ -495,9 +496,16 @@ namespace Lux
 		ImGui::DockBuilderAddNode(root, ImGuiDockNodeFlags_DockSpace);
 		ImGui::DockBuilderSetNodeSize(root, size);
 		ImGuiID center = root;
-		const auto left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, 0.18f, nullptr, &center);
-		const auto right = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.24f, nullptr, &center);
-		const auto bottom = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.28f, nullptr, &center);
+		// Side panels take what their content needs, so a small screen keeps its Scene View and a large
+		// one does not stretch them.
+		const float font = ImGui::GetFontSize();
+		const auto share = [](float wanted, float whole, float most) { return whole > 0.0f ? std::min(wanted / whole, most) : most; };
+		const float leftWidth = share(font * 12.0f, size.x, 0.18f);
+		const auto left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, leftWidth, nullptr, &center);
+		const auto right = ImGui::DockBuilderSplitNode(
+			center, ImGuiDir_Right, share(font * 17.0f, size.x * (1.0f - leftWidth), 0.3f), nullptr, &center);
+		const auto bottom =
+			ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, share(font * 13.0f, size.y, 0.28f), nullptr, &center);
 		const char* dominant = id == "default.shading"	   ? "Node Canvas"
 							   : id == "default.audio"	   ? "Sound Editor"
 							   : id == "default.scripting" ? "Beam"
@@ -579,7 +587,8 @@ namespace Lux
 			m_Rebuild = false;
 		}
 		m_Docking.Prepare(root, size);
-		ImGui::DockSpace(root, size);
+		// Each tab has its own close button; the dock node's would be a second one beside it.
+		ImGui::DockSpace(root, size, ImGuiDockNodeFlags_NoCloseButton);
 		// New windows join their dock nodes after DockSpace. Select their intended
 		// tabs once those tab bars exist rather than losing the request on creation.
 		std::erase_if(m_PendingDockTabs,

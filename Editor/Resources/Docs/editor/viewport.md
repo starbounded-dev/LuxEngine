@@ -29,4 +29,8 @@ Click an object to select it; it is selected in the Scene Hierarchy as well. Dra
 | **E** | Rotate |
 | **R** | Scale |
 
-Hold **Ctrl** while dragging a gizmo to snap: half a unit when moving, 45 degrees when rotating.
+The same tools are buttons in the top left corner of the Scene View; the first one is **Select**, with
+no gizmo. A Scene View too narrow for them leaves only the keys.
+
+Hold **Ctrl** while dragging a gizmo to snap: half a unit when moving, 45 degrees when rotating. The
+**magnet** button keeps snapping on, and the gear menu changes the steps.

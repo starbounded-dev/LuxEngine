@@ -414,7 +414,7 @@ namespace Lux {
 			ed::BeginNode(node.ID);
 			ImGui::PushID(static_cast<int>(node.ID));
 			const std::string title = info ? std::string(info->Name) : node.Type;
-			ImGui::TextColored(info ? CategoryColor(info->Category) : ImVec4(1.0f, 0.3f, 0.25f, 1.0f), "%s", title.c_str());
+			ImGui::TextColored(info ? CategoryColor(info->Category) : ImGui::ColorConvertU32ToFloat4(Colors::Theme::textError), "%s", title.c_str());
 			if (!node.Parameter.empty())
 				ImGui::TextDisabled("\"%s\"", node.Parameter.c_str());
 			else if (info && !info->Modes.empty() && node.Mode >= 0 && node.Mode < static_cast<int32_t>(info->Modes.size()))
@@ -734,7 +734,7 @@ namespace Lux {
 		const MaterialGraphNodeInfo* info = MaterialGraph::FindNodeInfo(node->Type);
 		if (!info)
 		{
-			ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.35f, 1.0f), "Unknown node '%s'", node->Type.c_str());
+			ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Colors::Theme::textError), "Unknown node '%s'", node->Type.c_str());
 			return;
 		}
 

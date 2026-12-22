@@ -89,35 +89,34 @@ namespace Lux::ImGuiEx {
 
 	void PropertyLabel(const char* label, const char* helpText)
 	{
+		ShiftCursorY(ImGui::GetStyle().FramePadding.y); // onto the control's text line
 		const bool help = helpText && *helpText;
-		const float reserve = help ? ImGui::CalcTextSize("(?)").x + ImGui::GetStyle().ItemSpacing.x : 0.0f;
-		const float available = std::max(1.0f, ImGui::GetContentRegionAvail().x - reserve);
+		const float available = std::max(1.0f, ImGui::GetContentRegionAvail().x);
 		const ImVec2 textSize = ImGui::CalcTextSize(label);
 		const ImVec2 minimum = ImGui::GetCursorScreenPos();
 		const float width = std::min(textSize.x, available);
 		ImGui::Dummy({width, textSize.y});
-		ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), minimum,
-								  {minimum.x + width, minimum.y + textSize.y}, minimum.x + width, label,
-								  label + std::strlen(label), &textSize);
-		if (textSize.x > width && ImGui::BeginItemTooltip())
+		{
+			ScopedColour labelColour(ImGuiCol_Text, Colors::Theme::textCaption);
+			ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), minimum,
+									  {minimum.x + width, minimum.y + textSize.y}, minimum.x + width, label,
+									  label + std::strlen(label), &textSize);
+		}
+		if ((help || textSize.x > width) && ImGui::BeginItemTooltip())
 		{
 			ImGui::PushTextWrapPos(ImGui::GetFontSize() * 32.0f);
-			ImGui::TextUnformatted(label);
+			if (textSize.x > width)
+				ImGui::TextUnformatted(label);
+			if (help)
+				ImGui::TextUnformatted(helpText);
 			ImGui::PopTextWrapPos();
 			ImGui::EndTooltip();
-		}
-		if (help)
-		{
-			ImGui::SameLine();
-			HelpMarker(helpText);
 		}
 	}
 
 	void BeginPropertyGrid(uint32_t columns, float labelWidth, float maxControlWidth)
 	{
 		PushID();
-		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f, 8.0f));
-		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 4.0f));
 		const float width = ImGui::GetContentRegionAvail().x;
 		ImGui::Columns(columns);
 		if (columns == 2 && labelWidth > 0.0f)
@@ -136,12 +135,12 @@ namespace Lux::ImGuiEx {
 	{
 		LUX_CORE_ASSERT(!s_PropertyGridControlWidths.empty());
 		s_PropertyGridControlWidths.pop_back();
-		ImGui::Columns(1);
-		Draw::Underline();
-		ImGui::PopStyleVar(2); // ItemSpacing, FramePadding
-		ShiftCursorY(18.0f);
-		ImGui::Dummy({ 0.0f,0.0f }); // From ImGui 1.89, extending content size via SetCursorPos (which ShiftCursorY() calls), requires submission of an item. Refer ImGui::ErrorCheckUsingSetCursorPosToExtendParentBoundaries()
-
+		{
+			// The column divider still resizes; it only shows under the mouse.
+			ScopedColour divider(ImGuiCol_Separator, IM_COL32_BLACK_TRANS);
+			ImGui::Columns(1);
+		}
+		ImGui::Spacing();
 		PopID();
 	}
 
@@ -259,11 +258,9 @@ namespace Lux::ImGuiEx {
 	{
 		bool modified = false;
 
-		ShiftCursor(10.0f, 9.0f);
-		ImGui::Text(label);
+		PropertyLabel(label);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(-1);
 
 		const auto& scriptEngine = ScriptEngine::GetInstance();
@@ -284,7 +281,7 @@ namespace Lux::ImGuiEx {
 		{
 			ImGui::GetStyle().ButtonTextAlign = { 0.0f, 0.5f };
 			float width = ImGui::GetContentRegionAvail().x - settings.WidthOffset;
-			float itemHeight = 28.0f;
+			float itemHeight = ImGui::GetFrameHeight();
 
 			std::string scriptSearchPopupID = GenerateLabelID("SCRSP");
 			{
@@ -345,7 +342,6 @@ namespace Lux::ImGuiEx {
 		if (settings.AdvanceToNextColumn)
 		{
 			ImGui::NextColumn();
-			Draw::Underline();
 		}
 
 		return modified;
@@ -664,17 +660,9 @@ namespace Lux::ImGuiEx {
 
 		ImGuiStyle& style = ImGui::GetStyle();
 
-		ShiftCursor(10.0f, 9.0f);
-		ImGui::Text(label);
-
-		if (std::strlen(helpText) != 0)
-		{
-			ImGui::SameLine();
-			HelpMarker(helpText);
-		}
+		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(-1);
 
 		const float buttonSize = ImGui::GetFrameHeight();
@@ -684,7 +672,7 @@ namespace Lux::ImGuiEx {
 		ImVec2 originalButtonTextAlign = style.ButtonTextAlign;
 		{
 			ImGui::GetStyle().ButtonTextAlign = { 0.0f, 0.5f };
-			float itemHeight = 28.0f;
+			float itemHeight = ImGui::GetFrameHeight();
 
 			std::string buttonText = "Null";
 			bool valid = AssetManager::IsAssetValid(outHandle) && !AssetManager::IsAssetMissing(outHandle);
@@ -777,10 +765,8 @@ namespace Lux::ImGuiEx {
 
 		ImGuiStyle& style = ImGui::GetStyle();
 
-		ShiftCursor(10.0f, 9.0f);
-		ImGui::Text(label);
+		PropertyLabel(label);
 		ImGui::NextColumn();
-		ShiftCursorY(4.0f);
 		ImGui::PushItemWidth(-1);
 
 		const float buttonSize = ImGui::GetFrameHeight();
@@ -791,7 +777,7 @@ namespace Lux::ImGuiEx {
 		{
 			ImGui::GetStyle().ButtonTextAlign = { 0.0f, 0.5f };
 			float width = ImGui::GetContentRegionAvail().x;
-			float itemHeight = 28.0f;
+			float itemHeight = ImGui::GetFrameHeight();
 
 			std::string buttonText = "Null";
 
@@ -841,7 +827,7 @@ namespace Lux::ImGuiEx {
 		std::string arrayID = std::format("{0}FieldArray", fieldName);
 		ImGui::PushID(arrayID.c_str());
 
-		ShiftCursor(10.0f, 9.0f);
+		ImGui::AlignTextToFramePadding();
 		ImGui::Text(fieldName.data());
 		ImGui::NextColumn();
 		ImGui::NextColumn();
@@ -856,16 +842,14 @@ namespace Lux::ImGuiEx {
 			length = storage.GetLength();
 		}
 
-		ShiftCursorY(5.0f);
 
 		auto drawScalarElement = [&storage, &elementToRemove, &arrayID](std::string_view indexString, uintptr_t index, ImGuiDataType dataType, auto& data, int32_t components, const char* format)
 			{
 				ImGuiStyle& style = ImGui::GetStyle();
 
-				ShiftCursor(10.0f, 9.0f);
+				ImGui::AlignTextToFramePadding();
 				ImGui::Text(indexString.data());
 				ImGui::NextColumn();
-				ShiftCursorY(4.0f);
 				ImGui::PushItemWidth(-1);
 
 				const float buttonSize = ImGui::GetFrameHeight();
@@ -894,17 +878,15 @@ namespace Lux::ImGuiEx {
 
 				ImGui::PopItemWidth();
 				ImGui::NextColumn();
-				Draw::Underline();
 			};
 
 		auto drawStringElement = [&storage, &elementToRemove](std::string_view indexString, uintptr_t index, std::string& data)
 			{
 				ImGuiStyle& style = ImGui::GetStyle();
 
-				ShiftCursor(10.0f, 9.0f);
+				ImGui::AlignTextToFramePadding();
 				ImGui::Text(indexString.data());
 				ImGui::NextColumn();
-				ShiftCursorY(4.0f);
 				ImGui::PushItemWidth(-1);
 
 				const float buttonSize = ImGui::GetFrameHeight();
@@ -924,7 +906,6 @@ namespace Lux::ImGuiEx {
 
 				ImGui::PopItemWidth();
 				ImGui::NextColumn();
-				Draw::Underline();
 			};
 
 		for (int32_t i = 0; i < length; i++)

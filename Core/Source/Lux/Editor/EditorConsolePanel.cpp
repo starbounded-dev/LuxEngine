@@ -52,8 +52,8 @@ namespace Lux {
 
 	// Severity tints from the editor concept palette: cool blue info, warm amber warning, red error.
 	static const ImVec4 s_InfoTint = ImVec4(0.471f, 0.667f, 1.0f, 1.0f);
-	static const ImVec4 s_WarningTint = ImVec4(0.878f, 0.635f, 0.302f, 1.0f);
-	static const ImVec4 s_ErrorTint = ImVec4(0.910f, 0.329f, 0.329f, 1.0f);
+	static const ImVec4 s_WarningTint = ImGui::ColorConvertU32ToFloat4(Colors::Theme::textWarning);
+	static const ImVec4 s_ErrorTint = ImGui::ColorConvertU32ToFloat4(Colors::Theme::textError);
 
 	EditorConsolePanel::EditorConsolePanel()
 	{
@@ -137,6 +137,22 @@ namespace Lux {
 		m_VisibleMessagesDirty = true;
 	}
 
+	EditorConsolePanel::ProblemCounts EditorConsolePanel::GetProblemCounts()
+	{
+		DrainPendingMessages();
+		if (const std::pair state{m_NextMessageID, m_MessageBuffer.size()}; state != m_CountedMessages)
+		{
+			m_CountedMessages = state;
+			m_ProblemCounts = {};
+			for (const MessageRow& row : m_MessageBuffer)
+			{
+				m_ProblemCounts.Errors += (row.Message.Flags & static_cast<int16_t>(ConsoleMessageFlags::Error)) != 0;
+				m_ProblemCounts.Warnings += (row.Message.Flags & static_cast<int16_t>(ConsoleMessageFlags::Warning)) != 0;
+			}
+		}
+		return m_ProblemCounts;
+	}
+
 	void EditorConsolePanel::AppendMessage(ConsoleMessage message)
 	{
 		std::tm time{};
@@ -218,18 +234,19 @@ namespace Lux {
 			Recent
 		};
 		const ImGuiEx::PanelAction actions[] = {
-			{Clear, "Clear", LUX_ICON_TRASH, nullptr, true, false, true},
-			{Follow, "Follow latest", LUX_ICON_ARROW_DOWN, nullptr, true, m_EnableScrollToLatest},
+			{Clear, "Clear", LUX_ICON_TRASH, nullptr, true, false, true, false, true},
+			{Follow, "Follow latest", LUX_ICON_ARROW_DOWN, nullptr, true, m_EnableScrollToLatest, false, false, true},
 			{Info, "Info", LUX_ICON_INFO_CIRCLE, nullptr, true,
 			 (m_MessageFilters & static_cast<int16_t>(ConsoleMessageFlags::Info)) != 0},
 			{Warning, "Warnings", LUX_ICON_EXCLAMATION_TRIANGLE, nullptr, true,
 			 (m_MessageFilters & static_cast<int16_t>(ConsoleMessageFlags::Warning)) != 0},
 			{Error, "Errors", LUX_ICON_EXCLAMATION_CIRCLE, nullptr, true,
 			 (m_MessageFilters & static_cast<int16_t>(ConsoleMessageFlags::Error)) != 0},
-			{Tags, "Tags", LUX_ICON_TAG},
-			{Recent, "Recent searches", LUX_ICON_HISTORY},
+			{.ID = Tags, .Label = "Tags", .Icon = LUX_ICON_TAG, .IconOnly = true},
+			{.ID = Recent, .Label = "Recent searches", .Icon = LUX_ICON_HISTORY, .IconOnly = true},
 			{ClearOnPlay, "Clear on Play", nullptr, nullptr, true, m_ClearOnPlay, false, true}};
-		const int action = ImGuiEx::PanelActionBar("##log_actions", actions);
+		const bool singleRow = ImGui::GetContentRegionAvail().x >= ImGui::GetFontSize() * 38.0f;
+		const int action = ImGuiEx::PanelActionBar("##log_actions", actions, singleRow);
 		switch (action)
 		{
 		case Clear:
@@ -257,13 +274,15 @@ namespace Lux {
 		default:
 			break;
 		}
+		if (singleRow)
+			ImGui::SameLine();
 		if (m_FocusSearch)
 		{
 			ImGui::SetKeyboardFocusHere();
 			m_FocusSearch = false;
 		}
 		ImGui::SetNextItemWidth(-FLT_MIN);
-		if (ImGui::InputTextWithHint("##log_search", "Search log... (Ctrl+F)", &m_SearchQuery))
+		if (ImGui::InputTextWithHint("##log_search", "Search (Ctrl+F)", &m_SearchQuery))
 		{
 			m_VisibleMessagesDirty = true;
 			m_SearchEditTime = ImGui::GetTime();

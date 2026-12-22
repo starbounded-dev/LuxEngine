@@ -113,7 +113,7 @@ namespace Lux {
 					const AnimationGraphState& graphState = graph->States[i];
 					const bool isCurrent = state.Graph.Initialized && state.Graph.CurrentState == i;
 					Ref<Animation> stateClip = AssetManager::GetAsset<Animation>(graphState.Clip);
-					ImGui::TextColored(isCurrent ? ImVec4(0.3f, 1.0f, 0.5f, 1.0f) : ImGui::GetStyleColorVec4(ImGuiCol_Text), "%s %s  (%s, x%.2f%s)", isCurrent ? ">" : " ", graphState.Name.c_str(),
+					ImGui::TextColored(isCurrent ? ImGui::ColorConvertU32ToFloat4(Colors::Theme::signal) : ImGui::GetStyleColorVec4(ImGuiCol_Text), "%s %s  (%s, x%.2f%s)", isCurrent ? ">" : " ", graphState.Name.c_str(),
 						stateClip ? stateClip->GetName().c_str() : "no clip", graphState.Speed, graphState.Loop ? "" : ", once");
 					ImGui::PopID();
 				}
@@ -492,21 +492,26 @@ namespace Lux {
 		{
 			ImGuiEx::ScopedID id(label.c_str());
 			const float available = ImGui::GetContentRegionAvail().x;
-			const float spacing = ImGui::GetStyle().ItemSpacing.x;
-			const float buttonWidth = ImGui::GetFrameHeight();
-			const float minimumAxis = buttonWidth + ImGui::GetFontSize() * 4.5f;
-			const bool inlineLabel = available >= ImGui::GetFontSize() * 34.0f;
-			const float labelWidth = inlineLabel ? ImGui::GetFontSize() * 8.0f : 0.0f;
+			const float spacing = ImGui::GetStyle().ItemSpacing.x * 0.5f;
+			const float buttonWidth = ImGui::GetFontSize() * 0.8f;
+			// Room for "-180.00", so the label only leaves the row in a very thin panel.
+			const float minimumAxis = buttonWidth + ImGui::GetFontSize() * 2.8f;
+			const float labelColumn = ImGui::GetFontSize() * 4.4f;
+			const bool inlineLabel = available >= labelColumn + minimumAxis * 3.0f + spacing * 2.0f;
+			const float labelWidth = inlineLabel ? labelColumn : 0.0f;
+			const float labelX = ImGui::GetCursorPosX();
 			ImGui::AlignTextToFramePadding();
-			ImGui::TextUnformatted(label.c_str());
+			{
+				ImGuiEx::ScopedColour caption(ImGuiCol_Text, Colors::Theme::textCaption);
+				ImGui::TextUnformatted(label.c_str());
+			}
 			if (inlineLabel)
-				ImGui::SameLine(labelWidth);
+				ImGui::SameLine(labelX + labelWidth);
 			const float axesWidth = inlineLabel ? available - labelWidth : available;
 			const bool inlineAxes = axesWidth >= minimumAxis * 3.0f + spacing * 2.0f;
 			const float axisWidth = inlineAxes ? (axesWidth - spacing * 2.0f) / 3.0f : axesWidth;
 			constexpr const char* axes[] = {"X", "Y", "Z"};
-			constexpr ImVec4 colors[] = {
-				{0.8f, 0.1f, 0.15f, 1.0f}, {0.2f, 0.7f, 0.2f, 1.0f}, {0.1f, 0.25f, 0.8f, 1.0f}};
+			constexpr ImU32 colors[] = {Colors::Theme::axisX, Colors::Theme::axisY, Colors::Theme::axisZ};
 			uint32_t changedAxes = 0;
 			for (int axis = 0; axis < 3; ++axis)
 			{
@@ -516,7 +521,8 @@ namespace Lux {
 					ImGui::SameLine(0.0f, spacing);
 				ImGui::BeginGroup();
 				{
-					ImGuiEx::ScopedColour button(ImGuiCol_Button, colors[axis]);
+					ImGuiEx::ScopedColour axisLetter(ImGuiCol_Text, colors[axis]);
+					ImGuiEx::ScopedStyle letter(ImGuiStyleVar_FramePadding, ImVec2(0.0f, ImGui::GetStyle().FramePadding.y));
 					if (ImGui::Button(axes[axis], {buttonWidth, 0.0f}))
 					{
 						values[axis] = resetValue;
@@ -611,12 +617,16 @@ namespace Lux {
 					labelX = ImGui::GetItemRectMax().x + g.Style.ItemInnerSpacing.x;
 				}
 
+				ImGui::GetWindowDrawList()->AddLine(secRect.Min, {secRect.Max.x, secRect.Min.y}, Colors::Theme::borderSubtle);
+
+				ImGuiEx::Fonts::PushFont("BoldTitle");
 				const float labelY = secRect.Min.y + (secRect.GetHeight() - ImGui::GetTextLineHeight()) * 0.5f;
 				ImGuiEx::ScopedColour title(ImGuiCol_Text, enabled ? Colors::Theme::textBrighter
 																   : Colors::Theme::textDarker);
 				ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), {labelX, labelY},
 										  {std::max(labelX, labelRight), secRect.Max.y},
 										  std::max(labelX, labelRight), name, nullptr, nullptr);
+				ImGuiEx::Fonts::PopFont();
 			}
 
 			bool resetComponent = false;
@@ -666,7 +676,9 @@ namespace Lux {
 
 			if (open)
 			{
+				ImGui::Unindent(); // rows use the panel's full width
 				drawUI(firstComponent, entityIDs, entityIDs.size() > 1);
+				ImGui::Indent();
 				ImGui::TreePop();
 			}
 
@@ -841,14 +853,11 @@ namespace Lux {
 
 		if (m_IsWindow)
 		{
-			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
 			if (!ImGui::Begin("Scene Hierarchy", &isOpen))
 			{
 				ImGui::End();
-				ImGui::PopStyleVar();
 				return;
 			}
-			ImGui::PopStyleVar();
 		}
 
 		s_ActiveSelectionContext = m_SelectionContext;
@@ -857,22 +866,22 @@ namespace Lux {
 		m_IsHierarchyFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
 
 		const ImGuiEx::PanelAction actions[] = {
-			{0, "Create", LUX_ICON_PLUS, nullptr, m_Context != nullptr, false, true}};
-		if (ImGuiEx::PanelActionBar("##hierarchy_actions", actions) == 0)
+			{.ID = 0, .Label = "Create", .Icon = LUX_ICON_PLUS, .Enabled = m_Context != nullptr, .Primary = true, .IconOnly = true}};
+		if (ImGuiEx::PanelActionBar("##hierarchy_actions", actions, true) == 0)
 			ImGui::OpenPopup("CreateEntity");
 		if (ImGui::BeginPopup("CreateEntity"))
 		{
 			DrawEntityCreateMenu({});
 			ImGui::EndPopup();
 		}
+		ImGui::SameLine();
 		if (m_ActivateSearchWidget)
 		{
 			ImGui::SetKeyboardFocusHere();
 			m_ActivateSearchWidget = false;
 		}
 		ImGui::SetNextItemWidth(-FLT_MIN);
-		ImGui::InputTextWithHint("##hierarchy_search", "Search entities... (Ctrl+F)", &m_SearchString);
-		ImGui::Separator();
+		ImGui::InputTextWithHint("##hierarchy_search", "Search (Ctrl+F)", &m_SearchString);
 		ImGui::BeginChild("##hierarchy_entities");
 		m_VisibleEntityCount = 0;
 
@@ -933,7 +942,7 @@ namespace Lux {
 		if (!m_VisibleEntityCount)
 			ImGuiEx::PanelEmptyState(
 				"##hierarchy_empty", m_SearchString.empty() ? "No entities" : "No matching entities",
-				m_Context ? (m_SearchString.empty() ? "Use Create to add an entity."
+				m_Context ? (m_SearchString.empty() ? "Use + to add an entity."
 													: "Change the search to see other entities.")
 						  : "Open a scene to browse its entities.");
 
@@ -1323,14 +1332,35 @@ namespace Lux {
 		const auto& relationship = entity.GetComponent<RelationshipComponent>();
 		const bool hasChildren = !relationship.Children.empty();
 		const bool hasChildMatchingSearch =
+			!searchFilter.empty() &&
 			TagSearchRecursive(entity, searchFilter,
 							   static_cast<uint32_t>(m_Context->GetAllEntitiesWith<TagComponent>().size()));
 		const bool isSelected = SelectionManager::IsSelected(s_ActiveSelectionContext, entity.GetUUID());
 
-		if (!ImGuiEx::IsMatchingSearch(tag, searchFilter) && !hasChildMatchingSearch)
+		if (!searchFilter.empty() && !ImGuiEx::IsMatchingSearch(tag, searchFilter) && !hasChildMatchingSearch)
 			return;
 
 		++m_VisibleEntityCount;
+		const void* nodeID = (void*)(uint64_t)(uint32_t)entity;
+
+		// A childless row out of view only takes up its height, as ImGuiListClipper would have it. The
+		// focused row, and every row while a keyboard move looks for its target, stay real items.
+		if (const ImGuiWindow* window = ImGui::GetCurrentWindow(); !hasChildren && m_RowHeight > 0.0f)
+		{
+			const ImGuiContext& context = *GImGui;
+			const float top = window->DC.CursorPos.y;
+			if ((top > window->ClipRect.Max.y || top + m_RowHeight < window->ClipRect.Min.y) &&
+				!context.NavMoveScoringItems && !context.NavInitRequest)
+			{
+				const ImGuiID id = ImGui::GetID(nodeID);
+				if (context.NavId != id && context.ActiveId != id && !ImGui::IsPopupOpen(id, ImGuiPopupFlags_None))
+				{
+					ImGui::ItemSize(ImVec2(0.0f, m_RowHeight));
+					return;
+				}
+			}
+		}
+
 		ImGuiTreeNodeFlags flags = (isSelected ? ImGuiTreeNodeFlags_Selected : 0) | ImGuiTreeNodeFlags_OpenOnArrow;
 		flags |= ImGuiTreeNodeFlags_SpanAvailWidth;
 		if (hasChildMatchingSearch)
@@ -1338,19 +1368,42 @@ namespace Lux {
 		if (!hasChildren)
 			flags |= ImGuiTreeNodeFlags_Leaf;
 
-		// Lime selection fill + a faint hover highlight, via the tree-node header colours.
+		// Accent selection fill + a faint hover highlight, via the tree-node header colours.
 		ImGui::PushStyleColor(ImGuiCol_Header, Colors::Theme::selectionMuted);
 		ImGui::PushStyleColor(ImGuiCol_HeaderHovered, IM_COL32(255, 255, 255, 12));
 		ImGui::PushStyleColor(ImGuiCol_HeaderActive, Colors::Theme::selectionMuted);
 
 		// Empty label: the type icon and name are drawn manually below so the icon keeps its own
-		// category tint and the name turns accent-lime when selected.
-		const bool opened = ImGui::TreeNodeEx((void*)(uint64_t)(uint32_t)entity, flags, "");
+		// category tint and the name turns accent when selected.
+		const bool opened = ImGui::TreeNodeEx(nodeID, flags, "");
 		ImGui::PopStyleColor(3);
+
+		const auto drawChildren = [&]
+		{
+			if (!opened)
+				return;
+			const std::vector<UUID> childIDs = relationship.Children;
+			for (UUID childID : childIDs)
+			{
+				Entity childEntity = m_Context->GetEntityByUUID(childID);
+				if (childEntity)
+					DrawEntityNode(childEntity, searchFilter);
+			}
+			ImGui::TreePop();
+		};
+
+		// The node keeps the scroll height and keyboard navigation right; a row scrolled out of view
+		// needs nothing else unless its context menu is open.
+		if (!ImGui::IsItemVisible() && !ImGui::IsPopupOpen(ImGui::GetItemID(), ImGuiPopupFlags_None))
+		{
+			drawChildren();
+			return;
+		}
 
 		const bool rowHovered = ImGui::IsItemHovered();
 		const bool showTooltip = ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip);
 		const ImRect rowRect = ImGuiEx::GetItemRect();
+		m_RowHeight = rowRect.GetHeight();
 		ImGuiContext& g = *GImGui;
 
 		// Visibility toggle (mesh entities only): an eye at the right edge, revealed on hover or
@@ -1386,7 +1439,9 @@ namespace Lux {
 
 			const ImU32 iconColor = isSelected ? Colors::Theme::accent : iconInfo.Color;
 			const ImVec2 iconSize = ImGui::CalcTextSize(iconInfo.Glyph);
-			dl->AddText(ImVec2(iconX, centerY - iconSize.y * 0.5f), iconColor, iconInfo.Glyph);
+			// Glyph widths differ: centre them in one column so the names line up.
+			const float iconColumn = g.FontSize * 1.2f;
+			dl->AddText(ImVec2(iconX + (iconColumn - iconSize.x) * 0.5f, centerY - iconSize.y * 0.5f), iconColor, iconInfo.Glyph);
 
 			// Right-side reservations: the visibility eye (if any), then a lock badge (if locked).
 			float contentRight = hasVisToggle ? eyeRect.Min.x - 4.0f : rowRect.Max.x - 4.0f;
@@ -1397,7 +1452,7 @@ namespace Lux {
 				contentRight -= lockSize.x + 4.0f;
 			}
 
-			const float nameX = iconX + iconSize.x + g.Style.ItemInnerSpacing.x + 2.0f;
+			const float nameX = iconX + iconColumn + g.Style.ItemInnerSpacing.x;
 			const float nameRight = contentRight;
 			const ImU32 baseName = isSelected ? Colors::Theme::accent : Colors::Theme::text;
 			const bool inactive = !m_Context->IsEntityActiveInHierarchy(entity);
@@ -1571,18 +1626,7 @@ namespace Lux {
 			ImGui::EndTooltip();
 		}
 
-		if (opened)
-		{
-			const std::vector<UUID> childIDs = relationship.Children;
-			for (UUID childID : childIDs)
-			{
-				Entity childEntity = m_Context->GetEntityByUUID(childID);
-				if (childEntity)
-					DrawEntityNode(childEntity, searchFilter);
-			}
-
-			ImGui::TreePop();
-		}
+		drawChildren();
 
 		if (deleteRequested)
 		{
@@ -1781,7 +1825,6 @@ namespace Lux {
 		if (m_OpenSoundCallback && !mixed && sound && AssetManager::GetAssetType(sound) == AssetType::Sound)
 		{
 			ImGui::NextColumn();
-			ImGuiEx::ShiftCursorY(4.0f);
 			if (ImGui::SmallButton(std::format("{}  Edit Sound##edit_audio_source_sound", LUX_ICON_PENCIL).c_str()))
 				m_OpenSoundCallback(sound);
 			ImGui::NextColumn();
@@ -1808,12 +1851,6 @@ namespace Lux {
 		const bool isMultiSelect = entityIDs.size() > 1;
 		// A folder is purely organizational: no editable transform, no components to add.
 		const bool isFolder = !isMultiSelect && firstEntity.HasComponent<FolderComponent>();
-		// Inspector-wide: every input renders as a bordered, slightly-inset "field box" (the
-		// concept's .field look). Scoped RAII so it unwinds cleanly across this function's returns.
-		ImGuiEx::ScopedStyle frameBorderSize(ImGuiStyleVar_FrameBorderSize, 1.0f);
-		ImGuiEx::ScopedStyle frameRounding(ImGuiStyleVar_FrameRounding, 3.0f);
-		ImGuiEx::ScopedColour frameBg(ImGuiCol_FrameBg, Colors::Theme::backgroundDark);
-		ImGuiEx::ScopedColour frameBorder(ImGuiCol_Border, Colors::Theme::muted);
 
 		// A locked, single-selected entity is read-only in the inspector. The unlock control is drawn
 		// before the disable scope opens, so it stays clickable.
@@ -1905,8 +1942,9 @@ namespace Lux {
 					userTag = "---";
 				}
 
-				ImGui::SetNextItemWidth(-FLT_MIN);
-				if (ImGui::InputTextWithHint("##UserTag", "Tag (scripts find entities by it)", &userTag))
+				const float addWidth = isFolder ? 0.0f : ImGui::GetFontSize() * 9.0f;
+				ImGui::SetNextItemWidth(std::max(ImGui::GetFontSize() * 4.0f, ImGui::GetContentRegionAvail().x - addWidth));
+				if (ImGui::InputTextWithHint("##UserTag", "Tag", &userTag))
 				{
 					ApplyToSelection<TagComponent>(m_Context, entityIDs, [&userTag](TagComponent& component, Entity)
 					{
@@ -1914,24 +1952,22 @@ namespace Lux {
 					});
 					EditorStack::Get().MarkEntitiesEdited(entityIDs, "Set Tag");
 				}
+				ImGui::SetItemTooltip("Scripts find entities by this tag");
+			}
+			if (!isFolder)
+			{
+				ImGui::SameLine();
+				const ImGuiEx::PanelAction actions[] = {
+					{0, "Add component", LUX_ICON_PLUS, nullptr, true, false, true}};
+				if (ImGuiEx::PanelActionBar("##inspector_actions", actions) == 0)
+					ImGui::OpenPopup("AddComponentPanel");
 			}
 			if (isMultiSelect)
 			{
 				ImGuiEx::ScopedColour muted(ImGuiCol_Text, Colors::Theme::textDarker);
 				ImGui::TextWrapped("%zu entities selected", entityIDs.size());
 			}
-			if (!isFolder)
-			{
-				const ImGuiEx::PanelAction actions[] = {
-					{0, "Add component", LUX_ICON_PLUS, nullptr, true, false, true}};
-				if (ImGuiEx::PanelActionBar("##inspector_actions", actions) == 0)
-					ImGui::OpenPopup("AddComponentPanel");
-			}
 		}
-
-		ImGui::Spacing();
-		ImGui::Separator();
-		ImGui::Spacing();
 
 		ImGui::SetNextWindowSize(
 			{std::min(ImGui::GetFontSize() * 24.0f, ImGui::GetMainViewport()->WorkSize.x * 0.9f), 0.0f});
@@ -3016,7 +3052,7 @@ namespace Lux {
 				const auto& scriptEngine = ScriptEngine::GetInstance();
 				const bool valid = scriptEngine.IsValidScript(firstComponent.ScriptID);
 				if (!valid && !firstComponent.ClassName.empty())
-					ImGui::TextColored(ImVec4(0.9f, 0.2f, 0.3f, 1.0f), "Script class not found.");
+					ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Colors::Theme::textError), "Script class not found.");
 
 				if (isMultiEdit)
 					ImGui::TextDisabled("Script field editing is shown for the first selected entity.");
@@ -3028,7 +3064,7 @@ namespace Lux {
 				// controls below reflect and edit the running object rather than the stored snapshot.
 				if (m_Context && m_Context->IsRunning())
 				{
-					ImGuiEx::ScopedColour live(ImGuiCol_Text, Colors::Theme::titlebarGreen);
+					ImGuiEx::ScopedColour live(ImGuiCol_Text, Colors::Theme::signal);
 					ImGui::TextUnformatted("\xE2\x97\x8F  Live \xE2\x80\x94 editing the running instance");
 				}
 
@@ -4614,7 +4650,7 @@ namespace Lux {
 					ImGui::TextWrapped("Raw-file playback has been removed. Legacy asset %llu is preserved for migration. Create a Sound from it and assign it above.",
 						static_cast<unsigned long long>(component.LegacyAudio));
 				else if (!component.Event.IsValid() && component.Event.HasReference())
-					ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "This source names an FMOD event (%s) but no Sound, so it is silent. Create a Sound and assign it above.",
+					ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Colors::Theme::textWarning), "This source names an FMOD event (%s) but no Sound, so it is silent. Create a Sound and assign it above.",
 						component.Event.Path.empty() ? component.Event.Guid.c_str() : component.Event.Path.c_str());
 				ImGui::TextDisabled("Looping and spatialization are set on the Sound.");
 

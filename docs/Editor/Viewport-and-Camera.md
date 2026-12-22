@@ -152,10 +152,10 @@ when another tab covers the viewport). Each is a `UI_Viewport*` method in `Edito
 |---|---|---|
 | Settings | `UI_ViewportSettings` | Display-mode / grid / snap quick controls |
 | Orientation gizmo | `UI_ViewportOrientationGizmo` | The corner axis widget |
-| Selection badge | `UI_ViewportSelectionBadge` | The selected entity's name |
-| Performance HUD | `UI_ViewportPerformanceHUD` | Mono FPS/frame-time readout (toggle `m_ShowViewportPerformanceHUD`) |
+| Scene tools | `UI_ViewportTools` | Select/move/rotate/scale and the snap toggle (`EditorChrome::ToolStrip`) |
+| Performance HUD | `UI_ViewportPerformanceHUD` | Detailed readout, off by default (`m_ShowViewportPerformanceHUD`); the status bar has the main numbers |
 
-The **transport** (gizmo tool buttons + play/simulate/stop) is **not** a viewport overlay — it lives
+The **transport** (play/simulate/stop) is **not** a viewport overlay — it lives
 in the titlebar (`UI_TitlebarTransport`), centred, so it doesn't cover the scene and stays available
 even when Beam is the visible tab. Its rect is excluded from the titlebar drag zone
 (`m_TitleBarTransportRect`, via `OnTitleBarHitTest`) so the buttons stay clickable instead of
@@ -165,6 +165,6 @@ starting a window move.
 
 - **Hide an overlay:** they're already gated on `IsVisible()`; add your own condition in the
   `UI_Viewport*` method or its call site in `OnImGuiRender`.
-- **Move the transport:** edit `UI_TitlebarTransport(float titlebarWidth)` — it centres the tools and
+- **Move the transport:** edit `UI_TitlebarTransport(float titlebarWidth)` — it centres the buttons and
   records `m_TitleBarTransportRectMin/Max`. Keep the rect recording so the drag-exclusion still works.
 - **Restyle the HUD:** it uses `ImGuiEx::Fonts::PushFont("Mono")`; edit `UI_ViewportPerformanceHUD`.

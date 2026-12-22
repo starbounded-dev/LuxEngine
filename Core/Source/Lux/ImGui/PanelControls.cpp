@@ -6,6 +6,7 @@
 
 #include "Colors.h"
 #include "ImGuiUtilities.h"
+#include "Lux/Editor/FontAwesome.h"
 
 #include <imgui/imgui.h>
 
@@ -29,7 +30,7 @@ namespace Lux::ImGuiEx
 			const auto& style = ImGui::GetStyle();
 			const bool icon = action.Icon && action.Icon[0];
 			float width = icon ? ImGui::CalcTextSize(action.Icon).x : 0.0f;
-			if (!compact || !icon)
+			if (!icon || !(compact || action.IconOnly))
 			{
 				width += ImGui::CalcTextSize(action.Label).x;
 				if (icon)
@@ -38,22 +39,36 @@ namespace Lux::ImGuiEx
 			return std::max(ImGui::GetFrameHeight(), width + style.FramePadding.x * 2.0f);
 		}
 
+		float AllActionsWidth(std::span<const PanelAction> actions, float moreWidth)
+		{
+			const float gap = ImGui::GetStyle().ItemInnerSpacing.x;
+			float width = 0.0f;
+			bool overflow = false;
+			for (const auto& action : actions)
+			{
+				overflow |= action.MenuOnly;
+				if (!action.MenuOnly)
+					width += ActionWidth(action, false) + gap;
+			}
+			return std::max(0.0f, std::ceil(width + (overflow ? moreWidth : -gap)));
+		}
+
 		ActionLayout FitActions(std::span<const PanelAction> actions, float available, float moreWidth)
 		{
 			ActionLayout layout;
-			const float gap = ImGui::GetStyle().ItemSpacing.x;
-			float allWidth = 0.0f, primaryWidth = 0.0f;
+			const float gap = ImGui::GetStyle().ItemInnerSpacing.x;
+			float primaryWidth = 0.0f;
 			int count = 0, primaryCount = 0;
 			for (const auto& action : actions)
 			{
 				layout.Overflow |= action.MenuOnly;
 				if (action.MenuOnly)
 					continue;
-				allWidth += ActionWidth(action, false) + (count++ ? gap : 0.0f);
+				++count;
 				if (action.Primary)
 					primaryWidth += ActionWidth(action, false) + (primaryCount++ ? gap : 0.0f);
 			}
-			if (allWidth + (layout.Overflow ? moreWidth + (count ? gap : 0.0f) : 0.0f) <= available)
+			if (AllActionsWidth(actions, moreWidth) <= available)
 			{
 				layout.PrimaryCount = primaryCount;
 				layout.SecondaryCount = count - primaryCount;
@@ -83,11 +98,12 @@ namespace Lux::ImGuiEx
 			ScopedID id(action.ID);
 			ScopedDisable disabled(!action.Enabled);
 			ScopedColourStack colors(ImGuiCol_Button,
-									 action.Selected ? Colors::Theme::selectionMuted
-													 : Colors::Theme::backgroundDark,
+									 action.Selected || action.Primary ? Colors::Theme::button
+																	   : IM_COL32_BLACK_TRANS,
 									 ImGuiCol_ButtonHovered, Colors::Theme::backgroundHover,
 									 ImGuiCol_ButtonActive, Colors::Theme::accentTabActive, ImGuiCol_Text,
-									 action.Selected ? Colors::Theme::accent : Colors::Theme::textBrighter);
+									 action.Selected || action.Primary ? Colors::Theme::textBrighter
+																	   : Colors::Theme::textCaption);
 			const bool pressed = ImGui::Button("##action", {width, ImGui::GetFrameHeight()});
 			const ImVec2 minimum = ImGui::GetItemRectMin();
 			const ImVec2 maximum = ImGui::GetItemRectMax();
@@ -101,7 +117,7 @@ namespace Lux::ImGuiEx
 				draw->AddText(position, ImGui::GetColorU32(ImGuiCol_Text), action.Icon);
 				position.x += ImGui::CalcTextSize(action.Icon).x + style.ItemInnerSpacing.x;
 			}
-			if (!compact || !icon)
+			if (!icon || !(compact || action.IconOnly))
 				draw->AddText(position, ImGui::GetColorU32(ImGuiCol_Text), action.Label);
 			draw->PopClipRect();
 			if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
@@ -117,21 +133,27 @@ namespace Lux::ImGuiEx
 		}
 	} // namespace
 
-	int PanelActionBar(const char* id, std::span<const PanelAction> actions)
+	void SetNextPanelSize(float width, float height)
+	{
+		const ImVec2 work = ImGui::GetMainViewport()->WorkSize;
+		ImGui::SetNextWindowSize({std::min(width, work.x * 0.6f), std::min(height, work.y * 0.7f)},
+								 ImGuiCond_FirstUseEver);
+	}
+
+	int PanelActionBar(const char* id, std::span<const PanelAction> actions, bool fit)
 	{
 		int activated = -1;
 		const auto& style = ImGui::GetStyle();
-		const float padding = style.FramePadding.y;
-		ScopedStyle childPadding(ImGuiStyleVar_WindowPadding, ImVec2(padding, padding));
-		ScopedColour background(ImGuiCol_ChildBg, Colors::Theme::backgroundDark);
-		const bool visible = ImGui::BeginChild(
-			id, {0.0f, ImGui::GetFrameHeight() + padding * 2.0f}, ImGuiChildFlags_AlwaysUseWindowPadding,
-			ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+		const float fullMoreWidth = ImGui::CalcTextSize(LUX_ICON_ELLIPSIS_H).x + style.FramePadding.x * 2.0f;
+		const float width =
+			fit ? std::min(AllActionsWidth(actions, fullMoreWidth), ImGui::GetContentRegionAvail().x) : 0.0f;
+		ScopedColour background(ImGuiCol_ChildBg, IM_COL32_BLACK_TRANS);
+		const bool visible = ImGui::BeginChild(id, {width, ImGui::GetFrameHeight()}, ImGuiChildFlags_None,
+											   ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 		if (visible)
 		{
 			const float available = ImGui::GetContentRegionAvail().x;
-			const float moreWidth =
-				std::min(available, ImGui::CalcTextSize("More").x + style.FramePadding.x * 2.0f);
+			const float moreWidth = std::min(available, fullMoreWidth);
 			const ActionLayout layout = FitActions(actions, available, moreWidth);
 			int primary = 0, secondary = 0;
 			bool first = true;
@@ -144,7 +166,7 @@ namespace Lux::ImGuiEx
 				if (!shown)
 					continue;
 				if (!first)
-					ImGui::SameLine();
+					ImGui::SameLine(0.0f, style.ItemInnerSpacing.x);
 				first = false;
 				const bool compact = action.Primary && layout.CompactPrimary;
 				if (ActionButton(action, compact, ActionWidth(action, compact)))
@@ -158,7 +180,9 @@ namespace Lux::ImGuiEx
 					ImGui::SameLine(right, 0.0f);
 				else
 					ImGui::SetCursorPosX(right);
-				if (ImGui::Button("More###overflow", {moreWidth, ImGui::GetFrameHeight()}))
+				ScopedColour ghost(ImGuiCol_Button, IM_COL32_BLACK_TRANS);
+				static const std::string more = std::string(LUX_ICON_ELLIPSIS_H) + "###overflow";
+				if (ImGui::Button(more.c_str(), {moreWidth, ImGui::GetFrameHeight()}))
 					ImGui::OpenPopup("Panel actions");
 				ImGui::SetItemTooltip("More actions");
 			}

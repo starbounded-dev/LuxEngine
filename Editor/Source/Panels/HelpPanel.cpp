@@ -275,7 +275,7 @@ namespace Lux {
 			m_FocusRequested = false;
 		}
 
-		ImGui::SetNextWindowSize(ImVec2(820.0f, 600.0f), ImGuiCond_FirstUseEver);
+		ImGuiEx::SetNextPanelSize(820.0f, 600.0f);
 		if (ImGui::Begin("Help", &isOpen))
 		{
 			m_IsFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
@@ -321,11 +321,11 @@ namespace Lux {
 	{
 		bool& topics = m_SideBySide ? m_ShowTopics : m_NarrowTopics;
 		const ImGuiEx::PanelAction actions[] = {
-			{0, "Back", LUX_ICON_ARROW_LEFT, nullptr, m_HistoryIndex > 0},
-			{1, "Forward", LUX_ICON_ARROW_RIGHT, nullptr, m_HistoryIndex + 1 < m_History.size()},
-			{2, "Start page", LUX_ICON_HOME},
-			{3, "Topics", LUX_ICON_LIST, nullptr, true, topics, true}};
-		switch (ImGuiEx::PanelActionBar("##help_actions", actions))
+			{.ID = 0, .Label = "Back", .Icon = LUX_ICON_ARROW_LEFT, .Enabled = m_HistoryIndex > 0, .IconOnly = true},
+			{.ID = 1, .Label = "Forward", .Icon = LUX_ICON_ARROW_RIGHT, .Enabled = m_HistoryIndex + 1 < m_History.size(), .IconOnly = true},
+			{.ID = 2, .Label = "Start page", .Icon = LUX_ICON_HOME, .IconOnly = true},
+			{.ID = 3, .Label = "Topics", .Icon = LUX_ICON_LIST, .Selected = topics, .Primary = true, .IconOnly = true}};
+		switch (ImGuiEx::PanelActionBar("##help_actions", actions, true))
 		{
 		case 0:
 			Navigate(m_History[--m_HistoryIndex], false);
@@ -342,15 +342,15 @@ namespace Lux {
 		default:
 			break;
 		}
+		ImGui::SameLine();
 		if (m_FocusSearch)
 		{
 			ImGui::SetKeyboardFocusHere();
 			m_FocusSearch = false;
 		}
 		ImGui::SetNextItemWidth(-FLT_MIN);
-		if (ImGui::InputTextWithHint("##help_search", "Search the manual... (Ctrl+F)", &m_Search))
+		if (ImGui::InputTextWithHint("##help_search", "Search (Ctrl+F)", &m_Search))
 			topics = true;
-		ImGui::Separator();
 	}
 
 	void HelpPanel::UI_TopicList()
@@ -407,7 +407,7 @@ namespace Lux {
 				const std::string_view name = SectionName(topic.Section);
 				ImGui::Spacing();
 				ImGuiEx::ScopedColour heading(ImGuiCol_Text, Colors::Theme::textDarker);
-				ImGui::TextUnformatted(Utils::String::ToUpperCopy(std::string(name)).c_str());
+				ImGui::TextUnformatted(name.data(), name.data() + name.size());
 			}
 			topicRow(topic);
 		}

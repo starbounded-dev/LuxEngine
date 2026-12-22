@@ -273,8 +273,6 @@ namespace Lux
 		const auto originalScene = m_ActiveScene;
 		const auto originalHierarchy = m_SceneHierarchyPanel;
 		const auto originalSelection = SelectionManager::GetSelections(SelectionContext::PrefabEditor);
-		const std::string originalBadgeName = m_SelectionBadgeName;
-		const std::string originalBadgeLabel = m_SelectionBadgeLabel;
 		const bool originalHUD = m_ShowViewportPerformanceHUD;
 		const bool originalCategories = m_SceneRenderer->GetOptions().ShowDebugCategories;
 		try
@@ -315,7 +313,7 @@ namespace Lux
 						m_EditorViewport->EndImGui();
 						UI_ViewportSettings();
 						UI_ViewportOrientationGizmo();
-						UI_ViewportSelectionBadge();
+						UI_ViewportTools();
 						ImGui::Render();
 					}
 					const auto* bounds = m_EditorViewport->GetBounds();
@@ -323,9 +321,15 @@ namespace Lux
 					Require(context->NavWindow == sceneWindow, "Scene View overlays stole keyboard focus");
 					for (const char* name : {"##viewport_performance_hud", "##acoustic_material_legend",
 											 "##viewport_settings_toolbar", "##viewport_orientation_gizmo",
-											 "##viewport_selection_badge"})
+											 "##viewport_tools"})
 					{
 						auto* window = ImGui::FindWindowByName(name);
+						// A Scene View too narrow for the tools beside the gear leaves them out.
+						if (size.x < 900.0f && !std::strcmp(name, "##viewport_tools"))
+						{
+							Require(!window->Active, "The scene tools were squeezed into a narrow Scene View");
+							continue;
+						}
 						Require(window && window->Active, "A Scene View overlay was not submitted");
 						Require(ImGui::FindWindowDisplayIndex(sceneWindow->RootWindowDockTree) <
 									ImGui::FindWindowDisplayIndex(window),
@@ -359,8 +363,6 @@ namespace Lux
 		m_EditorViewport = originalViewport;
 		m_ActiveScene = originalScene;
 		m_SceneHierarchyPanel = originalHierarchy;
-		m_SelectionBadgeName = originalBadgeName;
-		m_SelectionBadgeLabel = originalBadgeLabel;
 		SelectionManager::DeselectAll(SelectionContext::PrefabEditor);
 		for (UUID id : originalSelection)
 			SelectionManager::Select(SelectionContext::PrefabEditor, id);
@@ -404,7 +406,7 @@ namespace Lux
 			{
 				dpi.Apply(ImGui::GetStyle(), scale);
 				ImGui::GetStyle().FontScaleMain = scale;
-				m_TitlebarHeight = 57.0f * scale;
+				m_TitlebarHeight = k_TitlebarHeight * scale;
 				for (bool visible : {false, true})
 				{
 					for (float width : {640.0f, 958.0f, 1077.0f, 1920.0f})
@@ -451,38 +453,25 @@ namespace Lux
 						Require(hit == 0, "Native titlebar dragging swallowed a scene-control hit");
 					}
 				}
-				ImGuiID controlsID = 0, popupID = 0;
-				auto transportFrame = [&](float right)
+				const ImGuiID popupID = ImHashStr("Titlebar popup probe");
+				auto popupFrame = [&](bool open)
 				{
 					ImGui::NewFrame();
-					ImGui::SetNextWindowPos({0.0f, 0.0f});
-					ImGui::SetNextWindowSize({640.0f * scale, 500.0f * scale});
-					ImGui::Begin("Titlebar overflow probe", nullptr, ImGuiWindowFlags_NoDecoration);
-					controlsID = ImGui::GetID("Controls##titlebar_controls");
-					popupID = ImGui::GetID("##titlebar_controls_popup");
-					UI_TitlebarTransport(640.0f * scale, 350.0f * scale, right * scale);
-					ImGui::End();
+					if (open)
+						ImGui::OpenPopup(popupID);
+					if (ImGui::BeginPopupEx(popupID, ImGuiWindowFlags_None))
+					{
+						if (!open)
+							ImGui::CloseCurrentPopup();
+						ImGui::EndPopup();
+					}
 					ImGui::Render();
 				};
-				transportFrame(480.0f);
-				ImGui::ActivateItemByID(controlsID);
-				transportFrame(480.0f);
-				transportFrame(480.0f);
-				Require(ImGui::IsPopupOpen(popupID, ImGuiPopupFlags_AnyPopupLevel),
-						"Compact titlebar controls could not open by keyboard activation");
-				auto* popup = context->OpenPopupStack.back().Window;
-				Require(popup && popup->Active, "Compact titlebar controls popup was not visible");
-				m_GizmoType = -1;
-				ImGui::ActivateItemByID(popup->GetID("Move"));
-				transportFrame(480.0f);
-				Require(m_GizmoType == static_cast<int>(ImGuizmo::TRANSLATE),
-						"Compact titlebar controls could not select the Move tool");
-				ImGui::ActivateItemByID(controlsID);
-				transportFrame(480.0f);
-				transportFrame(480.0f);
+				popupFrame(true);
+				m_GizmoType = ImGuizmo::TRANSLATE;
 				KeyPressedEvent rotateKey(Key::R, 0);
 				Require(OnKeyPressed(rotateKey) && m_GizmoType == static_cast<int>(ImGuizmo::TRANSLATE),
-						"A titlebar popup key also changed the scene tool");
+						"A popup key also changed the scene tool");
 				// Pairwise discriminator for the popup guard: an unmodified key above returns true
 				// (popup navigation owns it), a Ctrl chord must return false so the Save/Undo cases
 				// stay live. Key::A is the harmless stand-in for a chord: no handler acts on it, so
@@ -490,16 +479,14 @@ namespace Lux
 				Input::UpdateKeyState(Key::LeftControl, KeyState::Pressed);
 				KeyPressedEvent ctrlChord(Key::A, 0);
 				Require(!OnKeyPressed(ctrlChord),
-						"An open titlebar popup swallowed a Ctrl chord");
+						"An open popup swallowed a Ctrl chord");
 				Require(m_GizmoType == static_cast<int>(ImGuizmo::TRANSLATE),
 						"The Ctrl chord probe leaked a scene tool change");
 				Input::UpdateKeyState(Key::LeftControl, KeyState::Released);
-				transportFrame(640.0f);
-				Require(!ImGui::IsPopupOpen(popupID, ImGuiPopupFlags_AnyPopupLevel),
-						"Widening the titlebar left an invisible controls popup open");
+				popupFrame(false);
 				OnKeyPressed(rotateKey);
 				Require(m_GizmoType == static_cast<int>(ImGuizmo::SCALE),
-						"Closing titlebar controls did not restore scene shortcuts");
+						"Closing a popup did not restore scene shortcuts");
 			}
 		}
 		catch (const std::exception& error)

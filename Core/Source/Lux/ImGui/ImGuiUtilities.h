@@ -272,7 +272,7 @@ namespace Lux::ImGuiEx {
 			const ImVec2 cursor = ImGui::GetCursorScreenPos();
 			ImGui::GetWindowDrawList()->AddLine(ImVec2(cursor.x + offsetX, cursor.y + offsetY),
 				ImVec2(cursor.x + width, cursor.y + offsetY),
-				Colors::Theme::backgroundDark, 1.0f);
+				Colors::Theme::groupHeader, 1.0f);
 
 			if (fullWidth)
 			{
@@ -410,6 +410,15 @@ namespace Lux::ImGuiEx {
 		ImGui::EndDisabled();
 	}
 
+	// Tabs inside a panel. The theme's tab colours join a docked tab to its panel, which would
+	// make the selected tab of an inner bar the least visible one.
+	inline ScopedColourStack PanelTabColours()
+	{
+		return ScopedColourStack(ImGuiCol_Tab, Colors::Theme::background, ImGuiCol_TabHovered, Colors::Theme::backgroundHover,
+								 ImGuiCol_TabSelected, Colors::Theme::button, ImGuiCol_TabDimmed, Colors::Theme::background,
+								 ImGuiCol_TabDimmedSelected, Colors::Theme::button);
+	}
+
 	typedef int OutlineFlags;
 	enum OutlineFlags_
 	{
@@ -438,17 +447,14 @@ namespace Lux::ImGuiEx {
 			}
 			else
 			{
-				drawList->AddRect(rect.Min, rect.Max, ImColor(60, 60, 60), rounding, 0, 1.5f);
+				drawList->AddRect(rect.Min, rect.Max, Colors::Theme::muted, rounding, 0, 1.5f);
 			}
 		}
 		else if ((flags & OutlineFlags_WhenHovered) && ImGui::IsItemHovered() && !ImGui::IsItemActive())
 		{
-			drawList->AddRect(rect.Min, rect.Max, ImColor(60, 60, 60), rounding, 0, 1.5f);
+			drawList->AddRect(rect.Min, rect.Max, Colors::Theme::muted, rounding, 0, 1.5f);
 		}
-		else if ((flags & OutlineFlags_WhenInactive) && !ImGui::IsItemHovered() && !ImGui::IsItemActive())
-		{
-			drawList->AddRect(rect.Min, rect.Max, ImColor(50, 50, 50), rounding, 0, 1.0f);
-		}
+		// At rest the frame's own hairline border is the outline (FrameBorderSize).
 	};
 
 

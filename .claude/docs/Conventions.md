@@ -286,6 +286,10 @@ namespace being shared): `ScopedStyle`, `ScopedColour`, `ScopedFont`, `ScopedID`
 Use those instead of paired `ImGui::Push*` / `Pop*` — an early `return` between a push and its pop is
 a corrupted style stack, and the scopes make that unrepresentable.
 
+The editor is dense. Take spacing from the theme instead of adding `ShiftCursor`, `Spacing` or a
+separator per row, and give a toolbar one row. A side panel must work at 17 font heights wide (272 px)
+on a 1366x768 screen. A property's help text goes in its label's tooltip. Floating panels take their first
+size from `SetNextPanelSize` (`PanelControls.h`), which keeps them inside a small screen.
 Widgets and layout helpers are in `ImGuiEx.h` / `ImGuiWidgets.h` (property rows, message boxes,
 collapsing headers, `ShiftCursor`, `HelpMarker`, `Draw::Underline`, …); fonts in `ImGuiFonts.h`.
 `ScopedDisable` and the `ImGuiEx::BeginDisabled`/`EndDisabled` pair follow ImGui's balanced
@@ -299,7 +303,9 @@ New reusable widgets go into `ImGuiEx`, not inline in a panel.
 caller-owned descriptors with stable integer IDs, labels, optional icons/shortcuts, enabled/selected
 state and primary/menu-only hints. The action bar returns an ID; it owns no callbacks or documents.
 It measures current font/style metrics, retains primary actions first, compacts them to icons when
-needed and exposes hidden actions in More. Use a stable child ID per bar; callers handle commands
+needed and exposes hidden actions behind the `…` button. `IconOnly` is for icons people already know
+(the label becomes the tooltip), and `fit` ends the bar at its last action so a search field can share
+the row. Use a stable child ID per bar; callers handle commands
 and keyboard shortcuts. Empty/message text wraps to the available width. These controls run on main.
 `PanelListItem` renders literal bounded selectable text with a stable caller ID. Clipped labels,
 or an optional complete tooltip, are available as wrapped hover text; the helper owns no selection.
@@ -310,7 +316,7 @@ Preview and graph Details use this contract; presentation state stays with their
 `DiagnosticPlot.h` provides `TimingHistory` (a bounded 240-sample ring), `TimingPlotState`,
 `TimingPlotControls` and `DrawTimingPlot`. Owners record existing published CPU/GPU milliseconds on
 main while visible; the helper creates no telemetry or renderer resources. GPU <= 0/nonfinite is
-missing data, represented as a gap. CPU is accent lime and GPU is titlebar orange. Pass the actual
+missing data, represented as a gap. CPU is `Theme::chartCPU` and GPU is `Theme::chartGPU`. Pass the actual
 CPU source in the caption. Pause stops recording; inspection disables live-follow before ImPlot's
 axis locking, and Fit resets the retained range. Keep audio/curve units and ownership separate.
 `ImGuiEx::DragScalar` honors keyboard activation with `ImGuiActivateFlags_PreferInput` as well
@@ -408,8 +414,11 @@ Use the named constants (`Theme::accent`, `Theme::background`, `Theme::titlebar`
 `constexpr` so a new colour means adding a constant, not a literal at the call site.
 
 `Colors::Brand` (same header) holds the brand sheet's tokens (`ground`, `line`, `ink`, `inkMuted`,
-`lux`) for brand surfaces only: the Lux mark, the startup splash, the welcome banner. Editor UI stays
-on `Theme`. Draw the mark and the dot texture with `ImGuiEx::Draw::LuxMark` / `Draw::DotGrid`
+`lux`), which `Theme` is built on. Only brand surfaces (the Lux mark, the startup splash, the welcome
+banner) use them directly; editor UI stays on `Theme`. Meaning is fixed: `accent` = selection, focus,
+primary action; `signal` = running/live/succeeded; `textWarning` / `textError` for problems; `muted` is
+a line colour, too dark for text. `Fonts::PushFont(name)` is safe in a context with its own font atlas
+(self-tests); `Fonts::Get` is not. Draw the mark and the dot texture with `ImGuiEx::Draw::LuxMark` / `Draw::DotGrid`
 (`ImGuiUtilities.h`) rather than re-deriving their geometry.
 
 ### Assets and project — `AssetManager`, `Project`

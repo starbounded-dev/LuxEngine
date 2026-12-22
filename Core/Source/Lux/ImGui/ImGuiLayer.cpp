@@ -115,27 +115,27 @@ namespace Lux {
 
 		// Configure Fonts
 		{
-			// UI text is Archivo (the Monolith mock's body face). Font add-order is significant:
+			// UI text is IBM Plex Sans. ImGui sizes are line heights (ascent + descent), so 16 is a 12 px
+			// em. Font add-order is significant:
 			// several call sites index io.Fonts->Fonts[0] (= "Bold") and Fonts[1] (= "Large"), and
-			// the named lookups ("Default"/"Medium"/...) must keep the same keys, so this block
-			// swaps Roboto -> Archivo in place without reordering or renaming.
-			ImGuiEx::FontConfiguration archivoBold;
-			archivoBold.FontName = "Bold";
-			archivoBold.FilePath = "Resources/Fonts/Archivo/static/Archivo-Bold.ttf";
-			archivoBold.Size = 18.0f;
-			ImGuiEx::Fonts::Add(archivoBold);
+			// the named lookups ("Default"/"Medium"/...) must keep the same keys.
+			ImGuiEx::FontConfiguration plexBold;
+			plexBold.FontName = "Bold";
+			plexBold.FilePath = "Resources/Fonts/IBMPlexSans/IBMPlexSans-Bold.ttf";
+			plexBold.Size = 17.0f;
+			ImGuiEx::Fonts::Add(plexBold);
 
-			ImGuiEx::FontConfiguration archivoLarge;
-			archivoLarge.FontName = "Large";
-			archivoLarge.FilePath = "Resources/Fonts/Archivo/static/Archivo-Regular.ttf";
-			archivoLarge.Size = 24.0f;
-			ImGuiEx::Fonts::Add(archivoLarge);
+			ImGuiEx::FontConfiguration plexLarge;
+			plexLarge.FontName = "Large";
+			plexLarge.FilePath = "Resources/Fonts/IBMPlexSans/IBMPlexSans-Regular.ttf";
+			plexLarge.Size = 22.0f;
+			ImGuiEx::Fonts::Add(plexLarge);
 
-			ImGuiEx::FontConfiguration archivoDefault;
-			archivoDefault.FontName = "Default";
-			archivoDefault.FilePath = "Resources/Fonts/Archivo/static/Archivo-Medium.ttf";
-			archivoDefault.Size = 15.0f;
-			ImGuiEx::Fonts::Add(archivoDefault, true);
+			ImGuiEx::FontConfiguration plexDefault;
+			plexDefault.FontName = "Default";
+			plexDefault.FilePath = "Resources/Fonts/IBMPlexSans/IBMPlexSans-Regular.ttf";
+			plexDefault.Size = 16.0f;
+			ImGuiEx::Fonts::Add(plexDefault, true);
 
 			static const ImWchar s_FontAwesomeRanges[] = { LUX_ICON_MIN, LUX_ICON_MAX, 0 };
 			ImGuiEx::FontConfiguration fontAwesome;
@@ -146,29 +146,29 @@ namespace Lux {
 			fontAwesome.MergeWithLast = true;
 			ImGuiEx::Fonts::Add(fontAwesome);
 
-			ImGuiEx::FontConfiguration archivoMedium;
-			archivoMedium.FontName = "Medium";
-			archivoMedium.FilePath = "Resources/Fonts/Archivo/static/Archivo-Medium.ttf";
-			archivoMedium.Size = 18.0f;
-			ImGuiEx::Fonts::Add(archivoMedium);
+			ImGuiEx::FontConfiguration plexMedium;
+			plexMedium.FontName = "Medium";
+			plexMedium.FilePath = "Resources/Fonts/IBMPlexSans/IBMPlexSans-Medium.ttf";
+			plexMedium.Size = 17.0f;
+			ImGuiEx::Fonts::Add(plexMedium);
 
-			ImGuiEx::FontConfiguration archivoSmall;
-			archivoSmall.FontName = "Small";
-			archivoSmall.FilePath = "Resources/Fonts/Archivo/static/Archivo-Regular.ttf";
-			archivoSmall.Size = 12.0f;
-			ImGuiEx::Fonts::Add(archivoSmall);
+			ImGuiEx::FontConfiguration plexSmall;
+			plexSmall.FontName = "Small";
+			plexSmall.FilePath = "Resources/Fonts/IBMPlexSans/IBMPlexSans-Regular.ttf";
+			plexSmall.Size = 14.0f;
+			ImGuiEx::Fonts::Add(plexSmall);
 
-			ImGuiEx::FontConfiguration archivoExtraSmall;
-			archivoExtraSmall.FontName = "ExtraSmall";
-			archivoExtraSmall.FilePath = "Resources/Fonts/Archivo/static/Archivo-Regular.ttf";
-			archivoExtraSmall.Size = 10.0f;
-			ImGuiEx::Fonts::Add(archivoExtraSmall);
+			ImGuiEx::FontConfiguration plexExtraSmall;
+			plexExtraSmall.FontName = "ExtraSmall";
+			plexExtraSmall.FilePath = "Resources/Fonts/IBMPlexSans/IBMPlexSans-Regular.ttf";
+			plexExtraSmall.Size = 12.0f;
+			ImGuiEx::Fonts::Add(plexExtraSmall);
 
-			ImGuiEx::FontConfiguration archivoBoldTitle;
-			archivoBoldTitle.FontName = "BoldTitle";
-			archivoBoldTitle.FilePath = "Resources/Fonts/Archivo/static/Archivo-SemiBold.ttf";
-			archivoBoldTitle.Size = 16.0f;
-			ImGuiEx::Fonts::Add(archivoBoldTitle);
+			ImGuiEx::FontConfiguration plexBoldTitle;
+			plexBoldTitle.FontName = "BoldTitle";
+			plexBoldTitle.FilePath = "Resources/Fonts/IBMPlexSans/IBMPlexSans-SemiBold.ttf";
+			plexBoldTitle.Size = 16.0f;
+			ImGuiEx::Fonts::Add(plexBoldTitle);
 
 			// Appended after the UI fonts so existing Fonts[] indices are unchanged. Looked up by
 			// name (ImGuiEx::Fonts::PushFont("Mono"/"Display")).
@@ -176,7 +176,7 @@ namespace Lux {
 			ImGuiEx::FontConfiguration jetBrainsMono;
 			jetBrainsMono.FontName = "Mono";
 			jetBrainsMono.FilePath = "Resources/Fonts/JetBrainsMono/JetBrainsMono-Medium.ttf";
-			jetBrainsMono.Size = 13.0f;
+			jetBrainsMono.Size = 14.0f;
 			ImGuiEx::Fonts::Add(jetBrainsMono);
 
 			// Display face for wordmarks / large headers.
@@ -199,7 +199,7 @@ namespace Lux {
 			style.Colors[ImGuiCol_WindowBg].w = 1.0f;
 		}
 		// Docked/window backgrounds sit a touch above the titlebar; use the theme's
-		// graphite surface (not a flat gray) so it stays cohesive with the palette.
+		// panel surface so it stays cohesive with the palette.
 		{
 			ImVec4 windowBg = ImGui::ColorConvertU32ToFloat4(Colors::Theme::background);
 			windowBg.w = style.Colors[ImGuiCol_WindowBg].w;
@@ -664,99 +664,90 @@ namespace Lux {
 	void ImGuiLayer::SetDarkThemeV2Colors()
 	{
 		auto& style = ImGui::GetStyle();
-		auto& colors = ImGui::GetStyle().Colors;
+		const auto set = [&style](ImGuiCol index, ImU32 colour)
+		{
+			style.Colors[index] = ImGui::ColorConvertU32ToFloat4(colour);
+		};
 
-		//========================================================
-		/// Colours
+		set(ImGuiCol_Header, Colors::Theme::groupHeader);
+		set(ImGuiCol_HeaderHovered, Colors::Theme::backgroundHover);
+		set(ImGuiCol_HeaderActive, Colors::Theme::backgroundHover);
+		set(ImGuiCol_Button, Colors::Theme::button);
+		set(ImGuiCol_ButtonHovered, Colors::Theme::backgroundHover);
+		set(ImGuiCol_ButtonActive, Colors::Theme::muted);
+		set(ImGuiCol_FrameBg, Colors::Theme::propertyField);
+		set(ImGuiCol_FrameBgHovered, Colors::Theme::propertyField);
+		set(ImGuiCol_FrameBgActive, Colors::Theme::propertyField);
 
-		// Headers
-		colors[ImGuiCol_Header] = ImGui::ColorConvertU32ToFloat4(Colors::Theme::groupHeader);
-		colors[ImGuiCol_HeaderHovered] = ImGui::ColorConvertU32ToFloat4(Colors::Theme::groupHeader);
-		colors[ImGuiCol_HeaderActive] = ImGui::ColorConvertU32ToFloat4(Colors::Theme::groupHeader);
+		// Tabs: the selected tab joins its panel, and only the focused panel carries the accent line.
+		set(ImGuiCol_Tab, Colors::Theme::titlebar);
+		set(ImGuiCol_TabHovered, Colors::Theme::backgroundHover);
+		set(ImGuiCol_TabSelected, Colors::Theme::background);
+		set(ImGuiCol_TabSelectedOverline, Colors::Theme::accent);
+		set(ImGuiCol_TabDimmed, Colors::Theme::titlebar);
+		set(ImGuiCol_TabDimmedSelected, Colors::Theme::background);
+		set(ImGuiCol_TabDimmedSelectedOverline, Colors::Theme::background);
 
-		// Buttons
-		colors[ImGuiCol_Button] = ImColor(56, 56, 56, 200);
-		colors[ImGuiCol_ButtonHovered] = ImColor(70, 70, 70, 255);
-		colors[ImGuiCol_ButtonActive] = ImColor(56, 56, 56, 150);
+		set(ImGuiCol_TitleBg, Colors::Theme::titlebar);
+		set(ImGuiCol_TitleBgActive, Colors::Theme::titlebar);
+		set(ImGuiCol_TitleBgCollapsed, Colors::Theme::titlebar);
 
-		// Frame BG
-		colors[ImGuiCol_FrameBg] = ImGui::ColorConvertU32ToFloat4(Colors::Theme::propertyField);
-		colors[ImGuiCol_FrameBgHovered] = ImGui::ColorConvertU32ToFloat4(Colors::Theme::propertyField);
-		colors[ImGuiCol_FrameBgActive] = ImGui::ColorConvertU32ToFloat4(Colors::Theme::propertyField);
+		set(ImGuiCol_ResizeGrip, Colors::Theme::borderSubtle);
+		set(ImGuiCol_ResizeGripHovered, Colors::Theme::muted);
+		set(ImGuiCol_ResizeGripActive, Colors::Theme::accent);
+		set(ImGuiCol_ScrollbarBg, Colors::Theme::background);
+		set(ImGuiCol_ScrollbarGrab, Colors::Theme::borderSubtle);
+		set(ImGuiCol_ScrollbarGrabHovered, Colors::Theme::muted);
+		set(ImGuiCol_ScrollbarGrabActive, Colors::Theme::textDarker);
 
-		// Tabs (accent-tinted so the active tab reads as "selected" on-brand)
-		colors[ImGuiCol_Tab] = ImGui::ColorConvertU32ToFloat4(Colors::Theme::titlebar);
-		colors[ImGuiCol_TabHovered] = ImGui::ColorConvertU32ToFloat4(Colors::Theme::accentTabHovered);
-		colors[ImGuiCol_TabActive] = ImGui::ColorConvertU32ToFloat4(Colors::Theme::accentTabActive);
-		colors[ImGuiCol_TabUnfocused] = ImGui::ColorConvertU32ToFloat4(Colors::Theme::titlebar);
-		colors[ImGuiCol_TabUnfocusedActive] = colors[ImGuiCol_TabHovered];
+		set(ImGuiCol_PlotHistogram, Colors::Theme::chartCPU);
+		set(ImGuiCol_PlotLines, Colors::Theme::chartCPU);
+		set(ImGuiCol_CheckMark, Colors::Theme::accent);
+		set(ImGuiCol_SliderGrab, Colors::Theme::textDarker);
+		set(ImGuiCol_SliderGrabActive, Colors::Theme::accent);
 
-		// Title
-		colors[ImGuiCol_TitleBg] = ImGui::ColorConvertU32ToFloat4(Colors::Theme::titlebar);
-		colors[ImGuiCol_TitleBgActive] = ImGui::ColorConvertU32ToFloat4(Colors::Theme::titlebar);
-		colors[ImGuiCol_TitleBgCollapsed] = ImVec4{ 0.15f, 0.1505f, 0.151f, 1.0f };
+		set(ImGuiCol_Text, Colors::Theme::text);
+		set(ImGuiCol_TextDisabled, Colors::Theme::textDarker);
+		set(ImGuiCol_TextLink, Colors::Theme::accent);
+		set(ImGuiCol_TextSelectedBg, Colors::Theme::selectionMuted);
 
-		// Resize Grip
-		colors[ImGuiCol_ResizeGrip] = ImVec4(0.91f, 0.91f, 0.91f, 0.25f);
-		colors[ImGuiCol_ResizeGripHovered] = ImVec4(0.81f, 0.81f, 0.81f, 0.67f);
-		colors[ImGuiCol_ResizeGripActive] = ImVec4(0.46f, 0.46f, 0.46f, 0.95f);
+		set(ImGuiCol_Separator, Colors::Theme::borderSubtle);
+		set(ImGuiCol_SeparatorHovered, Colors::Theme::accentSeparatorHovered);
+		set(ImGuiCol_SeparatorActive, Colors::Theme::accent);
+		set(ImGuiCol_Border, Colors::Theme::borderSubtle);
 
-		// Scrollbar
-		colors[ImGuiCol_ScrollbarBg] = ImVec4(0.02f, 0.02f, 0.02f, 0.53f);
-		colors[ImGuiCol_ScrollbarGrab] = ImVec4(0.31f, 0.31f, 0.31f, 1.0f);
-		colors[ImGuiCol_ScrollbarGrabHovered] = ImVec4(0.41f, 0.41f, 0.41f, 1.0f);
-		colors[ImGuiCol_ScrollbarGrabActive] = ImVec4(0.51f, 0.51f, 0.51f, 1.0f);
+		set(ImGuiCol_WindowBg, Colors::Theme::titlebar);
+		set(ImGuiCol_ChildBg, Colors::Theme::background);
+		set(ImGuiCol_PopupBg, Colors::Theme::backgroundPopup);
+		set(ImGuiCol_ModalWindowDimBg, Colors::Theme::backdropDim);
 
-		// Check Mark (accent so ticks pop cleanly against the deep frame bg)
-		colors[ImGuiCol_CheckMark] = ImGui::ColorConvertU32ToFloat4(Colors::Theme::accent);
+		set(ImGuiCol_TableHeaderBg, Colors::Theme::groupHeader);
+		set(ImGuiCol_TableBorderStrong, Colors::Theme::borderSubtle);
+		set(ImGuiCol_TableBorderLight, Colors::Theme::borderSubtle);
 
-		// Slider (neutral grab, accent when actively dragged)
-		colors[ImGuiCol_SliderGrab] = ImVec4(0.42f, 0.44f, 0.52f, 0.9f);
-		colors[ImGuiCol_SliderGrabActive] = ImGui::ColorConvertU32ToFloat4(Colors::Theme::accent);
+		set(ImGuiCol_DockingEmptyBg, Colors::Theme::titlebar);
+		set(ImGuiCol_DockingPreview, Colors::Theme::accentTabActive);
+		set(ImGuiCol_DragDropTarget, Colors::Theme::accent);
+		set(ImGuiCol_NavCursor, Colors::Theme::accent);
+		style.Colors[ImGuiCol_MenuBarBg] = ImVec4{ 0.0f, 0.0f, 0.0f, 0.0f };
 
-		// Text
-		colors[ImGuiCol_Text] = ImGui::ColorConvertU32ToFloat4(Colors::Theme::text);
-		colors[ImGuiCol_TextDisabled] = ImGui::ColorConvertU32ToFloat4(Colors::Theme::textDarker);
-
-		// Separator (subtle by default, accent when active/hovered)
-		colors[ImGuiCol_Separator] = ImGui::ColorConvertU32ToFloat4(Colors::Theme::backgroundDark);
-		colors[ImGuiCol_SeparatorActive] = ImGui::ColorConvertU32ToFloat4(Colors::Theme::accent);
-		colors[ImGuiCol_SeparatorHovered] = ImGui::ColorConvertU32ToFloat4(Colors::Theme::accentSeparatorHovered);
-
-		// Window Background
-		colors[ImGuiCol_WindowBg] = ImGui::ColorConvertU32ToFloat4(Colors::Theme::titlebar);
-		colors[ImGuiCol_ChildBg] = ImGui::ColorConvertU32ToFloat4(Colors::Theme::background);
-		colors[ImGuiCol_PopupBg] = ImGui::ColorConvertU32ToFloat4(Colors::Theme::backgroundPopup);
-		colors[ImGuiCol_Border] = ImGui::ColorConvertU32ToFloat4(Colors::Theme::backgroundDark);
-
-		// Tables
-		colors[ImGuiCol_TableHeaderBg] = ImGui::ColorConvertU32ToFloat4(Colors::Theme::groupHeader);
-		colors[ImGuiCol_TableBorderLight] = ImGui::ColorConvertU32ToFloat4(Colors::Theme::backgroundDark);
-
-		// Menubar
-		colors[ImGuiCol_MenuBarBg] = ImVec4{ 0.0f, 0.0f, 0.0f, 0.0f };
-
-		// Accent-driven interaction feedback (text selection, drag/drop, keyboard nav)
-		colors[ImGuiCol_TextSelectedBg] = ImGui::ColorConvertU32ToFloat4(Colors::Theme::selectionMuted);
-		colors[ImGuiCol_DragDropTarget] = ImGui::ColorConvertU32ToFloat4(Colors::Theme::accent);
-		colors[ImGuiCol_NavHighlight] = ImGui::ColorConvertU32ToFloat4(Colors::Theme::accent);
-
-		//========================================================
-		/// Style — sharp and hairline-bordered ("Monolith, warmed"). Rounding is applied to the
-		/// widgets that read as "controls" (frames, grabs, tabs, scrollbars, popups), kept minimal
-		/// rather than soft; spacing/padding are left alone so the panels' hand-tuned cursor
-		/// offsets still line up.
-		style.FrameRounding = 2.0f;
-		style.FrameBorderSize = 1.0f;
+		// Dense on purpose: a 20 px control on a 23 px row. A fill marks a control, never an outline.
+		style.WindowPadding = ImVec2(6.0f, 4.0f);
+		style.FramePadding = ImVec2(6.0f, 2.0f);
+		style.ItemSpacing = ImVec2(6.0f, 3.0f);
+		style.CellPadding = ImVec2(4.0f, 1.0f);
+		style.FrameRounding = 3.0f;
+		style.FrameBorderSize = 0.0f;
 		style.GrabRounding = 2.0f;
 		style.GrabMinSize = 7.0f;
-		style.TabRounding = 2.0f;
-		// The selected tab already carries the accent; a full-width strip reads as an overlay.
+		style.TabRounding = 0.0f;
 		style.TabBarBorderSize = 0.0f;
-		style.ScrollbarRounding = 3.0f;
-		style.ScrollbarSize = 13.0f;
-		style.PopupRounding = 2.0f;
-		style.ChildRounding = 2.0f;
+		style.WindowMenuButtonPosition = ImGuiDir_None;
+		style.TabBarOverlineSize = 2.0f;
+		style.ScrollbarRounding = 4.0f;
+		style.ScrollbarSize = 8.0f;
+		style.PopupRounding = 4.0f;
+		style.ChildRounding = 0.0f;
 		style.PopupBorderSize = 1.0f;
 		style.IndentSpacing = 11.0f;
 	}

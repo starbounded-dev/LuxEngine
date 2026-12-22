@@ -1,7 +1,7 @@
 # Inspecting CPU and GPU timings
 
 Open **Profiler** or **Renderer Debugger** from **View → Panels → Diagnostics**, the command
-palette, or the Debugging workspace. Both history charts use CPU in lime, GPU in orange and
+palette, or the Debugging workspace. Both history charts use CPU in amber, GPU in teal and
 milliseconds on the vertical axis. The horizontal axis counts samples recorded while the panel
 is visible; it does not measure seconds.
 
@@ -19,7 +19,7 @@ duration or FPS. The chart caption identifies its source.
   range updates.
 - Click **CPU**, **GPU** or **Budget** in the legend to hide or show that series. Hover the chart
   to read the nearest sample's values.
-- **More** chooses a 30, 60, 120 or 144 fps budget reference. The caption shows its value in ms.
+- The **…** menu chooses a 30, 60, 120 or 144 fps budget reference. The caption shows its value in ms.
 
 GPU timing that is unavailable, pending, nonfinite or nonpositive appears as a gap, with an explicit
 message for the latest sample. It is not drawn as a measured zero-cost frame. Dist builds may have
