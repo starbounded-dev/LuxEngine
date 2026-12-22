@@ -17,6 +17,7 @@
 #include "Lux/Renderer/UI/Font.h"
 #include "Lux/Scripting/ScriptEngine.h"
 #include "Lux/Utilities/StringUtils.h"
+#include "Lux/Renderer/RHI/RHIDevice.h"
 #include "Lux/Renderer/RHI/RHISwapChain.h"
 
 #include "Lux/Scene/SceneAudioVerification.h"
@@ -77,6 +78,12 @@ namespace Lux
 			return;
 		}
 
+		// Before forcing background compiles: the loading frames need the swapchain pass's own pipeline.
+		CreateSwapChainResources();
+		// The renderer's pipelines take seconds on a first launch. Compiled on workers, the window keeps
+		// answering; OnUpdate holds the game until they are done.
+		RHIDevice::ForceAsyncPipelineCreation();
+
 		SceneRendererSpecification rendererSpec;
 		rendererSpec.ViewportWidth = Application::Get().GetWindow().GetWidth();
 		rendererSpec.ViewportHeight = Application::Get().GetWindow().GetHeight();
@@ -90,8 +97,6 @@ namespace Lux
 
 		m_Renderer2D = Ref<Renderer2D>::Create();
 		m_Renderer2D->SetLineWidth(2.0f);
-
-		CreateSwapChainResources();
 
 		// The accessibility overlay draws through ImGui on top of the game frame this layer has
 		// already put in the swapchain; ImGui's default clear would wipe it.
@@ -333,7 +338,7 @@ namespace Lux
 	{
 		// The game window is up and drawing: the startup splash has done its job. A few frames in, so the first
 		// image is on screen before the splash leaves.
-		if (m_RuntimeScene && m_SceneRenderer && ++m_FramesSinceStart == 4)
+		if (m_RuntimeScene && m_SceneRenderer && !m_Loading && ++m_FramesSinceStart == 4)
 			RuntimeSplash::Hide();
 
 		if (!m_RuntimeScene || !m_SceneRenderer)
@@ -364,6 +369,22 @@ namespace Lux
 			m_Width = width;
 			m_Height = height;
 			RecreateSwapChainResources(width, height);
+		}
+
+		if (m_Loading)
+		{
+			// The pipelines are requested on the render thread, hence a few frames before the count means anything.
+			if (++m_LoadingFrames > 3 && RHIDevice::PendingPipelineCount() == 0)
+				m_Loading = false;
+			else
+			{
+				m_CommandBuffer->Begin();
+				Renderer::BeginRenderPass(m_CommandBuffer, m_SwapChainRenderPass, true);
+				Renderer::EndRenderPass(m_CommandBuffer);
+				m_CommandBuffer->End();
+				SubmitCommandBufferToSwapChain();
+				return;
+			}
 		}
 
 		m_SceneRenderer->SetViewportSize(width, height);
