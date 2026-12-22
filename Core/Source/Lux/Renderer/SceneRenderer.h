@@ -1887,10 +1887,12 @@ namespace Lux {
 			float     Time = 0.0f; // seconds, for material graphs
 			uint32_t  RTShadows = 0;
 			uint32_t  ShadowKernelPadding2 = 0;
+			glm::vec4 ShadowCascadeTexelSize{ 0.01f };
+			glm::vec4 ShadowCascadeDepthRange{ 100.0f };
 			// xy = filter tap i, zw = blocker-search tap i; each a Vogel disk over its own count.
 			glm::vec4 ShadowKernel[ShadowKernelSize] = {};
 		} m_RendererDataUB;
-		static_assert(sizeof(UBRendererData) == 656, "UBRendererData must match the GLSL std140 RendererData block.");
+		static_assert(sizeof(UBRendererData) == 688, "UBRendererData must match the GLSL std140 RendererData block.");
 
 		struct UBScreenData
 		{

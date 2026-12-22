@@ -949,7 +949,7 @@ namespace Lux {
 		float ShadowAmount = 1.0f;
 		bool CastShadows = true;
 		bool SoftShadows = true;
-		float LightSize = 0.5f;
+		float LightSize = 0.5f; // the sun's angular diameter in degrees, sizing its penumbra
 		float ShadowDistance = 0.0f; // 0 = renderer max distance
 		uint32_t ShadowResolutionTier = 2;
 

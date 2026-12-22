@@ -6418,6 +6418,16 @@ namespace Lux {
 					m_DirectionalShadowMapNeedsRender = true;
 				}
 
+				// What the shadow filter needs to work in metres (ShadowMapping.glslh).
+				for (uint32_t cascade = 0; cascade < ShadowCascadeCount; cascade++)
+				{
+					const glm::mat4& m = m_ShadowUB.ViewProjection[cascade];
+					const float ndcPerMetre = glm::max(glm::length(glm::vec3(m[0][0], m[1][0], m[2][0])), 1e-6f);
+					const float depthPerMetre = glm::max(glm::length(glm::vec3(m[0][2], m[1][2], m[2][2])), 1e-6f);
+					m_RendererDataUB.ShadowCascadeTexelSize[cascade] = 2.0f / (ndcPerMetre * glm::max((float)shadowMapResolution, 1.0f));
+					m_RendererDataUB.ShadowCascadeDepthRange[cascade] = 1.0f / depthPerMetre;
+				}
+
 				m_ShadowCascadeFrustumCount = activeShadowCascadeCount;
 			}
 			else

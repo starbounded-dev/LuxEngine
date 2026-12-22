@@ -39,11 +39,18 @@ vec3 GetShadowMapCoords(vec3 shadowMapCoords[4], uint cascade)
 	return vec3(0.0f);
 }
 
-float GetDirShadowBias()
+// Depth bias of a directional cascade, sized in metres: one texel, more where the surface is seen at a
+// slant by the light and for taps filterRadius texels away from the receiver, which compare against a
+// depth that far along the surface. A bias in shadow map units would grow with the cascade's depth range
+// and detach shadows from their casters.
+float GetDirShadowBias(uint cascade, float filterRadius)
 {
-	const float MINIMUM_SHADOW_BIAS = 0.002;
-	float bias = max(MINIMUM_SHADOW_BIAS * (1.0 - dot(m_Params.Normal, u_Scene.DirectionalLights.Direction)), MINIMUM_SHADOW_BIAS);
-	return bias;
+	const float MINIMUM_BIAS_METRES = 0.002;
+	float NdotL = clamp(dot(m_Params.Normal, u_Scene.DirectionalLights.Direction), 0.05, 1.0);
+	float slope = min(sqrt(1.0 - NdotL * NdotL) / NdotL, 6.0);
+	float texel = u_RendererData.ShadowCascadeTexelSize[cascade];
+	float bias = max(texel * (1.0 + slope * max(filterRadius, 1.0)), MINIMUM_BIAS_METRES);
+	return bias / u_RendererData.ShadowCascadeDepthRange[cascade];
 }
 
 // Convert shadow coords from clip space [-1,1] to UV space [0,1]
@@ -83,27 +90,23 @@ float SampleDirectionalShadowVisibility(texture2DArray shadowMap, uint cascade, 
 float HardShadows_DirectionalLight(texture2DArray shadowMap, uint cascade, vec3 shadowCoords)
 {
 	cascade = ClampDirectionalCascade(cascade);
-	float bias = GetDirShadowBias();
+	float bias = GetDirShadowBias(cascade, 1.0);
 	vec2 uv = ShadowCoordsToUV(shadowCoords.xy);
 	float visibility = SampleDirectionalShadowVisibility(shadowMap, cascade, shadowCoords, uv, bias);
 	return ApplyDirectionalShadowFades(visibility, uv);
 }
 
-// Penumbra
-// this search area estimation comes from the following article: 
-// http://developer.download.nvidia.com/whitepapers/2008/PCSS_Integration.pdf
-float SearchWidth(float uvLightSize, float receiverDistance)
+// The sun is a disc, its diameter in degrees (DirectionalLightComponent::LightSize, 0.53 for the real
+// one): an occluder a distance d in front of the receiver blurs its shadow edge over d * tan(half angle)
+// on either side [Fernando 2005, for a directional light]. Returned in shadow map texels.
+float SunPenumbraTexels(uint cascade, float depthDifference, float sunAngle)
 {
-	const float NEAR = 0.1;
-	return uvLightSize * (receiverDistance - NEAR) / u_Scene.CameraPosition.z;
+	float metres = max(depthDifference, 0.0) * u_RendererData.ShadowCascadeDepthRange[cascade] * tan(radians(clamp(sunAngle, 0.0, 30.0) * 0.5));
+	return metres / u_RendererData.ShadowCascadeTexelSize[cascade];
 }
 
-float SearchRegionRadiusUV(float zWorld)
-{
-	const float light_zNear = 0.0; // 0.01 gives artifacts? maybe because of ortho proj?
-	const float lightRadiusUV = 0.05;
-	return lightRadiusUV * (zWorld - light_zNear) / zWorld;
-}
+// The widest penumbra filtered, in texels: beyond it the fixed tap counts turn to noise.
+const float MAX_PENUMBRA_TEXELS = 24.0;
 
 const vec2 poissonDisk[16] = vec2[](
 	vec2(-0.94201624, -0.39906216),
@@ -159,10 +162,10 @@ struct ShadowBlockerSearch
 // Directional Shadows
 /////////////////////////////////////////////
 
-ShadowBlockerSearch FindBlockers_DirectionalLight(texture2DArray shadowMap, uint cascade, vec3 shadowCoords)
+ShadowBlockerSearch FindBlockers_DirectionalLight(texture2DArray shadowMap, uint cascade, vec3 shadowCoords, float searchTexels)
 {
 	cascade = ClampDirectionalCascade(cascade);
-	float bias = GetDirShadowBias();
+	float bias = GetDirShadowBias(cascade, searchTexels);
 
 	ShadowBlockerSearch result = ShadowBlockerSearch(-1.0, false);
 	vec2 uv = ShadowCoordsToUV(shadowCoords.xy);
@@ -173,7 +176,7 @@ ShadowBlockerSearch FindBlockers_DirectionalLight(texture2DArray shadowMap, uint
 	uint validSamples = 0u;
 	uint blockers = 0u;
 	float blockerDepthSum = 0.0;
-	float searchWidth = SearchRegionRadiusUV(shadowCoords.z);
+	float searchWidth = searchTexels / float(textureSize(sampler2DArray(shadowMap, r_LinearSampler), 0).x);
 	for (uint i = 0u; i < sampleCount; i++)
 	{
 		vec2 sampleUV = uv + ShadowBlockerTap(i) * searchWidth;
@@ -197,15 +200,16 @@ ShadowBlockerSearch FindBlockers_DirectionalLight(texture2DArray shadowMap, uint
 	return result;
 }
 
-float PCF_DirectionalLight(texture2DArray shadowMap, uint cascade, vec3 shadowCoords, float uvRadius)
+float PCF_DirectionalLight(texture2DArray shadowMap, uint cascade, vec3 shadowCoords, float texelRadius)
 {
 	cascade = ClampDirectionalCascade(cascade);
-	float bias = GetDirShadowBias();
+	float bias = GetDirShadowBias(cascade, texelRadius);
 	vec2 uv = ShadowCoordsToUV(shadowCoords.xy);
 	if (!IsDirectionalShadowSampleValid(shadowCoords, uv))
 		return 1.0;
 
 	uint sampleCount = GetShadowFilterSampleCount();
+	float uvRadius = texelRadius / float(textureSize(sampler2DArray(shadowMap, r_LinearSampler), 0).x);
 	float sum = 0.0;
 	for (uint i = 0u; i < sampleCount; i++)
 		sum += SampleDirectionalShadowVisibility(shadowMap, cascade, shadowCoords, uv + ShadowFilterTap(i) * uvRadius, bias);
@@ -215,7 +219,7 @@ float PCF_DirectionalLight(texture2DArray shadowMap, uint cascade, vec3 shadowCo
 float NV_PCF_DirectionalLight(texture2DArray shadowMap, uint cascade, vec3 shadowCoords, float uvRadius)
 {
 	cascade = ClampDirectionalCascade(cascade);
-	float bias = GetDirShadowBias();
+	float bias = GetDirShadowBias(cascade, 2.0);
 	vec2 uv = ShadowCoordsToUV(shadowCoords.xy);
 	if (!IsDirectionalShadowSampleValid(shadowCoords, uv))
 		return 1.0;
@@ -232,13 +236,13 @@ float NV_PCF_DirectionalLight(texture2DArray shadowMap, uint cascade, vec3 shado
 float TunedPCF_DirectionalLight(texture2DArray shadowMap, uint cascade, vec3 shadowCoords)
 {
 	cascade = ClampDirectionalCascade(cascade);
-	float bias = GetDirShadowBias();
 	vec2 uv = ShadowCoordsToUV(shadowCoords.xy);
 	if (!IsDirectionalShadowSampleValid(shadowCoords, uv))
 		return 1.0;
 
 	ivec3 shadowMapSize = textureSize(sampler2DArray(shadowMap, r_LinearSampler), 0);
 	float texelRadius = u_RendererData.ShadowFilterParams.x * mix(1.0, 1.75, clamp(float(cascade) / 3.0, 0.0, 1.0));
+	float bias = GetDirShadowBias(cascade, texelRadius);
 	float uvRadius = texelRadius / max(float(shadowMapSize.x), 1.0);
 
 	float sum = SampleDirectionalShadowVisibility(shadowMap, cascade, shadowCoords, uv, bias) * 2.0;
@@ -251,22 +255,21 @@ float TunedPCF_DirectionalLight(texture2DArray shadowMap, uint cascade, vec3 sha
 	return ApplyDirectionalShadowFades(sum / 18.0, uv);
 }
 
-float RawPCSS_DirectionalLight(texture2DArray shadowMap, uint cascade, vec3 shadowCoords, float uvLightSize)
+float RawPCSS_DirectionalLight(texture2DArray shadowMap, uint cascade, vec3 shadowCoords, float sunAngle)
 {
 	cascade = ClampDirectionalCascade(cascade);
-	ShadowBlockerSearch blockers = FindBlockers_DirectionalLight(shadowMap, cascade, shadowCoords);
-	if (blockers.AverageDepth < 0.0) // No occlusion
-		return 1.0f;
+	float resolution = float(textureSize(sampler2DArray(shadowMap, r_LinearSampler), 0).x);
+	float minTexels = u_RendererData.ShadowFilterParams.x;
+	// Search as far as the penumbra of an occluder at the near plane reaches.
+	float searchTexels = clamp(SunPenumbraTexels(cascade, shadowCoords.z, sunAngle), 2.0, MAX_PENUMBRA_TEXELS);
+	ShadowBlockerSearch blockers = FindBlockers_DirectionalLight(shadowMap, cascade, shadowCoords, searchTexels);
+	if (blockers.AverageDepth < 0.0)
+		return 1.0;
 	if (blockers.AllOccluded)
 		return ApplyDirectionalShadowFades(0.0, ShadowCoordsToUV(shadowCoords.xy));
 
-	float blockerDistance = blockers.AverageDepth;
-	float penumbraWidth = (shadowCoords.z - blockerDistance) / blockerDistance;
-
-	float NEAR = 0.01; // Should this value be tweakable?
-	float uvRadius = penumbraWidth * uvLightSize * NEAR / max(shadowCoords.z, 0.001f); // Do we need to divide by shadowCoords.z?
-	uvRadius = min(uvRadius, 0.002f);
-	return PCF_DirectionalLight(shadowMap, cascade, shadowCoords, uvRadius);
+	float texelRadius = clamp(SunPenumbraTexels(cascade, shadowCoords.z - blockers.AverageDepth, sunAngle), minTexels, MAX_PENUMBRA_TEXELS);
+	return PCF_DirectionalLight(shadowMap, cascade, shadowCoords, texelRadius);
 }
 
 float PCSS_DirectionalLight(texture2DArray shadowMap, uint cascade, vec3 shadowCoords, float uvLightSize)
