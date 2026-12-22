@@ -1627,6 +1627,9 @@ namespace Lux {
 		Ref<ComputePass> CreatePathTracePass(const Ref<Shader>& shader, const PathTraceReconstruction* reconstruction = nullptr);
 		// Binds the scene's radiance map (or a black cube) and its sampler to a ray-traced compute pass; returns what the push constants need.
 		PathTraceEnvParams PreparePathTraceEnvironment(Ref<ComputePass> pass, bool initialize = false);
+		// The table the sky is importance sampled from, rebuilt when the radiance map changes. A map updated in
+		// place leaves it behind, which costs noise, not correctness.
+		Ref<TextureCube> GetEnvironmentLuminance(const Ref<TextureCube>& radiance);
 		bool EnsurePathTraceDiff();
 		void ClusterLightCullingPass();
 		void SkyboxPass();
@@ -2117,6 +2120,7 @@ namespace Lux {
 		bool m_PathTracerCompiling = false;         // pipelines are compiling on a worker: raster is shown until they are ready
 		bool m_PathTracerUnavailable = false;       // shader failed to load: do not retry every frame
 		Ref<RayTracingScene> m_RayTracingScene;
+		Ref<TextureCube> m_EnvironmentLuminance, m_EnvironmentLuminanceSource;
 		struct RayTracingInstanceInputs
 		{
 			uint64_t SceneGeneration = 0;

@@ -162,6 +162,43 @@ namespace Lux {
 		return true;
 	}
 
+	Ref<TextureCube> SceneRenderer::GetEnvironmentLuminance(const Ref<TextureCube>& radiance)
+	{
+		if (m_EnvironmentLuminanceSource == radiance)
+			return m_EnvironmentLuminance;
+
+		constexpr uint32_t size = 64;
+		TextureSpecification spec;
+		spec.DebugName = "EnvironmentLuminance";
+		spec.Format = ImageFormat::RGBA16F;
+		spec.Width = size;
+		spec.Height = size;
+		spec.Storage = true;
+		m_EnvironmentLuminance = TextureCube::Create(spec);
+		m_EnvironmentLuminanceSource = radiance;
+
+		Ref<Shader> shader = Renderer::GetShaderLibrary()->Get("EnvironmentLuminance");
+		ComputePassSpecification passSpec;
+		passSpec.Pipeline = PipelineCompute::Create(shader);
+		passSpec.DebugName = "EnvironmentLuminance";
+		Ref<ComputePass> pass = ComputePass::Create(passSpec);
+		pass->SetInput("r_LinearSampler", Renderer::GetClampSampler());
+		Ref<Material> material = Material::Create(shader);
+		material->Set("o_CubeMap", m_EnvironmentLuminance);
+		material->Set("u_Radiance", radiance);
+
+		// Its own command buffer, submitted now: GenerateMips must not run ahead of the dispatch.
+		Ref<RenderCommandBuffer> commandBuffer = RenderCommandBuffer::Create(1, "EnvironmentLuminance");
+		commandBuffer->Begin();
+		Renderer::BeginComputePass(commandBuffer, pass);
+		Renderer::DispatchCompute(commandBuffer, pass, material, glm::uvec3(size / 8, size / 8, 6), Buffer());
+		Renderer::EndComputePass(commandBuffer, pass);
+		commandBuffer->End();
+		commandBuffer->Submit();
+		m_EnvironmentLuminance->GenerateMips();
+		return m_EnvironmentLuminance;
+	}
+
 	PathTraceEnvParams SceneRenderer::PreparePathTraceEnvironment(Ref<ComputePass> pass, bool initialize)
 	{
 		PathTraceEnvParams params;
@@ -176,9 +213,11 @@ namespace Lux {
 			params.RadianceIdentity = radiance->GetHash();
 		}
 		const Ref<TextureCube> cube = radiance ? radiance : Renderer::GetBlackCubeTexture();
+		const Ref<TextureCube> luminance = radiance && m_Options.PathTracerMIS ? GetEnvironmentLuminance(radiance) : Renderer::GetBlackCubeTexture();
 		if (initialize)
 		{
 			pass->SetInput("u_PTEnvironment", cube);
+			pass->SetInput("u_PTEnvironmentLuminance", luminance);
 			pass->SetInput("u_PTEnvironmentSampler", Renderer::GetClampSampler());
 			pass->SetInput("GPUMaterials", m_SBSGPUMaterials);
 			pass->SetInput("u_PTMaterialSampler", Renderer::GetRepeatSampler());
@@ -186,7 +225,11 @@ namespace Lux {
 		}
 		else
 		{
-			Renderer::Submit([pass, cube]() mutable { pass->SetInput("u_PTEnvironment", cube); });
+			Renderer::Submit([pass, cube, luminance]() mutable
+			{
+				pass->SetInput("u_PTEnvironment", cube);
+				pass->SetInput("u_PTEnvironmentLuminance", luminance);
+			});
 		}
 		if (m_Options.PathTracerMIS)
 			params.Flags |= 4; // FLAG_MIS
@@ -753,6 +796,10 @@ namespace Lux {
 			PreparePathTraceEnvironment(serPass);
 		if (restirDI)
 			envParams.Flags |= 8; // FLAG_RESTIR_DI
+		if (m_Options.PathTracerMIS && (envParams.Flags & 2) != 0)
+			envParams.Flags |= 1024; // FLAG_ENV_SAMPLING
+		signatureHasher.AddValue(envParams.Rotation);
+		signatureHasher.AddValue(envParams.RadianceIdentity);
 		Ref<ComputePass> wavefront = raySort ? m_PathTraceWavefrontPass : nullptr;
 		Ref<StorageBuffer> wavefrontBuffers[4] = { m_PTWStates, m_PTWKeys, m_PTWBins, m_PTWSorted };
 		Ref<ComputePass> restirPasses[2] = { restirDI ? m_ReSTIRDIPasses[0] : nullptr, restirDI ? m_ReSTIRDIPasses[1] : nullptr };

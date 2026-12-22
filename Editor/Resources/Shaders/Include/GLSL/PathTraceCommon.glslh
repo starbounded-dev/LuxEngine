@@ -781,6 +781,103 @@ vec3 Environment(vec3 d)
 	return mix(u_Push.GroundRadiance.rgb, u_Push.SkyRadiance.rgb, clamp(0.5 + 0.5 * d.y, 0.0, 1.0));
 }
 
+// ---- environment importance sampling -------------------------------------------------------------
+const uint FLAG_ENV_SAMPLING = 1024u; // next-event estimation toward the environment map, MIS-weighted against BSDF misses
+layout(set = 1, binding = 77) uniform textureCube u_PTEnvironmentLuminance; // EnvironmentLuminance.glsl
+
+vec3 PTCubeDirection(uint face, vec2 uv)
+{
+	const uint axis = face / 2u;
+	vec3 d;
+	d[axis] = (face & 1u) == 0u ? 1.0 : -1.0;
+	d[(axis + 1u) % 3u] = uv.x;
+	d[(axis + 2u) % 3u] = uv.y;
+	return d;
+}
+
+float PTEnvironmentWeight(uint face, ivec2 cell, int size, float lod)
+{
+	const vec3 d = PTCubeDirection(face, (vec2(cell) + 0.5) / float(size) * 2.0 - 1.0);
+	return dot(textureLod(samplerCube(u_PTEnvironmentLuminance, u_PTEnvironmentSampler), d, lod).rgb, vec3(0.2126, 0.7152, 0.0722));
+}
+
+// Walks the environment cube's mip chain: a face, then one of four children per level, each in proportion to its luminance
+// plus a floor that keeps every direction reachable. With sampleIt the walk is random and returns a world direction;
+// without it the walk follows d. Either way pdf is the solid-angle density of that direction.
+vec3 PTWalkEnvironment(vec3 d, bool sampleIt, out float pdf)
+{
+	const float baseSize = float(textureSize(samplerCube(u_PTEnvironmentLuminance, u_PTEnvironmentSampler), 0).x);
+	const int levels = int(clamp(log2(baseSize), 0.0, 6.0));
+
+	uint face = 0u;
+	vec2 target = vec2(0.0);
+	if (!sampleIt)
+	{
+		const vec3 c = PTRotateAboutY(u_Push.GroundRadiance.a, d);
+		const vec3 a = abs(c);
+		const uint axis = a.x >= a.y && a.x >= a.z ? 0u : (a.y >= a.z ? 1u : 2u);
+		face = 2u * axis + (c[axis] < 0.0 ? 1u : 0u);
+		target = vec2(c[(axis + 1u) % 3u], c[(axis + 2u) % 3u]) / a[axis];
+	}
+
+	float weights[6];
+	float total = 0.0;
+	for (uint i = 0u; i < 6u; i++)
+	{
+		weights[i] = PTEnvironmentWeight(i, ivec2(0), 1, log2(baseSize));
+		total += weights[i];
+	}
+	const float floorWeight = total / 6.0 * 0.05 + 1e-6;
+	total += 6.0 * floorWeight;
+	if (sampleIt)
+	{
+		float pick = Rand() * total;
+		for (face = 0u; face < 5u && pick >= weights[face] + floorWeight; face++)
+			pick -= weights[face] + floorWeight;
+	}
+	float probability = (weights[face] + floorWeight) / total;
+
+	ivec2 cell = ivec2(0);
+	for (int level = 1; level <= levels; level++)
+	{
+		const int size = 1 << level;
+		float child[4];
+		float sum = 0.0;
+		for (int i = 0; i < 4; i++)
+		{
+			child[i] = PTEnvironmentWeight(face, cell * 2 + ivec2(i & 1, i >> 1), size, log2(baseSize) - float(level));
+			sum += child[i];
+		}
+		const float childFloor = sum * 0.0125 + 1e-6;
+		sum += 4.0 * childFloor;
+		int chosen = 0;
+		if (sampleIt)
+		{
+			float pick = Rand() * sum;
+			for (; chosen < 3 && pick >= child[chosen] + childFloor; chosen++)
+				pick -= child[chosen] + childFloor;
+		}
+		else
+		{
+			const ivec2 wanted = clamp(ivec2((target * 0.5 + 0.5) * float(size)), ivec2(0), ivec2(size - 1)) - cell * 2;
+			chosen = clamp(wanted.x, 0, 1) + 2 * clamp(wanted.y, 0, 1);
+		}
+		probability *= (child[chosen] + childFloor) / sum;
+		cell = cell * 2 + ivec2(chosen & 1, chosen >> 1);
+	}
+
+	const int size = 1 << levels;
+	const vec2 uv = sampleIt ? (vec2(cell) + vec2(Rand(), Rand())) / float(size) * 2.0 - 1.0 : target;
+	// Uniform in the cell's face area (side 2 / size); dw = du dv / (1 + u^2 + v^2)^(3/2).
+	pdf = probability * float(size * size) * 0.25 * pow(1.0 + dot(uv, uv), 1.5);
+	return sampleIt ? normalize(PTRotateAboutY(-u_Push.GroundRadiance.a, PTCubeDirection(face, uv))) : d;
+}
+
+bool SamplesEnvironment()
+{
+	return (u_Push.Counts.y & (FLAG_ENV_SAMPLING | FLAG_UNIFORM_ENV)) == FLAG_ENV_SAMPLING;
+}
+
 vec3 FinishPathTraceSample(vec3 radiance, float limit)
 {
 	if (any(isnan(radiance)) || any(isinf(radiance)))
@@ -1188,6 +1285,36 @@ vec3 MediumDirectLight(vec3 P, vec3 dir, float g)
 	return radiance * transmittance * shadow * (phase * misWeight / lightPmf);
 }
 
+// Next-event estimation toward the environment map. cosinePdf: the continuation is pure cosine (a subsurface exit).
+vec3 EnvironmentDirectLight(Surface s, vec3 V, bool lastBounce, bool cosinePdf)
+{
+	if (!SamplesEnvironment())
+		return vec3(0.0);
+	float pdf;
+	const vec3 L = PTWalkEnvironment(vec3(0.0), true, pdf);
+	const vec3 brdf = EvalBRDF(s, V, L);
+	if (pdf <= 0.0 || max(brdf.r, max(brdf.g, brdf.b)) <= 0.0)
+		return vec3(0.0);
+	const vec3 shadow = ShadowTransmittanceToLight(s.P, s.N, L, 1.0e30, lastBounce ? 0u : g_NEERefractiveBudget);
+	if (max(shadow.r, max(shadow.g, shadow.b)) <= 0.0)
+		return vec3(0.0);
+	const float weight = lastBounce ? 1.0 : PowerHeuristic(pdf, cosinePdf ? max(dot(L, s.N), 0.0) / PI : BSDFPdf(s, V, L));
+	return brdf * Environment(L) * FogTransmittance(s.P, L, 1.0e30) * shadow * (weight / pdf);
+}
+
+vec3 EnvironmentMediumLight(vec3 P, vec3 dir, float g)
+{
+	if (!SamplesEnvironment())
+		return vec3(0.0);
+	float pdf;
+	const vec3 L = PTWalkEnvironment(vec3(0.0), true, pdf);
+	const vec3 shadow = ShadowTransmittance(P, L, 1.0e30, false, g_NEERefractiveBudget);
+	if (pdf <= 0.0 || max(shadow.r, max(shadow.g, shadow.b)) <= 0.0)
+		return vec3(0.0);
+	const float phase = PhaseHG(dot(L, dir), g);
+	return Environment(L) * FogTransmittance(P, L, 1.0e30) * shadow * (phase * PowerHeuristic(pdf, phase) / pdf);
+}
+
 // Emission of the analytic area lights along a ray that left a surface (bounce >= 1), weighted against next-event estimation at
 // that surface: the BSDF-sampling half of MIS. Lights are packed last (rect/disk/sphere/tube), so the scan stops at the first
 // non-area light. Only the emitting side counts, as in DirectLight. tMax is the distance to the first surface.
@@ -1383,7 +1510,7 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 			if (!objectMedium)
 			{
 				g_NEERefractiveBudget = maxBounces - bounce;
-				radiance += throughput * MediumDirectLight(scatterPoint, dir, phaseG);
+				radiance += throughput * (MediumDirectLight(scatterPoint, dir, phaseG) + EnvironmentMediumLight(scatterPoint, dir, phaseG));
 				g_NEERefractiveBudget = 0u;
 			}
 			const vec3 scattered = SamplePhaseHG(dir, phaseG);
@@ -1402,7 +1529,14 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 		}
 		if (!hit)
 		{
-			radiance += throughput * Environment(dir);
+			float environmentWeight = 1.0;
+			if (SamplesEnvironment() && !inObject && prevPdf > 0.0 && prevPdf != PT_UNOPPOSED_PDF)
+			{
+				float environmentPdf;
+				PTWalkEnvironment(dir, false, environmentPdf);
+				environmentWeight = PowerHeuristic(prevPdf, environmentPdf);
+			}
+			radiance += throughput * Environment(dir) * environmentWeight;
 			alive = false;
 			break;
 		}
@@ -1444,7 +1578,7 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 			outer.Lobes = 0u;
 			g_InObject = false;
 			g_NEERefractiveBudget = maxBounces - bounce;
-			radiance += throughput * DirectLight(outer, outer.N, bounce == maxBounces);
+			radiance += throughput * (DirectLight(outer, outer.N, bounce == maxBounces) + EnvironmentDirectLight(outer, outer.N, bounce == maxBounces, true));
 			g_NEERefractiveBudget = 0u;
 			vec3 t, b;
 			Basis(outer.N, t, b);
@@ -1541,6 +1675,7 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 		vec3 V = -dir;
 		g_NEERefractiveBudget = maxBounces - bounce;
 		radiance += throughput * (bsdfScale * ((g_UseExternalDirect && bounce == 0u) ? g_ExternalDirect : DirectLight(s, V, bounce == maxBounces)));
+		radiance += throughput * bsdfScale * EnvironmentDirectLight(s, V, bounce == maxBounces, false);
 		g_NEERefractiveBudget = 0u;
 
 		if (bounce == maxBounces)

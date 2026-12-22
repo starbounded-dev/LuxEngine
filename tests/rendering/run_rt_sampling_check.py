@@ -572,6 +572,23 @@ def diff_mae(tag, scene, options, config, frame):
     return float(found[-1])
 
 
+def check_env_sampling(config):
+    """Next-event estimation toward the environment map lowers the noise without moving the converged image."""
+    scene = "GI_HDRSky"
+    base = "PathTracer=1,PathTracerBounces=3,RealtimeGI=0,Lightmaps=0,Bloom=0,DOF=0,PTFireflyClamp=0"
+
+    def run(tag, mis, spp, frame):
+        return capture(f"env-{tag}", scene, f"{base},PTMIS={mis},PathTracerSamples={spp}", config, frame)
+
+    bsdf_only = run("ref", 0, 4096, 4300)
+    reference = run("mis", 1, 4096, 4300)
+    drift = float(np.abs(reference.mean((0, 1)) - bsdf_only.mean((0, 1))).max())
+    check(drift < 0.004, f"both estimators converge to the same sky lighting (largest channel mean difference {drift:.5f})")
+    off = rmse(run("off16", 0, 16, 200), reference)
+    on = rmse(run("on16", 1, 16, 200), reference)
+    check(on < off * 0.85, f"sky importance sampling lowers the 16 spp error (RMSE {off:.4f} -> {on:.4f})")
+
+
 def check_lobes(config):
     """#241: clearcoat, sheen and anisotropy in the path tracer. On a no-sky scene with point lights the raster frame already has the
     lobes; the path tracer must agree with it better when it has them too, and a coated furnace sphere must not gain energy."""
@@ -1415,7 +1432,7 @@ def check_radiance_cascades(config):
     check(left_tint > right_tint + 0.03, f"cascade GI tints the back wall red near the red wall and greener near the green wall (R-G: left {left_tint:.3f}, right {right_tint:.3f})")
 
 
-CHECKS = {"path_tracing_settings": check_path_tracing_settings, "power": check_power, "many_lights": check_many_lights, "mesh_lights": check_mesh_lights, "glass_light": check_glass_light, "mis": check_mis, "adaptive": check_adaptive, "restir_di": check_restir_di, "restir_gi": check_restir_gi, "radiance_cascades": check_radiance_cascades, "denoise": check_denoise, "rtgi_upscale": check_rtgi_upscale, "rtgi_orthographic": check_rtgi_orthographic, "nrd": check_nrd, "ray_reconstruction": check_ray_reconstruction, "compact": check_compact, "tlas": check_tlas, "refit": check_refit, "sort": check_sort, "ser": check_ser, "lobes": check_lobes, "glass": check_glass, "rough_glass": check_rough_glass, "fog": check_fog, "fog_sun": check_fog_sun, "height_fog": check_height_fog, "glass_shadow": check_glass_shadow, "fog_gi": check_fog_gi, "sss": check_sss, "reflections": check_reflections, "reflection_sky": check_reflection_sky, "rough_reflection": check_rough_reflection, "shadows": check_shadows, "rt_visibility": check_rt_visibility, "rt_area": check_rt_area, "rt_translucent": check_rt_translucent, "rt_caustic": check_rt_caustic, "debug": check_debug, "lmdenoise": check_lmdenoise, "probes": check_probes, "adaptive_probes": check_adaptive_probes, "unwrap": check_unwrap, "unwrap_apply": check_unwrap_apply, "unwrap_skinned": check_unwrap_skinned, "texlib": check_texlib, "texture_streaming": check_texture_streaming}
+CHECKS = {"path_tracing_settings": check_path_tracing_settings, "power": check_power, "many_lights": check_many_lights, "mesh_lights": check_mesh_lights, "glass_light": check_glass_light, "mis": check_mis, "env_sampling": check_env_sampling, "adaptive": check_adaptive, "restir_di": check_restir_di, "restir_gi": check_restir_gi, "radiance_cascades": check_radiance_cascades, "denoise": check_denoise, "rtgi_upscale": check_rtgi_upscale, "rtgi_orthographic": check_rtgi_orthographic, "nrd": check_nrd, "ray_reconstruction": check_ray_reconstruction, "compact": check_compact, "tlas": check_tlas, "refit": check_refit, "sort": check_sort, "ser": check_ser, "lobes": check_lobes, "glass": check_glass, "rough_glass": check_rough_glass, "fog": check_fog, "fog_sun": check_fog_sun, "height_fog": check_height_fog, "glass_shadow": check_glass_shadow, "fog_gi": check_fog_gi, "sss": check_sss, "reflections": check_reflections, "reflection_sky": check_reflection_sky, "rough_reflection": check_rough_reflection, "shadows": check_shadows, "rt_visibility": check_rt_visibility, "rt_area": check_rt_area, "rt_translucent": check_rt_translucent, "rt_caustic": check_rt_caustic, "debug": check_debug, "lmdenoise": check_lmdenoise, "probes": check_probes, "adaptive_probes": check_adaptive_probes, "unwrap": check_unwrap, "unwrap_apply": check_unwrap_apply, "unwrap_skinned": check_unwrap_skinned, "texlib": check_texlib, "texture_streaming": check_texture_streaming}
 
 
 def main():

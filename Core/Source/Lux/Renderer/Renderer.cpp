@@ -603,6 +603,7 @@ namespace Lux {
 		// Environment compute shaders
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/EnvironmentMipFilter.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/EquirectangularToCubeMap.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/EnvironmentLuminance.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/EnvironmentIrradiance.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PreethamSky.glsl");
 
