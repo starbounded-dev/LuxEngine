@@ -764,7 +764,10 @@ namespace Lux {
 				out << Yaml::Key << "Rotation" << Yaml::Value << skyLight.Rotation;
 				out << Yaml::Key << "DynamicSky" << Yaml::Value << skyLight.DynamicSky;
 				if (skyLight.DynamicSky)
+				{
+					out << Yaml::Key << "SunFollowsLight" << Yaml::Value << skyLight.SunFollowsLight;
 					out << Yaml::Key << "TurbidityAzimuthInclination" << Yaml::Value << skyLight.TurbidityAzimuthInclination;
+				}
 				out << Yaml::EndMap;
 			}
 
@@ -1665,7 +1668,14 @@ namespace Lux {
 					component.Lod = skyLight["Lod"].as<float>(0.0f);
 					component.Rotation = skyLight["Rotation"].as<float>(0.0f);
 					component.DynamicSky = skyLight["DynamicSky"].as<bool>(false);
-					component.TurbidityAzimuthInclination = skyLight["TurbidityAzimuthInclination"].as<glm::vec3>(glm::vec3{ 2.0f, 0.0f, 0.0f });
+					component.SunFollowsLight = skyLight["SunFollowsLight"].as<bool>(true);
+					component.TurbidityAzimuthInclination = skyLight["TurbidityAzimuthInclination"].as<glm::vec3>(SkyLightComponent().TurbidityAzimuthInclination);
+					// Older scenes could hold these angles in degrees: anything past a full turn in radians was read as degrees.
+					for (float* angle : { &component.TurbidityAzimuthInclination.y, &component.TurbidityAzimuthInclination.z })
+					{
+						if (glm::abs(*angle) > glm::two_pi<float>())
+							*angle = glm::radians(*angle);
+					}
 				}
 
 				if (const auto sprite = entity["SpriteRendererComponent"])

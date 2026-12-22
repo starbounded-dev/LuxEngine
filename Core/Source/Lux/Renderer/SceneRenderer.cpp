@@ -942,16 +942,16 @@ namespace Lux {
 				break;
 			case QualityPreset::High:
 				m_Options.GTAOResolutionScale = SceneRendererOptions::EffectResolutionScale::Full;
-				// 4 rather than 2: with temporal accumulation off, spatial denoising is the
-				// only thing cleaning up GTAO's noise.
-				m_Options.GTAODenoisePasses = 4;
+				// 3 rather than 2: with temporal accumulation off, spatial denoising is the
+				// only thing cleaning up GTAO's noise. More passes only smear the detail.
+				m_Options.GTAODenoisePasses = 3;
 				m_Options.GTAOSliceCount = 3;
 				m_Options.GTAOStepsPerSlice = 3;
 				break;
 			case QualityPreset::Ultra:
 				m_Options.GTAOBentNormals = true;
 				m_Options.GTAOResolutionScale = SceneRendererOptions::EffectResolutionScale::Full;
-				m_Options.GTAODenoisePasses = 6;
+				m_Options.GTAODenoisePasses = 3;
 				m_Options.GTAONoisePasses = 2;
 				m_Options.GTAOSliceCount = 9;
 				m_Options.GTAOStepsPerSlice = 3;
@@ -959,7 +959,7 @@ namespace Lux {
 			case QualityPreset::Cinematic:
 				m_Options.GTAOBentNormals = true;
 				m_Options.GTAOResolutionScale = SceneRendererOptions::EffectResolutionScale::Full;
-				m_Options.GTAODenoisePasses = 8;
+				m_Options.GTAODenoisePasses = 3;
 				m_Options.GTAONoisePasses = 3;
 				m_Options.GTAOSliceCount = 9;
 				m_Options.GTAOStepsPerSlice = 3;
@@ -977,7 +977,7 @@ namespace Lux {
 		m_Options.EnableSSR = true;
 		// NEVER enabled by a tier. Reprojected reflections ghost badly on moving geometry
 		// and on the camera cut. Ray count carries the quality instead.
-		m_SSROptions.Brightness = 0.7f;
+		m_SSROptions.Brightness = 1.0f;
 		m_SSROptions.DepthTolerance = 0.8f;
 
 		switch (level)
@@ -1056,6 +1056,9 @@ namespace Lux {
 
 		m_Options.EnableDistanceMipBias = true;
 
+		// No temporal filter resolves what a sharper mip than the pixel needs, so a large negative
+		// bias only shimmers. Anisotropic filtering (16x) is what keeps surfaces at a slant sharp.
+
 		switch (level)
 		{
 			case QualityPreset::Low:
@@ -1071,22 +1074,22 @@ namespace Lux {
 				m_Options.DistanceMipBiasMax = 2.0f;
 				break;
 			case QualityPreset::High:
-				m_Options.TextureMipBias = -0.5f;
+				m_Options.TextureMipBias = 0.0f;
 				m_Options.DistanceMipBiasStart = 50.0f;
 				m_Options.DistanceMipBiasEnd = 250.0f;
-				m_Options.DistanceMipBiasMax = 1.5f;
+				m_Options.DistanceMipBiasMax = 0.5f;
 				break;
 			case QualityPreset::Ultra:
-				m_Options.TextureMipBias = -1.0f;
+				m_Options.TextureMipBias = -0.25f;
 				m_Options.DistanceMipBiasStart = 25.0f;
 				m_Options.DistanceMipBiasEnd = 150.0f;
-				m_Options.DistanceMipBiasMax = 1.0f;
+				m_Options.DistanceMipBiasMax = 0.25f;
 				break;
 			case QualityPreset::Cinematic:
-				m_Options.TextureMipBias = -1.5f;
+				m_Options.TextureMipBias = -0.25f;
 				m_Options.DistanceMipBiasStart = 10.0f;
 				m_Options.DistanceMipBiasEnd = 100.0f;
-				m_Options.DistanceMipBiasMax = 0.5f;
+				m_Options.DistanceMipBiasMax = 0.0f;
 				break;
 			default:
 				break;
@@ -2556,8 +2559,12 @@ namespace Lux {
 			m_SSRPass->SetInput("u_HiZBuffer", m_HierarchicalDepthTexture.Texture);
 			m_SSRPass->SetInput("u_MetalnessRoughness", GetGeometryMetalRoughOutput());
 			m_SSRPass->SetInput("u_VisibilityBuffer", m_PreIntegrationVisibilityTexture.Texture);
-			if (m_SSRPass->IsInputValid("u_GTAOTex"))
-				m_SSRPass->SetInput("u_GTAOTex", m_GTAOFinalImage);
+			m_SSRPass->SetInput("u_BaseColor", GetGeometryBaseColorOutput());
+			// Replaced every frame with the frame's environment and ambient occlusion, as deferred lighting's are.
+			m_SSRPass->SetInput("u_EnvRadianceTex", Renderer::GetBlackCubeTexture());
+			m_SSRPass->SetInput("u_AmbientOcclusion", Renderer::GetWhiteTexture());
+			m_SSRPass->SetInput("u_BRDFLUTTexture", Renderer::GetBRDFLutTexture());
+			m_SSRPass->SetInput("SceneData", m_UBSScene);
 			m_SSRPass->SetInput("Camera", m_UBSCamera);
 			m_SSRPass->SetInput("ScreenData", m_UBSScreenData);
 			m_SSRPass->SetInput("r_DefaultSampler", Renderer::GetDefaultSampler());
@@ -2573,7 +2580,8 @@ namespace Lux {
 			ssrCompositeFBSpec.ExistingImages[0] = GetSceneColorOutput();
 			ssrCompositeFBSpec.ClearColorOnLoad = false;
 			ssrCompositeFBSpec.Blend = true;
-			ssrCompositeFBSpec.BlendMode = FramebufferBlendMode::SrcAlphaOneMinusSrcAlpha;
+			// The SSR buffer holds what to add to the lit image (SSR.glsl), negative where it replaces brighter sky.
+			ssrCompositeFBSpec.BlendMode = FramebufferBlendMode::Additive;
 			ssrCompositeFBSpec.DebugName = "SSR-Composite";
 
 			PipelineSpecification ssrCompositePipelineSpec;
@@ -3421,8 +3429,6 @@ namespace Lux {
 				m_AODebugPass->SetInput("u_Depth", m_PreDepthPass->GetDepthOutput());
 				m_AODebugPass->SetInput("u_Normal", GetGeometryNormalOutput());
 			}
-			if (m_SSRPass && m_SSRPass->IsInputValid("u_GTAOTex"))
-				m_SSRPass->SetInput("u_GTAOTex", m_GTAOFinalImage);
 		}
 
 
@@ -3862,10 +3868,16 @@ namespace Lux {
 				frustumCenter += corner;
 			frustumCenter /= 8.0f;
 
-			float radius = 0.0f;
+			float sliceRadius = 0.0f;
 			for (const glm::vec3& corner : frustumCorners)
-				radius = glm::max(radius, glm::length(corner - frustumCenter));
-			radius = glm::max(std::ceil(radius * 16.0f) / 16.0f, 0.01f);
+				sliceRadius = glm::max(sliceRadius, glm::length(corner - frustumCenter));
+			// The margin costs that much texel density, and lets the camera move and turn while the
+			// cascade's static casters stay cached.
+			constexpr float cacheMargin = 0.15f;
+			const float radius = glm::max(std::ceil(sliceRadius * (1.0f + cacheMargin) * 16.0f) / 16.0f, 0.01f);
+			cascades[cascade].Center = frustumCenter;
+			cascades[cascade].SliceRadius = sliceRadius;
+			cascades[cascade].Radius = radius;
 
 			const glm::vec3 maxExtents(radius);
 			const glm::vec3 minExtents = -maxExtents;
@@ -5615,7 +5627,7 @@ namespace Lux {
 			ResizeScreenSpaceEffectResources();
 			ApplyRenderTargetAliasing();
 			m_ShadowCascadeCacheValid = false;
-			m_StaticShadowMapCacheValid = false;
+			InvalidateStaticShadowCascades();
 			m_DirectionalShadowMapNeedsRender = true;
 		}
 
@@ -6314,21 +6326,16 @@ namespace Lux {
 			{
 				m_ShadowCascadeCacheValid = false;
 				m_DirectionalShadowMapCacheValid = false;
-				m_StaticShadowMapCacheValid = false;
+				InvalidateStaticShadowCascades();
 				m_DirectionalShadowMapNeedsRender = true;
 			}
 
 			if (dirLight.Intensity > 0.0f && dirLight.CastShadows)
 			{
-				constexpr float cameraMoveThreshold = 0.25f;
 				constexpr float directionDotThreshold = 0.9995f;
 				constexpr float floatThreshold = 0.0001f;
 
-				const glm::mat4 viewInverse = glm::inverse(camera.ViewMatrix);
-				const glm::vec3 cameraPosition = glm::vec3(viewInverse[3]);
-				const glm::vec3 cameraForward = NormalizeOrFallback(-glm::vec3(viewInverse[2]), m_CachedShadowCameraForward);
 				const glm::vec3 lightDirection = NormalizeOrFallback(dirLight.Direction, m_CachedShadowLightDirection);
-				const glm::vec3 cachedCameraForward = NormalizeOrFallback(m_CachedShadowCameraForward, cameraForward);
 				const glm::vec3 cachedLightDirection = NormalizeOrFallback(m_CachedShadowLightDirection, lightDirection);
 				const uint32_t shadowMapResolution = m_ShadowMapPass && m_ShadowMapPass->GetTargetFramebuffer()
 					? m_ShadowMapPass->GetTargetFramebuffer()->GetWidth()
@@ -6357,40 +6364,10 @@ namespace Lux {
 					}
 				}
 
-				const bool cameraMoved =
-					glm::dot(cameraPosition - m_CachedShadowCameraPosition, cameraPosition - m_CachedShadowCameraPosition)
-					> cameraMoveThreshold * cameraMoveThreshold;
-				const bool cameraRotated = glm::dot(cameraForward, cachedCameraForward) < directionDotThreshold;
 				const bool lightMoved = glm::dot(lightDirection, cachedLightDirection) < directionDotThreshold;
-				const bool shouldRecalculateCascades =
-					!m_ShadowCascadeCacheValid || cascadeSettingsChanged || cameraMoved || cameraRotated || lightMoved;
-
-				if (shouldRecalculateCascades)
+				const bool refitAll = !m_ShadowCascadeCacheValid || cascadeSettingsChanged || lightMoved;
+				if (refitAll)
 				{
-					CascadeData cascades[ShadowCascadeCount];
-					CalculateCascades(cascades, camera, lightDirection, directionalShadowDistance, activeShadowCascadeCount);
-					for (uint32_t cascade = 0; cascade < ShadowCascadeCount; cascade++)
-					{
-						m_ShadowUB.ViewProjection[cascade] = cascades[cascade].ViewProj;
-						m_ShadowCascadeFrustums[cascade] = cascade < activeShadowCascadeCount
-							? Frustum::FromViewProjection(cascades[cascade].ViewProj)
-							: Frustum{};
-						// The caster volume is the cascade extruded toward the light: no near plane, since the
-						// shadow pass clamps depth (DepthClamp). A tall caster outside the view, sunward of the
-						// cascade, still shadows it. Feeds the CPU caster mask and the GPU shadow culling.
-						if (cascade < activeShadowCascadeCount)
-							m_ShadowCascadeFrustums[cascade].Planes[4] = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
-					}
-
-					m_RendererDataUB.CascadeSplits = {
-						cascades[0].SplitDepth,
-						cascades[1].SplitDepth,
-						cascades[2].SplitDepth,
-						cascades[3].SplitDepth
-					};
-
-					m_CachedShadowCameraPosition = cameraPosition;
-					m_CachedShadowCameraForward = cameraForward;
 					m_CachedShadowLightDirection = lightDirection;
 					m_CachedShadowFOV = camera.FOV;
 					m_CachedShadowNear = camera.Near;
@@ -6406,8 +6383,56 @@ namespace Lux {
 					m_CachedActiveShadowCascadeCount = activeShadowCascadeCount;
 					m_CachedShadowMapResolution = shadowMapResolution;
 					m_ShadowCascadeCacheValid = true;
-					m_StaticShadowMapCacheValid = false;
+				}
+
+				// Each cascade keeps its matrix, and with it its cached static casters, for as long as
+				// that still covers its slice of the view.
+				CascadeData cascades[ShadowCascadeCount];
+				CalculateCascades(cascades, camera, m_CachedShadowLightDirection, directionalShadowDistance, activeShadowCascadeCount);
+				uint32_t refitted = 0;
+				for (uint32_t cascade = 0; cascade < ShadowCascadeCount; cascade++)
+				{
+					ShadowCascadeFit& fit = m_ShadowCascadeFits[cascade];
+					const bool covered = !refitAll
+						&& glm::distance(cascades[cascade].Center, fit.Center) + cascades[cascade].SliceRadius <= fit.Radius
+						&& fit.Radius <= cascades[cascade].Radius * 1.05f; // not much wider than it needs to be
+					if (covered)
+						continue;
+
+					refitted |= 1u << cascade;
+					fit = { cascades[cascade].Center, cascades[cascade].Radius };
+					m_ShadowUB.ViewProjection[cascade] = cascades[cascade].ViewProj;
+					m_ShadowCascadeFrustums[cascade] = cascade < activeShadowCascadeCount
+						? Frustum::FromViewProjection(cascades[cascade].ViewProj)
+						: Frustum{};
+					// The caster volume is the cascade extruded toward the light: no near plane, since the
+					// shadow pass clamps depth (DepthClamp). A tall caster outside the view, sunward of the
+					// cascade, still shadows it. Feeds the CPU caster mask and the GPU shadow culling.
+					if (cascade < activeShadowCascadeCount)
+						m_ShadowCascadeFrustums[cascade].Planes[4] = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+				}
+
+				m_RendererDataUB.CascadeSplits = {
+					cascades[0].SplitDepth,
+					cascades[1].SplitDepth,
+					cascades[2].SplitDepth,
+					cascades[3].SplitDepth
+				};
+
+				if (refitted != 0)
+				{
+					InvalidateStaticShadowCascades(refitted);
 					m_DirectionalShadowMapNeedsRender = true;
+				}
+
+				// What the shadow filter needs to work in metres (ShadowMapping.glslh).
+				for (uint32_t cascade = 0; cascade < ShadowCascadeCount; cascade++)
+				{
+					const glm::mat4& m = m_ShadowUB.ViewProjection[cascade];
+					const float ndcPerMetre = glm::max(glm::length(glm::vec3(m[0][0], m[1][0], m[2][0])), 1e-6f);
+					const float depthPerMetre = glm::max(glm::length(glm::vec3(m[0][2], m[1][2], m[2][2])), 1e-6f);
+					m_RendererDataUB.ShadowCascadeTexelSize[cascade] = 2.0f / (ndcPerMetre * glm::max((float)shadowMapResolution, 1.0f));
+					m_RendererDataUB.ShadowCascadeDepthRange[cascade] = 1.0f / depthPerMetre;
 				}
 
 				m_ShadowCascadeFrustumCount = activeShadowCascadeCount;
@@ -6504,8 +6529,16 @@ namespace Lux {
 		const uint32_t visibilityFlags = GetRTVisibilityFlags();
 		const bool filteredVisibility = (visibilityFlags & (k_RTContactShadow | k_RTAmbientOcclusion)) != 0u && m_RTFilteredVisibility;
 		Ref<Image2D> shadowMask = filteredVisibility ? m_RTFilteredVisibility : (visibilityFlags != 0u ? m_RTShadowMask : nullptr);
-		Renderer::Submit([deferredPass = m_DeferredLightingPass, transparentPass = m_GeometryPassTransparent, radianceMap, irradianceMap, ambientOcclusion, shadowMask]() mutable
+		Renderer::Submit([deferredPass = m_DeferredLightingPass, transparentPass = m_GeometryPassTransparent, ssrPass = m_SSRPass, radianceMap, irradianceMap, ambientOcclusion, shadowMask]() mutable
 		{
+			if (ssrPass)
+			{
+				ssrPass->SetInput("u_EnvRadianceTex", radianceMap);
+				if (ambientOcclusion)
+					ssrPass->SetInput("u_AmbientOcclusion", ambientOcclusion);
+				else
+					ssrPass->SetInput("u_AmbientOcclusion", Renderer::GetWhiteTexture());
+			}
 			if (deferredPass)
 			{
 				if (shadowMask)
@@ -8397,6 +8430,12 @@ namespace Lux {
 			m_ShadowCullCameraState = cameraState;
 			m_ShadowCullCameraStateValid = true;
 		}
+		// The spot atlas has no margin to leave: its casters' LODs follow the camera in steps.
+		constexpr float spotShadowLODDistance = 2.0f;
+		const bool spotShadowLODsStale = m_UseGPUCullGroups && m_SpotShadowCount > 0
+			&& glm::distance(m_SceneData.CameraPosition, m_SpotShadowLODPosition) > spotShadowLODDistance;
+		if (spotShadowLODsStale || groupStaticShadowCastersChanged)
+			m_SpotShadowLODPosition = m_SceneData.CameraPosition;
 
 		for (ShadowCasterMotionState& state : m_ShadowCasterMotion)
 		{
@@ -8408,15 +8447,16 @@ namespace Lux {
 		const bool directionalShadowsEnabled = dirLight.Intensity > 0.0f && dirLight.CastShadows;
 		const bool staticDirectionalShadowCastersChanged = staticDirectionalShadowCasterHash != m_LastStaticShadowCasterHash || groupStaticShadowCastersChanged;
 		const bool dynamicDirectionalShadowCastersChanged = dynamicDirectionalShadowCasterHash != m_LastDynamicShadowCasterHash;
-		const bool staticSpotShadowCastersChanged = staticSpotShadowCasterHash != m_LastStaticSpotShadowCasterHash || groupStaticShadowCastersChanged;
+		const bool staticSpotShadowCastersChanged = staticSpotShadowCasterHash != m_LastStaticSpotShadowCasterHash || groupStaticShadowCastersChanged
+			|| spotShadowLODsStale;
 		const bool dynamicSpotShadowCastersChanged = dynamicSpotShadowCasterHash != m_LastDynamicSpotShadowCasterHash;
 		if (staticDirectionalShadowCastersChanged)
-			m_StaticShadowMapCacheValid = false;
+			InvalidateStaticShadowCascades();
 		if (staticSpotShadowCastersChanged)
 			m_StaticSpotShadowMapCacheValid = false;
 		if (directionalShadowsEnabled
 			&& (!m_DirectionalShadowMapCacheValid
-				|| !m_StaticShadowMapCacheValid
+				|| !AreStaticShadowCascadesValid()
 				|| dynamicDirectionalShadowCastersChanged))
 		{
 			m_DirectionalShadowMapNeedsRender = true;
@@ -9003,6 +9043,22 @@ namespace Lux {
 		return key.GPUCullGroup ? tmd.VisibleInstanceCount > 0 : !tmd.ObjectIndices.empty();
 	}
 
+	uint32_t SceneRenderer::GetActiveShadowCascadeMask() const
+	{
+		return (1u << SanitizeActiveShadowCascadeCount(m_Options.ActiveShadowCascadeCount)) - 1u;
+	}
+
+	bool SceneRenderer::AreStaticShadowCascadesValid() const
+	{
+		return (GetActiveShadowCascadeMask() & ~m_StaticShadowValidCascades) == 0;
+	}
+
+	void SceneRenderer::InvalidateStaticShadowCascades(uint32_t cascadeMask)
+	{
+		m_StaticShadowValidCascades &= ~cascadeMask;
+		m_ShadowMapStaticOnlyCascades &= ~cascadeMask;
+	}
+
 	void SceneRenderer::ShadowMapPass()
 	{
 		ScopedCPUProfile cpuProfile(*this, "ShadowMapPass");
@@ -9024,9 +9080,9 @@ namespace Lux {
 				Renderer::EndRenderPass(m_CommandBuffer);
 			}
 			m_DirectionalShadowMapCacheValid = true;
-			m_StaticShadowMapCacheValid = true;
-			m_StaticShadowCacheImageStale = false;
-			m_ShadowMapHoldsStaticOnly = true;
+			m_StaticShadowValidCascades = ~0u;
+			m_StaticShadowCacheStaleCascades = 0;
+			m_ShadowMapStaticOnlyCascades = ~0u;
 			m_DirectionalShadowMapNeedsRender = false;
 			return;
 		}
@@ -9116,33 +9172,42 @@ namespace Lux {
 		};
 
 		// Without dynamic casters the static casters render straight into the shadow map, and the copy is
-		// skipped; the cache image is only needed once dynamic casters must be redrawn over a clean base.
+		// skipped; a cache layer is only needed once dynamic casters must be redrawn over a clean base.
+		// Only the cascades that were refitted, or lost their casters, are rendered again.
+		const uint32_t activeCascades = GetActiveShadowCascadeMask();
+		const uint32_t invalidCascades = activeCascades & ~m_StaticShadowValidCascades;
 		const bool hasDynamicCasters = hasShadowCasters(false);
-		if (!m_StaticShadowMapCacheValid)
+		auto renderStaticCasters = [&](const std::array<Ref<RenderPass>, ShadowCascadeCount>& passes, uint32_t cascades)
 		{
-			const auto& staticPasses = hasDynamicCasters ? m_ShadowMapStaticCachePasses : m_ShadowMapPasses;
 			for (uint32_t cascade = 0; cascade < activeShadowCascadeCount; cascade++)
 			{
-				Renderer::BeginRenderPass(m_CommandBuffer, staticPasses[cascade], /*explicitClear=*/true);
-				drawShadowCasters(staticPasses[cascade], cascade, true);
+				if ((cascades & (1u << cascade)) == 0)
+					continue;
+				Renderer::BeginRenderPass(m_CommandBuffer, passes[cascade], /*explicitClear=*/true);
+				drawShadowCasters(passes[cascade], cascade, true);
 				Renderer::EndRenderPass(m_CommandBuffer);
 			}
-			m_StaticShadowMapCacheValid = true;
-			m_StaticShadowCacheImageStale = !hasDynamicCasters;
-			m_ShadowMapHoldsStaticOnly = !hasDynamicCasters;
-		}
+		};
 
-		if (m_StaticShadowCacheImageStale && hasDynamicCasters)
+		if (hasDynamicCasters)
 		{
-			// The shadow map holds exactly the static depth: keep it in the cache, then draw over it.
-			Renderer::CopyImage(m_CommandBuffer, m_ShadowMapImage, m_ShadowMapStaticCacheImage);
-			m_StaticShadowCacheImageStale = false;
+			// Those layers of the map hold exactly the static depth: keep it, then draw over it.
+			if (const uint32_t stale = activeCascades & m_StaticShadowValidCascades & m_StaticShadowCacheStaleCascades)
+				Renderer::CopyImage(m_CommandBuffer, m_ShadowMapImage, m_ShadowMapStaticCacheImage, stale);
+			renderStaticCasters(m_ShadowMapStaticCachePasses, invalidCascades);
+			m_StaticShadowCacheStaleCascades &= ~activeCascades;
+			if (const uint32_t restore = activeCascades & ~m_ShadowMapStaticOnlyCascades)
+				Renderer::CopyImage(m_CommandBuffer, m_ShadowMapStaticCacheImage, m_ShadowMapImage, restore);
 		}
-		else if (!m_ShadowMapHoldsStaticOnly)
+		else
 		{
-			Renderer::CopyImage(m_CommandBuffer, m_ShadowMapStaticCacheImage, m_ShadowMapImage);
+			if (const uint32_t restore = activeCascades & m_StaticShadowValidCascades & ~m_ShadowMapStaticOnlyCascades)
+				Renderer::CopyImage(m_CommandBuffer, m_ShadowMapStaticCacheImage, m_ShadowMapImage, restore);
+			renderStaticCasters(m_ShadowMapPasses, invalidCascades);
+			m_StaticShadowCacheStaleCascades |= invalidCascades;
 		}
-		m_ShadowMapHoldsStaticOnly = !hasDynamicCasters;
+		m_StaticShadowValidCascades |= activeCascades;
+		m_ShadowMapStaticOnlyCascades |= activeCascades;
 
 		if (hasDynamicCasters)
 		{
@@ -9153,6 +9218,7 @@ namespace Lux {
 				Renderer::BeginRenderPass(m_CommandBuffer, m_ShadowMapDynamicPasses[cascade], /*explicitClear=*/false);
 				drawShadowCasters(m_ShadowMapDynamicPasses[cascade], cascade, false);
 				Renderer::EndRenderPass(m_CommandBuffer);
+				m_ShadowMapStaticOnlyCascades &= ~(1u << cascade);
 			}
 		}
 
@@ -9911,7 +9977,7 @@ namespace Lux {
 		ScopedCPUProfile cpuProfile(*this, "ShadowMeshCullingPass");
 		// The groups hold static casters: only a static cache about to re-render reads this frame's lists.
 		if (!m_UseGPUCullGroups || !m_ShadowCullingPass || m_ShadowCullDrawCount == 0
-			|| (m_StaticShadowMapCacheValid && m_StaticSpotShadowMapCacheValid))
+			|| (AreStaticShadowCascadesValid() && m_StaticSpotShadowMapCacheValid))
 			return;
 
 		// ShadowCulling.glsl's push constants.
@@ -9962,8 +10028,15 @@ namespace Lux {
 		// Set on the render thread, which reads the material in Prepare / the push constants; see
 		// the environment bindings in BeginScene for the race a main-thread Set caused.
 		Renderer::Submit([material = m_SkyboxMaterial, radianceMap, lod = m_FrameEnvironment.SkyboxLod,
-			intensity = m_FrameEnvironment.EnvironmentIntensity, rotation = m_FrameEnvironment.EnvironmentRotation]() mutable
+			intensity = m_FrameEnvironment.EnvironmentIntensity, rotation = m_FrameEnvironment.EnvironmentRotation,
+			sky = m_FrameEnvironment.Environment->Sky]() mutable
 		{
+			// Far below the real sun, which would swamp bloom, and still the brightest thing on screen by a wide margin.
+			constexpr float sunDiscRadiance = 150.0f;
+			// A blurred sky has no sharp sun in it.
+			material->Set("u_Uniforms.SunDiscRadiance", sky && lod <= 0.0f ? sunDiscRadiance : 0.0f);
+			material->Set("u_Uniforms.SunDirection", sky ? sky->SunDirection : glm::vec3(0.0f, 1.0f, 0.0f));
+			material->Set("u_Uniforms.Turbidity", sky ? sky->Turbidity : 1.0f);
 			material->Set("u_Uniforms.TextureLod", lod);
 			material->Set("u_Uniforms.Intensity", intensity);
 			material->Set("u_Uniforms.Rotation", rotation);
@@ -10435,8 +10508,6 @@ namespace Lux {
 				m_AOCompositePass->SetInput("u_Depth", m_PreDepthPass->GetDepthOutput());
 				m_AOCompositePass->SetInput("u_Normal", GetGeometryNormalOutput());
 			}
-			if (m_SSRPass && m_SSRPass->IsInputValid("u_GTAOTex"))
-				m_SSRPass->SetInput("u_GTAOTex", m_GTAOFinalImage);
 			return;
 		}
 
@@ -10463,8 +10534,6 @@ namespace Lux {
 			m_AOCompositePass->SetInput("u_Depth", m_PreDepthPass->GetDepthOutput());
 			m_AOCompositePass->SetInput("u_Normal", GetGeometryNormalOutput());
 		}
-		if (m_SSRPass && m_SSRPass->IsInputValid("u_GTAOTex"))
-			m_SSRPass->SetInput("u_GTAOTex", m_GTAOFinalImage);
 
 		Renderer::EndGPUPerfMarker(m_CommandBuffer);
 	}
@@ -10650,10 +10719,6 @@ namespace Lux {
 		m_Options.SSRResolutionScale = GetSSRQualityResolutionScale(m_Options.SSRQuality);
 		ssrOptions.ResolutionScale = GetEffectResolutionDivisor(m_Options.SSRResolutionScale);
 		ssrOptions.HalfRes = ssrOptions.ResolutionScale > 1u;
-		ssrOptions.BentNormals = m_Options.GTAOBentNormals ? 1u : 0u;
-
-		if (m_SSRPass->IsInputValid("u_GTAOTex") && m_GTAOFinalImage)
-			m_SSRPass->SetInput("u_GTAOTex", m_GTAOFinalImage);
 
 		BeginProfiledGPU("SSR");
 		Renderer::BeginComputePass(m_CommandBuffer, m_SSRPass);

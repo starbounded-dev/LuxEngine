@@ -54,6 +54,7 @@
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtx/rotate_vector.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -3157,6 +3158,35 @@ namespace Lux {
 		return lightEnv;
 	}
 
+	std::optional<glm::vec3> Scene::GetSunDirection() const
+	{
+		auto view = m_Registry.view<const TransformComponent, const DirectionalLightComponent>();
+		for (auto entity : view)
+		{
+			if (!view.get<const DirectionalLightComponent>(entity).Enabled || IsInactive(entity))
+				continue;
+			// The light shines along its -Z, so its +Z points back at the sun.
+			const glm::vec3 towardLight = glm::vec3(GetWorldSpaceTransformMatrix(Entity{ entity, const_cast<Scene*>(this) })[2]);
+			const float length = glm::length(towardLight);
+			if (length > 0.0f)
+				return towardLight / length;
+		}
+		return std::nullopt;
+	}
+
+	Ref<Environment> Scene::GetDynamicSky(const glm::vec3& sunDirection, float turbidity) const
+	{
+		// A sun that turns slowly need not rebuild the sky every frame: a twentieth of a degree cannot be seen.
+		constexpr float sunTolerance = 0.0009f;
+		if (m_DynamicSkyEnvironment && m_DynamicSkyEnvironment->Sky
+			&& m_DynamicSkyEnvironment->Sky->Turbidity == turbidity
+			&& glm::distance(m_DynamicSkyEnvironment->Sky->SunDirection, sunDirection) < sunTolerance)
+			return m_DynamicSkyEnvironment;
+
+		m_DynamicSkyEnvironment = Renderer::CreateSkyEnvironment(sunDirection, turbidity);
+		return m_DynamicSkyEnvironment;
+	}
+
 	Ref<Environment> Scene::CollectEnvironment(float& outIntensity, float& outLod, float& outRotation) const
 	{
 		outIntensity = 1.0f;
@@ -3178,25 +3208,17 @@ namespace Lux {
 
 			if (skyLight.DynamicSky)
 			{
-				const glm::vec3 parameters = skyLight.TurbidityAzimuthInclination;
-				const bool needsRebuild = !m_DynamicSkyEnvironmentValid
-					|| !m_DynamicSkyEnvironment
-					|| m_DynamicSkyParameters.x != parameters.x
-					|| m_DynamicSkyParameters.y != parameters.y
-					|| m_DynamicSkyParameters.z != parameters.z;
-
-				if (needsRebuild)
+				const glm::vec3& parameters = skyLight.TurbidityAzimuthInclination;
+				glm::vec3 sunDirection = Environment::SunDirectionFromAngles(parameters.y, parameters.z);
+				if (skyLight.SunFollowsLight)
 				{
-					// Keep a transient scene-local cache so we do not regenerate the sky every frame.
-					m_DynamicSkyEnvironment = Renderer::CreatePreethamSkyEnvironment(parameters.x, parameters.y, parameters.z);
-					m_DynamicSkyParameters = parameters;
-					m_DynamicSkyEnvironmentValid = m_DynamicSkyEnvironment
-						&& m_DynamicSkyEnvironment->RadianceMap
-						&& m_DynamicSkyEnvironment->IrradianceMap;
+					// The sky is turned by Rotation when it is drawn; undo that so its sun lands on the light. The sign
+					// matches RotateVectorAboutY in Common.glslh.
+					if (const std::optional<glm::vec3> light = GetSunDirection())
+						sunDirection = glm::rotateY(*light, -glm::radians(skyLight.Rotation));
 				}
-
-				if (m_DynamicSkyEnvironmentValid)
-					return m_DynamicSkyEnvironment;
+				if (Ref<Environment> sky = GetDynamicSky(sunDirection, parameters.x))
+					return sky;
 			}
 
 			if (skyLight.SceneEnvironment)
@@ -3217,6 +3239,13 @@ namespace Lux {
 			}
 
 			return fallbackEnvironment;
+		}
+
+		// No sky light: still put the sun of the default sky where the scene's light comes from.
+		if (const std::optional<glm::vec3> light = GetSunDirection())
+		{
+			if (Ref<Environment> sky = GetDynamicSky(*light, SkyLightComponent().TurbidityAzimuthInclination.x))
+				return sky;
 		}
 
 		return fallbackEnvironment;

@@ -285,6 +285,11 @@ void main()
 
 	color = GammaCorrect(color.rgb, gamma);
 
+	// The target is 8-bit: half a step of fixed screen-space noise [Jimenez 2014, interleaved
+	// gradient noise] breaks up the bands a smooth sky or light falloff would otherwise show.
+	float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+	color = max(color + (noise - 0.5) / 255.0, vec3(0.0));
+
 	color *= u_Uniforms.Opacity;
 
 	o_Color = vec4(color, 1.0);

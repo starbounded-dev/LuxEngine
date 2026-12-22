@@ -226,8 +226,9 @@ namespace Lux {
 		//static void SetSceneEnvironment(Ref<SceneRenderer> sceneRenderer, Ref<Environment> environment, Ref<Image2D> shadow, Ref<Image2D> spotShadow);
 		static std::pair<Ref<TextureCube>, Ref<TextureCube>> CreateEnvironmentMap(const std::string& filepath);
 		static std::pair<Ref<TextureCube>, Ref<TextureCube>> CreateEnvironmentMap(Ref<Texture2D> equirectangularTexture);
-		static Ref<TextureCube> CreatePreethamSky(float turbidity, float azimuth, float inclination);
-		static Ref<Environment> CreatePreethamSkyEnvironment(float turbidity, float azimuth, float inclination);
+		// A clear daytime, sunset or night sky with the light it gives. `sunDirection` points towards the sun and is
+		// normalized; `turbidity` is haze (1 none, 2 clear, 10 thick). The maps leave the sun's disc out.
+		static Ref<Environment> CreateSkyEnvironment(const glm::vec3& sunDirection, float turbidity);
 
 		static void RenderQuad(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<Pipeline> pipeline, Ref<Material> material, const glm::mat4& transform);
 		static void SubmitFullscreenQuad(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<Pipeline> pipeline, Ref<Material> material);
@@ -287,7 +288,8 @@ namespace Lux {
 		static bool RT_DrawMeshTasks(RenderCommandBuffer& renderCommandBuffer, const BoundDescriptorSet& meshletSet, const void* constants, uint32_t constantsSize, const glm::uvec3& groups);
 		// Clears a storage image mip prepared by `clear` (see StorageImageClear).
 		static void ClearImage(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<StorageImageClear> clear, const glm::vec4& clearColor);
-		static void CopyImage(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<Image2D> sourceImage, Ref<Image2D> destinationImage);
+		// layerMask picks the array layers to copy, one bit each.
+		static void CopyImage(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<Image2D> sourceImage, Ref<Image2D> destinationImage, uint32_t layerMask = ~0u);
 		static void BlitImage(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<Image2D> sourceImage, Ref<Image2D> destinationImage);
 		// Render thread only: records a compute dispatch / an image copy at once, for passes whose inputs the
 		// render thread decides (the path tracer). The main-thread versions queue the same work.

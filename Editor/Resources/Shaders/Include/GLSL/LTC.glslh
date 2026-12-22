@@ -408,7 +408,7 @@ vec3 LuxEvaluateAreaLights(vec3 worldPosition, vec3 N, vec3 V, vec3 albedo, floa
 		// The punctual lights' and the path tracer's diffuse (Frostbite), taken at the light's centre; Lambert is its 1 / PI.
 		vec3 L = normalize(-fromLight);
 		float LdotH = max(dot(L, normalize(L + V)), 0.0);
-		vec3 fresnel = F0 + (1.0 - F0) * pow(1.0 - LdotH, 5.0);
+		vec3 fresnel = F0 + (1.0 - F0) * pow(max(1.0 - LdotH, 0.0), 5.0);
 		vec3 diffuseWeight = (1.0 - fresnel) * PI * LuxDiffuseFrostbite(diffuseColor, roughness, NdotV, max(dot(N, L), 0.0), LdotH);
 
 		if (!flatShape)

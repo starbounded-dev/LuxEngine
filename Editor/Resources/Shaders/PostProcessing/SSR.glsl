@@ -10,32 +10,32 @@
 #version 430 core
 #pragma stage : comp
 #include <Common.slh>
-#include <GTAO.slh>
 
 #include <Buffers.glslh>
 #include <Samplers.glslh>
+#include <PBR.glslh>
+
+// Screen-space reflections replace part of the sky's (environment map's) specular light; they are not added on
+// top of the lit image. Where the ray finds a hit, the output is the difference between the light that hit
+// brings and the environment light the deferred pass had put there, weighted by how much the hit is trusted.
+// The composite adds it, so a miss leaves the pixel exactly as it was.
 
 layout(set = 1, binding = 1, rgba16f) restrict writeonly uniform image2D outColor;
 layout(set = 1, binding = 2) uniform texture2D u_InputColor;
 layout(set = 1, binding = 3) uniform texture2D u_Normal;
-layout(set = 1, binding = 4) uniform texture2D u_HiZBuffer;
-layout(set = 1, binding = 5) uniform texture2D u_MetalnessRoughness;
-layout(set = 1, binding = 6) uniform texture2D u_VisibilityBuffer;
-
-#define GTAO_REFLECTION_OCCLUSION (__HZ_REFLECTION_OCCLUSION_METHOD & HZ_REFLECTION_OCCLUSION_METHOD_GTAO)
-#define HBAO_REFLECTION_OCCLUSION (__HZ_REFLECTION_OCCLUSION_METHOD & HZ_REFLECTION_OCCLUSION_METHOD_HBAO)
-
-layout(set = 1, binding = 7) uniform utexture2D u_GTAOTex;
-
-#if HBAO_REFLECTION_OCCLUSION
-	layout(set = 1, binding = 8) uniform texture2D u_HBAOTex;
-#endif
+layout(set = 1, binding = 10) uniform texture2D u_HiZBuffer;
+layout(set = 1, binding = 11) uniform texture2D u_MetalnessRoughness;
+layout(set = 1, binding = 12) uniform texture2D u_VisibilityBuffer;
+layout(set = 1, binding = 13) uniform texture2D u_BaseColor;
+layout(set = 1, binding = 14) uniform texture2D u_AmbientOcclusion;
+layout(set = 1, binding = 15) uniform textureCube u_EnvRadianceTex;
+layout(set = 1, binding = 16) uniform texture2D u_BRDFLUTTexture;
 
 layout(push_constant) uniform SSRInfo
 {
 	vec2 HZBUVFactor;
 	vec2 FadeIn;
-	float Brightness;
+	float Brightness; // scales the light a hit brings; 1 is physical
 	float DepthTolerance;
 	float FacingReflectionsFading;
 	int MaxSteps;
@@ -43,11 +43,13 @@ layout(push_constant) uniform SSRInfo
 	float RoughnessDepthTolerance; // The higher the roughness the more we have depth tolerance
 	bool HalfRes;
 	bool EnableConeTracing;
-	float LuminanceFactor;
 	uint ResolutionScale;
-	uint BentNormals;
 } u_SSRInfo;
 
+// Surfaces rougher than this keep the environment light alone: their lobe is far wider than a screen-space
+// ray can stand for, and a sharp hit there makes rough ground look like a mirror.
+const float ROUGHNESS_FADE_START = 0.3;
+const float ROUGHNESS_FADE_END = 0.6;
 
 #define INVERTED_DEPTH_RANGE
 const float M_PI = 3.14159265359f;
@@ -86,7 +88,7 @@ float IsoscelesTriangleNextAdjacent(float adjacentLength, float incircleRadius)
 
 vec4 ConeTracing(float roughness, vec2 rayOriginSS, vec2 rayPosSS)
 {
-	float coneTheta = roughness * M_PI * 0.025;
+	float coneTheta = 0.5 * roughness * roughness;
 
     vec2 res = vec2(imageSize(outColor));
 
@@ -123,7 +125,8 @@ vec4 ConeTracing(float roughness, vec2 rayOriginSS, vec2 rayPosSS)
 		remainingAlpha -= newColor.a;
 		if (remainingAlpha < 0.0f)
 		{
-			newColor.rgb *= (1.0f - abs(remainingAlpha));
+			// Keep only the share of this sample that fits, colour and weight together.
+			newColor *= max(newColor.a + remainingAlpha, 0.0f) / max(newColor.a, 1e-4f);
 		}
 		reflectionColor += newColor;
 
@@ -135,7 +138,8 @@ vec4 ConeTracing(float roughness, vec2 rayOriginSS, vec2 rayPosSS)
 		adjacentLength = IsoscelesTriangleNextAdjacent(adjacentLength, incircleSize);
 	}
 
-	return reflectionColor;
+	// Visibility that never reached one must not darken the reflection.
+	return vec4(reflectionColor.rgb / max(reflectionColor.a, 1e-4f), reflectionColor.a);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////
@@ -329,12 +333,7 @@ float ValidateHit(vec3 origin, vec3 ray, vec3 originPosVS, vec3 rayDirVS, float 
 
 	// Fade rays pointing towards camera
 	float fadeOnMirror = clamp(max(dot(originPosVS, rayDirVS), 0.0f) + u_SSRInfo.FacingReflectionsFading, 0.0f, 1.0f);
-	return confidence * fadeOnMirror * vignette * (1.0f - roughness);
-}
-
-vec3 FresnelSchlickRoughness(vec3 F0, float cosTheta, float roughness)
-{
-	return F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(1.0 - cosTheta, 5.0);
+	return confidence * fadeOnMirror * vignette;
 }
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -350,14 +349,19 @@ void main()
 	const ivec2 baseDepthResolution = GetDepthMipResolution(BASE_LOD);
 	const float depth = FetchDepth(ivec2(baseDepthResolution * uv), 0).r;
 
-	const vec4 albedo = SampleLinear(u_InputColor, uv);
-	const vec2 metalnessRoughness = SampleLinear(u_MetalnessRoughness, uv).xy;
-	
-	//const vec4 albedo = vec4(1,1,1,1);//SampleLinear(u_InputColor, uv);
-	//const vec2 metalnessRoughness = vec2(1,0.7);
+	const vec4 metalRoughAO = textureLod(sampler2D(u_MetalnessRoughness, r_PointSampler), uv, 0.0);
+	const float roughness = clamp(metalRoughAO.y, 0.05, 1.0);
+	const float roughnessFade = 1.0 - smoothstep(ROUGHNESS_FADE_START, ROUGHNESS_FADE_END, roughness);
+
+	// Nothing to do on the sky or on a rough surface.
+	if (depth == 0.0 || roughnessFade <= 0.0)
+	{
+		imageStore(outColor, base, vec4(0.0));
+		return;
+	}
 
 	// View space here is the renderer's (x right, y up, z toward the viewer), as is the G-buffer normal.
-	vec3 normalVS = SampleLinear(u_Normal, uv).xyz;
+	const vec3 normalVS = normalize(textureLod(sampler2D(u_Normal, r_PointSampler), uv, 0.0).xyz);
 
 	const float depthVS = ScreenSpaceToViewSpaceDepth(depth);
 	const vec3 positionVS = ComputeViewspacePosition(uv, depthVS);
@@ -365,7 +369,7 @@ void main()
 	const vec3 reflectVS = reflect(toPositionVS, normalVS);
 	const vec4 positionPrimeSS4 = u_Camera.ProjectionMatrix * vec4(positionVS.xyz + reflectVS, 1.0f);
 	vec3 positionPrimeSS = (positionPrimeSS4.xyz / positionPrimeSS4.w);
-	
+
 	// NDC y = +1 is the top row (negative-height viewport), so v runs opposite to NDC y.
 	positionPrimeSS.xy = vec2(positionPrimeSS.x * 0.5f + 0.5f, 0.5f - positionPrimeSS.y * 0.5f);
 
@@ -376,44 +380,33 @@ void main()
 	bool validHit = false;
 	vec3 ray = HierarchicalRaymarch(positionSS, reflectSS, baseDepthResolution, BASE_LOD, 4, u_SSRInfo.MaxSteps, iterations, validHit);
 
-	vec4 totalColor;
+	float confidence = validHit ? ValidateHit(positionSS, ray, toPositionVS, reflectVS, roughness) : 0.0;
+	confidence = clamp(confidence, 0.0, 1.0) * roughnessFade;
+	if (confidence <= 0.0)
+	{
+		imageStore(outColor, base, vec4(0.0));
+		return;
+	}
+
+	vec3 hit;
 	if (u_SSRInfo.EnableConeTracing)
-		totalColor = ConeTracing(metalnessRoughness.g, positionSS.xy, ray.xy);
+		hit = ConeTracing(roughness, positionSS.xy, ray.xy).rgb;
 	else
-		totalColor = texelFetch(sampler2D(u_InputColor, r_LinearSampler), ivec2(ray.xy * GetTextureSize(u_InputColor, 0)), 0);
+		hit = texelFetch(sampler2D(u_InputColor, r_LinearSampler), ivec2(ray.xy * GetTextureSize(u_InputColor, 0)), 0).rgb;
+	hit *= u_SSRInfo.Brightness;
 
-	vec3 F0 = mix(vec3(0.04), albedo.rgb, metalnessRoughness.r);
+	// The same split-sum terms the deferred pass used for the environment (LuxEvaluateImageBasedLighting),
+	// so what is taken out here is what was put in.
+	const vec4 baseColor = textureLod(sampler2D(u_BaseColor, r_PointSampler), uv, 0.0);
+	const vec3 F0 = mix(LuxDielectricF0(metalRoughAO.w), baseColor.rgb, clamp(metalRoughAO.x, 0.0, 1.0));
+	const float NdotV = clamp(dot(normalVS, -toPositionVS), 0.0, 1.0);
+	const vec2 brdf = textureLod(sampler2D(u_BRDFLUTTexture, r_LinearSampler), vec2(NdotV, roughness), 0.0).rg;
+	const vec3 reflectance = LuxSpecularIBLReflectance(F0, roughness, NdotV, brdf);
 
-	totalColor.rgb *= FresnelSchlickRoughness(F0, max(dot(normalVS, toPositionVS), 0.0), metalnessRoughness.g);
+	const float ao = clamp(max(metalRoughAO.z, 0.0) * textureLod(sampler2D(u_AmbientOcclusion, r_PointSampler), uv, 0.0).r, 0.0, 1.0);
+	const vec3 reflectionWorld = mat3(u_Camera.InverseViewMatrix) * reflectVS;
+	const vec3 environment = LuxSampleSpecularEnvironment(u_EnvRadianceTex, reflectionWorld, roughness, u_Scene.EnvironmentMapRotation)
+		* u_Scene.EnvironmentMapIntensity * LuxSpecularOcclusion(NdotV, ao, roughness);
 
-	float confidence = validHit ? ValidateHit(positionSS, ray, toPositionVS, reflectVS, metalnessRoughness.g) : 0;
-
-	// From CesiumJS https://github.com/CesiumGS/cesium
-	totalColor *= max(1.f, dot(totalColor.rgb, vec3(0.2125, 0.7154, 0.0721) * u_SSRInfo.LuminanceFactor)) * u_SSRInfo.Brightness;
-
-	// Reflection occlusion
-	float ao = 1.0f;
-
-#if GTAO_REFLECTION_OCCLUSION
-	uint gtaoPacked = texture(usampler2D(u_GTAOTex, r_LinearSampler), positionSS.xy).x;
-	// Runtime byte select (see u_SSRInfo.BentNormals) so this can't desync from the
-	// GTAO producer's packing the way a compile-time #if could.
-	if (u_SSRInfo.BentNormals != 0u)
-		ao = float(gtaoPacked >> 24) / 255.f;
-	else
-		ao = float(gtaoPacked) / 255.f;
-
-	// Applies to both branches (was indented under the else, which read as if it didn't)
-	ao = min(ao * XE_GTAO_OCCLUSION_TERM_SCALE, 1.0f);
-#endif
-
-#if HBAO_REFLECTION_OCCLUSION
-		ao *= SampleLinear(u_HBAOTex, positionSS.xy).x;
-#endif
-	float roughnessFactor = mix(clamp(0.0, 1.0, metalnessRoughness.r + ao), 0.0625f, pow(metalnessRoughness.g, 4));
-
-	// Confidence can be negtive. If it is, it will leave unwanted reflections.
-	imageStore(outColor, ivec2(base), vec4(roughnessFactor * totalColor.rgb, max(confidence, 0.0)));
+	imageStore(outColor, base, vec4(reflectance * (hit - environment) * confidence, 0.0));
 }
-
-

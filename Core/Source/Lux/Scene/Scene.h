@@ -35,6 +35,7 @@
 
 #include <glm/glm.hpp>
 #include <functional>
+#include <optional>
 #include <unordered_set>
 
 namespace Lux {
@@ -297,6 +298,9 @@ namespace Lux {
 		// Collect environment/skybox from the first SkyLightComponent entity.
 		// Falls back to the renderer default environment when no explicit skylight is configured.
 		Ref<Environment> CollectEnvironment(float& outIntensity, float& outLod, float& outRotation) const;
+		Ref<Environment> GetDynamicSky(const glm::vec3& sunDirection, float turbidity) const;
+		// World-space direction towards the light of the first enabled directional light.
+		std::optional<glm::vec3> GetSunDirection() const;
 
 
 		// Submit all StaticMeshComponent entities to the SceneRenderer
@@ -463,9 +467,8 @@ namespace Lux {
 		// camera) and the Game View (primary camera) from one scene, hence the second mirror.
 		mutable Ref<::Lux::RenderScene> m_RuntimeRenderScene;
 		std::string m_Name = "Untitled";
+		// The generated sky last shown, kept until its sun or haze changes. Environment::Sky holds what it was built from.
 		mutable Ref<Environment> m_DynamicSkyEnvironment;
-		mutable glm::vec3 m_DynamicSkyParameters = { 2.0f, 0.0f, 0.0f };
-		mutable bool m_DynamicSkyEnvironmentValid = false;
 
 		std::unordered_map<UUID, entt::entity> m_EntityMap;
 		std::vector<std::function<void()>> m_PostUpdateQueue;
