@@ -216,8 +216,13 @@ float VisibilityNeubelt(float NoV, float NoL)
 }
 
 // BRDF * cos(theta_l) for light direction L, view V.
+// Not a material lobe: the far side of a subsurface walk, plain Lambert so light and BSDF sampling estimate the same surface.
+const uint PT_LOBE_SSS_EXIT = 256u;
+
 vec3 EvalBRDF(Surface s, vec3 V, vec3 L)
 {
+	if (s.Lobes == PT_LOBE_SSS_EXIT)
+		return vec3(max(dot(s.N, L), 0.0) / PI);
 	float NdotL = dot(s.N, L);
 	if (NdotL <= 0.0)
 		return vec3(0.0);
@@ -281,6 +286,8 @@ float SpecSamplingAlpha(Surface s)
 // pdf (solid angle) of sampling L: mixture of cosine diffuse, GGX NDF sampling and (for a clearcoat) coat GGX sampling.
 float BSDFPdf(Surface s, vec3 V, vec3 L)
 {
+	if (s.Lobes == PT_LOBE_SSS_EXIT)
+		return max(dot(s.N, L), 0.0) / PI;
 	float NdotL = dot(s.N, L);
 	if (NdotL <= 0.0)
 		return 0.0;
@@ -1285,8 +1292,8 @@ vec3 MediumDirectLight(vec3 P, vec3 dir, float g)
 	return radiance * transmittance * shadow * (phase * misWeight / lightPmf);
 }
 
-// Next-event estimation toward the environment map. cosinePdf: the continuation is pure cosine (a subsurface exit).
-vec3 EnvironmentDirectLight(Surface s, vec3 V, bool lastBounce, bool cosinePdf)
+// Next-event estimation toward the environment map.
+vec3 EnvironmentDirectLight(Surface s, vec3 V, bool lastBounce)
 {
 	if (!SamplesEnvironment())
 		return vec3(0.0);
@@ -1298,7 +1305,7 @@ vec3 EnvironmentDirectLight(Surface s, vec3 V, bool lastBounce, bool cosinePdf)
 	const vec3 shadow = ShadowTransmittanceToLight(s.P, s.N, L, 1.0e30, lastBounce ? 0u : g_NEERefractiveBudget);
 	if (max(shadow.r, max(shadow.g, shadow.b)) <= 0.0)
 		return vec3(0.0);
-	const float weight = lastBounce ? 1.0 : PowerHeuristic(pdf, cosinePdf ? max(dot(L, s.N), 0.0) / PI : BSDFPdf(s, V, L));
+	const float weight = lastBounce ? 1.0 : PowerHeuristic(pdf, BSDFPdf(s, V, L));
 	return brdf * Environment(L) * FogTransmittance(s.P, L, 1.0e30) * shadow * (weight / pdf);
 }
 
@@ -1575,10 +1582,10 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 			outer.Metal = 0.0;
 			outer.Rough = 1.0;
 			outer.F0 = vec3(0.0);
-			outer.Lobes = 0u;
+			outer.Lobes = PT_LOBE_SSS_EXIT;
 			g_InObject = false;
 			g_NEERefractiveBudget = maxBounces - bounce;
-			radiance += throughput * (DirectLight(outer, outer.N, bounce == maxBounces) + EnvironmentDirectLight(outer, outer.N, bounce == maxBounces, true));
+			radiance += throughput * (DirectLight(outer, outer.N, bounce == maxBounces) + EnvironmentDirectLight(outer, outer.N, bounce == maxBounces));
 			g_NEERefractiveBudget = 0u;
 			vec3 t, b;
 			Basis(outer.N, t, b);
@@ -1675,7 +1682,7 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 		vec3 V = -dir;
 		g_NEERefractiveBudget = maxBounces - bounce;
 		radiance += throughput * (bsdfScale * ((g_UseExternalDirect && bounce == 0u) ? g_ExternalDirect : DirectLight(s, V, bounce == maxBounces)));
-		radiance += throughput * bsdfScale * EnvironmentDirectLight(s, V, bounce == maxBounces, false);
+		radiance += throughput * bsdfScale * EnvironmentDirectLight(s, V, bounce == maxBounces);
 		g_NEERefractiveBudget = 0u;
 
 		if (bounce == maxBounces)
