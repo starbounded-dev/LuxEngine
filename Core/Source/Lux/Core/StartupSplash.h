@@ -3,14 +3,20 @@
 
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <string>
 
 namespace Lux {
 
-	// The loading splash shown while an application starts (board 06 of the Lux brand sheet): a
-	// 960x540 card with the Lux mark over the dot grid, the LuxEngine wordmark, the version, and a
-	// progress bar with the current step. The editor's welcome card (SplashScreen) is separate.
+	// The loading splash shown while an application starts: a card with the Lux mark over the dot grid,
+	// the application's name and version, and a progress bar with the current step (StartupCard in
+	// StartupWindow.h has its layout). The editor's welcome card (SplashScreen) is separate.
+	//
+	// On Windows the card is the StartupWindow the application opened before it had a renderer. That
+	// window paints itself on its own thread, so it stays alive between reports, and this class only
+	// tells it the step and decides when to close it. Without one (Linux) the card is drawn with ImGui,
+	// as described below.
 	//
 	// Create one at the start of a layer's OnAttach, Report() between its steps, and Finish() at its
 	// end. Each Report() draws one frame through Application::RenderStartupFrame, so the splash
@@ -29,8 +35,9 @@ namespace Lux {
 		StartupSplash(const StartupSplash&) = delete;
 		StartupSplash& operator=(const StartupSplash&) = delete;
 
-		// Shows `status`, the step that is starting, at `progress` (0..1) on the splash and draws a
-		// frame. Does nothing when no splash is up or startup is over, so any startup code may call it.
+		// Shows `status`, the step that is starting, at `progress` (0..1) on the splash and, once ImGui is
+		// up, draws a frame. Does nothing when no splash is up or startup is over, so any startup code may
+		// call it.
 		static void Report(float progress, std::string status);
 
 		// At the end of the owner's OnAttach, after its last Report(); Report() does nothing from
@@ -41,8 +48,9 @@ namespace Lux {
 
 		// After startup, once per frame from the owner's OnImGuiRender (after its own windows). Keeps
 		// the splash up over the still-hidden main window until the owner's first frames have been
-		// presented into it, then returns false: destroy the splash, and the main window appears with
-		// the UI already drawn instead of an empty frame covering the splash.
+		// presented into it and the graphics pipelines those frames need have compiled (seconds on a cold
+		// driver cache, with the count on the splash), then returns false: destroy the splash, and the
+		// main window appears with the UI and scene drawn, ready to use.
 		bool DrawUntilPresented();
 
 	private:
@@ -51,10 +59,12 @@ namespace Lux {
 	private:
 		std::string m_Status;
 		float m_Progress = 0.0f;
+		bool m_Native = false;          // StartupWindow is the card; nothing is drawn here
 		bool m_OwnWindow = false;
 		bool m_WindowIsCard = false;    // the main window is sized to the card until Finish()
 		bool m_Finished = false;        // Finish() ran: startup is over
-		uint32_t m_HandOffFrames = 0;   // frames drawn by DrawUntilPresented
+		uint32_t m_HandOffFrames = 0;   // frames in a row DrawUntilPresented drew with no pipeline compiling
+		std::chrono::steady_clock::time_point m_HandOffStart;
 
 		inline static StartupSplash* s_Instance = nullptr;
 	};

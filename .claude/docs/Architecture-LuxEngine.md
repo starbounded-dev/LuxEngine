@@ -152,27 +152,35 @@ deserialized, `JobSystem::Init` runs, then `m_RenderThread.Run()`, and only *the
 created. The threading policy is therefore read from `App.lsettings` in `LuxEditorApp.cpp` *before*
 the `Application` object exists, because `RenderThread` is constructed with it.
 
-**Startup splash.** `ApplicationSpecification::DeferWindowShow` leaves the window hidden and unplaced
-after construction; the client places it with `Application::PlaceWindow()` (maximized or centred, per
-the specification) and shows it with `GetWindow().Show()`. A deferred window is not maximized while
-hidden because X11 cannot restore it before it is shown. `StartupSplash`
-(`Core/Source/Lux/Core/StartupSplash.h`, board 06 of the brand sheet) is the loading splash a layer
-creates at the top of its `OnAttach` and `Finish()`es at the end of it. After `OnAttach` the layer calls `DrawUntilPresented()` from its
-`OnImGuiRender` and destroys the splash when that returns false, three frames in: by then its first
-frames have been presented into the still-hidden main window, so the window appears already drawn
-rather than as an empty (debug-magenta) frame covering the splash. The static
-`StartupSplash::Report(progress, status)` (a no-op when no splash is up, so any startup code may call
-it) draws one frame through `Application::RenderStartupFrame`: one `Run()` iteration whose only UI is
-the splash, with OS events polled but not dispatched to layers (`m_InStartupFrame`) and the event
-queue left for `Run()`. With ImGui platform viewports (Windows) the splash is a borderless OS window of
-its own; it places the hidden main window on creation and shows it when destroyed. Without them
-(Linux) the splash can only draw in the main window, so on creation it sizes that window to the card
-(960x540 at UI scale), centres and shows it; `Finish()` sets it back to `WindowWidth x WindowHeight`
-(the size an unmaximize returns to), places it, and draws startup frames until the window manager has
-maximized it (up to 30), because a frame laid out at the card's size would pull floating ImGui
-windows into it and ImGui saves that. The editor sets `DeferWindowShow`. Because the
-splash renders ImGui's first frame from inside `OnAttach`, `io.IniFilename` must be set before the first
-`Report` (ImGui loads the ini on its first frame).
+**Startup splash.** Two pieces, both in `Core/Source/Lux/Core/`. `StartupWindow`
+(`StartupWindow.h`, Windows implementation in `Core/Platform/Windows/`, no-op on Linux) is a
+borderless GDI card with a window thread of its own. The editor opens it in `CreateApplication`,
+before there is a renderer, so it appears at once and keeps answering while the main and render
+threads load; `SetStatus` is how they tell it the step. `StartupSplash` (`StartupSplash.h`) is what
+a layer creates at the top of its `OnAttach` and `Finish()`es at the end of it. It forwards `Report`
+to the window, decides when startup is over, and closes the window.
+`ApplicationSpecification::DeferWindowShow` (set by the editor) leaves the main window hidden and
+unplaced until then; `Application::PlaceWindow()` maximizes or centres it. A deferred window is not
+maximized while hidden on X11, which cannot restore it before it is shown.
+
+After `OnAttach` the layer calls `DrawUntilPresented()` from its `OnImGuiRender` and destroys the
+splash when that returns false: six frames in a row with no pipeline compiling
+(`RHIDevice::BackgroundCompileCount()` less the path tracer's `WarmingPipelineCount()`), so the main
+window appears already drawn and its scene does not pop in. It gives up waiting after 60 seconds.
+The static `StartupSplash::Report(progress, status)` (safe to call from any startup code) also runs
+`Application::RenderStartupFrame`: one `Run()` iteration with no layer UI, OS events polled but not
+dispatched to layers (`m_InStartupFrame`) and the event queue left for `Run()`.
+
+Where there is no `StartupWindow` (Linux) `StartupSplash` draws the same card with ImGui, laid out
+by the `StartupCard` constants. It can only draw in the main window there, so it sizes that window
+to the card and shows it; `Finish()` sets it back to `WindowWidth x WindowHeight` (the size an
+unmaximize returns to), places it, and draws startup frames until the window manager has maximized
+it (up to 30), because a frame laid out at the card's size would pull floating ImGui windows into
+it and ImGui saves that. Because the splash renders ImGui's first frame from inside `OnAttach`,
+`io.IniFilename` must be set before the first `Report`.
+
+The application's display name and stage are `LUX_EDITOR_NAME` and `LUX_VERSION_DISPLAY`
+(`Version.h`). `LUX_VERSION` is compared in projects and shader packs, so it carries no stage.
 
 **Per-user data** lives in `FileSystem::GetPersistentStoragePath()` — `%APPDATA%\LuxEngine` on
 Windows, `$XDG_DATA_HOME/LuxEngine` (default `~/.local/share/LuxEngine`) on Linux. The editor keeps

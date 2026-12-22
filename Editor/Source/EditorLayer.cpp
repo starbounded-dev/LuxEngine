@@ -18,6 +18,7 @@
 #include "Lux/Editor/EditorStack.h"
 #include "Lux/Editor/SelectionManager.h"
 #include "Lux/Core/Application.h"
+#include "Lux/Core/Version.h"
 #include "Lux/Scripting/ScriptEngine.h"
 #include "Lux/Scripting/ScriptBuilder.h"
 #include "Lux/Editor/FontAwesome.h"
@@ -553,7 +554,7 @@ namespace Lux {
 		m_Workspaces->PrimeImGui();
 
 		m_StartupSplash = CreateScope<StartupSplash>();
-		StartupSplash::Report(0.05f, "Loading editor resources");
+		StartupSplash::Report(0.4f, "Loading editor resources");
 		EditorResources::Init();
 
 		LoadEditorPreferences();
@@ -567,7 +568,7 @@ namespace Lux {
 			Application::Get().GetSettings().Get("Renderer.AsyncTransferQueue", "false") != "false");
 
 		/////////// Configure Panels ///////////
-		StartupSplash::Report(0.2f, "Setting up panels");
+		StartupSplash::Report(0.45f, "Setting up panels");
 		m_PanelManager = CreateScope<PanelManager>();
 
 		m_SceneHierarchyPanel = m_PanelManager->AddPanel<SceneHierarchyPanel>(PanelCategory::View, SCENE_HIERARCHY_PANEL_ID, "Scene Hierarchy", true);
@@ -788,7 +789,7 @@ namespace Lux {
 			m_SplashScreen = CreateScope<SplashScreen>(std::move(splashCallbacks));
 		}
 
-		StartupSplash::Report(0.35f, "Starting the scene renderer");
+		StartupSplash::Report(0.5f, "Starting the scene renderer");
 		m_IconPlay = LoadTextureFromPath("Resources/Editor/Viewport/Play.png");
 		m_IconPause = LoadTextureFromPath("Resources/Editor/Viewport/Pause.png");
 		m_IconSimulate = LoadTextureFromPath("Resources/Editor/Viewport/Simulate.png");
@@ -1136,7 +1137,7 @@ namespace Lux {
 
 		// The splash stays up through the first frames (UI_StartupSplashHandOff), so the main window
 		// appears with the editor already drawn in it.
-		StartupSplash::Report(1.0f, "Ready");
+		StartupSplash::Report(0.9f, "Drawing the first frame");
 		m_StartupSplash->Finish();
 	}
 
@@ -1205,7 +1206,7 @@ namespace Lux {
 		if (auto textureLibrary = m_PanelManager->GetPanel<TextureLibraryPanel>("TextureLibraryPanel"))
 			textureLibrary->Update();
 
-		if (m_StartupTestFrames > 0 && --m_StartupTestFrames == 0)
+		if (!m_StartupSplash && m_StartupTestFrames > 0 && --m_StartupTestFrames == 0)
 		{
 			if (!FileSystem::WriteFileAtomically(m_StartupTestReport, std::string("PASS\n")))
 				LUX_CORE_ERROR_TAG("Editor", "Cannot publish the startup self-test report");
@@ -1706,16 +1707,17 @@ namespace Lux {
 	void EditorLayer::UI_AboutPopup()
 	{
 		if (m_ShowAboutPopup)
-			ImGui::OpenPopup("About LuxEngine");
+			ImGui::OpenPopup("About " LUX_EDITOR_NAME);
 
 		ImGuiViewport* mainViewport = ImGui::GetMainViewport();
 		ImGui::SetNextWindowPos(mainViewport->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
 
-		if (ImGui::BeginPopupModal("About LuxEngine", &m_ShowAboutPopup, ImGuiWindowFlags_AlwaysAutoResize))
+		if (ImGui::BeginPopupModal("About " LUX_EDITOR_NAME, &m_ShowAboutPopup, ImGuiWindowFlags_AlwaysAutoResize))
 		{
-			ImGui::Text("LuxEngine Editor");
+			ImGui::TextUnformatted(LUX_EDITOR_NAME " " LUX_VERSION_DISPLAY);
+			ImGui::TextDisabled("Built on LuxEngine");
 			ImGui::Separator();
-			ImGui::Text("Version: %s", Application::GetConfigurationName());
+			ImGui::Text("Configuration: %s", Application::GetConfigurationName());
 			ImGui::Text("Platform: %s", Application::GetPlatformName());
 			ImGui::TextWrapped("Credits: Inspired by Hazel architecture and editor workflows.");
 
@@ -1865,7 +1867,7 @@ namespace Lux {
 		add("Manual", "Help", "F1", [this] { OpenHelpTopic(HelpPanel::HomeTopic); });
 		add("Getting Started: Your First Game", "Help", "", [this] { OpenHelpTopic("getting-started/first-game"); });
 		add("Open User Data Folder", "Help", "", [] { FileSystem::OpenDirectoryInExplorer(FileSystem::GetPersistentStoragePath()); });
-		add("About LuxEngine", "Help", "", [this] { m_ShowAboutPopup = true; });
+		add("About " LUX_EDITOR_NAME, "Help", "", [this] { m_ShowAboutPopup = true; });
 	}
 
 	void EditorLayer::SetCameraBookmark(int slot)
@@ -4544,7 +4546,7 @@ namespace Lux {
 			}
 		}
 
-		StartupSplash::Report(0.5f, std::format("Loading {}", path.filename().string()));
+		StartupSplash::Report(0.6f, std::format("Opening {}", path.stem().string()));
 		if (Project::Load(path))
 		{
 			// Imported meshes keep their generated LODs in the project's Cache between launches.
@@ -6608,7 +6610,7 @@ namespace Lux {
 		// A missing key just renders no image, so partial uploads degrade gracefully.
 		DiscordSocial::PresenceInfo presence;
 		presence.LargeImage = "lux_logo";
-		presence.LargeText = "Lux Engine " LUX_VERSION;
+		presence.LargeText = LUX_EDITOR_NAME " " LUX_VERSION_DISPLAY;
 
 		const char* verb = "Editing";
 		switch (m_SceneState)

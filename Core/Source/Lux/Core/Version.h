@@ -14,6 +14,12 @@
 	#define LUX_VERSION LUX_VERSION_SERIES
 #endif
 
+// The names people see: the editor is Lux Studio, built on LuxEngine. The stage is for display only;
+// projects and shader packs compare LUX_VERSION.
+#define LUX_EDITOR_NAME "Lux Studio"
+#define LUX_VERSION_STAGE "Alpha"
+#define LUX_VERSION_DISPLAY LUX_VERSION " " LUX_VERSION_STAGE
+
 //
 // Build Configuration
 //

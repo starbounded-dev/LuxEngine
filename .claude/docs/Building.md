@@ -562,7 +562,7 @@ Builds write to the real filesystem, so run them with the sandbox disabled, and 
 
 - `LUX_STARTUP_SELFTEST=<report path>` — every config, Dist included. Once `EditorLayer::OnAttach`
   runs (so `Renderer::Init` accepted its shaders), the editor writes `PASS` there and closes.
-  It reports after 30 frames, so an open project's material graphs have been compiled by then.
+  It reports 30 frames after the loading splash closes, so an open project's material graphs have been compiled by then.
   `python tests/editor/run_dist_editor_start.py` uses it to prove the Dist editor starts after another
   project's graphs changed the material-graph include, and compiles a graph project (needs the Dist editor:
   `tests/run_local.py --build` builds it).

@@ -7,6 +7,8 @@
 #include "Lux/Utilities/FileSystem.h"
 #include "Lux/Utilities/CommandLineParser.h"
 #include "Lux/Core/ApplicationSettings.h"
+#include "Lux/Core/StartupWindow.h"
+#include "Lux/Core/Version.h"
 #include "Lux/Renderer/MaterialGraph/MaterialGraphRegistry.h"
 #include "Lux/Renderer/Renderer.h"
 #include "Lux/Renderer/ShaderPack.h"
@@ -140,11 +142,15 @@ namespace Lux {
 		std::string_view projectPath;
 		if (!raw.empty()) projectPath = raw[0];
 
+		// Up before anything slow; StartupSplash closes it. Not for the command-line shader pack build.
+		if (!cli.HaveOpt("build-shader-pack"))
+			StartupWindow::Open();
+
 		// After -C, since the legacy files were relative to the working directory.
 		MigrateLegacyUserData(FileSystem::GetPersistentStoragePath());
 
 		Lux::ApplicationSpecification specification;
-		specification.Name = "Lux Editor";
+		specification.Name = LUX_EDITOR_NAME;
 		specification.WindowWidth = 1600;
 		specification.WindowHeight = 900;
 		specification.StartMaximized = true;

@@ -415,10 +415,8 @@ namespace Lux {
 			drawList->PushClipRect(origin, bannerMax, true);
 			DrawBannerArt(drawList, origin, bannerMax, k_BannerDotsLeft, k_BannerMarkSize, k_BannerMarkInset);
 
-			// Studio label top left; title + subtitle bottom left; version and build bottom right.
-			DrawTextOnGround(drawList, "Mono", k_CaptionSize, ImVec2(origin.x + S(32.0f), origin.y + S(28.0f)), Colors::Brand::inkMuted, "LUX STUDIO");
-
-			const char* title = firstLaunch ? "Welcome to LuxEngine" : "LuxEngine";
+			// Title + subtitle bottom left; version and build bottom right.
+			const char* title = firstLaunch ? "Welcome to " LUX_EDITOR_NAME : LUX_EDITOR_NAME;
 			const char* subtitle = firstLaunch ? "Create your first project, or open one you already have." : "Open a project, or start a new one.";
 			const ImVec2 subtitleSize = MeasureText("Small", k_SubtitleSize, subtitle);
 			const ImVec2 titleSize = MeasureText("Display", k_TitleSize, title);
@@ -427,7 +425,7 @@ namespace Lux {
 			DrawTextOnGround(drawList, "Display", k_TitleSize, ImVec2(origin.x + S(32.0f), titleY), Colors::Brand::ink, title);
 			DrawTextOnGround(drawList, "Small", k_SubtitleSize, ImVec2(origin.x + S(32.0f), subtitleY), Colors::Brand::inkMuted, subtitle);
 
-			const std::string build = std::format("{} {} {} {} {}", LUX_VERSION, k_MiddleDot, LUX_BUILD_CONFIG_NAME, k_MiddleDot, LUX_BUILD_PLATFORM_NAME);
+			const std::string build = std::format("{} {} {} {} {}", LUX_VERSION_DISPLAY, k_MiddleDot, LUX_BUILD_CONFIG_NAME, k_MiddleDot, LUX_BUILD_PLATFORM_NAME);
 			const ImVec2 buildSize = MeasureText("Mono", k_CaptionSize, build.c_str());
 			DrawTextOnGround(drawList, "Mono", k_CaptionSize, ImVec2(bannerMax.x - S(32.0f) - buildSize.x, subtitleY + subtitleSize.y - buildSize.y), Colors::Brand::inkMuted, build.c_str());
 
