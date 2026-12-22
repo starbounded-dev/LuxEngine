@@ -1054,6 +1054,9 @@ namespace Lux {
 
 		m_Options.EnableDistanceMipBias = true;
 
+		// No temporal filter resolves what a sharper mip than the pixel needs, so a large negative
+		// bias only shimmers. Anisotropic filtering (16x) is what keeps surfaces at a slant sharp.
+
 		switch (level)
 		{
 			case QualityPreset::Low:
@@ -1069,22 +1072,22 @@ namespace Lux {
 				m_Options.DistanceMipBiasMax = 2.0f;
 				break;
 			case QualityPreset::High:
-				m_Options.TextureMipBias = -0.5f;
+				m_Options.TextureMipBias = 0.0f;
 				m_Options.DistanceMipBiasStart = 50.0f;
 				m_Options.DistanceMipBiasEnd = 250.0f;
-				m_Options.DistanceMipBiasMax = 1.5f;
+				m_Options.DistanceMipBiasMax = 0.5f;
 				break;
 			case QualityPreset::Ultra:
-				m_Options.TextureMipBias = -1.0f;
+				m_Options.TextureMipBias = -0.25f;
 				m_Options.DistanceMipBiasStart = 25.0f;
 				m_Options.DistanceMipBiasEnd = 150.0f;
-				m_Options.DistanceMipBiasMax = 1.0f;
+				m_Options.DistanceMipBiasMax = 0.25f;
 				break;
 			case QualityPreset::Cinematic:
-				m_Options.TextureMipBias = -1.5f;
+				m_Options.TextureMipBias = -0.25f;
 				m_Options.DistanceMipBiasStart = 10.0f;
 				m_Options.DistanceMipBiasEnd = 100.0f;
-				m_Options.DistanceMipBiasMax = 0.5f;
+				m_Options.DistanceMipBiasMax = 0.0f;
 				break;
 			default:
 				break;
