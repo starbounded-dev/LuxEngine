@@ -99,7 +99,7 @@ vec3 LuxApplyLobesIBL(vec3 baseIBL, textureCube envRadiance, textureCube envIrra
 		int mipCount = textureQueryLevels(samplerCube(envRadiance, r_LinearSampler));
 		vec3 R = RotateVectorAboutY(envRotation, reflect(-V, N));
 		vec3 coatRadiance = SampleLinearLOD(envRadiance, R, LuxRoughnessToReflectionMip(g_ClearcoatRoughness, mipCount)).rgb;
-		float Fc = (0.04 + 0.96 * pow(1.0 - NdotV, 5.0)) * g_Clearcoat;
+		float Fc = (0.04 + 0.96 * pow(max(1.0 - NdotV, 0.0), 5.0)) * g_Clearcoat;
 		result = result * (1.0 - Fc) + coatRadiance * Fc * LuxSpecularOcclusion(NdotV, ao, g_ClearcoatRoughness);
 	}
 

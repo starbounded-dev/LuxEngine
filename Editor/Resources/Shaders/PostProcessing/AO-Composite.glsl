@@ -111,7 +111,8 @@ float UpscaleGTAO(vec2 uv)
 
             float sampleDepth = ReadDepth(sampleUV);
             vec3 sampleNormal = ReadNormal(sampleUV);
-            vec2 spatialOffset = (vec2(sampleTexel) + vec2(0.5)) - aoTexel;
+            // aoTexel is already in texel-centre coordinates.
+            vec2 spatialOffset = vec2(sampleTexel) - aoTexel;
 
             float relativeDepthDelta = abs(sampleDepth - centerDepth) / max(abs(centerDepth), 1.0);
             float depthWeight = exp(-relativeDepthDelta / 0.035);
