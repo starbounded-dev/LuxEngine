@@ -1332,14 +1332,35 @@ namespace Lux {
 		const auto& relationship = entity.GetComponent<RelationshipComponent>();
 		const bool hasChildren = !relationship.Children.empty();
 		const bool hasChildMatchingSearch =
+			!searchFilter.empty() &&
 			TagSearchRecursive(entity, searchFilter,
 							   static_cast<uint32_t>(m_Context->GetAllEntitiesWith<TagComponent>().size()));
 		const bool isSelected = SelectionManager::IsSelected(s_ActiveSelectionContext, entity.GetUUID());
 
-		if (!ImGuiEx::IsMatchingSearch(tag, searchFilter) && !hasChildMatchingSearch)
+		if (!searchFilter.empty() && !ImGuiEx::IsMatchingSearch(tag, searchFilter) && !hasChildMatchingSearch)
 			return;
 
 		++m_VisibleEntityCount;
+		const void* nodeID = (void*)(uint64_t)(uint32_t)entity;
+
+		// A childless row out of view only takes up its height, as ImGuiListClipper would have it. The
+		// focused row, and every row while a keyboard move looks for its target, stay real items.
+		if (const ImGuiWindow* window = ImGui::GetCurrentWindow(); !hasChildren && m_RowHeight > 0.0f)
+		{
+			const ImGuiContext& context = *GImGui;
+			const float top = window->DC.CursorPos.y;
+			if ((top > window->ClipRect.Max.y || top + m_RowHeight < window->ClipRect.Min.y) &&
+				!context.NavMoveScoringItems && !context.NavInitRequest)
+			{
+				const ImGuiID id = ImGui::GetID(nodeID);
+				if (context.NavId != id && context.ActiveId != id && !ImGui::IsPopupOpen(id, ImGuiPopupFlags_None))
+				{
+					ImGui::ItemSize(ImVec2(0.0f, m_RowHeight));
+					return;
+				}
+			}
+		}
+
 		ImGuiTreeNodeFlags flags = (isSelected ? ImGuiTreeNodeFlags_Selected : 0) | ImGuiTreeNodeFlags_OpenOnArrow;
 		flags |= ImGuiTreeNodeFlags_SpanAvailWidth;
 		if (hasChildMatchingSearch)
@@ -1354,12 +1375,35 @@ namespace Lux {
 
 		// Empty label: the type icon and name are drawn manually below so the icon keeps its own
 		// category tint and the name turns accent when selected.
-		const bool opened = ImGui::TreeNodeEx((void*)(uint64_t)(uint32_t)entity, flags, "");
+		const bool opened = ImGui::TreeNodeEx(nodeID, flags, "");
 		ImGui::PopStyleColor(3);
+
+		const auto drawChildren = [&]
+		{
+			if (!opened)
+				return;
+			const std::vector<UUID> childIDs = relationship.Children;
+			for (UUID childID : childIDs)
+			{
+				Entity childEntity = m_Context->GetEntityByUUID(childID);
+				if (childEntity)
+					DrawEntityNode(childEntity, searchFilter);
+			}
+			ImGui::TreePop();
+		};
+
+		// The node keeps the scroll height and keyboard navigation right; a row scrolled out of view
+		// needs nothing else unless its context menu is open.
+		if (!ImGui::IsItemVisible() && !ImGui::IsPopupOpen(ImGui::GetItemID(), ImGuiPopupFlags_None))
+		{
+			drawChildren();
+			return;
+		}
 
 		const bool rowHovered = ImGui::IsItemHovered();
 		const bool showTooltip = ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip);
 		const ImRect rowRect = ImGuiEx::GetItemRect();
+		m_RowHeight = rowRect.GetHeight();
 		ImGuiContext& g = *GImGui;
 
 		// Visibility toggle (mesh entities only): an eye at the right edge, revealed on hover or
@@ -1582,18 +1626,7 @@ namespace Lux {
 			ImGui::EndTooltip();
 		}
 
-		if (opened)
-		{
-			const std::vector<UUID> childIDs = relationship.Children;
-			for (UUID childID : childIDs)
-			{
-				Entity childEntity = m_Context->GetEntityByUUID(childID);
-				if (childEntity)
-					DrawEntityNode(childEntity, searchFilter);
-			}
-
-			ImGui::TreePop();
-		}
+		drawChildren();
 
 		if (deleteRequested)
 		{
