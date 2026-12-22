@@ -14,9 +14,9 @@ layout(push_constant) uniform PathTracePush
 {
 	uvec4 SizeFrameBounces; // width, height, frame index (samples already accumulated), max bounces
 	uvec4 Counts;           // light count, flags (bit 0: uniform-environment debug), 0, 0
-	vec4 SkyRadiance;       // rgb sky (upper hemisphere), a = log2 of the radiance cache size (0 = off; path tracer only)
+	vec4 SkyRadiance;       // rgb sky (upper hemisphere), a = environment intensity
 	vec4 GroundRadiance;    // rgb ground (lower hemisphere)
-	vec4 Medium;            // global fog: x density (1/m, 0 = off), y Henyey-Greenstein anisotropy g, z sphere radius (0 = unbounded)
+	vec4 Medium;            // global fog: x density (1/m, 0 = off), y Henyey-Greenstein anisotropy g, z sphere radius (0 = unbounded), w log2 of the radiance cache size (0 = off)
 	vec4 MediumAlbedo;      // rgb single-scattering albedo of the fog
 	vec4 MediumCenter;      // xyz centre of the fog sphere
 } u_Push;
@@ -1414,7 +1414,7 @@ vec3 AreaLightEmission(vec3 o, vec3 d, float tMax, float bsdfPdf)
 #ifdef LUX_PATH_TRACE_CACHE
 #include <RadianceHash.glslh>
 
-// The camera position in xyz; set by PathTracePixel.glslh, which owns the camera block. SkyRadiance.w holds the table size's log2, 0 = no cache.
+// The camera position in xyz; set by PathTracePixel.glslh, which owns the camera block. Medium.w holds the table size's log2, 0 = no cache.
 vec3 g_CacheViewer = vec3(0.0);
 const uint CACHE_NONE = 0xffffffffu;
 const uint CACHE_PROBES = 4u;
@@ -1445,7 +1445,7 @@ void CacheSlot(vec3 P, vec3 N, float size, uint kind, out uint slot, out uint ke
 	const vec3 a = abs(N);
 	const uint face = a.x > a.y && a.x > a.z ? (N.x > 0.0 ? 0u : 1u) : (a.y > a.z ? (N.y > 0.0 ? 2u : 3u) : (N.z > 0.0 ? 4u : 5u));
 	const uint seed = PCG(floatBitsToUint(size) + face + 6u * kind);
-	slot = PCG(uint(cell.x) + PCG(uint(cell.y) + PCG(uint(cell.z) + seed))) >> (32u - uint(u_Push.SkyRadiance.w));
+	slot = PCG(uint(cell.x) + PCG(uint(cell.y) + PCG(uint(cell.z) + seed))) >> (32u - uint(u_Push.Medium.w));
 	key = max(PCG(uint(cell.z) * 7919u + PCG(uint(cell.x) * 104729u + PCG(uint(cell.y) + seed * 31u))), 1u);
 }
 
@@ -1453,7 +1453,7 @@ bool CacheRead(uint slot, uint key, out vec3 light, out uint samples)
 {
 	light = vec3(0.0);
 	samples = 0u;
-	const uint mask = (1u << uint(u_Push.SkyRadiance.w)) - 1u;
+	const uint mask = (1u << uint(u_Push.Medium.w)) - 1u;
 	for (uint i = 0u; i < CACHE_PROBES; i++)
 	{
 		const uint index = (slot + i) & mask;
@@ -1472,7 +1472,7 @@ void CacheWrite(uint slot, uint key, vec3 light)
 {
 	if (any(isnan(light)) || any(isinf(light)))
 		return;
-	const uint mask = (1u << uint(u_Push.SkyRadiance.w)) - 1u;
+	const uint mask = (1u << uint(u_Push.Medium.w)) - 1u;
 	for (uint i = 0u; i < CACHE_PROBES; i++)
 	{
 		const uint index = (slot + i) & mask;
@@ -1772,7 +1772,7 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 
 #ifdef LUX_PATH_TRACE_CACHE
 		// Only for a surface that looks the same from everywhere, seen by a ray wide enough that the cells cannot be told apart.
-		const bool cacheable = u_Push.SkyRadiance.w > 0.0 && !inObject && bsdfScale == 1.0 && s.Lobes == 0u && !s.Glass && s.Rough > 0.4 && s.Metal < 0.5;
+		const bool cacheable = u_Push.Medium.w > 0.0 && !inObject && bsdfScale == 1.0 && s.Lobes == 0u && !s.Glass && s.Rough > 0.4 && s.Metal < 0.5;
 		if (cacheable && bounce > 0u)
 		{
 			const float cellSize = CacheCellSize(s.P);

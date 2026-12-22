@@ -325,7 +325,7 @@ namespace Lux {
 		bool     PathTracerReconstruction = false;
 		// Fast path tracing: each frame traces one pixel of every 4x4 block, samples follow their surfaces when the camera or the scene
 		// moves, and a G-buffer guided filter hides the noise until a pixel has enough samples of its own. A still view converges to the
-		// same image as with this off. Perspective cameras, scenes without refractive glass; debug, diff and the experimental modes trace every pixel.
+		// same image as with this off. Perspective cameras; debug, diff and the experimental modes trace every pixel.
 		bool     PathTracerFast = true;
 		// The fast mode ends paths in a world-space radiance cache (RadianceHash.glslh) until a still view has gathered enough samples.
 		bool     PathTracerRadianceCache = true;

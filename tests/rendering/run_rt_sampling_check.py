@@ -1453,6 +1453,15 @@ def check_fast(config):
     check(moved_error < noisy_error, f"the image stays clean right after the camera moved ({moved_error:.4f} RMSE)")
     for tag in ("fast-early", "fast-late", "fast-moved"):
         check_validation(tag, scene)
+    # An environment-map sky (the radiance cache must leave its intensity alone) and refractive glass, which the G-buffer guides
+    # do not contain.
+    glass = "PathTracer=1,PTGlass=1,PathTracerBounces=8,Bloom=0,DOF=0"
+    glass_reference = capture("fast-glass-reference", "RigGlassRest", f"{glass},PathTracerSamples=1024", config, spp(1024), size=size)
+    glass_fast = capture("fast-glass", "RigGlassRest", f"{glass},PTFast=1,PathTracerSamples=1000000", config, 200, size=size)
+    glass_error, glass_mean = rmse(glass_fast, glass_reference), float((glass_fast - glass_reference).mean())
+    check(glass_error < 0.02 and abs(glass_mean) < 0.005,
+          f"a fast view with glass under a sky matches the plain path tracer ({glass_error:.4f} RMSE, {glass_mean:+.5f} mean)")
+    check_validation("fast-glass", "RigGlassRest")
 
 
 CHECKS = {"fast": check_fast, "path_tracing_settings": check_path_tracing_settings, "power": check_power, "many_lights": check_many_lights, "mesh_lights": check_mesh_lights, "glass_light": check_glass_light, "mis": check_mis, "env_sampling": check_env_sampling, "adaptive": check_adaptive, "restir_di": check_restir_di, "restir_gi": check_restir_gi, "radiance_cascades": check_radiance_cascades, "denoise": check_denoise, "rtgi_upscale": check_rtgi_upscale, "rtgi_orthographic": check_rtgi_orthographic, "nrd": check_nrd, "ray_reconstruction": check_ray_reconstruction, "compact": check_compact, "tlas": check_tlas, "refit": check_refit, "sort": check_sort, "ser": check_ser, "lobes": check_lobes, "glass": check_glass, "rough_glass": check_rough_glass, "fog": check_fog, "fog_sun": check_fog_sun, "height_fog": check_height_fog, "glass_shadow": check_glass_shadow, "fog_gi": check_fog_gi, "sss": check_sss, "reflections": check_reflections, "reflection_sky": check_reflection_sky, "rough_reflection": check_rough_reflection, "shadows": check_shadows, "rt_visibility": check_rt_visibility, "rt_area": check_rt_area, "rt_translucent": check_rt_translucent, "rt_caustic": check_rt_caustic, "debug": check_debug, "lmdenoise": check_lmdenoise, "probes": check_probes, "adaptive_probes": check_adaptive_probes, "unwrap": check_unwrap, "unwrap_apply": check_unwrap_apply, "unwrap_skinned": check_unwrap_skinned, "texlib": check_texlib, "texture_streaming": check_texture_streaming}

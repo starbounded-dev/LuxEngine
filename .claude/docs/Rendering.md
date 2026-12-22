@@ -1580,7 +1580,7 @@ GPU runs. With every ray-traced option off the frame is bit-identical to before 
   compiler. Enable, bounce count, sample target, firefly clamp and Ray Reconstruction are stored
   with the scene. The shared primary-ray code uses camera position and angular pixel footprints
   for perspective, or near-plane origins and fixed world-space pixel footprints for orthographic.
-  `PathTracerFast` (default on, off in golden captures unless `PTFast=1`) traces one pixel of each 4x4 block per frame.
+  `PathTracerFast` (default on, off in golden captures unless `PTFast=1`) traces one pixel of each 4x4 block per frame. Its paths end in a world-space radiance cache (`RadianceHash.glslh`, binding 221; cache size in `Medium.w`).
   `PathTraceReproject.glsl` carries samples to the new camera and `PathTraceResolve.glsl` filters them with the raster
   G-buffer as guides (set 1, bindings 209-220). `PathTraceState::Frame` then counts dispatches, `FramesPerSample` per sample.
   Not used with refractive glass, orthographic cameras, diff/debug views or the experimental trace modes.

@@ -602,6 +602,7 @@ namespace Lux {
 				pass->SetInput("u_PTFNormal", GetGeometryNormalOutput());
 				pass->SetInput("u_PTFBaseColor", GetGeometryBaseColorOutput());
 				pass->SetInput("u_PTFMetalRough", GetGeometryMetalRoughOutput());
+				pass->SetInput("u_RTScene", Ref<RHIAccelerationStructure>(m_RayTracingScene));
 				return pass;
 			};
 			fast->Reproject = createPass("PathTraceReproject");
@@ -927,7 +928,8 @@ namespace Lux {
 		else if (!wantsReconstruction)
 			m_PathTraceReconstruction = nullptr;
 		const bool wantsFast = m_Options.PathTracerFast && !reconstruction && !raySort && !serPass && !restirDI && !diff && !debugView
-			&& adaptiveThreshold == 0.0f && projection[3][3] != 1.0f && !(m_Options.PathTracerGlass && instanceSnapshot->HasGlass());
+			&& adaptiveThreshold == 0.0f && projection[3][3] != 1.0f;
+		const bool glass = m_Options.PathTracerGlass && instanceSnapshot->HasGlass();
 		const bool radianceCache = m_Options.PathTracerRadianceCache;
 		auto fast = wantsFast ? EnsurePathTraceFast() : Ref<PathTraceFast>{};
 		if (fast)
@@ -1112,6 +1114,7 @@ namespace Lux {
 						// A changed scene keeps few samples: the light on a surface that stayed put may be different now.
 						ReprojectPush reproject = {};
 						reproject.PreviousViewProjection = state->ViewProjection;
+						reproject.Params.y = glass ? 1.0f : 0.0f;
 						reproject.Params.x = restart ? 0.0f : sceneChanged ? 4.0f : PathTraceFast::CarriedSamples;
 						Renderer::RT_BeginGPUPerfMarker(cb, "RTPathTraceReproject");
 						fast->Reproject->Prepare();
@@ -1127,7 +1130,7 @@ namespace Lux {
 						const glm::uvec4 sweep(everything ? 0u : state->Sequence % PathTraceFast::CacheSlices * slice, sceneChanged ? 32u : 4096u, restart, 0u);
 						fast->CacheSweep->Prepare();
 						Renderer::RT_DispatchCompute(*cb, *fast->CacheSweep, glm::uvec3(slice / 256u * (everything ? PathTraceFast::CacheSlices : 1u), 1u, 1u), Buffer(&sweep, sizeof(sweep)));
-						push.SkyRadiance.w = radianceCache ? static_cast<float>(PathTraceFast::CacheBits) : 0.0f;
+						push.Medium.w = radianceCache ? static_cast<float>(PathTraceFast::CacheBits) : 0.0f;
 					}
 					// Never 0: the accumulation was cleared above, and most pixels do not trace in the first frame.
 					push.SizeFrameBounces.z = ++state->Sequence;
@@ -1184,8 +1187,9 @@ namespace Lux {
 				if (fast)
 				{
 					Renderer::RT_BeginGPUPerfMarker(cb, "RTPathTraceResolve");
+					const glm::uvec4 guides(glass, 0u, 0u, 0u);
 					fast->Guides->Prepare();
-					Renderer::RT_DispatchCompute(*cb, *fast->Guides, glm::uvec3((width + 7u) / 8u, (height + 7u) / 8u, 1u), Buffer());
+					Renderer::RT_DispatchCompute(*cb, *fast->Guides, glm::uvec3((width + 7u) / 8u, (height + 7u) / 8u, 1u), Buffer(&guides, sizeof(guides)));
 					for (uint32_t i = 0; i < PathTraceFast::Iterations; i++)
 					{
 						const glm::uvec4 resolve(PathTraceFast::Steps[i], i == 0u, i + 1u == PathTraceFast::Iterations, 0u);

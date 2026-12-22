@@ -21,15 +21,64 @@ vec3 PTFViewPositionAt(ivec2 pixel, ivec2 size, float depth)
 	return vec3((ndc + vec2(projection[2][0], projection[2][1])) / vec2(projection[0][0], projection[1][1]) * depth, -depth);
 }
 
-vec3 PTFViewPosition(ivec2 pixel, ivec2 size, float deviceDepth)
+#ifdef LUX_PTF_SURFACE
+layout(set = 1, binding = 60) uniform accelerationStructureEXT u_RTScene;
+const uint PTF_GLASS_MASK = 2u; // RayTracingScene.cpp
+
+// The first surface a pixel's path meets. The G-buffer has no refractive glass, so with glass in the scene one ray that sees
+// nothing else looks for it in front of the opaque surface.
+struct PTFSurface
 {
-	return PTFViewPositionAt(pixel, size, LinearizeDeviceDepth(deviceDepth));
-}
+	bool Sky;
+	bool Glass;
+	float Depth;      // view depth, 0 = sky
+	vec3 Normal;      // world space; glass has none, so it faces the camera
+	vec3 Reflectance;
+	float Rough;
+};
+#endif
 
 // What radiance is divided by before it is blurred or moved, so textures stay sharp: roughly the surface's total reflectance.
 vec3 PTFReflectance(vec3 baseColor, float metal)
 {
 	return max(baseColor + 0.04 * (1.0 - metal), vec3(0.02));
 }
+
+#ifdef LUX_PTF_SURFACE
+PTFSurface PTFReadSurface(ivec2 pixel, ivec2 size, bool glassScene)
+{
+	PTFSurface s;
+	const float deviceDepth = texelFetch(u_PTFDepth, pixel, 0).r;
+	s.Sky = deviceDepth <= 1e-6;
+	s.Glass = false;
+	s.Depth = s.Sky ? 0.0 : LinearizeDeviceDepth(deviceDepth);
+	s.Normal = vec3(0.0);
+	s.Reflectance = vec3(1.0);
+	s.Rough = 1.0;
+	if (glassScene)
+	{
+		const vec3 toPixel = mat3(u_Camera.InverseViewMatrix) * PTFViewPositionAt(pixel, size, 1.0); // reaches view depth 1
+		rayQueryEXT q;
+		rayQueryInitializeEXT(q, u_RTScene, gl_RayFlagsOpaqueEXT, PTF_GLASS_MASK, u_Camera.InverseViewMatrix[3].xyz, 1e-4, toPixel, s.Sky ? 1.0e30 : s.Depth);
+		while (rayQueryProceedEXT(q)) {}
+		if (rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionTriangleEXT)
+		{
+			s.Sky = false;
+			s.Glass = true;
+			s.Depth = rayQueryGetIntersectionTEXT(q, true);
+			s.Normal = -normalize(toPixel);
+			return s;
+		}
+	}
+	if (!s.Sky)
+	{
+		const vec2 metalRough = texelFetch(u_PTFMetalRough, pixel, 0).xy;
+		s.Normal = normalize(mat3(u_Camera.InverseViewMatrix) * texelFetch(u_PTFNormal, pixel, 0).xyz);
+		s.Reflectance = PTFReflectance(texelFetch(u_PTFBaseColor, pixel, 0).rgb, metalRough.x);
+		s.Rough = metalRough.y;
+	}
+	return s;
+}
+#endif
 
 #endif
