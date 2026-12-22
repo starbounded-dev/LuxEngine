@@ -612,6 +612,12 @@ namespace Lux {
 		glfwSetWindowPos(m_WindowHandle, x, y);
 	}
 
+	void Window::Hide()
+	{
+		if (m_WindowHandle)
+			glfwHideWindow(m_WindowHandle);
+	}
+
 	void Window::Show()
 	{
 		glfwShowWindow(m_WindowHandle);

@@ -71,6 +71,7 @@ namespace Lux {
 		virtual void Maximize();
 		virtual void CenterWindow();
 		virtual void Show();
+		void Hide();
 		// Window (not framebuffer) size; not for a fullscreen window, where GLFW changes the video mode.
 		virtual void SetSize(uint32_t width, uint32_t height);
 

@@ -288,11 +288,12 @@ namespace Lux {
 		if (!s_Data)
 			return;
 
-		// A worker is inside a driver call that cannot be cancelled; the device must outlive it. The pool runs
-		// what is queued (an abandoned job returns at once) and then stops.
+		// A worker is inside a driver call that cannot be cancelled; the device must outlive it. What is only
+		// queued is dropped: nothing will draw with it.
 		{
 			{
 				std::scoped_lock lock(s_Data->PoolMutex);
+				s_Data->PoolJobs.clear();
 				s_Data->PoolStop = true;
 			}
 			s_Data->PoolWake.notify_all();
