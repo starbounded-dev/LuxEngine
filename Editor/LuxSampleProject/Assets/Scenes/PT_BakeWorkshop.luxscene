@@ -1,0 +1,257 @@
+FormatVersion: 1
+Scene: PT_BakeWorkshop
+PostProcess:
+  ExposureMode: 0
+  Exposure: 1
+  Tonemap: 1
+Entities:
+  - Entity: 17400000000004001
+    TagComponent:
+      Tag: Sample Camera
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 2.55, 11.1]
+      Rotation: [-0.075, 0, 0]
+      Scale: [1, 1, 1]
+    CameraComponent:
+      Camera:
+        ProjectionType: 0
+        PerspectiveFOV: 45
+        PerspectiveNear: 0.1
+        PerspectiveFar: 120
+        OrthographicSize: 10
+        OrthographicNear: 0.1
+        OrthographicFar: 120
+      Primary: true
+      FixedAspectRatio: false
+  - Entity: 17400000000004002
+    TagComponent:
+      Tag: No Sky
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    SkyLightComponent:
+      EnvironmentMap: 0
+      Intensity: 0
+      Lod: 0
+      DynamicSky: true
+      TurbidityAzimuthInclination: [2, 0, 0.2]
+  - Entity: 17400000000004003
+    TagComponent:
+      Tag: Atlas receiver floor
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, -0.05, 0]
+      Rotation: [0, 0, 0]
+      Scale: [10.2, 0.1, 9.6]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000004004
+    TagComponent:
+      Tag: Atlas receiver ceiling
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 4.33, 0]
+      Rotation: [0, 0, 0]
+      Scale: [10.2, 0.12, 9.6]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000004005
+    TagComponent:
+      Tag: Atlas receiver back wall
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 2.15, -4.73]
+      Rotation: [0, 0, 0]
+      Scale: [10.2, 4.3, 0.12]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000004006
+    TagComponent:
+      Tag: Rust bounce wall
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-5.1, 2.14, 0]
+      Rotation: [0, 0, 0]
+      Scale: [0.14, 4.28, 9.6]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_Red.lmat
+      Visible: true
+  - Entity: 17400000000004007
+    TagComponent:
+      Tag: Green bounce wall
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [5.1, 2.14, 0]
+      Rotation: [0, 0, 0]
+      Scale: [0.14, 4.28, 9.6]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_Green.lmat
+      Visible: true
+  - Entity: 17400000000004008
+    TagComponent:
+      Tag: Left light baffle
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-1.75, 2.9, -1.8]
+      Rotation: [0, 0, 0]
+      Scale: [0.2, 2.8, 4.7]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000004009
+    TagComponent:
+      Tag: Right light baffle
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [1.75, 2.9, -1.8]
+      Rotation: [0, 0, 0]
+      Scale: [0.2, 2.8, 4.7]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000004010
+    TagComponent:
+      Tag: Left receiver bench
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-2.98, 0.46, -2.3]
+      Rotation: [0, 0, 0]
+      Scale: [1.75, 0.92, 2.7]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000004011
+    TagComponent:
+      Tag: Right receiver bench
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [2.98, 0.46, -2.3]
+      Rotation: [0, 0, 0]
+      Scale: [1.75, 0.92, 2.7]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000004012
+    TagComponent:
+      Tag: Centre receiver block
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0.73, -2.8]
+      Rotation: [0, 0.28, 0]
+      Scale: [1.58, 1.46, 1.32]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000004013
+    TagComponent:
+      Tag: Near receiver block
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [2.63, 0.36, 0.8]
+      Rotation: [0, -0.28, 0]
+      Scale: [1.32, 0.72, 1.25]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17400000000004014
+    TagComponent:
+      Tag: Narrow key aimed at rust wall
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-3.25, 3.35, 2.0]
+      Rotation: [-0.22, 0.45, 0]
+      Scale: [1, 1, 1]
+    SpotLightComponent:
+      Radiance: [1, 0.95, 0.85]
+      Angle: 30
+      AngleAttenuation: 2
+      CastsShadows: true
+      SoftShadows: false
+      Falloff: 1
+      Intensity: 125
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      Range: 30
+      ShadowDistance: 0
+      ShadowResolutionTier: 1
+  - Entity: 17400000000004015
+    TagComponent:
+      Tag: Narrow key aimed at green wall
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [3.25, 3.35, 2.0]
+      Rotation: [-0.22, -0.45, 0]
+      Scale: [1, 1, 1]
+    SpotLightComponent:
+      Radiance: [1, 0.95, 0.85]
+      Angle: 30
+      AngleAttenuation: 2
+      CastsShadows: true
+      SoftShadows: false
+      Falloff: 1
+      Intensity: 100
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      Range: 30
+      ShadowDistance: 0
+      ShadowResolutionTier: 1

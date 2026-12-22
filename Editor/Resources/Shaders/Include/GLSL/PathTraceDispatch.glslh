@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2025-2026 starbounded-dev
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+#include <PathTracePixel.glslh>
+
+void main()
+{
+	PathTracePixel(gl_GlobalInvocationID.xy);
+}

@@ -159,6 +159,24 @@ namespace Lux {
 		void Clear();
 
 		const std::vector<GPUMaterialData>& GetMaterials() const { return m_Materials; }
+		bool AreAssetRowsCurrent() const;
+		// Borrowed on the main thread from the asset retained by the synchronized material row.
+		const MaterialAsset* GetMaterialAsset(RenderMaterialID id) const
+		{
+			return id < m_Rows.size() ? m_Rows[id].Asset.Raw() : nullptr;
+		}
+		// GPU data is reusable only while it matches a live asset and its current revision.
+		const GPUMaterialData* GetSynchronizedAssetData(RenderMaterialID id) const
+		{
+			if (id >= m_Rows.size())
+				return nullptr;
+			const auto& row = m_Rows[id];
+			if (!row.Asset || row.BuiltRevision != row.Asset->GetRevision())
+				return nullptr;
+			const auto& data = m_Materials[id];
+			constexpr auto formatFlags = static_cast<uint32_t>(GPUMaterialFlags::Valid | GPUMaterialFlags::Missing);
+			return (data.Metadata.x & formatFlags) == static_cast<uint32_t>(GPUMaterialFlags::Valid) ? &data : nullptr;
+		}
 		// Monotonic change counter: bumped whenever the material table mutates
 		// (MarkMaterialDirty / Clear). Lets consumers skip re-copying the table on
 		// frames where nothing changed. Never reset.
@@ -233,6 +251,7 @@ namespace Lux {
 		uint32_t m_RefractiveMaterialCount = 0; // rows with Refraction.x > 0
 		uint64_t m_Version = 0;
 		uint64_t m_AssetRevision = 1;
+		uint64_t m_AssetGlobalRevisionAtSync = 0;
 		TextureScene* m_TextureScene = nullptr;
 
 		std::vector<GPUMaterialData> m_Materials;

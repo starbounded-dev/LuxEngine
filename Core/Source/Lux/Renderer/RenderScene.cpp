@@ -144,6 +144,7 @@ namespace Lux {
 		m_RemovedPrimitives.clear();
 		m_SyncOrder.clear();
 		m_SyncCursor = 0;
+		m_SameSyncOrder = true;
 		m_SyncedProxyCount = 0;
 		const uint64_t materialTableGlobalRevision = MaterialTable::GetGlobalRevision();
 		m_MaterialTablesChanged = materialTableGlobalRevision != m_MaterialTableGlobalRevision;
@@ -169,6 +170,30 @@ namespace Lux {
 		return it->second;
 	}
 
+	AssetHandle StaticMeshRenderProxy::ResolveMaterialHandle(uint32_t materialIndex) const
+	{
+		const auto* overrides = MaterialTable.Raw();
+		if (overrides)
+		{
+			const auto& materials = overrides->GetMaterials();
+			auto material = materials.find(materialIndex);
+			if (material == materials.end() && materials.size() == 1 && materials.begin()->first == 0)
+				material = materials.begin();
+			if (material != materials.end() && material->second)
+				return material->second;
+		}
+		if (MeshMaterialTable && MeshMaterialTable != overrides)
+		{
+			const auto& materials = MeshMaterialTable->GetMaterials();
+			const auto material = materials.find(materialIndex);
+			if (material != materials.end() && material->second)
+				return material->second;
+		}
+		if (MeshSource && materialIndex < MeshSource->GetMaterials().size())
+			return MeshSource->GetMaterials()[materialIndex];
+		return 0;
+	}
+
 	RenderMaterialID RenderScene::AcquireRenderMaterialID(const StaticMeshRenderProxy& proxy, uint32_t submeshIndex)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
@@ -179,28 +204,7 @@ namespace Lux {
 		if (submeshIndex >= submeshData.size())
 			return InvalidRenderMaterialID;
 
-		const uint32_t materialIndex = submeshData[submeshIndex].MaterialIndex;
-		AssetHandle materialHandle = 0;
-
-		if (proxy.MaterialTable)
-		{
-			if (proxy.MaterialTable->HasMaterial(materialIndex))
-				materialHandle = proxy.MaterialTable->GetMaterial(materialIndex);
-			else if (proxy.MaterialTable->GetMaterials().size() == 1 && proxy.MaterialTable->HasMaterial(0))
-				materialHandle = proxy.MaterialTable->GetMaterial(0);
-		}
-
-		if (!materialHandle)
-		{
-			Ref<MaterialTable> staticMeshMaterials = proxy.StaticMesh ? proxy.StaticMesh->GetMaterials() : nullptr;
-			if (staticMeshMaterials && staticMeshMaterials->HasMaterial(materialIndex))
-				materialHandle = staticMeshMaterials->GetMaterial(materialIndex);
-		}
-
-		if (!materialHandle && materialIndex < proxy.MeshSource->GetMaterials().size())
-			materialHandle = proxy.MeshSource->GetMaterials()[materialIndex];
-
-		return m_MaterialScene.AcquireMaterial(materialHandle);
+		return m_MaterialScene.AcquireMaterial(proxy.ResolveMaterialHandle(submeshData[submeshIndex].MaterialIndex));
 	}
 
 	void RenderScene::ReleaseInstanceMaterials(const StaticMeshRenderProxy& proxy)
@@ -217,11 +221,14 @@ namespace Lux {
 		{
 			if (m_PreviousSyncOrder[index].EntityID == entityID)
 			{
+				if (index != m_SyncCursor)
+					m_SameSyncOrder = false;
 				m_SyncCursor = index + 1;
 				return &m_PreviousSyncOrder[index];
 			}
 		}
 
+		m_SameSyncOrder = false;
 		return nullptr;
 	}
 
@@ -439,6 +446,7 @@ namespace Lux {
 			}
 		}
 
+		m_SameSyncOrder = m_SameSyncOrder && m_SyncOrder.size() == m_PreviousSyncOrder.size();
 		std::swap(m_SyncOrder, m_PreviousSyncOrder);
 
 		m_GPUScene.EndSync();
@@ -466,6 +474,7 @@ namespace Lux {
 		m_SyncOrder.clear();
 		m_PreviousSyncOrder.clear();
 		m_SyncCursor = 0;
+		m_SameSyncOrder = false;
 		m_SyncedProxyCount = 0;
 		m_MaterialTablesChanged = true;
 		m_AssetDataChanged = true;

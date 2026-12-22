@@ -11,6 +11,8 @@
 #include <glm/glm.hpp>
 
 #include <atomic>
+#include <chrono>
+#include <array>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -75,12 +77,19 @@ namespace Lux {
 
 		// Call at the top of EditorLayer::OnUpdate, before anything that needs a project.
 		void BeginFrame();
+		// Runs every application iteration, also while the window is minimized and no layer updates (WindowCycle restores from here).
+		void OnIdleTick();
 		// Call before Viewport::SyncSceneViewport: pins the render resolution.
 		void ConfigureViewport(Viewport& viewport);
 		// Call after the editor applied its per-frame renderer options, before rendering.
 		void ConfigureFrame(Scene& scene, EditorCamera& camera, SceneRenderer& renderer);
 		// Call after the frame's render work has been submitted.
 		void EndFrame(const Ref<SceneRenderer>& renderer, Ref<Scene> scene);
+		bool UsesPrimaryCamera() const
+		{
+			const auto option = m_Options.find("PrimaryCamera");
+			return option != m_Options.end() && option->second == "1";
+		}
 
 		// Editor overlays (icons, gizmos, audio visualisation) depend on user preferences and
 		// animate, so a capture leaves them out.
@@ -141,18 +150,35 @@ namespace Lux {
 		bool m_RunSelfTest = false;
 		bool m_Play = false, m_PlayStarted = false, m_AudioVerified = false;
 		bool m_ExitWhenDone = true;
+		uint32_t m_LightmapBakeSamples = 0;
+		bool m_LightmapBakeStarted = false;
+		bool m_LightmapBakeCompleted = false;
+		struct TextureFixture : RefCounted
+		{
+			std::array<std::string, 2> IDs;
+			std::string Error;
+			std::atomic<bool> Done{ false };
+		};
+		Ref<TextureFixture> m_TextureFixture;
+		bool m_TextureFixtureApplied = false;
 		std::map<std::string, std::string> m_Options;
 
 		Stage m_Stage = Stage::OpenProject;
 		uint32_t m_SceneFrames = 0;
+		uint32_t m_CompilingFrames = 0; // frames spent waiting for background compiles; they do not count toward the timeout
+		std::chrono::steady_clock::time_point m_WindowRestoreAt{};
 		uint32_t m_IdleFrames = 0;
 		uint32_t m_PerfSamples = 0;
+		uint32_t m_PathTraceSamples = 0;
 		uint32_t m_ReadyAfterFrames = 0;       // scene frames until the capture condition held
 		uint32_t m_PerfWarmupDone = 0;
 		uint32_t m_PerfFramesSeen = 0;         // timed frames, kept or not
 		uint32_t m_LostReadinessFrames = 0;    // timed frames dropped because asset streaming restarted
 		std::vector<double> m_FrameSamples, m_GPUSamples;
 		uint32_t m_ClusterEntries = 0, m_ClusterLightsDropped = 0; // last entries, most dropped in any frame
+		uint32_t m_StreamedTextures = 0, m_StreamingPromotions = 0, m_StreamingEvictions = 0;
+		uint64_t m_PeakFineTextureBytes = 0;
+		uint32_t m_VirtualPages = 0, m_VirtualPageUploads = 0, m_VirtualPageEvictions = 0;
 
 		struct CameraPose
 		{

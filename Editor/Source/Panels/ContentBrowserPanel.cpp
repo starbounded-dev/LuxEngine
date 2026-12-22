@@ -314,6 +314,12 @@ namespace Lux {
 					RenderItems();
 					ImGui::Columns(1);
 
+					if (m_TextureLibraryDropCallback && ImGui::BeginDragDropTargetCustom(ImGui::GetCurrentWindow()->InnerRect, ImGui::GetID("##texture-library-drop")))
+					{
+						m_TextureLibraryDropCallback();
+						ImGui::EndDragDropTarget();
+					}
+
 					if (ImGui::IsWindowFocused() && !ImGui::IsMouseDragging(ImGuiMouseButton_Left))
 						UpdateInput();
 
@@ -433,7 +439,7 @@ namespace Lux {
 		if (directoryPath == m_Project->GetAssetDirectory())
 			directoryInfo->FilePath.clear();
 		else
-			directoryInfo->FilePath = std::filesystem::relative(directoryPath, m_Project->GetAssetDirectory()).lexically_normal();
+			directoryInfo->FilePath = directoryPath.lexically_relative(m_Project->GetAssetDirectory()).lexically_normal();
 
 		// An FMOD Studio project left in an older project is tooling internals (Metadata/ holds one
 		// GUID-named XML per authored object), not engine content. Recursing would produce dozens of
@@ -470,15 +476,22 @@ namespace Lux {
 				continue;
 			}
 
-			std::filesystem::path relativePath = std::filesystem::relative(entry.path(), m_Project->GetAssetDirectory()).lexically_normal();
-			AssetHandle handle = Project::GetEditorAssetManager()->GetAssetHandleFromFilePath(relativePath);
+			// Every path here is the asset directory plus what the iteration added, so the relative path is a string operation.
+			// std::filesystem::relative asks the file system about every file (about 0.1 ms each) and this runs for the whole
+			// project on every registry change.
+			const std::filesystem::path relativePath = entry.path().lexically_relative(m_Project->GetAssetDirectory()).lexically_normal();
+			AssetHandle handle = Project::GetEditorAssetManager()->GetAssetHandleFromPathKey(AssetRegistry::PathKey(relativePath));
 			if (!handle)
 			{
+				// Not a file the registry knows by its exact key: only a file of an asset type is worth the slower lookup that
+				// also matches paths written differently (it scans the registry), or an import.
 				AssetType type = Project::GetEditorAssetManager()->GetAssetTypeFromPath(entry.path());
 				if (type == AssetType::None)
 					continue;
 
-				handle = Project::GetEditorAssetManager()->ImportAsset(entry.path());
+				handle = Project::GetEditorAssetManager()->GetAssetHandleFromFilePath(relativePath);
+				if (!handle)
+					handle = Project::GetEditorAssetManager()->ImportAsset(entry.path());
 			}
 
 			if (handle)
@@ -893,6 +906,14 @@ namespace Lux {
 
 			if (result.IsSet(ContentBrowserAction::Reload) && item->GetType() == ContentBrowserItem::ItemType::Asset)
 				AssetManager::ReloadData(item->GetID());
+
+			if (result.IsSet(ContentBrowserAction::ToggleLightmapUVs))
+			{
+				auto manager = Project::GetEditorAssetManager();
+				const AssetMetadata metadata = manager->GetMetadata(item->GetID());
+				if (!manager->SetGenerateLightmapUVs(item->GetID(), !metadata.GenerateLightmapUVs))
+					LUX_CORE_ERROR_TAG("Editor", "Could not change lightmap UV generation for '{}'", metadata.FilePath.generic_string());
+			}
 
 			if (result.IsSet(ContentBrowserAction::OpenDeleteDialogue) && !item->IsRenaming())
 				m_OpenDeletePopup = true;
@@ -1987,6 +2008,19 @@ namespace Lux {
 			StartRenamingItem(handle);
 		}
 		return handle;
+	}
+
+	void ContentBrowserPanel::RevealImportedAsset(AssetHandle handle)
+	{
+		auto manager = Project::GetEditorAssetManager();
+		if (!manager || !handle)
+			return;
+		const auto directory = manager->GetFilePath(handle).parent_path();
+		Refresh();
+		if (Ref<DirectoryInfo> imported = GetDirectory(directory))
+			ChangeDirectory(imported);
+		ClearSelections();
+		SelectItem(handle);
 	}
 
 	AssetHandle ContentBrowserPanel::CreateMaterialAsset()

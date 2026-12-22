@@ -22,9 +22,15 @@
 #include <spirv_cross/spirv_glsl.hpp>
 #include <spirv-tools/libspirv.h>
 
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstdlib>
+#include <deque>
 #include <format>
+#include <fstream>
 #include <mutex>
+#include <thread>
 #include <regex>
 #include <sstream>
 
@@ -55,6 +61,9 @@ namespace Lux {
 	static std::unordered_map<uint32_t, std::unordered_map<uint32_t, ShaderResource::StorageBuffer>> s_StorageBuffers; // set -> binding point -> buffer
 	// Guards the shared (set,binding) registries above; they are process-global statics.
 	static std::mutex s_ShaderBuffersMutex;
+	// One compile at a time: the shared shaderc and DXC objects, the shader registry file and the reflection
+	// registries above. The main thread compiles in place (Compile, TryRecompile) while the recompile worker runs.
+	static std::mutex s_CompileMutex;
 
 	namespace {
 		const char* ShaderSourceLanguageToString(ShaderUtils::SourceLang language)
@@ -143,7 +152,7 @@ namespace Lux {
 	}
 
 	VulkanShaderCompiler::VulkanShaderCompiler(const std::filesystem::path& shaderSourcePath, bool disableOptimization)
-		: m_ShaderSourcePath(shaderSourcePath), m_DisableOptimization(disableOptimization)
+		: m_ShaderSourcePath(shaderSourcePath), m_DisableOptimization(disableOptimization), m_GlobalMacros(Renderer::GetGlobalShaderMacros())
 	{
 		m_Language = ShaderUtils::ShaderLangFromExtension(shaderSourcePath.extension().string());
 	}
@@ -151,6 +160,7 @@ namespace Lux {
 	bool VulkanShaderCompiler::Reload(bool forceCompile)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
+		std::scoped_lock compileLock(s_CompileMutex);
 		m_ShaderSource.clear();
 		m_StagesMetadata.clear();
 		m_SPIRVDebugData.clear();
@@ -204,6 +214,10 @@ namespace Lux {
 		hooks.Recompile = [](Ref<RHIShader> shader) { return VulkanShaderCompiler::TryRecompile(shader); };
 		hooks.TryCompileGLSL = [](const std::string& source, ShaderStage stage) { return VulkanShaderCompiler::TryCompileGLSL(source, stage); };
 		hooks.ClearUniformBuffers = []() { VulkanShaderCompiler::ClearUniformBuffers(); };
+		hooks.QueueRecompile = [](Ref<RHIShader> shader, bool forceCompile) { return VulkanShaderCompiler::QueueRecompile(shader, forceCompile); };
+		hooks.ApplyRecompiles = []() { return VulkanShaderCompiler::ApplyRecompiles(); };
+		hooks.PendingRecompiles = []() { return VulkanShaderCompiler::PendingRecompiles(); };
+		hooks.DrainRecompiles = []() { VulkanShaderCompiler::DrainRecompiles(); };
 		ShaderCompiler::Install(hooks);
 	}
 
@@ -245,8 +259,7 @@ namespace Lux {
 			options.AddMacroDefinition("__GLSL__");
 			options.AddMacroDefinition(std::string(ShaderUtils::ShaderStageToShaderMacro(stage)));
 
-			const auto& globalMacros = Renderer::GetGlobalShaderMacros();
-			for (const auto& [name, value] : globalMacros)
+			for (const auto& [name, value] : m_GlobalMacros)
 				options.AddMacroDefinition(name, value);
 
 			// Deleted by shaderc and created per stage
@@ -282,6 +295,7 @@ namespace Lux {
 	std::string VulkanShaderCompiler::TryCompileGLSL(const std::string& source, ShaderStage stage)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
+		std::scoped_lock compileLock(s_CompileMutex);
 		static shaderc::Compiler compiler;
 
 		shaderc_util::FileFinder fileFinder;
@@ -321,7 +335,7 @@ namespace Lux {
 			L"-D", L"__HLSL__",
 		};
 
-		const auto& globalMacros = Renderer::GetGlobalShaderMacros();
+		const auto& globalMacros = m_GlobalMacros;
 		for (const auto& [name, value] : globalMacros)
 		{
 			arguments.emplace_back(L"-D");
@@ -401,7 +415,7 @@ namespace Lux {
 			// cache invalidates when either changes.
 			m_StagesMetadata[stage] = StageData{};
 			std::string hashInput = shaderSource;
-			for (const auto& [name, value] : Renderer::GetGlobalShaderMacros())
+			for (const auto& [name, value] : m_GlobalMacros)
 			{
 				hashInput += name;
 				hashInput += '=';
@@ -529,7 +543,7 @@ namespace Lux {
 				"-Fo", outTempName
 			};
 
-			const auto& globalMacros = Renderer::GetGlobalShaderMacros();
+			const auto& globalMacros = m_GlobalMacros;
 			std::vector<std::string> macroDefs;
 			macroDefs.reserve(globalMacros.size());
 			for (const auto& [name, value] : globalMacros)
@@ -627,7 +641,7 @@ namespace Lux {
 			macroStream << "  <unknown source language macro>\n";
 		macroStream << "  " << ShaderUtils::ShaderStageToShaderMacro(stage) << "=1\n";
 
-		const auto& globalMacros = Renderer::GetGlobalShaderMacros();
+		const auto& globalMacros = m_GlobalMacros;
 		if (!globalMacros.empty())
 		{
 			for (const auto& [name, value] : globalMacros)
@@ -715,24 +729,244 @@ namespace Lux {
 		return shader;
 	}
 
+	namespace {
+
+		// One recompile on the worker. The compiler is made on the queueing thread (it snapshots the global macros)
+		// and used by the worker alone until `Done`; the job names its shader only through a WeakRef, which only the
+		// main thread locks.
+		struct RecompileJob
+		{
+			WeakRef<RHIShader> Shader;
+			std::string Name;
+			size_t Hash = 0;
+			uint64_t Serial = 0;
+			bool ForceCompile = false;
+			Ref<VulkanShaderCompiler> Compiler;
+			std::atomic<bool> Done{ false };
+			bool Succeeded = false;
+		};
+
+		using RecompileBatch = std::vector<std::shared_ptr<RecompileJob>>;
+
+		struct RecompileState
+		{
+			std::mutex Mutex;
+			std::condition_variable Wake;
+			std::deque<std::shared_ptr<RecompileJob>> Queue;	// for the worker, in order
+			RecompileBatch Open;								// queued since the last ApplyRecompiles
+			std::deque<RecompileBatch> Batches;					// sealed, landed in order once every job is done
+			std::unordered_map<size_t, uint64_t> Latest;		// shader hash -> serial of its newest job
+			uint64_t NextSerial = 1;
+			std::thread Worker;
+			bool Stop = false;
+
+			~RecompileState()
+			{
+				{
+					std::scoped_lock lock(Mutex);
+					Stop = true;
+					Queue.clear();
+				}
+				Wake.notify_all();
+				if (Worker.joinable())
+					Worker.join();
+			}
+		};
+
+		RecompileState& Recompiles()
+		{
+			static RecompileState s_State;
+			return s_State;
+		}
+
+		void RecompileWorker(RecompileState& state)
+		{
+			for (;;)
+			{
+				std::shared_ptr<RecompileJob> job;
+				{
+					std::unique_lock lock(state.Mutex);
+					state.Wake.wait(lock, [&]() { return state.Stop || !state.Queue.empty(); });
+					if (state.Stop)
+						return;
+					job = std::move(state.Queue.front());
+					state.Queue.pop_front();
+				}
+
+				const auto start = std::chrono::steady_clock::now();
+				job->Succeeded = job->Compiler->Reload(job->ForceCompile);
+				const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+				if (seconds >= 0.5)
+					LUX_CORE_INFO_TAG("Renderer", "[ShaderReload] {} compiled in the background in {:.1f} s", job->Name, seconds);
+				job->Done.store(true, std::memory_order_release);
+			}
+		}
+
+	}
+
+	void VulkanShaderCompiler::ApplyCompiled(Ref<RHIShader> shader, VulkanShaderCompiler& compiler)
+	{
+		shader->Release();
+
+		shader->SetShaderData(compiler.GetSPIRVData());
+		shader->SetReflectionData(compiler.m_ReflectionData);
+		shader->CreateDescriptors();
+
+		Renderer::AcknowledgeParsedGlobalMacros(compiler.GetAcknowledgedMacros(), shader);
+		Renderer::OnShaderReloaded(shader->GetHash());
+	}
+
 	bool VulkanShaderCompiler::TryRecompile(Ref<RHIShader> shader)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
+		{
+			// This compile is the newest: a background one still running for the shader must not land over it.
+			RecompileState& state = Recompiles();
+			std::scoped_lock lock(state.Mutex);
+			state.Latest[shader->GetHash()] = state.NextSerial++;
+		}
+
 		Ref<VulkanShaderCompiler> compiler = Ref<VulkanShaderCompiler>::Create(shader->m_AssetPath, shader->m_DisableOptimization);
 		bool compileSucceeded = compiler->Reload(true);
 		if (!compileSucceeded)
 			return false;
 
-		shader->Release();
-
-		shader->SetShaderData(compiler->GetSPIRVData());
-		shader->SetReflectionData(compiler->m_ReflectionData);
-		shader->CreateDescriptors();
-
-		Renderer::AcknowledgeParsedGlobalMacros(compiler->GetAcknowledgedMacros(), shader);
-		Renderer::OnShaderReloaded(shader->GetHash());
-
+		ApplyCompiled(shader, *compiler);
 		return true;
+	}
+
+	bool VulkanShaderCompiler::QueueRecompile(Ref<RHIShader> shader, bool forceCompile)
+	{
+		LUX_PROFILE_FUNCTION_AUTO;
+		if (!shader)
+			return false;
+
+		auto job = std::make_shared<RecompileJob>();
+		job->Shader = shader;
+		job->Name = shader->GetName();
+		job->Hash = shader->GetHash();
+		job->ForceCompile = forceCompile;
+		job->Compiler = Ref<VulkanShaderCompiler>::Create(shader->m_AssetPath, shader->m_DisableOptimization);
+
+		RecompileState& state = Recompiles();
+		{
+			std::scoped_lock lock(state.Mutex);
+			job->Serial = state.NextSerial++;
+			state.Latest[job->Hash] = job->Serial;
+			state.Open.push_back(job);
+			state.Queue.push_back(job);
+			if (!state.Worker.joinable())
+				state.Worker = std::thread([&state]() { RecompileWorker(state); });
+		}
+		state.Wake.notify_one();
+		return true;
+	}
+
+	uint32_t VulkanShaderCompiler::ApplyRecompiles()
+	{
+		LUX_PROFILE_FUNCTION_AUTO;
+		RecompileState& state = Recompiles();
+		std::vector<RecompileBatch> ready;
+		{
+			std::scoped_lock lock(state.Mutex);
+			if (!state.Open.empty())
+				state.Batches.push_back(std::move(state.Open));
+			state.Open.clear();
+
+			// In order, and a batch only when all of it is done: its shaders change together.
+			while (!state.Batches.empty())
+			{
+				const bool done = std::ranges::all_of(state.Batches.front(), [](const auto& job) { return job->Done.load(std::memory_order_acquire); });
+				if (!done)
+					break;
+				ready.push_back(std::move(state.Batches.front()));
+				state.Batches.pop_front();
+			}
+		}
+
+		if (ready.empty())
+			return 0;
+
+		uint32_t queued = 0;
+		for (const RecompileBatch& batch : ready)
+			queued += static_cast<uint32_t>(batch.size());
+
+		// The swap runs on the render thread, between two frames' commands: a shader's layout is released and
+		// rebuilt there, and drawing with it from another thread would see none. Everything in `ready` lands in one
+		// command, so no frame sees a mix of variants. Work the swap submits (pipeline and pass rebuilds) runs inline.
+		Renderer::Submit([ready = std::move(ready)]() mutable
+		{
+			RecompileState& state = Recompiles();
+			uint32_t changed = 0;
+			for (RecompileBatch& batch : ready)
+			{
+				for (const std::shared_ptr<RecompileJob>& job : batch)
+				{
+					bool latest;
+					{
+						std::scoped_lock lock(state.Mutex);
+						const auto it = state.Latest.find(job->Hash);
+						latest = it != state.Latest.end() && it->second == job->Serial;
+						if (latest)
+							state.Latest.erase(it);
+					}
+					// A newer compile of this shader exists: it lands instead (a macro switched on and off again within
+					// one compile ends on the last value).
+					if (!latest)
+						continue;
+					if (!job->Succeeded)
+						continue; // The compiler logged it; the shader keeps its program.
+
+					Ref<RHIShader> shader = job->Shader.Lock();
+					if (!shader)
+						continue;
+					// Same SPIR-V (the cache held it, or the macro changes nothing here): nothing to rebuild.
+					if (!job->ForceCompile && shader->m_ShaderData == job->Compiler->GetSPIRVData())
+						continue;
+
+					ApplyCompiled(shader, *job->Compiler);
+					changed++;
+				}
+			}
+			if (changed > 0)
+				LUX_CORE_INFO_TAG("Renderer", "[ShaderReload] landed {} recompiled shader(s)", changed);
+		});
+		return queued;
+	}
+
+	uint32_t VulkanShaderCompiler::PendingRecompiles()
+	{
+		RecompileState& state = Recompiles();
+		std::scoped_lock lock(state.Mutex);
+		uint32_t pending = 0;
+		for (const auto& job : state.Open)
+			pending += job->Done.load(std::memory_order_acquire) ? 0 : 1;
+		for (const RecompileBatch& batch : state.Batches)
+			for (const auto& job : batch)
+				pending += job->Done.load(std::memory_order_acquire) ? 0 : 1;
+		return pending;
+	}
+
+	void VulkanShaderCompiler::DrainRecompiles()
+	{
+		RecompileState& state = Recompiles();
+		std::thread worker;
+		{
+			std::scoped_lock lock(state.Mutex);
+			state.Stop = true;
+			state.Queue.clear();
+			worker = std::move(state.Worker);
+		}
+		state.Wake.notify_all();
+		// A compile in progress cannot be cancelled; the shader library must outlive nothing it reads, and it reads none.
+		if (worker.joinable())
+			worker.join();
+
+		std::scoped_lock lock(state.Mutex);
+		state.Open.clear();
+		state.Batches.clear();
+		state.Latest.clear();
+		state.Stop = false;
 	}
 
 	bool VulkanShaderCompiler::CompileOrGetVulkanBinaries(std::map<ShaderStage, std::vector<uint32_t>>& outputDebugBinary, std::map<ShaderStage, std::vector<uint32_t>>& outputBinary, const ShaderStage changedStages, const bool forceCompile)
@@ -761,6 +995,28 @@ namespace Lux {
 			TryGetVulkanCachedBinary(cacheDirectory, extension, outputBinary);
 		}
 
+		// A variant built before (the same preprocessed source: another macro value switched back, or an edit undone).
+		// The main cache file is rewritten to it, so it matches the registry the way a fresh compile would leave it.
+		if (outputBinary.empty() && !forceCompile)
+		{
+			std::ifstream variant(VariantCachePath(stage, extension), std::ios::binary | std::ios::ate);
+			if (variant)
+			{
+				const std::streamsize size = variant.tellg();
+				variant.seekg(0);
+				outputBinary.resize(static_cast<size_t>(size) / sizeof(uint32_t));
+				variant.read(reinterpret_cast<char*>(outputBinary.data()), static_cast<std::streamsize>(outputBinary.size() * sizeof(uint32_t)));
+				if (!variant || outputBinary.empty())
+					outputBinary.clear();
+				else
+				{
+					LUX_CORE_INFO_TAG("Renderer", "[ShaderCache] {} {}: reusing a cached variant", m_ShaderSourcePath.filename().string(), ShaderStageToString(stage));
+					StoreBinary(stage, extension, outputBinary);
+					return true;
+				}
+			}
+		}
+
 		if (outputBinary.empty())
 		{
 			CompilationOptions options;
@@ -785,18 +1041,59 @@ namespace Lux {
 			}
 			else // Compile success
 			{
-				auto path = cacheDirectory / (m_ShaderSourcePath.filename().string() + extension);
-				std::string cachedFilePath = path.string();
-
-				FILE* f = fopen(cachedFilePath.c_str(), "wb");
-				if (!f)
-					LUX_CORE_ERROR("Failed to cache shader binary!");
-				fwrite(outputBinary.data(), sizeof(uint32_t), outputBinary.size(), f);
-				fclose(f);
+				StoreBinary(stage, extension, outputBinary);
 			}
 		}
 
 		return true;
+	}
+
+	std::filesystem::path VulkanShaderCompiler::VariantCachePath(ShaderStage stage, const std::string& extension) const
+	{
+		uint32_t hash = 0;
+		if (const auto it = m_StagesMetadata.find(stage); it != m_StagesMetadata.end())
+			hash = it->second.HashValue;
+		return std::filesystem::path(Utils::GetCacheDirectory()) / "Variants" / std::format("{}.{:08x}{}{}", m_ShaderSourcePath.filename().string(), hash, m_DisableOptimization ? ".noopt" : "", extension);
+	}
+
+	// Writes the main cache file and the variant copy. Of the variants of one shader and stage file the newest few are kept.
+	void VulkanShaderCompiler::StoreBinary(ShaderStage stage, const std::string& extension, const std::vector<uint32_t>& binary) const
+	{
+		const auto write = [&](const std::filesystem::path& path)
+		{
+			std::ofstream file(path, std::ios::binary | std::ios::trunc);
+			if (!file)
+				return false;
+			file.write(reinterpret_cast<const char*>(binary.data()), static_cast<std::streamsize>(binary.size() * sizeof(uint32_t)));
+			return static_cast<bool>(file);
+		};
+		if (!write(std::filesystem::path(Utils::GetCacheDirectory()) / (m_ShaderSourcePath.filename().string() + extension)))
+			LUX_CORE_ERROR("Failed to cache shader binary!");
+
+		const std::filesystem::path variantPath = VariantCachePath(stage, extension);
+		std::error_code error;
+		std::filesystem::create_directories(variantPath.parent_path(), error);
+		if (!write(variantPath))
+			return;
+
+		// Same shader, stage and options, other hashes: keep the newest k_KeptVariants.
+		constexpr size_t k_KeptVariants = 8;
+		const std::string prefix = m_ShaderSourcePath.filename().string() + ".";
+		const std::string suffix = std::string(m_DisableOptimization ? ".noopt" : "") + extension;
+		std::vector<std::pair<std::filesystem::file_time_type, std::filesystem::path>> variants;
+		for (const auto& entry : std::filesystem::directory_iterator(variantPath.parent_path(), error))
+		{
+			const std::string name = entry.path().filename().string();
+			// <name>.<8 hex digits><suffix>: the hash is the whole text between the two.
+			if (name.size() == prefix.size() + 8 + suffix.size() && name.starts_with(prefix) && name.ends_with(suffix))
+				variants.emplace_back(entry.last_write_time(error), entry.path());
+		}
+		if (variants.size() > k_KeptVariants)
+		{
+			std::ranges::sort(variants, [](const auto& a, const auto& b) { return a.first > b.first; });
+			for (size_t i = k_KeptVariants; i < variants.size(); i++)
+				std::filesystem::remove(variants[i].second, error);
+		}
 	}
 
 	void VulkanShaderCompiler::ClearReflectionData()
@@ -1175,6 +1472,21 @@ namespace Lux {
 		}
 
 		LUX_SHADER_REFLECTION_INFO("Separate Samplers:");
+		for (const auto& resource : resources.acceleration_structures)
+		{
+			const uint32_t binding = compiler.get_decoration(resource.id, spv::DecorationBinding);
+			const uint32_t descriptorSet = compiler.get_decoration(resource.id, spv::DecorationDescriptorSet);
+			if (descriptorSet >= m_ReflectionData.ShaderDescriptorSets.size())
+				m_ReflectionData.ShaderDescriptorSets.resize(descriptorSet + 1);
+			auto& entry = m_ReflectionData.ShaderDescriptorSets[descriptorSet].SeparateSamplers[binding];
+			entry.BindingPoint = binding;
+			entry.DescriptorSet = descriptorSet;
+			entry.Name = resource.name;
+			entry.Dimension = ShaderResource::k_AccelerationStructureDimension;
+			entry.ArraySize = 1;
+			entry.ShaderStage = shaderStage;
+		}
+
 		for (const auto& resource : resources.separate_samplers)
 		{
 			const auto& name = resource.name;

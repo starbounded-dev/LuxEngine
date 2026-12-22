@@ -5,6 +5,7 @@
 #include "Mesh.h"
 
 #include "Lux/Core/Application.h"
+#include "Lux/Core/Hash.h"
 #include "Lux/Debug/Profiler.h"
 #include "Lux/Math/Math.h"
 #include "Lux/Renderer/Renderer.h"
@@ -14,12 +15,14 @@
 #include "Lux/Project/Project.h"
 #include "Lux/Asset/AssetManager.h"
 #include "Lux/Utilities/FileSystem.h"
+#include "Lux/Renderer/Lightmaps/LightmapUnwrap.h"
 
 //#include "Jolt/Core/HashCombine.h"
 
 #define GLM_ENABLE_EXPERIMENTAL
 #include <glm/ext/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
+#include <glm/gtc/packing.hpp>
 #include <glm/gtx/quaternion.hpp>
 
 #include "imgui/imgui.h"
@@ -147,41 +150,9 @@ namespace Lux
 			float DistanceMultiplier = 0.0f;
 		};
 
-		// 64-bit FNV-style hash fed a word at a time: a cache key over tens of megabytes of vertices
-		// has to cost far less than the LOD generation it saves.
-		class GeometryHasher
-		{
-		public:
-			void Add(const void* data, size_t size)
-			{
-				const uint8_t* bytes = static_cast<const uint8_t*>(data);
-				size_t offset = 0;
-				for (; offset + sizeof(uint64_t) <= size; offset += sizeof(uint64_t))
-				{
-					uint64_t word;
-					std::memcpy(&word, bytes + offset, sizeof(word));
-					Mix(word);
-				}
-				uint64_t tail = 0;
-				std::memcpy(&tail, bytes + offset, size - offset);
-				Mix(tail ^ (static_cast<uint64_t>(size) << 56));
-			}
-
-			uint64_t Get() const { return m_Hash; }
-
-		private:
-			void Mix(uint64_t word)
-			{
-				m_Hash = (m_Hash ^ (word * 0x9E3779B97F4A7C15ull)) * 0x100000001B3ull;
-				m_Hash ^= m_Hash >> 29;
-			}
-
-			uint64_t m_Hash = 14695981039346656037ull;
-		};
-
 		static uint64_t GetGeometryCacheKey(const std::vector<Vertex>& vertices, const std::vector<Index>& indices, const std::vector<Submesh>& submeshes)
 		{
-			GeometryHasher hasher;
+			WordHasher64 hasher;
 			hasher.Add(vertices.data(), vertices.size() * sizeof(Vertex));
 			hasher.Add(indices.data(), indices.size() * sizeof(Index));
 			for (const Submesh& submesh : submeshes)
@@ -210,7 +181,7 @@ namespace Lux
 		// a regenerated file replaces the ones from earlier versions of the source).
 		static std::filesystem::path GetGeometryCachePath(const std::filesystem::path& directory, const std::string& sourcePath, uint64_t key, std::string& outPrefix)
 		{
-			GeometryHasher pathHasher;
+			WordHasher64 pathHasher;
 			pathHasher.Add(sourcePath.data(), sourcePath.size());
 			outPrefix = std::format("{}-{:08x}-", std::filesystem::path(sourcePath).stem().string(), static_cast<uint32_t>(pathHasher.Get()));
 			return directory / std::format("{}{:016x}.lgeo", outPrefix, key);
@@ -488,7 +459,8 @@ namespace Lux
 	// MeshSource //////////////////////////////////////////
 	////////////////////////////////////////////////////////
 
-	bool MeshSource::s_RetainFullCPUGeometry = true;
+	MeshSource::CPUGeometryRetention MeshSource::s_CPUGeometryRetention = CPUGeometryRetention::Full;
+	std::atomic_bool MeshSource::s_AutoUnwrapLightmapUVs = false;
 
 	void MeshSource::SetGeometryCacheDirectory(const std::filesystem::path& directory)
 	{
@@ -519,18 +491,33 @@ namespace Lux
 
 	void MeshSource::CompactCPUGeometry()
 	{
-		if (s_RetainFullCPUGeometry || m_Vertices.empty())
+		if (s_CPUGeometryRetention == CPUGeometryRetention::Full || m_Vertices.empty())
 			return;
 
-		// Keep positions (physics cooking) and indices (Jolt triangle lists);
-		// drop the full vertex array — the GPU already has its copy.
-		m_CollisionPositions.resize(m_Vertices.size());
-		for (size_t i = 0; i < m_Vertices.size(); i++)
-			m_CollisionPositions[i] = m_Vertices[i].Position;
+		if (m_PackedCPUVertices.empty())
+		{
+			m_CollisionPositions.resize(m_Vertices.size());
+			for (size_t i = 0; i < m_Vertices.size(); i++)
+				m_CollisionPositions[i] = m_Vertices[i].Position;
+			std::vector<BoneInfluence>().swap(m_BoneInfluences);
+		}
 
 		std::vector<Vertex>().swap(m_Vertices);
 		std::vector<VertexAttributes>().swap(m_VertexAttributes);
-		std::vector<BoneInfluence>().swap(m_BoneInfluences); // the skinning pass has its GPU copy
+	}
+
+	size_t MeshSource::GetVertexCount() const
+	{
+		if (!m_Vertices.empty())
+			return m_Vertices.size();
+		return m_PackedCPUVertices.empty() ? m_CollisionPositions.size() : m_PackedCPUVertices.size();
+	}
+
+	glm::vec3 MeshSource::GetVertexPosition(size_t index) const
+	{
+		if (!m_Vertices.empty())
+			return m_Vertices[index].Position;
+		return m_PackedCPUVertices.empty() ? m_CollisionPositions[index] : m_PackedCPUVertices[index].Position;
 	}
 
 	MeshSource::MeshSource(const std::vector<Vertex>& vertices, const std::vector<Index>& indices, const glm::mat4& transform)
@@ -617,6 +604,70 @@ namespace Lux
 		// submesh itself.
 		const Submesh& submesh = m_Submeshes[submeshIndex];
 		return { submesh.BaseVertex, submesh.BaseIndex, submesh.IndexCount, submesh.VertexCount, 0.0f };
+	}
+
+	// Replaces submesh lightmap UVs with an xatlas unwrap. The new vertices are appended and the submesh's
+	// indices overwritten in place (same triangle count, now local to the appended block), so no other submesh moves and nothing but this mesh's
+	// own import has seen the geometry yet. Placements of one geometry (equal ranges) share the result.
+	void MeshSource::UnwrapLightmapUVs(bool onlyOverlapping)
+	{
+		if (m_Vertices.empty() || m_Indices.empty())
+			return;
+		const bool hasWeights = !m_BoneInfluences.empty();
+		if (hasWeights && m_BoneInfluences.size() != m_Vertices.size())
+		{
+			LUX_CORE_ERROR_TAG("Renderer", "[Lightmap] invalid vertex influence count for '{}'", m_FilePath);
+			return;
+		}
+		std::map<std::array<uint32_t, 4>, std::vector<uint32_t>> groups;
+		for (uint32_t i = 0; i < static_cast<uint32_t>(m_Submeshes.size()); i++)
+		{
+			const Submesh& submesh = m_Submeshes[i];
+			groups[{ submesh.BaseVertex, submesh.BaseIndex, submesh.VertexCount, submesh.IndexCount }].push_back(i);
+		}
+		for (const auto& [range, members] : groups)
+		{
+			const Submesh submesh = m_Submeshes[members.front()];
+			if (submesh.VertexCount < 3 || submesh.IndexCount < 3 || (onlyOverlapping && !LightmapUVsOverlap(*this, submesh)))
+				continue;
+			const LightmapUnwrapResult result = UnwrapSubmeshForLightmap(*this, submesh);
+			if (!result.Success || result.Indices.size() != submesh.IndexCount)
+			{
+				LUX_CORE_ERROR_TAG("Renderer", "[Lightmap] could not unwrap submesh {} of '{}'; keeping its imported UVs", members.front(), m_FilePath);
+				continue;
+			}
+			if (m_VertexAttributes.size() != m_Vertices.size())
+			{
+				m_VertexAttributes.clear();
+				for (const Vertex& vertex : m_Vertices)
+					m_VertexAttributes.push_back(VertexAttributes::Default(vertex.Texcoord));
+			}
+			const uint32_t newBase = static_cast<uint32_t>(m_Vertices.size());
+			for (size_t i = 0; i < result.UV.size(); i++)
+			{
+				const uint32_t source = submesh.BaseVertex + result.SourceVertex[i];
+				const Vertex copy = m_Vertices[source];
+				VertexAttributes attributes = m_VertexAttributes[source];
+				attributes.UV1 = glm::packHalf2x16(glm::vec2(result.UV[i].x, 1.0f - result.UV[i].y)); // the bake and GBuffer_Static.glsl flip v
+				m_Vertices.push_back(copy);
+				m_VertexAttributes.push_back(attributes);
+				if (hasWeights)
+					m_BoneInfluences.push_back(m_BoneInfluences[source]);
+			}
+			for (uint32_t k = 0; k < submesh.IndexCount; k++)
+			{
+				const uint32_t scalar = submesh.BaseIndex + k;
+				Index& index = m_Indices[scalar / 3];
+				(scalar % 3 == 0 ? index.V1 : (scalar % 3 == 1 ? index.V2 : index.V3)) = result.Indices[k];
+			}
+			for (const uint32_t member : members)
+			{
+				m_Submeshes[member].BaseVertex = newBase;
+				m_Submeshes[member].VertexCount = static_cast<uint32_t>(result.UV.size());
+			}
+			LUX_CORE_INFO_TAG("Renderer", "[Lightmap] unwrapped {}submesh {} of '{}': {} -> {} vertices, {} charts",
+				submesh.IsRigged ? "skinned " : "", members.front(), m_FilePath, submesh.VertexCount, result.UV.size(), result.ChartCount);
+		}
 	}
 
 	void MeshSource::BuildRenderGeometry()
@@ -788,6 +839,8 @@ namespace Lux
 		}
 		m_AttributeBuffer = VertexBuffer::Create(Buffer(attributes.data(), (uint32_t)(attributes.size() * sizeof(VertexAttributes))));
 		m_IndexBuffer = IndexBuffer::Create(Buffer(renderIndices.data(), (uint32_t)(renderIndices.size() * sizeof(Index))));
+		if (s_CPUGeometryRetention == CPUGeometryRetention::Packed)
+			m_PackedCPUVertices = std::move(packedVertices);
 
 		if (bakedLODs)
 			LUX_CORE_TRACE_TAG("Mesh", "MeshSource: LODs read from the asset pack");
@@ -1047,6 +1100,13 @@ namespace Lux
 		const float components[4] = { q.x, q.y, q.z, q.w };
 		for (int i = 0; i < 4; i++)
 			QTangent[i] = static_cast<int16_t>(std::round(std::clamp(components[i], -1.0f, 1.0f) * Snorm16Max));
+	}
+
+	glm::vec3 PackedVertex::GetNormal() const
+	{
+		// A signed quaternion pair describes the same rotation. Binormal handedness does not change the normal.
+		const glm::quat q = glm::normalize(glm::quat(QTangent[3], QTangent[0], QTangent[1], QTangent[2]));
+		return q * glm::vec3(0.0f, 0.0f, 1.0f);
 	}
 
 	////////////////////////////////////////////////////////

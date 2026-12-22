@@ -7,12 +7,13 @@
 
 #include <cstdint>
 #include <queue>
-#include <utility>
 #include <vector>
 
 struct GLFWwindow;
 
 namespace nri {
+	struct CommandAllocator;
+	struct CommandBuffer;
 	struct Descriptor;
 	struct Fence;
 	struct SwapChain;
@@ -32,7 +33,7 @@ namespace Lux {
 	// each ImGui platform window and the runtime player present through one; NRI owns the surface.
 	//
 	// Threading: Create, OnResize and Destroy run on the main thread while the render thread is idle
-	// (Window::ProcessEvents, the ImGui platform-window callbacks). BeginFrame, Present and the
+	// (Window::ProcessEvents, the ImGui platform-window callbacks). BeginFrame, RT_Submit, Present and the
 	// back-buffer accessors run on the render thread. Neither BeginFrame nor Present recreates the
 	// swapchain: they flag it (NeedsRecreate) for the next idle point, because an acquire semaphore
 	// with a pending signal must not be destroyed.
@@ -61,14 +62,12 @@ namespace Lux {
 
 		uint32_t GetCurrentBackBufferIndex() const { return m_BackBufferIndex; }
 		uint32_t GetBackBufferCount() const { return static_cast<uint32_t>(m_BackBuffers.size()); }
-		// The acquired back buffer's acquire semaphore, handed out once per frame: the first
-		// submission that touches the back buffer waits for it (RenderCommandBuffer::RT_Submit), and
-		// Present waits for it when nothing did. Null after that. Render thread, after BeginFrame.
-		nri::Fence* TakeAcquireSemaphore() { return std::exchange(m_AcquiredSemaphore, nullptr); }
+		// Submits work targeting this swapchain. Its first graphics submission waits for the acquire
+		// and initializes a newly acquired image. Returns 0 when no image was acquired or submit fails.
+		uint64_t RT_Submit(nri::CommandBuffer* commandBuffer, nri::Fence* signalSemaphore = nullptr);
 
 		// The acquired back buffer's color-attachment view, and the back buffer as the resource state
-		// tracker sees it (resting in Present). Render thread, after BeginFrame; null / empty before
-		// the first acquire.
+		// tracker sees it (resting in Present). Render thread; null / empty when no image is acquired.
 		nri::Descriptor* GetCurrentNRIColorAttachment() const;
 		TrackedTexture GetCurrentTrackedBackBuffer() const;
 		// The NRI format of the back buffers (and of their color-attachment views).
@@ -88,7 +87,10 @@ namespace Lux {
 			nri::Texture* Texture = nullptr;
 			nri::Descriptor* ColorAttachment = nullptr;
 			TrackedTexture Tracked;
+			nri::CommandBuffer* InitialTransition = nullptr;
+			bool Initialized = false;
 		};
+		bool RecordInitialTransition(BackBuffer& backBuffer);
 
 		GLFWwindow* m_Window = nullptr;
 		nri::SwapChain* m_SwapChain = nullptr;
@@ -97,13 +99,14 @@ namespace Lux {
 
 		std::vector<BackBuffer> m_BackBuffers;
 		uint32_t m_BackBufferIndex = 0;
+		nri::CommandAllocator* m_InitialTransitionAllocator = nullptr;
 
 		// Binary semaphores (NRI SWAPCHAIN_SEMAPHORE fences). The acquire semaphores are a ring, used
 		// in turn; one present semaphore per back buffer avoids reusing one a present still waits for.
 		std::vector<nri::Fence*> m_AcquireSemaphores;
 		std::vector<nri::Fence*> m_PresentSemaphores;
 		uint32_t m_AcquireSemaphoreIndex = 0;
-		// Aliases one of m_AcquireSemaphores until it is taken.
+		// Aliases one of m_AcquireSemaphores until a successful submission waits for it.
 		nri::Fence* m_AcquiredSemaphore = nullptr;
 
 		bool m_NeedsRecreate = false;

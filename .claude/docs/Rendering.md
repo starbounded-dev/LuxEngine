@@ -125,6 +125,17 @@ them.
   masked passes retain SceneData/RendererData this way; enabling a graph must not leave a newly
   reflected uniform null. Register this intent once, never mutate the map during frame rendering.
 
+- **The persistent pipeline cache.** `RHIDevice` owns one NRI `PipelineCache`, loaded at `Init` from
+  `FileSystem::GetPersistentStoragePath()/PipelineCache/vk-<vendor>-<device>-<driver>.cache` and saved to
+  disk by `NotePipelineCreated` after any pipeline that took 250 ms or more, and at `Shutdown`. Set
+  `desc.cache = RHIDevice::GetPipelineCache()` on every new pipeline description (graphics and compute
+  already do) and time it with `NotePipelineCreated`. Reason: the path tracer's ray-query compute
+  pipelines take 15 to 35 s each to compile the first time a SPIR-V is seen (PathTrace 16.8 s, measured), and
+  that compile runs synchronously, so the editor froze for about 50 s on the first path trace after any
+  shader change. From the cache it is instant. A compile of 1 s or more logs `<shader> took N s to compile`.
+  Delete the `PipelineCache` folder to measure a cold start. It does not make the first compile
+  asynchronous; a first run after a shader change still blocks.
+
 If you need a pipeline variant per frame, you actually need a **permutation** — see below.
 
 **Never edit a pipeline's specification after `Pipeline::Create`.** The pipeline compiles later, on
@@ -148,8 +159,10 @@ current at that point in the command stream; it mirrors `Renderer::Submit`'s thr
 `Renderer::RT_BeginFrame()` runs first in every render frame (`Application::Run`'s `BeginFrame`
 lambda, before the swapchain acquire): it closes the ending frame at the graphics queue's latest
 timeline value (`RHIQueueTimeline`, so it also covers work queued after `Present`), advances the
-frame number, waits for frame N − `FramesInFlight`, and retires every release queued up to that
-frame. Shutdown waits for the device to idle and drains the rest.
+frame number, waits for frame N − `FramesInFlight`, and retires the releases queued up to that
+frame, oldest first, for at most 2 ms (`GPUDeletionQueue::RT_Retire(frame, budgetMs)`): a scene change queues
+thousands of releases (1843 measured, 88 ms when run in one frame), so the rest retire over the next frames.
+Shutdown waits for the device to idle and drains the rest.
 
 The same wait is what makes per-frame slots safe: `RT_GetCurrentFrameIndex()` is
 `RT_GetFrameNumber() % FramesInFlight`, so a slot (query slots, `UniformBufferSet`/
@@ -365,7 +378,9 @@ tile logs one warning per renderer (`m_AreaShadowBudgetWarned`). `AreaLight` (80
 `AreaLightShadowCasts`, the renderer clears it for a light it gives no tile) and `ShadowEmitterDepth`.
 The area UBO is therefore uploaded after the atlas selection, like the point lights. `LuxEvaluateAreaLights`
 takes the atlas and multiplies diffuse and specular by one visibility (`LTC_AreaLightShadow`: hardware 2x2
-PCF, a 1.5-texel normal offset as the cascades use); the "Area Lights" pass binds `PassInputShadowMaps`
+PCF, a 1.5-texel normal offset as the cascades use, and a receiver-plane depth bias: `LTC_AreaLightShadow` fits the receiver's
+1/w plane in tile UV into `g_SpotPlane` and every tap compares against `SpotReceiverDepth`, because a constant bias lets a wall seen at a
+slant by the 120 degree cone shadow itself, which showed as a hard line where the cone ends); the "Area Lights" pass binds `PassInputShadowMaps`
 and reads the shadow outputs. `SoftShadows` (default on) follows `ShadowFilterMode` like spot lights:
 Tuned PCF unless the filter is PCSS, which runs `RawPCSS_AreaLight` (`LTC.glslh`). It is the spot PCSS
 with the emitter `ShadowEmitterDepth` in front of the apex (search `r·(zr − near) / ((zr − d0)·near)`,
@@ -449,9 +464,10 @@ coordinates in the vertex stage and keep the depth bias only.
 
 **Mesh vertices reach the GPU as `PackedVertex` (28 bytes, `Renderer/Mesh.h`).** Position (float3), the
 tangent frame as a unit quaternion in four snorm16 values ("QTangent", the binormal's handedness in
-the sign of `w`) and the UV (float2); `MeshSource` packs it when it creates the vertex buffer, and the
-CPU keeps the full 56-byte `Vertex` (physics, picking, the mesh caches and runtime packs, which are
-unchanged). The mesh layout in `SceneRenderer` is `a_Position` Float3, `a_QTangent` `Short4N`
+the sign of `w`) and the UV (float2). `MeshSource` packs it when it creates the vertex buffer. The
+editor retains the full 56-byte `Vertex` for authoring and serialization. Shader-capable ray-query
+players retain the packed vertices and skin influences for their BLAS builds. Other players retain
+positions and indices for physics and acoustics. The mesh layout in `SceneRenderer` is `a_Position` Float3, `a_QTangent` `Short4N`
 (RGBA16_SNORM), `a_TexCoord` Float2 at locations 0–2; every shader on it declares exactly those, and
 the ones that need the frame call `QTangent_ToTBN` (`Include/GLSL/QTangent.glslh`, columns tangent,
 binormal, normal). The mesh-shader prepass reads the buffer raw at `MESH_VERTEX_STRIDE` 7 floats (UV at
@@ -641,13 +657,11 @@ The model:
   open, fixed when it is created: the desc's `keepInitialState` initial state (`ImageUsage::Texture`
   → `ShaderResource`, `Attachment` → `RenderTarget`/`DepthWrite`, `Storage` → `UnorderedAccess`,
   vertex/index buffers → `VertexBuffer`/`IndexBuffer`, GPU-only storage → `UnorderedAccess`,
-  swapchain images → `Present`). A texture is created undefined: `NRITexture::Create` and
-  `RHISwapChain::Create` record its first transition into its resting state in the upload batch
-  (`UploadContext::InitializeTexture`), which is submitted before any command buffer that could use
-  it (NVRHI did the same from `Common` on a texture's first command list). `RHISwapChain::Destroy`
-  flushes the batch before it destroys the images, which would otherwise invalidate the batch and
-  every upload in it. The tracker names a resource by its tracked description
-  (`NRITexture`/`NRIBuffer::GetTracked`, `ImageInfo::Tracked`,
+  swapchain images → `Present`). A texture is created undefined. `NRITexture::Create` records its
+  first transition in the upload batch (`UploadContext::InitializeTexture`), which is submitted
+  before any command buffer that could use it. A swapchain image's first transition runs on
+  graphics in the same submission that waits for its first acquire. The tracker names a resource
+  by its tracked description (`NRITexture`/`NRIBuffer::GetTracked`, `ImageInfo::Tracked`,
   `RHISwapChain::GetCurrentTrackedBackBuffer`), whose handle is the NRI texture or buffer.
   CPU-visible buffers are untracked. Each `RenderCommandBuffer` owns a tracker; resources enter it at
   their resting state and `RT_End` returns them there.
@@ -701,8 +715,8 @@ context see the same device NRI drives.
   and loads their functions as if they always were: with `VK_KHR_ray_tracing_pipeline` it loads
   `vkCmdTraceRaysIndirect2KHR` from `VK_KHR_ray_tracing_maintenance1`, and `nriCreateDeviceFromVKDevice`
   fails when that is missing. `VulkanDevice` enables maintenance1 (and its features) with the
-  ray-tracing extensions, and leaves the pipeline extension off on a device without it (Lux uses no
-  ray-tracing pipelines). Mesh-shader statistics need `meshShaderQueries` (enabled when supported;
+  ray-tracing extensions, and leaves the pipeline extension off on a device without it. That device
+  can still use the ray-query path. Mesh-shader statistics need `meshShaderQueries` (enabled when supported;
   fork patch LUX-2). Check `DeviceVK::ResolveDispatchTable` before enabling a new extension.
 - **Surface extensions.** The fork loads a platform's surface function only when its instance
   extension is enabled, and NRI's swapchain calls the `get_surface_capabilities2` queries without
@@ -722,7 +736,10 @@ context see the same device NRI drives.
     `GetNRIColorFormat`.
   - **Semaphores:** a ring of acquire semaphores, `max(images, maxFramesInFlight + 1)` long, so
     one is reused only after the frame that waited for it completed; one present semaphore per
-    image.
+    image. The first graphics submission targeting a freshly acquired image waits on the acquire
+    semaphore. On the first acquire of each image, this submission also prepends a pre-recorded
+    transition from undefined to `Present`. The swapchain owns that transition separately from
+    the shared upload batch.
   - **Out of date:** NRI returns `OUT_OF_DATE` from an acquire or present without logging it (fork
     patch LUX-3), and the swapchain flags `NeedsRecreate`. `Window::ProcessEvents` rebuilds the
     main window's; `ImGuiLayer::End` rebuilds a platform window's. NRI reports a suboptimal
@@ -780,10 +797,11 @@ context see the same device NRI drives.
   queue wait for (added waits go with that queue's next command buffer submission, not with the
   upload batch flushed ahead of it), what `RT_WaitForCompletion` blocks on, and what frame pacing
   (`Renderer::RT_BeginFrame`, `RHISwapChain::Present`) waits for. A binary semaphore wait is
-  passed with the submission that needs it: the swapchain hands out its acquire semaphore once per
-  frame (`TakeAcquireSemaphore`), to the first command buffer that draws to the back buffer, and
-  `Present` waits for it itself when nothing did, in the signal-only submission that also signals
-  the present semaphore. A queue the device does not have (no dedicated compute family) records on graphics.
+  passed with the submission that needs it. `RenderCommandBuffer::RT_Submit` submits back-buffer
+  work through `RHISwapChain::RT_Submit`, which supplies the acquire wait and any initial image
+  transition. If a frame did not submit back-buffer work, the present submission handles both and
+  signals the present semaphore. A queue the device does not have (no dedicated compute family)
+  records on graphics.
   Device selection requires the primary graphics family to support compute and presentation
   (presentation is omitted for headless devices). Dedicated compute/transfer families are
   optional and remain absent in NRI when unavailable; they are never aliases of graphics.
@@ -1076,7 +1094,13 @@ results buffer. The slot's first `RT_Begin` of a render frame publishes the slot
 resets the pools; every `RT_End` copies what it wrote (`CmdCopyQueries`) and adds a barrier into host
 reads. Reading the previous frame then is safe because frame pacing has retired it, which is why
 queries need one command list per frame in flight (`Create(0, …)`; others get none, with a
-warning). A timer name used several times in a frame reports its total.
+warning). A timer name used several times in a frame reports its total. Recorded queries reference
+stable per-name entries. The render thread inserts names and publishes smoothed values under the
+same mutex used by main-thread lookups. Scene statistics read their active pass timings as one batch,
+so publication cannot interrupt the read. Names absent from a resolved frame retain
+their previous timing.
+Queued performance markers own their label bytes. Short labels fit inside the render command and long
+labels use an owned string.
 
 **Pipeline statistics are counted only on demand.** An open PIPELINE_STATISTICS query serializes
 mesh-shader work on NVIDIA: with one open around every segment, the mesh-shader prepass on Benchmark
@@ -1155,8 +1179,11 @@ through the batch's own tracker, and record `CmdCopyBuffer` / `CmdUploadBufferTo
 flush returns every resource to its resting state, submits, and retires the staging memory.
 
 **Staging memory** is a `StagingStream` (`Renderer/RHI/StagingMemory.h`): 4 MiB HOST_UPLOAD pages
-handed out linearly (larger uploads get a page of their own), recycled through the deletion queue
-once the frame that submitted their copies completes. The batch and every `RenderCommandBuffer`
+handed out linearly (larger uploads get a page of their own, a power-of-two multiple of 4 MiB), recycled
+through the deletion queue once the frame that submitted their copies completes. Both sizes go back to
+a pool (16 small pages, up to 256 MiB of large ones) instead of being freed: freeing one large
+host-visible buffer blocks the render thread for 65 to 200 ms on NVIDIA, and a project streaming in its
+textures did that once per texture. The batch and every `RenderCommandBuffer`
 own one; `RenderCommandBuffer::RT_WriteBuffer` (GPU-only `StorageBuffer::RT_SetData`,
 `VertexBuffer::RT_SetData`) stages into the command buffer's stream, retired at `RT_Submit`.
 `Renderer::Init` creates the pool's first pages.
@@ -1326,6 +1353,18 @@ slots are legal because the owner writes every index it hands out (slot 0 is the
 shaders that include `MaterialScene.glslh` must enable `GL_EXT_nonuniform_qualifier` (they already do)
 for the unsized array.
 
+**A texture that is still loading does not stall the draw.** `SceneRenderer::FlushDrawList` resolves a
+material's texture with `EditorAssetManager::FetchTexture`, which returns null and sets `pending` while the
+asset thread decodes it or `Realize` waits for its per-frame pixel budget. The slot keeps the fallback and
+goes on the pending-slot retry list, resolved again on a later frame; the material appears with its texture
+a few frames later instead of the frame blocking on a file read and decode.
+
+**Environment convolution is sized for the GPU.** `EnvironmentIrradiance.glsl` integrates tens of
+thousands of samples for each of only 32x32x6 texels, so its groups are 8x8 threads (96 groups; 32x32 groups
+were 6, which left the GPU idle for about 48 ms per environment map, the longest GPU stall of a scene load).
+`CreateEnvironmentIrradianceMap` dispatches `size / 8` groups to match; change the two together. The result
+does not depend on the group shape, every texel is computed on its own.
+
 **Colour maps take sRGB slots.** A slot is a `GPUTextureSlot`, a texture asset plus a
 `TextureColorSpace` (`Renderer/TextureScene.h`). Texture assets load as RGBA8 UNORM. The albedo and
 emissive maps are resolved with `TextureColorSpace::SRGB`, and `SceneRenderer` binds those slots to
@@ -1480,3 +1519,200 @@ tagged logger.
 ### Occlusion culling reads the far HZB
 
 `m_HierarchicalDepthTexture` keeps the *closest* depth per texel (SSR, GTAO) and must not be used to cull: one near pixel would hide anything behind it in the texel. `m_HierarchicalFarDepthTexture` is the same pyramid with the farthest depth (`u_UseMin` in `HZB.glsl`); `MeshCulling.glsl` takes the smallest sample over the object's rectangle and compares it with the object's nearest depth. The viewport is negative-height, so the lookup flips V. `tests/rendering/run_occlusion_check.py` renders Coin Run's level with occlusion culling on and off and requires identical images.
+
+## Ray tracing and the path tracer (opt-in)
+
+Ray tracing is an option, never a requirement: the raster renderer is the default and the only path every
+GPU runs. With every ray-traced option off the frame is bit-identical to before (checked by capturing
+`LowSun` with and without) and nothing below is created.
+
+- **Device support.** `RHIDevice::SupportsRayQuery()` (NRI ray-tracing tier 2: acceleration structures and ray
+  queries). `RHIDevice::Init` fetches `nri::RayTracingInterface` into `NRIInterface` only then.
+- **Acceleration structure as a shader input.** `RHIAccelerationStructure` is bound like any other input
+  (`ComputePass::SetInput(name, Ref<RHIAccelerationStructure>)`, `RenderResourceType/RenderInputType::AccelerationStructure`).
+  Reflection stores `accelerationStructureEXT` bindings in `ShaderDescriptorSet::SeparateSamplers` with
+  `Dimension == ShaderResource::k_AccelerationStructureDimension` (255), so the `.refl` cache and shader-pack
+  formats did not change. `RHIShader` turns them into `nri::DescriptorType::ACCELERATION_STRUCTURE` ranges.
+- **`RayTracingScene`** (`Renderer/RayTracing/`). One BLAS per (mesh source, submesh), one TLAS instance per drawn
+  submesh, plus SSBOs (`RTVertices`, `RTIndices`, `RTInstances`) at set 1 bindings 60-62. The first
+  ray-traced pass in a `SceneRenderer` frame gathers inputs from the submitted render scene on main.
+  Each queued pass retains the same immutable snapshot through `Ref<RayTracingScene::InstanceSnapshot>`. When path
+  tracing is enabled, the instance gather records whether any cutouts are present and collects each bindless
+  cutout texture slot once, in first-use order. The path tracer reads the current handles from those slots on
+  submission. The gather also records the requested mesh emitter indices in instance order.
+  Instance shading reads the asset retained by its synchronized material row and reuses its linear emissive RGB
+  when the GPU data matches that asset's revision. A missing row or asset uses the submesh material resolver.
+  The renderer reuses the previous snapshot when synchronized proxy order, scene inputs and material revisions still
+  match. The material scene skips the row-by-row revision check when no material asset has changed since
+  the start of its last sync. Queued work keeps its own reference. The renderer refills a snapshot's arrays only
+  when the pool owns the sole reference. A backlog that holds every pool entry gets a separate snapshot without waiting.
+  `RT_Update` records builds on the render thread. Skinned meshes use per-instance geometry and in-place pose refits.
+  A changed instance order rechecks the distinct geometry keys. Only a membership change advances the geometry
+  revision that triggers a BLAS rebuild. Rebuilds use the observed first instance of each key, in input order.
+  Pose checks compare skinned instance keys and pose hashes against the last successful BLAS update. Reordered
+  instances are checked against their built BLAS by key before requesting a pose update. Transform and shading checks
+  compare the fields read by the GPU against the staging rows from the last successful TLAS update.
+  The last mismatching instance is checked first. If that row matches, the renderer scans the ordered rows.
+  A confirmed geometry or pose change already requires an update and skips that preliminary comparison.
+  A snapshot already accepted by the render thread skips those comparisons while still checking for BLAS compaction.
+  Caustics reuses the refractive-instance check and world bounds for an unchanged snapshot.
+  Its `StorageBuffer`s are stable objects that `Resize` in place, so descriptor sets rebake by themselves.
+  TLAS staging compares each packed transform as a block. The normal basis is checked only when the transform differs.
+  Sparse TLAS updates stage a bounded set of dirty descriptor and shader ranges. Nearby changes share a copy,
+  and heavily fragmented changes use one bounding range per buffer.
+  Vertex/index and TLAS instance uploads use the render command buffer's staging path and
+  transition to `AccelStructBuildInput` before a build or refit. The build barrier orders traversal,
+  and graphics frame-slot retirement makes compaction readback safe. Every ray-traced pass
+  reads the same scene revision for that frame's render packet. AS memory retires through
+  `Renderer::SubmitResourceFree`.
+- **No ray-tracing option may stall the frame.** A cold driver compile of one ray-query compute pipeline takes seconds to minutes (RTGITraceReSTIR measured 106 s). Add the shader names to `RayTracingShadersReady` in the feature's `Ensure*` function, after the shader loads and before any resource or pass is created. Graphics pipelines need nothing from the feature: after the first three presented frames `Pipeline::RT_Invalidate` compiles on a worker thread (`RHIDevice::AsyncPipelineCreation`), `GetNRIPipeline()` is null and `IsNRIPipelinePending()` true until it is adopted, and `Renderer` skips the pass without an error meanwhile. Code that reads `GetNRIPipeline()` to decide whether a pipeline failed must also check `IsNRIPipelinePending()`. Cold compiles measured with an empty driver cache: RTGITraceReSTIR 90 s, RTGITrace 80 s, RTReflections 45 s, RTShadows 4 s, GBuffer-Static 4 s, TransparentForward 8 s, DeferredLighting 6 s; every other compute pipeline is under 1 s. Compute pipelines recreated by a shader reload compile on a worker the same way (`PipelineCompute::GetNRIPipeline()` null, `IsNRIPipelinePending()` true; a pipeline's first creation stays synchronous; ray-generation pipelines build on the pool too, and their shader binding table is built when the render thread adopts them, while `WarmComputePipeline` also warms them). The shader's own recompile (shaderc, reflection) runs on one background worker too (`RHIShader::RT_Reload` -> `ShaderCompilerHooks::QueueRecompile`): the shader keeps its old program, `Renderer::UpdateDirtyShaders` hands finished compiles to the render thread, which swaps every shader of one batch in one command between two frames, and a newer compile of the same shader replaces an older result. A macro change reloads with the compiler's cache on (the stage hash covers the macros), so a stage the macro does not change is read, not rebuilt, and a recompile that yields the same SPIR-V changes nothing. Every binary is also kept by the hash of its preprocessed source under `Resources/Cache/Shader/Vulkan/Variants/` (`<shader>.<hash>[.noopt].<stage file extension>`, the newest 8 per shader and stage), so switching a macro back reuses the earlier binary instead of recompiling; a hit rewrites the main cache file, which stays what the registry describes. A forced reload skips the variants. The compiler takes a copy of the global macros when it is made (`VulkanShaderCompiler::m_GlobalMacros`): never read `Renderer::GetGlobalShaderMacros()` from a worker. A shader's pipeline layout is destroyed only when no pipeline compile is in flight; on the render thread the destroy retries next frame instead of waiting. `DescriptorSetManager::OnShaderReloaded` re-bakes with validation reporting off (`m_QuietValidation`): bindings that point at the old program are expected to be incomplete until the owner re-binds, so a reload must not log `Validate failed`. The Scene Renderer panel shows a `Compiling N shader(s)/pipeline(s) in the background` banner while `RHIDevice::BackgroundCompileCount()` or `ShaderCompiler::PendingRecompiles()` is non-zero. The golden capture waits for both to reach zero (its timeout and idle-frame counters ignore those frames). Set `LUX_ASYNC_PIPELINES=1` to force the worker path from frame 0 (tests). Golden options for these checks: `GTAOOff=<first>:<last>` (switches the `__HZ_AO_METHOD` macro) and `ReloadShader=<name>:<frame>[:<frame>...]` (forces a recompile); the capture logs any frame of 100 ms or more after frame 4 (`LUX_GOLDEN_HITCH_MS` changes the threshold).
+- **Path tracing quality** (`RayTracing/PathTraceQuality.h`, `ScenePathTracingSettings::Quality`) is a preset over `MaxBounces`, `TargetSamples` and
+  `FireflyClamp` only, independent of the raster `QualityPreset`. High equals the struct defaults (a `static_assert` in `SceneRenderer.cpp`
+  keeps them equal). A scene file without a `Quality` key loads as Custom, so its own values stay. `ApplySceneRayTracingSettings` forces a named
+  tier's values; the panel re-derives the tier (`PathTraceQuality::Match`) when a value is edited. Golden option `PathTracerQuality=Low..Cinematic`
+  applies a tier first, then `PathTracerSamples=` / `PathTracerBounces=` override. A preset change creates no pipelines and restarts accumulation.
+- **Path tracer** (`PathTracePass.cpp`, `Shaders/PathTracing/PathTrace.glsl`). A graph pass added after Particles only
+  while `SceneRendererOptions::EnablePathTracer` is on: it accumulates a running mean (RGBA32F, one sample per frame,
+  restarting when the scene, camera, lights or settings change) and `Renderer::RT_CopyImage`s the result into scene
+  colour, so bloom, exposure and tone mapping apply as usual. NEE samples directional, point, spot, area and
+  emissive mesh lights. BSDF continuation uses the engine material rows and bindless textures. The environment
+  uses the scene's radiance map when available. The shader is loaded on first use and needs a shader
+  compiler. Enable, bounce count, sample target, firefly clamp and Ray Reconstruction are stored
+  with the scene. The shared primary-ray code uses camera position and angular pixel footprints
+  for perspective, or near-plane origins and fixed world-space pixel footprints for orthographic.
+  Adaptive and noise views use running mean and squared deviations for luminance. Other modes
+  allocate a single placeholder texel and skip variance traffic. Diff statistics use host-visible
+  transfers read back from retired command-buffer frame slots. For an automated linear-HDR
+  reference, `PTRawHDR=1` captures the accumulated RGBA32F image before post-processing. Alpha
+  carries the actual sample count per pixel. `PrimaryCamera=1` uses the scene's authored camera
+  projection and transform.
+  Rough transmissive dielectrics sample visible GGX microfacet normals and apply Smith masking
+  to Fresnel reflection and refraction. Nearly smooth materials use the smooth interface.
+  Ordinary masked rows use the raster alpha cutoff and opacity with ray-cone texture sampling.
+  The shared BLAS stays opaque. Its masked TLAS instances opt into triangle confirmation.
+  Masked emitters contribute through traced hits. Shader execution reordering selects the
+  compute path while those instances require alpha tests.
+  Its original bindings occupy set 1, 60–66.
+- **Checks.** `python tests/rendering/run_ray_query_spike.py` (raw Vulkan, analytic hit distances);
+  `python tests/rendering/run_path_trace_check.py` (Cornell colour bleeding, white furnace, convergence, through the
+  golden-capture harness; `PathTracer=1,PathTracerSamples=N,PathTracerFurnace=1,PathTracerBounces=N` options).
+- **Shader execution reordering.** `PTSER=1` selects a separate path-tracer pipeline on devices
+  reporting actual reordering through `VK_EXT_ray_tracing_invocation_reorder`. The ray-generation
+  shader reorders after the first trace using the hit material ID or a miss hint. Closest-hit and miss stages return
+  geometric hit data to the shared path kernel. Shadow rays keep using ray queries. The NRI shader
+  binding table is mapped once at pipeline creation and retired with the pipeline. The compute
+  path is used when SER is off or initialization fails.
+
+### Baked lightmaps (opt-in, editor bake)
+
+`SceneRenderer::StartLightmapBake` (UI: Scene Renderer > Path Tracing > Bake Lightmaps; golden option `BakeLightmaps=N`) bakes
+*indirect* diffuse for every drawn static submesh into one atlas, `Lightmaps/LightmapBake.cpp`:
+
+- Each (entity, submesh) gets a rectangle sized from its world area (16 texels/m by default); the CPU rasterises the mesh's
+  UV1 (UV0 when the mesh has no second UV set, because the attribute stream defaults UV1 to UV0) to find a world position and
+  normal per texel. Overlapping UVs are reported during the bake. The editor's source mesh importer can
+  apply a deterministic xatlas unwrap before generating render geometry. **Generate Lightmap UVs**
+  stores the choice in the asset registry. Chart copies preserve the source attributes and bone weights,
+  and export carries the generated UV1 stream. Golden captures opt in before opening the project with `AutoUnwrap=1`.
+- `PathTraceBake.glsl` adds one cosine-weighted path per texel per frame (shared kernel `Include/GLSL/PathTraceCommon.glslh`),
+  storing the mean incident radiance in a tracked GPU buffer. The dispatch spans both atlas axes to fit the Vulkan workgroup
+  limit at large atlas sizes. After the final sample, a graphics-queue copy publishes its completion value and a transfer-to-host
+  barrier makes the data visible to the CPU. The editor polls completion before denoising and dilating the gutters. It saves
+  `<project assets>/Lightmaps/<scene name>.lxlm` (`LightmapData`). Editor export copies
+  those sidecars into the exported assets, where the runtime resolves them by scene name.
+- Use: `GBuffer_Static.glsl` adds `albedo * (1 - metalness) * lightmap` to the emissive target. Inputs are two storage
+  buffers bound to the G-buffer pass at set 2, bindings 71 (`LightmapRects`: `[0]` atlas size, `[1 + GPU-scene instance ID]`
+  rect) and 72 (`LightmapAtlas`: RGBA16F as `uvec2`). The renderer loads the sidecar on startup and scene attachment.
+  The shared upload batch stages the atlas before the first use, and the previous allocation retires with its GPU frames.
+  The G-buffer command buffer stages changed rectangles and zeroes unused slots. The shader bounds-checks both buffers.
+- `tests/rendering/run_path_trace_check.py` bakes the Cornell box and asserts that the lightmapped raster frame is closer to
+  the path tracer than the unlit one (MAE 0.136 -> 0.113).
+
+### Realtime GI probe volume (opt-in, RT-only)
+
+`SceneRendererOptions::EnableRealtimeGI` adds a graph pass "GI Probes" (`RayTracing/RealtimeGI.cpp`, `GIProbeUpdate.glsl`):
+a 16x8x16 probe grid over the static meshes' bounds, each probe tracing `RealtimeGIRaysPerProbe` rays per frame with the shared
+path kernel, projected onto L1 spherical harmonics and blended into its history (hysteresis; the blend is per probe, never
+screen-space, so camera motion cannot ghost; the first frames after a scene or light change replace the history). `GBuffer_Static.glsl`
+trilinearly samples the grid (`GIProbes`, set 2 binding 73) as indirect diffuse. Distance moments weight probe
+visibility, and cells inside geometry update less frequently. When every neighboring probe is occluded,
+the contribution fades out to keep rejected light from reappearing. The golden-only
+`GIProbeVisibility=0` override isolates the visibility weighting in matched captures. The header and coefficients share a
+tracked GPU buffer. The render command buffer uploads only the header when the grid resets and
+orders it with raster reads and compute updates. Switching it off clears the grid's valid flag
+before the G-buffer reads it.
+
+Adaptive placement (`GIProbeAdaptive=1`) starts on the uniform lattice. It records an exponentially
+weighted squared radiance residual in the second SH coefficient's unused `w` field. After 32
+updates, a dispatch redistributes the existing planes toward intervals with higher residuals and
+greater differences between neighboring probes. The outer planes stay fixed, and moved probes
+restart their history. Header `[2].w` enables the buffer tail, which holds a validity flag followed
+by the X, Y and Z plane coordinates in grid units. The G-buffer finds the bracketing planes before
+interpolating, and uses those same positions for visibility. The tracked storage buffer orders
+placement and probe updates with fragment reads.
+
+### Ray-tracing sampling, reuse and acceleration-structure tuning (opt-in)
+
+Each item has its own `SceneRendererOptions` switch and its own check in `tests/rendering/run_rt_sampling_check.py` (see `docs/GI_PLAN.md` for the measured results). Invariants:
+
+- **The unbiased path tracer is the reference** behind every Diff view. Biased options (ReSTIR DI/GI, adaptive sampling) are opt-in and must stay off for reference renders.
+- **Light choice** uses the alias table built by `PackLights`. `D.w` stores the probability mass.
+  `ChooseLight`, `LightPmf` and `SampleLight` in `PathTraceCommon.glslh` are shared across the ray-traced passes.
+  All writers of the shared `RTLights` buffer compare packed bytes against the last upload recorded on the
+  graphics queue. When a table reuses a suffix from the table already recorded, only the analytic prefix needs
+  comparison and upload. Empty tables need no upload because the dispatch carries the light count.
+  Passes share an immutable analytic light table across submissions while the packed light inputs and sampling mode
+  stay the same. Raster shadow settings can change independently. Path tracing keeps a second table for emissive meshes
+  and compares the exact packed mesh payloads before reusing it. A mismatch at the last changed emitter triggers an
+  immediate rebuild. Otherwise the comparison follows TLAS emitter order to find reusable rows. An unchanged
+  instance snapshot reuses the mesh light table while analytic lights and sampling mode match. If those inputs
+  change, it copies the existing mesh rows into the new table. It also copies the probabilities and alias rows
+  when the sampling mode and distribution inputs match. On submission, the temporal signature hashes the
+  analytic rows and the remaining rows separately. A copied suffix can carry its existing hash into the new table.
+  ReSTIR DI shares candidate choices within a workgroup in large light lists and evaluates the selected light at each pixel.
+- **`PathTracePush` is shared** by PathTrace, PathTraceBake, GIProbeUpdate, RTGITrace and the ReSTIR and wavefront kernels.
+  `Counts.y` carries flags and `Counts.z/w` are pass-specific. The reconstruction trace uses `Counts.z/w` for jitter.
+  Search every shader before reserving a binding.
+- **Reservoirs, history and path states live in GPU-only images / storage buffers**, ping-ponged by frame parity (two `ComputePass` instances per kernel); never host-visible buffers.
+- **Next-event estimation through glass does not double count.** A shadow ray from inside a path stops at refractive glass (IOR > 1.001) when the light is one a BSDF-sampled path also collects on a hit (mesh emitters, and analytic area lights with MIS) and that path has enough bounces left to cross the same surfaces and reach it (`g_NEERefractiveBudget`, set by `TraceBounces` around `DirectLight` / `MediumDirectLight` and by ReSTIR DI). Delta lights, a last bounce, and passes outside a path keep the straight tinted transmission, because no other path carries that light.
+- **`TracePath` is `TraceBounces` over a `PathState`**, so a path can be suspended and resumed (the wavefront experiment). Per-path random state travels with the path: a resumed path equals an uninterrupted one.
+- **Acceleration-structure tuning** (`RayTracingScene::Tuning`, set per pass from the options): skinned instances key their BLAS by entity and track the pose hash apart. A new pose updates the BLAS in place with `ALLOW_UPDATE`. Static BLASes use `ALLOW_COMPACTION`. The renderer reads their compacted sizes after `k_CompactionDelay` updates, copies and swaps the BLASes, then rebuilds the TLAS. The TLAS is `ALLOW_UPDATE` and can refit for transform or cutout flag changes and updated BLAS bounds. Material edits that keep the instance descriptor unchanged update only the shader instance buffer.
+
+### Ray-traced GI (opt-in, RT-only)
+
+`SceneRendererOptions::EnableRTGI` adds the graph pass "RTGI" (`RayTracing/RTGI.cpp`, `RTGITrace.glsl`, `RTGIFilter.glsl`) after
+the raster lighting and before the path tracer. `RTGITrace` finds the visible surface with a primary ray,
+then traces one cosine-weighted indirect path per pixel. Nonfinite path samples are discarded before
+they reach the temporal history or ReSTIR reservoirs. The standard spatial filter uses normal and
+distance weights. The temporal denoiser reprojects the previous frame and uses its variance to guide filtering.
+Orthographic trace rays start at the matching near-plane pixel and stop contributing at the far plane.
+Reprojection compares distance from the near plane in orthographic views. Half-resolution RTGI
+reconstructs the filtered signal using raster depth, normals and material colour for either projection.
+Optional NRD RELAX consumes perspective ray guides at set 1 bindings 181–185. Its normal and
+linear roughness image is `RGBA16_UNORM`, matching both the shader's `rgba16` storage layout and the
+SDK's normal encoding. GPUs without sampled and storage support for the guide formats use the Lux
+denoiser. NRD clears new history resources once and discards history on subsequent resets. Each route adds
+`albedo * (1 - metalness) * E` to scene colour before copying it back with `Renderer::RT_CopyImage`.
+
+Golden captures can exercise window changes with `--options WindowCycle=<frame>`: from that scene frame the window shrinks, minimizes for two seconds (restored from `GoldenCapture::OnIdleTick`, since a minimized window runs no layer updates), restores and returns to its first size. Run it in Debug with `--sync-validation` under `--threading single` and `multi`.
+
+#### Radiance cascades (`RTGIRadianceCascades`)
+
+A second trace stage for the same RTGI pass (`RayTracing/RadianceCascades.{h,cpp}`, `RadianceCascadeProbes/Trace/Resolve.glsl`,
+`RadianceCascadeCommon.glslh`; design and limits in `docs/RADIANCE_CASCADES.md`). It replaces `RTGITrace` when set, takes precedence over
+ReSTIR GI reuse and NRD, and feeds the unchanged `RTGIFilter`/temporal denoiser/upscale/composite chain through `o_RTGIAccum`, `o_RTGIAlbedo`
+and `o_RTGINormal`. It is a realtime diffuse GI approximation (one bounce of next-event-estimated direct light at ray hits, interval-limited
+rays, bilinear merging), not path tracing, and it is saved with the scene (`RayTracedGI.RadianceCascades`).
+
+- Probes sit on the pixel grid (`Spacing << level` px) and hold a `(4 << level)^2` octahedral tile, so each level traces the same ray count; level `i` traces `[0, r0*4^i]` from the probe (starting at the probe keeps a parent from beginning past a thin wall between it and the child) and the last level is open-ended and sees the environment.
+- Passes: `RCProbes` (primary-ray probe positions into an atlas), `RCLinks` (segment-ray visibility of each probe's four parents), `RCTraceEven/Odd` (one dispatch per level from the last to 0, two pass objects ping-ponging two cascade images), `RCResolve` (per pixel, depth/normal-weighted 4-probe cosine integral into the RTGI images).
+- Shared push constants: `Counts.z` packs level/levels/log2 tile/spacing, `MediumCenter.w` is r0 (`RadianceCascades::PackConfig`). Bindings are set 1 binding 200-208. `g_TraceTMax` in `PathTraceCommon.glslh` limits `TraceClosest` to the interval; every other caller keeps 1e30.
+- Probe, cascade and resolve images exist only while the mode is on, so the off state costs nothing. Fog, glass and subsurface transport are not part of the cascades.
+
+### Texture residency
+
+Virtual textures keep a coarse mip tail resident. The opaque and transparent fragment variants
+request individual pages through storage buffer set 2 binding 180. Each request is one bit.
+The per-view cache reads feedback after the frame slot's fence, verifies the page table generation
+and uploads pages within its fine-texture budget. Path tracing uses ray cones to select a virtual
+mip. Devices without fragment storage atomics and alpha-tested textures use mip streaming instead.

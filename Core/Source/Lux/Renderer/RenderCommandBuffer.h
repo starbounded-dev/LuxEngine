@@ -16,7 +16,9 @@
 
 #include <array>
 #include <atomic>
+#include <functional>
 #include <mutex>
+#include <span>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
@@ -32,7 +34,6 @@ namespace nri {
 	struct CommandBuffer;
 	struct Descriptor;
 	struct DescriptorSet;
-	struct Fence;
 	struct Pipeline;
 	struct PipelineLayout;
 	struct QueryPool;
@@ -45,6 +46,7 @@ namespace Lux {
 
 	class CommandBufferPool;
 	class NRIBuffer;
+	class RHISwapChain;
 
 	class RenderCommandBuffer : public RefCounted
 	{
@@ -60,15 +62,15 @@ namespace Lux {
 
 		void RT_Begin(bool continueFrame = false);
 		void RT_End();
-		// Submits what RT_End closed, after the uploads (Renderer::FlushResourceUploads), the
-		// cross-queue waits added for its queue (Renderer::QueueWaitForCommandList) and
-		// `waitSemaphore`, an NRI wrapper of a binary semaphore; optional. A command buffer that
-		// draws to the back buffer passes RHISwapChain::TakeAcquireSemaphore().
-		void RT_Submit(nri::Fence* waitSemaphore = nullptr);
+		// Submits what RT_End closed after uploads and cross-queue waits. For a command buffer that
+		// draws to a back buffer, pass its swapchain to order the work after the image acquire.
+		void RT_Submit(RHISwapChain* swapchain = nullptr);
 		// Blocks until this command buffer's last submission has finished on the GPU.
 		bool RT_WaitForCompletion();
 
 		void RT_BeginMarker(const std::string& label);
+		// label must be null-terminated at size for NRI annotations.
+		void RT_BeginMarker(const char* label, size_t size);
 		void RT_EndMarker();
 
 		// Resource states (NRI migration Phase 4). The tracker places every barrier (NVRHI's automatic
@@ -102,7 +104,7 @@ namespace Lux {
 		// Render thread, between RT_Begin and RT_End: stages `size` bytes of `data` and records their
 		// copy into `buffer` at `offset`, with the buffer required as CopyDest. The staging memory is
 		// recycled after this command buffer's submission.
-		void RT_WriteBuffer(const NRIBuffer& buffer, const void* data, uint64_t size, uint64_t offset = 0);
+		bool RT_WriteBuffer(const NRIBuffer& buffer, const void* data, uint64_t size, uint64_t offset = 0);
 
 		// NRI render passes (NRI migration Phase 10). Render thread.
 		//
@@ -194,7 +196,7 @@ namespace Lux {
 		// opened (logged).
 		nri::CommandBuffer* RT_BeginNRIDraw(const NRIDrawBindings& bindings);
 
-		// One NRI compute dispatch (NRI migration Phase 9).
+		// Descriptor and pipeline bindings shared by compute and ray-tracing dispatches.
 		struct NRIDispatchDesc
 		{
 			nri::PipelineLayout* PipelineLayout = nullptr;
@@ -203,6 +205,7 @@ namespace Lux {
 			std::array<BoundDescriptorSet, MaxDescriptorSets> DescriptorSets = {};
 			const void* RootConstants = nullptr;
 			uint32_t RootConstantsSize = 0;
+			bool RayTracing = false;
 		};
 		// Closes an open rendering scope, requires the sets as RT_BeginNRIDraw does, and opens an NRI
 		// segment with the pipeline, sets and root constants bound. Record the dispatch into the
@@ -229,10 +232,17 @@ namespace Lux {
 		// asking, however its panel was closed.
 		static void RequestPipelineStatistics();
 
-		void RT_BeginTimerQuery(const std::string& name);
+		void RT_BeginTimerQuery(std::string_view name);
 		void RT_EndTimerQuery();
 
-		float GetTimerQueryTime(const std::string& name) const;
+		float GetTimerQueryTime(std::string_view name) const;
+		struct TimerQueryReadback
+		{
+			std::string_view Name;
+			float& Time;
+		};
+		// Fills the destinations synchronously from one publication of the named timings.
+		void ReadTimerQueryTimes(std::span<const TimerQueryReadback> requests) const;
 	public:
 		static void LockQueue();
 		static void UnlockQueue();
@@ -240,7 +250,7 @@ namespace Lux {
 		RenderCommandBuffer(uint32_t count, bool enableQueries, const std::string& debugName, GPUQueue queue = GPUQueue::Graphics);
 		virtual ~RenderCommandBuffer();
 	private:
-		enum class RequiredBindPoint : uint8_t { None, Graphics, Compute };
+		enum class RequiredBindPoint : uint8_t { None, Graphics, Compute, RayTracing };
 		// Starts the requirements of a draw or dispatch. True when what was required before has been
 		// forgotten: the bind point changed, or a copy, clear or write happened since (NVRHI forgot
 		// its committed state in both cases).
@@ -313,8 +323,7 @@ namespace Lux {
 		// reported a ~0.01 ms frame time against multi-millisecond pass timings, when the
 		// render-thread index was still the (non-monotonic) back-buffer index.
 		//
-		// This mirrors m_NamedTimerQueryResults, which is keyed by name only and has
-		// always reported correctly for exactly this reason.
+		// Named timings also publish the latest resolved values independently of frame indices.
 		std::atomic<float> m_LastGPUWorkTime = 0.0f;
 
 		bool m_QueryEnabled = false;
@@ -337,9 +346,23 @@ namespace Lux {
 			bool HasStatistics = false; // the statistics query was open for this segment
 			bool Ended = false;
 		};
+		struct NamedTimerQueryResult
+		{
+			float Time = 0.0f;
+			float FrameTotal = 0.0f;
+			bool HasSample = false;
+			bool Pending = false;
+		};
+		struct NamedTimerNameHash
+		{
+			using is_transparent = void;
+			size_t operator()(std::string_view name) const noexcept { return std::hash<std::string_view>{}(name); }
+		};
+		using NamedTimerQueryMap = std::unordered_map<std::string, NamedTimerQueryResult, NamedTimerNameHash, std::equal_to<>>;
+
 		struct QueryTimer
 		{
-			std::string Name;
+			NamedTimerQueryResult* Result = nullptr;
 			uint32_t BeginTimestamp = 0;
 			uint32_t EndTimestamp = 0;
 		};
@@ -370,9 +393,12 @@ namespace Lux {
 		QuerySegment* m_ActiveSegment = nullptr;
 		uint64_t m_StatisticsSize = 0;
 		bool m_ReportedTimerOverflow = false;
-		// Open timers: name and begin timestamp (UINT32_MAX when not measured).
-		std::vector<std::pair<std::string, uint32_t>> m_TimerQueryStack;
-		std::unordered_map<std::string, float> m_NamedTimerQueryResults;
+		// Open timers: stable map entry and begin timestamp (UINT32_MAX when not measured).
+		std::vector<std::pair<NamedTimerQueryMap::value_type*, uint32_t>> m_TimerQueryStack;
+		// Render-thread publication and main-thread lookups share the map under this mutex.
+		mutable std::mutex m_NamedTimerQueryMutex;
+		NamedTimerQueryMap m_NamedTimerQueryResults;
+		std::vector<NamedTimerQueryResult*> m_PendingNamedTimers;
 
 #if LUX_ENABLE_PROFILING
 		// Tracy GPU zones, pushed and popped in lockstep with m_TimerQueryStack so every

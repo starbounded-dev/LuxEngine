@@ -249,6 +249,28 @@ before the next recorded draw under either policy. Resource frees use the same e
 
 Three layers (`Renderer` facade → `SceneRenderer` → `Renderer2D`/`DebugRenderer`) over NRI/Vulkan.
 
+**Opt-in ray tracing (`Renderer/RayTracing/`, `Renderer/Lightmaps/`).** The raster renderer is the default and every ray-traced
+feature is an option that costs nothing while off. `RHIDevice::SupportsRayQuery()` gates it; `RHIAccelerationStructure` is a new
+descriptor input type. `SceneRenderer` gathers one immutable geometry snapshot per ray-traced frame on main and retains it
+across queued passes. Each skinned proxy shares one immutable palette across its submesh inputs.
+ `RayTracingScene` uses it to build or refit the shared BLAS/TLAS. On top of it sit the path tracer (editor reference),
+the lightmap baker, a realtime-GI probe volume and per-pixel ray-traced GI, plus a diff pass that compares the raster frame with the
+path-traced reference. Details, bindings and traps: `.claude/docs/Rendering.md` ("Ray tracing and the path tracer"), plan and status:
+`docs/GI_PLAN.md`.
+
+`AssimpMeshImporter` generates xatlas lightmap UVs before `BuildRenderGeometry` when the source
+asset has **Generate Lightmap UVs** enabled. Static and skinned chart vertices preserve the
+source attributes and skin influences. Placements that share geometry share the remap.
+
+The optional path-tracer SER pipeline uses the same path kernel and reflected descriptor inputs
+as the compute path. `PipelineCompute` owns its NRI ray pipeline and shader binding table when
+its shader has ray-generation, miss and closest-hit stages. `RenderCommandBuffer` records those
+dispatches at NRI's ray-tracing bind point. The compute path remains the default.
+
+Realtime GI keeps the uniform probe lattice by default. Its opt-in adaptive placement uses the
+same probe allocation and repositions planes after measuring radiance variation on the GPU.
+The update shader and G-buffer share one probe buffer layout and use the same relocated coordinates.
+
 **Renderer vocabulary is `Renderer/RHI/RHITypes.h`**: `ShaderStage`, `TextureDimension`,
 `TextureSubresourceRange` (a default range is *every* mip and layer), `GPUQueue`, `ResourceState`,
 `DrawIndexedIndirectCommand`, and the render-target/viewport/vertex-attribute limits. Public
@@ -299,7 +321,11 @@ compute (and presentation for a window). A requested dedicated compute family is
 when absent it is not created or exposed as an NRI queue, and command buffers use the existing
 graphics-queue path. Queue-family discovery starts fresh for each candidate device, so indices
 from another adapter cannot leak into selection. `RHIDevice::API()` is every NRI interface Lux uses (`NRIInterface`), `GetQueue(GPUQueue)`
-the NRI queues (null when that family was not created), `GetDesc()` NRI's `DeviceDesc`. Every
+the NRI queues (null when that family was not created), `GetDesc()` NRI's `DeviceDesc`. `RHIDevice` also owns the persistent
+pipeline cache (`GetPipelineCache()`, loaded from `GetPersistentStoragePath()/PipelineCache`, passed as `desc.cache` by `Pipeline`
+and `PipelineCompute`, saved after slow compiles and at shutdown; `LockPipelineCreation()` is the shared lock a creation holds so a
+flush never overlaps one) and `WarmComputePipeline(shader)`, which compiles a compute pipeline on a worker thread into that cache so the
+renderer's own creation afterwards is a hit. Every ray-tracing `SceneRenderer::Ensure*` function (path tracer and its variants, RTGI and its denoisers, radiance cascades, realtime GI, RT shadows, reflections, caustics) gates on `RayTracingShadersReady({...})` (`RayTracing/ShaderWarmup.h`) and returns false without latching a failure until the worker finishes, so switching an option on never stalls the frame; `WarmingPipelineCount()` drives the Path Tracing card's status line. A new ray-query compute shader created in an `Ensure*` function must add that gate. Graphics pipelines, and compute pipelines a shader reload recreates, compile on the shared pool (`RHIDevice::EnqueueBackgroundCompile`) after the first frames (`Pipeline::BuildData`, `PipelineCompute::BuildData`, `RHIDevice::AsyncPipelineCreation`); the pass is skipped, silently, until the pipeline is adopted. A shader's recompile after a macro change or an edit runs on the recompile worker (`ShaderCompilerHooks::QueueRecompile`, `ApplyRecompiles`, `DrainRecompiles`) and lands on the render thread as one batch. Every
 submission goes through `RHIQueueTimeline` (`Renderer/RHI/RHIQueueTimeline.h`, created by
 `Window::CreateRHIDevice` after `RHIDevice::Init`): one NRI timeline fence per queue, submissions
 under `RenderCommandBuffer::LockQueue`, cross-queue waits, CPU waits. Every
@@ -321,9 +347,10 @@ reads NRI's `QueryVideoMemoryInfo`.
 
 **Recording on NRI** (Phases 10-13; details in `Rendering.md § NRI device`). Everything is recorded
 into NRI command buffers (`CommandBufferPool`) and submitted through `RHIQueueTimeline`.
-`RHISwapChain` hands out its acquire semaphore
-(`TakeAcquireSemaphore`, once per frame) and signals its present semaphore in a signal-only NRI
-submission.
+`RHISwapChain::RT_Submit` submits graphics work targeting the acquired image. The first submission
+waits on the acquire semaphore and prepends an initial layout transition for a first-use image.
+The present submission signals the present semaphore and handles the acquire itself if the frame
+had no back-buffer work.
 - `Pipeline` builds its NRI pipeline from its specification, the shader's SPIR-V and the
   framebuffer's attachment formats (`Framebuffer::GetNRIColorFormat`/`GetNRIDepthFormat`), and
   `Framebuffer` builds NRI attachment views.
@@ -343,8 +370,9 @@ submission.
 - Uploads: `Renderer::RecordResourceUpload` hands its callback an `UploadContext`
   (`Renderer/RHI/UploadContext.h`) over the shared upload batch, which has its own tracker and
   stages through a `StagingStream` (`Renderer/RHI/StagingMemory.h`); command buffers write buffers
-  with `RenderCommandBuffer::RT_WriteBuffer`. New textures and swapchain images get their first
-  transition (undefined → resting state) in the batch.
+  with `RenderCommandBuffer::RT_WriteBuffer`. New ordinary textures get their first transition
+  (undefined → resting state) in the batch. Swapchain transitions belong to the graphics submission
+  that waits on the first acquire of each image.
 - Queries and markers are NRI too: timestamp and pipeline-statistics query pools per command list
   slot, read back a frame-in-flight later, and `CmdBeginAnnotation` markers.
 - Mesh vertex buffers hold `PackedVertex` (28 bytes: position, a QTangent frame quaternion, UV), packed
@@ -382,6 +410,97 @@ Structurally:
   behind a structure hash. The pipeline is deferred PBR: G-buffer, clustered (froxel) light culling,
   HZB + GPU mesh culling (with GPU LOD through persistent main-view and shadow cull groups), GTAO, SSR, volumetric clouds, sky atmosphere, transparent forward, particles, then
   post (TAA, auto-exposure, bloom, composite, SMAA, DOF).
+- The renderer's fog settings supply the same homogeneous medium to raster direct lighting and
+  ray-traced transport. Raster shaders read density, radius and centre from `SceneData`; the
+  path tracer, ReSTIR, RT reflections, probes, RTGI and the lightmap baker use the shared path
+  tracing parameters. Both paths clip light segments with `FogVolume.glslh`. The raster LTC
+  area-light integral evaluates transmittance along the segment to the emitter centre.
+- Scene post-processing settings also support optional analytic height and distance fog for the
+  raster camera. A compute pass integrates exponential density up to the opaque depth or
+  the configured distance limit and composites the fog radiance in HDR before exposure.
+  The settings survive scene copies and asset-pack export. Distance fog is the zero-falloff case.
+- The opt-in ray-traced reflection pass reads the raster G-buffer. A ray that hits geometry
+  replaces the contribution of the sky along that ray. Mirrors use one ray. The adaptive budget
+  reduces the count toward the roughness cutoff, and the optional spatial filter uses depth,
+  normal, roughness, metalness and base colour to filter the signed correction before adding
+  it to raster lighting. The trace and filter have separate GPU timers.
+- The optional half-resolution RTGI path runs the indirect radiance trace, temporal
+  reprojection and variance-guided filter at half width and height. A compute pass tests
+  full-resolution G-buffer normals and receiver positions against the traced surfaces,
+  then applies diffuse irradiance before refraction and particles. The native path keeps
+  its existing resolution, and the camera, viewport and lighting settings govern history
+  reuse. The renderer tracks trace, denoise and reconstruction GPU time separately.
+- Ray-traced passes share a light table that stores each light's probability and an alias
+  entry. Selection takes a fixed number of buffer reads. In dense scenes, the ReSTIR DI
+  compute workgroup shares candidate indices. Each pixel samples its own position on the
+  emitter and resamples its own reservoir. The path tracer and ReSTIR DI can select emissive
+  submeshes from the same table, then sample one triangle from the instance's traced geometry.
+  They use world triangle area and emitter cosine for the solid-angle PDF. BSDF hits use the
+  same PDF for MIS, or defer to ReSTIR for direct illumination of the first hit.
+- The raster ray-traced visibility pass supports full directional shadows, short directional
+  contact rays and local ambient occlusion. Contact rays combine with the cascades, and the
+  ambient visibility replaces GTAO for deferred indirect lighting. The depth-and-normal filter
+  preserves silhouettes. Directional visibility occupies RGB and ambient visibility occupies
+  alpha in the shared mask.
+- The optional deferred area-light pipeline evaluates visibility with ray queries across
+  the emitter, weighted by its projected contribution at the receiver. It shares the LTC
+  BRDF integration and framebuffer with the shadow-atlas path. The renderer selects the
+  atlas path if it cannot bind a valid ray-tracing scene.
+- Translucent RT shadows attenuate the directional mask and area-light visibility per colour
+  channel. The two passes use the traced instance material's transmission, IOR and absorption.
+  The area-light shader reads the same instance table as the compute ray tracers.
+- The opt-in Texture Library panel fetches CC0 material indexes, thumbnails and maps on the
+  JobSystem. Windows uses WinHTTP and Linux loads system libcurl at request time.
+  A project holds complete maps and their material in `Assets/Textures/Library`,
+  so they load through the normal asset pipeline offline. The main thread registers the pack
+  and applies the selected mesh or slot only while its project, scene and mesh still match.
+- Texture residency is selected in the asset registry. Streamed textures start with a
+  coarse mip tail. The scene renderer uses visible receiver bounds and screen coverage to
+  choose fine mip chains within a per-view budget. Virtual textures use fragment feedback
+  from the opaque and transparent material passes to request individual pages within the
+  same budget. The readback is consumed when its frame slot is reused, and generation
+  checks discard requests for stale page tables. Devices without fragment storage atomics
+  and textures with alpha coverage use mip streaming. Bindless frame tables keep the previously
+  bound images alive until their frame slot is reusable. Runtime packs preserve the source
+  pixels and residency mode for the standalone asset loader.
+- The Scene Renderer panel stores Enable Path Tracer, Max Bounces, Target Samples, Firefly
+  Clamp and Ray Reconstruction in scene metadata. Scene copies and exports preserve them.
+  Attaching a scene applies the settings to that viewport and restarts accumulation. Pause,
+  single-step and manual reset operate on the viewport. Rays follow the active projection,
+  including the orthographic primary camera in Game View and the runtime.
+- Ray-traced passes use the same acceleration-structure revision for a frame render packet.
+  Geometry and instance uploads are staged into the scene command buffer. A consumer can
+  observe a change even if an earlier pass in the frame built or updated the acceleration
+  structures. Shared light table writes are ordered with dispatches, so passes that use
+  different emitter lists can reuse the buffer.
+- The standalone player sets CPU mesh retention before loading project assets. A player with
+  ray queries and a shader compiler keeps the same packed vertices uploaded for raster, plus
+  skin influences. Ray tracing decodes the packed normals and uses the original UVs and positions.
+  Dist and devices without ray queries retain positions and indices for physics and acoustics.
+  Mesh asset packs keep their existing serialized representation.
+- Optional RTGI RELAX diffuse is recorded through the NRI device. It receives first
+  indirect hit distance, view depth, normal, roughness and camera motion directly from
+  the RTGI trace variant. Geometry or lighting changes restart its history. SDK resources
+  retire with their frame fences. ReSTIR GI and half-resolution RTGI use the built-in
+  denoiser, as do builds without a compatible packaged NRD library. Ray-Traced GI
+  and its NRD selection are saved with the scene. Path tracing has its own quality tier (`PathTraceQuality.h`) separate from the raster `QualityPreset`; see Rendering.md. NRD is the submodule `Core/vendor/NRD` (fork `sheazywi/NRD`, branch `lux`, NRD
+  v4.17.3 plus a premake5.lua; `premake5.lua` includes it as `NRD-ShaderMake`, `NRD-Shaders` and `NRD`, and `StageNrdSdk` copies
+  the built library next to Editor and Runtime). `UseNRD` defaults to on for scenes that do not save a value.
+- DLSS Ray Reconstruction is a Windows SDK option saved with the path-tracing
+  settings. The Vulkan device enables NGX's required extensions when supported.
+  A separate trace pass emits the noisy HDR sample, motion vectors, linear depth,
+  world normal and roughness, diffuse and specular albedos and reflected hit distance.
+  The result enters the same scene colour before tone mapping. Geometry or lighting
+  changes restart reconstruction. Ordinary accumulation remains available in
+  SDK-free builds and for Diff views, ray sorting, ReSTIR DI and SER.
+- The Content Browser's **Generate Lightmap UVs** setting is stored in the asset registry for
+  each source mesh. Reimport runs xatlas before creating render geometry. Chart vertices copy
+  the source attributes and skin influences, UV1 stores the chart coordinates, and index buffers,
+  meshlets and LODs are built from the remapped geometry. Asset packs carry the resulting UV1
+  and skin streams to the runtime. Rebake lightmaps after changing the source import setting.
+- The scene renderer loads the baked lightmap sidecar on creation and when the attached scene
+  changes. It stages the immutable atlas through the shared upload batch, then uploads the
+  current receiver rectangles in the G-buffer command buffer when the mappings change.
 - `RenderScene` / `GPUScene` / `MaterialScene` / `TextureScene` hold the persistent render-side
   mirror of the ECS, with `StaticMeshRenderProxy` entries and dirty flags. `Scene::SyncRenderScene`
   maintains them through `RenderScene::SyncStaticMesh(entityID, StaticMeshSyncInputs)`, which
@@ -1454,7 +1573,9 @@ Split between engine-owned framework (`Core/Source/Lux/Editor/`) and the editor 
   changing their saved collapse choices. Project save failures retain dirty state and show a retry
   message. Text/numeric editing consumes keyboard events while focused; hide/project change clears
   focus and project-specific transient state. Existing renderer/project owners still apply settings
-  and rebuild affected resources only when changed. Game View wraps and centers its no-camera
+  and rebuild affected resources only when changed. The Path Tracing card reads GPU timings by name
+  through the renderer's main-thread profile lookup and retains the last positive timing for each pass.
+  Game View wraps and centers its no-camera
   guidance within the available viewport; neither empty-state drawing nor reflow creates a renderer.
   Asset Manager, Light Settings, Audio Mixer and Profiler also supply FirstUseEver floating-window
   sizes: wrapped content and filling children cannot establish a useful auto-fit width on their own.

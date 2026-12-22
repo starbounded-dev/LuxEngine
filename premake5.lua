@@ -19,6 +19,81 @@ newoption {
 
 include "Dependencies.lua"
 
+-- NVIDIA NRD denoiser: the submodule Core/vendor/NRD (fork sheazywi/NRD, branch "lux", NRD v4.17.3
+-- with a premake5.lua). It builds NRD.dll / libNRD.so, which the engine loads at run time (NrdSdk.h).
+-- Skipped when the submodule is not checked out or with --no-nrd; the engine then runs without NRD.
+newoption {
+	trigger = "no-nrd",
+	description = "Build without the NVIDIA NRD denoiser (Core/vendor/NRD)"
+}
+
+LuxNrdSdk = path.getabsolute("Core/vendor/NRD")
+if _OPTIONS["no-nrd"] or not os.isfile(path.join(LuxNrdSdk, "Integration/NRDIntegration.hpp")) then
+	LuxNrdSdk = nil
+else
+	-- The NVIDIA sample targets NRI 179. Lux's NRI 181 renamed the buffer
+	-- usage and changed GraphicsAPI from sequential values to bit flags.
+	local source = io.readfile(path.join(LuxNrdSdk, "Integration/NRDIntegration.hpp"))
+	for _, change in ipairs({
+		{ "nri::BufferUsageBits::CONSTANT_BUFFER", "nri::BufferUsageBits::CONSTANT" },
+		{ "(&nrdPipelineDesc.computeShaderDXBC)[std::max((int32_t)deviceDesc.graphicsAPI - 1, 0)]", "nrdPipelineDesc.computeShaderSPIRV" },
+	}) do
+		local first, last = source:find(change[1], 1, true)
+		if not first then
+			error("Unsupported NRD integration header. Core/vendor/NRD must be NRD v4.17.3 (branch lux).")
+		end
+		source = source:sub(1, first - 1) .. change[2] .. source:sub(last + 1)
+	end
+	LuxNrdIntegration = path.getabsolute("bin-int/NRD")
+	os.mkdir(LuxNrdIntegration)
+	local target = path.join(LuxNrdIntegration, "LuxNRDIntegration.hpp")
+	local generated = "// This software contains source code provided by NVIDIA Corporation.\n" .. source
+	if not os.isfile(target) or io.readfile(target) ~= generated then
+		io.writefile(target, generated)
+	end
+end
+
+-- Copies the built NRD library and its license next to the executable. Called from a project scope.
+function StageNrdSdk()
+	if not LuxNrdSdk then
+		return
+	end
+	local binary = os.target() == "windows" and "NRD.dll" or "libNRD.so"
+	local built = LuxNrdSdk .. "/bin/" .. outputdir .. "/NRD/" .. binary
+	dependson { "NRD" }
+	filter "configurations:not Dist"
+		postbuildcommands {
+			'{COPYFILE} "' .. built .. '" "%{cfg.targetdir}/' .. binary .. '"',
+			'{COPYFILE} "' .. path.join(LuxNrdSdk, "LICENSE.txt") .. '" "%{cfg.targetdir}/NRD-LICENSE.txt"',
+		}
+	filter {}
+end
+
+local dlssSdk = os.getenv("LUX_DLSS_SDK")
+if dlssSdk and os.target() == "windows" then
+	LuxDlssSdk = path.getabsolute(dlssSdk)
+	if not os.isfile(path.join(LuxDlssSdk, "include/nvsdk_ngx_helpers_dlssd_vk.h")) or
+		not os.isfile(path.join(LuxDlssSdk, "lib/Windows_x86_64/rel/nvngx_dlssd.dll")) then
+		error("LUX_DLSS_SDK must point to the NVIDIA DLSS 310.9.1 SDK with the Windows Ray Reconstruction library")
+	end
+end
+
+function StageDlssSdk()
+	if not LuxDlssSdk then
+		return
+	end
+	filter { "system:windows", "configurations:Release" }
+		links { path.join(LuxDlssSdk, "lib/Windows_x86_64/x64/nvsdk_ngx_d.lib") }
+	filter { "system:windows", "configurations:Debug or Debug-AS" }
+		links { path.join(LuxDlssSdk, "lib/Windows_x86_64/x64/nvsdk_ngx_d_dbg.lib") }
+	filter { "system:windows", "configurations:not Dist" }
+		postbuildcommands {
+			'{COPYFILE} "' .. path.join(LuxDlssSdk, "lib/Windows_x86_64/rel/nvngx_dlssd.dll") .. '" "%{cfg.targetdir}/nvngx_dlssd.dll"',
+			'{COPYFILE} "' .. path.join(LuxDlssSdk, "LICENSE.txt") .. '" "%{cfg.targetdir}/DLSS-LICENSE.txt"',
+		}
+	filter {}
+end
+
 workspace "Lux"
 	configurations { "Debug", "Debug-AS", "Release", "Dist" }
 	startproject "Core"
@@ -166,6 +241,10 @@ group ""
 group "Dependencies/Renderer"
 	-- NRI (fork starbounded-dev/NRI, branch "lux") carries its own premake5.lua.
 	include "Core/vendor/NRI"
+	if LuxNrdSdk then
+		-- NRD (fork sheazywi/NRD, branch "lux") carries its own premake5.lua.
+		include "Core/vendor/NRD"
+	end
 group ""
 
 group "Core"

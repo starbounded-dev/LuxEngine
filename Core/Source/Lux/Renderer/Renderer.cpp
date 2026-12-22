@@ -43,6 +43,7 @@
 #include <glm/gtc/type_ptr.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <filesystem>
 #include <format>
@@ -346,8 +347,13 @@ namespace Lux {
 	}
 
 	// Logs once per pipeline or shader (`key`) that work recorded with it is skipped, and why.
+	// The reason work is skipped while a pipeline compiles on a worker: not an error, and not logged.
+	static const char* const k_PipelinePending = "its pipeline is still compiling";
+
 	static void ReportSkipped(const void* key, std::string_view name, const char* reason)
 	{
+		if (reason == k_PipelinePending)
+			return;
 		if (s_ReportedSkippedWork.insert(key).second)
 			LUX_CORE_ERROR_TAG("Renderer", "'{}' is not rendered: {}", name, reason);
 	}
@@ -358,7 +364,7 @@ namespace Lux {
 	{
 		Ref<RHIShader> shader = pipeline.GetShader().As<RHIShader>();
 		if (!pipeline.GetNRIPipeline())
-			return "its pipeline has no NRI pipeline";
+			return pipeline.IsNRIPipelinePending() ? k_PipelinePending : "its pipeline has no NRI pipeline";
 		if (!shader->GetNRIPipelineLayout())
 			return "its shader has no NRI layout";
 
@@ -396,15 +402,17 @@ namespace Lux {
 
 	// Records one compute dispatch: the pass's sets, and the material's at set 0 when it has a
 	// compatible one there. Skipped, logged once per shader, when an NRI object is missing.
-	static void RT_RecordDispatch(RenderCommandBuffer& commandBuffer, const ComputePass& computePass, Material* material, const glm::uvec3& workGroups, const Buffer& constants)
+	static void RT_RecordDispatch(RenderCommandBuffer& commandBuffer, const ComputePass& computePass, Material* material,
+		const glm::uvec3& size, const Buffer& constants, bool rayTracing = false)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		Ref<RHIShader> shader = computePass.GetShader().As<RHIShader>();
 		RenderCommandBuffer::NRIDispatchDesc desc;
+		desc.RayTracing = rayTracing;
 		desc.PipelineLayout = shader->GetNRIPipelineLayout();
 		desc.Pipeline = computePass.GetPipeline()->GetNRIPipeline();
 		const char* problem = !desc.PipelineLayout ? "it has no NRI pipeline layout"
-			: !desc.Pipeline ? "it has no NRI pipeline"
+			: !desc.Pipeline ? (computePass.GetPipeline()->IsNRIPipelinePending() ? k_PipelinePending : "it has no NRI pipeline")
 			: nullptr;
 
 		const uint32_t frameIndex = Renderer::RT_GetCurrentFrameIndex();
@@ -438,7 +446,10 @@ namespace Lux {
 		if (!nriCommandBuffer)
 			return;
 
-		RHIDevice::API().CmdDispatch(*nriCommandBuffer, { workGroups.x, workGroups.y, workGroups.z });
+		if (rayTracing)
+			RHIDevice::API().CmdDispatchRays(*nriCommandBuffer, computePass.GetPipeline()->GetRayTracingDispatch(size));
+		else
+			RHIDevice::API().CmdDispatch(*nriCommandBuffer, { size.x, size.y, size.z });
 		commandBuffer.RT_EndNRISegment();
 	}
 
@@ -569,6 +580,8 @@ namespace Lux {
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/HazelPBR_Static.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/HazelPBR_Transparent.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/GBuffer_Static.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/GBuffer_VirtualTexture.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Transparent_VirtualTexture.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/DeferredLighting.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/DeferredLighting_Area.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/GBufferDebug.glsl");
@@ -590,6 +603,7 @@ namespace Lux {
 		// Environment compute shaders
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/EnvironmentMipFilter.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/EquirectangularToCubeMap.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/EnvironmentLuminance.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/EnvironmentIrradiance.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PreethamSky.glsl");
 
@@ -601,6 +615,7 @@ namespace Lux {
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/SMAA-WeightAndBlend.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/DOF.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/SceneComposite.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/HeightFog.glsl");
 
 		// Light-culling
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PreDepth.glsl");
@@ -777,6 +792,9 @@ namespace Lux {
 	void Renderer::Shutdown()
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
+		// A background shader compile cannot be cancelled: wait for it before anything it could read goes.
+		if (ShaderCompiler::IsAvailable() && ShaderCompiler::Get().DrainRecompiles)
+			ShaderCompiler::Get().DrainRecompiles();
 		s_GlobalShaderInfo.PermutationCache.SaveToFile(s_ShaderPermutationCachePath);
 		BindlessTextureTable::Shutdown();
 		StorageImageClear::Shutdown();
@@ -1235,13 +1253,27 @@ namespace Lux {
 			});
 	}
 
-	void Renderer::BeginGPUPerfMarker(Ref<RenderCommandBuffer> renderCommandBuffer, const std::string& label, const glm::vec4& markerColor)
+	void Renderer::BeginGPUPerfMarker(Ref<RenderCommandBuffer> renderCommandBuffer, std::string_view label, const glm::vec4& markerColor)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
-		Renderer::Submit([renderCommandBuffer, s = label]() mutable
+		constexpr size_t inlineCapacity = 32;
+		if (label.size() < inlineCapacity)
+		{
+			std::array<char, inlineCapacity> copy{};
+			if (!label.empty())
+				std::memcpy(copy.data(), label.data(), label.size());
+			Renderer::Submit([renderCommandBuffer, copy, size = label.size()]() mutable
+				{
+					renderCommandBuffer->RT_BeginMarker(copy.data(), size);
+					renderCommandBuffer->RT_BeginTimerQuery(std::string_view(copy.data(), size));
+				});
+			return;
+		}
+
+		Renderer::Submit([renderCommandBuffer, copy = std::string(label)]() mutable
 			{
-				renderCommandBuffer->RT_BeginMarker(s);
-				renderCommandBuffer->RT_BeginTimerQuery(s);
+				renderCommandBuffer->RT_BeginMarker(copy);
+				renderCommandBuffer->RT_BeginTimerQuery(copy);
 			});
 	}
 
@@ -1260,6 +1292,14 @@ namespace Lux {
 		LUX_PROFILE_FUNCTION_AUTO;
 		renderCommandBuffer->RT_BeginMarker(label);
 		renderCommandBuffer->RT_BeginTimerQuery(label);
+	}
+
+	void Renderer::RT_BeginGPUPerfMarker(Ref<RenderCommandBuffer> renderCommandBuffer, const char* label, const glm::vec4& markerColor)
+	{
+		LUX_PROFILE_FUNCTION_AUTO;
+		const std::string_view name(label);
+		renderCommandBuffer->RT_BeginMarker(label, name.size());
+		renderCommandBuffer->RT_BeginTimerQuery(name);
 	}
 
 	void Renderer::RT_EndGPUPerfMarker(Ref<RenderCommandBuffer> renderCommandBuffer)
@@ -1321,7 +1361,8 @@ namespace Lux {
 
 			uint32_t samples = Renderer::GetConfig().IrradianceMapComputeSamples;
 			Buffer pushConstantBuffer(&samples, sizeof(uint32_t));
-			glm::uvec3 workGroups{ irradianceMapSize / 32, irradianceMapSize / 32, 6 };
+			// EnvironmentIrradiance.glsl: 8x8 threads per group.
+			glm::uvec3 workGroups{ irradianceMapSize / 8, irradianceMapSize / 8, 6 };
 			Renderer::DispatchCompute(commandBuffer, computePass, irradianceMaterial, workGroups, pushConstantBuffer);
 
 			Renderer::EndComputePass(commandBuffer, computePass);
@@ -1648,8 +1689,13 @@ namespace Lux {
 		Ref<Framebuffer> framebuffer = pipeline->GetSpecification().TargetFramebuffer;
 		const std::string& passName = renderPass.GetSpecification().DebugName;
 
+		// The runtime records its frame before the render thread knows whether acquire succeeded.
+		const bool hasAttachments = framebuffer->HasNRIAttachments();
+		if (framebuffer->GetSpecification().SwapChainTarget && !hasAttachments)
+			return false;
+
 		RenderCommandBuffer::NRIRenderPassDesc desc;
-		const char* problem = !framebuffer->HasNRIAttachments() ? "its framebuffer has no NRI attachments"
+		const char* problem = !hasAttachments ? "its framebuffer has no NRI attachments"
 			: framebuffer->HasStaleAttachments() ? "its framebuffer has stale attachments"
 			: RT_FillNRIPassPipeline(renderPass, *pipeline, desc);
 
@@ -1846,6 +1892,44 @@ namespace Lux {
 		});
 	}
 
+	void Renderer::RT_DispatchCompute(RenderCommandBuffer& renderCommandBuffer, const ComputePass& computePass, const glm::uvec3& workGroups, const Buffer& constants)
+	{
+		RT_RecordDispatch(renderCommandBuffer, computePass, nullptr, workGroups, constants);
+	}
+
+	void Renderer::RT_DispatchRays(RenderCommandBuffer& renderCommandBuffer, const ComputePass& rayPass, const glm::uvec3& dimensions, const Buffer& constants)
+	{
+		RT_RecordDispatch(renderCommandBuffer, rayPass, nullptr, dimensions, constants, true);
+	}
+
+	void Renderer::RT_CopyImage(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<Image2D> sourceImage, Ref<Image2D> destinationImage)
+	{
+		const ImageInfo& source = sourceImage->GetImageInfo();
+		const ImageInfo& destination = destinationImage->GetImageInfo();
+		if (!source.RHITexture || !destination.RHITexture)
+			return;
+
+		const uint32_t copyWidth = std::min(sourceImage->GetWidth(), destinationImage->GetWidth());
+		const uint32_t copyHeight = std::min(sourceImage->GetHeight(), destinationImage->GetHeight());
+		if (copyWidth == 0 || copyHeight == 0)
+			return;
+
+		const TextureSubresourceRange layers{ 0, 1, 0, 1 };
+		renderCommandBuffer->RT_RequireTextureState(source.Tracked, layers, ResourceState::CopySource);
+		renderCommandBuffer->RT_RequireTextureState(destination.Tracked, layers, ResourceState::CopyDest);
+		nri::CommandBuffer* commandBuffer = renderCommandBuffer->RT_BeginNRITransfer();
+		if (!commandBuffer)
+			return;
+
+		nri::TextureRegionDesc region = {};
+		region.width = static_cast<nri::Dim_t>(copyWidth);
+		region.height = static_cast<nri::Dim_t>(copyHeight);
+		region.depth = 1;
+		region.planes = nri::PlaneBits::ALL;
+		RHIDevice::API().CmdCopyTexture(*commandBuffer, *destination.RHITexture, &region, *source.RHITexture, &region);
+		renderCommandBuffer->RT_EndNRISegment();
+	}
+
 	void Renderer::BlitImage(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<Image2D> sourceImage, Ref<Image2D> destinationImage)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
@@ -1862,22 +1946,22 @@ namespace Lux {
 			{
 				LUX_PROFILE_FUNC("VulkanRenderer::SubmitFullscreenQuad");
 
-				if (material == nullptr)
-				{
-					return;
-				}
-
-				const Buffer uniformStorageBuffer = material->GetUniformStorageBuffer();
-
-				IndexedDraw draw;
-				draw.MaterialSet = RT_GetMaterialDescriptorSet(pipeline->GetShader(), material.Raw());
-				draw.Vertices = s_RendererData->QuadVertexBuffer.Raw();
-				draw.Indices = s_RendererData->QuadIndexBuffer.Raw();
-				draw.Constants = uniformStorageBuffer.Data;
-				draw.ConstantsSize = static_cast<uint32_t>(uniformStorageBuffer.Size);
-				draw.IndexCount = s_RendererData->QuadIndexBuffer->GetCount();
-				RT_DrawIndexed(*renderCommandBuffer, draw);
+				if (material)
+					RT_SubmitFullscreenQuad(*renderCommandBuffer, *pipeline, *material);
 			});
+	}
+
+	void Renderer::RT_SubmitFullscreenQuad(RenderCommandBuffer& renderCommandBuffer, const Pipeline& pipeline, Material& material)
+	{
+		const Buffer uniformStorageBuffer = material.GetUniformStorageBuffer();
+		IndexedDraw draw;
+		draw.MaterialSet = RT_GetMaterialDescriptorSet(pipeline.GetShader(), &material);
+		draw.Vertices = s_RendererData->QuadVertexBuffer.Raw();
+		draw.Indices = s_RendererData->QuadIndexBuffer.Raw();
+		draw.Constants = uniformStorageBuffer.Data;
+		draw.ConstantsSize = static_cast<uint32_t>(uniformStorageBuffer.Size);
+		draw.IndexCount = s_RendererData->QuadIndexBuffer->GetCount();
+		RT_DrawIndexed(renderCommandBuffer, draw);
 	}
 
 	void Renderer::SubmitFullscreenQuadWithOverrides(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<Pipeline> pipeline, Ref<Material> material, Buffer vertexShaderOverrides, Buffer fragmentShaderOverrides)
@@ -2059,7 +2143,10 @@ namespace Lux {
 		// Present()'s pacing.
 		const uint64_t retiringFrame = s_RTFrameNumber - slotCount;
 		RHIQueueTimeline::Wait(GPUQueue::Graphics, s_FrameCompletionValues[retiringFrame % slotCount]);
-		s_ResourceFreeQueue.RT_Retire(retiringFrame);
+		// A budget, not everything: a scene change leaves thousands of releases behind (88 ms measured in one frame).
+		// The rest retire over the next frames; the queue is also drained whole at shutdown.
+		constexpr double k_RetireBudgetMs = 2.0;
+		s_ResourceFreeQueue.RT_Retire(retiringFrame, k_RetireBudgetMs);
 
 #ifdef LUX_DEBUG
 		// Pending releases should fall back to ~0 a few frames after activity stops.
@@ -2230,14 +2317,26 @@ namespace Lux {
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		// TODO(Yan): how is this going to work for dist?
-		const bool updatedAnyShaders = s_GlobalShaderInfo.DirtyShaders.size();
+		bool updatedAnyShaders = s_GlobalShaderInfo.DirtyShaders.size();
+		const size_t dirtyCount = s_GlobalShaderInfo.DirtyShaders.size();
+		const auto reloadStart = std::chrono::steady_clock::now();
 		for (const auto& [hash, shader] : s_GlobalShaderInfo.DirtyShaders)
 		{
-			// Destroyed after it was marked: nothing left to reload.
+			// Destroyed after it was marked: nothing left to reload. A macro change recompiles with the cache on:
+			// the compiler hashes what it will compile, macros included, so an unchanged stage is read, not rebuilt.
 			if (Ref<Shader> strong = shader.Lock())
-				strong->RT_Reload(true);
+				strong->RT_Reload(false);
 		}
 		s_GlobalShaderInfo.DirtyShaders.clear();
+		if (dirtyCount > 0)
+		{
+			const double reloadMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - reloadStart).count();
+			LUX_CORE_INFO_TAG("Renderer", "[ShaderReload] {} shader(s) marked dirty; starting their recompile took {:.1f} ms on the main thread", dirtyCount, reloadMs);
+		}
+
+		// Recompiles that finished on the worker land here, a whole batch at once.
+		if (ShaderCompiler::IsAvailable() && ShaderCompiler::Get().ApplyRecompiles && ShaderCompiler::Get().ApplyRecompiles() > 0)
+			updatedAnyShaders = true;
 
 		return updatedAnyShaders;
 	}

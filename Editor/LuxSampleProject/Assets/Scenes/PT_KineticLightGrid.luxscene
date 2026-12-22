@@ -1,0 +1,1236 @@
+FormatVersion: 1
+Scene: PT_KineticLightGrid
+PostProcess:
+  ExposureMode: 0
+  Exposure: 0.85
+  Tonemap: 1
+PathTracing:
+  Enabled: true
+  MaxBounces: 4
+  TargetSamples: 64
+Entities:
+  - Entity: 17400000000003001
+    TagComponent:
+      Tag: Sample Camera
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 5.2, 11.0]
+      Rotation: [-0.36, 0, 0]
+      Scale: [1, 1, 1]
+    CameraComponent:
+      Camera:
+        ProjectionType: 0
+        PerspectiveFOV: 45
+        PerspectiveNear: 0.1
+        PerspectiveFar: 120
+        OrthographicSize: 10
+        OrthographicNear: 0.1
+        OrthographicFar: 120
+      Primary: true
+      FixedAspectRatio: false
+  - Entity: 17400000000003002
+    TagComponent:
+      Tag: No Sky
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    SkyLightComponent:
+      EnvironmentMap: 0
+      Intensity: 0
+      Lod: 0
+      DynamicSky: true
+      TurbidityAzimuthInclination: [2, 0, 0.2]
+  - Entity: 17400000000003003
+    TagComponent:
+      Tag: Drop 01
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-3.0, 1.3, 2.3]
+      Rotation: [0, 0, 0]
+      Scale: [0.82, 0.82, 0.82]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Sphere.gltf
+      MaterialTable:
+        0: Materials/RenderFeatures/RF_Chrome.lmat
+      Visible: true
+    RigidBodyComponent:
+      BodyType: 1
+      LayerID: 0
+      Mass: 1
+      InitialLinearVelocity: [-0.375, 0, -0.12]
+      CollisionDetection: 1
+    SphereColliderComponent:
+      Radius: 0.5
+      Offset: [0, 0, 0]
+      Density: 1
+      Friction: 0.45
+      Restitution: 0.55
+  - Entity: 17400000000003004
+    TagComponent:
+      Tag: Drop 02
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-1.0, 1.6, 2.3]
+      Rotation: [0, 0, 0]
+      Scale: [0.82, 0.82, 0.82]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/RenderFeatures/RF_Satin.lmat
+      Visible: true
+    RigidBodyComponent:
+      BodyType: 1
+      LayerID: 0
+      Mass: 1
+      InitialLinearVelocity: [-0.125, 0, -0.12]
+      CollisionDetection: 1
+    BoxColliderComponent:
+      HalfSize: [0.5, 0.5, 0.5]
+      Offset: [0, 0, 0]
+      Density: 1
+      Friction: 0.45
+      Restitution: 0.55
+  - Entity: 17400000000003005
+    TagComponent:
+      Tag: Drop 03
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [1.0, 1.9, 2.3]
+      Rotation: [0, 0, 0]
+      Scale: [0.82, 0.82, 0.82]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Sphere.gltf
+      MaterialTable:
+        0: Materials/RenderFeatures/RF_Strip_Rough30.lmat
+      Visible: true
+    RigidBodyComponent:
+      BodyType: 1
+      LayerID: 0
+      Mass: 1
+      InitialLinearVelocity: [0.125, 0, -0.12]
+      CollisionDetection: 1
+    SphereColliderComponent:
+      Radius: 0.5
+      Offset: [0, 0, 0]
+      Density: 1
+      Friction: 0.45
+      Restitution: 0.55
+  - Entity: 17400000000003006
+    TagComponent:
+      Tag: Drop 04
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [3.0, 1.3, 2.3]
+      Rotation: [0, 0, 0]
+      Scale: [0.82, 0.82, 0.82]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/RenderFeatures/RF_Wall.lmat
+      Visible: true
+    RigidBodyComponent:
+      BodyType: 1
+      LayerID: 0
+      Mass: 1
+      InitialLinearVelocity: [0.375, 0, -0.12]
+      CollisionDetection: 1
+    BoxColliderComponent:
+      HalfSize: [0.5, 0.5, 0.5]
+      Offset: [0, 0, 0]
+      Density: 1
+      Friction: 0.45
+      Restitution: 0.55
+  - Entity: 17400000000003007
+    TagComponent:
+      Tag: Drop 05
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-3.0, 1.85, -0.10000000000000009]
+      Rotation: [0, 0, 0]
+      Scale: [0.76, 0.76, 0.76]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/RenderFeatures/RF_Chrome.lmat
+      Visible: true
+    RigidBodyComponent:
+      BodyType: 1
+      LayerID: 0
+      Mass: 1
+      InitialLinearVelocity: [-0.375, 0, 0]
+      CollisionDetection: 1
+    BoxColliderComponent:
+      HalfSize: [0.5, 0.5, 0.5]
+      Offset: [0, 0, 0]
+      Density: 1
+      Friction: 0.45
+      Restitution: 0.55
+  - Entity: 17400000000003008
+    TagComponent:
+      Tag: Drop 06
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-1.0, 2.15, -0.10000000000000009]
+      Rotation: [0, 0, 0]
+      Scale: [0.76, 0.76, 0.76]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Sphere.gltf
+      MaterialTable:
+        0: Materials/RenderFeatures/RF_Satin.lmat
+      Visible: true
+    RigidBodyComponent:
+      BodyType: 1
+      LayerID: 0
+      Mass: 1
+      InitialLinearVelocity: [-0.125, 0, 0]
+      CollisionDetection: 1
+    SphereColliderComponent:
+      Radius: 0.5
+      Offset: [0, 0, 0]
+      Density: 1
+      Friction: 0.45
+      Restitution: 0.55
+  - Entity: 17400000000003009
+    TagComponent:
+      Tag: Drop 07
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [1.0, 2.45, -0.10000000000000009]
+      Rotation: [0, 0, 0]
+      Scale: [0.76, 0.76, 0.76]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/RenderFeatures/RF_Strip_Rough30.lmat
+      Visible: true
+    RigidBodyComponent:
+      BodyType: 1
+      LayerID: 0
+      Mass: 1
+      InitialLinearVelocity: [0.125, 0, 0]
+      CollisionDetection: 1
+    BoxColliderComponent:
+      HalfSize: [0.5, 0.5, 0.5]
+      Offset: [0, 0, 0]
+      Density: 1
+      Friction: 0.45
+      Restitution: 0.55
+  - Entity: 17400000000003010
+    TagComponent:
+      Tag: Drop 08
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [3.0, 1.85, -0.10000000000000009]
+      Rotation: [0, 0, 0]
+      Scale: [0.76, 0.76, 0.76]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Sphere.gltf
+      MaterialTable:
+        0: Materials/RenderFeatures/RF_Wall.lmat
+      Visible: true
+    RigidBodyComponent:
+      BodyType: 1
+      LayerID: 0
+      Mass: 1
+      InitialLinearVelocity: [0.375, 0, 0]
+      CollisionDetection: 1
+    SphereColliderComponent:
+      Radius: 0.5
+      Offset: [0, 0, 0]
+      Density: 1
+      Friction: 0.45
+      Restitution: 0.55
+  - Entity: 17400000000003011
+    TagComponent:
+      Tag: Drop 09
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-3.0, 2.4000000000000004, -2.5]
+      Rotation: [0, 0, 0]
+      Scale: [0.7, 0.7, 0.7]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Sphere.gltf
+      MaterialTable:
+        0: Materials/RenderFeatures/RF_Chrome.lmat
+      Visible: true
+    RigidBodyComponent:
+      BodyType: 1
+      LayerID: 0
+      Mass: 1
+      InitialLinearVelocity: [-0.375, 0, 0.12]
+      CollisionDetection: 1
+    SphereColliderComponent:
+      Radius: 0.5
+      Offset: [0, 0, 0]
+      Density: 1
+      Friction: 0.45
+      Restitution: 0.55
+  - Entity: 17400000000003012
+    TagComponent:
+      Tag: Drop 10
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-1.0, 2.7, -2.5]
+      Rotation: [0, 0, 0]
+      Scale: [0.7, 0.7, 0.7]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/RenderFeatures/RF_Satin.lmat
+      Visible: true
+    RigidBodyComponent:
+      BodyType: 1
+      LayerID: 0
+      Mass: 1
+      InitialLinearVelocity: [-0.125, 0, 0.12]
+      CollisionDetection: 1
+    BoxColliderComponent:
+      HalfSize: [0.5, 0.5, 0.5]
+      Offset: [0, 0, 0]
+      Density: 1
+      Friction: 0.45
+      Restitution: 0.55
+  - Entity: 17400000000003013
+    TagComponent:
+      Tag: Drop 11
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [1.0, 3.0000000000000004, -2.5]
+      Rotation: [0, 0, 0]
+      Scale: [0.7, 0.7, 0.7]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Sphere.gltf
+      MaterialTable:
+        0: Materials/RenderFeatures/RF_Strip_Rough30.lmat
+      Visible: true
+    RigidBodyComponent:
+      BodyType: 1
+      LayerID: 0
+      Mass: 1
+      InitialLinearVelocity: [0.125, 0, 0.12]
+      CollisionDetection: 1
+    SphereColliderComponent:
+      Radius: 0.5
+      Offset: [0, 0, 0]
+      Density: 1
+      Friction: 0.45
+      Restitution: 0.55
+  - Entity: 17400000000003014
+    TagComponent:
+      Tag: Drop 12
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [3.0, 2.4000000000000004, -2.5]
+      Rotation: [0, 0, 0]
+      Scale: [0.7, 0.7, 0.7]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/RenderFeatures/RF_Wall.lmat
+      Visible: true
+    RigidBodyComponent:
+      BodyType: 1
+      LayerID: 0
+      Mass: 1
+      InitialLinearVelocity: [0.375, 0, 0.12]
+      CollisionDetection: 1
+    BoxColliderComponent:
+      HalfSize: [0.5, 0.5, 0.5]
+      Offset: [0, 0, 0]
+      Density: 1
+      Friction: 0.45
+      Restitution: 0.55
+  - Entity: 17400000000003015
+    TagComponent:
+      Tag: Physics floor
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, -0.12, 0]
+      Rotation: [0, 0, 0]
+      Scale: [12, 0.24, 12]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/RenderFeatures/RF_Strip_Rough30.lmat
+      Visible: true
+    RigidBodyComponent:
+      BodyType: 0
+      LayerID: 0
+      Mass: 1
+      InitialLinearVelocity: [0, 0, 0]
+      CollisionDetection: 0
+    BoxColliderComponent:
+      HalfSize: [0.5, 0.5, 0.5]
+      Offset: [0, 0, 0]
+      Density: 1
+      Friction: 0.45
+      Restitution: 0.55
+  - Entity: 17400000000003016
+    TagComponent:
+      Tag: Far stage wall
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 1.8, -5.0]
+      Rotation: [0, 0, 0]
+      Scale: [11.3, 3.6, 0.24]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/RenderFeatures/RF_Stand.lmat
+      Visible: true
+  - Entity: 17400000000003017
+    TagComponent:
+      Tag: Warm stage strip
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-2.55, 2.9, -4.85]
+      Rotation: [0, 0, 0]
+      Scale: [4.9, 0.075, 0.035]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_ReflectionEmitter.lmat
+      Visible: true
+  - Entity: 17400000000003018
+    TagComponent:
+      Tag: Cool stage strip
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [2.55, 2.9, -4.85]
+      Rotation: [0, 0, 0]
+      Scale: [4.9, 0.075, 0.035]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/RenderFeatures/RF_Emit_Cool.lmat
+      Visible: true
+  - Entity: 17400000000003019
+    TagComponent:
+      Tag: Grid lamp 01
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-4.25, 3.55, 3.0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [0.36, 0.7, 1]
+      Intensity: 0.4
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003020
+    TagComponent:
+      Tag: Grid lamp 02
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-2.55, 3.55, 3.0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [1, 0.32, 0.12]
+      Intensity: 12.8
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003021
+    TagComponent:
+      Tag: Grid lamp 03
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-0.85, 3.55, 3.0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [0.7, 0.32, 1]
+      Intensity: 3.2
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003022
+    TagComponent:
+      Tag: Grid lamp 04
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0.85, 3.55, 3.0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [0.2, 1, 0.65]
+      Intensity: 0.8
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003023
+    TagComponent:
+      Tag: Grid lamp 05
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [2.55, 3.55, 3.0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [0.36, 0.7, 1]
+      Intensity: 25.6
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003024
+    TagComponent:
+      Tag: Grid lamp 06
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [4.25, 3.55, 3.0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [1, 0.32, 0.12]
+      Intensity: 6.4
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003025
+    TagComponent:
+      Tag: Grid lamp 07
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-4.25, 3.55, 1.5]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [1, 0.32, 0.12]
+      Intensity: 3.2
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003026
+    TagComponent:
+      Tag: Grid lamp 08
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-2.55, 3.55, 1.5]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [0.7, 0.32, 1]
+      Intensity: 0.8
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003027
+    TagComponent:
+      Tag: Grid lamp 09
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-0.85, 3.55, 1.5]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [0.2, 1, 0.65]
+      Intensity: 25.6
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003028
+    TagComponent:
+      Tag: Grid lamp 10
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0.85, 3.55, 1.5]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [0.36, 0.7, 1]
+      Intensity: 6.4
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003029
+    TagComponent:
+      Tag: Grid lamp 11
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [2.55, 3.55, 1.5]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [1, 0.32, 0.12]
+      Intensity: 1.6
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003030
+    TagComponent:
+      Tag: Grid lamp 12
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [4.25, 3.55, 1.5]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [0.7, 0.32, 1]
+      Intensity: 0.4
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003031
+    TagComponent:
+      Tag: Grid lamp 13
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-4.25, 3.55, 0.0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [0.7, 0.32, 1]
+      Intensity: 25.6
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003032
+    TagComponent:
+      Tag: Grid lamp 14
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-2.55, 3.55, 0.0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [0.2, 1, 0.65]
+      Intensity: 6.4
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003033
+    TagComponent:
+      Tag: Grid lamp 15
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-0.85, 3.55, 0.0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [0.36, 0.7, 1]
+      Intensity: 1.6
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003034
+    TagComponent:
+      Tag: Grid lamp 16
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0.85, 3.55, 0.0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [1, 0.32, 0.12]
+      Intensity: 0.4
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003035
+    TagComponent:
+      Tag: Grid lamp 17
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [2.55, 3.55, 0.0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [0.7, 0.32, 1]
+      Intensity: 12.8
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003036
+    TagComponent:
+      Tag: Grid lamp 18
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [4.25, 3.55, 0.0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [0.2, 1, 0.65]
+      Intensity: 3.2
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003037
+    TagComponent:
+      Tag: Grid lamp 19
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-4.25, 3.55, -1.5]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [0.2, 1, 0.65]
+      Intensity: 1.6
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003038
+    TagComponent:
+      Tag: Grid lamp 20
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-2.55, 3.55, -1.5]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [0.36, 0.7, 1]
+      Intensity: 0.4
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003039
+    TagComponent:
+      Tag: Grid lamp 21
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-0.85, 3.55, -1.5]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [1, 0.32, 0.12]
+      Intensity: 12.8
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003040
+    TagComponent:
+      Tag: Grid lamp 22
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0.85, 3.55, -1.5]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [0.7, 0.32, 1]
+      Intensity: 3.2
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003041
+    TagComponent:
+      Tag: Grid lamp 23
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [2.55, 3.55, -1.5]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [0.2, 1, 0.65]
+      Intensity: 0.8
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003042
+    TagComponent:
+      Tag: Grid lamp 24
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [4.25, 3.55, -1.5]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [0.36, 0.7, 1]
+      Intensity: 25.6
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003043
+    TagComponent:
+      Tag: Grid lamp 25
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-4.25, 3.55, -3.0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [0.36, 0.7, 1]
+      Intensity: 12.8
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003044
+    TagComponent:
+      Tag: Grid lamp 26
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-2.55, 3.55, -3.0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [1, 0.32, 0.12]
+      Intensity: 3.2
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003045
+    TagComponent:
+      Tag: Grid lamp 27
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-0.85, 3.55, -3.0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [0.7, 0.32, 1]
+      Intensity: 0.8
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003046
+    TagComponent:
+      Tag: Grid lamp 28
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0.85, 3.55, -3.0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [0.2, 1, 0.65]
+      Intensity: 25.6
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003047
+    TagComponent:
+      Tag: Grid lamp 29
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [2.55, 3.55, -3.0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [0.36, 0.7, 1]
+      Intensity: 6.4
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003048
+    TagComponent:
+      Tag: Grid lamp 30
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [4.25, 3.55, -3.0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [1, 0.32, 0.12]
+      Intensity: 1.6
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003049
+    TagComponent:
+      Tag: Grid lamp 31
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-4.25, 3.55, -4.5]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [1, 0.32, 0.12]
+      Intensity: 0.8
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003050
+    TagComponent:
+      Tag: Grid lamp 32
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-2.55, 3.55, -4.5]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [0.7, 0.32, 1]
+      Intensity: 25.6
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003051
+    TagComponent:
+      Tag: Grid lamp 33
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-0.85, 3.55, -4.5]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [0.2, 1, 0.65]
+      Intensity: 6.4
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003052
+    TagComponent:
+      Tag: Grid lamp 34
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0.85, 3.55, -4.5]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [0.36, 0.7, 1]
+      Intensity: 1.6
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003053
+    TagComponent:
+      Tag: Grid lamp 35
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [2.55, 3.55, -4.5]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [1, 0.32, 0.12]
+      Intensity: 0.4
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1
+  - Entity: 17400000000003054
+    TagComponent:
+      Tag: Grid lamp 36
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [4.25, 3.55, -4.5]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    PointLightComponent:
+      Radiance: [0.7, 0.32, 1]
+      Intensity: 12.8
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: false
+      SoftShadows: false
+      MinRadius: 0.2
+      Radius: 6
+      LightSize: 0.2
+      Falloff: 1

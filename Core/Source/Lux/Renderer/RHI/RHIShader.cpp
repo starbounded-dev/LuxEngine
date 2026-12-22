@@ -36,6 +36,9 @@ namespace Lux {
 				case ShaderStage::Compute:			return nri::StageBits::COMPUTE_SHADER;
 				case ShaderStage::Amplification:	return nri::StageBits::TASK_SHADER;
 				case ShaderStage::Mesh:				return nri::StageBits::MESH_SHADER;
+				case ShaderStage::RayGeneration:	return nri::StageBits::RAYGEN_SHADER;
+				case ShaderStage::Miss:				return nri::StageBits::MISS_SHADER;
+				case ShaderStage::ClosestHit:		return nri::StageBits::CLOSEST_HIT_SHADER;
 				default:							break;
 			}
 			LUX_CORE_ASSERT(false, "Unknown shader stage");
@@ -56,6 +59,23 @@ namespace Lux {
 		Reload(forceCompile);
 	}
 
+	// A background pipeline creation may still be reading the layout, and one can run for seconds. Waiting for it
+	// here would stall the frame, so on the render thread the destroy is tried again a frame later instead.
+	static void DestroyPipelineLayoutWhenUnused(nri::PipelineLayout* layout)
+	{
+		auto creations = RHIDevice::TryLockPipelineCreationExclusive();
+		if (!creations.owns_lock())
+		{
+			if (RenderCommandQueue::IsExecuting() || RenderThread::IsCurrentThreadRT())
+			{
+				Renderer::SubmitResourceFree([layout]() { DestroyPipelineLayoutWhenUnused(layout); });
+				return;
+			}
+			creations.lock(); // shutdown: nothing renders, so waiting costs no frame
+		}
+		RHIDevice::API().DestroyPipelineLayout(layout);
+	}
+
 	RHIShader::~RHIShader()
 	{
 		ReleaseNRIPipelineLayout();
@@ -74,7 +94,7 @@ namespace Lux {
 
 		Renderer::SubmitResourceFree([layout = std::exchange(m_NRIPipelineLayout, nullptr)]()
 			{
-				RHIDevice::API().DestroyPipelineLayout(layout);
+				DestroyPipelineLayoutWhenUnused(layout);
 			});
 		m_NRISetIndices.fill(k_NoNRISet);
 		for (std::vector<NRIRange>& ranges : m_NRIRanges)
@@ -122,7 +142,12 @@ namespace Lux {
 		for (const auto& [binding, texture] : descriptorSet.SeparateTextures)
 			poolDesc.textureMaxNum += std::max(texture.ArraySize, 1u) * instanceCount;
 		for (const auto& [binding, sampler] : descriptorSet.SeparateSamplers)
-			poolDesc.samplerMaxNum += std::max(sampler.ArraySize, 1u) * instanceCount;
+		{
+			if (sampler.Dimension == ShaderResource::k_AccelerationStructureDimension)
+				poolDesc.accelerationStructureMaxNum += instanceCount;
+			else
+				poolDesc.samplerMaxNum += std::max(sampler.ArraySize, 1u) * instanceCount;
+		}
 		for (const auto& [binding, image] : descriptorSet.StorageImages)
 			poolDesc.storageTextureMaxNum += std::max(image.ArraySize, 1u) * instanceCount;
 		return poolDesc;
@@ -181,7 +206,7 @@ namespace Lux {
 				for (const auto& [binding, texture] : descriptorSet.SeparateTextures)
 					addRange(binding, nri::DescriptorType::TEXTURE, texture.ArraySize);
 				for (const auto& [binding, sampler] : descriptorSet.SeparateSamplers)
-					addRange(binding, nri::DescriptorType::SAMPLER, sampler.ArraySize);
+					addRange(binding, sampler.Dimension == ShaderResource::k_AccelerationStructureDimension ? nri::DescriptorType::ACCELERATION_STRUCTURE : nri::DescriptorType::SAMPLER, sampler.ArraySize);
 				for (const auto& [binding, image] : descriptorSet.StorageImages)
 					addRange(binding, nri::DescriptorType::STORAGE_TEXTURE, image.ArraySize);
 				for (const auto& [binding, imageSampler] : descriptorSet.ImageSamplers)
@@ -245,7 +270,17 @@ namespace Lux {
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		// Without a compiler (the Dist player) the packed program stays.
-		if (ShaderCompiler::IsAvailable() && !ShaderCompiler::Get().Recompile(Ref<RHIShader>(this)))
+		if (!ShaderCompiler::IsAvailable())
+			return;
+
+		// After the first frames the compile runs on a worker (RHIDevice::AsyncPipelineCreation: not in the
+		// synchronous test modes): the shader keeps its old program, and a frame never waits for the compiler.
+		// Renderer::UpdateDirtyShaders lands the result.
+		const ShaderCompilerHooks& compiler = ShaderCompiler::Get();
+		if (compiler.QueueRecompile && RHIDevice::AsyncPipelineCreation() && compiler.QueueRecompile(Ref<RHIShader>(this), forceCompile))
+			return;
+
+		if (!compiler.Recompile(Ref<RHIShader>(this)))
 			LUX_CORE_FATAL("Failed to recompile shader!");
 	}
 
@@ -324,8 +359,9 @@ namespace Lux {
 				declare(texture.Name, binding, dimensionInputType(texture.Dimension, RenderInputType::ImageSampler1D, RenderInputType::ImageSampler2D, RenderInputType::ImageSampler3D, RenderInputType::ImageSampler3DVolume), texture.ArraySize);
 			for (auto& [binding, sampler] : shaderDescriptorSet.SeparateSamplers)
 			{
-				// Separate samplers are reflected with dimension 0.
-				const RenderInputType type = sampler.Dimension == 0 ? RenderInputType::ImageSampler
+				// Separate samplers are reflected with dimension 0; acceleration structures with the marker.
+				const RenderInputType type = sampler.Dimension == ShaderResource::k_AccelerationStructureDimension ? RenderInputType::AccelerationStructure
+					: sampler.Dimension == 0 ? RenderInputType::ImageSampler
 					: dimensionInputType(sampler.Dimension, RenderInputType::ImageSampler1D, RenderInputType::ImageSampler2D, RenderInputType::ImageSampler3D, RenderInputType::ImageSampler3DVolume);
 				declare(sampler.Name, binding, type, sampler.ArraySize);
 			}

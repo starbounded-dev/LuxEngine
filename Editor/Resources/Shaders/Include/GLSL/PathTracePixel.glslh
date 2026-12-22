@@ -1,0 +1,89 @@
+#include <PathTraceCommon.glslh>
+
+#include <PathTraceCamera.glslh>
+
+layout(rgba16f, set = 1, binding = 66) uniform writeonly image2D o_PathTraceImage;
+#ifndef LUX_PATH_TRACE_RECONSTRUCTION
+layout(rgba32f, set = 1, binding = 65) uniform image2D o_PathTraceAccum;
+layout(set = 1, binding = 109) uniform texture2D u_ReSTIRDirect; // first-hit direct light from ReSTIR DI (read only when FLAG_RESTIR_DI is set)
+layout(rgba32f, set = 1, binding = 98) uniform image2D o_PathTraceMoments; // x = mean luminance, y = sum of squared deviations
+
+float RelativeLuminanceError(vec2 moments, float sampleCount)
+{
+	if (sampleCount <= 1.0)
+		return 0.0;
+	const float standardError = sqrt(max(moments.y, 0.0) / (sampleCount * (sampleCount - 1.0)));
+	return standardError / max(moments.x, 0.02);
+}
+
+// Blue -> cyan -> green -> yellow -> red.
+vec3 HeatRamp(float v)
+{
+	v = clamp(v, 0.0, 1.0) * 4.0;
+	return clamp(vec3(v - 2.0, 2.0 - abs(v - 2.0), 2.0 - v), 0.0, 1.0);
+}
+
+void PathTracePixel(uvec2 pixel)
+{
+	if (pixel.x >= u_Push.SizeFrameBounces.x || pixel.y >= u_Push.SizeFrameBounces.y)
+		return;
+
+	const uint frame = u_Push.SizeFrameBounces.z;
+	g_Rng = PCG(pixel.x + PCG(pixel.y + PCG(frame * 9781u + 1u)));
+
+	// Per-pixel sample count n (the accumulation alpha) and luminance moments. With adaptive sampling a pixel whose relative
+	// standard error is already below the threshold is left alone; otherwise every pixel has n == frame.
+	float n = 0.0;
+	vec3 previous = vec3(0.0);
+	vec2 moments = vec2(0.0);
+	const float adaptiveThreshold = uintBitsToFloat(u_Push.Counts.z);
+	const bool trackVariance = adaptiveThreshold > 0.0 || u_Push.Counts.w == 3u;
+	if (frame > 0u)
+	{
+		const vec4 accumulated = imageLoad(o_PathTraceAccum, ivec2(pixel));
+		previous = accumulated.rgb;
+		n = accumulated.a;
+		if (trackVariance)
+			moments = imageLoad(o_PathTraceMoments, ivec2(pixel)).xy;
+	}
+	if (adaptiveThreshold > 0.0 && n >= 16.0 && RelativeLuminanceError(moments, n) < adaptiveThreshold)
+		return;
+
+	// Primary ray with a box-filtered sub-pixel jitter.
+	// ReSTIR DI shades the pixel-centre surface, so that mode traces from the centre too.
+	const bool restir = (u_Push.Counts.y & FLAG_RESTIR_DI) != 0u;
+	vec2 uv = (vec2(pixel) + (restir ? vec2(0.5) : vec2(Rand(), Rand()))) / vec2(u_Push.SizeFrameBounces.xy);
+	vec3 origin, dir;
+	GeneratePathTraceCameraRay(uv, u_Push.SizeFrameBounces.y, origin, dir, g_InitialConeWidth, g_InitialConeAngle);
+	if (restir)
+	{
+		g_UseExternalDirect = true;
+		g_ExternalDirect = texelFetch(u_ReSTIRDirect, ivec2(pixel), 0).rgb;
+	}
+	const vec3 radiance = FinishPathTraceSample(TracePath(origin, dir, u_Push.SizeFrameBounces.w));
+
+	vec3 mean = (previous * n + radiance) / (n + 1.0);
+	imageStore(o_PathTraceAccum, ivec2(pixel), vec4(mean, n + 1.0));
+	if (trackVariance)
+	{
+		const float luminance = dot(radiance, vec3(0.2126, 0.7152, 0.0722));
+		// Welford's update avoids subtracting two large squared values for a nearly uniform pixel.
+		const float delta = luminance - moments.x;
+		moments.x += delta / (n + 1.0);
+		moments.y += delta * (luminance - moments.x);
+		imageStore(o_PathTraceMoments, ivec2(pixel), vec4(moments, 0.0, 0.0));
+	}
+	// Debug views (Counts.w): 1 bounces taken (of 8), 2 rays traced (of 12), 3 noise (relative standard error of the luminance mean x4),
+	// 4 samples taken (of 256, grey).
+	vec3 shown = mean;
+	switch (u_Push.Counts.w)
+	{
+	case 1u: shown = HeatRamp(float(g_BounceCount) / 8.0); break;
+	case 2u: shown = HeatRamp(float(g_RayCount) / 12.0); break;
+	case 3u: shown = HeatRamp(4.0 * RelativeLuminanceError(moments, n + 1.0)); break;
+	case 4u: shown = vec3((n + 1.0) / 256.0); break;
+	default: break;
+	}
+	imageStore(o_PathTraceImage, ivec2(pixel), vec4(min(shown, vec3(65504.0)), 1.0));
+}
+#endif
