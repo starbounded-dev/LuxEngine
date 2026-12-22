@@ -17,6 +17,7 @@
 #include <vector>
 #include <set>
 #include <string>
+#include <utility>
 
 namespace Lux {
 	class EditorConsolePanel : public EditorPanel
@@ -34,6 +35,14 @@ namespace Lux {
 #endif
 
 		void Focus();
+
+		// What the panel holds, up to date while it is closed too.
+		struct ProblemCounts
+		{
+			uint32_t Errors = 0;
+			uint32_t Warnings = 0;
+		};
+		ProblemCounts GetProblemCounts();
 
 		// A click on a message with a file and line in it (a compiler error, a C# stack trace, a shader error) opens that place: the
 		// editor gives the console a way to open Beam, and the console only finds the places.
@@ -89,6 +98,8 @@ namespace Lux {
 		// the buffer or a filter changes, since matching the search against every message is not free.
 		std::vector<uint32_t> m_VisibleMessages;
 		bool m_VisibleMessagesDirty = true;
+		ProblemCounts m_ProblemCounts;
+		std::pair<uint64_t, size_t> m_CountedMessages; // next ID and size when they were counted
 
 		std::string m_SearchQuery;
 		std::vector<std::string> m_RecentSearches; // Newest first, persisted in the application settings.

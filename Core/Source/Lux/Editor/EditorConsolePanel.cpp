@@ -137,6 +137,22 @@ namespace Lux {
 		m_VisibleMessagesDirty = true;
 	}
 
+	EditorConsolePanel::ProblemCounts EditorConsolePanel::GetProblemCounts()
+	{
+		DrainPendingMessages();
+		if (const std::pair state{m_NextMessageID, m_MessageBuffer.size()}; state != m_CountedMessages)
+		{
+			m_CountedMessages = state;
+			m_ProblemCounts = {};
+			for (const MessageRow& row : m_MessageBuffer)
+			{
+				m_ProblemCounts.Errors += (row.Message.Flags & static_cast<int16_t>(ConsoleMessageFlags::Error)) != 0;
+				m_ProblemCounts.Warnings += (row.Message.Flags & static_cast<int16_t>(ConsoleMessageFlags::Warning)) != 0;
+			}
+		}
+		return m_ProblemCounts;
+	}
+
 	void EditorConsolePanel::AppendMessage(ConsoleMessage message)
 	{
 		std::tm time{};

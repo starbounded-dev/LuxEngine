@@ -101,7 +101,10 @@ namespace Lux
 		void UI_TitlebarTransport(float titlebarWidth, float minimumX, float maximumX);
 		void UI_ViewportSettings();
 		void UI_ViewportOrientationGizmo();
-		void UI_ViewportSelectionBadge();
+		void UI_ViewportTools();
+		void UI_StatusBar(float height);
+		float GetGPUFrameTime() const; // ms, scene and interface
+		std::string GetPerformanceReadout() const;
 		void UI_ViewportPerformanceHUD();
 		Entity CastMousePick();
 		void AcceptTextureLibraryMaterial(Entity entity, std::optional<uint32_t> slot);
@@ -230,7 +233,6 @@ namespace Lux
 		void OnDuplicateEntity();
 
 		// UI Panels
-		void UI_Toolbar();
 		void LoadEditorPreferences();
 		void SaveEditorPreferences() const;
 		void ApplyEditorPreferences();
@@ -271,8 +273,6 @@ namespace Lux
 		uint32_t m_StartupTestFrames = 0;
 		std::string m_StartupTestReport;
 		Ref<SceneHierarchyPanel> m_SceneHierarchyPanel;
-		std::string m_SelectionBadgeName;
-		std::string m_SelectionBadgeLabel;
 		Ref<SceneRendererPanel> m_SceneRendererPanel;
 		Ref<RendererDebuggerPanel> m_RendererDebuggerPanel;
 		Ref<ProfilerPanel> m_ProfilerPanel;
@@ -390,7 +390,8 @@ namespace Lux
 		};
 		OverlayVolumeMode m_CameraFrustumMode = OverlayVolumeMode::Selected;
 		OverlayVolumeMode m_LightVolumeMode = OverlayVolumeMode::Selected;
-		bool m_ShowViewportPerformanceHUD = true;
+		bool m_ShowViewportPerformanceHUD = false;
+		float m_StatusGPUTime = 0.0f;
 		// Drive editor UI with a controller (ImGui gamepad navigation). Persisted as
 		// Editor.GamepadNavigation*; suspended during Play so the game gets the pad.
 		bool m_GamepadNavigation = false;

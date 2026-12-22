@@ -22,26 +22,14 @@ namespace Lux {
 	namespace {
 
 		// A label/value chip inside a responsive table cell.
-		void StatChip(const char* id, const char* label, const char* value, ImU32 valueColor)
+		// One number on one line: a dim label, then the value.
+		void Stat(const char* label, const char* value, ImU32 valueColor = Colors::Theme::text)
 		{
-			const ImVec2 pad(ImGui::GetFontSize() * 0.6f, ImGui::GetFontSize() * 0.4f);
-			const float innerGap = 2.0f;
-			const ImVec2 labelSize = ImGui::CalcTextSize(label);
-			const ImVec2 valueSize = ImGui::CalcTextSize(value);
-			const float width = std::max(1.0f, ImGui::GetContentRegionAvail().x);
-			const float height = pad.y * 2.0f + labelSize.y + valueSize.y + innerGap;
-
-			const ImVec2 p0 = ImGui::GetCursorScreenPos();
-			ImGui::InvisibleButton(id, ImVec2(width, height));
-			const ImVec2 p1 = ImVec2(p0.x + width, p0.y + height);
-
-			ImDrawList* dl = ImGui::GetWindowDrawList();
-			dl->PushClipRect(p0, p1, true);
-			dl->AddRectFilled(p0, p1, Colors::Theme::groupHeader, 4.0f);
-			dl->AddText(ImVec2(p0.x + pad.x, p0.y + pad.y), Colors::Theme::textDarker, label);
-			dl->AddText(ImVec2(p0.x + pad.x, p0.y + pad.y + labelSize.y + innerGap), valueColor, value);
-			dl->PopClipRect();
-			ImGui::SetItemTooltip("%s: %s", label, value);
+			ImGui::TableNextColumn();
+			ImGui::TextDisabled("%s", label);
+			ImGui::SameLine();
+			ImGuiEx::ScopedColour color(ImGuiCol_Text, valueColor);
+			ImGui::TextUnformatted(value);
 		}
 
 		// A labelled proportion bar: "name .... value" with a filled track behind it. Used for both the
@@ -277,15 +265,11 @@ namespace Lux {
 
 		ImGuiEx::TimingPlotControls("profiler_history_controls", m_TimingPlot);
 		m_TimingPlot.Record(cpuMs, gpuMs);
-		ImGui::Spacing();
-		ImGui::TextDisabled("Current frame (live)");
-
-		// ---- Stat chips ----
-		const ImU32 frameColor =
-			frameMs > m_TimingPlot.BudgetMs ? Colors::Theme::textError : Colors::Theme::accent;
-		const ImU32 cpuColor = cpuMs > m_TimingPlot.BudgetMs ? Colors::Theme::textError : Colors::Theme::text;
+		const float limitMs = m_TimingPlot.BudgetMs * 1.05f; // a frame held at the display rate is on budget
+		const ImU32 frameColor = frameMs > limitMs ? Colors::Theme::textError : Colors::Theme::text;
+		const ImU32 cpuColor = cpuMs > limitMs ? Colors::Theme::textError : Colors::Theme::text;
 		char fpsBuf[24], frameBuf[24], cpuBuf[24], gpuBuf[24];
-		std::snprintf(fpsBuf, sizeof(fpsBuf), "%.0f", io.Framerate);
+		std::snprintf(fpsBuf, sizeof(fpsBuf), "%.0f fps", io.Framerate);
 		std::snprintf(frameBuf, sizeof(frameBuf), "%.2f ms", frameMs);
 		std::snprintf(cpuBuf, sizeof(cpuBuf), "%.2f ms", cpuMs);
 		std::snprintf(gpuBuf, sizeof(gpuBuf), "%.2f ms", gpuMs);
@@ -294,15 +278,10 @@ namespace Lux {
 			static_cast<int>(ImGui::GetContentRegionAvail().x / (ImGui::GetFontSize() * 9.0f)), 1, 4);
 		if (ImGui::BeginTable("profiler_live_metrics", columns, ImGuiTableFlags_SizingStretchSame))
 		{
-			ImGui::TableNextColumn();
-			StatChip("##chip_fps", "FPS", fpsBuf, frameColor);
-			ImGui::TableNextColumn();
-			StatChip("##chip_frame", "FRAME", frameBuf, frameColor);
-			ImGui::TableNextColumn();
-			StatChip("##chip_cpu", "CPU", cpuBuf, cpuColor);
-			ImGui::TableNextColumn();
-			StatChip("##chip_gpu", "GPU", std::isfinite(gpuMs) && gpuMs > 0.0f ? gpuBuf : "Unavailable",
-					 Colors::Theme::chartGPU);
+			Stat("Rate", fpsBuf, frameColor);
+			Stat("Frame", frameBuf, frameColor);
+			Stat("CPU", cpuBuf, cpuColor);
+			Stat("GPU", std::isfinite(gpuMs) && gpuMs > 0.0f ? gpuBuf : "Unavailable");
 			ImGui::EndTable();
 		}
 		ImGui::Spacing();

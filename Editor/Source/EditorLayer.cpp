@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "EditorLayer.h"
+#include "EditorChrome.h"
 #include "Lux/ImGui/ImGuiScaling.h"
 #include "Panels/PropertiesPanel.h"
 #include "Panels/SceneViewPanel.h"
@@ -1453,7 +1454,10 @@ namespace Lux {
 			if (io.ConfigFlags & ImGuiConfigFlags_DockingEnable)
 			{
 				const ImGuiID dockspace = ImGui::GetID("MyDockSpace");
-				m_Workspaces->DrawDockSpace(dockspace, ImGui::GetContentRegionAvail());
+				const float statusHeight = EditorChrome::StatusBarHeight * ImGui::GetStyle()._MainScale;
+				const ImVec2 available = ImGui::GetContentRegionAvail();
+				m_Workspaces->DrawDockSpace(dockspace, {available.x, available.y - statusHeight});
+				UI_StatusBar(statusHeight);
 			}
 
 			if (m_FocusSceneViewRequested)
@@ -1683,13 +1687,12 @@ namespace Lux {
 		}
 		ImGui::PopStyleVar();
 
-		// Gizmo tools + transport live in the titlebar. The other viewport overlays only show
-		// while the viewport is the visible tab, so they never sit over Beam.
+		// These only show while the viewport is the visible tab, so they never sit over Beam.
 		if (m_EditorViewport->IsVisible())
 		{
 			UI_ViewportSettings();
 			UI_ViewportOrientationGizmo();
-			UI_ViewportSelectionBadge();
+			UI_ViewportTools();
 		}
 	}
 
@@ -2396,43 +2399,14 @@ namespace Lux {
 
 	namespace
 	{
-		// Flat vector tool glyphs shared by the gizmo overlay and the titlebar transport. Gizmo
-		// tools are stroked outlines; transport controls are filled shapes.
-		enum class ToolGlyph { Select, Move, Rotate, Scale, Play, Simulate, Stop };
+		enum class ToolGlyph { Play, Simulate, Stop };
 
 		void DrawToolGlyph(ImDrawList* dl, const ImVec2& mn, const ImVec2& mx, ToolGlyph glyph, ImU32 col)
 		{
 			const ImVec2 c((mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f);
 			const float s = mx.x - mn.x;
-			const float t = 1.6f; // stroke width for outline glyphs
 			switch (glyph)
 			{
-			case ToolGlyph::Select:
-			{
-				const ImVec2 tail(c.x - s * 0.20f, c.y - s * 0.22f);
-				const ImVec2 head(c.x + s * 0.16f, c.y + s * 0.24f);
-				dl->AddLine(tail, head, col, t);
-				dl->AddLine(head, ImVec2(head.x - s * 0.16f, head.y), col, t);
-				dl->AddLine(head, ImVec2(head.x, head.y - s * 0.16f), col, t);
-				break;
-			}
-			case ToolGlyph::Move:
-			{
-				const float r = s * 0.30f;
-				dl->AddLine(ImVec2(c.x, c.y - r), ImVec2(c.x, c.y + r), col, t);
-				dl->AddLine(ImVec2(c.x - r, c.y), ImVec2(c.x + r, c.y), col, t);
-				break;
-			}
-			case ToolGlyph::Rotate:
-				dl->AddCircle(c, s * 0.28f, col, 0, t);
-				break;
-			case ToolGlyph::Scale:
-			{
-				const float sq = s * 0.26f, off = s * 0.14f;
-				dl->AddRect(ImVec2(c.x - off - sq, c.y - off - sq), ImVec2(c.x - off, c.y - off), col, 0.0f, 0, t);
-				dl->AddRect(ImVec2(c.x + off, c.y + off), ImVec2(c.x + off + sq, c.y + off + sq), col, 0.0f, 0, t);
-				break;
-			}
 			case ToolGlyph::Play:
 			{
 				const float hw = s * 0.22f, hh = s * 0.27f;
@@ -2456,32 +2430,18 @@ namespace Lux {
 		}
 	}
 
-	// Center scene tools/playback when space permits, keeping menus and native controls separate.
+	// Centre playback when space permits, keeping menus and native controls separate.
 	// The local hit rectangle also excludes this group from native titlebar dragging.
 	void EditorLayer::UI_TitlebarTransport(float titlebarWidth, float minimumX, float maximumX)
 	{
 		const float scale = ImGui::GetStyle()._MainScale;
 		const ImVec2 buttonSize(22.0f * scale, 22.0f * scale);
 		const float transportSpacing = 2.0f * scale;
-		const float gizmoSpacing = 2.0f * scale;
-		const float dividerGap = 6.0f * scale;
-		const float dividerWidth = scale;
-		const float dividerBlock = dividerGap * 2.0f + dividerWidth;
 		const float hitPadding = 4.0f * scale;
 		const float availableWidth = maximumX - minimumX - hitPadding * 2.0f;
-		if (availableWidth < 1.0f)
+		const float totalWidth = buttonSize.x * 3.0f + transportSpacing * 2.0f;
+		if (availableWidth < totalWidth)
 			return;
-
-		const bool showGizmo = m_EditorViewport && m_EditorViewport->IsVisible();
-
-		const float transportWidth = buttonSize.x * 3.0f + transportSpacing * 2.0f;
-		const float gizmoWidth = buttonSize.x * 4.0f + gizmoSpacing * 3.0f;
-		const float fullWidth = transportWidth + (showGizmo ? gizmoWidth + dividerBlock : 0.0f);
-		const bool compact = fullWidth > availableWidth;
-		const float totalWidth = compact
-									 ? std::min(availableWidth, ImGui::CalcTextSize("Controls").x +
-																	ImGui::GetStyle().FramePadding.x * 2.0f)
-									 : fullWidth;
 
 		// Clamp remaining space, so a fractional DPI cannot round absolute bounds past each other.
 		const float startX = minimumX + hitPadding +
@@ -2490,59 +2450,8 @@ namespace Lux {
 		const float startY = (m_TitlebarHeight - buttonSize.y) * 0.5f;
 		m_TitleBarTransportRectMin = ImVec2(startX - hitPadding, 0.0f);
 		m_TitleBarTransportRectMax = ImVec2(startX + totalWidth + hitPadding, m_TitlebarHeight);
-		if (compact)
-		{
-			ImGui::SetCursorPos({startX, startY});
-			ImGui::SetNextItemAllowOverlap();
-			if (ImGui::Button("Controls##titlebar_controls", {totalWidth, buttonSize.y}))
-				ImGui::OpenPopup("##titlebar_controls_popup");
-			ImGui::SetItemTooltip("Scene tools and playback");
-			if (ImGui::BeginPopup("##titlebar_controls_popup"))
-			{
-				if (showGizmo)
-				{
-					for (const auto& [name, mode] : {std::pair{"Select", -1},
-													 {"Move", static_cast<int>(ImGuizmo::TRANSLATE)},
-													 {"Rotate", static_cast<int>(ImGuizmo::ROTATE)},
-													 {"Scale", static_cast<int>(ImGuizmo::SCALE)}})
-						if (ImGui::MenuItem(name, nullptr, m_GizmoType == mode))
-							m_GizmoType = mode;
-					ImGui::Separator();
-				}
-				if (ImGui::MenuItem("Play", nullptr, m_SceneState == SceneState::Play,
-									m_SceneState != SceneState::Play))
-					OnScenePlay();
-				if (ImGui::MenuItem("Simulate Physics", nullptr, m_SceneState == SceneState::Simulate,
-									m_SceneState != SceneState::Simulate))
-					OnSceneSimulate();
-				if (ImGui::MenuItem("Stop", nullptr, false, m_SceneState != SceneState::Edit))
-					OnSceneStop();
-				ImGui::EndPopup();
-			}
-			return;
-		}
-		ImGuiEx::ClosePopupByID(ImGui::GetID("##titlebar_controls_popup"));
 
-		auto gizmoButton = [&](const char* id, ToolGlyph glyph, int mode)
-			{
-				ImGui::SetNextItemAllowOverlap();
-				ImGui::InvisibleButton(id, buttonSize);
-				const bool hovered = ImGui::IsItemHovered();
-				const bool active = m_GizmoType == mode;
-				ImDrawList* dl = ImGui::GetWindowDrawList();
-				const ImVec2 mn = ImGui::GetItemRectMin();
-				const ImVec2 mx = ImGui::GetItemRectMax();
-				if (active)
-					dl->AddRectFilled(mn, mx, Colors::Theme::selectionMuted, 4.0f);
-				else if (hovered)
-					dl->AddRectFilled(mn, mx, IM_COL32(255, 255, 255, 16), 4.0f);
-				const ImU32 col = active ? Colors::Theme::accent : (hovered ? Colors::Theme::textBrighter : Colors::Theme::text);
-				DrawToolGlyph(dl, mn, mx, glyph, col);
-				if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
-					m_GizmoType = mode;
-			};
-
-		auto controlButton = [&](const char* id, ToolGlyph glyph, ImU32 normalCol, ImU32 hoverCol, bool active, const std::function<void()>& onClick, bool primary = false)
+		auto controlButton = [&](const char* id, const char* tooltip, ToolGlyph glyph, ImU32 normalCol, ImU32 hoverCol, bool active, const std::function<void()>& onClick, bool primary = false)
 			{
 				ImGui::SetNextItemAllowOverlap();
 				ImGui::InvisibleButton(id, buttonSize);
@@ -2557,55 +2466,34 @@ namespace Lux {
 				DrawToolGlyph(dl, mn, mx, glyph, hovered ? hoverCol : normalCol);
 				if (active)
 					dl->AddRect(mn, mx, Colors::Theme::signal, 4.0f, 0, 1.5f);
-				if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
+				const bool clicked = ImGui::IsItemClicked(ImGuiMouseButton_Left);
+				ImGui::SetItemTooltip("%s", tooltip); // replaces the last item, so the click is read first
+				if (clicked)
 					onClick();
 			};
 
 		ImGui::SetCursorPos(ImVec2(startX, startY));
-
-		if (showGizmo)
-		{
-			ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(gizmoSpacing, 0.0f));
-			gizmoButton("##tb_gizmo_select", ToolGlyph::Select, -1);
-			ImGui::SameLine();
-			gizmoButton("##tb_gizmo_translate", ToolGlyph::Move, ImGuizmo::TRANSLATE);
-			ImGui::SameLine();
-			gizmoButton("##tb_gizmo_rotate", ToolGlyph::Rotate, ImGuizmo::ROTATE);
-			ImGui::SameLine();
-			gizmoButton("##tb_gizmo_scale", ToolGlyph::Scale, ImGuizmo::SCALE);
-			ImGui::PopStyleVar();
-
-			ImGui::SameLine(0.0f, dividerGap);
-			{
-				ImDrawList* dl = ImGui::GetWindowDrawList();
-				const ImVec2 p = ImGui::GetCursorScreenPos();
-				dl->AddLine(ImVec2(p.x, p.y + 4.0f), ImVec2(p.x, p.y + buttonSize.y - 4.0f), Colors::Theme::muted, 1.0f);
-				ImGui::Dummy(ImVec2(dividerWidth, buttonSize.y));
-			}
-			ImGui::SameLine(0.0f, dividerGap);
-		}
 
 		const bool playing = m_SceneState == SceneState::Play;
 		const bool simulating = m_SceneState == SceneState::Simulate;
 		const bool editing = m_SceneState == SceneState::Edit;
 
 		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(transportSpacing, 0.0f));
-		controlButton("##tb_play", ToolGlyph::Play,
+		controlButton("##tb_play", "Play", ToolGlyph::Play,
 			playing ? Colors::Theme::signal : Colors::Theme::titlebar,
 			playing ? Colors::Theme::signal : Colors::Theme::titlebar,
 			playing, [this]() { if (m_SceneState != SceneState::Play) OnScenePlay(); }, !playing);
 		ImGui::SameLine();
-		controlButton("##tb_simulate", ToolGlyph::Simulate,
+		controlButton("##tb_simulate", "Simulate physics", ToolGlyph::Simulate,
 			simulating ? Colors::Theme::accent : Colors::Theme::textDarker,
 			simulating ? Colors::Theme::accent : Colors::Theme::textBrighter,
 			simulating, [this]() { if (m_SceneState != SceneState::Simulate) OnSceneSimulate(); });
 		ImGui::SameLine();
-		controlButton("##tb_stop", ToolGlyph::Stop,
+		controlButton("##tb_stop", "Stop", ToolGlyph::Stop,
 			editing ? Colors::Theme::textDarker : Colors::Theme::text,
 			editing ? Colors::Theme::textDarker : Colors::Theme::textBrighter,
 			false, [this]() { if (m_SceneState != SceneState::Edit) OnSceneStop(); });
 		ImGui::PopStyleVar();
-
 	}
 
 	// Legend for the acoustic material view: the tags present in the scene, with their tint.
@@ -2667,6 +2555,86 @@ namespace Lux {
 		ImGui::End();
 	}
 
+	float EditorLayer::GetGPUFrameTime() const
+	{
+		float time = m_SceneRenderer ? m_SceneRenderer->GetStatistics().TotalGPUTime : 0.0f;
+		if (ImGuiLayer* imguiLayer = Application::Get().GetImGuiLayer())
+		{
+			if (ImGuiRenderer* imguiRenderer = imguiLayer->GetImGuiRenderer())
+				time += imguiRenderer->GetGPUTime();
+		}
+		return time;
+	}
+
+	std::string EditorLayer::GetPerformanceReadout() const
+	{
+		if (!m_SceneRenderer)
+			return {};
+		const auto& stats = m_SceneRenderer->GetStatistics();
+		const auto& memory = stats.MemoryStats;
+		const float fps = ImGui::GetIO().Framerate;
+		const auto& appTimers = Application::Get().GetPerformanceTimers();
+
+		std::string memoryText = Utils::BytesToString(memory.UsedBytes);
+		if (memory.BudgetBytes > 0)
+			memoryText += " / " + Utils::BytesToString(memory.BudgetBytes);
+		return std::format("{:.0f} fps  {:.2f} ms\nGPU {:.2f} ms\nMain thread {:.2f} ms\nRender thread {:.2f} ms, with its wait for the GPU\nDraws {}  Visible {} ({} GPU)\nVRAM {}\n{:.0f}%  {}x{}",
+						   fps, fps > 0.0f ? 1000.0f / fps : 0.0f, GetGPUFrameTime(), appTimers.MainThreadWorkTime,
+						   appTimers.RenderThreadWorkTime, stats.DrawCalls,
+						   stats.VisibleInstances, stats.GPUVisibleInstances, memoryText,
+						   m_SceneRenderer->GetRenderResolutionScale() * 100.0f, m_SceneRenderer->GetOutputViewportWidth(),
+						   m_SceneRenderer->GetOutputViewportHeight());
+	}
+
+	void EditorLayer::UI_StatusBar(float height)
+	{
+		EditorChrome::Status status;
+		if (m_SceneState == SceneState::Play)
+			status.Mode = "Playing";
+		else if (m_SceneState == SceneState::Simulate)
+			status.Mode = "Simulating";
+		if (m_SceneHierarchyPanel)
+		{
+			const std::vector<Entity> selected = m_SceneHierarchyPanel->GetSelectedEntities();
+			if (selected.size() == 1)
+				status.Selection = selected.front().Name();
+			else if (selected.size() > 1)
+				status.Selection = std::format("{} entities selected", selected.size());
+		}
+		if (m_ConsolePanel)
+		{
+			const auto problems = m_ConsolePanel->GetProblemCounts();
+			status.Errors = problems.Errors;
+			status.Warnings = problems.Warnings;
+		}
+		status.FramesPerSecond = ImGui::GetIO().Framerate;
+		// The frame rate is already an average; smooth the GPU time beside it so it can be read.
+		m_StatusGPUTime = ImLerp(m_StatusGPUTime, GetGPUFrameTime(), 0.05f);
+		status.GPUTime = m_StatusGPUTime;
+		if (m_SceneRenderer)
+		{
+			const auto& memory = m_SceneRenderer->GetStatistics().MemoryStats;
+			status.VideoMemoryUsed = memory.UsedBytes;
+			status.VideoMemoryBudget = memory.BudgetBytes;
+		}
+		status.Details = GetPerformanceReadout() + "\nClick to show this over the Scene View.";
+
+		const ImGuiWindow* window = ImGui::GetCurrentWindow();
+		switch (EditorChrome::StatusBar({window->Pos.x, window->Pos.y + window->Size.y - height}, {window->Size.x, height}, status))
+		{
+		case EditorChrome::StatusAction::OpenLog:
+			m_PanelManager->SetOpen(Hash::GenerateFNVHash(CONSOLE_PANEL_ID), true);
+			m_ConsolePanel->Focus();
+			break;
+		case EditorChrome::StatusAction::TogglePerformance:
+			m_ShowViewportPerformanceHUD = !m_ShowViewportPerformanceHUD;
+			SaveEditorPreferences();
+			break;
+		case EditorChrome::StatusAction::None:
+			break;
+		}
+	}
+
 	void EditorLayer::UI_ViewportPerformanceHUD()
 	{
 		if (!m_ShowViewportPerformanceHUD || !m_EditorViewport || !m_SceneRenderer || !m_EditorViewport->IsVisible())
@@ -2677,46 +2645,13 @@ namespace Lux {
 		if (viewportSize.x <= 0.0f || viewportSize.y <= 0.0f)
 			return;
 
-		const auto& stats = m_SceneRenderer->GetStatistics();
-		const auto& memory = stats.MemoryStats;
-		const ImGuiIO& io = ImGui::GetIO();
-		const float fps = io.Framerate;
-		const float frameTimeMs = fps > 0.0f ? 1000.0f / fps : 0.0f;
-		const float renderScale = m_SceneRenderer->GetRenderResolutionScale() * 100.0f;
-		const auto& appTimers = Application::Get().GetPerformanceTimers();
-
-		// How the two thread timings combine depends on the threading policy. Under
-		// MultiThreaded they overlap, so the frame is gated by the slower of the two;
-		// summing them double-counted the frame and made this HUD contradict its own
-		// frame time. Under SingleThreaded the render work runs inline on the main
-		// thread, so the spans are sequential and do add up.
-		const bool renderThreadIsConcurrent =
-			Application::Get().GetSpecification().CoreThreadingPolicy == ThreadingPolicy::MultiThreaded;
-		const float wholeCPUTime = renderThreadIsConcurrent
-			? std::max(appTimers.MainThreadWorkTime, appTimers.RenderThreadWorkTime)
-			: appTimers.MainThreadWorkTime + appTimers.RenderThreadWorkTime;
-
-		float wholeGPUTime = stats.TotalGPUTime;
-		if (ImGuiLayer* imguiLayer = Application::Get().GetImGuiLayer())
-		{
-			if (ImGuiRenderer* imguiRenderer = imguiLayer->GetImGuiRenderer())
-				wholeGPUTime += imguiRenderer->GetGPUTime();
-		}
-
 		const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking |
 			ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize |
 			ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs;
 
 		const float availableWidth = viewportBounds[1].x - viewportBounds[0].x;
 		const float scale = ImGui::GetStyle()._MainScale;
-		std::string memoryText = Utils::BytesToString(memory.UsedBytes);
-		if (memory.BudgetBytes > 0)
-			memoryText += " / " + Utils::BytesToString(memory.BudgetBytes);
-		const std::string readout = std::format(
-			"{:4.0f} fps {:6.2f} ms\nCPU {:5.2f}  GPU {:5.2f}\nDraws {}  Visible {} ({} GPU)\nVRAM {}\n{:.0f}%  {}x{}", fps,
-			frameTimeMs, wholeCPUTime, wholeGPUTime, stats.DrawCalls, stats.VisibleInstances,
-			stats.GPUVisibleInstances, memoryText, renderScale, m_SceneRenderer->GetOutputViewportWidth(),
-			m_SceneRenderer->GetOutputViewportHeight());
+		const std::string readout = GetPerformanceReadout();
 		// Measured here, drawn at the Scene View's own DPI.
 		const float overlayScale = m_EditorViewport->GetOverlayFontSize() / ImGui::GetFontSize();
 		ImGuiEx::Fonts::PushFont("Mono");
@@ -3008,74 +2943,34 @@ namespace Lux {
 		ImGui::End();
 	}
 
-	void EditorLayer::UI_ViewportSelectionBadge()
+	void EditorLayer::UI_ViewportTools()
 	{
-		if (!m_EditorViewport || !m_SceneHierarchyPanel)
-			return;
-
-		const glm::vec2& viewportSize = m_EditorViewport->GetSize();
-		const glm::vec2* viewportBounds = m_EditorViewport->GetBounds();
-		if (viewportSize.x <= 0.0f || viewportSize.y <= 0.0f)
-			return;
-
-		Entity selectedEntity = m_SceneHierarchyPanel->GetSelectedEntity();
-		if (!selectedEntity)
+		if (!m_EditorViewport)
 			return;
 		ImGuiEx::ScopedWindowScale windowScale("Scene View");
-
-		if (m_SelectionBadgeName != selectedEntity.Name() || m_SelectionBadgeLabel.empty())
-		{
-			m_SelectionBadgeName = selectedEntity.Name();
-			m_SelectionBadgeLabel = m_SelectionBadgeName + " selected";
-		}
-		const float fontSize = m_EditorViewport->GetOverlayFontSize();
-		const float margin = ImGui::GetStyle().ItemSpacing.x;
-		const ImVec2 pad(fontSize * 0.6f, fontSize * 0.2f);
-		const float availableWidth = viewportBounds[1].x - viewportBounds[0].x;
-		const float maximumWidth =
-			std::min(fontSize * 36.0f, availableWidth - margin * 2.0f - fontSize * 7.0f);
-		if (maximumWidth <= pad.x * 2.0f)
+		const float scale = ImGui::GetStyle()._MainScale;
+		const float padding = EditorChrome::ToolStripPadding * scale;
+		// Too narrow to sit beside the settings gear: the tools stay on Q, W, E and R.
+		const float gear = (k_ViewportGearSize + k_ViewportGearPadding * 2.0f) * scale;
+		if (EditorChrome::ToolStripWidth() + padding * 2.0f + gear + ImGui::GetStyle().ItemSpacing.x * 3.0f >
+			m_EditorViewport->GetSize().x)
 			return;
 		if (!m_EditorViewport->PrepareOverlay({0.0f, 0.0f}))
 			return;
 
 		const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking |
 			ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize |
-			ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs;
-
-		// Top-left corner: the gizmo/tool toolbar moved to the centre, so this owns the corner now.
-		ImGui::SetNextWindowBgAlpha(0.0f);
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-		m_EditorViewport->BeginOverlay("##viewport_selection_badge", flags);
-
-		const ImVec2 textSize = ImGui::CalcTextSize(m_SelectionBadgeLabel.c_str());
-		ImGui::Dummy(ImVec2(std::min(maximumWidth, textSize.x + pad.x * 2.0f), textSize.y + pad.y * 2.0f));
-
-		const ImVec2 rectMin = ImGui::GetItemRectMin();
-		const ImVec2 rectMax = ImGui::GetItemRectMax();
-		ImDrawList* drawList = ImGui::GetWindowDrawList();
-		drawList->AddRectFilled(rectMin, rectMax, Colors::Theme::backdropDim, 3.0f);
-		{
-			ImGuiEx::ScopedColour text(ImGuiCol_Text, Colors::Theme::textBrighter);
-			ImGui::RenderTextEllipsis(drawList, {rectMin.x + pad.x, rectMin.y + pad.y},
-									  {rectMax.x - pad.x, rectMax.y - pad.y}, rectMax.x - pad.x,
-									  m_SelectionBadgeLabel.c_str(),
-									  m_SelectionBadgeLabel.c_str() + m_SelectionBadgeLabel.size(), nullptr);
-		}
-
+			ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
+		ImGui::SetNextWindowBgAlpha(0.55f);
+		ImGuiEx::ScopedStyle windowPadding(ImGuiStyleVar_WindowPadding, ImVec2(padding, padding));
+		m_EditorViewport->BeginOverlay("##viewport_tools", flags);
+		ImGuiLayer::RequestGlassBackdrop();
+		const std::string snapHelp =
+			std::format("Snap while dragging (or hold Ctrl)\nMove {:g}, rotate {:g} degrees, scale {:g}. Change them in the gear menu.",
+						m_TranslationSnapValue, m_RotationSnapValue, m_ScaleSnapValue);
+		if (EditorChrome::ToolStrip(m_GizmoType, m_UseGizmoSnap, snapHelp))
+			SaveEditorPreferences();
 		ImGui::End();
-		ImGui::PopStyleVar();
-	}
-
-	void EditorLayer::UI_Toolbar()
-	{
-		// The other overlays only when the viewport is the visible tab; the gizmo tools + transport
-		// are in the titlebar.
-		if (!m_EditorViewport || !m_EditorViewport->IsVisible())
-			return;
-		UI_ViewportSettings();
-		UI_ViewportOrientationGizmo();
-		UI_ViewportSelectionBadge();
 	}
 
 	void EditorLayer::OnEvent(Event& e)
@@ -4260,9 +4155,8 @@ namespace Lux {
 			ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize |
 			ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs;
 		const float topInset =
-			m_SceneHierarchyPanel && m_SceneHierarchyPanel->GetSelectedEntity()
-				? ImGui::GetTextLineHeight() + ImGui::GetFontSize() * 0.4f + ImGui::GetStyle().ItemSpacing.y
-				: 0.0f;
+			(EditorChrome::ToolButtonSize + EditorChrome::ToolStripPadding * 2.0f) * ImGui::GetStyle()._MainScale +
+			ImGui::GetStyle().ItemSpacing.y; // below the tools
 		if (!m_EditorViewport->PrepareOverlay({0.0f, 0.0f}, {0.0f, topInset}, width))
 			return;
 		ImGui::SetNextWindowSize({width, 0.0f});
@@ -4347,7 +4241,8 @@ namespace Lux {
 			static_cast<int>(OverlayVolumeMode::Selected)), 0, static_cast<int>(OverlayVolumeMode::All)));
 		m_LightVolumeMode = static_cast<OverlayVolumeMode>(std::clamp(settings.GetInt("Editor.LightVolumes",
 			static_cast<int>(OverlayVolumeMode::Selected)), 0, static_cast<int>(OverlayVolumeMode::All)));
-		m_ShowViewportPerformanceHUD = settings.GetInt("Editor.ShowViewportPerformanceHUD", 1) != 0;
+		// Off until asked for, now that the status bar has the numbers. The old key was saved as on for everyone.
+		m_ShowViewportPerformanceHUD = settings.GetInt("Editor.PerformanceHUD", 0) != 0;
 		m_ShowPhysicsColliders = settings.GetInt("Editor.ShowPhysicsColliders", 0) != 0;
 		LoadGridPreferences(settings, m_GridSettings);
 		m_GamepadNavigation = settings.GetInt("Editor.GamepadNavigation", 0) != 0;
@@ -4375,7 +4270,7 @@ namespace Lux {
 		settings.SetInt("Editor.ShowEntityIcons", m_ShowEntityIcons ? 1 : 0);
 		settings.SetInt("Editor.CameraFrustums", static_cast<int>(m_CameraFrustumMode));
 		settings.SetInt("Editor.LightVolumes", static_cast<int>(m_LightVolumeMode));
-		settings.SetInt("Editor.ShowViewportPerformanceHUD", m_ShowViewportPerformanceHUD ? 1 : 0);
+		settings.SetInt("Editor.PerformanceHUD", m_ShowViewportPerformanceHUD ? 1 : 0);
 		settings.SetInt("Editor.ShowPhysicsColliders", m_ShowPhysicsColliders ? 1 : 0);
 		SaveGridPreferences(settings, m_GridSettings);
 		settings.SetInt("Editor.GamepadNavigation", m_GamepadNavigation ? 1 : 0);

@@ -16,7 +16,7 @@ accent marks selection, focus and the primary action (Play). Teal (`signal`) mea
 succeeded. There are no gradients or shadows on panels, and controls have 3 px corners (4 px on popups) while docked surfaces stay square.
 
 It is **dense**: a control is 20 px tall on a 23 px row, a toolbar is one row, and the title bar is
-32 px (`EditorLayer::k_TitlebarHeight`). A fill marks a control, never an outline, and rows carry no
+32 px (`EditorLayer::k_TitlebarHeight`), the status bar 22 px (`EditorChrome::StatusBarHeight`). A fill marks a control, never an outline, and rows carry no
 dividers. The metrics live in `ImGuiLayer::SetDarkThemeV2Colors`; panels should not push their own.
 The dock tab strip is 16 px taller than the font because the ImGui fork hard-codes that padding.
 

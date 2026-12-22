@@ -189,14 +189,15 @@ checked against moving bodies; a Play-time toggle isn't saved as the preference.
 `EditorLayer::OnImGuiRender` (`EditorLayer.cpp`, ~line 600+) each frame:
 
 1. **`UI_DrawTitlebar()`** — the custom titlebar: LUX wordmark, project/scene breadcrumb, window
-   controls, and the centred **transport** (gizmo tools + play/simulate/stop) via
+   controls, and the centred **transport** (play/simulate/stop) via
    `UI_TitlebarTransport`. See [Viewport & Camera](Viewport-and-Camera.md) and
    [Keybindings](Keybindings.md#menus).
 2. **`UI_DrawMenubar()`** — File / Edit / View / Tools / Help.
-3. The **dockspace** — the full-window ImGui dockspace that panels dock into.
+3. The **dockspace** — the ImGui dockspace that panels dock into — and `UI_StatusBar` in the row
+   under it (drawn by `EditorChrome::StatusBar`).
 4. **`m_PanelManager->OnImGuiRender()`** — every open panel (`EditorLayer.cpp:651`).
 5. The **viewport window** + its overlays (`UI_ViewportSettings`, `UI_ViewportOrientationGizmo`,
-   `UI_ViewportSelectionBadge`, `UI_ViewportPerformanceHUD`) — but only when the viewport is the
+   `UI_ViewportTools`, `UI_ViewportPerformanceHUD`) — but only when the viewport is the
    visible tab (`m_EditorViewport->IsVisible()`).
 
 ---
