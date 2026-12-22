@@ -7,6 +7,7 @@
 #include "Lux/Asset/AssetManager.h"
 #include "Lux/Editor/EditorStack.h"
 #include "Lux/ImGui/ImGuiEx.h"
+#include "Lux/ImGui/PanelControls.h"
 #include "Lux/Physics2D/PhysicsScene2D.h"
 #include "Lux/Renderer/Renderer2D.h"
 #include "Lux/Renderer/SpriteSheet.h"
@@ -67,7 +68,7 @@ namespace Lux
 			return;
 		}
 
-		ImGui::SetNextWindowSize(ImVec2(320.0f, 460.0f), ImGuiCond_FirstUseEver);
+		ImGuiEx::SetNextPanelSize(280.0f, 460.0f);
 		if (!ImGui::Begin("Tile Palette", &isOpen))
 		{
 			m_PanelOpen = false;

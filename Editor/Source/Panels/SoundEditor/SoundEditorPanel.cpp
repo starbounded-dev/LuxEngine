@@ -500,7 +500,7 @@ namespace Lux
 		if (!isOpen)
 			return;
 		UpdateAudition();
-		ImGui::SetNextWindowSize(ImVec2(960.0f, 620.0f), ImGuiCond_FirstUseEver);
+		ImGuiEx::SetNextPanelSize(960.0f, 620.0f);
 		if (m_RequestFocus)
 		{
 			ImGui::SetNextWindowFocus();

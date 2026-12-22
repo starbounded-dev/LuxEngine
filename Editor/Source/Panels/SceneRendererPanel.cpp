@@ -253,7 +253,7 @@ namespace Lux {
 
 	void SceneRendererPanel::OnImGuiRender(bool& isOpen)
 	{
-		ImGui::SetNextWindowSize({680.0f, 720.0f}, ImGuiCond_FirstUseEver);
+		ImGuiEx::SetNextPanelSize(360.0f, 640.0f);
 		if (!ImGui::Begin("Scene Renderer", &isOpen))
 		{
 			m_IsFocused = false;

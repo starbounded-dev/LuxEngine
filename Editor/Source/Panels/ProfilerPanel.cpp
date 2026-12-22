@@ -7,6 +7,7 @@
 #include "Lux/Core/Application.h"
 #include "Lux/Editor/FontAwesome.h"
 #include "Lux/ImGui/Colors.h"
+#include "Lux/ImGui/PanelControls.h"
 #include "Lux/ImGui/ImGuiUtilities.h"
 #include "Lux/Renderer/Renderer.h"
 #include "Lux/Utilities/StringUtils.h"
@@ -262,7 +263,7 @@ namespace Lux {
 		if (!isOpen)
 			return;
 
-		ImGui::SetNextWindowSize({820.0f, 760.0f}, ImGuiCond_FirstUseEver);
+		ImGuiEx::SetNextPanelSize(820.0f, 760.0f);
 		if (!ImGui::Begin(GetWindowName(), &isOpen))
 		{
 			ImGui::End();

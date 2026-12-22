@@ -492,11 +492,13 @@ namespace Lux {
 		{
 			ImGuiEx::ScopedID id(label.c_str());
 			const float available = ImGui::GetContentRegionAvail().x;
-			const float spacing = ImGui::GetStyle().ItemSpacing.x;
-			const float buttonWidth = ImGui::GetFontSize();
-			const float minimumAxis = buttonWidth + ImGui::GetFontSize() * 2.5f;
-			const bool inlineLabel = available >= ImGui::GetFontSize() * 17.0f;
-			const float labelWidth = inlineLabel ? ImGui::GetFontSize() * 5.0f : 0.0f;
+			const float spacing = ImGui::GetStyle().ItemSpacing.x * 0.5f;
+			const float buttonWidth = ImGui::GetFontSize() * 0.8f;
+			// Room for "-180.00", so the label only leaves the row in a very thin panel.
+			const float minimumAxis = buttonWidth + ImGui::GetFontSize() * 2.8f;
+			const float labelColumn = ImGui::GetFontSize() * 4.4f;
+			const bool inlineLabel = available >= labelColumn + minimumAxis * 3.0f + spacing * 2.0f;
+			const float labelWidth = inlineLabel ? labelColumn : 0.0f;
 			const float labelX = ImGui::GetCursorPosX();
 			ImGui::AlignTextToFramePadding();
 			{
@@ -520,6 +522,7 @@ namespace Lux {
 				ImGui::BeginGroup();
 				{
 					ImGuiEx::ScopedColour axisLetter(ImGuiCol_Text, colors[axis]);
+					ImGuiEx::ScopedStyle letter(ImGuiStyleVar_FramePadding, ImVec2(0.0f, ImGui::GetStyle().FramePadding.y));
 					if (ImGui::Button(axes[axis], {buttonWidth, 0.0f}))
 					{
 						values[axis] = resetValue;
@@ -673,7 +676,9 @@ namespace Lux {
 
 			if (open)
 			{
+				ImGui::Unindent(); // rows use the panel's full width
 				drawUI(firstComponent, entityIDs, entityIDs.size() > 1);
+				ImGui::Indent();
 				ImGui::TreePop();
 			}
 

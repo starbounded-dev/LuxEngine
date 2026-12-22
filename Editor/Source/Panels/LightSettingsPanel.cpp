@@ -28,7 +28,7 @@ namespace Lux {
 		if (!isOpen)
 			return;
 
-		ImGui::SetNextWindowSize({560.0f, 680.0f}, ImGuiCond_FirstUseEver);
+		ImGuiEx::SetNextPanelSize(320.0f, 560.0f);
 		if (!ImGui::Begin("Light Settings", &isOpen))
 		{
 			ImGui::End();

@@ -247,7 +247,7 @@ namespace Lux
 		m_KeyboardFocus = false;
 		if (std::exchange(m_RequestFocus, false))
 			ImGui::SetNextWindowFocus();
-		ImGui::SetNextWindowSize({ 900.0f, 560.0f }, ImGuiCond_FirstUseEver);
+		ImGuiEx::SetNextPanelSize(900.0f, 560.0f);
 		if (!ImGui::Begin(m_WindowName.c_str(), &isOpen))
 		{
 			OnClose();

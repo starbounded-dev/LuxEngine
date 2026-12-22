@@ -133,6 +133,13 @@ namespace Lux::ImGuiEx
 		}
 	} // namespace
 
+	void SetNextPanelSize(float width, float height)
+	{
+		const ImVec2 work = ImGui::GetMainViewport()->WorkSize;
+		ImGui::SetNextWindowSize({std::min(width, work.x * 0.6f), std::min(height, work.y * 0.7f)},
+								 ImGuiCond_FirstUseEver);
+	}
+
 	int PanelActionBar(const char* id, std::span<const PanelAction> actions, bool fit)
 	{
 		int activated = -1;

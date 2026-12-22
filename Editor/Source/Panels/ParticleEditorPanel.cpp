@@ -6,6 +6,7 @@
 
 #include "Lux/Editor/ParticleWidgets.h"
 #include "Lux/ImGui/ImGuiEx.h"
+#include "Lux/ImGui/PanelControls.h"
 #include "Lux/Particles/ParticleSystem.h"
 #include "Lux/Scene/Components.h"
 #include "Lux/Scene/Scene.h"
@@ -33,7 +34,7 @@ namespace Lux
 		if (!isOpen)
 			return;
 
-		ImGui::SetNextWindowSize(ImVec2(420.0f, 560.0f), ImGuiCond_FirstUseEver);
+		ImGuiEx::SetNextPanelSize(320.0f, 560.0f);
 		if (!ImGui::Begin("Particle Editor", &isOpen))
 		{
 			m_PanelOpen = false;

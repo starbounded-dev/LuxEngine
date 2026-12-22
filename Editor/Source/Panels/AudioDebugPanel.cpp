@@ -313,7 +313,7 @@ namespace Lux {
 		m_IsFocused = false;
 		if (!isOpen)
 			return;
-		ImGui::SetNextWindowSize({760.0f, 640.0f}, ImGuiCond_FirstUseEver);
+		ImGuiEx::SetNextPanelSize(760.0f, 640.0f);
 		if (!ImGui::Begin("Audio Debugger", &isOpen))
 		{
 			ImGui::End();

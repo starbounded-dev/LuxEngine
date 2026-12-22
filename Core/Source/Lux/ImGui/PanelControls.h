@@ -23,6 +23,8 @@ namespace Lux::ImGuiEx
 		bool IconOnly = false; // for icons people already know; the label moves to the tooltip
 	};
 
+	// First size of a floating panel, kept well inside a small screen.
+	void SetNextPanelSize(float width, float height);
 	// Main thread, inside a window. Returns an activated action ID, or -1.
 	// Primary actions retain space first, then compact to icons before moving into More.
 	// It fills the row, or with `fit` takes only the width its actions need so the row can go on.

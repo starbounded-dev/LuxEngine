@@ -287,7 +287,9 @@ Use those instead of paired `ImGui::Push*` / `Pop*` — an early `return` betwee
 a corrupted style stack, and the scopes make that unrepresentable.
 
 The editor is dense. Take spacing from the theme instead of adding `ShiftCursor`, `Spacing` or a
-separator per row, and give a toolbar one row.
+separator per row, and give a toolbar one row. A side panel must work at 17 font heights wide (272 px)
+on a 1366x768 screen. A property's help text goes in its label's tooltip. Floating panels take their first
+size from `SetNextPanelSize` (`PanelControls.h`), which keeps them inside a small screen.
 Widgets and layout helpers are in `ImGuiEx.h` / `ImGuiWidgets.h` (property rows, message boxes,
 collapsing headers, `ShiftCursor`, `HelpMarker`, `Draw::Underline`, …); fonts in `ImGuiFonts.h`.
 `ScopedDisable` and the `ImGuiEx::BeginDisabled`/`EndDisabled` pair follow ImGui's balanced

@@ -1493,15 +1493,9 @@ namespace Lux::ImGuiEx {
 		if (outError)
 			*outError = PropertyAssetReferenceError::None;
 
-		PropertyLabel(label);
+		PropertyLabel(label, helpText);
 
 		auto hold = outHandle;
-
-		if (helpText && std::strlen(helpText) != 0)
-		{
-			ImGui::SameLine();
-			HelpMarker(helpText);
-		}
 
 		ImGui::NextColumn();
 		ImGui::PushItemWidth(GetPropertyItemWidth());
@@ -1602,15 +1596,9 @@ namespace Lux::ImGuiEx {
 		if (outError)
 			*outError = PropertyAssetReferenceError::None;
 
-		PropertyLabel(label);
+		PropertyLabel(label, helpText);
 
 		auto hold = outHandle;
-
-		if (helpText && std::strlen(helpText) != 0)
-		{
-			ImGui::SameLine();
-			HelpMarker(helpText);
-		}
 
 		ImGui::NextColumn();
 		ImGui::PushItemWidth(GetPropertyItemWidth());
@@ -1826,16 +1814,9 @@ namespace Lux::ImGuiEx {
 	{
 		bool receivedValidEntity = false;
 
-		ImGui::AlignTextToFramePadding();
-		ImGui::TextUnformatted(label);
+		PropertyLabel(label, helpText);
 
 		auto hold = entityID;
-
-		if (helpText && std::strlen(helpText) != 0)
-		{
-			ImGui::SameLine();
-			HelpMarker(helpText);
-		}
 
 		ImGui::NextColumn();
 		ImGui::PushItemWidth(GetPropertyItemWidth());

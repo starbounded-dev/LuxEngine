@@ -91,8 +91,7 @@ namespace Lux::ImGuiEx {
 	{
 		ShiftCursorY(ImGui::GetStyle().FramePadding.y); // onto the control's text line
 		const bool help = helpText && *helpText;
-		const float reserve = help ? ImGui::CalcTextSize("(?)").x + ImGui::GetStyle().ItemSpacing.x : 0.0f;
-		const float available = std::max(1.0f, ImGui::GetContentRegionAvail().x - reserve);
+		const float available = std::max(1.0f, ImGui::GetContentRegionAvail().x);
 		const ImVec2 textSize = ImGui::CalcTextSize(label);
 		const ImVec2 minimum = ImGui::GetCursorScreenPos();
 		const float width = std::min(textSize.x, available);
@@ -103,17 +102,15 @@ namespace Lux::ImGuiEx {
 									  {minimum.x + width, minimum.y + textSize.y}, minimum.x + width, label,
 									  label + std::strlen(label), &textSize);
 		}
-		if (textSize.x > width && ImGui::BeginItemTooltip())
+		if ((help || textSize.x > width) && ImGui::BeginItemTooltip())
 		{
 			ImGui::PushTextWrapPos(ImGui::GetFontSize() * 32.0f);
-			ImGui::TextUnformatted(label);
+			if (textSize.x > width)
+				ImGui::TextUnformatted(label);
+			if (help)
+				ImGui::TextUnformatted(helpText);
 			ImGui::PopTextWrapPos();
 			ImGui::EndTooltip();
-		}
-		if (help)
-		{
-			ImGui::SameLine();
-			HelpMarker(helpText);
 		}
 	}
 
@@ -261,8 +258,7 @@ namespace Lux::ImGuiEx {
 	{
 		bool modified = false;
 
-		ImGui::AlignTextToFramePadding();
-		ImGui::Text(label);
+		PropertyLabel(label);
 
 		ImGui::NextColumn();
 		ImGui::PushItemWidth(-1);
@@ -664,14 +660,7 @@ namespace Lux::ImGuiEx {
 
 		ImGuiStyle& style = ImGui::GetStyle();
 
-		ImGui::AlignTextToFramePadding();
-		ImGui::Text(label);
-
-		if (std::strlen(helpText) != 0)
-		{
-			ImGui::SameLine();
-			HelpMarker(helpText);
-		}
+		PropertyLabel(label, helpText);
 
 		ImGui::NextColumn();
 		ImGui::PushItemWidth(-1);
@@ -776,8 +765,7 @@ namespace Lux::ImGuiEx {
 
 		ImGuiStyle& style = ImGui::GetStyle();
 
-		ImGui::AlignTextToFramePadding();
-		ImGui::Text(label);
+		PropertyLabel(label);
 		ImGui::NextColumn();
 		ImGui::PushItemWidth(-1);
 

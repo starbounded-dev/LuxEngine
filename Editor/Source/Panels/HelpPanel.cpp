@@ -275,7 +275,7 @@ namespace Lux {
 			m_FocusRequested = false;
 		}
 
-		ImGui::SetNextWindowSize(ImVec2(820.0f, 600.0f), ImGuiCond_FirstUseEver);
+		ImGuiEx::SetNextPanelSize(820.0f, 600.0f);
 		if (ImGui::Begin("Help", &isOpen))
 		{
 			m_IsFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);

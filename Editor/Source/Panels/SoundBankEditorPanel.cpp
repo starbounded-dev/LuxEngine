@@ -128,7 +128,7 @@ namespace Lux
 			ImGui::SetNextWindowFocus();
 			m_RequestFocus = false;
 		}
-		ImGui::SetNextWindowSize(ImVec2(760.0f, 540.0f), ImGuiCond_FirstUseEver);
+		ImGuiEx::SetNextPanelSize(760.0f, 540.0f);
 		if (!ImGui::Begin("Sound Bank Editor", &isOpen))
 		{
 			ImGui::End();
