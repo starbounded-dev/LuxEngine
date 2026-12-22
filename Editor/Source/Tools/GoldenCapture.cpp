@@ -106,6 +106,8 @@ namespace Lux {
 			{ "PathTracer", &SceneRendererOptions::EnablePathTracer },
 			{ "PTPaused", &SceneRendererOptions::PathTracerPaused },
 			{ "PTRayReconstruction", &SceneRendererOptions::PathTracerReconstruction },
+			{ "PTFast", &SceneRendererOptions::PathTracerFast },
+			{ "PTCache", &SceneRendererOptions::PathTracerRadianceCache },
 			{ "PathTracerFurnace", &SceneRendererOptions::PathTracerUniformEnvironment },
 			{ "PathTracerDiff", &SceneRendererOptions::PathTracerDiffHeatmap },
 			{ "Lightmaps", &SceneRendererOptions::EnableLightmaps },
@@ -145,7 +147,7 @@ namespace Lux {
 			{ "PTHeat", &SceneRendererOptions::PathTracerSampleHeatmap },
 		};
 
-		constexpr std::string_view k_SpecialOptions[] = { "Bloom", "DOF", "Colliders", "PCSS", "MoveEntities", "MoveStop", "Quality", "Select", "Attach", "PathTracerSamples", "PathTracerBounces", "PathTracerQuality", "BakeLightmaps", "DiffPeak", "PTAdaptive", "PTFireflyClamp", "PTStepAtFrame", "PTRawHDR", "RTGIHistory", "RTGIFullResolutionAtFrame", "PrimaryCamera", "CameraSway", "CameraVisit", "TextureStreamingBudget", "PosePulse", "PTFog", "PTFurnaceL", "PTDebug", "GIProbeSpacing", "RTReflRays", "RCLevels", "RCSpacing", "RCRange", "WindowCycle", "AutoUnwrap", "AutoUnwrapAsset", "TexLibFetch", "TexLibCached", "GTAOOff", "ReloadShader" };
+		constexpr std::string_view k_SpecialOptions[] = { "Bloom", "DOF", "Colliders", "PCSS", "MoveEntities", "MoveStop", "Quality", "Select", "Attach", "PathTracerSamples", "PathTracerBounces", "PathTracerQuality", "BakeLightmaps", "DiffPeak", "PTAdaptive", "PTFireflyClamp", "PTStepAtFrame", "PTRawHDR", "RTGIHistory", "RTGIFullResolutionAtFrame", "PrimaryCamera", "CameraSway", "CameraOrbit", "CameraVisit", "TextureStreamingBudget", "PosePulse", "PTFog", "PTFurnaceL", "PTDebug", "GIProbeSpacing", "RTReflRays", "RCLevels", "RCSpacing", "RCRange", "WindowCycle", "AutoUnwrap", "AutoUnwrapAsset", "TexLibFetch", "TexLibCached", "GTAOOff", "ReloadShader" };
 
 		bool IsKnownOption(std::string_view name)
 		{
@@ -304,6 +306,7 @@ namespace Lux {
 	void GoldenCapture::ApplyOptions(SceneRenderer& renderer) const
 	{
 		SceneRendererOptions& options = renderer.GetOptions();
+		options.PathTracerFast = false; // captures count whole samples; PTFast=1 turns it on
 
 		// A tier first, so PathTracerSamples= / PathTracerBounces= / PTFireflyClamp= still override one of its values.
 		if (const auto it = m_Options.find("PathTracerQuality"); it != m_Options.end())
@@ -548,6 +551,15 @@ namespace Lux {
 			unsigned first = 0, last = 0;
 			if (std::sscanf(it->second.c_str(), "%f:%u:%u", &amplitude, &first, &last) == 3 && m_SceneFrames >= first && m_SceneFrames <= last)
 				swayYaw = amplitude * std::sin(static_cast<float>(m_SceneFrames - first) * 6.2831853f / 40.0f);
+		}
+		// CameraOrbit=<amplitude radians>:<last frame>: the yaw keeps moving, also while performance is measured (CameraSway holds still there),
+		// over a 400-frame sine period, and stays where it is after the last frame.
+		if (const auto it = m_Options.find("CameraOrbit"); it != m_Options.end())
+		{
+			float amplitude = 0.0f;
+			unsigned last = 0;
+			if (std::sscanf(it->second.c_str(), "%f:%u", &amplitude, &last) == 2)
+				swayYaw = amplitude * std::sin(static_cast<float>(std::min(m_SceneFrames + m_PerfWarmupDone + m_PerfFramesSeen, last)) * 6.2831853f / 400.0f);
 		}
 		glm::vec3 focus = m_CameraPose.FocalPoint;
 		if (const auto it = m_Options.find("CameraVisit"); it != m_Options.end())

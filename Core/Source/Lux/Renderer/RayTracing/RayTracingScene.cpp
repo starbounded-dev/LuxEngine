@@ -105,6 +105,12 @@ namespace Lux {
 			return alphaTested ? flags | nri::TopLevelInstanceBits::FORCE_NON_OPAQUE : flags;
 		}
 
+		// Every ray sees every instance (0xFF); bit 1 lets the fast path tracer look for refractive glass alone (PTF_GLASS_MASK).
+		uint32_t GetInstanceMask(bool glass)
+		{
+			return glass ? 0xFFu : 0xFDu;
+		}
+
 		class NormalBasisCache
 		{
 		public:
@@ -259,7 +265,6 @@ namespace Lux {
 		const auto& materialRows = materialScene.GetMaterials();
 		auto& instances = snapshot.m_Instances;
 		auto* pathTrace = collectCutouts ? &snapshot.m_PathTrace : nullptr;
-		std::bitset<BindlessTextureTable::MaxCapacity> seenCutoutSlots;
 		for (const StaticMeshRenderProxy* proxy : scene->GetStaticMeshProxies())
 		{
 			if (!proxy || !proxy->Visible || !proxy->MeshSource || !proxy->StaticMesh)
@@ -351,7 +356,8 @@ namespace Lux {
 				{
 					const GPUMaterialData& row = materialRows[input.MaterialID];
 					const float cutoff = row.Surface.z;
-					snapshot.m_HasGlass |= row.Refraction.x > 0.0f; // nonzero only for transparent materials
+					input.Glass = row.Refraction.x > 0.0f; // nonzero only for transparent materials
+					snapshot.m_HasGlass |= input.Glass;
 					input.AlphaTested = row.Metadata.y == static_cast<uint32_t>(GPUMaterialAlphaMode::Masked)
 						&& row.TransmissionTextureIndices.y == 0 && cutoff > 0.0f
 						&& (row.TextureIndices.x != InvalidGPUTextureIndex || row.BaseColor.a < cutoff);
@@ -359,15 +365,7 @@ namespace Lux {
 				if (pathTrace)
 				{
 					if (input.AlphaTested)
-					{
 						pathTrace->HasCutouts = true;
-						const uint32_t slot = materialRows[input.MaterialID].TextureIndices.x;
-						if (slot < seenCutoutSlots.size() && !seenCutoutSlots[slot])
-						{
-							seenCutoutSlots[slot] = true;
-							pathTrace->CutoutTextureSlots.push_back(slot);
-						}
-					}
 					else if (collectMeshEmitters && input.IsSampleableEmitter())
 						pathTrace->MeshEmitterIndices.push_back(static_cast<uint32_t>(instances.size() - 1));
 				}
@@ -579,7 +577,7 @@ namespace Lux {
 			const auto [worldRow0, worldRow1, worldRow2] = GetWorldRows(input.ObjectToWorld);
 			const glm::vec4 albedoMetal(input.Albedo, input.Metalness);
 			const glm::vec4 emissionRough(input.Emission, input.Roughness);
-			return input.MaterialID == cached.Info.z && GetInstanceFlags(input.AlphaTested) == m_TLASBuildInstances[i].flags &&
+			return input.MaterialID == cached.Info.z && GetInstanceFlags(input.AlphaTested) == m_TLASBuildInstances[i].flags && GetInstanceMask(input.Glass) == m_TLASBuildInstances[i].mask &&
 				std::memcmp(&worldRow0, &cached.WorldRow0, sizeof(glm::vec4)) == 0 &&
 				std::memcmp(&worldRow1, &cached.WorldRow1, sizeof(glm::vec4)) == 0 &&
 				std::memcmp(&worldRow2, &cached.WorldRow2, sizeof(glm::vec4)) == 0 &&
@@ -1151,9 +1149,9 @@ namespace Lux {
 			}
 
 			instance.instanceId = i;
-			instance.mask = 0xFF;
 			instance.shaderBindingTableRecordOffset = 0;
 			const auto flags = GetInstanceFlags(input.AlphaTested);
+			const uint32_t mask = GetInstanceMask(input.Glass);
 
 			const auto worldRows = GetWorldRows(input.ObjectToWorld);
 			const auto& [worldRow0, worldRow1, worldRow2] = worldRows;
@@ -1168,9 +1166,10 @@ namespace Lux {
 				std::memcmp(&worldRow0, &gpu.WorldRow0, basisRowBytes) != 0 ||
 				std::memcmp(&worldRow1, &gpu.WorldRow1, basisRowBytes) != 0 ||
 				std::memcmp(&worldRow2, &gpu.WorldRow2, basisRowBytes) != 0);
-			if (reuseInstanceGeometry && (transformChanged || instance.flags != flags))
+			if (reuseInstanceGeometry && (transformChanged || instance.flags != flags || instance.mask != mask))
 				descriptorUploads.Include(i);
 			instance.flags = flags;
+			instance.mask = mask;
 			if (basisChanged)
 			{
 				const glm::mat3& inverse = normalBasis.GetInverse(input.ObjectToWorld);

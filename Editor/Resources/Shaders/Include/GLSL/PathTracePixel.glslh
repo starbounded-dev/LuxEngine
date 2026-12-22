@@ -25,6 +25,11 @@ vec3 HeatRamp(float v)
 
 void PathTracePixel(uvec2 pixel)
 {
+	// Fast mode: one pixel of each stride x stride block (Counts.w bits 8-11), at this frame's offset (12-15, 16-19).
+	const uint stride = max(bitfieldExtract(u_Push.Counts.w, 8, 4), 1u);
+	pixel = pixel * stride + uvec2(bitfieldExtract(u_Push.Counts.w, 12, 4), bitfieldExtract(u_Push.Counts.w, 16, 4));
+	const uint debugView = u_Push.Counts.w & 0xffu;
+	g_CheapBounces = stride > 1u;
 	if (pixel.x >= u_Push.SizeFrameBounces.x || pixel.y >= u_Push.SizeFrameBounces.y)
 		return;
 
@@ -37,7 +42,7 @@ void PathTracePixel(uvec2 pixel)
 	vec3 previous = vec3(0.0);
 	vec2 moments = vec2(0.0);
 	const float adaptiveThreshold = uintBitsToFloat(u_Push.Counts.z);
-	const bool trackVariance = adaptiveThreshold > 0.0 || u_Push.Counts.w == 3u;
+	const bool trackVariance = adaptiveThreshold > 0.0 || debugView == 3u;
 	if (frame > 0u)
 	{
 		const vec4 accumulated = imageLoad(o_PathTraceAccum, ivec2(pixel));
@@ -60,6 +65,9 @@ void PathTracePixel(uvec2 pixel)
 		g_UseExternalDirect = true;
 		g_ExternalDirect = texelFetch(u_ReSTIRDirect, ivec2(pixel), 0).rgb;
 	}
+#ifdef LUX_PATH_TRACE_CACHE
+	g_CacheViewer = u_Camera.InverseViewMatrix[3].xyz;
+#endif
 	const vec3 radiance = FinishPathTraceSample(TracePath(origin, dir, u_Push.SizeFrameBounces.w));
 
 	vec3 mean = (previous * n + radiance) / (n + 1.0);
@@ -76,7 +84,7 @@ void PathTracePixel(uvec2 pixel)
 	// Debug views (Counts.w): 1 bounces taken (of 8), 2 rays traced (of 12), 3 noise (relative standard error of the luminance mean x4),
 	// 4 samples taken (of 256, grey).
 	vec3 shown = mean;
-	switch (u_Push.Counts.w)
+	switch (debugView)
 	{
 	case 1u: shown = HeatRamp(float(g_BounceCount) / 8.0); break;
 	case 2u: shown = HeatRamp(float(g_RayCount) / 12.0); break;

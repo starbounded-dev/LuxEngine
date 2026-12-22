@@ -54,6 +54,10 @@ namespace Lux {
 		uint64_t ReconstructionFrame = 0;
 		bool TracePipelineAvailable = true;
 		std::atomic<bool> ReconstructionActive{ false };
+		std::atomic<bool> Presented{ false };        // the last frame showed a path-traced image
+		std::atomic<uint32_t> FramesPerSample{ 1 };  // Frame counts dispatches; the fast mode takes several to sample every pixel once
+		uint32_t Sequence = 0;                       // fast mode: never restarts, so a moving camera keeps getting new random numbers
+		glm::mat4 ViewProjection{ 1.0f };            // camera of the guides kept by the last resolve
 	};
 
 	struct SceneRenderer::PathTraceReconstruction : RefCounted
@@ -65,7 +69,37 @@ namespace Lux {
 		std::atomic<bool> Failed{ false };
 	};
 
+	// The fast mode's own passes and images (PathTraceReproject.glsl, PathTraceResolve.glsl).
+	struct SceneRenderer::PathTraceFast : RefCounted
+	{
+		static constexpr uint32_t Stride = 4; // one pixel of each Stride x Stride block per frame
+		static constexpr uint32_t Iterations = 2;
+		static constexpr uint32_t Steps[Iterations] = { 1, 4 };
+		static constexpr float CarriedSamples = 48.0f;
+		// Radiance cache (RadianceHash.glslh): 2^20 cells of 24 bytes, one slice aged per frame.
+		static constexpr uint32_t CacheBits = 20;
+		static constexpr uint32_t CacheSlices = 16;
+		static constexpr uint32_t CacheEntryBytes = 24;
+		// A still view stops using the cache after this many samples, so its small bias fades out of the finished image.
+		static constexpr uint32_t CacheSamples = 128;
+
+		Ref<ComputePass> Reproject, Guides, CacheSweep;
+		Ref<ComputePass> Resolve[Iterations];
+		Ref<Image2D> Accum, Temp[2], Guide, Reflectance;
+	};
+
 	namespace {
+
+		// Visits a 4x4 block in ordered-dither order, so that consecutive frames land far apart.
+		constexpr glm::uvec2 k_FastOffsets[] = {
+			{ 0, 0 }, { 2, 2 }, { 2, 0 }, { 0, 2 }, { 1, 1 }, { 3, 3 }, { 3, 1 }, { 1, 3 },
+			{ 1, 0 }, { 3, 2 }, { 3, 0 }, { 1, 2 }, { 0, 1 }, { 2, 3 }, { 2, 1 }, { 0, 3 } };
+
+		struct ReprojectPush
+		{
+			glm::mat4 PreviousViewProjection;
+			glm::vec4 Params;
+		};
 
 		float RadicalInverse(uint32_t index, uint32_t base)
 		{
@@ -101,7 +135,13 @@ namespace Lux {
 
 	uint32_t SceneRenderer::GetPathTraceSampleCount() const
 	{
-		return m_PathTraceState ? m_PathTraceState->Frame.load() : 0u;
+		return m_PathTraceState ? m_PathTraceState->Frame.load() / m_PathTraceState->FramesPerSample.load() : 0u;
+	}
+
+	bool SceneRenderer::PathTracerCoversRaster() const
+	{
+		return m_Options.EnablePathTracer && !m_Options.PathTracerDiffHeatmap && !m_PathTracerCompiling && m_PathTraceState
+			&& m_PathTraceState->Presented.load(std::memory_order_acquire);
 	}
 
 	Ref<Image2D> SceneRenderer::GetPathTraceReferenceImage() const
@@ -353,6 +393,10 @@ namespace Lux {
 		m_PathTraceMomentsImage = Image2D::Create(accumSpec);
 		m_PathTraceMomentsImage->Invalidate();
 
+		StorageBufferSpecification cacheSpec;
+		cacheSpec.DebugName = "PathTrace-RadianceCache";
+		m_PathTraceCache = StorageBuffer::Create(PathTraceFast::CacheEntryBytes, cacheSpec); // grows when the fast mode starts
+
 		m_PathTracePass = CreatePathTracePass(library->Get("PathTrace"));
 		if (!m_PathTracePass)
 		{
@@ -386,6 +430,7 @@ namespace Lux {
 				state->Frame.store(0, std::memory_order_release);
 				state->DiffMAE.store(-1.0f, std::memory_order_release);
 				state->ReconstructionActive.store(false, std::memory_order_release);
+				state->Presented.store(false, std::memory_order_release);
 			});
 			return false;
 		}
@@ -422,6 +467,8 @@ namespace Lux {
 		{
 			pass->SetInput("o_PathTraceAccum", m_PathTraceAccumImage);
 			pass->SetInput("o_PathTraceMoments", m_PathTraceMomentsImage);
+			if (shader->GetName() == "PathTrace" || shader->GetName() == "PathTraceCutout")
+				pass->SetInput("RadianceHash", m_PathTraceCache);
 			// Keep the inactive sampled descriptor separate from the writable path-trace image.
 			pass->SetInput("u_ReSTIRDirect", Renderer::GetBlackTexture());
 		}
@@ -502,6 +549,128 @@ namespace Lux {
 		LUX_CORE_WARN_TAG("Renderer", "[PathTracer] DLSS Ray Reconstruction unavailable; using accumulation");
 		m_PathTraceReconstructionUnavailable = true;
 		return nullptr;
+	}
+
+	Ref<SceneRenderer::PathTraceFast> SceneRenderer::EnsurePathTraceFast()
+	{
+		if (m_PathTraceFastUnavailable || !m_PreDepthPass)
+			return nullptr;
+		if (!m_PathTraceFast)
+		{
+			auto library = Renderer::GetShaderLibrary();
+			for (const char* name : { "PathTraceReproject", "PathTraceGuides", "PathTraceResolve", "RadianceHashSweep" })
+			{
+				if (!library->GetShaders().contains(name))
+					library->Load(std::string("Resources/Shaders/PathTracing/") + name + ".glsl");
+				if (!library->GetShaders().contains(name))
+				{
+					LUX_CORE_ERROR_TAG("Renderer", "[PathTracer] {}.glsl did not compile; every pixel is traced every frame", name);
+					m_PathTraceFastUnavailable = true;
+					return nullptr;
+				}
+			}
+			if (!RayTracingShadersReady({ "PathTraceReproject", "PathTraceGuides", "PathTraceResolve", "RadianceHashSweep" }))
+				return nullptr;
+
+			auto fast = Ref<PathTraceFast>::Create();
+			const auto createImage = [&](ImageFormat format, const char* label)
+			{
+				ImageSpecification spec;
+				spec.Format = format;
+				spec.Usage = ImageUsage::Storage;
+				spec.Width = m_ViewportWidth;
+				spec.Height = m_ViewportHeight;
+				spec.DebugName = label;
+				auto image = Image2D::Create(spec);
+				image->Invalidate();
+				return image;
+			};
+			fast->Accum = createImage(ImageFormat::RGBA32F, "PathTrace-Reprojected");
+			fast->Temp[0] = createImage(ImageFormat::RGBA16F, "PathTrace-Light");
+			fast->Temp[1] = createImage(ImageFormat::RGBA16F, "PathTrace-Filter");
+			fast->Guide = createImage(ImageFormat::RGBA16F, "PathTrace-Guide");
+			fast->Reflectance = createImage(ImageFormat::RGBA16F, "PathTrace-Reflectance");
+
+			const auto createPass = [&](const char* name)
+			{
+				ComputePassSpecification spec;
+				spec.DebugName = name;
+				spec.Pipeline = PipelineCompute::Create(library->Get(name));
+				auto pass = ComputePass::Create(spec);
+				pass->SetInput("Camera", m_UBSCamera);
+				pass->SetInput("u_PTFDepth", m_PreDepthPass->GetDepthOutput());
+				pass->SetInput("u_PTFNormal", GetGeometryNormalOutput());
+				pass->SetInput("u_PTFBaseColor", GetGeometryBaseColorOutput());
+				pass->SetInput("u_PTFMetalRough", GetGeometryMetalRoughOutput());
+				pass->SetInput("u_RTScene", Ref<RHIAccelerationStructure>(m_RayTracingScene));
+				return pass;
+			};
+			fast->Reproject = createPass("PathTraceReproject");
+			fast->Reproject->SetInput("u_PTFPrevAccum", m_PathTraceAccumImage);
+			fast->Reproject->SetInput("u_PTFPrevGuide", fast->Guide);
+			fast->Reproject->SetInput("u_PTFPrevReflectance", fast->Reflectance);
+			fast->Reproject->SetInput("o_PTFAccum", fast->Accum);
+			bool valid = fast->Reproject->Validate();
+			fast->Guides = createPass("PathTraceGuides");
+			fast->Guides->SetInput("u_PTFAccumulated", m_PathTraceAccumImage);
+			fast->Guides->SetInput("o_PTFLight", fast->Temp[0]);
+			fast->Guides->SetInput("o_PTFGuide", fast->Guide);
+			fast->Guides->SetInput("o_PTFReflectance", fast->Reflectance);
+			valid &= fast->Guides->Validate();
+			const Ref<Image2D> chain[PathTraceFast::Iterations + 1] = { fast->Temp[0], fast->Temp[1], m_PathTraceImage };
+			for (uint32_t i = 0; i < PathTraceFast::Iterations; i++)
+			{
+				ComputePassSpecification spec;
+				spec.DebugName = "PathTraceResolve";
+				spec.Pipeline = PipelineCompute::Create(library->Get("PathTraceResolve"));
+				fast->Resolve[i] = ComputePass::Create(spec);
+				fast->Resolve[i]->SetInput("Camera", m_UBSCamera);
+				fast->Resolve[i]->SetInput("u_PTFInput", chain[i]);
+				fast->Resolve[i]->SetInput("o_PTFOutput", chain[i + 1]);
+				fast->Resolve[i]->SetInput("u_PTFGuide", fast->Guide);
+				fast->Resolve[i]->SetInput("u_PTFReflectance", fast->Reflectance);
+				valid &= fast->Resolve[i]->Validate();
+			}
+			m_PathTraceCache->Resize(PathTraceFast::CacheEntryBytes << PathTraceFast::CacheBits);
+			ComputePassSpecification sweepSpec;
+			sweepSpec.DebugName = "RadianceHashSweep";
+			sweepSpec.Pipeline = PipelineCompute::Create(library->Get("RadianceHashSweep"));
+			fast->CacheSweep = ComputePass::Create(sweepSpec);
+			fast->CacheSweep->SetInput("RadianceHash", m_PathTraceCache);
+			valid &= fast->CacheSweep->Validate();
+			if (!valid)
+			{
+				LUX_CORE_ERROR_TAG("Renderer", "[PathTracer] fast mode inputs do not match its shaders; every pixel is traced every frame");
+				m_PathTraceFastUnavailable = true;
+				return nullptr;
+			}
+			Renderer::Submit([fast]() mutable
+			{
+				fast->Reproject->Bake();
+				fast->Guides->Bake();
+				fast->CacheSweep->Bake();
+				for (auto& pass : fast->Resolve)
+					pass->Bake();
+			});
+			m_PathTraceFast = fast;
+		}
+
+		auto fast = m_PathTraceFast.As<PathTraceFast>();
+		if (fast->Accum->GetWidth() != m_ViewportWidth || fast->Accum->GetHeight() != m_ViewportHeight)
+			for (Ref<Image2D> image : { fast->Accum, fast->Temp[0], fast->Temp[1], fast->Guide, fast->Reflectance })
+				image->Resize(m_ViewportWidth, m_ViewportHeight);
+		// The G-buffer is recreated on a resize.
+		const auto setGuides = [&](Ref<ComputePass>& pass)
+		{
+			pass->SetInput("u_PTFDepth", m_PreDepthPass->GetDepthOutput());
+			pass->SetInput("u_PTFNormal", GetGeometryNormalOutput());
+			pass->SetInput("u_PTFBaseColor", GetGeometryBaseColorOutput());
+			pass->SetInput("u_PTFMetalRough", GetGeometryMetalRoughOutput());
+		};
+		setGuides(fast->Reproject);
+		for (auto& pass : fast->Resolve)
+			setGuides(pass);
+		return fast;
 	}
 
 	bool SceneRenderer::EnsurePathTraceSER()
@@ -695,18 +864,11 @@ namespace Lux {
 		const auto instanceSnapshot = GetRayTracingInstances();
 		const auto* materials = m_SubmittedRenderScene ? &m_SubmittedRenderScene->GetMaterialScene() : nullptr;
 		const uint64_t materialVersion = materials ? materials->GetVersion() : 0;
-		WordHasher64 cutoutTextureSignature;
-		const auto& pathTraceLists = instanceSnapshot->GetPathTraceLists();
-		const bool hasCutouts = pathTraceLists.HasCutouts;
-		for (uint32_t slot : pathTraceLists.CutoutTextureSlots)
-		{
-			if (slot < m_GPUMaterialTextures.size())
-			{
-				const Ref<Texture2D>& texture = m_GPUMaterialTextures[slot];
-				const uint64_t identity = texture ? texture->GetHash() : 0;
-				cutoutTextureSignature.AddValue(identity);
-			}
-		}
+		// Textures finish loading after their materials: samples taken with the placeholders must not stay in the image.
+		WordHasher64 textureSignature;
+		for (const Ref<Texture2D>& texture : m_GPUMaterialTextures)
+			textureSignature.AddValue(texture ? texture->GetHash() : uint64_t(0));
+		const bool hasCutouts = instanceSnapshot->GetPathTraceLists().HasCutouts;
 		if (hasCutouts && !EnsurePathTraceCutout())
 			return;
 		GetOrCreatePassProfile("RTPathTrace").GPUActive = true;
@@ -765,6 +927,16 @@ namespace Lux {
 		}
 		else if (!wantsReconstruction)
 			m_PathTraceReconstruction = nullptr;
+		const bool wantsFast = m_Options.PathTracerFast && !reconstruction && !raySort && !serPass && !restirDI && !diff && !debugView
+			&& adaptiveThreshold == 0.0f && projection[3][3] != 1.0f;
+		const bool glass = m_Options.PathTracerGlass && instanceSnapshot->HasGlass();
+		const bool radianceCache = m_Options.PathTracerRadianceCache;
+		auto fast = wantsFast ? EnsurePathTraceFast() : Ref<PathTraceFast>{};
+		if (fast)
+		{
+			GetOrCreatePassProfile("RTPathTraceReproject").GPUActive = true;
+			GetOrCreatePassProfile("RTPathTraceResolve").GPUActive = true;
+		}
 
 		WordHasher64 signatureHasher;
 		signatureHasher.AddValue(projection);
@@ -775,7 +947,7 @@ namespace Lux {
 		signatureHasher.AddValue(uniformEnvironment);
 		signatureHasher.AddValue(environmentIntensity);
 		signatureHasher.AddValue(materialVersion);
-		signatureHasher.AddValue(cutoutTextureSignature.Get());
+		signatureHasher.AddValue(textureSignature.Get());
 		signatureHasher.AddValue(adaptiveThreshold);
 		signatureHasher.AddValue(debugView);
 		signatureHasher.AddValue(raySort);
@@ -789,6 +961,7 @@ namespace Lux {
 		Ref<RayTracingScene> scene = m_RayTracingScene;
 		Ref<PathTraceLightBuffer> lightBuffer = m_PathTraceLights;
 		Ref<Image2D> image = m_PathTraceImage;
+		Ref<Image2D> accum = m_PathTraceAccumImage;
 		Ref<Image2D> sceneColor = GetSceneColorOutput();
 		std::shared_ptr<PathTraceState> state = m_PathTraceState;
 		PathTraceEnvParams envParams = PreparePathTraceEnvironment(pass);
@@ -828,27 +1001,35 @@ namespace Lux {
 			const bool reconstruct = reconstruction && reconstruction->Trace->GetPipeline()->GetNRIPipeline()
 				&& !reconstruction->Failed.load(std::memory_order_acquire);
 			state->ReconstructionActive.store(false, std::memory_order_release);
-			signatureHasher.AddValue(view);
+			state->FramesPerSample = fast ? PathTraceFast::Stride * PathTraceFast::Stride : 1u;
 			signatureHasher.AddValue(ser);
 			signatureHasher.AddValue(reconstruct);
+			signatureHasher.AddValue(static_cast<bool>(fast));
+			if (!fast)
+				signatureHasher.AddValue(view);
 			const uint64_t dispatchSignature = signatureHasher.Get();
 			const uint64_t sceneRevision = scene->RT_Update(cb, *instanceSnapshot);
 			const bool sceneChanged = state->SceneRevision != sceneRevision;
 			state->SceneRevision = sceneRevision;
 			const bool resetRequested = state->ResetCounter != resetCounter;
-			if (sceneChanged || state->Signature != dispatchSignature || state->ResetCounter != resetCounter)
+			const glm::mat4 viewProjection = projection * view;
+			const bool restart = state->Signature != dispatchSignature || resetRequested;
+			const bool moved = fast && (restart || sceneChanged || state->ViewProjection != viewProjection);
+			if (sceneChanged || moved || restart)
 			{
 				state->Frame = 0;
 				state->Signature = dispatchSignature;
 				state->ResetCounter = resetCounter;
 			}
+			state->Presented.store(false, std::memory_order_release);
 			if (!scene->IsValid())
 				return; // nothing to trace: leave the raster frame in scene colour
 
 			const bool stepRequested = paused && state->StepCounter != stepCounter;
 			state->StepCounter = stepCounter;
 			const uint32_t accumulated = state->Frame.load();
-			if (reconstruct || (accumulated < targetSamples && (!paused || accumulated == 0 || stepRequested)))
+			const uint32_t cachedFrames = std::min(PathTraceFast::CacheSamples, targetSamples / 4u) * state->FramesPerSample;
+			if (reconstruct || (accumulated < targetSamples * state->FramesPerSample && (!paused || accumulated == 0 || stepRequested)))
 			{
 				Ref<ComputePass>& activeTrace = wavefront ? wavefront : (ser ? serPass : pass);
 				if (!activeTrace->GetPipeline()->GetNRIPipeline())
@@ -904,6 +1085,7 @@ namespace Lux {
 						state->ReconstructionSignature = signature;
 						state->ReconstructionFrame = frame;
 						state->ReconstructionActive.store(true, std::memory_order_release);
+						state->Presented.store(true, std::memory_order_release);
 						Renderer::RT_CopyImage(cb, reconstruction->Output, sceneColor);
 						return;
 					}
@@ -921,6 +1103,45 @@ namespace Lux {
 					Renderer::RT_DispatchCompute(*cb, *restirPasses[state->ReSTIRParity], glm::uvec3((width + 7u) / 8u, (height + 7u) / 8u, 1u), Buffer(&restirPush, sizeof(restirPush)));
 					Renderer::RT_EndGPUPerfMarker(cb);
 					state->ReSTIRParity ^= 1u;
+				}
+
+				glm::uvec2 traced(width, height);
+				uint32_t advance = 1;
+				if (fast)
+				{
+					if (moved)
+					{
+						// A changed scene keeps few samples: the light on a surface that stayed put may be different now.
+						ReprojectPush reproject = {};
+						reproject.PreviousViewProjection = state->ViewProjection;
+						reproject.Params.y = glass ? 1.0f : 0.0f;
+						reproject.Params.x = restart ? 0.0f : sceneChanged ? 4.0f : PathTraceFast::CarriedSamples;
+						Renderer::RT_BeginGPUPerfMarker(cb, "RTPathTraceReproject");
+						fast->Reproject->Prepare();
+						Renderer::RT_DispatchCompute(*cb, *fast->Reproject, glm::uvec3((width + 7u) / 8u, (height + 7u) / 8u, 1u), Buffer(&reproject, sizeof(reproject)));
+						Renderer::RT_CopyImage(cb, fast->Accum, accum);
+						Renderer::RT_EndGPUPerfMarker(cb);
+						state->ViewProjection = viewProjection;
+					}
+					if (restart || (radianceCache && state->Frame.load() < cachedFrames))
+					{
+						const bool everything = restart || sceneChanged;
+						const uint32_t slice = (1u << PathTraceFast::CacheBits) / PathTraceFast::CacheSlices;
+						const glm::uvec4 sweep(everything ? 0u : state->Sequence % PathTraceFast::CacheSlices * slice, sceneChanged ? 32u : 4096u, restart, 0u);
+						fast->CacheSweep->Prepare();
+						Renderer::RT_DispatchCompute(*cb, *fast->CacheSweep, glm::uvec3(slice / 256u * (everything ? PathTraceFast::CacheSlices : 1u), 1u, 1u), Buffer(&sweep, sizeof(sweep)));
+						push.Medium.w = radianceCache ? static_cast<float>(PathTraceFast::CacheBits) : 0.0f;
+					}
+					// Never 0: the accumulation was cleared above, and most pixels do not trace in the first frame.
+					push.SizeFrameBounces.z = ++state->Sequence;
+					if (paused)
+						advance = state->FramesPerSample; // one step is one whole sample
+					else
+					{
+						const glm::uvec2 offset = k_FastOffsets[state->Sequence % std::size(k_FastOffsets)];
+						push.Counts.w |= PathTraceFast::Stride << 8u | offset.x << 12u | offset.y << 16u;
+						traced = (traced + PathTraceFast::Stride - 1u) / PathTraceFast::Stride;
+					}
 				}
 
 				Renderer::RT_BeginGPUPerfMarker(cb, "RTPathTrace");
@@ -957,15 +1178,31 @@ namespace Lux {
 					if (ser)
 						Renderer::RT_DispatchRays(*cb, *serPass, glm::uvec3(width, height, 1u), Buffer(&push, sizeof(push)));
 					else
-						Renderer::RT_DispatchCompute(*cb, *pass, glm::uvec3((width + 7u) / 8u, (height + 7u) / 8u, 1u), Buffer(&push, sizeof(push)));
+						Renderer::RT_DispatchCompute(*cb, *pass, glm::uvec3((traced.x + 7u) / 8u, (traced.y + 7u) / 8u, 1u), Buffer(&push, sizeof(push)));
 					cb->RT_EndMarker();
 				}
 				Renderer::RT_EndGPUPerfMarker(cb);
-				state->Frame++;
+				state->Frame += advance;
+
+				if (fast)
+				{
+					Renderer::RT_BeginGPUPerfMarker(cb, "RTPathTraceResolve");
+					const glm::uvec4 guides(glass, 0u, 0u, 0u);
+					fast->Guides->Prepare();
+					Renderer::RT_DispatchCompute(*cb, *fast->Guides, glm::uvec3((width + 7u) / 8u, (height + 7u) / 8u, 1u), Buffer(&guides, sizeof(guides)));
+					for (uint32_t i = 0; i < PathTraceFast::Iterations; i++)
+					{
+						const glm::uvec4 resolve(PathTraceFast::Steps[i], i == 0u, i + 1u == PathTraceFast::Iterations, 0u);
+						fast->Resolve[i]->Prepare();
+						Renderer::RT_DispatchCompute(*cb, *fast->Resolve[i], glm::uvec3((width + 7u) / 8u, (height + 7u) / 8u, 1u), Buffer(&resolve, sizeof(resolve)));
+					}
+					Renderer::RT_EndGPUPerfMarker(cb);
+				}
 			}
 
 			if (state->Frame.load() == 0 || !sceneColor)
 				return;
+			state->Presented.store(true, std::memory_order_release);
 
 			if (diffPass)
 			{

@@ -126,11 +126,13 @@ namespace Lux {
 			return usage;
 		}
 
-		nri::MemoryLocation ToNRIMemoryLocation(CPUAccess access)
+		nri::MemoryLocation ToNRIMemoryLocation(const RHIBufferDesc& desc)
 		{
-			switch (access)
+			switch (desc.Access)
 			{
-				case CPUAccess::Write: return nri::MemoryLocation::HOST_UPLOAD;
+				// Shaders read storage buffers at random, and every read of HOST_UPLOAD memory crosses PCIe: the material
+				// table alone held up each ray hit. NRI falls back to HOST_UPLOAD without CPU-visible device memory.
+				case CPUAccess::Write: return desc.CanHaveUAVs ? nri::MemoryLocation::DEVICE_UPLOAD : nri::MemoryLocation::HOST_UPLOAD;
 				case CPUAccess::Read:  return nri::MemoryLocation::HOST_READBACK;
 				default:               return nri::MemoryLocation::DEVICE;
 			}
@@ -263,7 +265,7 @@ namespace Lux {
 		nriDesc.usage = ToNRIBufferUsage(desc);
 
 		NRIBuffer result;
-		if (api.CreateCommittedBuffer(RHIDevice::Get(), ToNRIMemoryLocation(desc.Access), 0.0f, nriDesc, result.m_Buffer) != nri::Result::SUCCESS)
+		if (api.CreateCommittedBuffer(RHIDevice::Get(), ToNRIMemoryLocation(desc), 0.0f, nriDesc, result.m_Buffer) != nri::Result::SUCCESS)
 		{
 			LUX_CORE_ERROR_TAG("Renderer", "NRI failed to create buffer \"{}\" ({} bytes, CPU access {})",
 				desc.DebugName, desc.Size, static_cast<int>(desc.Access));
