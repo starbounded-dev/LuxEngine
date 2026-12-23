@@ -22,14 +22,20 @@ layout(location = 6) in vec4 a_UVRect; // u0 v0 u1 v1, v up like Renderer2D
 layout(push_constant) uniform Batch
 {
 	vec4 Params; // x texture slot (negative: none, draws a soft round dot), y soft distance, z 1 for additive, w 1 for premultiplied
-	vec4 Ring;   // GPU-driven: x region base, y first ring slot, z ring size; z 0: the vertex stream has the particle
+	vec4 Ring;   // GPU particles: x region base, y first ring slot, z ring size, w sorted list start + 1 (0: unsorted); z 0: the vertex stream has the particle
 } u_Batch;
 
-// GPU-driven systems (Particles::Ring): a 17-vec4 header (Particles::MakeGPUHeader), then 3 vec4 per record.
-layout(std430, set = 1, binding = 230) readonly buffer ParticleRecords
+#include <ParticleRecords.glslh>
+
+layout(std430, set = 1, binding = 231) readonly buffer ParticleState
 {
 	vec4 Data[];
-} u_Records;
+} b_State;
+
+layout(std430, set = 1, binding = 232) readonly buffer ParticleSorted
+{
+	uint Slots[];
+} b_Sorted;
 
 layout(location = 0) out vec2 v_TexCoord;
 layout(location = 1) out vec2 v_Local;
@@ -83,26 +89,40 @@ void main()
 	if (u_Batch.Ring.z > 0.0)
 	{
 		uint base = uint(u_Batch.Ring.x);
-		uint slot = (uint(u_Batch.Ring.y) + uint(gl_InstanceIndex)) % uint(u_Batch.Ring.z);
-		uint record = base + 17u + slot * 3u;
+		uint slot = u_Batch.Ring.w > 0.0 ? b_Sorted.Slots[uint(u_Batch.Ring.w) - 1u + uint(gl_InstanceIndex)]
+			: (uint(u_Batch.Ring.y) + uint(gl_InstanceIndex)) % uint(u_Batch.Ring.z);
+		uint record = base + PARTICLE_HEADER + slot * 3u;
 		vec4 origin = u_Records.Data[record];
-		vec4 velocity = u_Records.Data[record + 1u];
+		float lifetime = u_Records.Data[record + 1u].w;
 		vec4 launch = u_Records.Data[record + 2u];
-		vec4 gravity = u_Records.Data[base]; // w: the fixed step
 		vec4 counts = u_Records.Data[base + 2u];
-		float age = (counts.z - origin.w) * gravity.w;
+		float age = (counts.z - origin.w) * u_Records.Data[base].w;
 		// The CPU retires a particle on the first step at or past its lifetime.
-		if (age >= velocity.w - 1e-5)
+		if (age >= lifetime - 1e-5)
 		{
 			gl_Position = vec4(0.0);
 			return;
 		}
-		float t = clamp(age / velocity.w, 0.0, 1.0);
-		position = origin.xyz + age * (velocity.xyz + 0.5 * (age + gravity.w) * gravity.xyz);
-		angle = launch.x + age * launch.y;
+		float t = clamp(age / lifetime, 0.0, 1.0);
+		vec4 positionRotation = b_State.Data[record];
+		mat4 emitter = mat4(u_Records.Data[base + 24u], u_Records.Data[base + 25u], u_Records.Data[base + 26u], u_Records.Data[base + 27u]);
+		position = (emitter * vec4(positionRotation.xyz, 1.0)).xyz;
+		angle = positionRotation.w;
 		size = vec2(launch.z * max(0.0, SizeAt(base, uint(counts.y), t)));
 		tint = u_Records.Data[base + 1u] * ColorAt(base, uint(counts.x), t);
+
+		// Particles::FrameUV.
+		vec4 misc = u_Records.Data[base + 21u];
+		uint tilesX = uint(misc.y), tilesY = uint(misc.z);
+		uint frames = tilesX * tilesY;
 		uv = vec4(0, 0, 1, 1);
+		if (frames > 1u)
+		{
+			uint frame = misc.w > 0.5 ? floatBitsToUint(launch.w) % frames
+				: uint(max(0.0, t * u_Records.Data[base + 22u].x * float(frames))) % frames;
+			uint column = frame % tilesX, row = frame / tilesX;
+			uv = vec4(float(column) / float(tilesX), 1.0 - float(row + 1u) / float(tilesY), float(column + 1u) / float(tilesX), 1.0 - float(row) / float(tilesY));
+		}
 	}
 	float s = sin(angle);
 	float c = cos(angle);

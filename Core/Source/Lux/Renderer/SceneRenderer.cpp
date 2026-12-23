@@ -2353,6 +2353,26 @@ namespace Lux {
 				StorageBufferSpecification recordSpec;
 				recordSpec.DebugName = "ParticleRecords";
 				m_ParticleRecords = StorageBuffer::Create(c_ParticleRecordVec4s * sizeof(glm::vec4), recordSpec);
+				recordSpec.DebugName = "ParticleState";
+				m_ParticleState = StorageBuffer::Create(c_ParticleRecordVec4s * sizeof(glm::vec4), recordSpec);
+				recordSpec.DebugName = "ParticleSorted";
+				m_ParticleSorted = StorageBuffer::Create(c_ParticleRecordVec4s / 3 * sizeof(uint32_t), recordSpec);
+				recordSpec.DebugName = "ParticleHistogram";
+				m_ParticleHistogram = StorageBuffer::Create(c_MaxSortedParticleSystems * c_ParticleSortBuckets * sizeof(uint32_t), recordSpec);
+
+				ComputePassSpecification simulateSpec;
+				simulateSpec.DebugName = "ParticleSimulate";
+				simulateSpec.Pipeline = PipelineCompute::Create(Renderer::GetShaderLibrary()->Get("ParticleSimulate"));
+				m_ParticleSimulatePass = ComputePass::Create(simulateSpec);
+				m_ParticleSimulatePass->SetInput("Camera", m_UBSCamera);
+				m_ParticleSimulatePass->SetInput("ParticleRecords", m_ParticleRecords);
+				m_ParticleSimulatePass->SetInput("ParticleState", m_ParticleState);
+				m_ParticleSimulatePass->SetInput("ParticleSorted", m_ParticleSorted);
+				m_ParticleSimulatePass->SetInput("ParticleHistogram", m_ParticleHistogram);
+				m_ParticleSimulatePass->SetInput("u_DepthTexture", m_PreDepthPass->GetDepthOutput());
+				m_ParticleSimulatePass->SetInput("r_PointSampler", Renderer::GetPointSampler());
+				LUX_CORE_VERIFY(m_ParticleSimulatePass->Validate());
+				m_ParticleSimulatePass->Bake();
 
 				VertexBufferLayout instanceLayout = {
 					{ ShaderDataType::Float3, "a_Position" },
@@ -2396,6 +2416,8 @@ namespace Lux {
 					m_ParticlePasses[i] = RenderPass::Create(particlePassSpec);
 					BindSceneRenderPassInputs(m_ParticlePasses[i], PassInputCamera | PassInputSamplers | PassInputDepth);
 					m_ParticlePasses[i]->SetInput("ParticleRecords", m_ParticleRecords);
+					m_ParticlePasses[i]->SetInput("ParticleState", m_ParticleState);
+					m_ParticlePasses[i]->SetInput("ParticleSorted", m_ParticleSorted);
 					LUX_CORE_VERIFY(m_ParticlePasses[i]->Validate());
 					m_ParticlePasses[i]->Bake();
 				}
@@ -5588,6 +5610,8 @@ namespace Lux {
 		}
 		m_ParticleDraws.clear();
 		m_ParticleRecordCursor = 0;
+		m_ParticleSortedCursor = 0;
+		m_ParticleSortedSystems = 0;
 		m_ParticleInstances.clear();
 		m_ParticleTextures.clear();
 		m_ParticlesDropped = 0;
@@ -10380,6 +10404,13 @@ namespace Lux {
 			draw.Header = batch.Header;
 			draw.RegionBase = m_ParticleRecordCursor;
 			m_ParticleRecordCursor += size;
+			// Blended particles are drawn far to near; additive ones need no order.
+			if (batch.BlendMode != Particles::Blend::Additive && m_ParticleSortedSystems < c_MaxSortedParticleSystems)
+			{
+				draw.SortBase = m_ParticleSortedCursor;
+				draw.Histogram = m_ParticleSortedSystems++ * c_ParticleSortBuckets;
+				m_ParticleSortedCursor += static_cast<uint32_t>(batch.GPU->Records.size());
+			}
 		}
 		draw.BlendMode = batch.BlendMode;
 		draw.SoftDistance = batch.SoftDistance;
@@ -10437,6 +10468,7 @@ namespace Lux {
 			uploads[ring.Id] = { draw.RegionBase, ring.Written };
 		}
 		m_ParticleUploads = std::move(uploads);
+		SimulateParticles();
 
 		// The textures of every system this frame, set once: a descriptor set changed between draws would change the
 		// earlier draws of the same frame too.
@@ -10465,12 +10497,67 @@ namespace Lux {
 			// x region, y first ring slot drawn, z ring size (0: the vertex stream carries the particles).
 			glm::vec4 ring(0.0f);
 			if (draw.GPU)
-				ring = { static_cast<float>(draw.RegionBase), static_cast<float>((draw.GPU->Written - draw.GPU->InWindow) % draw.GPU->Records.size()), static_cast<float>(draw.GPU->Records.size()), 0.0f };
+				ring = { static_cast<float>(draw.RegionBase), static_cast<float>((draw.GPU->Written - draw.GPU->InWindow) % draw.GPU->Records.size()), static_cast<float>(draw.GPU->Records.size()),
+					draw.Histogram != 0xffffffffu ? static_cast<float>(draw.SortBase + 1) : 0.0f };
 			Renderer::RenderInstancedGeometry(m_CommandBuffer, m_ParticlePasses[blend]->GetPipeline(), m_ParticleMaterial, m_ParticleQuadVertices, m_ParticleQuadIndices, instanceBuffer, 6, draw.FirstInstance, draw.InstanceCount, { constants, ring });
 		}
 		if (openBlend >= 0)
 			Renderer::EndRenderPass(m_CommandBuffer);
 		Renderer::EndGPUPerfMarker(m_CommandBuffer);
+	}
+
+	// ParticleSimulate.glsl's push constants: edit both together.
+	struct ParticleSimulatePushConstants
+	{
+		uint32_t Base, Start, Count, Capacity, Mode, SortBase, Histogram, Collide;
+	};
+
+	void SceneRenderer::SimulateParticles()
+	{
+		const bool any = std::any_of(m_ParticleDraws.begin(), m_ParticleDraws.end(), [](const ParticleDraw& draw) { return draw.GPU != nullptr; });
+		if (!any)
+			return;
+
+		if (m_ParticleSortedSystems)
+		{
+			const std::vector<uint32_t> zeros(m_ParticleSortedSystems * c_ParticleSortBuckets, 0u);
+			m_ParticleHistogram->SetData(m_CommandBuffer, zeros.data(), static_cast<uint32_t>(zeros.size() * sizeof(uint32_t)));
+		}
+
+		Renderer::BeginComputePass(m_CommandBuffer, m_ParticleSimulatePass);
+		const auto barrier = [this](const Ref<StorageBuffer>& buffer)
+			{
+				m_ParticleSimulatePass->GetPipeline()->BufferMemoryBarrier(m_CommandBuffer, buffer, PipelineStage::ComputeShader, ResourceAccessFlags::ShaderWrite,
+					PipelineStage::ComputeShader, ResourceAccessFlags::ShaderRead);
+			};
+		barrier(m_ParticleState); // the last frame's writes
+
+		// Mode 0 moves every system; 1 and 2 sort the blended ones.
+		for (uint32_t mode = 0; mode < 3; mode++)
+		{
+			for (const ParticleDraw& draw : m_ParticleDraws)
+			{
+				if (!draw.GPU || (mode > 0 && draw.Histogram == 0xffffffffu))
+					continue;
+				const Particles::Ring& ring = *draw.GPU;
+				const uint32_t capacity = static_cast<uint32_t>(ring.Records.size());
+				const ParticleSimulatePushConstants constants{ draw.RegionBase, static_cast<uint32_t>((ring.Written - ring.InWindow) % capacity), ring.InWindow,
+					capacity, mode, draw.SortBase, draw.Histogram, 1u };
+				const uint32_t groups = mode == 1 ? 1u : (ring.InWindow + 63) / 64;
+				if (groups)
+					Renderer::DispatchCompute(m_CommandBuffer, m_ParticleSimulatePass, nullptr, { groups, 1, 1 }, Buffer(&constants, sizeof(constants)));
+			}
+			if (!m_ParticleSortedSystems)
+				break;
+			barrier(m_ParticleState);
+			barrier(m_ParticleHistogram);
+		}
+		for (const Ref<StorageBuffer>& buffer : { m_ParticleState, m_ParticleSorted })
+		{
+			m_ParticleSimulatePass->GetPipeline()->BufferMemoryBarrier(m_CommandBuffer, buffer, PipelineStage::ComputeShader, ResourceAccessFlags::ShaderWrite,
+				PipelineStage::VertexShader, ResourceAccessFlags::ShaderRead);
+		}
+		Renderer::EndComputePass(m_CommandBuffer, m_ParticleSimulatePass);
 	}
 
 	void SceneRenderer::TransparentForwardPass()

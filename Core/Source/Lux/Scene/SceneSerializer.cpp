@@ -310,6 +310,8 @@ namespace Lux {
 			out << Yaml::Key << "BoxSize" << Yaml::Value << s.BoxSize;
 			out << Yaml::Key << "Gravity" << Yaml::Value << s.Gravity;
 			out << Yaml::Key << "Drag" << Yaml::Value << s.Drag;
+			out << Yaml::Key << "Collision" << Yaml::Value << s.Collision;
+			out << Yaml::Key << "Bounce" << Yaml::Value << s.Bounce;
 			out << Yaml::Key << "WorldSpace" << Yaml::Value << s.WorldSpace;
 			out << Yaml::Key << "StartColor" << Yaml::Value << s.StartColor;
 			out << Yaml::Key << "ColorOverLife" << Yaml::Value << Yaml::BeginSeq;
@@ -379,6 +381,8 @@ namespace Lux {
 			s.BoxSize = node["BoxSize"].as<glm::vec3>(glm::vec3(1.0f));
 			s.Gravity = node["Gravity"].as<glm::vec3>(glm::vec3(0.0f, -9.81f, 0.0f));
 			s.Drag = node["Drag"].as<float>(0.0f);
+			s.Collision = node["Collision"].as<bool>(false);
+			s.Bounce = node["Bounce"].as<float>(0.4f);
 			s.WorldSpace = node["WorldSpace"].as<bool>(true);
 			s.StartColor = node["StartColor"].as<glm::vec4>(glm::vec4(1.0f));
 			if (const auto n = node["ColorOverLife"]; n && n.IsSequence())

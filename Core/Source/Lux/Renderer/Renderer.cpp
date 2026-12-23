@@ -592,6 +592,7 @@ namespace Lux {
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/GBufferDebug.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Grid.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Particles.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/ParticleSimulate.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Wireframe.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Skybox.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/DirShadowMap.glsl");

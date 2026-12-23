@@ -120,6 +120,8 @@ Entities:
       BoxSize: [1, 1, 1]
       Gravity: [0, -9.81, 0]
       Drag: 0
+      Collision: true
+      Bounce: 0.5
       WorldSpace: true
       StartColor: [8, 3.5, 0.8, 1]
       ColorOverLife:
@@ -168,6 +170,8 @@ Entities:
       BoxSize: [1, 1, 1]
       Gravity: [0, -9.81, 0]
       Drag: 0
+      Collision: true
+      Bounce: 0.5
       WorldSpace: true
       StartColor: [8, 3.5, 0.8, 1]
       ColorOverLife:
@@ -216,6 +220,8 @@ Entities:
       BoxSize: [1, 1, 1]
       Gravity: [0, -9.81, 0]
       Drag: 0
+      Collision: true
+      Bounce: 0.5
       WorldSpace: true
       StartColor: [8, 3.5, 0.8, 1]
       ColorOverLife:
@@ -264,6 +270,8 @@ Entities:
       BoxSize: [1, 1, 1]
       Gravity: [0, -9.81, 0]
       Drag: 0
+      Collision: true
+      Bounce: 0.5
       WorldSpace: true
       StartColor: [8, 3.5, 0.8, 1]
       ColorOverLife:
@@ -312,6 +320,8 @@ Entities:
       BoxSize: [1, 1, 1]
       Gravity: [0, -9.81, 0]
       Drag: 0
+      Collision: true
+      Bounce: 0.5
       WorldSpace: true
       StartColor: [8, 3.5, 0.8, 1]
       ColorOverLife:
@@ -360,6 +370,8 @@ Entities:
       BoxSize: [1, 1, 1]
       Gravity: [0, -9.81, 0]
       Drag: 0
+      Collision: true
+      Bounce: 0.5
       WorldSpace: true
       StartColor: [8, 3.5, 0.8, 1]
       ColorOverLife:
@@ -408,6 +420,8 @@ Entities:
       BoxSize: [1, 1, 1]
       Gravity: [0, -9.81, 0]
       Drag: 0
+      Collision: true
+      Bounce: 0.5
       WorldSpace: true
       StartColor: [8, 3.5, 0.8, 1]
       ColorOverLife:
@@ -456,6 +470,8 @@ Entities:
       BoxSize: [1, 1, 1]
       Gravity: [0, -9.81, 0]
       Drag: 0
+      Collision: true
+      Bounce: 0.5
       WorldSpace: true
       StartColor: [8, 3.5, 0.8, 1]
       ColorOverLife:

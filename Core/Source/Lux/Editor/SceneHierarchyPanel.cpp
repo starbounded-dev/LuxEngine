@@ -4299,6 +4299,8 @@ namespace Lux {
 				ImGuiEx::BeginPropertyGrid();
 				changed |= ImGuiEx::Property("Gravity", s.Gravity, 0.05f, -1000.0f, 1000.0f, "Units per second squared. A negative Y falls; a positive one rises, like smoke.");
 				changed |= ImGuiEx::Property("Drag", s.Drag, 0.01f, 0.0f, 60.0f);
+				changed |= ImGuiEx::Property("Collision", s.Collision, "3D particles bounce off the surfaces the camera sees. Surfaces out of view do not collide.");
+				changed |= ImGuiEx::Property("Bounce", s.Bounce, 0.01f, 0.0f, 1.0f, "Part of the speed a particle keeps when it bounces.");
 				changed |= ImGuiEx::Property("World Space", s.WorldSpace, "On: particles stay where they were released when the entity moves. Off: they follow it.");
 				ImGuiEx::EndPropertyGrid();
 

@@ -380,7 +380,7 @@ namespace Lux::Particles
 		return Looping == o.Looping && Duration == o.Duration && Prewarm == o.Prewarm && Rate == o.Rate && MaxParticles == o.MaxParticles
 			&& Lifetime == o.Lifetime && Speed == o.Speed && Size == o.Size && Rotation == o.Rotation && AngularVelocity == o.AngularVelocity
 			&& EmitShape == o.EmitShape && ConeAngle == o.ConeAngle && Radius == o.Radius && BoxSize == o.BoxSize && Gravity == o.Gravity
-			&& Drag == o.Drag && WorldSpace == o.WorldSpace && StartColor == o.StartColor && ColorOverLife == o.ColorOverLife
+			&& Drag == o.Drag && Collision == o.Collision && Bounce == o.Bounce && WorldSpace == o.WorldSpace && StartColor == o.StartColor && ColorOverLife == o.ColorOverLife
 			&& SizeOverLife == o.SizeOverLife && SpeedOverLife == o.SpeedOverLife && TilesX == o.TilesX && TilesY == o.TilesY && Frames == o.Frames
 			&& FrameCycles == o.FrameCycles && BlendMode == o.BlendMode && SoftDistance == o.SoftDistance && Mode == o.Mode;
 	}
@@ -439,35 +439,10 @@ namespace Lux::Particles
 
 	void Step(State& state, const Settings& settings, const glm::mat4& emitter, float dt, bool gpuBillboards)
 	{
-		// Particles.glsl evaluates the closed form of the fixed-step integrator.
-		const uint32_t capacity = gpuBillboards && settings.Mode == RenderMode::Billboard3D && settings.WorldSpace
-			&& settings.BlendMode == Blend::Additive && settings.Drag == 0.0f
-			&& settings.SpeedOverLife.Count == 1 && settings.SpeedOverLife.Keys[0].Value == 1.0f
-			&& settings.TilesX == 1 && settings.TilesY == 1 ? RingCapacity(settings) : 0u;
-		if (const Ring* ring = state.GPU.get(); ring && (ring->Records.size() != capacity
-			|| ring->Births.size() != RingWindow(settings) || ring->Acceleration != settings.Gravity))
-		{
-			// A setting changed under live particles: bring them back to the arrays.
-			for (uint64_t n = ring->Written - ring->InWindow; n < ring->Written; n++)
-			{
-				const GPURecord& record = ring->Records[n % ring->Records.size()];
-				const uint32_t steps = ring->Step - static_cast<uint32_t>(record.PositionBirth.w);
-				const float lifetime = record.VelocityLifetime.w;
-				if (steps >= LifetimeSteps(lifetime))
-					continue;
-				const float age = static_cast<float>(steps) * FixedStep;
-				const glm::vec3 velocity(record.VelocityLifetime);
-				state.Position.push_back(glm::vec3(record.PositionBirth) + age * (velocity + 0.5f * (age + FixedStep) * ring->Acceleration));
-				state.Velocity.push_back(velocity + age * ring->Acceleration);
-				state.Age.push_back(age);
-				state.Lifetime.push_back(lifetime);
-				state.Rotation.push_back(record.RotationSize.x + age * record.RotationSize.y);
-				state.AngularVelocity.push_back(record.RotationSize.y);
-				state.StartSize.push_back(record.RotationSize.z);
-				state.FrameSeed.push_back(std::bit_cast<uint32_t>(record.RotationSize.w));
-			}
+		const uint32_t capacity = gpuBillboards && settings.Mode == RenderMode::Billboard3D ? RingCapacity(settings) : 0u;
+		// Another ring size cannot keep the live particles (their positions are on the GPU): the system starts over.
+		if (state.GPU && (state.GPU->Records.size() != capacity || state.GPU->Births.size() != RingWindow(settings)))
 			state.GPU.reset();
-		}
 		if (!state.GPU && state.Age.empty() && capacity)
 		{
 			static std::atomic<uint64_t> s_NextRing{ 1 };
@@ -476,7 +451,6 @@ namespace Lux::Particles
 			state.GPU->Records.resize(capacity);
 			state.GPU->Births.resize(RingWindow(settings));
 			state.GPU->Deaths.resize(RingWindow(settings));
-			state.GPU->Acceleration = settings.Gravity;
 		}
 		if (!state.Started)
 		{
@@ -517,18 +491,30 @@ namespace Lux::Particles
 		Spawn(state, settings, emitter, count);
 	}
 
-	GPUHeader MakeGPUHeader(const Ring& ring, const Settings& s)
+	GPUHeader MakeGPUHeader(const Ring& ring, const Settings& s, const glm::mat4& emitter)
 	{
 		GPUHeader header{};
-		header[0] = { ring.Acceleration, FixedStep };
+		header[0] = { s.Gravity, FixedStep };
 		header[1] = s.StartColor;
-		header[2] = { static_cast<float>(s.ColorOverLife.Count), static_cast<float>(s.SizeOverLife.Count), static_cast<float>(ring.Step), 0.0f };
+		header[2] = { static_cast<float>(s.ColorOverLife.Count), static_cast<float>(s.SizeOverLife.Count), static_cast<float>(ring.Step), static_cast<float>(s.SpeedOverLife.Count) };
 		for (uint32_t i = 0; i < Gradient::MaxKeys; i++)
 		{
 			header[3 + i] = s.ColorOverLife.Keys[i].Color;
 			header[11 + i / 4][i % 4] = s.ColorOverLife.Keys[i].T;
 			header[13 + i / 4][i % 4] = s.SizeOverLife.Keys[i].T;
 			header[15 + i / 4][i % 4] = s.SizeOverLife.Keys[i].Value;
+			header[17 + i / 4][i % 4] = s.SpeedOverLife.Keys[i].T;
+			header[19 + i / 4][i % 4] = s.SpeedOverLife.Keys[i].Value;
+		}
+		header[21] = { s.Drag, static_cast<float>(std::max(s.TilesX, 1u)), static_cast<float>(std::max(s.TilesY, 1u)), s.Frames == FrameMode::Random ? 1.0f : 0.0f };
+		header[22] = { s.FrameCycles, s.Collision ? 1.0f : 0.0f, s.Bounce, static_cast<float>(ring.Id & 0xffffffu) };
+		header[23].x = s.WorldSpace ? 0.0f : 1.0f;
+		const glm::mat4 transform = s.WorldSpace ? glm::mat4(1.0f) : emitter;
+		const glm::mat4 inverse = glm::inverse(transform);
+		for (int i = 0; i < 4; i++)
+		{
+			header[24 + i] = transform[i];
+			header[28 + i] = inverse[i];
 		}
 		return header;
 	}

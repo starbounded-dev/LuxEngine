@@ -2443,6 +2443,16 @@ namespace Lux {
 			uint64_t Written = 0;
 		};
 		Ref<StorageBuffer> m_ParticleRecords;
+		// ParticleSimulate.glsl: each slot's moving state, the sorted slot list and sort histograms of alpha systems.
+		static constexpr uint32_t c_MaxSortedParticleSystems = 64;
+		static constexpr uint32_t c_ParticleSortBuckets = 1024;
+		Ref<StorageBuffer> m_ParticleState;
+		Ref<StorageBuffer> m_ParticleSorted;
+		Ref<StorageBuffer> m_ParticleHistogram;
+		Ref<ComputePass> m_ParticleSimulatePass;
+		uint32_t m_ParticleSortedCursor = 0;
+		uint32_t m_ParticleSortedSystems = 0;
+		void SimulateParticles();
 		std::unordered_map<uint64_t, ParticleUpload> m_ParticleUploads; // by ring id, from the last pass
 		uint32_t m_ParticleRecordCursor = 0;
 		struct ParticleDraw
@@ -2450,6 +2460,8 @@ namespace Lux {
 			std::shared_ptr<const Particles::Ring> GPU;
 			Particles::GPUHeader Header{};
 			uint32_t RegionBase = 0;
+			uint32_t SortBase = 0;
+			uint32_t Histogram = 0xffffffffu; // its 1024 buckets; none: drawn in ring order
 			int32_t TextureSlot = -1;
 			Particles::Blend BlendMode = Particles::Blend::Alpha;
 			float SoftDistance = 0.5f;

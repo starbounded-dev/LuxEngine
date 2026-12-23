@@ -4074,12 +4074,12 @@ namespace Lux {
 			batch.Texture = AssetManager::GetAsset<Texture2D>(particles.Texture);
 			batch.BlendMode = particles.Settings.BlendMode;
 			batch.SoftDistance = particles.Settings.SoftDistance;
+			const glm::mat4 world = GetWorldSpaceTransformMatrix(owner);
 			if (found->second.GPU)
 			{
 				batch.GPU = found->second.GPU;
-				batch.Header = Particles::MakeGPUHeader(*found->second.GPU, particles.Settings);
+				batch.Header = Particles::MakeGPUHeader(*found->second.GPU, particles.Settings, world);
 			}
-			const glm::mat4 world = GetWorldSpaceTransformMatrix(owner);
 			Particles::Fill(found->second, particles.Settings, world, viewPosition, batch.Instances);
 			batches.push_back({ glm::length(glm::vec3(world[3]) - viewPosition), std::move(batch) });
 		}
