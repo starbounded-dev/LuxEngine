@@ -732,21 +732,24 @@ namespace Lux {
 		style.Colors[ImGuiCol_MenuBarBg] = ImVec4{ 0.0f, 0.0f, 0.0f, 0.0f };
 
 		// Dense on purpose: a 20 px control on a 23 px row. A fill marks a control, never an outline.
-		style.WindowPadding = ImVec2(6.0f, 4.0f);
-		style.FramePadding = ImVec2(6.0f, 2.0f);
-		style.ItemSpacing = ImVec2(6.0f, 3.0f);
-		style.CellPadding = ImVec2(4.0f, 1.0f);
-		style.FrameRounding = 3.0f;
+		style.WindowPadding = ImVec2(8.0f, 6.0f);
+		style.FramePadding = ImVec2(6.0f, 3.0f);
+		style.ItemSpacing = ImVec2(6.0f, 4.0f);
+		style.CellPadding = ImVec2(5.0f, 2.0f);
+		style.FrameRounding = 4.0f;
 		style.FrameBorderSize = 0.0f;
 		style.GrabRounding = 2.0f;
 		style.GrabMinSize = 7.0f;
-		style.TabRounding = 0.0f;
+		style.TabRounding = 8.0f;
+		// The close button shows on hover, so a tab's name sits in its middle.
+		style.TabCloseButtonMinWidthSelected = 0.0f;
+		style.TabCloseButtonMinWidthUnselected = 0.0f;
 		style.TabBarBorderSize = 0.0f;
 		style.WindowMenuButtonPosition = ImGuiDir_None;
 		style.TabBarOverlineSize = 2.0f;
 		style.ScrollbarRounding = 4.0f;
 		style.ScrollbarSize = 8.0f;
-		style.PopupRounding = 4.0f;
+		style.PopupRounding = 8.0f;
 		style.ChildRounding = 0.0f;
 		style.PopupBorderSize = 1.0f;
 		style.IndentSpacing = 11.0f;

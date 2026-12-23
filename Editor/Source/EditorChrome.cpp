@@ -20,28 +20,114 @@ namespace Lux::EditorChrome
 	{
 		constexpr int k_ToolCount = 5;
 		constexpr float k_ToolSpacing = 2.0f;
-		constexpr float k_SnapGap = 8.0f;
+		constexpr float k_SnapGap = 10.0f;
 
-		bool ToolButton(const char* id, const char* icon, bool active, const char* tooltip)
+		// The fill behind a button; returns the color its content takes.
+		ImU32 ButtonBack(bool active)
 		{
-			const float scale = ImGui::GetStyle()._MainScale;
-			const bool pressed = ImGui::InvisibleButton(id, {ToolButtonSize * scale, ToolButtonSize * scale});
 			const bool hovered = ImGui::IsItemHovered() || ImGui::IsItemFocused();
-			const ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
-			ImDrawList* drawList = ImGui::GetWindowDrawList();
 			if (active || hovered)
-				drawList->AddRectFilled(min, max, active ? Colors::Theme::selectionMuted : IM_COL32(255, 255, 255, 16),
-										3.0f * scale);
-			const ImVec2 size = ImGui::CalcTextSize(icon);
-			drawList->AddText({ImFloor((min.x + max.x - size.x) * 0.5f), ImFloor((min.y + max.y - size.y) * 0.5f)},
-							  active	? Colors::Theme::accent
-							  : hovered ? Colors::Theme::textBrighter
-										: Colors::Theme::text,
-							  icon);
-			ImGui::SetItemTooltip("%s", tooltip);
-			return pressed;
+				ImGui::GetWindowDrawList()->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
+														  active ? Colors::Theme::accent : IM_COL32(255, 255, 255, 20),
+														  6.0f * ImGui::GetStyle()._MainScale);
+			return active ? Colors::Theme::titlebar : hovered ? Colors::Theme::textBrighter : Colors::Theme::text;
+		}
+
+		// Icons are laid out on a 28 px square centred on `c`; `u` is one of its pixels on screen.
+		void DrawIcon(ImDrawList* draw, Icon icon, ImVec2 c, float u, ImU32 color)
+		{
+			const auto p = [&](float x, float y) { return ImVec2(c.x + x * u, c.y + y * u); };
+			const float line = 1.6f * u;
+			const auto head = [&](float tx, float ty, float dx, float dy)
+			{ draw->AddTriangleFilled(p(tx, ty), p(tx - dx * 3.5f - dy * 3.0f, ty - dy * 3.5f + dx * 3.0f),
+									  p(tx - dx * 3.5f + dy * 3.0f, ty - dy * 3.5f - dx * 3.0f), color); };
+			switch (icon)
+			{
+			case Icon::Select:
+			{
+				const ImVec2 cursor[] = {p(-4.5f, -8.0f), p(6.5f, 2.5f), p(1.5f, 2.8f), p(4.2f, 8.0f),
+										 p(1.4f, 9.2f),	  p(-1.2f, 3.8f), p(-4.5f, 7.0f)};
+				draw->AddConcavePolyFilled(cursor, IM_ARRAYSIZE(cursor), color);
+				break;
+			}
+			case Icon::Move:
+				draw->AddLine(p(-6.0f, 0.0f), p(6.0f, 0.0f), color, line);
+				draw->AddLine(p(0.0f, -6.0f), p(0.0f, 6.0f), color, line);
+				head(9.0f, 0.0f, 1.0f, 0.0f);
+				head(-9.0f, 0.0f, -1.0f, 0.0f);
+				head(0.0f, 9.0f, 0.0f, 1.0f);
+				head(0.0f, -9.0f, 0.0f, -1.0f);
+				break;
+			case Icon::Rotate:
+				draw->PathArcTo(c, 7.0f * u, 0.0f, IM_PI * 1.65f, 24);
+				draw->PathStroke(color, 0, line);
+				head(8.6f, -0.4f, 0.35f, 0.94f);
+				break;
+			case Icon::Scale:
+				draw->AddRect(p(-7.5f, 0.5f), p(-0.5f, 7.5f), color, 1.5f * u, 0, line);
+				draw->AddLine(p(-1.0f, 1.0f), p(5.0f, -5.0f), color, line);
+				draw->AddTriangleFilled(p(8.0f, -8.0f), p(8.0f, -1.5f), p(1.5f, -8.0f), color);
+				break;
+			case Icon::Snap: // a horseshoe magnet
+				draw->PathLineTo(p(-5.0f, -7.0f));
+				draw->PathArcTo(p(0.0f, 1.0f), 5.0f * u, IM_PI, 0.0f, 16);
+				draw->PathLineTo(p(5.0f, -7.0f));
+				draw->PathStroke(color, 0, 3.2f * u);
+				for (const float x : {-5.0f, 5.0f})
+					draw->AddRectFilled(p(x - 1.8f, -4.6f), p(x + 1.8f, -3.4f), Colors::Theme::background);
+				break;
+			case Icon::Settings: // three sliders
+				for (int i = 0; i < 3; i++)
+				{
+					const float y = -6.0f + 6.0f * i, knob = i == 1 ? -3.0f : 3.0f;
+					draw->AddLine(p(-7.5f, y), p(7.5f, y), color, line);
+					draw->AddCircleFilled(p(knob, y), 2.6f * u, color);
+				}
+				break;
+			}
 		}
 	} // namespace
+
+	void PushOverlayStyle()
+	{
+		const float scale = ImGui::GetStyle()._MainScale;
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 9.0f * scale);
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {ToolStripPadding * scale, ToolStripPadding * scale});
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, {1.0f, 1.0f});
+		ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(19, 20, 23, 225));
+		ImGui::PushStyleColor(ImGuiCol_Border, IM_COL32(255, 255, 255, 26));
+	}
+
+	void PopOverlayStyle()
+	{
+		ImGui::PopStyleColor(2);
+		ImGui::PopStyleVar(4);
+	}
+
+	bool IconButton(const char* id, Icon icon, bool active, const char* tooltip)
+	{
+		const float scale = ImGui::GetStyle()._MainScale;
+		const bool pressed = ImGui::InvisibleButton(id, {ToolButtonSize * scale, ToolButtonSize * scale});
+		const ImU32 color = ButtonBack(active);
+		const ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
+		DrawIcon(ImGui::GetWindowDrawList(), icon, {(min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f}, scale, color);
+		ImGui::SetItemTooltip("%s", tooltip);
+		return pressed;
+	}
+
+	bool TextButton(const char* label, bool active, const char* tooltip)
+	{
+		const float scale = ImGui::GetStyle()._MainScale;
+		const ImVec2 size = ImGui::CalcTextSize(label, nullptr, true);
+		const bool pressed = ImGui::InvisibleButton(label, {size.x + 16.0f * scale, ToolButtonSize * scale});
+		const ImU32 color = ButtonBack(active);
+		const ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
+		ImGui::GetWindowDrawList()->AddText({ImFloor((min.x + max.x - size.x) * 0.5f), ImFloor((min.y + max.y - size.y) * 0.5f)},
+											color, label, ImGui::FindRenderedTextEnd(label));
+		ImGui::SetItemTooltip("%s", tooltip);
+		return pressed;
+	}
 
 	float ToolStripWidth()
 	{
@@ -54,20 +140,27 @@ namespace Lux::EditorChrome
 		const float scale = ImGui::GetStyle()._MainScale;
 		struct Tool
 		{
-			const char *ID, *Icon, *Tooltip;
+			const char* ID;
+			Icon Shape;
+			const char* Tooltip;
 			int Type;
 		};
-		const Tool tools[] = {{"##tool_select", LUX_ICON_MOUSE_POINTER, "Select (Q)", -1},
-							  {"##tool_move", LUX_ICON_ARROWS, "Move (W)", ImGuizmo::TRANSLATE},
-							  {"##tool_rotate", LUX_ICON_REPEAT, "Rotate (E)", ImGuizmo::ROTATE},
-							  {"##tool_scale", LUX_ICON_EXPAND, "Scale (R)", ImGuizmo::SCALE}};
+		const Tool tools[] = {{"##tool_select", Icon::Select, "Select (Q)", -1},
+							  {"##tool_move", Icon::Move, "Move (W)", ImGuizmo::TRANSLATE},
+							  {"##tool_rotate", Icon::Rotate, "Rotate (E)", ImGuizmo::ROTATE},
+							  {"##tool_scale", Icon::Scale, "Scale (R)", ImGuizmo::SCALE}};
 		for (const Tool& tool : tools)
 		{
-			if (ToolButton(tool.ID, tool.Icon, gizmoType == tool.Type, tool.Tooltip))
+			if (IconButton(tool.ID, tool.Shape, gizmoType == tool.Type, tool.Tooltip))
 				gizmoType = tool.Type;
 			ImGui::SameLine(0.0f, (tool.Type == ImGuizmo::SCALE ? k_SnapGap : k_ToolSpacing) * scale);
 		}
-		const bool toggled = ToolButton("##tool_snap", LUX_ICON_MAGNET, snap, snapHelp.c_str());
+		// A divider between the tools and the switch beside them.
+		const ImVec2 cursor = ImGui::GetCursorScreenPos();
+		const float x = cursor.x - k_SnapGap * scale * 0.5f;
+		ImGui::GetWindowDrawList()->AddLine({x, cursor.y + 6.0f * scale}, {x, cursor.y + (ToolButtonSize - 6.0f) * scale},
+											IM_COL32(255, 255, 255, 30));
+		const bool toggled = IconButton("##tool_snap", Icon::Snap, snap, snapHelp.c_str());
 		if (toggled)
 			snap = !snap;
 		return toggled;
@@ -105,9 +198,12 @@ namespace Lux::EditorChrome
 			// Fixed-width numbers, so the segment does not move as they change.
 			const float frameTime = status.FramesPerSecond > 0.0f ? 1000.0f / status.FramesPerSecond : 0.0f;
 			std::string text = std::format("{:4.0f} fps {:6.2f} ms", status.FramesPerSecond, frameTime);
+			constexpr double gigabyte = 1024.0 * 1024.0 * 1024.0;
+			// A narrow window keeps the frame rate alone, so the selection still has room.
+			if (size.x >= ImGui::GetFontSize() * 76.0f)
+				text += std::format("   CPU {:3.0f} %   RAM {:4.1f} GB", status.CPU, status.Memory / gigabyte);
 			if (size.x >= ImGui::GetFontSize() * 60.0f)
 			{
-				constexpr double gigabyte = 1024.0 * 1024.0 * 1024.0;
 				text += std::format("   GPU {:6.2f} ms   VRAM {:4.1f}", status.GPUTime, status.VideoMemoryUsed / gigabyte);
 				if (status.VideoMemoryBudget > 0)
 					text += std::format(" / {:.1f}", status.VideoMemoryBudget / gigabyte);

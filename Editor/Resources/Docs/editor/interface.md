@@ -12,7 +12,8 @@ The titlebar keeps playback separate from its menus and project/scene labels. Ho
 the complete project and scene names when their titlebar labels are clipped.
 
 The **status bar** along the bottom shows what is selected on the left. On the right are the errors
-and warnings in the Log (click to open it), then the frame rate, frame time, GPU time and video memory.
+and warnings in the Log (click to open it), then the frame rate and frame time, the processor share
+and memory the editor uses, the GPU time and the video memory.
 Hover those numbers for more detail, or click them to keep the detail over the Scene View.
 
 **Default layouts** are protected starting points. Changes to them last for this session. To keep

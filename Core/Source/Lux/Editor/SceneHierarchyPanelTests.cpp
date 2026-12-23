@@ -239,7 +239,10 @@ namespace Lux
 			const float expected = rows * (panel.m_RowHeight + spacing) - spacing;
 			require(tree && std::abs(tree->ContentSize.y - expected) < 2.0f,
 					"Skipped hierarchy rows changed the scroll height");
-			io.AddMousePosEvent(tree->WorkRect.Min.x + 40.0f, tree->InnerRect.Max.y - panel.m_RowHeight * 2.0f);
+			// The middle of the last row but one in view, never the gap between two rows.
+			const float pitch = panel.m_RowHeight + spacing;
+			const float row = std::floor((tree->InnerRect.Max.y - tree->WorkRect.Min.y) / pitch) - 2.0f;
+			io.AddMousePosEvent(tree->WorkRect.Min.x + 40.0f, tree->WorkRect.Min.y + row * pitch + panel.m_RowHeight * 0.5f);
 			frame(280.0f);
 			io.AddMouseButtonEvent(0, true);
 			frame(280.0f);

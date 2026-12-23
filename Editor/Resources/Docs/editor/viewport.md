@@ -33,4 +33,5 @@ The same tools are buttons in the top left corner of the Scene View; the first o
 no gizmo. A Scene View too narrow for them leaves only the keys.
 
 Hold **Ctrl** while dragging a gizmo to snap: half a unit when moving, 45 degrees when rotating. The
-**magnet** button keeps snapping on, and the gear menu changes the steps.
+**magnet** button keeps snapping on, and the sliders button in the top right corner opens the settings
+that change the steps. Beside it, **3D** switches to the 2D view and **Wire** draws the selection as wireframe.

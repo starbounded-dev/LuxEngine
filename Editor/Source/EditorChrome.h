@@ -14,8 +14,28 @@ namespace Lux::EditorChrome
 {
 	// Unscaled heights; multiply by the style's _MainScale.
 	inline constexpr float StatusBarHeight = 22.0f;
-	inline constexpr float ToolButtonSize = 20.0f;
-	inline constexpr float ToolStripPadding = 2.0f;
+	inline constexpr float ToolButtonSize = 28.0f;
+	inline constexpr float ToolStripPadding = 4.0f;
+
+	// The rounded card the Scene View's overlays sit on. Push before Begin and pop after End.
+	void PushOverlayStyle();
+	void PopOverlayStyle();
+
+	// Drawn as strokes rather than font glyphs, so they keep one line weight at every screen scale.
+	enum class Icon
+	{
+		Select,
+		Move,
+		Rotate,
+		Scale,
+		Snap,
+		Settings
+	};
+	// A square ToolButtonSize button, filled with the accent while active.
+	bool IconButton(const char* id, Icon icon, bool active, const char* tooltip);
+	// A ToolButtonSize tall button with a short word on it.
+	bool TextButton(const char* label, bool active, const char* tooltip);
+
 
 	// Width of the tools, without window padding.
 	float ToolStripWidth();
@@ -33,6 +53,8 @@ namespace Lux::EditorChrome
 		float GPUTime = 0.0f; // ms
 		uint64_t VideoMemoryUsed = 0;
 		uint64_t VideoMemoryBudget = 0; // 0 when unknown
+		uint64_t Memory = 0;			 // system memory the editor holds, in bytes
+		float CPU = 0.0f;				 // percent of all cores the editor uses
 		std::string Details;			// tooltip of the performance readout
 	};
 	enum class StatusAction

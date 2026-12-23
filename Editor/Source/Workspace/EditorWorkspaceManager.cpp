@@ -500,10 +500,12 @@ namespace Lux
 		// one does not stretch them.
 		const float font = ImGui::GetFontSize();
 		const auto share = [](float wanted, float whole, float most) { return whole > 0.0f ? std::min(wanted / whole, most) : most; };
-		const float leftWidth = share(font * 12.0f, size.x, 0.18f);
+		// Both sides the same width.
+		const float side = font * 19.0f;
+		const float leftWidth = share(side, size.x, 0.2f);
 		const auto left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, leftWidth, nullptr, &center);
 		const auto right = ImGui::DockBuilderSplitNode(
-			center, ImGuiDir_Right, share(font * 17.0f, size.x * (1.0f - leftWidth), 0.3f), nullptr, &center);
+			center, ImGuiDir_Right, share(side, size.x * (1.0f - leftWidth), 0.2f / (1.0f - leftWidth)), nullptr, &center);
 		const auto bottom =
 			ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, share(font * 13.0f, size.y, 0.28f), nullptr, &center);
 		const char* dominant = id == "default.shading"	   ? "Node Canvas"

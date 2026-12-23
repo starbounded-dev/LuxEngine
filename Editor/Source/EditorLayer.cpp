@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "EditorLayer.h"
+#include "ProcessUsage.h"
 #include "EditorChrome.h"
 #include "Lux/ImGui/ImGuiScaling.h"
 #include "Panels/PropertiesPanel.h"
@@ -133,11 +134,9 @@ namespace Lux {
 
 	namespace {
 		constexpr int s_MaxRecentProjects = 10;
-		constexpr float k_ViewportGearSize = 20.0f;
-		constexpr float k_ViewportGearPadding = 2.0f;
-		constexpr float k_OrientationRadius = 30.0f;
-		constexpr float k_OrientationPadding = 14.0f;
-		constexpr float k_OrientationTipRadius = 10.0f;
+		constexpr float k_OrientationRadius = 34.0f;
+		constexpr float k_OrientationPadding = 12.0f;
+		constexpr float k_OrientationTipRadius = 9.0f;
 		constexpr float k_ViewportReadoutWidthInFonts = 26.0f;
 
 		std::string GetRecentProjectKey(size_t index)
@@ -2202,6 +2201,8 @@ namespace Lux {
 		const float dt = ImGui::GetIO().DeltaTime;
 		m_AnimatedTitlebarColor = ImLerp(m_AnimatedTitlebarColor, targetColor, std::clamp(dt * 8.0f, 0.0f, 1.0f));
 		drawList->AddRectFilled(windowPos, windowMax, Colors::Theme::titlebar);
+		// The line that ends the title bar, so the menus do not run straight into the panel tabs.
+		ImGui::GetWindowDrawList()->AddLine(ImVec2(window->Pos.x, windowMax.y - 1.0f), ImVec2(windowMax.x, windowMax.y - 1.0f), Colors::Theme::borderSubtle);
 
 		// The line under the title bar carries the scene state: teal in Play, amber in Simulate.
 		drawList->AddRectFilled(ImVec2(windowPos.x, windowMax.y - (m_SceneState == SceneState::Edit ? 1.0f : 2.0f)), windowMax, ImGui::ColorConvertFloat4ToU32(m_AnimatedTitlebarColor));
@@ -2619,6 +2620,9 @@ namespace Lux {
 			status.VideoMemoryUsed = memory.UsedBytes;
 			status.VideoMemoryBudget = memory.BudgetBytes;
 		}
+		const ProcessUsage usage = GetProcessUsage();
+		status.Memory = usage.Memory;
+		status.CPU = usage.CPU;
 		status.Details = GetPerformanceReadout() + "\nClick to show this over the Scene View.";
 
 		const ImGuiWindow* window = ImGui::GetCurrentWindow();
@@ -2695,21 +2699,36 @@ namespace Lux {
 			ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize |
 			ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
 
-		ImGui::SetNextWindowBgAlpha(0.55f);
 		const float scale = ImGui::GetStyle()._MainScale;
-		ImGuiEx::ScopedStyle padding(ImGuiStyleVar_WindowPadding,
-									 ImVec2(k_ViewportGearPadding * scale, k_ViewportGearPadding * scale));
+		EditorChrome::PushOverlayStyle();
 		m_EditorViewport->BeginOverlay("##viewport_settings_toolbar", flags);
 		ImGuiLayer::RequestGlassBackdrop();
 
-		const ImVec2 buttonSize(k_ViewportGearSize * scale, k_ViewportGearSize * scale);
-		ImGui::InvisibleButton("##viewport_settings_btn", buttonSize);
-		ImGuiEx::DrawButtonImage(EditorResources::GearIcon, IM_COL32(215, 215, 215, 220), IM_COL32(255, 255, 255, 255), IM_COL32(235, 235, 235, 255), ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f));
-		if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
+		// The two switches used most sit on the card; the rest is behind the sliders button.
+		{
+			const bool view2D = m_EditorViewport->GetCamera().Is2DMode();
+			if (EditorChrome::TextButton(view2D ? "2D###view_mode" : "3D###view_mode", view2D, "Switch between the 3D and 2D views"))
+				m_EditorViewport->GetCamera().Set2DMode(!view2D);
+			ImGui::SameLine(0.0f, 2.0f * scale);
+			const bool wireframe = m_EditorViewport->GetDisplayMode() == Viewport::DisplayMode::SelectedWireframe;
+			ImGui::BeginDisabled(m_PlayModeDebugViewsSuspended);
+			if (EditorChrome::TextButton("Wire", wireframe, "Draw the selection as wireframe"))
+				m_EditorViewport->SetDisplayMode(wireframe ? Viewport::DisplayMode::Lit : Viewport::DisplayMode::SelectedWireframe);
+			ImGui::EndDisabled();
+			ImGui::SameLine(0.0f, 2.0f * scale);
+		}
+		if (EditorChrome::IconButton("##viewport_settings_btn", EditorChrome::Icon::Settings,
+									 ImGui::IsPopupOpen("##viewport_settings_popup"), "Scene View settings"))
 			ImGui::OpenPopup("##viewport_settings_popup");
+		EditorChrome::PopOverlayStyle();
 
+		ImGuiEx::ScopedStyleStack popupStyle(ImGuiStyleVar_WindowPadding, ImVec2(14.0f * scale, 12.0f * scale),
+											 ImGuiStyleVar_ItemSpacing, ImVec2(8.0f * scale, 6.0f * scale),
+											 ImGuiStyleVar_PopupRounding, 9.0f * scale);
 		if (ImGui::BeginPopup("##viewport_settings_popup"))
 		{
+			ImGui::PushItemWidth(ImGui::GetFontSize() * 9.0f);
+			ImGui::SeparatorText("Snapping");
 			bool settingsChanged = false;
 
 			if (ImGui::Checkbox("Enable Gizmo Snap", &m_UseGizmoSnap))
@@ -2724,7 +2743,7 @@ namespace Lux {
 					settingsChanged = true;
 			}
 
-			ImGui::Separator();
+			ImGui::SeparatorText("View");
 			{
 				EditorCamera& viewCamera = m_EditorViewport->GetCamera();
 				bool view2D = viewCamera.Is2DMode();
@@ -2742,7 +2761,7 @@ namespace Lux {
 				}
 			}
 
-			ImGui::Separator();
+			ImGui::SeparatorText("Overlays");
 			if (m_PlayModeDebugViewsSuspended)
 				ImGui::TextDisabled("Debug views are suspended during Play.");
 
@@ -2811,7 +2830,7 @@ namespace Lux {
 			// The acoustics only run in Play, so this is where it matters.
 			if (m_AudioDebugPanel)
 			{
-				ImGui::Separator();
+				ImGui::SeparatorText("Acoustics");
 				bool seeTheSound = m_AudioDebugPanel->IsSeeTheSoundEnabled();
 				if (ImGui::Checkbox("See the Sound", &seeTheSound))
 					m_AudioDebugPanel->SetSeeTheSoundEnabled(seeTheSound);
@@ -2838,6 +2857,7 @@ namespace Lux {
 				SaveEditorPreferences();
 			}
 
+			ImGui::PopItemWidth();
 			ImGui::EndPopup();
 		}
 
@@ -2857,7 +2877,7 @@ namespace Lux {
 		ImGuiEx::ScopedWindowScale windowScale("Scene View");
 		const float scale = ImGui::GetStyle()._MainScale;
 		const auto& gap = ImGui::GetStyle().ItemSpacing;
-		const float topInset = (k_ViewportGearSize + k_ViewportGearPadding * 2.0f) * scale + gap.y;
+		const float topInset = (EditorChrome::ToolButtonSize + EditorChrome::ToolStripPadding * 2.0f) * scale + gap.y;
 		if (!m_EditorViewport->PrepareOverlay({1.0f, 0.0f}, {0.0f, topInset}))
 			return;
 		const float windowExtent =
@@ -2871,7 +2891,7 @@ namespace Lux {
 
 		// Top-right, tucked below the settings gear so the two don't overlap.
 		ImGui::SetNextWindowBgAlpha(0.0f);
-		ImGuiEx::ScopedStyle padding(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+		ImGuiEx::ScopedStyleStack padding(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f), ImGuiStyleVar_WindowBorderSize, 0.0f);
 		m_EditorViewport->BeginOverlay("##viewport_orientation_gizmo", flags);
 		ImGui::Dummy(ImVec2(windowExtent, windowExtent));
 
@@ -2932,14 +2952,30 @@ namespace Lux {
 			camera.SetOrbitState(camera.GetFocalPoint(), camera.GetDistance(), pitch, yaw);
 		}
 
+		// A soft disc while the pointer is over it, so the knobs read against any scene.
+		if (ImGui::IsWindowHovered())
+			drawList->AddCircleFilled(center, windowExtent * 0.5f, IM_COL32(255, 255, 255, 22), 48);
 		for (int idx = 0; idx < 6; idx++)
 		{
-			const Projected& p = projected[order[idx]];
-			drawList->AddLine(center, p.tip, p.color, 2.0f * scale);
-			drawList->AddCircleFilled(p.tip, k_OrientationTipRadius * scale,
-									  order[idx] == hoveredAxis ? Colors::Theme::text : p.color);
-			const ImVec2 labelSize = ImGui::CalcTextSize(p.label);
-			drawList->AddText(ImVec2(p.tip.x - labelSize.x * 0.5f, p.tip.y - labelSize.y * 0.5f), Colors::Theme::titlebar, p.label);
+			const int axis = order[idx];
+			const Projected& p = projected[axis];
+			const bool positive = axis < 3, hovered = axis == hoveredAxis;
+			// Positive axes carry a stem and a lettered knob; negative ones are a smaller hollow dot.
+			const float radius = k_OrientationTipRadius * scale * (positive ? 1.0f : 0.7f);
+			if (positive)
+				drawList->AddLine(center, p.tip, p.color, 2.0f * scale);
+			drawList->AddCircleFilled(p.tip, radius, positive || hovered ? p.color : Colors::Theme::titlebar);
+			if (!positive)
+				drawList->AddCircle(p.tip, radius, p.color, 0, 1.5f * scale);
+			if (hovered)
+				drawList->AddCircle(p.tip, radius + 2.0f * scale, Colors::Theme::textBrighter, 0, 1.5f * scale);
+			if (positive || hovered)
+			{
+				ImGuiEx::Fonts::PushFont("Small");
+				const ImVec2 labelSize = ImGui::CalcTextSize(p.label);
+				drawList->AddText(ImVec2(p.tip.x - labelSize.x * 0.5f, p.tip.y - labelSize.y * 0.5f), Colors::Theme::titlebar, p.label);
+				ImGuiEx::Fonts::PopFont();
+			}
 		}
 
 		ImGui::End();
@@ -2952,9 +2988,9 @@ namespace Lux {
 		ImGuiEx::ScopedWindowScale windowScale("Scene View");
 		const float scale = ImGui::GetStyle()._MainScale;
 		const float padding = EditorChrome::ToolStripPadding * scale;
-		// Too narrow to sit beside the settings gear: the tools stay on Q, W, E and R.
-		const float gear = (k_ViewportGearSize + k_ViewportGearPadding * 2.0f) * scale;
-		if (EditorChrome::ToolStripWidth() + padding * 2.0f + gear + ImGui::GetStyle().ItemSpacing.x * 3.0f >
+		// Too narrow to sit beside the settings card: the tools stay on Q, W, E and R.
+		const float settings = (EditorChrome::ToolButtonSize * 4.0f + EditorChrome::ToolStripPadding * 2.0f) * scale;
+		if (EditorChrome::ToolStripWidth() + padding * 2.0f + settings + ImGui::GetStyle().ItemSpacing.x * 3.0f >
 			m_EditorViewport->GetSize().x)
 			return;
 		if (!m_EditorViewport->PrepareOverlay({0.0f, 0.0f}))
@@ -2963,16 +2999,16 @@ namespace Lux {
 		const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking |
 			ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize |
 			ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
-		ImGui::SetNextWindowBgAlpha(0.55f);
-		ImGuiEx::ScopedStyle windowPadding(ImGuiStyleVar_WindowPadding, ImVec2(padding, padding));
+		EditorChrome::PushOverlayStyle();
 		m_EditorViewport->BeginOverlay("##viewport_tools", flags);
 		ImGuiLayer::RequestGlassBackdrop();
 		const std::string snapHelp =
-			std::format("Snap while dragging (or hold Ctrl)\nMove {:g}, rotate {:g} degrees, scale {:g}. Change them in the gear menu.",
+			std::format("Snap while dragging (or hold Ctrl)\nMove {:g}, rotate {:g} degrees, scale {:g}. Change them in the settings on the right.",
 						m_TranslationSnapValue, m_RotationSnapValue, m_ScaleSnapValue);
 		if (EditorChrome::ToolStrip(m_GizmoType, m_UseGizmoSnap, snapHelp))
 			SaveEditorPreferences();
 		ImGui::End();
+		EditorChrome::PopOverlayStyle();
 	}
 
 	void EditorLayer::OnEvent(Event& e)
