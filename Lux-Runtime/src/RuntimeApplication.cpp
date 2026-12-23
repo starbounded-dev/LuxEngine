@@ -124,15 +124,16 @@ namespace Lux
 				specification.IconPath = iconPath;
 			}
 
-			// An optional image shown in its own window while the (long, blocking) startup runs; the layer hides it
-			// once the game is drawing.
+			// Shown in its own window while the (long, blocking) startup runs: the optional image, or a card with the
+			// game's name. The layer hides it once the game is drawing.
 			std::filesystem::path splashPath = runtimeNode["SplashPath"].as<std::string>("");
-			if (!splashPath.empty())
-			{
-				if (splashPath.is_relative())
-					splashPath = (settingsFile.parent_path() / splashPath).lexically_normal();
-				RuntimeSplash::Show(splashPath);
-			}
+			if (!splashPath.empty() && splashPath.is_relative())
+				splashPath = (settingsFile.parent_path() / splashPath).lexically_normal();
+			RuntimeSplash::Show(splashPath, specification.Name);
+#ifdef LUX_PLATFORM_WINDOWS
+			// The game window stays hidden behind the splash until it has an image (RuntimeLayer::OnUpdate).
+			specification.DeferWindowShow = true;
+#endif
 		}
 
 		void ApplyRuntimeShaderPack(ApplicationSpecification& specification, const std::filesystem::path& projectPath)
