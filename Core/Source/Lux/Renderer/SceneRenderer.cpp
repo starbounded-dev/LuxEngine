@@ -10123,10 +10123,8 @@ namespace Lux {
 			intensity = m_FrameEnvironment.EnvironmentIntensity, rotation = m_FrameEnvironment.EnvironmentRotation,
 			sky = m_FrameEnvironment.Environment->Sky]() mutable
 		{
-			// Far below the real sun, which would swamp bloom, and still the brightest thing on screen by a wide margin.
-			constexpr float sunDiscRadiance = 150.0f;
 			// A blurred sky has no sharp sun in it.
-			material->Set("u_Uniforms.SunDiscRadiance", sky && lod <= 0.0f ? sunDiscRadiance : 0.0f);
+			material->Set("u_Uniforms.SunDiscRadiance", sky && lod <= 0.0f ? Environment::ClearSky::DiscRadiance : 0.0f);
 			material->Set("u_Uniforms.SunDirection", sky ? sky->SunDirection : glm::vec3(0.0f, 1.0f, 0.0f));
 			material->Set("u_Uniforms.Turbidity", sky ? sky->Turbidity : 1.0f);
 			material->Set("u_Uniforms.TextureLod", lod);

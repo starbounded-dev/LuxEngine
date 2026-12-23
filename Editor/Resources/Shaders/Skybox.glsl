@@ -47,9 +47,6 @@ layout (push_constant) uniform Uniforms
 	float Turbidity;
 } u_Uniforms;
 
-// The real sun is 0.267 degrees in radius. Slightly larger reads better at game resolutions.
-const float SUN_ANGULAR_RADIUS = radians(0.35);
-
 layout (location = 0) in vec3 v_Position;
 
 void main()
@@ -57,17 +54,8 @@ void main()
 	vec3 direction = normalize(RotateVectorAboutY(u_Uniforms.Rotation, v_Position));
 	vec3 radiance = SampleLinearLOD(u_Texture, direction, u_Uniforms.TextureLod).rgb;
 
-	// Chord length equals the angle at this size and, unlike acos of a dot product, keeps its precision.
-	float sunAngle = distance(direction, u_Uniforms.SunDirection) / SUN_ANGULAR_RADIUS;
-	float edge = fwidth(sunAngle);
-	if (u_Uniforms.SunDiscRadiance > 0.0 && sunAngle < 1.0 + edge)
-	{
-		float coverage = 1.0 - smoothstep(1.0 - edge, 1.0 + edge, sunAngle);
-		float limb = 0.4 + 0.6 * sqrt(max(1.0 - sunAngle * sunAngle, 0.0));
-		float aboveGround = AtmosphereDistanceToGround(ATMOSPHERE_VIEW_HEIGHT, direction.y) < 0.0 ? 1.0 : 0.0;
-		radiance += AtmosphereSunTransmittance(ATMOSPHERE_VIEW_HEIGHT, direction.y, AtmosphereHaze(u_Uniforms.Turbidity))
-			* (u_Uniforms.SunDiscRadiance * coverage * limb * aboveGround);
-	}
+	float edge = fwidth(distance(direction, u_Uniforms.SunDirection) / radians(0.35));
+	radiance += AtmosphereSunDisc(direction, u_Uniforms.SunDirection, u_Uniforms.Turbidity, u_Uniforms.SunDiscRadiance, edge);
 
 	finalColor.rgb = radiance * u_Uniforms.Intensity;
 	finalColor.a = 1.0f;

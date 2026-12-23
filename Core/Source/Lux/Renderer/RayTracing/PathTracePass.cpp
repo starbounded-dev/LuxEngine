@@ -971,6 +971,11 @@ namespace Lux {
 			envParams.Flags |= 8; // FLAG_RESTIR_DI
 		if (m_Options.PathTracerMIS && (envParams.Flags & 2) != 0)
 			envParams.Flags |= 1024; // FLAG_ENV_SAMPLING
+		// The sky cube holds no sun disc (see SkyboxPass, which draws it for the raster frame).
+		const std::optional<Environment::ClearSky> sunDisc = !uniformEnvironment && (envParams.Flags & 2) != 0 && m_FrameEnvironment.SkyboxLod <= 0.0f
+			? m_FrameEnvironment.Environment->Sky : std::nullopt;
+		if (sunDisc)
+			envParams.Flags |= 4096; // FLAG_SUN_DISC
 		signatureHasher.AddValue(envParams.Rotation);
 		signatureHasher.AddValue(envParams.RadianceIdentity);
 		Ref<ComputePass> wavefront = raySort ? m_PathTraceWavefrontPass : nullptr;
@@ -1054,6 +1059,11 @@ namespace Lux {
 				push.SkyRadiance = glm::vec4(uniformEnvironment ? glm::vec3(furnaceRadiance) : glm::vec3(0.35f, 0.5f, 0.8f) * environmentIntensity, 0.0f);
 				push.GroundRadiance = glm::vec4(uniformEnvironment ? glm::vec3(furnaceRadiance) : glm::vec3(0.12f, 0.1f, 0.09f) * environmentIntensity, 0.0f);
 				ApplyPathTraceEnvironment(push, envParams);
+				if (sunDisc) // the sky/ground colours are unused with an environment map
+				{
+					push.SkyRadiance = glm::vec4(sunDisc->SunDirection, push.SkyRadiance.a);
+					push.GroundRadiance = glm::vec4(sunDisc->Turbidity, Environment::ClearSky::DiscRadiance, 0.0f, push.GroundRadiance.a);
+				}
 				push.Medium = fogMedium;
 				push.MediumAlbedo = fogAlbedo;
 				push.MediumAlbedo.w = fireflyClamp;
