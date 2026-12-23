@@ -15,6 +15,7 @@ Welcome. This manual ships with the editor, so it works offline and always match
 
 - [The Editor at a Glance](editor/interface) — the windows, Play and Simulate.
 - [Scene View and Camera](editor/viewport) — moving around, selecting and the transform gizmos.
+- [Ray Tracing and Path Tracing](editor/ray-tracing) — the path tracer, ray-traced effects, lightmaps and what the terms mean.
 - [Game View](editor/game-view) — the game as the player sees it.
 - [Content Browser and Assets](editor/content-browser) — importing meshes and textures, creating materials and scenes.
 - [Materials](editor/materials) — surfaces, textures and transparency.

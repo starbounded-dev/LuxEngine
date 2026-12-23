@@ -927,7 +927,7 @@ namespace Lux {
 		}
 		else if (!wantsReconstruction)
 			m_PathTraceReconstruction = nullptr;
-		const bool wantsFast = m_Options.PathTracerFast && !reconstruction && !raySort && !serPass && !restirDI && !diff && !debugView
+		const bool wantsFast = m_Options.PathTracerFast && !reconstruction && !raySort && !serPass && !diff && !debugView
 			&& adaptiveThreshold == 0.0f && projection[3][3] != 1.0f;
 		const bool glass = m_Options.PathTracerGlass && instanceSnapshot->HasGlass();
 		const bool radianceCache = m_Options.PathTracerRadianceCache;

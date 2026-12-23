@@ -1,0 +1,53 @@
+# Ray Tracing and Path Tracing
+
+The **Path Tracing** card of the Scene Renderer panel holds every ray-traced feature. It needs a graphics card with hardware ray tracing (ray queries).
+
+## The path tracer
+
+**Enable Path Tracer** replaces the normal picture with a physically based one. It starts noisy and sharpens while the camera stays still. It restarts when the camera, the scene or the lights change.
+
+- **Path Tracing Quality** sets bounces, samples and the firefly clamp at once. Pick a preset first.
+- **Fast Path Tracing** (on by default) traces one pixel in sixteen each frame and rebuilds the rest, so the picture is usable while you move. A still view ends on the same image as with it off. Dark corners need a moment to settle.
+- **Max Bounces** limits how far light travels. Indoor scenes need more.
+- **Target Samples** is where the image counts as finished.
+- **DLSS Ray Reconstruction** uses NVIDIA's network to clean the image, if the DLSS SDK is in this build.
+
+## Lights with many sources
+
+- **Power Light Sampling** and **Multiple Importance Sampling** lower noise. Keep them on.
+- **Sample Emissive Meshes** treats glowing surfaces as lamps.
+- **ReSTIR DI** shares the best light samples between pixels and frames. It helps with many lights and can make the image slightly darker or brighter. It works with Fast Path Tracing.
+
+## Terms
+
+| Term | Meaning |
+|---|---|
+| Bounce | One reflection of light off a surface |
+| Sample | One light path traced for one pixel |
+| Firefly | A single very bright pixel caused by a rare path |
+| Lobes | Extra material layers: varnish, fabric sheen, brushed metal |
+| Light probe | A point in the scene that stores the light arriving there |
+| Ray sorting | Grouping similar rays for the graphics card. Experimental and usually slower |
+| Shader execution reordering | The same idea done by the hardware, on recent NVIDIA cards |
+| ReSTIR | A way of reusing good light samples from neighbouring pixels and earlier frames |
+| BLAS / TLAS | The search structures rays use to find geometry: per mesh and for the whole scene |
+
+## Ray tracing with the normal renderer
+
+These keep the normal picture and replace one part of it with rays: **Ray-Traced GI** (indirect light), **Ray-Traced Reflections**, **Ray-Traced Shadows**, area-light shadows, contact shadows and ambient occlusion. **Radiance Cascades** is a cheaper way to do ray-traced GI: it traces about a third of the time of the per-pixel method and gives softer colour bounce.
+
+**Realtime GI** places light probes around the scene and updates them while you work.
+
+## Baked lighting (lightmaps)
+
+1. Place the objects that never move. The bake covers the static meshes of the scene.
+2. Press **Bake Lightmaps** and wait for the progress bar.
+3. Press **Preview Baked Lighting**. It turns the path tracer off and applies the lightmap.
+
+Bake again after you move a light or a static object.
+
+## If something looks wrong
+
+- Noise that does not go away: raise **Target Samples** and check that **Pause Accumulation** is off.
+- Soft bright patches right after moving: they fade as samples arrive. **Fast Path Tracing** off removes the reconstruction entirely.
+- **Diff vs Raster** shows where the normal renderer differs from the path tracer.

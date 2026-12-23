@@ -297,6 +297,6 @@ RTX 4070 Ti, Release, Sponza (`NewSceneSystem`, 12 bounces, one point light and 
 Against a 2,048-sample reference at 1280x720, the image right after a camera move has an RMSE of 0.031 with the cache and 0.035 without;
 a still view's first 200 frames 0.020 against 0.023.
 
-**Limits:** orthographic cameras, the diff and debug views, adaptive sampling, ReSTIR DI, ray sorting, SER and Ray Reconstruction trace
+**Limits:** orthographic cameras, the diff and debug views, adaptive sampling, ray sorting, SER and Ray Reconstruction trace
 every pixel as before. Soft blotches remain in the darkest indirect light while the camera moves. A moving object's own shadow and
 reflections lag by a few frames.
