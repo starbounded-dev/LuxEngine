@@ -1822,9 +1822,14 @@ namespace Lux {
 
 		// Mesh-shader PreDepth (task/mesh culled meshlets).
 		void PreDepthMeshletPass();
-		void RT_DrawStaticMeshMeshlets(Ref<RenderCommandBuffer> cmd,
-			const StaticDrawCommand& dc,
-			MeshDrawParams           params);
+		// Whether this frame's prepass, G-buffer and shadows draw meshlets. Skinned and merged draws keep
+		// the vertex pipelines: meshlets read a mesh's own vertices, and merging replaces them.
+		bool UsesMeshlets() const;
+		// One bucket drawn with `pipeline`'s meshlet shaders, a task dispatch per LOD of its batched indirect
+		// args. `drawCmd.InstanceCount` is the candidates the dispatch covers; `lightIndex` for shadows.
+		void DrawMeshletBucket(const Ref<Pipeline>& pipeline, const StaticDrawCommand& drawCmd, const MeshDrawParams& params, bool indirect, uint32_t lightIndex = NoMeshletLight);
+		static constexpr uint32_t NoMeshletLight = ~0u;
+		void RT_DrawStaticMeshMeshlets(const RHIShader& shader, const StaticDrawCommand& dc, const MeshDrawParams& params, uint32_t lightIndex);
 
 		// ── Uniform buffer GPU structs ────────────────────────────────────────
 
@@ -2120,6 +2125,11 @@ namespace Lux {
 		Ref<Pipeline>    m_PreDepthMeshletTwoSidedPipeline; // without back-face culling (MeshKey::TwoSided)
 		Ref<Pipeline>    m_PreDepthMeshletMirroredPipeline; // clockwise front faces (MeshKey::Mirrored)
 		Ref<RenderPass>  m_PreDepthMeshletPass;
+		// The G-buffer's and the shadow passes' meshlet pipelines. G-buffer: two-sided 1, mirrored 2.
+		std::array<Ref<Pipeline>, 4> m_GeometryMeshletPipelines;
+		Ref<RenderPass>  m_GeometryMeshletPass;
+		// [spot][masked]
+		std::array<std::array<Ref<RenderPass>, 2>, 2> m_ShadowMeshletPasses;
 
 		// ── Tiled light culling ──────────────────────────────────────────────
 		Ref<ComputePass> m_MeshCullingPass;

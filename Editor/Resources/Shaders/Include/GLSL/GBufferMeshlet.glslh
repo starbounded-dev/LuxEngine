@@ -1,0 +1,62 @@
+// The G-buffer meshlet passes' mesh stage: GBufferStaticVertex.glslh's outputs from meshlet data, so the
+// same fragment stage shades them. The position math matches PreDepth_Meshlet bit for bit (the G-buffer
+// depth-tests with Equal against it).
+#include <Buffers.glslh>
+#include <MeshletVertex.glslh>
+
+// VertexAttributes (Mesh.h): RGBA8 colour, then UV1 as two halves.
+layout(std430, set = 0, binding = 4) readonly buffer MeshAttributeData
+{
+	uint Data[];
+} r_AttributeData;
+
+out gl_MeshPerVertexEXT
+{
+	invariant vec4 gl_Position;
+} gl_MeshVerticesEXT[];
+
+struct VertexOutput
+{
+	vec3 WorldPosition;
+	vec3 Normal;
+	vec2 TexCoord;
+	mat3 WorldNormals;
+	mat3 CameraView;
+	vec3 ViewPosition;
+};
+
+layout(location = 0) out VertexOutput Output[];
+layout(location = 18) flat out uint OutputObjectIndex[];
+layout(location = 19) out vec4 OutputVertexColor[];
+layout(location = 20) out vec2 OutputTexCoord1[];
+
+void main()
+{
+	const MeshletData meshlet = r_Meshlets.Data[i_Payload.MeshletIndices[gl_WorkGroupID.x]];
+	const uint vertexCount = meshlet.Counts.z;
+
+	SetMeshOutputsEXT(vertexCount, meshlet.Counts.w);
+
+	const mat4 transform = GetInstanceTransform(i_Payload.ObjectIndex);
+
+	for (uint i = gl_LocalInvocationIndex; i < vertexCount; i += 64u)
+	{
+		const uint vertexIndex = r_MeshletVertices.Data[meshlet.Counts.x + i];
+		vec4 worldPosition = transform * vec4(MeshletPosition(vertexIndex), 1.0);
+		gl_MeshVerticesEXT[i].gl_Position = u_Camera.ViewProjectionMatrix * worldPosition;
+
+		const mat3 tbn = MeshletTangentFrame(vertexIndex);
+		OutputObjectIndex[i] = i_Payload.ObjectIndex;
+		Output[i].WorldPosition = worldPosition.xyz;
+		Output[i].Normal = mat3(transform) * tbn[2];
+		Output[i].TexCoord = MeshletTexCoord(vertexIndex);
+		OutputVertexColor[i] = unpackUnorm4x8(r_AttributeData.Data[vertexIndex * 2u]);
+		const vec2 uv1 = unpackHalf2x16(r_AttributeData.Data[vertexIndex * 2u + 1u]);
+		OutputTexCoord1[i] = vec2(uv1.x, 1.0 - uv1.y);
+		Output[i].WorldNormals = mat3(transform) * tbn;
+		Output[i].CameraView = mat3(u_Camera.ViewMatrix);
+		Output[i].ViewPosition = vec3(u_Camera.ViewMatrix * vec4(worldPosition.xyz, 1.0));
+	}
+
+	MeshletEmitTriangles(meshlet);
+}

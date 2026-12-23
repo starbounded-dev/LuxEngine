@@ -1,0 +1,54 @@
+// The shadow meshlet passes' mesh stage: positions from the light's view. With MESHLET_CUTOUT also what
+// ShadowCutoutFragment.glslh reads.
+#include <Buffers.glslh>
+#include <MeshletVertex.glslh>
+
+layout(push_constant) uniform PushConstants
+{
+	uint ObjectIndexBase;
+	uint MeshletOffset;
+	uint MeshletCount;
+	uint CountWord;
+	uint LightIndex;
+} u_PushConstants;
+
+#ifdef MESHLET_CUTOUT
+layout(location = 0) out vec2 OutputTexCoord[];
+layout(location = 1) flat out uint OutputObjectIndex[];
+layout(location = 2) out vec3 OutputWorldPosition[];
+layout(location = 3) out vec3 OutputNormal[];
+layout(location = 4) out mat3 OutputWorldNormals[];
+#endif
+
+void main()
+{
+	const MeshletData meshlet = r_Meshlets.Data[i_Payload.MeshletIndices[gl_WorkGroupID.x]];
+	const uint vertexCount = meshlet.Counts.z;
+
+	SetMeshOutputsEXT(vertexCount, meshlet.Counts.w);
+
+	const mat4 transform = GetInstanceTransform(i_Payload.ObjectIndex);
+#ifdef MESHLET_SPOT_SHADOW
+	const mat4 lightViewProjection = u_SpotLightMatrices.Mats[u_PushConstants.LightIndex];
+#else
+	const mat4 lightViewProjection = u_DirShadow.DirLightMatrices[u_PushConstants.LightIndex];
+#endif
+
+	for (uint i = gl_LocalInvocationIndex; i < vertexCount; i += 64u)
+	{
+		const uint vertexIndex = r_MeshletVertices.Data[meshlet.Counts.x + i];
+		const vec3 position = MeshletPosition(vertexIndex);
+		// As the vertex shadow shaders write it.
+		gl_MeshVerticesEXT[i].gl_Position = lightViewProjection * transform * vec4(position, 1.0);
+#ifdef MESHLET_CUTOUT
+		const mat3 tbn = MeshletTangentFrame(vertexIndex);
+		OutputTexCoord[i] = MeshletTexCoord(vertexIndex);
+		OutputObjectIndex[i] = i_Payload.ObjectIndex;
+		OutputWorldPosition[i] = (transform * vec4(position, 1.0)).xyz;
+		OutputNormal[i] = mat3(transform) * tbn[2];
+		OutputWorldNormals[i] = mat3(transform) * tbn;
+#endif
+	}
+
+	MeshletEmitTriangles(meshlet);
+}

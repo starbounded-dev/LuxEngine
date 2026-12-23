@@ -632,7 +632,13 @@ namespace Lux {
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PreDepth.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PreDepth_Masked.glsl");
 		if (Renderer::SupportsMeshShaders())
-			Renderer::GetShaderLibrary()->Load("Resources/Shaders/PreDepth_Meshlet.glsl");
+		{
+			for (const char* shader : { "PreDepth_Meshlet", "GBuffer_Meshlet", "DirShadowMap_Meshlet", "DirShadowMap_Masked_Meshlet",
+				"SpotShadowMap_Meshlet", "SpotShadowMap_Masked_Meshlet" })
+				Renderer::GetShaderLibrary()->Load(std::format("Resources/Shaders/{}.glsl", shader));
+			if (RHIDevice::SupportsFragmentStorageAtomics())
+				Renderer::GetShaderLibrary()->Load("Resources/Shaders/GBuffer_VirtualTexture_Meshlet.glsl");
+		}
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/MeshCulling.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/ShadowCulling.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/MergeDraws.glsl");

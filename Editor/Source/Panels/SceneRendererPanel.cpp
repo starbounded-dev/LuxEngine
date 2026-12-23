@@ -462,7 +462,7 @@ namespace Lux {
 				projectSettingsChanged |= toggle("GPU Picking", options.EnableGPUPicking, "A click in the viewport reads the object under the cursor from the GPU instead of casting a ray on the CPU. Editor only.");
 				if (Renderer::SupportsMeshShaders())
 				{
-					projectSettingsChanged |= toggle("Mesh Shaders", options.EnableMeshShaders, "Cull small triangle groups in the depth prepass on compatible GPUs. Skinned scenes use indexed draws.");
+					projectSettingsChanged |= toggle("Mesh Shaders", options.EnableMeshShaders, "Draw the depth prepass, G-buffer and shadows from small culled triangle groups on compatible GPUs. Scenes with skinned meshes, and frames with merged draws, use indexed draws.");
 				}
 				else if (match("Mesh Shaders (Unsupported)"))
 				{

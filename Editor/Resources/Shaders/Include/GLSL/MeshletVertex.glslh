@@ -1,0 +1,76 @@
+// The mesh stage of the meshlet passes: the meshlet's vertex indices, triangles and vertex data.
+// Each shader writes its own outputs per vertex and calls MeshletEmitTriangles.
+
+struct MeshletData
+{
+	vec4 BoundsSphere;
+	vec4 Cone;
+	uvec4 Counts; // x = vertex offset, y = triangle offset, z = vertex count, w = triangle count
+};
+
+layout(std430, set = 0, binding = 0) readonly buffer Meshlets
+{
+	MeshletData Data[];
+} r_Meshlets;
+
+layout(std430, set = 0, binding = 1) readonly buffer MeshletVertexIndices
+{
+	uint Data[];
+} r_MeshletVertices;
+
+// One packed uint per triangle: 3 x 8-bit meshlet-local vertex slots.
+layout(std430, set = 0, binding = 2) readonly buffer MeshletTriangles
+{
+	uint Data[];
+} r_MeshletTriangles;
+
+// The shared render vertex buffer viewed as raw floats: PackedVertex, 7 per vertex (position 3,
+// QTangent as four snorm16 in 2, uv 2).
+layout(std430, set = 0, binding = 3) readonly buffer MeshVertexData
+{
+	float Data[];
+} r_VertexData;
+
+#define MESH_VERTEX_STRIDE 7u
+
+#include <QTangent.glslh>
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+layout(triangles, max_vertices = 64, max_primitives = 124) out;
+
+struct TaskPayload
+{
+	uint MeshletIndices[32];
+	uint ObjectIndex;
+};
+taskPayloadSharedEXT TaskPayload i_Payload;
+
+vec3 MeshletPosition(uint vertexIndex)
+{
+	const uint base = vertexIndex * MESH_VERTEX_STRIDE;
+	return vec3(r_VertexData.Data[base + 0u], r_VertexData.Data[base + 1u], r_VertexData.Data[base + 2u]);
+}
+
+// The UV the vertex pipelines pass on (V flipped).
+vec2 MeshletTexCoord(uint vertexIndex)
+{
+	const uint base = vertexIndex * MESH_VERTEX_STRIDE;
+	return vec2(r_VertexData.Data[base + 5u], 1.0 - r_VertexData.Data[base + 6u]);
+}
+
+// The tangent frame as the vertex input decodes it: two snorm16 pairs.
+mat3 MeshletTangentFrame(uint vertexIndex)
+{
+	const uint base = vertexIndex * MESH_VERTEX_STRIDE;
+	const vec4 qTangent = vec4(unpackSnorm2x16(floatBitsToUint(r_VertexData.Data[base + 3u])), unpackSnorm2x16(floatBitsToUint(r_VertexData.Data[base + 4u])));
+	return QTangent_ToTBN(qTangent);
+}
+
+void MeshletEmitTriangles(MeshletData meshlet)
+{
+	for (uint t = gl_LocalInvocationIndex; t < meshlet.Counts.w; t += 64u)
+	{
+		const uint packed = r_MeshletTriangles.Data[meshlet.Counts.y + t];
+		gl_PrimitiveTriangleIndicesEXT[t] = uvec3(packed & 0xFFu, (packed >> 8u) & 0xFFu, (packed >> 16u) & 0xFFu);
+	}
+}

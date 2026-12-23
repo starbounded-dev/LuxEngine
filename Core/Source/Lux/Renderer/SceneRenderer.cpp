@@ -1902,6 +1902,7 @@ namespace Lux {
 
 			// Mesh-shader variant on the same framebuffer (used when the
 			// EnableMeshShaders option is on and the GPU supports it).
+			// (The shadow and G-buffer meshlet variants are made after their vertex pipelines.)
 			if (Renderer::SupportsMeshShaders())
 			{
 				PipelineSpecification meshletPipelineSpec;
@@ -2232,6 +2233,68 @@ namespace Lux {
 			}
 			LUX_CORE_VERIFY(m_GeometryPass->Validate());
 			m_GeometryPass->Bake();
+
+			if (Renderer::SupportsMeshShaders())
+			{
+				PipelineSpecification meshletSpec = m_GeometryPipeline->GetSpecification();
+				meshletSpec.Shader = Renderer::GetShaderLibrary()->Get(m_VirtualTextureFeedbackSupported ? "GBuffer_VirtualTexture_Meshlet" : "GBuffer_Meshlet");
+				meshletSpec.Layout = {};
+				meshletSpec.AttributeLayout = {};
+				for (uint32_t variant = 0; variant < 4; variant++)
+				{
+					PipelineSpecification spec = meshletSpec;
+					spec.DebugName = "GBuffer-Meshlet-" + std::to_string(variant);
+					spec.BackfaceCulling = (variant & 1u) == 0;
+					spec.Mirrored = (variant & 2u) != 0;
+					m_GeometryMeshletPipelines[variant] = Pipeline::Create(spec);
+				}
+
+				RenderPassSpecification meshletPassSpec;
+				meshletPassSpec.DebugName = "GBufferMeshletPass";
+				meshletPassSpec.Pipeline = m_GeometryMeshletPipelines[0];
+				m_GeometryMeshletPass = RenderPass::Create(meshletPassSpec);
+				m_GeometryMeshletPass->SetOptionalInput("SceneData", m_UBSScene);
+				BindSceneRenderPassInputs(m_GeometryMeshletPass, PassInputCamera | PassInputRenderer | PassInputMaterialScene);
+				SetRenderPassInputIfValid(m_GeometryMeshletPass, "GIProbes", m_GIProbes);
+				SetRenderPassInputIfValid(m_GeometryMeshletPass, "LightmapRects", m_LightmapRects);
+				SetRenderPassInputIfValid(m_GeometryMeshletPass, "LightmapAtlas", m_LightmapAtlas);
+				m_GeometryMeshletPass->SetInput("IndirectDrawCommands", m_SBSIndirectDrawCommands);
+				LUX_CORE_VERIFY(m_GeometryMeshletPass->Validate());
+				m_GeometryMeshletPass->Bake();
+
+				// Shadows: opaque and cutout, directional and spot, from the vertex passes' raster state.
+				for (uint32_t spot = 0; spot < 2; spot++)
+				{
+					for (uint32_t masked = 0; masked < 2; masked++)
+					{
+						const std::string name = std::string(spot ? "SpotShadowMap" : "DirShadowMap") + (masked ? "_Masked" : "") + "_Meshlet";
+						PipelineSpecification spec = (spot ? m_SpotShadowMapPass : m_ShadowMapPass)->GetPipeline()->GetSpecification();
+						spec.DebugName = name;
+						spec.Shader = Renderer::GetShaderLibrary()->Get(name);
+						spec.Layout = {};
+
+						RenderPassSpecification passSpec;
+						passSpec.DebugName = name;
+						passSpec.Pipeline = Pipeline::Create(spec);
+						Ref<RenderPass> pass = RenderPass::Create(passSpec);
+						pass->SetInput(spot ? "SpotShadowData" : "ShadowData", spot ? m_UBSSpotShadow : m_UBSShadow);
+						pass->SetInput("GPUSceneInstances", m_SBSGPUSceneInstances);
+						pass->SetInput("ObjectIndexes", m_SBSObjectIndexes);
+						pass->SetInput("ShadowIndirectDrawCommands", m_SBSIndirectDrawCommands);
+						if (masked)
+						{
+							pass->SetOptionalInput("SceneData", m_UBSScene);
+							pass->SetOptionalInput("RendererData", m_UBSRendererData);
+							SetRenderPassInputIfValid(pass, "GPUMaterials", m_SBSGPUMaterials);
+							SetRenderPassInputIfValid(pass, "r_MaterialSampler", Renderer::GetRepeatSampler());
+							pass->SetBindlessTextures(m_BindlessTextures);
+						}
+						LUX_CORE_VERIFY(pass->Validate());
+						pass->Bake();
+						m_ShadowMeshletPasses[spot][masked] = pass;
+					}
+				}
+			}
 
 			// Transparents draw into scene colour and the G-buffer's normal and metal/rough targets.
 			FramebufferTextureSpecification forwardSceneColor = ImageFormat::RGBA16F;
@@ -4248,6 +4311,10 @@ namespace Lux {
 		addRenderPass(m_JumpFloodPasses[1]);
 		addRenderPass(m_JumpFloodCompositePass);
 		addRenderPass(m_GeometryPass);
+		addRenderPass(m_GeometryMeshletPass);
+		for (const auto& passes : m_ShadowMeshletPasses)
+			for (const Ref<RenderPass>& pass : passes)
+				addRenderPass(pass);
 		addRenderPass(m_GeometryPassTransparent);
 		addRenderPass(m_DeferredLightingPass);
 		addRenderPass(m_AreaLightPass);
@@ -9306,10 +9373,18 @@ namespace Lux {
 		// `openPass` is the cascade pass the draws record into; alpha-masked casters switch to the
 		// masked pipeline inside it, and back. Draws sort by pipeline, so that is one switch each way.
 		const bool redrawTogether = m_ShadowDrawTrial.Combined;
+		const bool meshlets = UsesMeshlets();
 		auto drawShadowCasters = [&](const Ref<RenderPass>& openPass, uint32_t cascade, bool staticCasters)
 		{
 			bool drewCaster = false;
-			bool maskedPipeline = false;
+			const RenderPass* bound = openPass.Raw();
+			auto usePass = [&](const Ref<RenderPass>& pass)
+			{
+				if (bound == pass.Raw())
+					return;
+				bound = pass.Raw();
+				Renderer::SwitchRenderPassPipeline(m_CommandBuffer, pass);
+			};
 
 			for (const MeshKey& key : shadowPass.DrawOrder)
 			{
@@ -9324,11 +9399,18 @@ namespace Lux {
 				const auto& cascadeTmd = it->second.Cascades[cascade];
 				if (cascadeTmd.Merged || !HasShadowCasterCandidates(key, cascadeTmd)) continue;
 
-				if (key.AlphaMasked != maskedPipeline)
+				if (meshlets)
 				{
-					maskedPipeline = key.AlphaMasked;
-					Renderer::SwitchRenderPassPipeline(m_CommandBuffer, maskedPipeline ? m_ShadowMapMaskedPass : openPass);
+					const Ref<RenderPass>& pass = m_ShadowMeshletPasses[0][key.AlphaMasked ? 1 : 0];
+					usePass(pass);
+					StaticDrawCommand drawCmd = drawIt->second;
+					const bool indirect = cascadeTmd.IndirectDrawOffsetBytes != std::numeric_limits<uint32_t>::max();
+					drawCmd.InstanceCount = indirect ? cascadeTmd.VisibleInstanceCount : (uint32_t)cascadeTmd.ObjectIndices.size();
+					DrawMeshletBucket(pass->GetPipeline(), drawCmd, MeshDrawParams(cascadeTmd), indirect, cascade);
+					drewCaster = true;
+					continue;
 				}
+				usePass(key.AlphaMasked ? m_ShadowMapMaskedPass : openPass);
 
 				// A shadow cull group's (or GPU-culled skinned) draw is indirect: the GPU wrote its instances and count.
 				StaticDrawCommand drawCmd = drawIt->second;
@@ -9348,11 +9430,7 @@ namespace Lux {
 			{
 				if (!redrawTogether && ((batch.Variant & 2u) != 0) != staticCasters)
 					continue;
-				if (((batch.Variant & 1u) != 0) != maskedPipeline)
-				{
-					maskedPipeline = !maskedPipeline;
-					Renderer::SwitchRenderPassPipeline(m_CommandBuffer, maskedPipeline ? m_ShadowMapMaskedPass : openPass);
-				}
+				usePass((batch.Variant & 1u) != 0 ? m_ShadowMapMaskedPass : openPass);
 				DrawMergedBatch(batch, cascade);
 				drewCaster = true;
 			}
@@ -9482,9 +9560,17 @@ namespace Lux {
 		};
 
 		// As the directional cascades: alpha-masked casters switch to the masked pipeline inside
-		// `openPass` and back. `maskedPipeline` is what the pass has bound, across the atlas tiles.
-		auto drawSpotShadowCasters = [&](const Ref<RenderPass>& openPass, bool& maskedPipeline, uint32_t shadowIndex, bool staticCasters)
+		// `openPass` and back. `bound` is the pass whose pipeline is bound, across the atlas tiles.
+		const bool meshlets = UsesMeshlets();
+		auto drawSpotShadowCasters = [&](const Ref<RenderPass>& openPass, const RenderPass*& bound, uint32_t shadowIndex, bool staticCasters)
 		{
+			auto usePass = [&](const Ref<RenderPass>& pass)
+			{
+				if (bound == pass.Raw())
+					return;
+				bound = pass.Raw();
+				Renderer::SwitchRenderPassPipeline(m_CommandBuffer, pass);
+			};
 			for (const MeshKey& key : shadowPass.DrawOrder)
 			{
 				if (key.StaticShadowCaster != staticCasters)
@@ -9497,11 +9583,17 @@ namespace Lux {
 				const auto& spotTmd = it->second.Spot;
 				if (spotTmd.Merged || !HasShadowCasterCandidates(key, spotTmd)) continue;
 
-				if (key.AlphaMasked != maskedPipeline)
+				if (meshlets)
 				{
-					maskedPipeline = key.AlphaMasked;
-					Renderer::SwitchRenderPassPipeline(m_CommandBuffer, maskedPipeline ? m_SpotShadowMaskedPass : openPass);
+					const Ref<RenderPass>& pass = m_ShadowMeshletPasses[1][key.AlphaMasked ? 1 : 0];
+					usePass(pass);
+					StaticDrawCommand drawCmd = drawIt->second;
+					const bool indirect = spotTmd.IndirectDrawOffsetBytes != std::numeric_limits<uint32_t>::max();
+					drawCmd.InstanceCount = indirect ? spotTmd.VisibleInstanceCount : (uint32_t)spotTmd.ObjectIndices.size();
+					DrawMeshletBucket(pass->GetPipeline(), drawCmd, MeshDrawParams(spotTmd), indirect, shadowIndex);
+					continue;
 				}
+				usePass(key.AlphaMasked ? m_SpotShadowMaskedPass : openPass);
 
 				StaticDrawCommand drawCmd = drawIt->second;
 				drawCmd.InstanceCount = (uint32_t)spotTmd.ObjectIndices.size();
@@ -9519,24 +9611,20 @@ namespace Lux {
 			{
 				if (((batch.Variant & 2u) != 0) != staticCasters)
 					continue;
-				if (((batch.Variant & 1u) != 0) != maskedPipeline)
-				{
-					maskedPipeline = !maskedPipeline;
-					Renderer::SwitchRenderPassPipeline(m_CommandBuffer, maskedPipeline ? m_SpotShadowMaskedPass : openPass);
-				}
+				usePass((batch.Variant & 1u) != 0 ? m_SpotShadowMaskedPass : openPass);
 				DrawMergedBatch(batch, shadowIndex);
 			}
 		};
 
 		auto drawSpotAtlas = [&](const Ref<RenderPass>& openPass, bool staticCasters)
 		{
-			bool maskedPipeline = false;
+			const RenderPass* bound = openPass.Raw();
 			for (uint32_t shadowIndex = 0; shadowIndex < m_SpotShadowCount; shadowIndex++)
 			{
 				const uint32_t tileX = shadowIndex % tilesPerRow;
 				const uint32_t tileY = shadowIndex / tilesPerRow;
 				Renderer::SetViewport(m_CommandBuffer, tileX * tileSize, tileY * tileSize, tileSize, tileSize);
-				drawSpotShadowCasters(openPass, maskedPipeline, shadowIndex, staticCasters);
+				drawSpotShadowCasters(openPass, bound, shadowIndex, staticCasters);
 			}
 
 			Renderer::SetViewport(m_CommandBuffer, 0, 0, atlasSize, atlasSize);
@@ -9578,11 +9666,16 @@ namespace Lux {
 		m_SpotShadowMapNeedsRender = false;
 	}
 
+	bool SceneRenderer::UsesMeshlets() const
+	{
+		return m_Options.EnableMeshShaders && m_SkinnedMeshes.empty() && m_MergedPasses[MergedPreDepth].Count == 0
+			&& m_PreDepthMeshletPass && m_PreDepthMeshletPipeline && m_PreDepthMeshletPipeline->IsMeshletPipeline()
+			&& m_GeometryMeshletPass && m_GeometryMeshletPipelines[0]->IsMeshletPipeline();
+	}
+
 	void SceneRenderer::PreDepthPass()
 	{
-		// The meshlet prepass reads each mesh's own vertices, so a frame with skinned meshes uses the classic one.
-		// So does a frame with merged draws, which replace it.
-		if (m_Options.EnableMeshShaders && m_SkinnedMeshes.empty() && m_MergedPasses[MergedPreDepth].Count == 0 && m_PreDepthMeshletPass && m_PreDepthMeshletPipeline && m_PreDepthMeshletPipeline->IsMeshletPipeline())
+		if (UsesMeshlets())
 		{
 			PreDepthMeshletPass();
 			return;
@@ -9685,24 +9778,9 @@ namespace Lux {
 			const bool early = key.GPUCullGroup && it->second.EarlyIndirectDrawOffsetBytes != ~0u;
 			const MeshDrawParams params = early ? MeshDrawParams::EarlyCull(it->second) : MeshDrawParams(it->second);
 			StaticDrawCommand drawCmd = drawIt->second;
-
-			Renderer::Submit([instance, drawCmd, params, early]() mutable {
-				auto range = params;
-				if (early)
-					drawCmd.InstanceCount = params.VisibleInstanceCount;
-				else
-					range.IndirectDrawOffsetBytes = ~0u;
-
-				// Task dispatches consume one compacted range per LOD.
-				for (uint32_t i = 0; i < params.IndirectCount; ++i)
-				{
-					instance->RT_DrawStaticMeshMeshlets(instance->m_CommandBuffer, drawCmd, range);
-					++drawCmd.LODIndex;
-					range.ObjectIndexBase += drawCmd.InstanceCount;
-					if (early)
-						range.IndirectDrawOffsetBytes += sizeof(DrawIndexedIndirectCommand);
-				}
-				});
+			if (early)
+				drawCmd.InstanceCount = params.VisibleInstanceCount;
+			DrawMeshletBucket(m_PreDepthMeshletPipeline, drawCmd, params, early);
 		}
 
 		Renderer::Submit([instance]() mutable {
@@ -9712,7 +9790,28 @@ namespace Lux {
 		Renderer::EndGPUPerfMarker(m_CommandBuffer);
 	}
 
-	void SceneRenderer::RT_DrawStaticMeshMeshlets(Ref<RenderCommandBuffer> cmd, const StaticDrawCommand& dc, MeshDrawParams params)
+	void SceneRenderer::DrawMeshletBucket(const Ref<Pipeline>& pipeline, const StaticDrawCommand& drawCmd, const MeshDrawParams& params, bool indirect, uint32_t lightIndex)
+	{
+		Ref<SceneRenderer> instance = this;
+		Renderer::Submit([instance, shader = Ref<RHIShader>(pipeline->GetShader()), dc = drawCmd, params, indirect, lightIndex]() mutable
+		{
+			MeshDrawParams range = params;
+			if (!indirect)
+				range.IndirectDrawOffsetBytes = ~0u;
+
+			// Task dispatches consume one compacted range per LOD.
+			for (uint32_t i = 0; i < params.IndirectCount; ++i)
+			{
+				instance->RT_DrawStaticMeshMeshlets(*shader, dc, range, lightIndex);
+				++dc.LODIndex;
+				range.ObjectIndexBase += dc.InstanceCount;
+				if (indirect)
+					range.IndirectDrawOffsetBytes += sizeof(DrawIndexedIndirectCommand);
+			}
+		});
+	}
+
+	void SceneRenderer::RT_DrawStaticMeshMeshlets(const RHIShader& shader, const StaticDrawCommand& dc, const MeshDrawParams& params, uint32_t lightIndex)
 	{
 		Ref<MeshSource> meshSource = dc.MeshSource;
 		if (!meshSource || dc.SubmeshIndex >= meshSource->GetSubmeshes().size())
@@ -9725,27 +9824,29 @@ namespace Lux {
 			return; // still streaming, or built before meshlet support was known
 
 		// Empty while the meshlet buffers stream in, or when the set cannot be built (logged once).
-		Ref<RHIShader> shader = Ref<RHIShader>(m_PreDepthMeshletPipeline->GetShader());
-		const BoundDescriptorSet meshletSet = meshSource->RT_GetOrCreateMeshletSet(*shader);
+		const BoundDescriptorSet meshletSet = meshSource->RT_GetOrCreateMeshletSet(shader);
 		if (!meshletSet.Set)
 			return;
 
-		struct MeshletPushConstants
+		struct MeshletPushConstants // MeshletTask.glslh; the light index for the shadow shaders only
 		{
 			uint32_t ObjectIndexBase = 0;
 			uint32_t MeshletOffset = 0;
 			uint32_t MeshletCount = 0;
 			uint32_t CountWord = ~0u;
+			uint32_t LightIndex = 0;
 		} pushConstants;
 		pushConstants.ObjectIndexBase = params.ObjectIndexBase;
 		pushConstants.MeshletOffset = lod.MeshletOffset;
 		pushConstants.MeshletCount = lod.MeshletCount;
 		if (params.IndirectDrawOffsetBytes != ~0u)
 			pushConstants.CountWord = params.IndirectDrawOffsetBytes / sizeof(uint32_t) + 1u;
+		pushConstants.LightIndex = lightIndex;
+		const uint32_t pushSize = static_cast<uint32_t>(lightIndex == NoMeshletLight ? offsetof(MeshletPushConstants, LightIndex) : sizeof(MeshletPushConstants));
 
 		// One task workgroup culls 32 meshlets; Y = instance index.
 		const glm::uvec3 groups = { DivideRoundUp(lod.MeshletCount, 32u), dc.InstanceCount, 1 };
-		Renderer::RT_DrawMeshTasks(*cmd, meshletSet, &pushConstants, sizeof(pushConstants), groups);
+		Renderer::RT_DrawMeshTasks(*m_CommandBuffer, meshletSet, &pushConstants, pushSize, groups);
 	}
 
 	void SceneRenderer::HZBCompute()
@@ -10642,6 +10743,8 @@ namespace Lux {
 		BeginProfiledGPU("GBufferPass");
 		DispatchMergedDraws(m_MergedPasses[MergedGBuffer].First, m_MergedPasses[MergedGBuffer].Count);
 		Renderer::BeginRenderPass(m_CommandBuffer, m_GeometryPass);
+		const bool meshlets = UsesMeshlets();
+		int boundMeshletVariant = -1;
 
 		// The same culling as the prepass, whose depth this pass tests for equality.
 		const MeshPassState& opaquePass = GetMeshPass(MeshPassType::Opaque);
@@ -10664,10 +10767,24 @@ namespace Lux {
 			auto it = m_MeshTransformMap.find(key);
 			if (it == m_MeshTransformMap.end() || it->second.Merged) continue;
 
-			usePipeline(key.TwoSided, key.Mirrored);
-
 			StaticDrawCommand drawCmd = drawIt->second;
-			const MeshDrawParams params(it->second);
+			MeshDrawParams params(it->second);
+			if (meshlets)
+			{
+				const int variant = (key.TwoSided ? 1 : 0) | (key.Mirrored ? 2 : 0);
+				if (variant != boundMeshletVariant)
+				{
+					boundMeshletVariant = variant;
+					Renderer::SwitchRenderPassPipeline(m_CommandBuffer, m_GeometryMeshletPass, m_GeometryMeshletPipelines[variant]);
+				}
+				// As RT_DrawStaticMesh with the visible list: the late cull's instances, indirect when it wrote them.
+				const bool indirect = m_Options.EnableGPUDrivenRendering && params.IndirectDrawOffsetBytes != std::numeric_limits<uint32_t>::max();
+				params.ObjectIndexBase = params.VisibleObjectIndexBase;
+				drawCmd.InstanceCount = key.GPUCullGroup ? it->second.EarlyCandidateCount : indirect ? drawCmd.InstanceCount : params.VisibleInstanceCount;
+				DrawMeshletBucket(m_GeometryMeshletPipelines[variant], drawCmd, params, indirect);
+				continue;
+			}
+			usePipeline(key.TwoSided, key.Mirrored);
 
 			Ref<SceneRenderer> instance = this;
 			Renderer::Submit([instance, drawCmd, params]() mutable {

@@ -1,0 +1,20 @@
+// The shadow meshlet passes' task stage: meshlets culled against the light's view.
+#include <Buffers.glslh>
+
+layout(push_constant) uniform PushConstants
+{
+	uint ObjectIndexBase;
+	uint MeshletOffset;
+	uint MeshletCount;
+	uint CountWord;
+	uint LightIndex; // cascade, or spot atlas tile
+} u_PushConstants;
+
+#ifdef MESHLET_SPOT_SHADOW
+mat4 MeshletViewProjection() { return u_SpotLightMatrices.Mats[u_PushConstants.LightIndex]; }
+#else
+mat4 MeshletViewProjection() { return u_DirShadow.DirLightMatrices[u_PushConstants.LightIndex]; }
+#endif
+
+#define MESHLET_SHADOW
+#include <MeshletTask.glslh>
