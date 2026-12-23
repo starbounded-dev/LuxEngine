@@ -1909,11 +1909,12 @@ namespace Lux {
 			uint32_t ResolutionScale = 2;
 		} m_GTAODenoiseConstants;
 
+		static constexpr uint32_t MaxPointLights = 1000; // PointLightData in Buffers.glslh
 		struct UBPointLights
 		{
 			uint32_t   Count = 0;
 			glm::vec3  Padding{};
-			PointLight PointLights[256]{};
+			PointLight PointLights[MaxPointLights]{};
 		} m_PointLightsUB;
 
 		struct UBAreaLights
@@ -2275,6 +2276,7 @@ namespace Lux {
 		static constexpr uint32_t k_RTFullDirectionalShadow = 1u;
 		static constexpr uint32_t k_RTContactShadow = 2u;
 		static constexpr uint32_t k_RTAmbientOcclusion = 4u;
+		static constexpr uint32_t k_RTGIReplacesAmbient = 8u;
 		Ref<ComputePass> m_RTShadowPass;
 		Ref<Image2D> m_RTShadowMask;
 		Ref<StorageImageClear> m_RTShadowMaskClear;

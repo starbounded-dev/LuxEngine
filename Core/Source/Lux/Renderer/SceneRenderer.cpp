@@ -5992,7 +5992,7 @@ namespace Lux {
 		// ── Point lights (uploaded below, once the shadow atlas assigns their tiles) ──
 		{
 			const auto& pointLights = m_SceneData.SceneLightEnvironment.PointLights;
-			m_PointLightsUB.Count = (uint32_t)glm::min((size_t)256, pointLights.size());
+			m_PointLightsUB.Count = (uint32_t)glm::min((size_t)MaxPointLights, pointLights.size());
 			if (m_PointLightsUB.Count > 0)
 				std::memcpy(m_PointLightsUB.PointLights, pointLights.data(),
 					sizeof(PointLight) * m_PointLightsUB.Count);
@@ -6184,7 +6184,7 @@ namespace Lux {
 			const uint32_t selectedShadowCount = glm::min((uint32_t)shadowCandidates.size(), (uint32_t)MaxSpotShadows);
 			const uint32_t selectedPointShadowCount = std::min({ (uint32_t)pointShadowCandidates.size(), MaxPointShadows,
 				(MaxShadowAtlasTiles - selectedShadowCount) / 6u });
-			std::array<bool, 256> selectedPointShadowCasters{};
+			std::array<bool, MaxPointLights> selectedPointShadowCasters{};
 			for (uint32_t i = 0; i < selectedPointShadowCount; i++)
 				selectedPointShadowCasters[pointShadowCandidates[i].Index] = true;
 			// Best score first; a light whose tiles no longer fit is skipped, a smaller one after it may still fit.
@@ -6681,6 +6681,8 @@ namespace Lux {
 			m_RendererDataUB.GPUSceneDebugMode = ResolveGPUSceneDebugMode(m_DebugViewMode);
 			m_RendererDataUB.Time = Application::Get().GetTime();
 			m_RendererDataUB.RTShadows = m_RTShadowMask ? GetRTVisibilityFlags() : 0u;
+			if (m_Options.EnableRTGI && RHIDevice::SupportsRayQuery() && ShaderCompiler::IsAvailable() && !m_RTGIBuiltinUnavailable)
+				m_RendererDataUB.RTShadows |= k_RTGIReplacesAmbient;
 
 			auto rdData = m_RendererDataUB;
 			Ref<SceneRenderer> instance = this;
