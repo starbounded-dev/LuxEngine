@@ -3213,8 +3213,9 @@ namespace Lux {
 		const glm::vec2 uv = (glm::vec2(Input::GetMouseX(), Input::GetMouseY()) - bounds[0]) / size;
 		if (uv.x < 0.0f || uv.y < 0.0f || uv.x >= 1.0f || uv.y >= 1.0f)
 			return false;
-		// What the ID buffer does not hold (sprites, text, icons, glass) keeps the CPU ray, taken now with this click's camera.
+		// What the ID buffer does not hold (sprites, icons, glass) keeps the CPU ray, taken now with this click's camera.
 		m_PickFallback = CastMousePick();
+		GetMouseRay(m_PickRayOrigin, m_PickRayDirection);
 		m_PendingPick = renderer->RequestPick(uv);
 		return m_PendingPick != nullptr;
 	}
@@ -3231,17 +3232,43 @@ namespace Lux {
 		if (id && renderer && m_ActiveScene)
 		{
 			if (Entity entity = m_ActiveScene->TryGetEntityWithUUID(renderer->FindPickedEntity(id)))
-				picked = entity;
+			{
+				// The ID buffer sees through what it does not hold, so that stays picked when the ray meets it first.
+				float fallbackDistance = 0.0f, meshDistance = 0.0f;
+				const bool inFront = picked && picked.GetScene() == m_ActiveScene.Raw() && !IsInObjectIDBuffer(picked)
+					&& RayIntersectsEntity(picked, m_PickRayOrigin, m_PickRayDirection, fallbackDistance)
+					&& (RayIntersectsEntity(entity, m_PickRayOrigin, m_PickRayDirection, meshDistance), fallbackDistance < meshDistance);
+				if (!inFront)
+					picked = entity;
+			}
 		}
 		if (m_SceneHierarchyPanel && (!picked || picked.GetScene() == m_ActiveScene.Raw()))
 			m_SceneHierarchyPanel->SetSelectedEntity(picked);
 	}
 
-	Entity EditorLayer::CastMousePick()
+	bool EditorLayer::IsInObjectIDBuffer(Entity entity) const
 	{
-		if (!m_ActiveScene || !m_EditorViewport)
-			return {};
+		if (!entity.HasComponent<StaticMeshComponent>())
+			return false;
+		const auto& component = entity.GetComponent<StaticMeshComponent>();
+		Ref<StaticMesh> staticMesh = StaticMesh::GetOrCreateRuntime(component.StaticMesh);
+		Ref<MeshSource> meshSource = staticMesh ? AssetManager::GetAsset<MeshSource>(staticMesh->GetMeshSource()) : nullptr;
+		if (!meshSource)
+			return false;
+		for (uint32_t index : staticMesh->GetSubmeshes())
+		{
+			const uint32_t slot = meshSource->GetSubmeshes()[index].MaterialIndex;
+			const AssetHandle handle = ResolveStaticMeshMaterialHandle(component.MaterialTable, staticMesh, meshSource, slot);
+			Ref<MaterialAsset> material = handle ? AssetManager::GetAsset<MaterialAsset>(handle) : nullptr;
+			if (material && material->IsTransparent())
+				return false;
+		}
+		return true;
+	}
 
+	// The mouse ray of the Scene View; false when the cursor is outside the rendered image.
+	bool EditorLayer::GetMouseRay(glm::vec3& outOrigin, glm::vec3& outDirection)
+	{
 		// NDC has to be derived from the rendered image, not the panel: when the render aspect
 		// differs from the panel's the image is letterboxed, so panel-relative coordinates are
 		// offset by the bars and the picked ray misses what the cursor is actually over. Clicks
@@ -3250,12 +3277,12 @@ namespace Lux {
 		const float viewportWidth = viewportBounds[1].x - viewportBounds[0].x;
 		const float viewportHeight = viewportBounds[1].y - viewportBounds[0].y;
 		if (viewportWidth <= 1.0f || viewportHeight <= 1.0f)
-			return {};
+			return false;
 
 		const float mouseX = Input::GetMouseX() - viewportBounds[0].x;
 		const float mouseY = Input::GetMouseY() - viewportBounds[0].y;
 		if (mouseX < 0.0f || mouseY < 0.0f || mouseX > viewportWidth || mouseY > viewportHeight)
-			return {};
+			return false;
 
 		const float ndcX = (mouseX / viewportWidth) * 2.0f - 1.0f;
 		const float ndcY = 1.0f - (mouseY / viewportHeight) * 2.0f;
@@ -3266,16 +3293,24 @@ namespace Lux {
 		glm::vec4 nearPoint = inverseViewProjection * glm::vec4(ndcX, ndcY, 0.0f, 1.0f);
 		glm::vec4 farPoint = inverseViewProjection * glm::vec4(ndcX, ndcY, 1.0f, 1.0f);
 		if (nearPoint.w == 0.0f || farPoint.w == 0.0f)
-			return {};
+			return false;
 
 		nearPoint /= nearPoint.w;
 		farPoint /= farPoint.w;
 
-		const glm::vec3 rayOrigin = glm::vec3(nearPoint);
+		outOrigin = glm::vec3(nearPoint);
 		const glm::vec3 rayVector = glm::vec3(farPoint - nearPoint);
 		if (glm::dot(rayVector, rayVector) <= std::numeric_limits<float>::epsilon())
+			return false;
+		outDirection = glm::normalize(rayVector);
+		return true;
+	}
+
+	Entity EditorLayer::CastMousePick()
+	{
+		glm::vec3 rayOrigin, rayDirection;
+		if (!m_ActiveScene || !m_EditorViewport || !GetMouseRay(rayOrigin, rayDirection))
 			return {};
-		const glm::vec3 rayDirection = glm::normalize(rayVector);
 
 		Entity closestEntity = {};
 		float closestDistance = std::numeric_limits<float>::max();
