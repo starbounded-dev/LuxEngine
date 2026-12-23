@@ -1543,49 +1543,52 @@ namespace Lux {
 		// Sections are grouped into tabs so the panel is scanned by concern rather than scrolled as
 		// one long column. Each section keeps its collapsing sub-header; closely-related sections
 		// share a tab.
-		const auto tabColours = ImGuiEx::PanelTabColours();
-		if (ImGui::BeginTabBar("##renderer_debugger_tabs", ImGuiTabBarFlags_Reorderable | ImGuiTabBarFlags_FittingPolicyScroll))
+		// Scoped: the colours must be popped before End().
 		{
-			if (ImGui::BeginTabItem("Overview"))
+			const auto tabColours = ImGuiEx::PanelTabColours();
+			if (ImGui::BeginTabBar("##renderer_debugger_tabs", ImGuiTabBarFlags_Reorderable | ImGuiTabBarFlags_FittingPolicyScroll))
 			{
-				DrawOverview(stats);
-				ImGui::Spacing();
-				DrawFrameHistoryPlot();
-				ImGui::EndTabItem();
+				if (ImGui::BeginTabItem("Overview"))
+				{
+					DrawOverview(stats);
+					ImGui::Spacing();
+					DrawFrameHistoryPlot();
+					ImGui::EndTabItem();
+				}
+				if (ImGui::BeginTabItem("Profiling"))
+				{
+					DrawProfiling(stats);
+					ImGui::EndTabItem();
+				}
+				if (ImGui::BeginTabItem("Memory"))
+				{
+					DrawMemory(stats);
+					ImGui::EndTabItem();
+				}
+				if (ImGui::BeginTabItem("Render Graph"))
+				{
+					DrawRenderGraphInspector();
+					DrawRenderPassIsolation();
+					ImGui::EndTabItem();
+				}
+				if (ImGui::BeginTabItem("GPU Scene"))
+				{
+					DrawGPUScene();
+					DrawWorkload(stats);
+					ImGui::EndTabItem();
+				}
+				if (ImGui::BeginTabItem("Shaders"))
+				{
+					DrawShaders();
+					ImGui::EndTabItem();
+				}
+				if (ImGui::BeginTabItem("Shadows"))
+				{
+					DrawShadowAtlas();
+					ImGui::EndTabItem();
+				}
+				ImGui::EndTabBar();
 			}
-			if (ImGui::BeginTabItem("Profiling"))
-			{
-				DrawProfiling(stats);
-				ImGui::EndTabItem();
-			}
-			if (ImGui::BeginTabItem("Memory"))
-			{
-				DrawMemory(stats);
-				ImGui::EndTabItem();
-			}
-			if (ImGui::BeginTabItem("Render Graph"))
-			{
-				DrawRenderGraphInspector();
-				DrawRenderPassIsolation();
-				ImGui::EndTabItem();
-			}
-			if (ImGui::BeginTabItem("GPU Scene"))
-			{
-				DrawGPUScene();
-				DrawWorkload(stats);
-				ImGui::EndTabItem();
-			}
-			if (ImGui::BeginTabItem("Shaders"))
-			{
-				DrawShaders();
-				ImGui::EndTabItem();
-			}
-			if (ImGui::BeginTabItem("Shadows"))
-			{
-				DrawShadowAtlas();
-				ImGui::EndTabItem();
-			}
-			ImGui::EndTabBar();
 		}
 
 		ImGui::End();
