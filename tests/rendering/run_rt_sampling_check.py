@@ -84,6 +84,9 @@ def check_path_tracing_settings(config):
         fixture.write_bytes(saved.replace(b"Entities:", b"PathTracing:\n  Enabled: true\n  MaxBounces: 3\n  TargetSamples: 16\nEntities:", 1))
         restored = capture("pt-settings-restored", scene, options, config, frame)
         switched_off = capture("pt-settings-off", scene, f"{options},PathTracer=0", config, frame)
+        fixture.write_bytes(saved.replace(b"Entities:", b"RayTracing:\n  PathTracerFogDensity: 0.15\nEntities:", 1))
+        fogged = capture("pt-settings-fog", scene, options, config, frame)
+        check(rmse(raster, fogged) > 0.005, "a reopened scene applies its stored ray tracing settings")
     finally:
         fixture.write_bytes(saved)
     error = rmse(explicit, restored)
@@ -1423,7 +1426,15 @@ def check_radiance_cascades(config):
     check(rmse(cascades, plain) < 0.05, f"settled cascades stay close to settled per-pixel RTGI (RMSE {rmse(cascades, plain):.4f})")
 
     # Colour bleed: the back wall picks up red near the red wall and green near the green wall.
-    box = capture("rc-box", "GI_CornellBox", f"RTGI=1,RTGICascades=1,{gi}", config, 400)
+    # The box scene has no sky light, so it gets the default sky, whose unoccluded raster ambient hides the bounce: switch it off.
+    from make_rt_scenes import SCENES, nosky
+    fixture = SCENES / "GI_CornellBox.luxscene"
+    saved = fixture.read_bytes()
+    try:
+        fixture.write_bytes(saved.replace(b"Entities:", ("Entities:\n" + nosky().rstrip()).encode(), 1))
+        box = capture("rc-box", "GI_CornellBox", f"RTGI=1,RTGICascades=1,{gi}", config, 400)
+    finally:
+        fixture.write_bytes(saved)
     h, w = box.shape[:2]
     def region(y0, y1, x0, x1):
         return box[int(h * y0):int(h * y1), int(w * x0):int(w * x1)].reshape(-1, 3).mean(axis=0)

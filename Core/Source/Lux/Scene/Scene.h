@@ -84,6 +84,146 @@ namespace Lux {
 		bool operator==(const SceneRayTracedGISettings&) const = default;
 	};
 
+	// Ray tracing options of the Scene Renderer panel, saved with the scene. SceneRendererOptions inherits them.
+	struct SceneRayTracingSettings
+	{
+		// Fast path tracing: each frame traces one pixel of every 4x4 block, samples follow their surfaces when the camera or the scene
+		// moves, and a G-buffer guided filter hides the noise until a pixel has enough samples of its own. A still view converges to the
+		// same image as with this off. Perspective cameras; debug, diff and the experimental modes trace every pixel.
+		bool PathTracerFast = true;
+		// ReSTIR DI: the path tracer takes its first-hit direct light from reservoir-resampled light samples (RayTracing: ReSTIRDI.glsl) instead of one fresh sample. Biased (1/M normalisation); off by default and for reference renders. Traces from pixel centres (no sub-pixel jitter).
+		bool PathTracerReSTIRDI = false;
+		// Pick the light for next-event estimation by its expected irradiance (RayTracing/PathTraceLights.h) instead of uniformly. Unbiased; fewer noisy pixels with many lights of different power.
+		bool PathTracerPowerLightSampling = true;
+		bool PathTracerSampleEmissiveMeshes = true;
+		// Multiple importance sampling: weight next-event estimation against BSDF-sampled hits of the analytic area lights (power heuristic). Unbiased; far less noise on glossy surfaces under large lights.
+		bool PathTracerMIS = true;
+		// Adaptive sampling: once a pixel has 16 samples it stops tracing when the relative standard error of its mean luminance falls
+		// below this (0 = off, every pixel gets every sample). Slightly biased by the stopping rule, so off by default and for reference renders.
+		float PathTracerAdaptiveThreshold = 0.0f;
+		// Ray sorting: bounce 1+ of every path runs with rays binned by direction (PathTraceWavefront.glsl) so neighbouring threads trace similar rays. Same image, only the work order changes; measured by the checks, off unless it is faster. No ReSTIR DI, adaptive sampling or heat map in this mode.
+		bool PathTracerRaySort = false;
+		bool PathTracerShaderExecutionReordering = false;
+		// Clearcoat, sheen and anisotropy of the material rows in the path-traced BRDF (the formulas of PBR.glslh), so Diff views match the raster lobes.
+		bool PathTracerLobes = true;
+		// Transparent materials with transmission refract in the path tracer: smooth dielectric (Fresnel, Snell, total internal reflection) with Beer-Lambert absorption from the material's attenuation colour and distance. Shadow rays stay opaque.
+		bool PathTracerGlass = true;
+		// Subsurface materials (row Subsurface) random-walk part of their diffuse light through the closed mesh (mean free path 5 cm, albedo = subsurface colour, thickness 0..1 = how little goes through) instead of the raster lobe's wrap approximation.
+		bool PathTracerSubsurface = true;
+		// Global homogeneous fog in the path tracer (RayTracing: PathTraceCommon.glslh): extinction per metre (0 = off), scattering albedo, Henyey-Greenstein anisotropy g,
+		// and an optional sphere (radius 0 = unbounded) around FogCenter. Raster direct lighting and ray-traced transport share its extinction.
+		float PathTracerFogDensity = 0.0f;
+		glm::vec3 PathTracerFogAlbedo{ 1.0f };
+		float PathTracerFogAnisotropy = 0.0f;
+		float PathTracerFogRadius = 0.0f;
+		glm::vec3 PathTracerFogCenter{ 0.0f };
+		uint32_t RTGIBounces = 1;
+		// ReSTIR GI reuse for RTGI: pixels resample each other's indirect paths (previous frame, reprojected, plus neighbours) instead of using only their own path. Less noise per ray; biased (1/M normalisation, diffuse sample radiance), so opt-in.
+		bool RTGIReuse = false;
+		// Temporal blend: frames averaged into a pixel's estimate once the camera and scene hold still (the floor of the running-mean weight is 1 / this). 1 = no accumulation.
+		uint32_t RTGIHistoryLength = 32;
+		// Spatiotemporal denoiser for RTGI (SVGF-style, RayTracing/RTGI.cpp): reprojects the accumulated estimate instead of restarting it
+		// when the camera moves, tracks the variance and filters with a variance-guided a-trous. RTGIHistoryLength is its maximum age.
+		bool RTGIDenoiser = false;
+		// Half-resolution tracing and temporal denoising with a depth/normal-guided full-resolution resolve.
+		bool RTGIHalfResolution = false;
+		// 2..6 cascades; each level reaches 4x further
+		uint32_t RTGIRadianceCascadeLevels = 5;
+		// pixels between level-0 probes, 2..32
+		uint32_t RTGIRadianceCascadeSpacing = 8;
+		// world-space length of the level-0 ray interval in metres; level i ends at range * 4^i
+		float RTGIRadianceCascadeRange = 0.25f;
+		// Ray-traced reflections (RayTracing/RTGI.cpp, RTReflections.glsl): smooth surfaces add the reflection of the ray-traced scene to the raster frame, from the raster depth and G-buffer. RT-only.
+		bool EnableRTReflections = false;
+		// surfaces rougher than this keep the raster reflection
+		float RTReflectionRoughnessCutoff = 0.4f;
+		uint32_t RTReflectionRays = 2;
+		bool RTReflectionAdaptiveBudget = true;
+		bool RTReflectionDenoiser = true;
+		// A reflection ray that hits geometry replaces the raster environment reflection it would otherwise add to (no double count under a bright sky).
+		bool RTReflectionReplaceEnvironment = true;
+		// Ray-traced directional shadows (RayTracing/RTGI.cpp, RTShadows.glsl): deferred lighting reads a visibility mask traced from the raster depth/G-buffer instead of the cascade shadow maps. Soft by the light's angular radius. RT-only.
+		bool EnableRTShadows = false;
+		// the sun is about 0.27
+		float RTShadowAngularRadiusDegrees = 0.5f;
+		uint32_t RTShadowRays = 4;
+		bool EnableRTTranslucentShadows = false;
+		bool EnableRTCaustics = false;
+		uint32_t RTCausticPhotons = 65536;
+		bool EnableRTAreaLightShadows = false;
+		uint32_t RTAreaShadowRays = 8;
+		bool EnableRTContactShadows = false;
+		float RTContactShadowDistance = 0.6f;
+		bool EnableRTAmbientOcclusion = false;
+		float RTAmbientOcclusionRadius = 1.0f;
+		uint32_t RTAmbientOcclusionRays = 6;
+		// Realtime GI: a probe volume updated by ray queries every frame (RayTracing/RealtimeGI.cpp), read as indirect diffuse.
+		// RT-only and off by default. It stacks with lightmaps, so use one or the other.
+		bool EnableRealtimeGI = false;
+		uint32_t RealtimeGIRaysPerProbe = 64;
+		// Probe auto placement: grid spacing in metres (0 = the fixed 16x8x16 grid over the scene bounds); the dimensions follow the scene size
+		// (clamped to 2..64 per axis and 16384 probes) and probes found inside solid geometry are only refreshed now and then.
+		float RealtimeGIProbeSpacing = 0.0f;
+		bool RealtimeGIAdaptiveProbes = false;
+		uint32_t RealtimeGIBounces = 2;
+
+		bool operator==(const SceneRayTracingSettings&) const = default;
+
+		// f(file key, member, min, max) for every field; bools ignore the range. A new field goes here too.
+		template<typename F>
+		static void ForEachField(F&& f)
+		{
+			f("PathTracerFast", &SceneRayTracingSettings::PathTracerFast, 0.0f, 1.0f);
+			f("PathTracerReSTIRDI", &SceneRayTracingSettings::PathTracerReSTIRDI, 0.0f, 1.0f);
+			f("PathTracerPowerLightSampling", &SceneRayTracingSettings::PathTracerPowerLightSampling, 0.0f, 1.0f);
+			f("PathTracerSampleEmissiveMeshes", &SceneRayTracingSettings::PathTracerSampleEmissiveMeshes, 0.0f, 1.0f);
+			f("PathTracerMIS", &SceneRayTracingSettings::PathTracerMIS, 0.0f, 1.0f);
+			f("PathTracerAdaptiveThreshold", &SceneRayTracingSettings::PathTracerAdaptiveThreshold, 0.0f, 0.5f);
+			f("PathTracerRaySort", &SceneRayTracingSettings::PathTracerRaySort, 0.0f, 1.0f);
+			f("PathTracerShaderExecutionReordering", &SceneRayTracingSettings::PathTracerShaderExecutionReordering, 0.0f, 1.0f);
+			f("PathTracerLobes", &SceneRayTracingSettings::PathTracerLobes, 0.0f, 1.0f);
+			f("PathTracerGlass", &SceneRayTracingSettings::PathTracerGlass, 0.0f, 1.0f);
+			f("PathTracerSubsurface", &SceneRayTracingSettings::PathTracerSubsurface, 0.0f, 1.0f);
+			f("PathTracerFogDensity", &SceneRayTracingSettings::PathTracerFogDensity, 0.0f, 10.0f);
+			f("PathTracerFogAlbedo", &SceneRayTracingSettings::PathTracerFogAlbedo, 0.0f, 1.0f);
+			f("PathTracerFogAnisotropy", &SceneRayTracingSettings::PathTracerFogAnisotropy, -0.95f, 0.95f);
+			f("PathTracerFogRadius", &SceneRayTracingSettings::PathTracerFogRadius, 0.0f, 1000.0f);
+			f("PathTracerFogCenter", &SceneRayTracingSettings::PathTracerFogCenter, -1000000000.0f, 1000000000.0f);
+			f("RTGIBounces", &SceneRayTracingSettings::RTGIBounces, 1.0f, 4.0f);
+			f("RTGIReuse", &SceneRayTracingSettings::RTGIReuse, 0.0f, 1.0f);
+			f("RTGIHistoryLength", &SceneRayTracingSettings::RTGIHistoryLength, 1.0f, 256.0f);
+			f("RTGIDenoiser", &SceneRayTracingSettings::RTGIDenoiser, 0.0f, 1.0f);
+			f("RTGIHalfResolution", &SceneRayTracingSettings::RTGIHalfResolution, 0.0f, 1.0f);
+			f("RTGIRadianceCascadeLevels", &SceneRayTracingSettings::RTGIRadianceCascadeLevels, 2.0f, 6.0f);
+			f("RTGIRadianceCascadeSpacing", &SceneRayTracingSettings::RTGIRadianceCascadeSpacing, 2.0f, 32.0f);
+			f("RTGIRadianceCascadeRange", &SceneRayTracingSettings::RTGIRadianceCascadeRange, 0.01f, 10.0f);
+			f("EnableRTReflections", &SceneRayTracingSettings::EnableRTReflections, 0.0f, 1.0f);
+			f("RTReflectionRoughnessCutoff", &SceneRayTracingSettings::RTReflectionRoughnessCutoff, 0.0f, 1.0f);
+			f("RTReflectionRays", &SceneRayTracingSettings::RTReflectionRays, 1.0f, 16.0f);
+			f("RTReflectionAdaptiveBudget", &SceneRayTracingSettings::RTReflectionAdaptiveBudget, 0.0f, 1.0f);
+			f("RTReflectionDenoiser", &SceneRayTracingSettings::RTReflectionDenoiser, 0.0f, 1.0f);
+			f("RTReflectionReplaceEnvironment", &SceneRayTracingSettings::RTReflectionReplaceEnvironment, 0.0f, 1.0f);
+			f("EnableRTShadows", &SceneRayTracingSettings::EnableRTShadows, 0.0f, 1.0f);
+			f("RTShadowAngularRadiusDegrees", &SceneRayTracingSettings::RTShadowAngularRadiusDegrees, 0.0f, 30.0f);
+			f("RTShadowRays", &SceneRayTracingSettings::RTShadowRays, 1.0f, 64.0f);
+			f("EnableRTTranslucentShadows", &SceneRayTracingSettings::EnableRTTranslucentShadows, 0.0f, 1.0f);
+			f("EnableRTCaustics", &SceneRayTracingSettings::EnableRTCaustics, 0.0f, 1.0f);
+			f("RTCausticPhotons", &SceneRayTracingSettings::RTCausticPhotons, 4096.0f, 262144.0f);
+			f("EnableRTAreaLightShadows", &SceneRayTracingSettings::EnableRTAreaLightShadows, 0.0f, 1.0f);
+			f("RTAreaShadowRays", &SceneRayTracingSettings::RTAreaShadowRays, 1.0f, 32.0f);
+			f("EnableRTContactShadows", &SceneRayTracingSettings::EnableRTContactShadows, 0.0f, 1.0f);
+			f("RTContactShadowDistance", &SceneRayTracingSettings::RTContactShadowDistance, 0.01f, 10.0f);
+			f("EnableRTAmbientOcclusion", &SceneRayTracingSettings::EnableRTAmbientOcclusion, 0.0f, 1.0f);
+			f("RTAmbientOcclusionRadius", &SceneRayTracingSettings::RTAmbientOcclusionRadius, 0.01f, 25.0f);
+			f("RTAmbientOcclusionRays", &SceneRayTracingSettings::RTAmbientOcclusionRays, 1.0f, 16.0f);
+			f("EnableRealtimeGI", &SceneRayTracingSettings::EnableRealtimeGI, 0.0f, 1.0f);
+			f("RealtimeGIRaysPerProbe", &SceneRayTracingSettings::RealtimeGIRaysPerProbe, 8.0f, 128.0f);
+			f("RealtimeGIProbeSpacing", &SceneRayTracingSettings::RealtimeGIProbeSpacing, 0.0f, 10.0f);
+			f("RealtimeGIAdaptiveProbes", &SceneRayTracingSettings::RealtimeGIAdaptiveProbes, 0.0f, 1.0f);
+			f("RealtimeGIBounces", &SceneRayTracingSettings::RealtimeGIBounces, 1.0f, 4.0f);
+		}
+	};
+
 	class Scene : public Asset
 	{
 	public:
@@ -110,6 +250,8 @@ namespace Lux {
 		const ScenePathTracingSettings& GetPathTracingSettings() const { return m_PathTracingSettings; }
 		SceneRayTracedGISettings& GetRayTracedGISettings() { return m_RayTracedGISettings; }
 		const SceneRayTracedGISettings& GetRayTracedGISettings() const { return m_RayTracedGISettings; }
+		SceneRayTracingSettings& GetRayTracingSettings() { return m_RayTracingSettings; }
+		const SceneRayTracingSettings& GetRayTracingSettings() const { return m_RayTracingSettings; }
 
 		// The Sound Banks this scene loads before it starts playing and unloads when it stops.
 		const std::vector<AssetHandle>& GetSoundBanks() const { return m_SoundBanks; }
@@ -436,6 +578,7 @@ namespace Lux {
 		PostProcessSettings m_PostProcessSettings;
 		ScenePathTracingSettings m_PathTracingSettings;
 		SceneRayTracedGISettings m_RayTracedGISettings;
+		SceneRayTracingSettings m_RayTracingSettings;
 		std::vector<AssetHandle> m_SoundBanks;
 
 		bool m_IsRunning = false;

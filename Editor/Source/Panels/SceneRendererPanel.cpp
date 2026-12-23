@@ -735,6 +735,9 @@ namespace Lux {
 						if (m_LastRTTimings[i] > 0.0f)
 							ImGui::TextWrapped("%s %.3f ms GPU", timingLabels[i].second, m_LastRTTimings[i]);
 				}
+				// What this card changes is saved into the scene at its end, except by the Diff buttons (debug setups).
+				const SceneRayTracingSettings rayTracingBefore = options;
+				bool diffSetup = false;
 				ImGuiEx::BeginPropertyGrid(2, ImGui::GetFontSize() * 14.0f, ImGui::GetFontSize() * 28.0f);
 				if (const uint32_t compiling = RHIDevice::WarmingPipelineCount(); compiling > 0)
 				{
@@ -946,6 +949,7 @@ namespace Lux {
 				{
 					options.EnablePathTracer = true;
 					options.PathTracerDiffHeatmap = true;
+					diffSetup = true;
 					options.EnableRTGI = true;
 					options.EnableLightmaps = false;
 					options.EnableRealtimeGI = false;
@@ -967,6 +971,7 @@ namespace Lux {
 				{
 					options.EnablePathTracer = true;
 					options.PathTracerDiffHeatmap = true;
+					diffSetup = true;
 					options.EnableRealtimeGI = true;
 					options.EnableLightmaps = false;
 				}
@@ -1007,6 +1012,20 @@ namespace Lux {
 					options.EnablePathTracer = true;
 					options.PathTracerDiffHeatmap = true;
 					options.EnableLightmaps = true;
+				}
+				if (m_Scene && !diffSetup)
+				{
+					bool changed = false;
+					SceneRayTracingSettings::ForEachField([&](const char*, auto member, float, float)
+					{
+						if (options.*member != rayTracingBefore.*member)
+						{
+							m_Scene->GetRayTracingSettings().*member = options.*member;
+							changed = true;
+						}
+					});
+					if (changed)
+						EditorStack::Get().MarkSceneEdited("Ray Tracing Settings");
 				}
 			}
 			EndSettingsCard();

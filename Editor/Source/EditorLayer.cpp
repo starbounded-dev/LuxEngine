@@ -6141,6 +6141,7 @@ namespace Lux {
 		const std::string* meta = command.MetaChanged ? &(undo ? command.MetaBefore : command.MetaAfter) : nullptr;
 		const auto pathTracing = m_EditorScene ? m_EditorScene->GetPathTracingSettings() : ScenePathTracingSettings{};
 		const auto rayTracedGI = m_EditorScene ? m_EditorScene->GetRayTracedGISettings() : SceneRayTracedGISettings{};
+		const auto rayTracing = m_EditorScene ? m_EditorScene->GetRayTracingSettings() : SceneRayTracingSettings{};
 
 		if (!m_EditorScene || !SceneSerializer(m_EditorScene).ApplyEntitySnapshots(meta, targets))
 		{
@@ -6148,7 +6149,8 @@ namespace Lux {
 			RestoreSceneState(m_BaselineMeta, m_BaselineEntities);
 			return;
 		}
-		if (m_SceneRenderer && (pathTracing != m_EditorScene->GetPathTracingSettings() || rayTracedGI != m_EditorScene->GetRayTracedGISettings()))
+		if (m_SceneRenderer && (pathTracing != m_EditorScene->GetPathTracingSettings() || rayTracedGI != m_EditorScene->GetRayTracedGISettings()
+			|| rayTracing != m_EditorScene->GetRayTracingSettings()))
 			m_SceneRenderer->ApplySceneRayTracingSettings();
 
 #ifdef LUX_DEBUG

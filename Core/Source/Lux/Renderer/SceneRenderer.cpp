@@ -648,6 +648,7 @@ namespace Lux {
 		m_Options.EnableRTGI = gi.Enabled;
 		m_Options.RTGINRD = gi.UseNRD;
 		m_Options.RTGIRadianceCascades = gi.RadianceCascades;
+		static_cast<SceneRayTracingSettings&>(m_Options) = m_Scene ? m_Scene->GetRayTracingSettings() : SceneRayTracingSettings{};
 	}
 
 	void SceneRenderer::InitOptions()
