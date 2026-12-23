@@ -5183,7 +5183,7 @@ namespace Lux {
 					});
 				}
 
-				if (ImGuiEx::Property("Light Size", firstComponent.LightSize, 0.01f, 0.0f, 10.0f))
+				if (ImGuiEx::Property("Sun Size (degrees)", firstComponent.LightSize, 0.01f, 0.0f, 10.0f))
 				{
 					ApplyToSelection<DirectionalLightComponent>(m_Context, selectedEntities, [&firstComponent](DirectionalLightComponent& component, Entity)
 					{
