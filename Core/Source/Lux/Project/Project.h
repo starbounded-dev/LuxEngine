@@ -128,6 +128,9 @@ namespace Lux
 		bool EnableVariableRateShading = true;
 		bool EnableMeshShaders = true;
 		bool EnableAsyncCompute = true;
+		bool EnableMergedDraws = false;       // one multi-draw across meshes (shared geometry pool)
+		bool EnableGPUAnimatedCulling = false;
+		bool EnableGPUPicking = false;        // editor: a click reads the object ID buffer
 		bool EnableGTAO = true;
 		bool GTAOBentNormals = false;
 		int GTAODenoisePasses = 3;

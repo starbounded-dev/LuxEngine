@@ -1287,6 +1287,9 @@ namespace Lux {
 		m_Options.EnableVariableRateShading = settings.EnableVariableRateShading;
 		m_Options.EnableMeshShaders = settings.EnableMeshShaders;
 		m_Options.EnableAsyncCompute = settings.EnableAsyncCompute;
+		m_Options.EnableMergedDraws = settings.EnableMergedDraws;
+		m_Options.EnableGPUAnimatedCulling = settings.EnableGPUAnimatedCulling;
+		m_Options.EnableGPUPicking = settings.EnableGPUPicking;
 		m_Options.EnableGTAO = settings.EnableGTAO;
 		m_Options.GTAOBentNormals = settings.GTAOBentNormals;
 		m_Options.GTAODenoisePasses = settings.GTAODenoisePasses;
@@ -1394,6 +1397,9 @@ namespace Lux {
 		settings.EnableVariableRateShading = m_Options.EnableVariableRateShading;
 		settings.EnableMeshShaders = m_Options.EnableMeshShaders;
 		settings.EnableAsyncCompute = m_Options.EnableAsyncCompute;
+		settings.EnableMergedDraws = m_Options.EnableMergedDraws;
+		settings.EnableGPUAnimatedCulling = m_Options.EnableGPUAnimatedCulling;
+		settings.EnableGPUPicking = m_Options.EnableGPUPicking;
 		settings.EnableGTAO = m_Options.EnableGTAO;
 		settings.GTAOBentNormals = m_Options.GTAOBentNormals;
 		settings.GTAODenoisePasses = m_Options.GTAODenoisePasses;
@@ -11803,6 +11809,42 @@ namespace Lux {
 	{
 		// Same packed RG32UI target as the material IDs (object ID in .y).
 		return m_GeometryPassFramebuffer ? m_GeometryPassFramebuffer->GetImage(3) : nullptr;
+	}
+
+	std::shared_ptr<SceneRenderer::PickRequest> SceneRenderer::RequestPick(glm::vec2 uv) const
+	{
+		Ref<Image2D> image = GetGeometryObjectIDOutput();
+		if (!image)
+			return nullptr;
+		auto request = std::make_shared<PickRequest>();
+		// shortcut: copies the whole ID target and waits for it, once per click; copy one texel if a click ever hitches.
+		Renderer::Submit([image, uv, request]() mutable
+			{
+				Buffer pixels;
+				image->CopyToHostBuffer(pixels);
+				const ImageSpecification& spec = image->GetSpecification();
+				const uint32_t x = std::min(static_cast<uint32_t>(uv.x * spec.Width), spec.Width - 1);
+				const uint32_t y = std::min(static_cast<uint32_t>(uv.y * spec.Height), spec.Height - 1);
+				const uint64_t offset = (static_cast<uint64_t>(y) * spec.Width + x) * sizeof(glm::uvec2);
+				if (offset + sizeof(glm::uvec2) <= pixels.Size)
+					request->ObjectID = pixels.As<glm::uvec2>()[offset / sizeof(glm::uvec2)].y;
+				pixels.Release();
+				request->Done = true;
+			});
+		return request;
+	}
+
+	UUID SceneRenderer::FindPickedEntity(uint32_t objectID) const
+	{
+		if (objectID && m_SubmittedRenderScene)
+		{
+			for (const StaticMeshRenderProxy* proxy : m_SubmittedRenderScene->GetStaticMeshProxies())
+			{
+				if (proxy && proxy->PrimitiveID == objectID)
+					return proxy->EntityID;
+			}
+		}
+		return 0;
 	}
 
 	Ref<Image2D> SceneRenderer::GetFinalPassImage()

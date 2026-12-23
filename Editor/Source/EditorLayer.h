@@ -107,6 +107,11 @@ namespace Lux
 		std::string GetPerformanceReadout() const;
 		void UI_ViewportPerformanceHUD();
 		Entity CastMousePick();
+		// GPU picking: a click asks the renderer and applies the answer when it arrives.
+		bool RequestGPUPick();
+		void ApplyGPUPick();
+		std::shared_ptr<SceneRenderer::PickRequest> m_PendingPick;
+		Entity m_PickFallback;
 		void AcceptTextureLibraryMaterial(Entity entity, std::optional<uint32_t> slot);
 		bool UpdateTilePainting();
 		// View and (unreversed) projection of the camera the viewport is rendering through.

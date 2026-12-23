@@ -433,7 +433,7 @@ namespace Lux {
 		}
 
 		// ---- Quality & Performance -----------------------------------------------------------
-		if (CardHasMatch(query, "Quality Performance", { "Frustum Culling", "Occlusion Culling", "Occlusion Depth Bias", "Occlusion Bounds Scale", "GPU Driven Indirect", "Mesh LODs", "LOD Distance Scale", "Mesh Shaders", "Variable Rate Shading", "Render Scale", "Fixed Render Width", "Fixed Render Height", "Dynamic Min Scale", "Dynamic Max Scale", "Target GPU ms", "Texture Mip Bias", "Distance Mip Bias", "Mip Bias Start", "Mip Bias End", "Mip Bias Max" }))
+		if (CardHasMatch(query, "Quality Performance", { "Frustum Culling", "Occlusion Culling", "Occlusion Depth Bias", "Occlusion Bounds Scale", "GPU Driven Indirect", "Mesh LODs", "LOD Distance Scale", "Mesh Shaders", "Merged Draws", "GPU Animated Culling", "GPU Picking", "Variable Rate Shading", "Render Scale", "Fixed Render Width", "Fixed Render Height", "Dynamic Min Scale", "Dynamic Max Scale", "Target GPU ms", "Texture Mip Bias", "Distance Mip Bias", "Mip Bias Start", "Mip Bias End", "Mip Bias Max" }))
 		{
 			if (BeginSettingsCard("card_quality", LUX_ICON_TACHOMETER, "Quality & Performance", m_CardQuality, searching))
 			{
@@ -457,6 +457,9 @@ namespace Lux {
 						projectSettingsChanged = true;
 					}
 				}
+				projectSettingsChanged |= toggle("Merged Draws", options.EnableMergedDraws, "Draw different meshes with one multi-draw: their geometry is copied into a shared pool (more video memory). Pays off with many distinct meshes.");
+				projectSettingsChanged |= toggle("GPU Animated Culling", options.EnableGPUAnimatedCulling, "The GPU tests which animated meshes are visible and skins only those. Pays off with large crowds. Off while ray tracing is on.");
+				projectSettingsChanged |= toggle("GPU Picking", options.EnableGPUPicking, "A click in the viewport reads the object under the cursor from the GPU instead of casting a ray on the CPU. Editor only.");
 				if (Renderer::SupportsMeshShaders())
 				{
 					projectSettingsChanged |= toggle("Mesh Shaders", options.EnableMeshShaders, "Cull small triangle groups in the depth prepass on compatible GPUs. Skinned scenes use indexed draws.");

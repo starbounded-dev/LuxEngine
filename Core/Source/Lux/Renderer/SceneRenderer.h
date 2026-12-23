@@ -514,6 +514,9 @@ namespace Lux {
 		// default while the cross-queue path is brought up one pass at a time;
 		// nothing submits async until a pass is wired to honor this flag.
 		bool  EnableAsyncCompute = true;
+		bool  EnableMergedDraws = false;
+		bool  EnableGPUAnimatedCulling = false;
+		bool  EnableGPUPicking = false;
 		RenderResolutionScaleMode ResolutionScaleMode = RenderResolutionScaleMode::Native;
 		// Only meaningful for RenderResolutionScaleMode::FixedResolution.
 		uint32_t FixedRenderWidth = 1920;
@@ -1724,6 +1727,18 @@ namespace Lux {
 		Ref<Image2D> GetGeometryMetalRoughOutput() const;
 		Ref<Image2D> GetGeometryMaterialIDOutput() const;
 		Ref<Image2D> GetGeometryObjectIDOutput() const;
+	public:
+		// GPU picking: the answer arrives a frame later. ObjectID 0: no mesh under that pixel.
+		struct PickRequest
+		{
+			std::atomic<bool> Done{ false };
+			uint32_t ObjectID = 0;
+		};
+		// uv: 0..1 across the rendered image, from its top left. Main thread.
+		std::shared_ptr<PickRequest> RequestPick(glm::vec2 uv) const;
+		// The entity behind an ObjectID of the last submitted scene; 0 when none.
+		UUID FindPickedEntity(uint32_t objectID) const;
+	private:
 		void CreateHZBPassMaterials();
 		void CreatePreIntegrationPassMaterials();
 		void CreatePreConvolutionPassMaterials();

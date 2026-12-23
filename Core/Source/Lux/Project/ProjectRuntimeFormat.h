@@ -14,6 +14,7 @@ namespace Lux
 		struct FileHeader
 		{
 			char Header[4] = { 'L', 'P', 'R', 'J' };
+			// 34: merged draws, GPU animated culling and GPU picking close the scene-renderer block
 			// 33: async cluster scheduling closes the scene-renderer block
 			// 32: the sorting layers (ID and name, in draw order) close the file
 			// 31: the paths of Sounds and Sound Banks (script lookups by path) close the file
@@ -33,7 +34,7 @@ namespace Lux
 			// 17: explicit AudioBankManifest follows the unchanged fixed ProjectInfo block
 			// 16: GTAO slice/step sample counts
 			// 15: removed all temporal settings (TAA, SMAA T2x, GTAO/SSR accumulation)
-			uint32_t Version = 33;
+			uint32_t Version = 34;
 		};
 
 		struct Audio

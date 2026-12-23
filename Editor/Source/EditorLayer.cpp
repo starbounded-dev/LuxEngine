@@ -1200,6 +1200,7 @@ namespace Lux {
 
 		// Before the early-out below: presence should still reflect "no project open".
 		UpdateDiscordPresence();
+		ApplyGPUPick();
 		if (auto textureLibrary = m_PanelManager->GetPanel<TextureLibraryPanel>("TextureLibraryPanel"))
 			textureLibrary->Update();
 
@@ -3105,7 +3106,7 @@ namespace Lux {
 			const bool paintingTiles = m_TilePalettePanel && m_SceneState == SceneState::Edit && m_TilePalettePanel->IsPainting();
 			if (m_EditorViewport && m_EditorViewport->IsHovered() && !paintingTiles && !ImGuizmo::IsOver() && !Input::IsKeyPressed(Key::LeftAlt))
 			{
-				if (m_SceneHierarchyPanel)
+				if (m_SceneHierarchyPanel && !RequestGPUPick())
 					m_SceneHierarchyPanel->SetSelectedEntity(CastMousePick());
 			}
 		}
@@ -3196,6 +3197,44 @@ namespace Lux {
 			if (component.StaticMesh == mesh && SceneHierarchyPanel::ApplyMaterial(component, material, slot))
 				EditorStack::Get().MarkEntitiesEdited({ id }, "Apply texture library material");
 		});
+	}
+
+	bool EditorLayer::RequestGPUPick()
+	{
+		if (!m_ActiveScene || !m_EditorViewport)
+			return false;
+		Ref<SceneRenderer> renderer = m_EditorViewport->GetSceneRenderer();
+		if (!renderer || !renderer->GetOptions().EnableGPUPicking)
+			return false;
+		const glm::vec2* bounds = m_EditorViewport->GetImageBounds();
+		const glm::vec2 size = bounds[1] - bounds[0];
+		if (size.x <= 1.0f || size.y <= 1.0f)
+			return false;
+		const glm::vec2 uv = (glm::vec2(Input::GetMouseX(), Input::GetMouseY()) - bounds[0]) / size;
+		if (uv.x < 0.0f || uv.y < 0.0f || uv.x >= 1.0f || uv.y >= 1.0f)
+			return false;
+		// What the ID buffer does not hold (sprites, text, icons, glass) keeps the CPU ray, taken now with this click's camera.
+		m_PickFallback = CastMousePick();
+		m_PendingPick = renderer->RequestPick(uv);
+		return m_PendingPick != nullptr;
+	}
+
+	void EditorLayer::ApplyGPUPick()
+	{
+		if (!m_PendingPick || !m_PendingPick->Done)
+			return;
+		const uint32_t id = m_PendingPick->ObjectID;
+		m_PendingPick.reset();
+		Entity picked = m_PickFallback;
+		m_PickFallback = {};
+		Ref<SceneRenderer> renderer = m_EditorViewport ? m_EditorViewport->GetSceneRenderer() : nullptr;
+		if (id && renderer && m_ActiveScene)
+		{
+			if (Entity entity = m_ActiveScene->TryGetEntityWithUUID(renderer->FindPickedEntity(id)))
+				picked = entity;
+		}
+		if (m_SceneHierarchyPanel && (!picked || picked.GetScene() == m_ActiveScene.Raw()))
+			m_SceneHierarchyPanel->SetSelectedEntity(picked);
 	}
 
 	Entity EditorLayer::CastMousePick()
