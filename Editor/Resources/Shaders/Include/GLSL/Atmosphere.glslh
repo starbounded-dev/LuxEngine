@@ -121,3 +121,18 @@ float CornetteShanksPhase(float cosTheta)
 	float denominator = 1.0 + g * g - 2.0 * g * cosTheta;
 	return 3.0 / (8.0 * PI) * (1.0 - g * g) * (1.0 + cosTheta * cosTheta) / ((2.0 + g * g) * denominator * sqrt(denominator));
 }
+
+// The sun's disc as seen along `direction`, which the sky cube map does not hold. `edge` is the softening width in sun radii.
+vec3 AtmosphereSunDisc(vec3 direction, vec3 sunDirection, float turbidity, float discRadiance, float edge)
+{
+	// The real sun is 0.267 degrees in radius. Slightly larger reads better at game resolutions.
+	// Chord length equals the angle at this size and, unlike acos of a dot product, keeps its precision.
+	float sunAngle = distance(direction, sunDirection) / radians(0.35);
+	if (discRadiance <= 0.0 || sunAngle >= 1.0 + edge)
+		return vec3(0.0);
+	float coverage = 1.0 - smoothstep(1.0 - edge, 1.0 + edge, sunAngle);
+	float limb = 0.4 + 0.6 * sqrt(max(1.0 - sunAngle * sunAngle, 0.0));
+	float aboveGround = AtmosphereDistanceToGround(ATMOSPHERE_VIEW_HEIGHT, direction.y) < 0.0 ? 1.0 : 0.0;
+	return AtmosphereSunTransmittance(ATMOSPHERE_VIEW_HEIGHT, direction.y, AtmosphereHaze(turbidity))
+		* (discRadiance * coverage * limb * aboveGround);
+}

@@ -109,7 +109,7 @@ vec4 PTSampleMapped(uint index, uint mode, vec2 uv, vec2 uvX, vec2 uvY, vec2 uvZ
 }
 
 
-const float PI = 3.14159265359;
+#include <Atmosphere.glslh> // PI, and the sun disc of a generated sky
 const float MIN_ALPHA = 0.0064;
 const float PT_DIELECTRIC_SMOOTH_ROUGHNESS = 0.05;
 // No next-event sample competes with an emitter hit after this scattering event.
@@ -792,6 +792,7 @@ vec3 Environment(vec3 d)
 }
 
 // ---- environment importance sampling -------------------------------------------------------------
+const uint FLAG_SUN_DISC = 4096u; // generated sky seen by the camera: SkyRadiance.rgb = towards the sun, GroundRadiance.x = turbidity, .y = disc radiance
 const uint FLAG_ENV_SAMPLING = 1024u; // next-event estimation toward the environment map, MIS-weighted against BSDF misses
 layout(set = 1, binding = 77) uniform textureCube u_PTEnvironmentLuminance; // EnvironmentLuminance.glsl
 
@@ -1635,6 +1636,10 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 				environmentWeight = PowerHeuristic(prevPdf, environmentPdf);
 			}
 			radiance += throughput * Environment(dir) * environmentWeight;
+			// The directional light already lights surfaces; only the camera ray sees the disc itself.
+			if (bounce == 0u && (u_Push.Counts.y & FLAG_SUN_DISC) != 0u)
+				radiance += throughput * u_Push.SkyRadiance.a * AtmosphereSunDisc(PTRotateAboutY(u_Push.GroundRadiance.a, dir),
+					u_Push.SkyRadiance.rgb, u_Push.GroundRadiance.x, u_Push.GroundRadiance.y, 0.1);
 			alive = false;
 			break;
 		}

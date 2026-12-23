@@ -21,6 +21,9 @@ namespace Lux {
 		{
 			glm::vec3 SunDirection{ 0.0f, 1.0f, 0.0f }; // towards the sun, before the sky's own rotation
 			float Turbidity = 2.0f;
+
+			// Far below the real sun, which would swamp bloom, and still the brightest thing on screen by a wide margin.
+			static constexpr float DiscRadiance = 150.0f;
 		};
 
 		Ref<TextureCube> RadianceMap;
