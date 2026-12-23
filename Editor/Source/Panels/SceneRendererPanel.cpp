@@ -775,19 +775,19 @@ namespace Lux {
 						}
 					}
 				}
-				toggle("Uniform Environment (furnace test)", options.PathTracerUniformEnvironment);
-				toggle("Diff vs Raster (heat map)", options.PathTracerDiffHeatmap);
+				toggle("Uniform Environment (furnace test)", options.PathTracerUniformEnvironment, "Testing aid: lights the scene with a plain white sky to check that materials neither gain nor lose energy.");
+				toggle("Diff vs Raster (heat map)", options.PathTracerDiffHeatmap, "Colours each pixel by how much the normal renderer differs from the path tracer.");
 				if (match("Diff Scale"))
-					ImGuiEx::Property("Diff Scale", options.PathTracerDiffScale, 0.01f, 0.01f, 1.0f);
+					ImGuiEx::Property("Diff Scale", options.PathTracerDiffScale, 0.01f, 0.01f, 1.0f, "Error shown as the hottest colour of the diff heat map.");
 				if (match("Diff Peak (HDR)"))
-					ImGuiEx::Property("Diff Peak (HDR)", options.PathTracerDiffPeak, 0.1f, 1.0f, 64.0f);
-				if (match("Max Bounces") && ImGuiEx::Property("Max Bounces", options.PathTracerMaxBounces, 1u, 16u) && pathTracing)
+					ImGuiEx::Property("Diff Peak (HDR)", options.PathTracerDiffPeak, 0.1f, 1.0f, 64.0f, "Brightness at which the diff stops counting, so bright areas are compared too.");
+				if (match("Max Bounces") && ImGuiEx::Property("Max Bounces", options.PathTracerMaxBounces, 1u, 16u, "How many times a light path can bounce. More bounces brighten indoor scenes and cost more.") && pathTracing)
 				{
 					pathTracing->MaxBounces = options.PathTracerMaxBounces;
 					pathTracing->Quality = options.PathTracerQuality = PathTraceQuality::Match(options.PathTracerMaxBounces, options.PathTracerTargetSamples, options.PathTracerFireflyClamp);
 					sceneSettingsChanged = true;
 				}
-				if (match("Target Samples") && ImGuiEx::Property("Target Samples", options.PathTracerTargetSamples, 1u, 65536u) && pathTracing)
+				if (match("Target Samples") && ImGuiEx::Property("Target Samples", options.PathTracerTargetSamples, 1u, 65536u, "Samples per pixel after which the image is finished and stops refining.") && pathTracing)
 				{
 					pathTracing->TargetSamples = options.PathTracerTargetSamples;
 					pathTracing->Quality = options.PathTracerQuality = PathTraceQuality::Match(options.PathTracerMaxBounces, options.PathTracerTargetSamples, options.PathTracerFireflyClamp);
@@ -801,7 +801,7 @@ namespace Lux {
 					sceneSettingsChanged = true;
 				}
 				ImGui::BeginDisabled(!options.EnablePathTracer);
-				toggle("Pause Accumulation", options.PathTracerPaused);
+				toggle("Pause Accumulation", options.PathTracerPaused, "Freezes the image as it is.");
 				ImGui::EndDisabled();
 				toggle("Fast Path Tracing", options.PathTracerFast, "Trace one pixel in each 4 by 4 block per frame and reconstruct the rest from geometry and previous frames. Dark areas take time to settle.");
 				if (match("DLSS Ray Reconstruction"))
@@ -825,7 +825,7 @@ namespace Lux {
 				toggle("Sample Emissive Meshes", options.PathTracerSampleEmissiveMeshes, "Include glowing triangles as direct light sources. Use MIS or ReSTIR DI.");
 				toggle("Multiple Importance Sampling", options.PathTracerMIS, "Combine directions sampled from lights and materials to reduce bright outliers.");
 				if (match("Adaptive Threshold"))
-					ImGuiEx::Property("Adaptive Threshold", options.PathTracerAdaptiveThreshold, 0.005f, 0.0f, 0.5f);
+					ImGuiEx::Property("Adaptive Threshold", options.PathTracerAdaptiveThreshold, 0.005f, 0.0f, 0.5f, "Stops sampling pixels whose noise is below this level. Zero samples every pixel.");
 				toggle("Sample Count Heat Map", options.PathTracerSampleHeatmap, "Show which pixels have received the most samples.");
 				toggle("ReSTIR DI (biased)", options.PathTracerReSTIRDI, "Reuse direct light candidates across pixels and frames. Helps scenes with many lights but can bias brightness. Works with Fast Path Tracing.");
 				toggle("Ray Sorting (experimental, slower)", options.PathTracerRaySort, "Group similar rays for more coherent GPU work. Sorting costs time and memory and can reduce FPS. Uses the full tracer.");
@@ -837,9 +837,9 @@ namespace Lux {
 				if (match("Fog Density"))
 					ImGuiEx::Property("Fog Density", options.PathTracerFogDensity, 0.01f, 0.0f, 10.0f, "Extinction per unit distance for direct lighting and ray-traced transport.");
 				if (match("Fog Albedo"))
-					ImGuiEx::PropertyColor("Fog Albedo", options.PathTracerFogAlbedo);
+					ImGuiEx::PropertyColor("Fog Albedo", options.PathTracerFogAlbedo, "Colour of the light the fog scatters.");
 				if (match("Fog Anisotropy"))
-					ImGuiEx::Property("Fog Anisotropy", options.PathTracerFogAnisotropy, 0.01f, -0.95f, 0.95f);
+					ImGuiEx::Property("Fog Anisotropy", options.PathTracerFogAnisotropy, 0.01f, -0.95f, 0.95f, "Positive values scatter light forward, negative values back toward the source.");
 				if (match("Fog Radius"))
 					ImGuiEx::Property("Fog Radius", options.PathTracerFogRadius, 0.1f, 0.0f, 1000.0f, "Sphere radius in world units. Zero selects unbounded fog.");
 				if (match("Fog Center"))
@@ -908,7 +908,7 @@ namespace Lux {
 				}
 				toggle("Ray-Traced Reflections", options.EnableRTReflections, "Trace reflected rays to include objects outside the camera view.");
 				if (match("Reflection Roughness Cutoff"))
-					ImGuiEx::Property("Reflection Roughness Cutoff", options.RTReflectionRoughnessCutoff, 0.01f, 0.0f, 1.0f);
+					ImGuiEx::Property("Reflection Roughness Cutoff", options.RTReflectionRoughnessCutoff, 0.01f, 0.0f, 1.0f, "Surfaces rougher than this use the cheaper sky and probe reflections.");
 				if (match("Reflection Rays"))
 					ImGuiEx::Property("Reflection Rays", options.RTReflectionRays, 1u, 16u, "Maximum rays per rough surface pixel.");
 				toggle("Adaptive Reflection Rays", options.RTReflectionAdaptiveBudget, "Vary ray count with surface roughness to save work on smooth reflections.");
@@ -918,22 +918,22 @@ namespace Lux {
 				toggle("RT Translucent Shadows", options.EnableRTTranslucentShadows, "Allow translucent objects to transmit light into shadows.");
 				toggle("RT Caustics", options.EnableRTCaustics, "Trace focused light patterns produced by glass.");
 				if (match("Caustic Photons"))
-					ImGuiEx::Property("Caustic Photons", options.RTCausticPhotons, 4096u, 262144u);
+					ImGuiEx::Property("Caustic Photons", options.RTCausticPhotons, 4096u, 262144u, "Photons traced to draw the bright patterns glass focuses on surfaces.");
 				toggle("RT Area-Light Shadows", options.EnableRTAreaLightShadows, "Sample visibility across an extended light source for soft shadows.");
 				if (match("Area Shadow Rays"))
-					ImGuiEx::Property("Area Shadow Rays", options.RTAreaShadowRays, 1u, 32u);
+					ImGuiEx::Property("Area Shadow Rays", options.RTAreaShadowRays, 1u, 32u, "Rays per pixel for soft shadows from area lights. More is smoother and slower.");
 				toggle("RT Contact Shadows", options.EnableRTContactShadows, "Trace short rays near surfaces to anchor small details.");
 				if (match("Contact Shadow Distance"))
-					ImGuiEx::Property("Contact Shadow Distance", options.RTContactShadowDistance, 0.01f, 0.01f, 10.0f);
+					ImGuiEx::Property("Contact Shadow Distance", options.RTContactShadowDistance, 0.01f, 0.01f, 10.0f, "Length in metres of the short contact shadow rays.");
 				toggle("RT Ambient Occlusion", options.EnableRTAmbientOcclusion, "Darken crevices where nearby geometry blocks ambient light.");
 				if (match("Ambient Occlusion Radius"))
-					ImGuiEx::Property("Ambient Occlusion Radius", options.RTAmbientOcclusionRadius, 0.02f, 0.01f, 25.0f);
+					ImGuiEx::Property("Ambient Occlusion Radius", options.RTAmbientOcclusionRadius, 0.02f, 0.01f, 25.0f, "Distance within which geometry darkens a surface.");
 				if (match("Ambient Occlusion Rays"))
-					ImGuiEx::Property("Ambient Occlusion Rays", options.RTAmbientOcclusionRays, 1u, 16u);
+					ImGuiEx::Property("Ambient Occlusion Rays", options.RTAmbientOcclusionRays, 1u, 16u, "Rays per pixel for ambient occlusion. More is smoother and slower.");
 				if (match("Shadow Light Radius"))
-					ImGuiEx::Property("Shadow Light Radius", options.RTShadowAngularRadiusDegrees, 0.05f, 0.0f, 30.0f);
+					ImGuiEx::Property("Shadow Light Radius", options.RTShadowAngularRadiusDegrees, 0.05f, 0.0f, 30.0f, "Angular size of the sun in degrees. Larger values give softer shadows.");
 				if (match("Shadow Rays"))
-					ImGuiEx::Property("Shadow Rays", options.RTShadowRays, 1u, 64u);
+					ImGuiEx::Property("Shadow Rays", options.RTShadowRays, 1u, 64u, "Rays per pixel for sun shadows. More is smoother and slower.");
 				toggle("Compact BLASes", options.RTCompactBLAS, "Reduce memory used by per-mesh ray tracing structures at an extra build cost.");
 				toggle("Refit Skinned BLASes", options.RTRefitSkinned, "Update acceleration bounds for deformed meshes without rebuilding the entire tree.");
 				toggle("Refit TLAS", options.RTUpdateTLAS, "Update the scene acceleration structure as instances move.");
@@ -952,12 +952,12 @@ namespace Lux {
 				ImGuiEx::BeginPropertyGrid(2, ImGui::GetFontSize() * 14.0f, ImGui::GetFontSize() * 28.0f);
 				toggle("Realtime GI", options.EnableRealtimeGI, "Sample indirect light at points in space called probes and interpolate between them.");
 				if (match("GI Rays Per Probe"))
-					ImGuiEx::Property("GI Rays Per Probe", options.RealtimeGIRaysPerProbe, 8u, 128u);
+					ImGuiEx::Property("GI Rays Per Probe", options.RealtimeGIRaysPerProbe, 8u, 128u, "A light probe is a point that stores the light arriving there. More rays make it steadier and cost more.");
 				if (match("Probe Spacing"))
-					ImGuiEx::Property("Probe Spacing", options.RealtimeGIProbeSpacing, 0.05f, 0.0f, 10.0f);
+					ImGuiEx::Property("Probe Spacing", options.RealtimeGIProbeSpacing, 0.05f, 0.0f, 10.0f, "Distance between light probes. Zero picks it from the scene size.");
 				toggle("Adaptive Probe Placement", options.RealtimeGIAdaptiveProbes, "Adjust probe positions to better capture nearby surfaces.");
 				if (match("GI Bounces"))
-					ImGuiEx::Property("GI Bounces", options.RealtimeGIBounces, 1u, 4u);
+					ImGuiEx::Property("GI Bounces", options.RealtimeGIBounces, 1u, 4u, "How many times indirect light bounces between surfaces for the probes.");
 				ImGuiEx::EndPropertyGrid();
 				if (match("Diff Realtime GI") && ImGui::Button("Diff Realtime GI", ImVec2(-FLT_MIN, 0.0f)) && m_Context)
 				{
