@@ -74,7 +74,11 @@ void main()
 		const float sigma = 6.0 * (ownLum + 0.02) / sqrt(max(centre.a, 1.0));
 		const int radius = first && centre.a < 4.0 ? 3 : (centre.a < PTF_FADE_START ? 2 : 1);
 		vec3 sum = vec3(0.0);
-		float weightSum = 0.0, sampleSum = 0.0;
+		float weightSum = 0.0;
+		// Limit an isolated bright neighbour before it spreads to an entire block.
+		// Keep the original samples intact for accumulation and final convergence.
+		vec3 peakContribution = vec3(0.0);
+		float peakWeight = 0.0, peakLum = 0.0;
 		for (int y = -radius; y <= radius; y++)
 		{
 			for (int x = -radius; x <= radius; x++)
@@ -107,8 +111,20 @@ void main()
 				const float weight = facing * exp(-falloff);
 				sum += tap.rgb * (weight * tap.a);
 				weightSum += weight * tap.a;
-				sampleSum += weight * tap.a;
+				if (first && !sky && centre.a < PTF_KEEP_EDGES && weight > 0.05 && Lum(tap.rgb) > peakLum)
+				{
+					peakLum = Lum(tap.rgb);
+					peakWeight = weight * tap.a;
+					peakContribution = tap.rgb * peakWeight;
+				}
 			}
+		}
+		if (peakWeight > 0.0 && weightSum - peakWeight > 2.0 && peakLum > Lum(own))
+		{
+			float others = max(0.0, Lum(sum - peakContribution)) / (weightSum - peakWeight);
+			float limit = 4.0 * (max(others, Lum(own)) + 0.01);
+			float confidence = 1.0 - smoothstep(8.0, PTF_KEEP_EDGES, centre.a);
+			sum -= peakContribution * (confidence * max(0.0, 1.0 - limit / peakLum));
 		}
 		if (centre.a > 0.0)
 		{
@@ -118,13 +134,12 @@ void main()
 				kept *= min(1.0, 4.0 * (Lum(sum / weightSum) + 0.01) / max(Lum(own), 1e-6));
 			sum += kept * centre.a;
 			weightSum += centre.a;
-			sampleSum += centre.a;
 		}
 		if (weightSum > 1e-6)
 		{
 			result = mix(sum / weightSum, own, smoothstep(PTF_FADE_START, PTF_FADE_END, centre.a));
 			// Never let the filter's reach look like convergence: only a pixel's own samples reach the pass-through count.
-			samples = max(centre.a, min(sampleSum, PTF_FADE_START));
+			samples = max(centre.a, min(weightSum, PTF_FADE_START));
 		}
 	}
 

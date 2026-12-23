@@ -78,6 +78,7 @@ namespace Lux {
 		std::vector<std::string> DeviceExtensions;
 		bool EnableValidation = false;
 		bool FragmentStorageAtomics = false;
+		uint32_t MaxIndirectDraws = 1;
 	};
 
 	// The NRI device. It wraps the VkDevice that VulkanDevice creates (so Aftermath and the
@@ -110,6 +111,7 @@ namespace Lux {
 		static bool SupportsRayQuery();
 		static bool SupportsShaderExecutionReordering();
 		static bool SupportsFragmentStorageAtomics();
+		static uint32_t MaxIndirectDraws();
 
 		// The persistent pipeline cache (Vulkan VkPipelineCache through NRI), loaded from
 		// FileSystem::GetPersistentStoragePath()/PipelineCache at Init. Pass it as the "cache" of every

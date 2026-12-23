@@ -1420,7 +1420,7 @@ namespace Lux {
 			}
 
 			Particles::State* state = GetOrCreateParticleState(entity, component.PlayOnAwake || editorPreview);
-			Particles::Step(*state, component.Settings, GetWorldSpaceTransformMatrix(entity), static_cast<float>(ts));
+			Particles::Step(*state, component.Settings, GetWorldSpaceTransformMatrix(entity), static_cast<float>(ts), true);
 		}
 
 		// A system that lost its component or its entity leaves nothing behind.
@@ -4074,6 +4074,8 @@ namespace Lux {
 			batch.Texture = AssetManager::GetAsset<Texture2D>(particles.Texture);
 			batch.BlendMode = particles.Settings.BlendMode;
 			batch.SoftDistance = particles.Settings.SoftDistance;
+			if (found->second.Ballistic)
+				batch.Motion = glm::vec4(found->second.Acceleration, Particles::FixedStep);
 			const glm::mat4 world = GetWorldSpaceTransformMatrix(owner);
 			Particles::Fill(found->second, particles.Settings, world, viewPosition, batch.Instances);
 			batches.push_back({ glm::length(glm::vec3(world[3]) - viewPosition), std::move(batch) });

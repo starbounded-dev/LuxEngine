@@ -802,9 +802,6 @@ namespace Lux {
 		FramebufferSpecification fbSpec;
 		// Attachment 0: RGBA colour output shown in viewport
 		// Attachment 1: Depth
-		// NOTE: Entity ID picking (RED_INTEGER attachment + ReadPixel) is not yet
-		// supported by Framebuffer in this engine. m_HoveredEntity is cleared every
-		// frame until that infrastructure is added.
 		fbSpec.Attachments = { ImageFormat::RGBA32F, ImageFormat::Depth };
 		fbSpec.Width = 1280;
 		fbSpec.Height = 720;
@@ -1523,6 +1520,8 @@ namespace Lux {
 			m_FocusSceneViewRequested = false;
 		}
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{ 0, 0 });
+		if (m_GoldenCapture)
+			m_GoldenCapture->PrepareScenePanel();
 		const bool viewportReady = m_EditorViewport && m_EditorViewport->BeginImGui(&open);
 		if (m_EditorViewport)
 		{
@@ -1588,10 +1587,6 @@ namespace Lux {
 				}
 
 				const bool paintingTiles = UpdateTilePainting();
-				if (m_EditorViewport->IsHovered() && !paintingTiles)
-					m_HoveredEntity = CastMousePick();
-				else
-					m_HoveredEntity = {};
 
 				UI_ViewportPerformanceHUD();
 				UI_AcousticMaterialLegend();
@@ -3110,9 +3105,8 @@ namespace Lux {
 			const bool paintingTiles = m_TilePalettePanel && m_SceneState == SceneState::Edit && m_TilePalettePanel->IsPainting();
 			if (m_EditorViewport && m_EditorViewport->IsHovered() && !paintingTiles && !ImGuizmo::IsOver() && !Input::IsKeyPressed(Key::LeftAlt))
 			{
-				m_HoveredEntity = CastMousePick();
 				if (m_SceneHierarchyPanel)
-					m_SceneHierarchyPanel->SetSelectedEntity(m_HoveredEntity);
+					m_SceneHierarchyPanel->SetSelectedEntity(CastMousePick());
 			}
 		}
 		return false;
@@ -6088,9 +6082,6 @@ namespace Lux {
 			return;
 		}
 #endif
-
-		// Entity handles into the patched entities are stale; selection is restored by UUID.
-		m_HoveredEntity = {};
 
 		// The restore itself is not a user edit — clear any signal/pending it might have raised.
 		m_UndoCommitPending = false;

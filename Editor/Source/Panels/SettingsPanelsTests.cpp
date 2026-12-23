@@ -351,6 +351,29 @@ namespace Lux
 							"Scene View diagnostic overlays overlapped");
 				}
 			}
+			// Drive the same panel-size input as a splitter drag, including a pause while held.
+			auto panelFrame = [&](float width, bool held)
+			{
+				io.AddMouseButtonEvent(ImGuiMouseButton_Left, held);
+				ImGui::NewFrame();
+				ImGui::SetNextWindowSize({width, 500.0f});
+				m_EditorViewport->BeginImGui();
+				m_EditorViewport->EndImGui();
+				ImGui::Render();
+				return m_EditorViewport->GetOutputSize();
+			};
+			const glm::uvec2 initial = m_EditorViewport->GetOutputSize();
+			for (int width = 900; width >= 600; width -= 5)
+				Require(panelFrame((float)width, true) == initial, "Splitter drag resized GPU targets");
+			Require(panelFrame(600.0f, true) == initial, "Paused splitter drag resized GPU targets");
+			const auto released = panelFrame(600.0f, false);
+			Require(released != initial && released == glm::uvec2(glm::round(m_EditorViewport->GetSize())),
+					"Splitter release missed the final panel size");
+			Require(panelFrame(700.0f, false) == released && panelFrame(750.0f, false) == released,
+					"Native resize committed intermediate sizes");
+			Require(panelFrame(750.0f, false) != released, "Native resize never settled");
+			m_EditorViewport->SetSize({1180.0f, 672.0f});
+			Require(m_EditorViewport->GetOutputSize() == glm::uvec2(1180, 672), "Capture size was deferred");
 			m_EditorViewport->Hide();
 			Require(m_EditorViewport->GetPlatformViewportID() == 0 &&
 						!m_EditorViewport->PrepareOverlay({0.0f, 0.0f}),

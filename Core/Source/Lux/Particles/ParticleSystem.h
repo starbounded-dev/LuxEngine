@@ -150,6 +150,10 @@ namespace Lux::Particles
 		std::vector<float> StartSize;
 		std::vector<uint32_t> FrameSeed;    // picks the frame in Random mode
 
+		// Ballistic billboards keep launch data until a setting changes.
+		bool Ballistic = false;
+		glm::vec3 Acceleration{ 0.0f };
+
 		uint64_t Rng = 0;
 		float Time = 0.0f;           // seconds into the emitter's duration
 		float StepRemainder = 0.0f;  // time not yet covered by a fixed step
@@ -172,7 +176,7 @@ namespace Lux::Particles
 	void Clear(State& state);
 
 	// Advances by dt seconds in fixed steps (a long frame is cut to 0.25 s). `emitter` is the emitter's world matrix.
-	void Step(State& state, const Settings& settings, const glm::mat4& emitter, float dt);
+	void Step(State& state, const Settings& settings, const glm::mat4& emitter, float dt, bool gpuBillboards = false);
 
 	// Starts releasing again, from the start of the emitter's duration when it had stopped or a one-shot had ended, and
 	// resumes a paused system.

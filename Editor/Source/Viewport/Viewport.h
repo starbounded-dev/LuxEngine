@@ -104,12 +104,11 @@ namespace Lux
 			return true;
 		}
 
-		// The panel in physical pixels. ImGui lays out in window units, which on Wayland with display
-		// scaling are logical: a 1280-unit panel on a 150% display covers 1920 pixels.
+		// Physical output requested from the renderer. The panel can change size independently
+		// during a drag, with UpdateImageBounds fitting the current render into the live panel.
 		glm::uvec2 GetOutputSize() const
 		{
-			const glm::vec2 pixels = glm::round(m_Size * m_FramebufferScale);
-			return { (uint32_t)glm::max(1.0f, pixels.x), (uint32_t)glm::max(1.0f, pixels.y) };
+			return m_OutputSize;
 		}
 
 		// Resolution the scene is actually rendered at. Matches the panel's pixels unless the
@@ -149,12 +148,25 @@ namespace Lux
 			// Avoid propagating zero-sized dock/drag transitions into the renderer.
 			const ImVec2 viewportPanelSize = ImGui::GetContentRegionAvail();
 			if (viewportPanelSize.x > 1.0f && viewportPanelSize.y > 1.0f)
+			{
 				m_Size = { viewportPanelSize.x, viewportPanelSize.y };
 
-			// Per ImGui viewport, so a panel dragged onto a monitor with a different scale follows it.
-			const ImVec2 framebufferScale = ImGui::GetWindowViewport()->FramebufferScale;
-			if (framebufferScale.x > 0.0f && framebufferScale.y > 0.0f)
-				m_FramebufferScale = { framebufferScale.x, framebufferScale.y };
+				// Each new extent replaces an entire set of GPU targets. Older sets stay alive
+				// until their frames retire. Commit once on splitter release, or on a repeated
+				// extent for native window resizes where ImGui may never see the mouse press.
+				// Match ImGui's draw data when the backend supplies only the global scale.
+				ImVec2 scale = ImGui::GetWindowViewport()->FramebufferScale;
+				if (scale.x <= 0.0f || scale.y <= 0.0f)
+					scale = ImGui::GetIO().DisplayFramebufferScale;
+				if (scale.x > 0.0f && scale.y > 0.0f)
+				{
+					const glm::uvec2 pixels = PhysicalSize(m_Size * glm::vec2(scale.x, scale.y));
+					if (m_LastPanelPixels.x == 0 || ImGui::IsMouseReleased(ImGuiMouseButton_Left) ||
+						(!ImGui::IsMouseDown(ImGuiMouseButton_Left) && pixels == m_LastPanelPixels))
+						m_OutputSize = pixels;
+					m_LastPanelPixels = pixels;
+				}
+			}
 
 			UpdateImageBounds();
 
@@ -180,7 +192,8 @@ namespace Lux
 		void SetSize(const glm::vec2& size)
 		{
 			m_Size = size;
-			m_FramebufferScale = { 1.0f, 1.0f };
+			m_OutputSize = PhysicalSize(size);
+			m_LastPanelPixels = {};
 		}
 
 		Ref<Framebuffer> GetFramebuffer() const { return m_Framebuffer; }
@@ -263,6 +276,11 @@ namespace Lux
 		bool IsSelectedWireframeMode() const { return m_DisplayMode == DisplayMode::SelectedWireframe; }
 
 	private:
+		static glm::uvec2 PhysicalSize(const glm::vec2& size)
+		{
+			return glm::uvec2(glm::max(glm::round(size), glm::vec2(1.0f)));
+		}
+
 		// Fit the render aspect inside the panel and centre it, so a render whose aspect differs
 		// from the panel is letterboxed instead of stretched. Aspects that match produce the full
 		// panel rect and no bars, which is the usual case.
@@ -297,7 +315,8 @@ namespace Lux
 		Ref<SceneRenderer> m_Renderer;
 		EditorCamera m_Camera;
 		glm::vec2 m_Size = { 0.0f, 0.0f };          // window units
-		glm::vec2 m_FramebufferScale = { 1.0f, 1.0f }; // pixels per window unit
+		glm::uvec2 m_OutputSize = { 1, 1 };
+		glm::uvec2 m_LastPanelPixels = {};
 		glm::vec2 m_Bounds[2] = {};
 		glm::vec2 m_ImageBounds[2] = {};
 		bool m_Focused = false;

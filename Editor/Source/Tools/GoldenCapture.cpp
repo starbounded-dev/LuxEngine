@@ -147,7 +147,7 @@ namespace Lux {
 			{ "PTHeat", &SceneRendererOptions::PathTracerSampleHeatmap },
 		};
 
-		constexpr std::string_view k_SpecialOptions[] = { "Bloom", "DOF", "Colliders", "PCSS", "MoveEntities", "MoveStop", "Quality", "Select", "Attach", "PathTracerSamples", "PathTracerBounces", "PathTracerQuality", "BakeLightmaps", "DiffPeak", "PTAdaptive", "PTFireflyClamp", "PTStepAtFrame", "PTRawHDR", "RTGIHistory", "RTGIFullResolutionAtFrame", "PrimaryCamera", "CameraSway", "CameraOrbit", "CameraVisit", "CameraWalk", "TextureStreamingBudget", "PosePulse", "PTFog", "PTFurnaceL", "PTDebug", "GIProbeSpacing", "RTReflRays", "RCLevels", "RCSpacing", "RCRange", "WindowCycle", "AutoUnwrap", "AutoUnwrapAsset", "TexLibFetch", "TexLibCached", "GTAOOff", "ReloadShader" };
+		constexpr std::string_view k_SpecialOptions[] = { "Bloom", "DOF", "Colliders", "PCSS", "MoveEntities", "MoveStop", "MoveHalfway", "Quality", "Select", "Attach", "PathTracerSamples", "PathTracerBounces", "PathTracerQuality", "BakeLightmaps", "DiffPeak", "PTAdaptive", "PTFireflyClamp", "PTStepAtFrame", "PTRawHDR", "RTGIHistory", "RTGIFullResolutionAtFrame", "PrimaryCamera", "CameraSway", "CameraOrbit", "CameraVisit", "CameraWalk", "TextureStreamingBudget", "PosePulse", "PTFog", "PTFurnaceL", "PTDebug", "GIProbeSpacing", "RTReflRays", "RCLevels", "RCSpacing", "RCRange", "WindowCycle", "AutoUnwrap", "AutoUnwrapAsset", "TexLibFetch", "TexLibCached", "GTAOOff", "ReloadShader" };
 
 		bool IsKnownOption(std::string_view name)
 		{
@@ -237,6 +237,8 @@ namespace Lux {
 		}
 
 		m_MinFrames = GetEnvUInt("LUX_GOLDEN_FRAME", m_MinFrames);
+		m_PanelCycles = GetEnvUInt("LUX_GOLDEN_PANEL_CYCLES", 0);
+		m_VaryPanelSizes = ParseBool(GetEnv("LUX_GOLDEN_VARY_PANEL_SIZES"));
 		m_IdleFramesRequired = GetEnvUInt("LUX_GOLDEN_IDLE_FRAMES", m_IdleFramesRequired);
 		m_TimeoutFrames = GetEnvUInt("LUX_GOLDEN_TIMEOUT", m_TimeoutFrames);
 		m_PerfFrames = GetEnvUInt("LUX_GOLDEN_PERF_FRAMES", m_PerfFrames);
@@ -514,8 +516,45 @@ namespace Lux {
 		}
 	}
 
+	// Exercise the real ImGui panel and its render targets instead of pinning a synthetic
+	// render size. Each cycle shrinks and expands the panel, with time for GPU retirement.
+	static constexpr uint32_t k_DragFrames = 20;
+	static constexpr uint32_t k_LegFrames = 60;
+
+	void GoldenCapture::PrepareScenePanel() const
+	{
+		if (!m_PanelCycles || m_Stage != Stage::WarmUp)
+			return;
+
+		const uint32_t leg = m_PanelFrame / k_LegFrames;
+		const uint32_t step = m_PanelFrame % k_LegFrames;
+		const float progress = (float)std::min(step, k_DragFrames) / (float)k_DragFrames;
+		// Sweep different small extents to catch caches keyed by size. Always return
+		// to the same large extent so the settled memory samples remain comparable.
+		const float amplitude = m_VaryPanelSizes ? 0.5f + (float)((leg / 2) % 101) / 100.0f : 1.0f;
+		const float shrink = amplitude * (leg % 2 == 0 ? progress : 1.0f - progress);
+		const ImGuiViewport* main = ImGui::GetMainViewport();
+		ImGui::SetNextWindowViewport(main->ID);
+		ImGui::SetNextWindowDockID(0);
+		ImGui::SetNextWindowPos({ main->Pos.x + 10.0f, main->Pos.y + 40.0f });
+		ImGui::SetNextWindowSize({ m_Size.x * (1.0f - 0.30f * shrink), m_Size.y * (1.0f - 0.25f * shrink) + ImGui::GetFrameHeight() });
+	}
+
 	void GoldenCapture::ConfigureViewport(Viewport& viewport)
 	{
+		if (m_PanelCycles && m_Stage == Stage::WarmUp)
+		{
+			const glm::uvec2 output = viewport.GetOutputSize();
+			const uint32_t step = m_PanelFrame % k_LegFrames;
+			if (m_PanelFrame && ((step == k_DragFrames) != (output != m_PreviousOutput)))
+			{
+				Finish(false, std::format("unexpected panel resize at frame {} ({}x{} -> {}x{})",
+					m_PanelFrame, m_PreviousOutput.x, m_PreviousOutput.y, output.x, output.y));
+				return;
+			}
+			m_PreviousOutput = output;
+			return;
+		}
 		viewport.SetSize({ (float)m_Size.x, (float)m_Size.y });
 	}
 
@@ -918,6 +957,35 @@ namespace Lux {
 					++m_CompilingFrames;
 				const uint32_t timedFrames = m_SceneFrames - std::min(m_SceneFrames, m_CompilingFrames);
 				const bool rendererReady = m_IdleFrames >= m_IdleFramesRequired && renderer && renderer->IsReady() && !compilingInBackground;
+				if (m_PanelCycles && m_PanelFrame / (2 * k_LegFrames) < m_PanelCycles)
+				{
+					if (!m_PanelFrame && !rendererReady)
+					{
+						if (timedFrames >= m_TimeoutFrames)
+							Finish(false, "scene not ready for panel resize test");
+						break;
+					}
+					const uint32_t step = m_PanelFrame % k_LegFrames;
+					if (step == 0 || step == k_DragFrames || step == k_DragFrames + 2 || step == k_LegFrames - 1)
+					{
+						const auto memory = Renderer::GetGPUMemoryStats();
+						const auto& stats = renderer->GetStatistics().MemoryStats;
+						const uint32_t samples = renderer->GetPathTraceSampleCount();
+						LUX_CORE_INFO_TAG("Editor", "[PanelCycle] frame={} size={}x{} samples={} used={} budget={} targets={} textures={} buffers={}",
+							m_PanelFrame, renderer->GetViewportWidth(), renderer->GetViewportHeight(), samples,
+							memory.Used, memory.TotalAvailable, stats.RenderTargetBytes, stats.TextureBytes, stats.BufferBytes);
+						if (step == k_LegFrames - 1 && m_Options.contains("PathTracer") && ParseBool(m_Options.at("PathTracer")) && !samples)
+						{
+							Finish(false, "path tracer produced no samples after resize");
+							break;
+						}
+					}
+					++m_PanelFrame;
+					const uint32_t next = m_PanelFrame % k_LegFrames;
+					if (next == 1 || next == k_DragFrames)
+						ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, next == 1);
+					break;
+				}
 				const bool lightmapReady = m_LightmapBakeSamples == 0 || m_LightmapBakeCompleted;
 				if (!lightmapReady && m_LightmapBakeStarted && rendererReady && !renderer->IsLightmapBaking())
 				{
@@ -931,16 +999,17 @@ namespace Lux {
 					m_LightmapBakeCompleted = true;
 				}
 
-				// With MoveEntities, capture only on a frame rendered at the loop's start (the original pose).
-				const bool atRestPose = m_MoveEntityCount == 0 || m_MovePhase == 0;
+				// Match the same pose during motion and after the static shadow cache takes over.
+				const uint32_t capturePhase = m_Options.contains("MoveHalfway") && ParseBool(m_Options.at("MoveHalfway")) ? k_MovePeriod / 2 : 0;
+				const bool atCapturePose = m_MoveEntityCount == 0 || m_MovePhase == capturePhase;
 				const bool textureReady = (!m_Options.contains("TexLibFetch") && !m_Options.contains("TexLibCached")) || m_TextureFixtureApplied;
 				const bool canCapture = (!m_Play || m_AudioVerified) && m_SceneFrames >= m_MinFrames && rendererReady && lightmapReady && textureReady;
 				if (m_MoveEntityCount > 0 && m_MoveStopFrames > 0)
 				{
-					// MoveStop: stop on a rest-pose frame, then capture exactly MoveStop frames later.
+					// Stop at the requested pose, then capture exactly MoveStop frames later.
 					if (m_MoveStopped)
 						m_FramesSinceMoveStop++;
-					else if (canCapture && atRestPose)
+					else if (canCapture && atCapturePose)
 						m_MoveStopped = true;
 
 					if (m_MoveStopped && m_FramesSinceMoveStop == m_MoveStopFrames)
@@ -955,7 +1024,7 @@ namespace Lux {
 					}
 					break;
 				}
-				if (canCapture && atRestPose)
+				if (canCapture && atCapturePose)
 				{
 					m_ReadyAfterFrames = m_SceneFrames;
 					RequestReadback(renderer);
@@ -1090,6 +1159,12 @@ namespace Lux {
 		m_PathTraceSamples = renderer.GetPathTraceSampleCount();
 
 		m_GPUTime += stats.TotalGPUTime;
+#ifndef LUX_DIST
+		// SceneRenderer counts mesh draw-list entries, excluding shadow and full-screen passes.
+		m_MeshDraws += stats.DrawCalls;
+		m_IndirectMeshDraws += stats.IndirectDraws;
+		m_MeshInstances += stats.Instances;
+#endif
 		m_CPUTime += stats.TotalCPUTime;
 		m_MainThreadWorkTime += timers.MainThreadWorkTime;
 		m_RenderThreadWorkTime += timers.RenderThreadWorkTime;
@@ -1162,6 +1237,10 @@ namespace Lux {
 		json += std::format("  \"gpuStats\": {},\n", SummarizeSamples(m_GPUSamples));
 		json += std::format("  \"frames\": {},\n", m_PerfSamples);
 		json += std::format("  \"pathTraceSamples\": {},\n", m_PathTraceSamples);
+#ifndef LUX_DIST
+		json += std::format("  \"meshListsPerFrame\": {{ \"draws\": {:.2f}, \"indirect\": {:.2f}, \"instances\": {:.2f} }},\n",
+			m_MeshDraws / samples, m_IndirectMeshDraws / samples, m_MeshInstances / samples);
+#endif
 		json += std::format("  \"frameMs\": {:.4f},\n", m_FrameTime / samples);
 		json += std::format("  \"gpuMs\": {:.4f},\n", m_GPUTime / samples);
 		json += std::format("  \"sceneRendererCpuMs\": {:.4f},\n", m_CPUTime / samples);

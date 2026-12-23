@@ -1,82 +1,88 @@
 @echo off
-rem Runs the editor, first making sure the build is current (the Windows counterpart of Linux-Run.sh).
-rem
-rem   scripts\Win-Run.bat                    prompts for a configuration
-rem   scripts\Win-Run.bat release            non-interactive (debug / release / dist)
-rem   scripts\Win-Run.bat debug -foo         extra arguments are forwarded to Editor.exe
-rem   set LUX_SKIP_BUILD=1                   skip the rebuild check and run what is built
-rem
-rem The build is MSBuild over Lux.sln, found through vswhere; it only recompiles what changed.
-rem Run scripts\Win-GenProjects.bat first on a fresh checkout, and again after adding a source file.
-
+rem Build and run the editor. Usage: Win-Run.bat [debug^|debug-as^|release^|dist] [editor arguments]
+rem Set LUX_SKIP_BUILD to run an existing build without rebuilding.
 setlocal
-set "LUX_DIR=%~dp0.."
-for %%I in ("%LUX_DIR%") do set "LUX_DIR=%%~fI"
+if not defined LUX_DIR for %%I in ("%~dp0..") do set "LUX_DIR=%%~fI"
 
-set "SELF=%~nx0"
-set "CONFIG=%~1"
-if "%CONFIG%"=="" (
-	echo Select build configuration:
-	echo   1^) Debug
-	echo   2^) Release
-	echo   3^) Dist
-	set /p "CHOICE=Choice [1-3]: "
-) else (
-	shift
-)
-if "%CONFIG%"=="" (
-	if "%CHOICE%"=="1" set "CONFIG=Debug"
-	if "%CHOICE%"=="2" set "CONFIG=Release"
-	if "%CHOICE%"=="3" set "CONFIG=Dist"
-)
-if /i "%CONFIG%"=="debug" set "CONFIG=Debug"
-if /i "%CONFIG%"=="release" set "CONFIG=Release"
-if /i "%CONFIG%"=="dist" set "CONFIG=Dist"
-if "%CONFIG%"=="Debug" goto config_ok
-if "%CONFIG%"=="Release" goto config_ok
-if "%CONFIG%"=="Dist" goto config_ok
-echo Unknown configuration "%CONFIG%". Usage: %SELF% [debug^|release^|dist] [editor arguments]
+if defined BUILD_CONFIG goto validate_config
+if not "%~1"=="" goto argument_config
+echo Select build configuration:
+echo   1^) Debug
+echo   2^) Release
+echo   3^) Dist
+echo   4^) Debug-AS
+set /p "CHOICE=Choice [1-4]: "
+if "%CHOICE%"=="1" set "BUILD_CONFIG=Debug"
+if "%CHOICE%"=="2" set "BUILD_CONFIG=Release"
+if "%CHOICE%"=="3" set "BUILD_CONFIG=Dist"
+if "%CHOICE%"=="4" set "BUILD_CONFIG=Debug-AS"
+goto validate_config
+
+:argument_config
+set "BUILD_CONFIG=%~1"
+shift
+:validate_config
+if /i "%BUILD_CONFIG%"=="debug" set "BUILD_CONFIG=Debug"
+if /i "%BUILD_CONFIG%"=="debug-as" set "BUILD_CONFIG=Debug-AS"
+if /i "%BUILD_CONFIG%"=="release" set "BUILD_CONFIG=Release"
+if /i "%BUILD_CONFIG%"=="dist" set "BUILD_CONFIG=Dist"
+if "%BUILD_CONFIG%"=="Debug" goto config_ok
+if "%BUILD_CONFIG%"=="Debug-AS" goto config_ok
+if "%BUILD_CONFIG%"=="Release" goto config_ok
+if "%BUILD_CONFIG%"=="Dist" goto config_ok
+echo Invalid configuration. Use debug, debug-as, release, or dist.
 exit /b 1
-:config_ok
 
-rem Messages that print paths stay outside parenthesised blocks: cmd expands a block's variables
-rem before parsing it, so a path such as "Program Files (x86)" would break the block.
-if defined LUX_SKIP_BUILD goto build_done
+:config_ok
+set "EDITOR_EXE=%LUX_DIR%\bin\%BUILD_CONFIG%-windows-x86_64\Editor\Editor.exe"
+if defined LUX_SKIP_BUILD goto launch
 
 set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
-if exist "%VSWHERE%" goto vswhere_ok
-echo vswhere.exe not found. Install Visual Studio with the C++ build tools, or set LUX_SKIP_BUILD=1.
+if not exist "%VSWHERE%" goto missing_msbuild
+for /f "usebackq delims=" %%I in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find MSBuild\Current\Bin\MSBuild.exe`) do set "MSBUILD=%%I"
+if not defined MSBUILD goto missing_msbuild
+
+pushd "%LUX_DIR%\scripts" || exit /b 1
+python Win-GenProjects.py --last
+if errorlevel 1 goto generation_failed
+for /f "delims=" %%I in ('python -c "import BuildOptions; print(BuildOptions.load_config().get('generator') or 'vs2022')"') do set "GENERATOR=%%I"
+popd
+set "SOLUTION=%LUX_DIR%\Lux.sln"
+if "%GENERATOR%"=="vs2026" set "SOLUTION=%LUX_DIR%\Lux.slnx"
+
+rem The solution includes managed projects and native dependencies. Dist excludes the editor
+rem from the default solution build, so build that project explicitly afterwards.
+"%MSBUILD%" "%SOLUTION%" /restore /m /nologo /v:minimal "/p:Configuration=%BUILD_CONFIG%" "/p:Platform=Mixed Platforms"
+if errorlevel 1 exit /b 1
+if not "%BUILD_CONFIG%"=="Dist" goto launch
+"%MSBUILD%" "%LUX_DIR%\Editor\Editor.vcxproj" /m /nologo /v:minimal "/p:Configuration=%BUILD_CONFIG%" /p:Platform=x64 "/p:SolutionDir=%LUX_DIR%\.\"
+if errorlevel 1 exit /b 1
+goto launch
+
+:generation_failed
+popd
+echo Project generation failed.
 exit /b 1
-:vswhere_ok
 
-set "MSBUILD="
-for /f "usebackq delims=" %%P in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find MSBuild\**\Bin\MSBuild.exe`) do if not defined MSBUILD set "MSBUILD=%%P"
-if defined MSBUILD goto msbuild_ok
-echo MSBuild.exe not found. Install the Visual Studio C++ build tools, or set LUX_SKIP_BUILD=1.
+:missing_msbuild
+echo Visual Studio C++ build tools and MSBuild were not found. Run scripts\Setup.bat after installing them.
 exit /b 1
-:msbuild_ok
 
-if not exist "%LUX_DIR%\Lux.sln" (
-	echo Lux.sln not found. Run scripts\Win-GenProjects.bat first.
-	exit /b 1
-)
-echo Building %CONFIG% ...
-"%MSBUILD%" "%LUX_DIR%\Lux.sln" /m /nologo /v:minimal "/p:Configuration=%CONFIG%" "/p:Platform=Mixed Platforms"
-if errorlevel 1 (
-	echo Build failed.
-	exit /b 1
-)
-:build_done
+:launch
+if not exist "%EDITOR_EXE%" goto missing_editor
+set "EDITOR_ARGS="
+:collect_args
+if "%~1"=="" goto run_editor
+set "EDITOR_ARGS=%EDITOR_ARGS% %1"
+shift
+goto collect_args
+:run_editor
+pushd "%LUX_DIR%\Editor" || exit /b 1
+"%EDITOR_EXE%" %EDITOR_ARGS%
+set "RESULT=%ERRORLEVEL%"
+popd
+exit /b %RESULT%
 
-set "EDITOR_EXE=%LUX_DIR%\bin\%CONFIG%-windows-x86_64\Editor\Editor.exe"
-if exist "%EDITOR_EXE%" goto editor_ok
-echo %EDITOR_EXE% not found. Build the %CONFIG% configuration first.
+:missing_editor
+echo Editor executable not found: %EDITOR_EXE%
 exit /b 1
-:editor_ok
-
-rem The remaining arguments go to the editor. The Vulkan SDK is only needed to build, and the validation
-rem layer in Debug finds it through the SDK's own registry entries.
-cd /d "%LUX_DIR%\Editor"
-"%EDITOR_EXE%" %1 %2 %3 %4 %5 %6 %7 %8 %9
-set "EXIT_CODE=%ERRORLEVEL%"
-endlocal & exit /b %EXIT_CODE%

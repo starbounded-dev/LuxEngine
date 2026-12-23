@@ -83,6 +83,7 @@ namespace Lux {
 		void OnIdleTick();
 		// Call before Viewport::SyncSceneViewport: pins the render resolution.
 		void ConfigureViewport(Viewport& viewport);
+		void PrepareScenePanel() const;
 		// Call after the editor applied its per-frame renderer options, before rendering.
 		void ConfigureFrame(Scene& scene, EditorCamera& camera, SceneRenderer& renderer);
 		// Call after the frame's render work has been submitted.
@@ -143,6 +144,10 @@ namespace Lux {
 		std::filesystem::path m_ScenePath;
 		std::string m_Name;
 		glm::uvec2 m_Size = { 1280, 720 };
+		uint32_t m_PanelCycles = 0;
+		bool m_VaryPanelSizes = false;
+		uint32_t m_PanelFrame = 0;
+		glm::uvec2 m_PreviousOutput = {};
 		uint32_t m_MinFrames = 300;
 		uint32_t m_IdleFramesRequired = 60;
 		uint32_t m_TimeoutFrames = 6000;
@@ -207,6 +212,11 @@ namespace Lux {
 		std::vector<std::pair<UUID, glm::vec3>> m_MovedEntities;
 
 		double m_GPUTime = 0.0;
+#ifndef LUX_DIST
+		uint64_t m_MeshDraws = 0;
+		uint64_t m_IndirectMeshDraws = 0;
+		uint64_t m_MeshInstances = 0;
+#endif
 		double m_CPUTime = 0.0;
 		double m_MainThreadWorkTime = 0.0;
 		double m_RenderThreadWorkTime = 0.0;

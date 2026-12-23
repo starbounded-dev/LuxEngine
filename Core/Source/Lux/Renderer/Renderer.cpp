@@ -1621,7 +1621,7 @@ namespace Lux {
 			});
 	}
 
-	void Renderer::RenderInstancedGeometry(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<Pipeline> pipeline, Ref<Material> material, Ref<VertexBuffer> vertexBuffer, Ref<IndexBuffer> indexBuffer, Ref<VertexBuffer> instanceBuffer, uint32_t indexCount, uint32_t firstInstance, uint32_t instanceCount, const glm::vec4& constants)
+	void Renderer::RenderInstancedGeometry(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<Pipeline> pipeline, Ref<Material> material, Ref<VertexBuffer> vertexBuffer, Ref<IndexBuffer> indexBuffer, Ref<VertexBuffer> instanceBuffer, uint32_t indexCount, uint32_t firstInstance, uint32_t instanceCount, const std::array<glm::vec4, 2>& constants)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		Renderer::Submit([renderCommandBuffer, pipeline, material, vertexBuffer, indexBuffer, instanceBuffer, indexCount, firstInstance, instanceCount, constants]() mutable
@@ -1632,7 +1632,7 @@ namespace Lux {
 				draw.Attributes = instanceBuffer.Raw();
 				draw.Indices = indexBuffer.Raw();
 				draw.Constants = &constants;
-				draw.ConstantsSize = sizeof(glm::vec4);
+				draw.ConstantsSize = sizeof(constants);
 				draw.IndexCount = indexCount;
 				draw.InstanceCount = instanceCount;
 				draw.FirstInstance = firstInstance;
@@ -1759,7 +1759,7 @@ namespace Lux {
 		const NRIInterface& api = RHIDevice::API();
 		if (draw.IndirectArguments)
 		{
-			api.CmdDrawIndexedIndirect(*commandBuffer, *draw.IndirectArguments->GetRHIBuffer(), draw.IndirectOffset, 1, sizeof(DrawIndexedIndirectCommand), nullptr, 0);
+			api.CmdDrawIndexedIndirect(*commandBuffer, *draw.IndirectArguments->GetRHIBuffer(), draw.IndirectOffset, draw.IndirectCount, sizeof(DrawIndexedIndirectCommand), nullptr, 0);
 			return true;
 		}
 

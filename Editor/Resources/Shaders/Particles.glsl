@@ -22,6 +22,7 @@ layout(location = 6) in vec4 a_UVRect; // u0 v0 u1 v1, v up like Renderer2D
 layout(push_constant) uniform Batch
 {
 	vec4 Params; // x texture slot (negative: none, draws a soft round dot), y soft distance, z 1 for additive, w 1 for premultiplied
+	vec4 Motion; // acceleration.xyz, fixed step (zero for integrated instances)
 } u_Batch;
 
 layout(location = 0) out vec2 v_TexCoord;
@@ -31,16 +32,28 @@ layout(location = 3) out float v_ViewDepth;
 
 void main()
 {
-	float s = sin(a_Rotation);
-	float c = cos(a_Rotation);
-	vec2 corner = vec2(c * a_Corner.x - s * a_Corner.y, s * a_Corner.x + c * a_Corner.y) * a_Size;
+	vec3 position = a_Position;
+	vec2 size = a_Size;
+	vec4 uv = a_UVRect;
+	float angle = a_Rotation;
+	if (u_Batch.Motion.w > 0.0)
+	{
+		float age = a_UVRect.w;
+		position += age * (a_UVRect.xyz + 0.5 * (age + u_Batch.Motion.w) * u_Batch.Motion.xyz);
+		angle += age * a_Size.y;
+		size = a_Size.xx;
+		uv = vec4(0, 0, 1, 1);
+	}
+	float s = sin(angle);
+	float c = cos(angle);
+	vec2 corner = vec2(c * a_Corner.x - s * a_Corner.y, s * a_Corner.x + c * a_Corner.y) * size;
 
 	// The camera's own axes, so the quad faces the camera for a perspective and an orthographic view alike.
 	vec3 right = u_Camera.InverseViewMatrix[0].xyz;
 	vec3 up = u_Camera.InverseViewMatrix[1].xyz;
-	vec3 world = a_Position + right * corner.x + up * corner.y;
+	vec3 world = position + right * corner.x + up * corner.y;
 
-	v_TexCoord = mix(a_UVRect.xy, a_UVRect.zw, a_Corner + 0.5);
+	v_TexCoord = mix(uv.xy, uv.zw, a_Corner + 0.5);
 	v_Local = a_Corner * 2.0;
 	v_Color = vec4(a_ColorRG, a_ColorBA);
 	v_ViewDepth = -(u_Camera.ViewMatrix * vec4(world, 1.0)).z;
@@ -62,6 +75,7 @@ layout(location = 0) out vec4 o_Color;
 layout(push_constant) uniform Batch
 {
 	vec4 Params;
+	vec4 Motion; // acceleration.xyz, fixed step (zero for integrated instances)
 } u_Batch;
 
 layout(set = 0, binding = 0) uniform texture2D u_ParticleTextures[16];

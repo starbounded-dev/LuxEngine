@@ -418,6 +418,12 @@ Structurally:
   behind a structure hash. The pipeline is deferred PBR: G-buffer, clustered (froxel) light culling,
   HZB + GPU mesh culling (with GPU LOD through persistent main-view and shadow cull groups), GTAO, SSR, volumetric clouds, sky atmosphere, transparent forward, particles, then
   post (TAA, auto-exposure, bloom, composite, SMAA, DOF).
+- Shadow groups separate moving and static instances of each submesh. The GPU culls the moving
+  groups for the dynamic overlay even when the static depth is cached. On a cache miss the same
+  dispatch includes the static groups. During sustained movement `SceneRenderer` compares
+  the GPU cost of restoring the directional cache with drawing both groups together. The
+  combined path invalidates its mixed depth on every draw. Skinned meshes and instances without persistent GPUScene
+  rows use the CPU shadow lists. See `Rendering.md` for the settlement and cache rules.
 - The renderer's fog settings supply the same homogeneous medium to raster direct lighting and
   ray-traced transport. Raster shaders read density, radius and centre from `SceneData`; the
   path tracer, ReSTIR, RT reflections, probes, RTGI and the lightmap baker use the shared path
@@ -1565,9 +1571,16 @@ Split between engine-owned framework (`Core/Source/Lux/Editor/`) and the editor 
 - **Scene View and Game View.** `Viewport` (`Editor/Source/Viewport/Viewport.h`) pairs a panel with a
   `SceneRenderer` and an `EditorCamera`; it renders at the panel's *pixel* size (window units ×
   the ImGui viewport's `FramebufferScale`, so Wayland display scaling renders at native resolution;
-  `SetSize` takes exact pixels). The **Scene View** (`EditorLayer::m_EditorViewport`, window
+  `SetSize` takes exact pixels). During a splitter drag the panel fits the current render into
+  the live bounds. `GetOutputSize` keeps the previous pixel extent until release so `SyncSize`
+  doesn't replace GPU targets for every mouse movement. Native resizes without a mouse event
+  settle on two equal samples. First layout and explicit `SetSize` requests apply immediately.
+  The **Scene View** (`EditorLayer::m_EditorViewport`, window
   "Scene View", formerly "Viewport") always renders the editor camera, in Play too; picking, gizmos
   and editor overlays live there, and it owns the scene's 2D target (`SyncSceneViewport`).
+  Mouse picking runs on clicks and texture-library material drops. Passive hover has no
+  consumer for an entity hit. GoldenCapture can drive the actual Scene View through resize
+  cycles before capture (see the golden image section of `Rendering.md`).
   `GameViewPanel` is the **Game View**: the primary camera through a second `SceneRenderer`
   (`EnableEditorRenderTargets = false`, no framebuffer of its own, project renderer settings
   re-applied on change), created on first show and rendered only while it is the visible tab. It

@@ -713,7 +713,7 @@ namespace Lux {
 				? std::format("{} groups, {} instances ({})", retained.CullGroups, retained.CullGroupInstances, retained.CullGroupsKept ? "kept" : "rebuilt").c_str()
 				: "off (CPU culling)");
 			DrawStat("Shadow Cull Groups", std::format("{} groups, {} static casters", retained.ShadowCullGroups, retained.StaticShadowCasters).c_str());
-			DrawStat("Shadow Cull This Frame", retained.ShadowCullRan ? "ran (static cache re-rendered)" : "skipped (cache valid)");
+			DrawStat("GPU Shadow Cull This Frame", retained.ShadowCullRan ? "ran" : "skipped");
 			ImGui::EndTable();
 		}
 

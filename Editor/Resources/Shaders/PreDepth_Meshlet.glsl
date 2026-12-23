@@ -32,8 +32,13 @@ layout(push_constant) uniform PushConstants
 	uint ObjectIndexBase;
 	uint MeshletOffset;
 	uint MeshletCount;
-	uint _pad0;
+	uint CountWord;
 } u_PushConstants;
+
+layout(std430, set = 1, binding = 4) readonly buffer IndirectDrawCommands
+{
+	uint Data[];
+} b_IndirectDrawCommands;
 
 // One task workgroup culls up to 32 meshlets of one instance.
 layout(local_size_x = 32, local_size_y = 1, local_size_z = 1) in;
@@ -84,7 +89,10 @@ void main()
 	const uint meshletLocal = gl_WorkGroupID.x * 32u + gl_LocalInvocationIndex;
 	const uint objectIndex = u_PushConstants.ObjectIndexBase + gl_WorkGroupID.y;
 
-	if (meshletLocal < u_PushConstants.MeshletCount)
+	bool activeInstance = true;
+	if (u_PushConstants.CountWord != 0xffffffffu)
+		activeInstance = gl_WorkGroupID.y < b_IndirectDrawCommands.Data[u_PushConstants.CountWord];
+	if (activeInstance && meshletLocal < u_PushConstants.MeshletCount)
 	{
 		const MeshletData meshlet = r_Meshlets.Data[u_PushConstants.MeshletOffset + meshletLocal];
 		const mat4 transform = GetInstanceTransform(objectIndex);

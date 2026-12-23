@@ -167,7 +167,7 @@ namespace Lux::Particles
 
 			// Move.
 			const float dragScale = std::max(0.0f, 1.0f - s.Drag * dt);
-			for (size_t i = 0; i < state.Age.size(); i++)
+			for (size_t i = 0; !state.Ballistic && i < state.Age.size(); i++)
 			{
 				const float t = SafeRatio(state.Age[i], state.Lifetime[i]);
 				state.Velocity[i] = state.Velocity[i] * dragScale + s.Gravity * dt;
@@ -370,6 +370,7 @@ namespace Lux::Particles
 
 	void Clear(State& state)
 	{
+		state.Ballistic = false;
 		state.Position.clear();
 		state.Velocity.clear();
 		state.Age.clear();
@@ -395,8 +396,30 @@ namespace Lux::Particles
 			StepOnce(state, settings, emitter);
 	}
 
-	void Step(State& state, const Settings& settings, const glm::mat4& emitter, float dt)
+	void Step(State& state, const Settings& settings, const glm::mat4& emitter, float dt, bool gpuBillboards)
 	{
+		// The vertex shader evaluates the closed form of the fixed-step integrator.
+		// Keep sorting, local space, drag and animated sheets on the general path.
+		const bool eligible = gpuBillboards && settings.Mode == RenderMode::Billboard3D && settings.WorldSpace
+			&& settings.BlendMode == Blend::Additive && settings.Drag == 0.0f
+			&& settings.SpeedOverLife.Count == 1 && settings.SpeedOverLife.Keys[0].Value == 1.0f
+			&& settings.TilesX == 1 && settings.TilesY == 1;
+		if (state.Ballistic && (!eligible || state.Acceleration != settings.Gravity))
+		{
+			for (size_t i = 0; i < state.Age.size(); ++i)
+			{
+				const float age = state.Age[i];
+				state.Position[i] += age * (state.Velocity[i] + 0.5f * (age + FixedStep) * state.Acceleration);
+				state.Velocity[i] += age * state.Acceleration;
+				state.Rotation[i] += age * state.AngularVelocity[i];
+			}
+			state.Ballistic = false;
+		}
+		if (state.Age.empty())
+		{
+			state.Ballistic = eligible;
+			state.Acceleration = settings.Gravity;
+		}
 		if (!state.Started)
 		{
 			state.Started = true;
@@ -453,7 +476,7 @@ namespace Lux::Particles
 		if (count == 0)
 			return;
 
-		std::vector<uint32_t> order(count);
+		std::vector<uint32_t> order(s.BlendMode == Blend::Additive && s.Mode == RenderMode::Billboard3D ? 0 : count);
 		std::iota(order.begin(), order.end(), 0u);
 
 		const auto worldPosition = [&](size_t i) { return s.WorldSpace ? state.Position[i] : glm::vec3(emitter * glm::vec4(state.Position[i], 1.0f)); };
@@ -471,8 +494,9 @@ namespace Lux::Particles
 
 		const uint32_t frames = std::max(s.TilesX, 1u) * std::max(s.TilesY, 1u);
 		out.reserve(out.size() + count);
-		for (const uint32_t i : order)
+		for (size_t index = 0; index < count; ++index)
 		{
+			const size_t i = order.empty() ? index : order[index];
 			const float t = SafeRatio(state.Age[i], state.Lifetime[i]);
 			Instance instance;
 			instance.Position = worldPosition(i);
@@ -480,7 +504,13 @@ namespace Lux::Particles
 			const float size = state.StartSize[i] * std::max(0.0f, s.SizeOverLife.Evaluate(t));
 			instance.Size = { size, size };
 			instance.SetColor(s.StartColor * s.ColorOverLife.Evaluate(t));
-			if (frames > 1)
+			if (state.Ballistic)
+			{
+				// Single-tile emitters have four free floats in the existing stream.
+				instance.UVRect = glm::vec4(state.Velocity[i], state.Age[i]);
+				instance.Size.y = state.AngularVelocity[i];
+			}
+			else if (frames > 1)
 			{
 				const uint32_t frame = s.Frames == FrameMode::Random ? state.FrameSeed[i] % frames
 					: static_cast<uint32_t>(std::max(0.0f, t * s.FrameCycles * static_cast<float>(frames))) % frames;

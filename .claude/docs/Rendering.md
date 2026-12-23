@@ -562,6 +562,19 @@ between runs:
 - no grid, colliders or editor overlays
 - uncapped present mode
 
+For a Scene View resize test, set `LUX_GOLDEN_PANEL_CYCLES` to the number of shrink/expand
+pairs. During warm-up the capture drives an undocked ImGui panel and queues left-button events.
+Each leg drags for 20 frames then holds for 40. Only the release should change the output size.
+`LUX_GOLDEN_VARY_PANEL_SIZES=1` sweeps the smaller endpoints while keeping the large endpoint
+fixed. The `[PanelCycle]` log records device usage and budget in bytes, target and texture
+estimates, and path tracer samples. Use a private `LUX_USER_DATA_DIR` for this layout test.
+With `PathTracer=1`, a settled leg with no completed sample fails the capture.
+
+`MoveHalfway=1` captures moving entities at the far end of the motion loop. Pair it with
+`MoveStop=6` to check the same pose after the static cache takes over. Non-Dist perf reports
+include `meshListsPerFrame`, averages from SceneRenderer's mesh lists excluding shadow and
+full-screen passes.
+
 It waits until `LUX_GOLDEN_FRAME` frames have passed **and** asset streaming has been idle for
 `LUX_GOLDEN_IDLE_FRAMES`. It then reads back `SceneRenderer::GetFinalPassImage()` inside a
 `Renderer::Submit` lambda and writes `<name>.lximg` (a 32-byte header plus raw texels). After that
@@ -1005,32 +1018,41 @@ crash or corruption on some driver even if it renders correctly on yours.
   keeping every location number and stream stride. Depth-only shaders read the position alone, so
   they no longer fetch the tangent frame and UV. An input it cannot size (a matrix or array) keeps
   every attribute.
-- **Shadow cull groups.** A cull-group instance that casts shadows and is static (its proxy has not
-  moved, `StaticMeshRenderProxy::LastMovedFrame`, for `StaticShadowCasterStableFrames` syncs) joins a
-  `ShadowCullGroup` (mesh, submesh); the groups rebuild on the frame a caster settles. A caster still
-  moving keeps the CPU shadow path (exact lists, `UpdateShadowCasterMotion`). `ShadowCulling.glsl`
-  runs before the shadow passes only when a static cache re-renders, and appends each instance to its
+- **Shadow cull groups.** Grouped casters use separate `ShadowCullGroup` entries for moving and
+  static instances of a submesh. The groups rebuild when a static caster moves or a moving one
+  settles after `StaticShadowCasterStableFrames` syncs. Moving records occupy the first
+  `m_DynamicShadowCullDrawCount` slots. A static cache hit dispatches only that prefix. A miss
+  dispatches all groups. The dynamic overlay also refreshes once when the last moving group leaves.
+  Skinned and ungrouped instances keep CPU visibility lists. `ShadowCulling.glsl` appends each grouped instance to its
   (cascade or spot atlas, LOD) slot, testing the CPU's own `Frustum` planes (packed after the cull
-  records) and the tiny-caster cull of `ShouldCullTinyDirectionalShadowCaster`; the static caches
+  records) and the tiny-caster cull of `ShouldCullTinyDirectionalShadowCaster`. Both shadow layers
   draw those slots indirect. These casters are not in `CalculateShadowCasterHashes`: the static caches
   re-render when the static caster set changes or when what the GPU cull reads from the camera
   changes (`ShadowCullCameraState`: position, tiny-caster pixels per radian, LOD settings). **Edit the
   tiny-caster rule in both places.** The groups are kept on a frame whose only changes are moves of
-  proxies outside the shadow cull groups (a move updates its GPUScene rows in place; a moving caster
-  shadows from the CPU path either way); a static caster that starts moving, any other change, or a
+  proxies outside the static shadow groups that preserve mirroring. A move updates GPUScene rows
+  in place. A static caster that starts moving, any other change, or a
   caster due to settle rebuilds them. On a frame with the groups kept, `SubmitRenderScene` skips every
   proxy they cover that is not selected and has not moved within `StaticShadowCasterStableFrames`
-  (those still cast their shadows from the CPU, settling included). The Renderer Debugger's GPU
+  (recent moves refresh the settlement deadline). The Renderer Debugger's GPU
   Scene tab shows this state (`Statistics::RetainedScene`): changed proxies, cached submit entries,
   cull groups kept or rebuilt, static casters, whether the shadow cull ran.
 - **Shadow caches.** The directional cascades and the spot atlas are `DEPTH32F` (no stencil) and each
   keeps a static cache image: the shadow map is the static depth plus the dynamic casters drawn over
-  it. A frame with dynamic casters copies the cache into the map first (bandwidth-bound: ~0.3 ms per
-  4096² cascade on an RTX 4070 Ti). A frame without them renders static casters straight into the
+  it. The cached path copies the cache into the map before drawing dynamic casters. A frame
+  without them renders static casters straight into the
   map and copies nothing; the cache is filled from the map the first frame dynamic casters need it.
   The directional state is one bit per cascade (`m_StaticShadowValidCascades`,
   `m_StaticShadowCacheStaleCascades`, `m_ShadowMapStaticOnlyCascades`; the spot atlas keeps bools). A
   new path that writes a shadow map or its cache must keep those true to what the images hold.
+- **Directional shadow timing.** During sustained grouped movement, `UpdateShadowDrawTrial`
+  compares the smoothed GPU time for shadow culling plus the directional pass after 40 timed
+  frames of cached drawing and 40 of combined drawing. Missing timestamps leave the trial
+  waiting. Scene changes, resized maps, disabled shadows, changes to static casters and the end
+  of grouped movement reset it. Combined drawing dispatches all groups and clears each active
+  cascade once. Its depth includes movers, so invalidate the static layers before reuse.
+  `ShadowDrawCombined`, `ShadowRestoreDepth` and `ShadowDrawMoving` are nested inside
+  `ShadowMapPass`. The spot atlas keeps its existing cache policy.
 - **Cascade margin.** `CalculateCascades` fits each cascade 15% wider than its slice of the view, and
   `BeginScene` keeps a cascade's matrix while its cached sphere still covers the slice, so moving and
   turning re-render only the cascades that ran out of margin (cascade 0 often, the far ones rarely).

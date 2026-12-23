@@ -34,6 +34,7 @@ namespace Lux {
 			NRIInterface API = {};
 			bool ShaderExecutionReordering = false;
 			bool FragmentStorageAtomics = false;
+			uint32_t MaxIndirectDraws = 1;
 			std::array<nri::Queue*, static_cast<size_t>(GPUQueue::Count)> Queues = {};
 			nri::PipelineCache* PipelineCache = nullptr;
 			std::filesystem::path PipelineCachePath;
@@ -258,6 +259,7 @@ namespace Lux {
 			return false;
 		}
 		s_Data->FragmentStorageAtomics = createInfo.FragmentStorageAtomics;
+		s_Data->MaxIndirectDraws = createInfo.MaxIndirectDraws;
 #if defined(VK_EXT_ray_tracing_invocation_reorder)
 		s_Data->ShaderExecutionReordering = api.CreateRayTracingPipeline && api.CmdDispatchRays &&
 			std::find(createInfo.DeviceExtensions.begin(), createInfo.DeviceExtensions.end(),
@@ -623,6 +625,11 @@ namespace Lux {
 	bool RHIDevice::SupportsShaderExecutionReordering()
 	{
 		return s_Data && s_Data->ShaderExecutionReordering;
+	}
+
+	uint32_t RHIDevice::MaxIndirectDraws()
+	{
+		return s_Data ? s_Data->MaxIndirectDraws : 1u;
 	}
 
 	bool RHIDevice::SupportsFragmentStorageAtomics()

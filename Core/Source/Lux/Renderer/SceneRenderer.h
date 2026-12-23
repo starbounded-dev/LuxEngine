@@ -578,6 +578,7 @@ namespace Lux {
 	// draw. A null texture draws a soft round dot.
 	struct SceneRendererParticleBatch
 	{
+		glm::vec4 Motion{ 0.0f };
 		Ref<Texture2D> Texture;
 		Particles::Blend BlendMode = Particles::Blend::Alpha;
 		float SoftDistance = 0.5f;
@@ -733,9 +734,9 @@ namespace Lux {
 				uint32_t CullGroupInstances = 0;
 				uint32_t ShadowCullGroups = 0;
 				uint32_t StaticShadowCasters = 0;
-				bool     GPUCullGroups = false;   // the main view and static shadows are culled on the GPU
+				bool     GPUCullGroups = false;   // the main view and grouped shadows are culled on the GPU
 				bool     CullGroupsKept = false;  // kept from last frame: no per-instance CPU work
-				bool     ShadowCullRan = false;   // a static shadow cache re-rendered from the GPU cull
+				bool     ShadowCullRan = false;   // the GPU culled moving or static shadow casters
 			} RetainedScene;
 
 			float    TotalCPUTime = 0.0f;
@@ -1331,6 +1332,7 @@ namespace Lux {
 
 		struct TransformMapData
 		{
+			uint32_t IndirectCount = 1;
 			std::vector<uint32_t> ObjectIndices; // persistent GPUScene IDs or encoded transient IDs
 			uint32_t              ObjectIndexBase = 0;  // offset into ObjectIndexes SSBO
 			uint32_t              VisibleObjectIndexBase = 0;
@@ -1338,6 +1340,7 @@ namespace Lux {
 			uint32_t              IndirectDrawOffsetBytes = std::numeric_limits<uint32_t>::max();
 			// Cull-group draws only: the early cull's instances (in ObjectIndexes) and indirect args,
 			// which the depth prepass draws.
+			uint32_t              EarlyCandidateCount = 0;
 			uint32_t              EarlyObjectIndexBase = 0;
 			uint32_t              EarlyIndirectDrawOffsetBytes = std::numeric_limits<uint32_t>::max();
 			// This bucket's draw in each pass, set by its first instance: later instances only count.
@@ -1352,6 +1355,7 @@ namespace Lux {
 		// main thread while the render thread executes a frame behind.
 		struct MeshDrawParams
 		{
+			uint32_t IndirectCount = 1;
 			uint32_t ObjectIndexBase = 0;
 			uint32_t VisibleObjectIndexBase = 0;
 			uint32_t VisibleInstanceCount = 0;
@@ -1359,7 +1363,8 @@ namespace Lux {
 
 			MeshDrawParams() = default;
 			explicit MeshDrawParams(const TransformMapData& tmd)
-				: ObjectIndexBase(tmd.ObjectIndexBase)
+				: IndirectCount(tmd.IndirectCount)
+				, ObjectIndexBase(tmd.ObjectIndexBase)
 				, VisibleObjectIndexBase(tmd.VisibleObjectIndexBase)
 				, VisibleInstanceCount(tmd.VisibleInstanceCount)
 				, IndirectDrawOffsetBytes(tmd.IndirectDrawOffsetBytes)
@@ -1370,6 +1375,8 @@ namespace Lux {
 			static MeshDrawParams EarlyCull(const TransformMapData& tmd)
 			{
 				MeshDrawParams params;
+				params.IndirectCount = tmd.IndirectCount;
+				params.VisibleInstanceCount = tmd.EarlyCandidateCount;
 				params.ObjectIndexBase = tmd.EarlyObjectIndexBase;
 				params.IndirectDrawOffsetBytes = tmd.EarlyIndirectDrawOffsetBytes;
 				return params;
@@ -1418,14 +1425,12 @@ namespace Lux {
 			uint32_t EarlyObjectIndexBase = 0;
 		};
 
-		// A shadow cull group: every static shadow caster (unmoved for StaticShadowCasterStableFrames) among
-		// the cull-group instances of one mesh submesh. ShadowCulling.glsl culls them per cascade and for the
-		// spot atlas and sorts them into one draw per (target, LOD) for the static shadow caches. A caster
-		// still moving takes the CPU shadow path: its lists are exact, and it is re-synced anyway.
+		// Separate moving and static casters of one submesh. ShadowCulling.glsl writes one
+		// indirect draw per (target, LOD) for the dynamic overlay or the static cache.
 		// Built and kept with the main cull groups.
 		struct ShadowCullGroup
 		{
-			MeshKey Key{}; // LODIndex 0, StaticShadowCaster true; the draws set LODIndex
+			MeshKey Key{}; // LODIndex 0; the draws set LODIndex
 			Ref<StaticMesh> StaticMesh;
 			Ref<MeshSource> MeshSource;
 			uint64_t MeshSortKey = 0;
@@ -1531,8 +1536,7 @@ namespace Lux {
 		// True when the main view is culled and LOD-selected on the GPU through cull groups this frame:
 		// GPU-driven rendering on and the mesh-shader prepass (which needs CPU LOD buckets) not in use.
 		bool CanUseGPUCullGroups() const;
-		// staticCaster: the instance has not moved for StaticShadowCasterStableFrames; only such a caster
-		// joins a shadow cull group.
+		// staticCaster: the instance has not moved for StaticShadowCasterStableFrames.
 		void AddToCullGroup(const SubmeshSubmitData& data, const Ref<StaticMesh>& staticMesh, const Ref<MeshSource>& meshSource,
 			const Ref<MaterialTable>& materialTable, uint32_t submeshIndex, uint32_t sceneInstanceIndex, bool staticCaster, bool mirrored);
 		void ClearCullGroups();
@@ -1643,6 +1647,8 @@ namespace Lux {
 		void SelectedGeometryPass();
 		void GBufferPass();
 		void DeferredLightingPass();
+		void JoinAsyncClusters();
+		bool m_AsyncClustersPending = false;
 		void AreaLightPass();
 		void ParticlesPass();
 		void TransparentForwardPass();
@@ -2430,6 +2436,7 @@ namespace Lux {
 		static constexpr uint32_t c_MaxParticleTextures = 16;
 		struct ParticleDraw
 		{
+			glm::vec4 Motion{ 0.0f };
 			int32_t TextureSlot = -1;
 			Particles::Blend BlendMode = Particles::Blend::Alpha;
 			float SoftDistance = 0.5f;
@@ -2546,7 +2553,7 @@ namespace Lux {
 		// which every submit recomputes from the casters still moving or settling.
 		std::unordered_map<MeshKey, ShadowCullGroup, MeshKeyHasher> m_ShadowCullGroups;
 		uint32_t m_NextStaticCasterFrame = std::numeric_limits<uint32_t>::max();
-		// By RenderPrimitiveID: 1 when the proxy is in a shadow cull group. Moving one of these changes the
+		// By RenderPrimitiveID: 1 when the proxy is in a static shadow cull group. Moving one of these changes the
 		// groups, so it rebuilds them; moving any other proxy keeps them.
 		std::vector<uint8_t> m_ShadowCullGroupPrimitives;
 		// By RenderPrimitiveID: whether the proxy's grouped draws were mirrored (MeshKey::Mirrored). A move
@@ -2558,6 +2565,7 @@ namespace Lux {
 		uint64_t m_LastShadowStaticCasterSetHash = 0;
 		// This frame's shadow cull dispatch: its records and the frustum planes in m_SBSMeshCullDrawData.
 		uint32_t m_ShadowCullDrawCount = 0;
+		uint32_t m_DynamicShadowCullDrawCount = 0; // record prefix, retained to detect the last caster leaving
 		bool m_ShadowCullDispatched = false; // statistics: the shadow cull ran this frame
 		uint32_t m_ShadowCullRecordBase = 0;
 		uint32_t m_ShadowCullFrustumBase = 0;
@@ -2697,6 +2705,15 @@ namespace Lux {
 		// casters need it. MapStaticOnly: the map layer holds exactly the static depth.
 		uint32_t m_StaticShadowCacheStaleCascades = 0;
 		uint32_t m_ShadowMapStaticOnlyCascades = 0;
+		// Compare restoring cached depth with drawing both sets in one pass during sustained motion.
+		struct ShadowDrawTrial
+		{
+			uint32_t Frames = 0;
+			float CachedMs = 0.0f;
+			bool Combined = false;
+		};
+		ShadowDrawTrial m_ShadowDrawTrial;
+		void UpdateShadowDrawTrial();
 		uint32_t GetActiveShadowCascadeMask() const;
 		bool AreStaticShadowCascadesValid() const;
 		void InvalidateStaticShadowCascades(uint32_t cascadeMask = ~0u);
