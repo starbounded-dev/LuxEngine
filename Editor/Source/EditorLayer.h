@@ -107,6 +107,7 @@ namespace Lux
 		std::string GetPerformanceReadout() const;
 		void UI_ViewportPerformanceHUD();
 		Entity CastMousePick();
+		Entity CastPick(glm::vec2 uv); // uv: 0..1 across the rendered image, from its top left
 		// GPU picking: a click asks the renderer and applies the answer when it arrives.
 		bool RequestGPUPick();
 		void ApplyGPUPick();

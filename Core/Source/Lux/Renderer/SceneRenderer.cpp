@@ -9765,6 +9765,7 @@ namespace Lux {
 
 	void SceneRenderer::PreDepthMeshletPass()
 	{
+		[[maybe_unused]] static const bool s_Logged = (LUX_CORE_INFO_TAG("Renderer", "Mesh shaders: drawing with meshlets"), true);
 		ScopedCPUProfile cpuProfile(*this, "PreDepthPass");
 		BeginProfiledGPU("PreDepthPass");
 
@@ -10291,6 +10292,7 @@ namespace Lux {
 		const bool gpuCulled = !m_SkinnedCullData.empty();
 		if (gpuCulled)
 		{
+			[[maybe_unused]] static const bool s_Logged = (LUX_CORE_INFO_TAG("Renderer", "GPU animated culling: {} records", m_SkinnedCullConstants.RecordCount), true);
 			Renderer::BeginComputePass(m_CommandBuffer, m_SkinnedCullingPass);
 			Renderer::DispatchCompute(m_CommandBuffer, m_SkinnedCullingPass, nullptr, { (m_SkinnedCullConstants.RecordCount + 63) / 64, 1, 1 },
 				Buffer(&m_SkinnedCullConstants, sizeof(m_SkinnedCullConstants)));
@@ -12432,7 +12434,9 @@ namespace Lux {
 		Renderer::Submit([image, uv, request]() mutable
 			{
 				Buffer pixels;
+				Timer timer;
 				image->CopyToHostBuffer(pixels);
+				request->Milliseconds = timer.ElapsedMillis();
 				const ImageSpecification& spec = image->GetSpecification();
 				const uint32_t x = std::min(static_cast<uint32_t>(uv.x * spec.Width), spec.Width - 1);
 				const uint32_t y = std::min(static_cast<uint32_t>(uv.y * spec.Height), spec.Height - 1);

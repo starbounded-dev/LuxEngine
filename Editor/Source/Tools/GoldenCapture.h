@@ -5,6 +5,7 @@
 
 #include "Lux/Core/Base.h"
 #include "Lux/Core/Ref.h"
+#include "Lux/Core/TimeStep.h"
 #include "Lux/Core/UUID.h"
 #include "Lux/Renderer/SceneRenderer.h"
 
@@ -64,6 +65,7 @@ namespace Lux {
 		struct Hooks
 		{
 			std::function<bool()> StartPlay;
+			std::function<Entity(glm::vec2)> CpuPick;
 			std::function<void()> StopPlay;
 			std::function<void(const std::filesystem::path&)> OpenProject;
 			std::function<bool(const std::filesystem::path&)> OpenScene;   // absolute scene file path
@@ -88,6 +90,11 @@ namespace Lux {
 		void ConfigureFrame(Scene& scene, EditorCamera& camera, SceneRenderer& renderer);
 		// Call after the frame's render work has been submitted.
 		void EndFrame(const Ref<SceneRenderer>& renderer, Ref<Scene> scene);
+		// FreezeAfter=N: particles advance 1/60 s a frame for the first N scene frames, then hold, so two captures show the same ones.
+		Timestep ParticleTimestep(Timestep ts) const
+		{
+			return !m_FreezeAfter ? ts : Timestep(m_SceneFrames < m_FreezeAfter ? 1.0f / 60.0f : 0.0f);
+		}
 		bool UsesPrimaryCamera() const
 		{
 			const auto option = m_Options.find("PrimaryCamera");
@@ -132,6 +139,8 @@ namespace Lux {
 		void AccumulatePerf(const SceneRenderer& renderer);
 		void WritePerf() const;
 		void RunSelfTest() const;
+		// Pick=u/v:u/v...: each point picked through the ID buffer and by the CPU ray, into <name>.pick.txt. False while it waits.
+		bool RunPicks(const SceneRenderer& renderer, Scene& scene);
 		void VerifyAudio(Scene& scene);
 		void Finish(bool success, const std::string& reason);
 
@@ -155,6 +164,10 @@ namespace Lux {
 		// Frames rendered after the readback (which blocks the queue) before timing starts.
 		uint32_t m_PerfWarmupFrames = 30;
 		bool m_RunSelfTest = false;
+		uint32_t m_FreezeAfter = 0;
+		std::shared_ptr<SceneRenderer::PickRequest> m_Pick;
+		size_t m_PickOffset = 0;
+		std::string m_PickReport;
 		bool m_Play = false, m_PlayStarted = false, m_AudioVerified = false;
 		bool m_ExitWhenDone = true;
 		uint32_t m_LightmapBakeSamples = 0;

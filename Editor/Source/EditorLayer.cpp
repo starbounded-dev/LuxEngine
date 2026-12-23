@@ -1111,6 +1111,7 @@ namespace Lux {
 			OpenScene(handle);
 			return m_EditorScene != previousScene;
 		};
+		goldenHooks.CpuPick = [this](glm::vec2 uv) { return CastPick(uv); };
 		goldenHooks.StartRuntimeExport = [this](const std::filesystem::path& folder, std::string& error)
 		{
 			// LUX_GOLDEN_EXPORT_RUN drives "Export and Run" for tests.
@@ -1305,7 +1306,7 @@ namespace Lux {
 				m_ParticleEditorPanel->SetTarget(m_SceneHierarchyPanel ? m_SceneHierarchyPanel->GetSelectedEntity() : Entity{});
 				m_ActiveScene->SetParticlePreviewEntity(m_ParticleEditorPanel->GetPreviewEntity());
 			}
-			m_ActiveScene->UpdateParticles(ts, true);
+			m_ActiveScene->UpdateParticles(m_GoldenCapture ? m_GoldenCapture->ParticleTimestep(ts) : ts, true);
 
 			// When SceneRenderer is ready, let it own the full visible frame and
 			// composite the 2D pass on top of the 3D result. Falling back to the
@@ -3242,23 +3243,28 @@ namespace Lux {
 		if (!m_ActiveScene || !m_EditorViewport)
 			return {};
 
-		// NDC has to be derived from the rendered image, not the panel: when the render aspect
+		// uv has to be derived from the rendered image, not the panel: when the render aspect
 		// differs from the panel's the image is letterboxed, so panel-relative coordinates are
 		// offset by the bars and the picked ray misses what the cursor is actually over. Clicks
 		// that land on a bar fall outside the image and correctly pick nothing.
 		const glm::vec2* viewportBounds = m_EditorViewport->GetImageBounds();
-		const float viewportWidth = viewportBounds[1].x - viewportBounds[0].x;
-		const float viewportHeight = viewportBounds[1].y - viewportBounds[0].y;
-		if (viewportWidth <= 1.0f || viewportHeight <= 1.0f)
+		const glm::vec2 size = viewportBounds[1] - viewportBounds[0];
+		if (size.x <= 1.0f || size.y <= 1.0f)
 			return {};
 
-		const float mouseX = Input::GetMouseX() - viewportBounds[0].x;
-		const float mouseY = Input::GetMouseY() - viewportBounds[0].y;
-		if (mouseX < 0.0f || mouseY < 0.0f || mouseX > viewportWidth || mouseY > viewportHeight)
+		const glm::vec2 uv = (glm::vec2(Input::GetMouseX(), Input::GetMouseY()) - viewportBounds[0]) / size;
+		if (uv.x < 0.0f || uv.y < 0.0f || uv.x > 1.0f || uv.y > 1.0f)
+			return {};
+		return CastPick(uv);
+	}
+
+	Entity EditorLayer::CastPick(glm::vec2 uv)
+	{
+		if (!m_ActiveScene)
 			return {};
 
-		const float ndcX = (mouseX / viewportWidth) * 2.0f - 1.0f;
-		const float ndcY = 1.0f - (mouseY / viewportHeight) * 2.0f;
+		const float ndcX = uv.x * 2.0f - 1.0f;
+		const float ndcY = 1.0f - uv.y * 2.0f;
 
 		glm::mat4 cameraView, cameraProjection;
 		GetViewportCameraMatrices(cameraView, cameraProjection);

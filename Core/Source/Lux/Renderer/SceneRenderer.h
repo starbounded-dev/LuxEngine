@@ -1741,6 +1741,7 @@ namespace Lux {
 		{
 			std::atomic<bool> Done{ false };
 			uint32_t ObjectID = 0;
+			float Milliseconds = 0.0f; // the render thread's wait for the copy
 		};
 		// uv: 0..1 across the rendered image, from its top left. Main thread.
 		std::shared_ptr<PickRequest> RequestPick(glm::vec2 uv) const;
