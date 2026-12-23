@@ -1302,6 +1302,11 @@ otherwise; the graph's structure hash follows the node. Things that are easy to 
   with the smoke scaled up): +0.32 ms GPU, +0.43 ms frame. No validation messages with the Khronos layer forced on.
 
 ---
+- **GPU simulation (every 3D system).** The CPU only spawns and counts (`Particles::Ring`): new launch records are
+  uploaded, then `ParticleSimulate.glsl` advances each live slot by the fixed steps it lacks (gravity, drag, speed
+  curve, optional collision against this frame's depth buffer) and counting-sorts non-additive systems far to near.
+  State, records and the sorted list are per renderer. A 2D system still uses the CPU arrays. Changing MaxParticles or
+  lifetimes restarts the system; lifetimes more than 4x apart fall back to the CPU. Collision only sees what is on screen.
 
 ## The GPU material table
 
