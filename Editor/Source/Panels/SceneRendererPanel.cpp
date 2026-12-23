@@ -827,7 +827,7 @@ namespace Lux {
 				if (match("Adaptive Threshold"))
 					ImGuiEx::Property("Adaptive Threshold", options.PathTracerAdaptiveThreshold, 0.005f, 0.0f, 0.5f);
 				toggle("Sample Count Heat Map", options.PathTracerSampleHeatmap, "Show which pixels have received the most samples.");
-				toggle("ReSTIR DI (biased)", options.PathTracerReSTIRDI, "Reuse direct light candidates across pixels and frames. Helps scenes with many lights but can bias brightness. Takes priority over Fast Path Tracing.");
+				toggle("ReSTIR DI (biased)", options.PathTracerReSTIRDI, "Reuse direct light candidates across pixels and frames. Helps scenes with many lights but can bias brightness. Works with Fast Path Tracing.");
 				toggle("Ray Sorting (experimental, slower)", options.PathTracerRaySort, "Group similar rays for more coherent GPU work. Sorting costs time and memory and can reduce FPS. Uses the full tracer.");
 				if (RHIDevice::SupportsShaderExecutionReordering())
 					toggle("Shader Execution Reordering", options.PathTracerShaderExecutionReordering, "Let supported hardware regroup divergent ray work. Gains depend on material complexity. Uses the full tracer.");
@@ -845,12 +845,6 @@ namespace Lux {
 				if (match("Fog Center"))
 					ImGuiEx::Property("Fog Center", options.PathTracerFogCenter, 0.1f, 0.0f, 0.0f, "World position of the bounded fog sphere.");
 				ImGuiEx::EndPropertyGrid();
-				if (options.EnablePathTracer && options.PathTracerFast && options.PathTracerReSTIRDI)
-				{
-					ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(Colors::Theme::textWarning));
-					ImGui::TextWrapped("ReSTIR DI uses full frames. Disable ReSTIR DI to use Fast Path Tracing.");
-					ImGui::PopStyleColor();
-				}
 				if (match("Debug View"))
 				{
 					static const char* views[] = { "Off", "Bounces per path", "Rays per path", "Noise estimate", "Samples per pixel" };
