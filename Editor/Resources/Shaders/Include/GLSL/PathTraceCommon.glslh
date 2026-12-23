@@ -1419,10 +1419,10 @@ vec3 AreaLightEmission(vec3 o, vec3 d, float tMax, float bsdfPdf)
 vec3 g_CacheViewer = vec3(0.0);
 const uint CACHE_NONE = 0xffffffffu;
 const uint CACHE_PROBES = 4u;
-const uint CACHE_MIN_SAMPLES = 16u;    // a cell answers from this many samples on
+const uint CACHE_MIN_SAMPLES = 128u;   // a cell answers from this many samples on (fewer shows as light spots)
 const float CACHE_REFRESH = 0.125;     // share of the paths that reach a known cell and still carry on, to refresh it
 const float CACHE_COARSE = 4.0;        // a surface that just came into view first reads cells this many times larger, which fill sooner
-const uint CACHE_SETTLED_SAMPLES = 256u; // cells the camera sees need fewer new paths from here on
+const uint CACHE_SETTLED_SAMPLES = 1024u; // cells the camera sees need fewer new paths from here on
 const uint CACHE_REFLECTED = 0u;       // a cell holds all the light a surface reflects,
 const uint CACHE_INDIRECT = 1u;        // or, for a surface the camera sees, only what arrives by way of other surfaces
 
