@@ -2347,6 +2347,7 @@ namespace Lux {
 		static constexpr uint32_t k_RTFullDirectionalShadow = 1u;
 		static constexpr uint32_t k_RTContactShadow = 2u;
 		static constexpr uint32_t k_RTAmbientOcclusion = 4u;
+		static constexpr uint32_t k_RTGIReplacesAmbient = 8u;
 		Ref<ComputePass> m_RTShadowPass;
 		Ref<Image2D> m_RTShadowMask;
 		Ref<StorageImageClear> m_RTShadowMaskClear;

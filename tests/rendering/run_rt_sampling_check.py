@@ -395,7 +395,8 @@ def check_rtgi_orthographic(config):
     # from the transparent exhibits in the whole-frame difference.
     wall = np.s_[height // 12:height // 3, width // 8:width * 7 // 8]
     wall_delta = rmse(captures["half"][wall], captures["full"][wall])
-    check(delta < 0.075 and wall_delta < 0.02,
+    # The whole-frame limit covers the glass: only the full-resolution trace shades it, and GI is all of the ambient diffuse there.
+    check(delta < 0.1 and wall_delta < 0.02,
           f"orthographic half-resolution reconstruction tracks full-resolution RTGI ({delta:.4f} frame, {wall_delta:.4f} opaque wall RMSE)")
     timings = ROOT / "bin/golden/rt-check-ortho-gi-half" / f"{scene}.perf.json"
     passes = json.loads(timings.read_text(encoding="utf-8"))["passes"]

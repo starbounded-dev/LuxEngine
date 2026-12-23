@@ -71,7 +71,8 @@ vec3 IBL(vec3 F0, vec3 Lr, float ao)
 		u_BRDFLUTTexture,
 		m_Params.Normal,
 		Lr,
-		m_Params.Albedo,
+		// Ray-traced GI traces the sky itself, with visibility: the unoccluded ambient diffuse would add it again.
+		(u_RendererData.RTShadows & 8u) != 0u ? vec3(0.0) : m_Params.Albedo,
 		m_Params.Roughness,
 		m_Params.Metalness,
 		m_Params.NdotV,

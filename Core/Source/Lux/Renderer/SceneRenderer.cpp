@@ -6680,6 +6680,8 @@ namespace Lux {
 			m_RendererDataUB.GPUSceneDebugMode = ResolveGPUSceneDebugMode(m_DebugViewMode);
 			m_RendererDataUB.Time = Application::Get().GetTime();
 			m_RendererDataUB.RTShadows = m_RTShadowMask ? GetRTVisibilityFlags() : 0u;
+			if (m_Options.EnableRTGI && RHIDevice::SupportsRayQuery() && ShaderCompiler::IsAvailable() && !m_RTGIBuiltinUnavailable)
+				m_RendererDataUB.RTShadows |= k_RTGIReplacesAmbient;
 
 			auto rdData = m_RendererDataUB;
 			Ref<SceneRenderer> instance = this;
