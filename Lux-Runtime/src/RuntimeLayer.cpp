@@ -336,10 +336,18 @@ namespace Lux
 
 	void RuntimeLayer::OnUpdate(Timestep ts)
 	{
-		// The game window is up and drawing: the startup splash has done its job. A few frames in, so the first
-		// image is on screen before the splash leaves.
-		if (m_RuntimeScene && m_SceneRenderer && !m_Loading && ++m_FramesSinceStart == 4)
+		// The game is drawing: show its window in place of the startup splash. A few frames in, and with nothing
+		// left compiling, so the first image the player sees is complete.
+		if (m_RuntimeScene && m_SceneRenderer && !m_Loading && !m_WindowShown
+			&& ++m_FramesSinceStart >= 4 && RHIDevice::PendingPipelineCount() == 0)
+		{
+			m_WindowShown = true;
+#ifdef LUX_PLATFORM_WINDOWS
+			Application::Get().PlaceWindow(); // the deferred window was never centred
+#endif
+			Application::Get().GetWindow().Show();
 			RuntimeSplash::Hide();
+		}
 
 		if (!m_RuntimeScene || !m_SceneRenderer)
 			return;
