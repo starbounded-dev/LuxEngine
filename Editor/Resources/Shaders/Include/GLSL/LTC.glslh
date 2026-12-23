@@ -213,7 +213,7 @@ float RawPCSS_AreaLight(texture2D shadowMap, vec2 atlasOffset, float atlasScale,
 	// An area penumbra is wide enough that the same taps in every pixel show as blobs: turn them per pixel, which
 	// reads as fine grain instead. The noise is fixed on screen, so a still view does not shimmer.
 	mat2 spin = mat2(1.0);
-#ifdef __FRAGMENT_STAGE
+#ifdef __FRAGMENT_STAGE__
 	float angle = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
 	spin = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
 #endif
