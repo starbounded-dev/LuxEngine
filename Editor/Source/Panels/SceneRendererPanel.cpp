@@ -459,7 +459,7 @@ namespace Lux {
 				}
 				if (Renderer::SupportsMeshShaders())
 				{
-					projectSettingsChanged |= toggle("Mesh Shaders (Experimental)", options.EnableMeshShaders, "Cull small triangle groups in the depth prepass on compatible GPUs. Skinned scenes use indexed draws.");
+					projectSettingsChanged |= toggle("Mesh Shaders", options.EnableMeshShaders, "Cull small triangle groups in the depth prepass on compatible GPUs. Skinned scenes use indexed draws.");
 				}
 				else if (match("Mesh Shaders (Unsupported)"))
 				{
@@ -624,7 +624,7 @@ namespace Lux {
 				if (gtaoSettingsChanged)
 					m_Context->UpdateGTAOData();
 				projectSettingsChanged |= toggle("Jump Flood Outline", options.EnableJumpFlood);
-				projectSettingsChanged |= toggle("Async Compute (experimental)", options.EnableAsyncCompute, "Schedule light clustering alongside graphics when a compute queue is available. Check GPU time on your hardware.");
+				projectSettingsChanged |= toggle("Async Compute", options.EnableAsyncCompute, "Schedule light clustering alongside graphics when a compute queue is available. Check GPU time on your hardware.");
 				ImGuiEx::EndPropertyGrid();
 			}
 			EndSettingsCard();

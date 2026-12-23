@@ -488,7 +488,7 @@ namespace Lux {
 		bool  EnableVariableRateShading = true;
 		// Experimental: task/mesh-shader PreDepth with per-meshlet culling.
 		// Requires VK_EXT_mesh_shader; ignored (classic path) when unsupported.
-		bool  EnableMeshShaders = false;
+		bool  EnableMeshShaders = true;
 		EffectResolutionScale GTAOResolutionScale = EffectResolutionScale::Half;
 		SSRQualityPreset SSRQuality = SSRQualityPreset::HalfBilateral;
 		EffectResolutionScale SSRResolutionScale = EffectResolutionScale::Half;
@@ -513,7 +513,7 @@ namespace Lux {
 		// bloom) on the async compute queue overlapping graphics work. Off by
 		// default while the cross-queue path is brought up one pass at a time;
 		// nothing submits async until a pass is wired to honor this flag.
-		bool  EnableAsyncCompute = false;
+		bool  EnableAsyncCompute = true;
 		RenderResolutionScaleMode ResolutionScaleMode = RenderResolutionScaleMode::Native;
 		// Only meaningful for RenderResolutionScaleMode::FixedResolution.
 		uint32_t FixedRenderWidth = 1920;

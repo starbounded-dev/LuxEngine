@@ -126,8 +126,8 @@ namespace Lux
 		bool EnableMeshLODs = true;
 		float MeshLODDistanceScale = 1.0f;
 		bool EnableVariableRateShading = true;
-		bool EnableMeshShaders = false;
-		bool EnableAsyncCompute = false;
+		bool EnableMeshShaders = true;
+		bool EnableAsyncCompute = true;
 		bool EnableGTAO = true;
 		bool GTAOBentNormals = false;
 		int GTAODenoisePasses = 3;
