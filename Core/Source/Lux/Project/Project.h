@@ -131,6 +131,7 @@ namespace Lux
 		bool EnableMergedDraws = false;       // one multi-draw across meshes (shared geometry pool)
 		bool EnableGPUAnimatedCulling = false;
 		bool EnableGPUPicking = false;        // editor: a click reads the object ID buffer
+		bool EnableGPU2DParticles = false;    // 2D particle systems simulate and draw on the GPU
 		bool EnableGTAO = true;
 		bool GTAOBentNormals = false;
 		int GTAODenoisePasses = 3;

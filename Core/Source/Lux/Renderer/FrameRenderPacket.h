@@ -61,6 +61,9 @@ namespace Lux {
 
 			// Particles: one 2D system's particles, older first, in world space; Texture is the system's (none draws colored quads).
 			std::vector<Lux::Particles::Instance> ParticleInstances;
+			// Or, with GPU 2D particles, the system's ring; ParticleDraw is the renderer's index for it.
+			std::shared_ptr<const SceneRendererParticleBatch> GPUParticles;
+			int32_t ParticleDraw = -1;
 
 			// Text
 			Ref<Font> FontAsset;

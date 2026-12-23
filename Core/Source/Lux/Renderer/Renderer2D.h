@@ -5,6 +5,8 @@
 
 #include <glm/glm.hpp>
 
+#include <functional>
+
 #include "Lux/Core/Math/AABB.h"
 
 #include "Lux/Renderer/RenderPass.h"
@@ -34,6 +36,11 @@ namespace Lux {
 
 		void BeginScene(const glm::mat4& viewProj, const glm::mat4& view, bool depthTest = true);
 		void EndScene();
+
+		// Records other drawing (2D GPU particles) into this renderer's command buffer, after the quads drawn so
+		// far and before the ones drawn next. Called by EndScene, once.
+		using CustomDraw = std::function<void(const Ref<RenderCommandBuffer>&)>;
+		void DrawCustom(CustomDraw draw);
 
 		Ref<RenderPass> GetTargetRenderPass();
 		void SetTargetFramebuffer(Ref<Framebuffer> framebuffer);
@@ -201,6 +208,7 @@ namespace Lux {
 		std::vector<QuadVertexBasePerFrame> m_QuadVertexBufferBases;
 		std::vector<QuadVertex*> m_QuadVertexBufferPtr;
 		uint32_t m_QuadBufferWriteIndex = 0;
+		std::vector<std::pair<uint32_t, CustomDraw>> m_CustomDraws; // quad index count when it was asked for, draw
 
 		Ref<RenderPass> m_CirclePass;
 		Ref<Pipeline> m_CirclePipeline;

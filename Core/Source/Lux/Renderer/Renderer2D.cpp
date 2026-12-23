@@ -399,6 +399,12 @@ namespace Lux {
 
 		m_QuadTextureSlots.clear();
 		m_FontTextureSlots.clear();
+		m_CustomDraws.clear();
+	}
+
+	void Renderer2D::DrawCustom(CustomDraw draw)
+	{
+		m_CustomDraws.emplace_back(m_QuadIndexCount, std::move(draw));
 	}
 
 	void Renderer2D::EndScene()
@@ -411,7 +417,13 @@ namespace Lux {
 		LUX_CORE_TRACE_TAG("Renderer", "Renderer2D::EndScene frame {}", frameIndex);
 		uint32_t dataSize = 0;
 
-		// Quads
+		// Quads, with the custom draws where they were asked for.
+		size_t nextCustom = 0;
+		const auto runCustomDraws = [&](uint32_t upTo)
+		{
+			while (nextCustom < m_CustomDraws.size() && m_CustomDraws[nextCustom].first <= upTo)
+				m_CustomDraws[nextCustom++].second(m_RenderCommandBuffer);
+		};
 		for (uint32_t i = 0; i <= m_QuadBufferWriteIndex; i++)
 		{
 			dataSize = (uint32_t)((uint8_t*)m_QuadVertexBufferPtr[i] - (uint8_t*)m_QuadVertexBufferBases[i][frameIndex]);
@@ -422,14 +434,23 @@ namespace Lux {
 				m_QuadVertexBuffers[i][frameIndex]->SetData(m_QuadVertexBufferBases[i][frameIndex], dataSize);
 				SubmitTextureSlots(m_QuadMaterial, k_QuadTextureArrayName, i < m_QuadTextureSlots.size() ? &m_QuadTextureSlots[i] : nullptr);
 
-				Renderer::BeginRenderPass(m_RenderCommandBuffer, m_QuadPass);
-				Renderer::RenderGeometry(m_RenderCommandBuffer, m_QuadPass->GetPipeline(), m_QuadMaterial, m_QuadVertexBuffers[i][frameIndex], m_QuadIndexBuffer, glm::mat4(1.0f), indexCount);
-				Renderer::EndRenderPass(m_RenderCommandBuffer);
+				const uint32_t chunkStart = i * c_MaxIndices;
+				for (uint32_t drawn = 0; drawn < indexCount;)
+				{
+					runCustomDraws(chunkStart + drawn);
+					const uint32_t end = nextCustom < m_CustomDraws.size() ? std::min(indexCount, m_CustomDraws[nextCustom].first - chunkStart) : indexCount;
+					Renderer::BeginRenderPass(m_RenderCommandBuffer, m_QuadPass);
+					Renderer::RenderGeometry(m_RenderCommandBuffer, m_QuadPass->GetPipeline(), m_QuadMaterial, m_QuadVertexBuffers[i][frameIndex], m_QuadIndexBuffer, glm::mat4(1.0f), end - drawn, drawn);
+					Renderer::EndRenderPass(m_RenderCommandBuffer);
+					m_DrawStats.DrawCalls++;
+					drawn = end;
+				}
 
-				m_DrawStats.DrawCalls++;
 				m_MemoryStats.Used += dataSize;
 			}
 		}
+		runCustomDraws(UINT32_MAX);
+		m_CustomDraws.clear(); // they hold references to their caller
 
 		// Render text
 		for (uint32_t i = 0; i <= m_TextBufferWriteIndex; i++)

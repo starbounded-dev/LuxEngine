@@ -1407,6 +1407,8 @@ namespace Lux {
 			return;
 		}
 
+		const Ref<Project> project = Project::GetActive();
+		const bool gpu2D = project && project->GetConfig().SceneRenderer.EnableGPU2DParticles;
 		for (auto e : view)
 		{
 			const auto& component = view.get<ParticleSystemComponent>(e);
@@ -1420,7 +1422,8 @@ namespace Lux {
 			}
 
 			Particles::State* state = GetOrCreateParticleState(entity, component.PlayOnAwake || editorPreview);
-			Particles::Step(*state, component.Settings, GetWorldSpaceTransformMatrix(entity), static_cast<float>(ts), true);
+			const bool gpu = gpu2D || component.Settings.Mode == Particles::RenderMode::Billboard3D;
+			Particles::Step(*state, component.Settings, GetWorldSpaceTransformMatrix(entity), static_cast<float>(ts), gpu);
 		}
 
 		// A system that lost its component or its entity leaves nothing behind.
@@ -3985,7 +3988,18 @@ namespace Lux {
 				item.Type = Draw2DItem::Kind::Particles;
 				item.Transform = GetWorldSpaceTransformMatrix(owner);
 				item.Texture = AssetManager::GetAsset<Texture2D>(particles.Texture);
-				Particles::Fill(found->second, particles.Settings, item.Transform, glm::vec3(0.0f), item.ParticleInstances);
+				if (found->second.GPU)
+				{
+					// Drawn like the quads below: alpha blended whatever the blend mode, solid without a texture.
+					auto batch = std::make_shared<SceneRendererParticleBatch>();
+					batch->GPU = found->second.GPU;
+					batch->Header = Particles::MakeGPUHeader(*found->second.GPU, particles.Settings, item.Transform);
+					batch->Texture = item.Texture ? item.Texture : Renderer::GetWhiteTexture();
+					batch->SoftDistance = -1.0f; // the 2D pass tests depth itself
+					item.GPUParticles = std::move(batch);
+				}
+				else
+					Particles::Fill(found->second, particles.Settings, item.Transform, glm::vec3(0.0f), item.ParticleInstances);
 				const float depth = depthOf(item.Transform);
 				sorted.push_back({ rankOf(particles.SortingLayer), particles.OrderInLayer, depth, std::move(item) });
 			}
@@ -4147,6 +4161,11 @@ namespace Lux {
 		// The 2D overlay runs as a deferred render-graph pass (possibly off the submitting thread), so the
 		// callback owns its own copy of the captured draw items - it never touches the live registry.
 		std::vector<FrameRenderPacket::Draw2DItem> draw2D = packet.Draw2D;
+		for (FrameRenderPacket::Draw2DItem& item : draw2D)
+		{
+			if (item.GPUParticles)
+				item.ParticleDraw = renderer->SubmitParticles(*item.GPUParticles, /*overlay=*/true);
+		}
 		auto audioZoneLines = packet.AudioZoneLines;
 		audioZoneLines.insert(audioZoneLines.end(), packet.ScriptLines.begin(), packet.ScriptLines.end());
 		std::vector<FrameRenderPacket::Draw2DItem> uiItems = packet.UI;
@@ -4179,6 +4198,11 @@ namespace Lux {
 						renderer2D->FillCircle(item.Transform, item.Color, item.Thickness, item.Fade);
 						break;
 					case FrameRenderPacket::Draw2DItem::Kind::Particles:
+							if (item.ParticleDraw >= 0)
+							{
+								renderer2D->DrawCustom([renderer, draw = item.ParticleDraw, overlayViewProjection, overlayView](const Ref<RenderCommandBuffer>& commandBuffer) mutable
+									{ renderer->DrawOverlayParticles(commandBuffer, draw, overlayViewProjection, overlayView); });
+							}
 							for (const Particles::Instance& particle : item.ParticleInstances)
 							{
 								const glm::vec4 color = particle.GetColor();

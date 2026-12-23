@@ -965,10 +965,11 @@ crash or corruption on some driver even if it renders correctly on yours.
   so its static-cache hashes include `MaterialScene::GetAssetRevision`, and a material edit
   re-renders the static shadow caches. The mesh-shader prepass matches the classic one: its fragment
   stage alpha-tests with the same UVs and mip bias, and two-sided draws switch to
-  `m_PreDepthMeshletTwoSidedPipeline` (its task stage never cone-culls). Mesh shaders stay off by
-  default: at parity they are still behind the classic prepass on Benchmark (0.151 vs 0.118 ms), and
-  backface cones, fuller task groups, a position-only output and meshoptimizer-built meshlets did not
-  close it (render features plan, phase 8). There are no skinned pipeline variants: skinning is a
+  `m_PreDepthMeshletTwoSidedPipeline` (its task stage never cone-culls). Mesh shaders are on by
+  default and also draw the G-buffer and the shadow maps (`*_Meshlet.glsl`, sharing
+  `MeshletTask.glslh`), with identical images; the prepass alone is still behind the classic one on
+  Benchmark (0.17 vs 0.10 ms). A frame with a skinned proxy or with merged draws uses indexed draws
+  (`SceneRenderer::UsesMeshlets`). There are no skinned pipeline variants: skinning is a
   separate compute pass (next bullet), and the unused `*_Anim` and `LuxPBR_*` shaders were deleted with
   the packed vertex.
 - **Skinned meshes are skinned once, then drawn like static ones.** An entity with a `SkeletonComponent`
@@ -996,7 +997,7 @@ crash or corruption on some driver even if it renders correctly on yours.
     pose changes and not otherwise. A skinned caster never reaches the static shadow cache.
   - Its GPU scene row is the entity's world transform alone (`RebuildStaticMeshGPUInstances`), and its
     bounds are every palette matrix applied to the mesh bounds, unioned.
-  - A frame with a skinned proxy uses the classic depth prepass: the meshlet prepass reads each mesh's
+  - A frame with a skinned proxy uses the classic draws: the meshlet passes read each mesh's
     own vertices.
   - It draws unskinned (with the node transform) until its mesh, skeleton and palette exist; a bone the
     skeleton lacks gets the identity.
@@ -1305,8 +1306,27 @@ otherwise; the graph's structure hash follows the node. Things that are easy to 
 - **GPU simulation (every 3D system).** The CPU only spawns and counts (`Particles::Ring`): new launch records are
   uploaded, then `ParticleSimulate.glsl` advances each live slot by the fixed steps it lacks (gravity, drag, speed
   curve, optional collision against this frame's depth buffer) and counting-sorts non-additive systems far to near.
-  State, records and the sorted list are per renderer. A 2D system still uses the CPU arrays. Changing MaxParticles or
+  State, records and the sorted list are per renderer. Changing MaxParticles or
   lifetimes restarts the system; lifetimes more than 4x apart fall back to the CPU. Collision only sees what is on screen.
+- **2D systems use the CPU arrays unless the project turns on "GPU 2D Particles".** Then they use the same ring and
+  simulation (no sort, no collision), and are drawn by the "Particles-2D" pass onto the composite target from inside
+  the 2D overlay: `Renderer2D::DrawCustom` records it between the quads drawn before and after, so sorting layers hold.
+  A negative soft distance tells `Particles.glsl` it is that pass (pipeline depth test, glass dimming). Particle time in
+  the editor preview follows the real frame time, so freeze it before comparing two captures.
+
+## Optional GPU paths
+
+Project settings, all off by default; the panel is Scene Renderer, "Quality / Performance".
+
+| Setting | What it does | Buffers, set 1 |
+|---|---|---|
+| Merged Draws | One multi-draw across meshes from a shared geometry pool (`MergeDraws.glsl`) | 234, 235 |
+| GPU Animated Culling | Skins only the visible animated meshes (`SkinnedCulling.glsl`, indirect dispatch) | 236, 237 |
+| GPU Picking | An editor click reads the object ID target; falls back to the CPU ray | none |
+| GPU 2D Particles | See "Particles pass" | 230-233 |
+
+None of them measured a gain on the sample scenes: they are there for much heavier ones. The shadow meshlet task stage
+reads its indirect arguments at binding 238.
 
 ## The GPU material table
 

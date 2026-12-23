@@ -437,12 +437,15 @@ namespace Lux::Particles
 			StepOnce(state, settings, emitter);
 	}
 
-	void Step(State& state, const Settings& settings, const glm::mat4& emitter, float dt, bool gpuBillboards)
+	void Step(State& state, const Settings& settings, const glm::mat4& emitter, float dt, bool gpu)
 	{
-		const uint32_t capacity = gpuBillboards && settings.Mode == RenderMode::Billboard3D ? RingCapacity(settings) : 0u;
+		const uint32_t capacity = gpu ? RingCapacity(settings) : 0u;
 		// Another ring size cannot keep the live particles (their positions are on the GPU): the system starts over.
 		if (state.GPU && (state.GPU->Records.size() != capacity || state.GPU->Births.size() != RingWindow(settings)))
 			state.GPU.reset();
+		// Particles already running on the CPU cannot move to the GPU either.
+		if (!state.GPU && capacity && state.Started && !state.Age.empty())
+			Clear(state);
 		if (!state.GPU && state.Age.empty() && capacity)
 		{
 			static std::atomic<uint64_t> s_NextRing{ 1 };

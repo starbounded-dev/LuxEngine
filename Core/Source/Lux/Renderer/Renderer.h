@@ -238,7 +238,7 @@ namespace Lux {
 		// `indexCount` indices of a shared quad drawn `instanceCount` times from `firstInstance`. The per-instance data is
 		// `instanceBuffer`, which the pipeline reads as its (instanced) AttributeLayout; `constants` are the root constants.
 		static void RenderInstancedGeometry(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<Pipeline> pipeline, Ref<Material> material, Ref<VertexBuffer> vertexBuffer, Ref<IndexBuffer> indexBuffer, Ref<VertexBuffer> instanceBuffer, uint32_t indexCount, uint32_t firstInstance, uint32_t instanceCount, const std::array<glm::vec4, 2>& constants);
-		static void RenderGeometry(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<Pipeline> pipeline, Ref<Material> material, Ref<VertexBuffer> vertexBuffer, Ref<IndexBuffer> indexBuffer, const glm::mat4& transform, uint32_t indexCount = 0);
+		static void RenderGeometry(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<Pipeline> pipeline, Ref<Material> material, Ref<VertexBuffer> vertexBuffer, Ref<IndexBuffer> indexBuffer, const glm::mat4& transform, uint32_t indexCount = 0, uint32_t firstIndex = 0);
 		// Render thread: `material`'s set 0, prepared for this frame, when its layout matches
 		// `pipelineShader`'s set 0. Empty otherwise (or without a material); a draw then keeps the
 		// pass's own set 0.

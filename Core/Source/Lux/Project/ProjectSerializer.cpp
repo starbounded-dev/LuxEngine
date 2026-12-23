@@ -239,6 +239,7 @@ namespace Lux
 			out << Yaml::Key << "MergedDraws" << Yaml::Value << settings.EnableMergedDraws;
 			out << Yaml::Key << "GPUAnimatedCulling" << Yaml::Value << settings.EnableGPUAnimatedCulling;
 			out << Yaml::Key << "GPUPicking" << Yaml::Value << settings.EnableGPUPicking;
+			out << Yaml::Key << "GPU2DParticles" << Yaml::Value << settings.EnableGPU2DParticles;
 			out << Yaml::Key << "MeshShaders" << Yaml::Value << settings.EnableMeshShaders;
 			out << Yaml::Key << "GTAO" << Yaml::Value << settings.EnableGTAO;
 			out << Yaml::Key << "GTAOBentNormals" << Yaml::Value << settings.GTAOBentNormals;
@@ -355,6 +356,7 @@ namespace Lux
 				settings.EnableMergedDraws = rendering["MergedDraws"].as<bool>(settings.EnableMergedDraws);
 				settings.EnableGPUAnimatedCulling = rendering["GPUAnimatedCulling"].as<bool>(settings.EnableGPUAnimatedCulling);
 				settings.EnableGPUPicking = rendering["GPUPicking"].as<bool>(settings.EnableGPUPicking);
+				settings.EnableGPU2DParticles = rendering["GPU2DParticles"].as<bool>(settings.EnableGPU2DParticles);
 				settings.EnableMeshShaders = rendering["MeshShaders"].as<bool>(settings.EnableMeshShaders);
 				settings.EnableGTAO = rendering["GTAO"].as<bool>(settings.EnableGTAO);
 				settings.GTAOBentNormals = rendering["GTAOBentNormals"].as<bool>(settings.GTAOBentNormals);
@@ -535,6 +537,7 @@ namespace Lux
 			serializer.WriteRaw(settings.EnableMergedDraws);
 			serializer.WriteRaw(settings.EnableGPUAnimatedCulling);
 			serializer.WriteRaw(settings.EnableGPUPicking);
+			serializer.WriteRaw(settings.EnableGPU2DParticles);
 		}
 
 		void ReadSceneRendererRuntimeSettings(FileStreamReader& stream, ProjectSceneRendererSettings& settings, uint32_t version)
@@ -707,6 +710,8 @@ namespace Lux
 				stream.ReadRaw(settings.EnableGPUAnimatedCulling);
 				stream.ReadRaw(settings.EnableGPUPicking);
 			}
+			if (version >= 35)
+				stream.ReadRaw(settings.EnableGPU2DParticles);
 
 			if (version >= 7)
 				settings.SSRResolutionScale = SSRResolutionScaleFromQuality(settings.SSRQuality);

@@ -141,8 +141,8 @@ namespace Lux::Particles
 	};
 	static_assert(sizeof(Instance) == 48, "Instance is a vertex stream: keep it 48 bytes");
 
-	// GPU particles (3D billboards): each one's launch data in a ring, written once. ParticleSimulate.glsl moves it,
-	// Particles.glsl draws it, so the CPU does nothing per live particle. 2D systems use State's arrays.
+	// GPU particles (3D billboards, and 2D systems when the project asks): each one's launch data in a ring, written
+	// once. ParticleSimulate.glsl moves it, Particles.glsl draws it, so the CPU does nothing per live particle.
 	struct GPURecord
 	{
 		glm::vec4 PositionBirth{ 0.0f };    // w: birth step
@@ -202,7 +202,8 @@ namespace Lux::Particles
 	void Clear(State& state);
 
 	// Advances by dt seconds in fixed steps (a long frame is cut to 0.25 s). `emitter` is the emitter's world matrix.
-	void Step(State& state, const Settings& settings, const glm::mat4& emitter, float dt, bool gpuBillboards = false);
+	// `gpu` keeps them in a GPU ring (State::GPU) instead of State's arrays; a change starts the system over.
+	void Step(State& state, const Settings& settings, const glm::mat4& emitter, float dt, bool gpu = false);
 
 	// Starts releasing again, from the start of the emitter's duration when it had stopped or a one-shot had ended, and
 	// resumes a paused system.

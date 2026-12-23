@@ -1290,6 +1290,7 @@ namespace Lux {
 		m_Options.EnableMergedDraws = settings.EnableMergedDraws;
 		m_Options.EnableGPUAnimatedCulling = settings.EnableGPUAnimatedCulling;
 		m_Options.EnableGPUPicking = settings.EnableGPUPicking;
+		m_Options.EnableGPU2DParticles = settings.EnableGPU2DParticles;
 		m_Options.EnableGTAO = settings.EnableGTAO;
 		m_Options.GTAOBentNormals = settings.GTAOBentNormals;
 		m_Options.GTAODenoisePasses = settings.GTAODenoisePasses;
@@ -1400,6 +1401,7 @@ namespace Lux {
 		settings.EnableMergedDraws = m_Options.EnableMergedDraws;
 		settings.EnableGPUAnimatedCulling = m_Options.EnableGPUAnimatedCulling;
 		settings.EnableGPUPicking = m_Options.EnableGPUPicking;
+		settings.EnableGPU2DParticles = m_Options.EnableGPU2DParticles;
 		settings.EnableGTAO = m_Options.EnableGTAO;
 		settings.GTAOBentNormals = m_Options.GTAOBentNormals;
 		settings.GTAODenoisePasses = m_Options.GTAODenoisePasses;
@@ -2520,6 +2522,7 @@ namespace Lux {
 					m_ParticlePasses[i]->SetInput("ParticleRecords", m_ParticleRecords);
 					m_ParticlePasses[i]->SetInput("ParticleState", m_ParticleState);
 					m_ParticlePasses[i]->SetInput("ParticleSorted", m_ParticleSorted);
+					m_ParticlePasses[i]->SetInput("u_GlassMask", Renderer::GetBlackTexture()); // only the 2D pass sees one
 					LUX_CORE_VERIFY(m_ParticlePasses[i]->Validate());
 					m_ParticlePasses[i]->Bake();
 				}
@@ -3029,6 +3032,29 @@ namespace Lux {
 			fbSpec.ClearDepthOnLoad = false;
 			fbSpec.DebugName = "SceneComposite";
 			m_CompositingFramebuffer = Framebuffer::Create(fbSpec);
+
+			// 2D GPU particles: the 3D particle shader over this target, with the 2D renderer's depth and blend state.
+			if (m_ParticleMaterial)
+			{
+				m_UBSOverlayCamera = UniformBufferSet::Create(sizeof(UBCamera));
+				PipelineSpecification overlaySpec = m_ParticlePasses[0]->GetPipeline()->GetSpecification();
+				overlaySpec.DebugName = "Particles-2D";
+				overlaySpec.TargetFramebuffer = m_CompositingFramebuffer;
+				overlaySpec.DepthTest = true;
+				RenderPassSpecification overlayPassSpec;
+				overlayPassSpec.DebugName = "Particles-2D";
+				overlayPassSpec.Pipeline = Pipeline::Create(overlaySpec);
+				m_OverlayParticlePass = RenderPass::Create(overlayPassSpec);
+				BindSceneRenderPassInputs(m_OverlayParticlePass, PassInputSamplers);
+				m_OverlayParticlePass->SetInput("Camera", m_UBSOverlayCamera);
+				m_OverlayParticlePass->SetInput("u_DepthTexture", Renderer::GetWhiteTexture()); // not sampled: the pipeline tests depth
+				m_OverlayParticlePass->SetInput("u_GlassMask", Renderer::GetBlackTexture());
+				m_OverlayParticlePass->SetInput("ParticleRecords", m_ParticleRecords);
+				m_OverlayParticlePass->SetInput("ParticleState", m_ParticleState);
+				m_OverlayParticlePass->SetInput("ParticleSorted", m_ParticleSorted);
+				LUX_CORE_VERIFY(m_OverlayParticlePass->Validate());
+				m_OverlayParticlePass->Bake();
+			}
 
 			// Tone mapping samples PreDepth, so it must not also bind that image as
 			// an attachment. Keep the depth-bearing framebuffer for later overlays.
@@ -10930,10 +10956,10 @@ namespace Lux {
 		Renderer::EndGPUPerfMarker(m_CommandBuffer);
 	}
 
-	void SceneRenderer::SubmitParticles(const SceneRendererParticleBatch& batch)
+	int32_t SceneRenderer::SubmitParticles(const SceneRendererParticleBatch& batch, bool overlay)
 	{
 		if ((batch.Instances.empty() && !batch.GPU) || !m_ParticleMaterial)
-			return;
+			return -1;
 
 		const size_t room = c_MaxParticlesPerFrame - std::min<size_t>(m_ParticleInstances.size(), c_MaxParticlesPerFrame);
 		const size_t count = std::min(room, batch.Instances.size());
@@ -10944,9 +10970,10 @@ namespace Lux {
 			m_ParticlesDropped += static_cast<uint32_t>(batch.Instances.size() - count);
 		}
 		if (count == 0 && !batch.GPU)
-			return;
+			return -1;
 
 		ParticleDraw draw;
+		draw.Overlay = overlay;
 		if (batch.GPU)
 		{
 			const uint32_t size = Particles::GPUHeaderSize + static_cast<uint32_t>(batch.GPU->Records.size()) * 3;
@@ -10954,14 +10981,14 @@ namespace Lux {
 			{
 				if (m_ParticlesDropped++ == 0)
 					LUX_CORE_WARN_TAG("Renderer", "Particles: the GPU record buffer is full; some systems are not drawn");
-				return;
+				return -1;
 			}
 			draw.GPU = batch.GPU;
 			draw.Header = batch.Header;
 			draw.RegionBase = m_ParticleRecordCursor;
 			m_ParticleRecordCursor += size;
 			// Blended particles are drawn far to near; additive ones need no order.
-			if (batch.BlendMode != Particles::Blend::Additive && m_ParticleSortedSystems < c_MaxSortedParticleSystems)
+			if (!overlay && batch.BlendMode != Particles::Blend::Additive && m_ParticleSortedSystems < c_MaxSortedParticleSystems)
 			{
 				draw.SortBase = m_ParticleSortedCursor;
 				draw.Histogram = m_ParticleSortedSystems++ * c_ParticleSortBuckets;
@@ -10987,6 +11014,7 @@ namespace Lux {
 		if (!batch.GPU)
 			m_ParticleInstances.insert(m_ParticleInstances.end(), batch.Instances.begin(), batch.Instances.begin() + count);
 		m_ParticleDraws.push_back(draw);
+		return static_cast<int32_t>(m_ParticleDraws.size()) - 1;
 	}
 
 	void SceneRenderer::ParticlesPass()
@@ -11041,6 +11069,8 @@ namespace Lux {
 		int openBlend = -1;
 		for (const ParticleDraw& draw : m_ParticleDraws)
 		{
+			if (draw.Overlay)
+				continue;
 			const int blend = static_cast<int>(draw.BlendMode);
 			if (blend != openBlend)
 			{
@@ -11049,17 +11079,48 @@ namespace Lux {
 				Renderer::BeginRenderPass(m_CommandBuffer, m_ParticlePasses[blend]);
 				openBlend = blend;
 			}
-			const glm::vec4 constants(static_cast<float>(draw.TextureSlot), draw.SoftDistance, draw.BlendMode == Particles::Blend::Additive ? 1.0f : 0.0f, draw.BlendMode == Particles::Blend::Premultiplied ? 1.0f : 0.0f);
-			// x region, y first ring slot drawn, z ring size (0: the vertex stream carries the particles).
-			glm::vec4 ring(0.0f);
-			if (draw.GPU)
-				ring = { static_cast<float>(draw.RegionBase), static_cast<float>((draw.GPU->Written - draw.GPU->InWindow) % draw.GPU->Records.size()), static_cast<float>(draw.GPU->Records.size()),
-					draw.Histogram != 0xffffffffu ? static_cast<float>(draw.SortBase + 1) : 0.0f };
-			Renderer::RenderInstancedGeometry(m_CommandBuffer, m_ParticlePasses[blend]->GetPipeline(), m_ParticleMaterial, m_ParticleQuadVertices, m_ParticleQuadIndices, instanceBuffer, 6, draw.FirstInstance, draw.InstanceCount, { constants, ring });
+			DrawParticles(m_CommandBuffer, m_ParticlePasses[blend], draw);
 		}
 		if (openBlend >= 0)
 			Renderer::EndRenderPass(m_CommandBuffer);
 		Renderer::EndGPUPerfMarker(m_CommandBuffer);
+	}
+
+	void SceneRenderer::DrawParticles(const Ref<RenderCommandBuffer>& commandBuffer, const Ref<RenderPass>& pass, const ParticleDraw& draw)
+	{
+		const Ref<VertexBuffer>& instanceBuffer = m_ParticleInstanceBuffers[Renderer::GetCurrentFrameIndex() % static_cast<uint32_t>(m_ParticleInstanceBuffers.size())];
+		const glm::vec4 constants(static_cast<float>(draw.TextureSlot), draw.SoftDistance, draw.BlendMode == Particles::Blend::Additive ? 1.0f : 0.0f, draw.BlendMode == Particles::Blend::Premultiplied ? 1.0f : 0.0f);
+		// x region, y first ring slot drawn, z ring size (0: the vertex stream carries the particles).
+		glm::vec4 ring(0.0f);
+		if (draw.GPU)
+			ring = { static_cast<float>(draw.RegionBase), static_cast<float>((draw.GPU->Written - draw.GPU->InWindow) % draw.GPU->Records.size()), static_cast<float>(draw.GPU->Records.size()),
+				draw.Histogram != 0xffffffffu ? static_cast<float>(draw.SortBase + 1) : 0.0f };
+		Renderer::RenderInstancedGeometry(commandBuffer, pass->GetPipeline(), m_ParticleMaterial, m_ParticleQuadVertices, m_ParticleQuadIndices, instanceBuffer, 6, draw.FirstInstance, draw.InstanceCount, { constants, ring });
+	}
+
+	void SceneRenderer::DrawOverlayParticles(const Ref<RenderCommandBuffer>& commandBuffer, int32_t draw, const glm::mat4& viewProjection, const glm::mat4& view)
+	{
+		if (!m_OverlayParticlePass || m_ParticleInstanceBuffers.empty() || draw < 0 || draw >= static_cast<int32_t>(m_ParticleDraws.size()))
+			return;
+
+		// 2D particles lie in the world's XY plane like Renderer2D's quads, so the quad's axes are the world's.
+		UBCamera camera{};
+		camera.ViewProjection = viewProjection;
+		camera.View = view;
+		camera.InverseView = glm::mat4(1.0f);
+		Ref<Image2D> glassMask = GetGlassMask();
+		Renderer::Submit([commandBuffer, ubs = m_UBSOverlayCamera, camera, pass = m_OverlayParticlePass, glassMask]() mutable
+			{
+				ubs->RT_Get()->RT_SetData(commandBuffer, &camera, sizeof(camera));
+				if (glassMask)
+					pass->SetInput("u_GlassMask", glassMask);
+				else
+					pass->SetInput("u_GlassMask", Renderer::GetBlackTexture());
+			});
+
+		Renderer::BeginRenderPass(commandBuffer, m_OverlayParticlePass);
+		DrawParticles(commandBuffer, m_OverlayParticlePass, m_ParticleDraws[draw]);
+		Renderer::EndRenderPass(commandBuffer);
 	}
 
 	// ParticleSimulate.glsl's push constants: edit both together.
@@ -11098,7 +11159,7 @@ namespace Lux {
 				const Particles::Ring& ring = *draw.GPU;
 				const uint32_t capacity = static_cast<uint32_t>(ring.Records.size());
 				const ParticleSimulatePushConstants constants{ draw.RegionBase, static_cast<uint32_t>((ring.Written - ring.InWindow) % capacity), ring.InWindow,
-					capacity, mode, draw.SortBase, draw.Histogram, 1u };
+					capacity, mode, draw.SortBase, draw.Histogram, draw.Overlay ? 0u : 1u }; // 2D systems do not collide
 				const uint32_t groups = mode == 1 ? 1u : (ring.InWindow + 63) / 64;
 				if (groups)
 					Renderer::DispatchCompute(m_CommandBuffer, m_ParticleSimulatePass, nullptr, { groups, 1, 1 }, Buffer(&constants, sizeof(constants)));

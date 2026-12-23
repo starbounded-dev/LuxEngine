@@ -517,6 +517,7 @@ namespace Lux {
 		bool  EnableMergedDraws = false;
 		bool  EnableGPUAnimatedCulling = false;
 		bool  EnableGPUPicking = false;
+		bool  EnableGPU2DParticles = false;
 		RenderResolutionScaleMode ResolutionScaleMode = RenderResolutionScaleMode::Native;
 		// Only meaningful for RenderResolutionScaleMode::FixedResolution.
 		uint32_t FixedRenderWidth = 1920;
@@ -967,7 +968,11 @@ namespace Lux {
 		void SubmitRenderScene(const Ref<RenderScene>& renderScene);
 		// Particles for this frame, drawn after the transparent meshes (they do not sort against them). Main thread, between
 		// BeginScene and EndScene. Past the frame's budget the rest are dropped.
-		void SubmitParticles(const SceneRendererParticleBatch& batch);
+		// Overlay: a 2D system, drawn by DrawOverlayParticles inside the 2D pass instead of with the 3D ones.
+		// Returns the draw's index, or -1 when it was not accepted.
+		int32_t SubmitParticles(const SceneRendererParticleBatch& batch, bool overlay = false);
+		// Records one overlay draw into the 2D renderer's command buffer, over the composite target.
+		void DrawOverlayParticles(const Ref<RenderCommandBuffer>& commandBuffer, int32_t draw, const glm::mat4& viewProjection, const glm::mat4& view);
 
 		void SubmitStaticMesh(Ref<StaticMesh>    staticMesh,
 			Ref<MeshSource>    meshSource,
@@ -2575,8 +2580,12 @@ namespace Lux {
 			float SoftDistance = 0.5f;
 			uint32_t FirstInstance = 0;
 			uint32_t InstanceCount = 0;
+			bool Overlay = false;
 		};
+		void DrawParticles(const Ref<RenderCommandBuffer>& commandBuffer, const Ref<RenderPass>& pass, const ParticleDraw& draw);
 		std::array<Ref<RenderPass>, 3> m_ParticlePasses; // Alpha, Additive, Premultiplied
+		Ref<RenderPass> m_OverlayParticlePass;           // 2D systems, onto the composite target
+		Ref<UniformBufferSet> m_UBSOverlayCamera;
 		Ref<Material> m_ParticleMaterial;
 		Ref<VertexBuffer> m_ParticleQuadVertices;
 		Ref<IndexBuffer> m_ParticleQuadIndices;

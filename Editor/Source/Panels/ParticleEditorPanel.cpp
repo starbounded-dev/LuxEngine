@@ -82,7 +82,7 @@ namespace Lux
 			if (ImGui::Button("Step##particle_step"))
 			{
 				state->Playing = true;
-				Particles::Step(*state, system->Settings, world, Particles::FixedStep);
+				Particles::Step(*state, system->Settings, world, Particles::FixedStep, state->GPU != nullptr);
 				state->Playing = false;
 			}
 			ImGui::EndDisabled();

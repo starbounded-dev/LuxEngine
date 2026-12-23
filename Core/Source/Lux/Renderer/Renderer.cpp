@@ -1634,10 +1634,10 @@ namespace Lux {
 			});
 	}
 
-	void Renderer::RenderGeometry(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<Pipeline> pipeline, Ref<Material> material, Ref<VertexBuffer> vertexBuffer, Ref<IndexBuffer> indexBuffer, const glm::mat4& transform, uint32_t indexCount /*= 0*/)
+	void Renderer::RenderGeometry(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<Pipeline> pipeline, Ref<Material> material, Ref<VertexBuffer> vertexBuffer, Ref<IndexBuffer> indexBuffer, const glm::mat4& transform, uint32_t indexCount /*= 0*/, uint32_t firstIndex /*= 0*/)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
-		Renderer::Submit([renderCommandBuffer, pipeline, material, vertexBuffer, indexBuffer, transform, indexCount]() mutable
+		Renderer::Submit([renderCommandBuffer, pipeline, material, vertexBuffer, indexBuffer, transform, indexCount, firstIndex]() mutable
 			{
 				IndexedDraw draw;
 				draw.MaterialSet = RT_GetMaterialDescriptorSet(pipeline->GetShader(), material.Raw());
@@ -1646,6 +1646,7 @@ namespace Lux {
 				draw.Constants = &transform;
 				draw.ConstantsSize = sizeof(glm::mat4);
 				draw.IndexCount = indexCount;
+				draw.FirstIndex = firstIndex;
 				RT_DrawIndexed(*renderCommandBuffer, draw);
 			});
 	}

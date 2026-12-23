@@ -144,6 +144,7 @@ void main()
 #pragma stage : frag
 #include <Buffers.glslh>
 #include <Samplers.glslh>
+#include <GlassMask.glslh>
 
 layout(location = 0) in vec2 v_TexCoord;
 layout(location = 1) in vec2 v_Local;
@@ -170,10 +171,17 @@ void main()
 	else
 		color.a *= 1.0 - smoothstep(0.25, 1.0, length(v_Local)); // no texture: a soft round dot
 
-	// The geometry behind the particle, in the same view-space depth as the particle.
-	float sceneDepth = LinearizeDeviceDepth(texelFetch(sampler2D(u_DepthTexture, r_PointSampler), ivec2(gl_FragCoord.xy), 0).r);
+	// Negative: the 2D overlay, where the pipeline tests depth and glass dims as it does Renderer2D's quads.
 	float soft = u_Batch.Params.y;
-	float visible = soft > 0.0 ? clamp((sceneDepth - v_ViewDepth) / soft, 0.0, 1.0) : (v_ViewDepth <= sceneDepth ? 1.0 : 0.0);
+	float visible = 1.0;
+	if (soft < 0.0)
+		color.a *= GlassTransmittance();
+	else
+	{
+		// The geometry behind the particle, in the same view-space depth as the particle.
+		float sceneDepth = LinearizeDeviceDepth(texelFetch(sampler2D(u_DepthTexture, r_PointSampler), ivec2(gl_FragCoord.xy), 0).r);
+		visible = soft > 0.0 ? clamp((sceneDepth - v_ViewDepth) / soft, 0.0, 1.0) : (v_ViewDepth <= sceneDepth ? 1.0 : 0.0);
+	}
 	color.a *= visible;
 	if (u_Batch.Params.w > 0.5)
 		color.rgb *= visible; // premultiplied: the color carries the coverage too
