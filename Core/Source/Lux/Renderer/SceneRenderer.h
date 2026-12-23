@@ -1981,11 +1981,12 @@ namespace Lux {
 			uint32_t ResolutionScale = 2;
 		} m_GTAODenoiseConstants;
 
+		static constexpr uint32_t MaxPointLights = 1000; // PointLightData in Buffers.glslh
 		struct UBPointLights
 		{
 			uint32_t   Count = 0;
 			glm::vec3  Padding{};
-			PointLight PointLights[256]{};
+			PointLight PointLights[MaxPointLights]{};
 		} m_PointLightsUB;
 
 		struct UBAreaLights
