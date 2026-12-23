@@ -210,13 +210,21 @@ float RawPCSS_AreaLight(texture2D shadowMap, vec2 atlasOffset, float atlasScale,
 	vec2 searchRadius = uvPerMetre * lightRadius * max(receiverDepth - nearPlane, 0.0) / max((receiverDepth - emitterDepth) * nearPlane, 1e-6);
 	searchRadius = clamp(searchRadius, vec2(texelUV), vec2(maxSearchUV));
 
+	// An area penumbra is wide enough that the same taps in every pixel show as blobs: turn them per pixel, which
+	// reads as fine grain instead. The noise is fixed on screen, so a still view does not shimmer.
+	mat2 spin = mat2(1.0);
+#ifdef __FRAGMENT_STAGE
+	float angle = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+	spin = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
+#endif
+
 	uint blockerSamples = GetShadowBlockerSampleCount();
 	uint validSamples = 0u;
 	uint blockers = 0u;
 	float blockerDepthSum = 0.0;
 	for (uint i = 0u; i < blockerSamples; i++)
 	{
-		vec2 sampleUV = shadowCoords.xy + ShadowBlockerTap(i) * searchRadius;
+		vec2 sampleUV = shadowCoords.xy + (spin * ShadowBlockerTap(i)) * searchRadius;
 		if (!IsSpotShadowSampleValid(shadowCoords, sampleUV))
 			continue;
 
@@ -242,7 +250,7 @@ float RawPCSS_AreaLight(texture2D shadowMap, vec2 atlasOffset, float atlasScale,
 	uint filterSamples = GetShadowFilterSampleCount();
 	float sum = 0.0;
 	for (uint i = 0u; i < filterSamples; i++)
-		sum += SampleSpotShadowVisibility(shadowMap, atlasOffset, atlasScale, shadowCoords, shadowCoords.xy + ShadowFilterTap(i) * filterRadius);
+		sum += SampleSpotShadowVisibility(shadowMap, atlasOffset, atlasScale, shadowCoords, shadowCoords.xy + (spin * ShadowFilterTap(i)) * filterRadius);
 	return ApplySpotShadowFades(sum / float(filterSamples), shadowCoords.xy);
 }
 
