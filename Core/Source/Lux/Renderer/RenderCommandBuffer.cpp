@@ -334,6 +334,22 @@ namespace Lux {
 		return true;
 	}
 
+	void RenderCommandBuffer::RT_CopyBuffer(const NRIBuffer& target, uint64_t targetOffset, const NRIBuffer& source, uint64_t size)
+	{
+		LUX_PROFILE_FUNCTION_AUTO;
+		if (!target || !source || size == 0)
+			return;
+
+		RT_RequireBufferState(source.GetTracked(), ResourceState::CopySource);
+		RT_RequireBufferState(target.GetTracked(), ResourceState::CopyDest);
+		nri::CommandBuffer* commandBuffer = RT_BeginNRITransfer();
+		if (!commandBuffer)
+			return;
+
+		RHIDevice::API().CmdCopyBuffer(*commandBuffer, *target.Get(), targetOffset, *source.Get(), 0, size);
+		RT_EndNRISegment();
+	}
+
 	bool RenderCommandBuffer::RT_BeginNRIRenderPass(const NRIRenderPassDesc& desc, std::string_view name, const nri::Viewport& viewport, const nri::Rect& scissor, const nri::ShadingRateDesc& shadingRate)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;

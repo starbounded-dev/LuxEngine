@@ -1543,6 +1543,12 @@ namespace Lux {
 			spec.DrawIndirect = true;
 			spec.DebugName = "IndirectDrawCommands";
 			m_SBSIndirectDrawCommands = StorageBufferSet::Create(spec, sizeof(DrawIndexedIndirectCommand) * 4096);
+
+			spec.DebugName = "MergedDrawCommands";
+			m_SBSMergedDrawCommands = StorageBufferSet::Create(spec, sizeof(DrawIndexedIndirectCommand) * 1024);
+			spec.DrawIndirect = false;
+			spec.DebugName = "MergedDrawEntries";
+			m_SBSMergedDrawEntries = StorageBufferSet::Create(spec, sizeof(MergedDrawEntry) * 1024);
 		}
 		{
 			StorageBufferSpecification indexSpec;
@@ -2016,6 +2022,23 @@ namespace Lux {
 			skinSpecification.DebugName = "SkinnedVertices";
 			skinSpecification.VertexBuffer = true;
 			m_SBSSkinnedVertices = StorageBufferSet::Create(skinSpecification, sizeof(PackedVertex) * 1024);
+
+			skinSpecification.VertexBuffer = false;
+			skinSpecification.DebugName = "SkinnedCullData";
+			m_SBSSkinnedCullData = StorageBufferSet::Create(skinSpecification, sizeof(glm::uvec4) * 256);
+			skinSpecification.DrawIndirect = true;
+			skinSpecification.DebugName = "SkinnedDispatchArgs";
+			m_SBSSkinnedDispatchArgs = StorageBufferSet::Create(skinSpecification, sizeof(glm::uvec4) * 64);
+
+			ComputePassSpecification cullSpec;
+			cullSpec.DebugName = "SkinnedCulling";
+			cullSpec.Pipeline = PipelineCompute::Create(Renderer::GetShaderLibrary()->Get("SkinnedCulling"));
+			m_SkinnedCullingPass = ComputePass::Create(cullSpec);
+			m_SkinnedCullingPass->SetInput("SkinnedCullData", m_SBSSkinnedCullData);
+			m_SkinnedCullingPass->SetInput("SkinnedDispatchArgs", m_SBSSkinnedDispatchArgs);
+			m_SkinnedCullingPass->SetInput("IndirectDrawCommands", m_SBSIndirectDrawCommands);
+			LUX_CORE_VERIFY(m_SkinnedCullingPass->Validate());
+			m_SkinnedCullingPass->Bake();
 		}
 
 		{
@@ -2062,6 +2085,16 @@ namespace Lux {
 			m_ShadowCullingPass->SetInput("IndirectDrawCommands", m_SBSIndirectDrawCommands);
 			LUX_CORE_VERIFY(m_ShadowCullingPass->Validate());
 			m_ShadowCullingPass->Bake();
+
+			ComputePassSpecification mergeSpec;
+			mergeSpec.DebugName = "MergeDraws";
+			mergeSpec.Pipeline = PipelineCompute::Create(Renderer::GetShaderLibrary()->Get("MergeDraws"));
+			m_MergeDrawsPass = ComputePass::Create(mergeSpec);
+			m_MergeDrawsPass->SetInput("MergedDrawEntries", m_SBSMergedDrawEntries);
+			m_MergeDrawsPass->SetInput("IndirectDrawCommands", m_SBSIndirectDrawCommands);
+			m_MergeDrawsPass->SetInput("MergedDrawCommands", m_SBSMergedDrawCommands);
+			LUX_CORE_VERIFY(m_MergeDrawsPass->Validate());
+			m_MergeDrawsPass->Bake();
 		}
 
 		// ── Cluster build pass (froxel AABB grid) ────────────────────────────
@@ -5598,6 +5631,7 @@ namespace Lux {
 		m_MeshDrawCommandCacheFrame++;
 		m_ShadowMotionFrameIndex++;
 		m_UseGPUCullGroups = CanUseGPUCullGroups();
+		m_UseGPUSkinnedCulling = m_Options.EnableGPUAnimatedCulling && m_UseGPUCullGroups && m_SkinnedCullingPass;
 		m_CullGroupsSubmitted = false;
 		m_CullGroupsFrozen = false;
 		m_ShadowCullDispatched = false;
@@ -7070,7 +7104,8 @@ namespace Lux {
 	{
 		m_SkinnedMeshes.clear();
 		m_SkinPaletteData.clear();
-		m_SkinnedOutputBase.clear();
+		m_SkinnedMeshIndex.clear();
+		m_SkinnedCullRecords.clear();
 		m_SkinnedVertexTotal = 0;
 		m_SkinFrame++;
 		// A mesh's skinning pass goes when nothing has used it for a while (it keeps the mesh's buffers alive).
@@ -7583,10 +7618,13 @@ namespace Lux {
 			if (gpuCullGroup && castsShadows && !staticCaster && renderProxy)
 				m_NextStaticCasterFrame = glm::min(m_NextStaticCasterFrame, renderProxy->LastMovedFrame + StaticShadowCasterStableFrames);
 
-			const bool mainViewVisible = (!gpuCullGroup || isSelected) && IsMainViewVisible(boundsSphere);
+			// A GPU-culled skinned draw goes to every target here; SkinnedCulling.glsl decides which draw.
+			const bool gpuSkinned = skinnedSubmesh && m_UseGPUSkinnedCulling;
+			const bool mainViewVisible = gpuSkinned || ((!gpuCullGroup || isSelected) && IsMainViewVisible(boundsSphere));
 			const bool cpuShadows = castsShadows && !gpuCullGroup;
-			const uint32_t directionalShadowCascadeMask = cpuShadows ? GetDirectionalShadowCascadeMask(boundsSphere) : 0;
-			const bool spotShadowVisible = cpuShadows && IsSpotShadowCasterVisible(boundsSphere);
+			const uint32_t directionalShadowCascadeMask = !cpuShadows ? 0u
+				: gpuSkinned ? (m_ShadowCascadeFrustumCount ? GetActiveShadowCascadeMask() : 0u) : GetDirectionalShadowCascadeMask(boundsSphere);
+			const bool spotShadowVisible = cpuShadows && (gpuSkinned ? m_SpotShadowFrustumCount > 0 : IsSpotShadowCasterVisible(boundsSphere));
 			const bool shadowVisible = directionalShadowCascadeMask != 0 || spotShadowVisible;
 
 			m_FrameCullingStats.SubmittedInstances++;
@@ -7603,7 +7641,8 @@ namespace Lux {
 
 			const uint32_t lodIndex = SelectStaticMeshLOD(*meshSource, submeshIndex, boundsSphere);
 			// Registered for skinning only once something will draw it (the first submesh asks for the proxy).
-			const uint32_t skinnedVertexBase = skinnedSubmesh ? GetSkinnedVertexBase(*renderProxy, meshSource) : StaticDrawCommand::NoSkinnedVertices;
+			const uint32_t skinnedMesh = skinnedSubmesh ? GetSkinnedMeshIndex(*renderProxy, meshSource) : 0u;
+			const uint32_t skinnedVertexBase = skinnedSubmesh ? m_SkinnedMeshes[skinnedMesh].OutputBase : StaticDrawCommand::NoSkinnedVertices;
 			const uint64_t skinPoseHash = skinnedSubmesh ? renderProxy->SkinPaletteHash : 0;
 			// The transparent pass's key: a two-sided material's draws record back faces, then front faces.
 			MeshKey materialKey{ meshKeyHandle, data.KeyMaterialHandle, submeshIndex, lodIndex, false, false };
@@ -7652,6 +7691,17 @@ namespace Lux {
 				transientInstance.ObjectData.z = transientIndex;
 				m_TransientGPUSceneInstances.push_back(transientInstance);
 				sceneInstanceIndex = EncodeTransientGPUSceneInstanceIndex(transientIndex);
+			}
+
+			SkinnedCullRecord* skinnedRecord = nullptr;
+			if (gpuSkinned)
+			{
+				skinnedRecord = &m_SkinnedCullRecords.emplace_back();
+				skinnedRecord->Sphere = boundsSphereData;
+				skinnedRecord->Mesh = skinnedMesh;
+				skinnedRecord->Key = bindlessMeshKey;
+				skinnedRecord->Prepass = !isTransparent;
+				skinnedRecord->Forced = isSelected;
 			}
 
 			if (mainViewVisible)
@@ -7726,6 +7776,11 @@ namespace Lux {
 				// A Cutout caster draws through the alpha-tested shadow pipelines.
 				MeshKey shadowKey{ meshKeyHandle, 0, submeshIndex, lodIndex, false, !dynamicShadowCaster };
 				shadowKey.AlphaMasked = data.AlphaMasked;
+				if (skinnedRecord)
+				{
+					skinnedRecord->ShadowKey = shadowKey;
+					skinnedRecord->Shadow = true;
+				}
 				ShadowTransformMapData& shadowTransformData = GetShadowTransformBucket(shadowKey);
 				for (uint32_t cascade = 0; cascade < ShadowCascadeCount; cascade++)
 				{
@@ -8472,6 +8527,8 @@ namespace Lux {
 			std::memcpy(&meshCullDrawData[planeRecordStart], planes.data(), planes.size() * sizeof(glm::vec4));
 		}
 
+		BuildSkinnedCulling(indirectDrawData);
+
 		uint64_t staticDirectionalShadowCasterHash = 0;
 		uint64_t dynamicDirectionalShadowCasterHash = 0;
 		uint64_t staticSpotShadowCasterHash = 0;
@@ -8971,6 +9028,29 @@ namespace Lux {
 					skinInstance->m_SBSSkinnedVertices->Resize(vertexBytes * 2u);
 			});
 		}
+		if (!m_SkinnedCullData.empty())
+		{
+			std::vector<glm::uvec4> dispatches; // x written by SkinnedCulling.glsl, w the mesh's groups
+			dispatches.reserve(m_SkinnedMeshes.size());
+			for (const SkinnedMeshFrame& skinned : m_SkinnedMeshes)
+				dispatches.push_back({ 0u, 1u, 1u, (skinned.VertexCount + 63) / 64 });
+
+			Ref<SceneRenderer> cullInstance = this;
+			Renderer::Submit([cullInstance, data = m_SkinnedCullData, dispatches = std::move(dispatches)]() mutable
+			{
+				Ref<RenderCommandBuffer> cmd = cullInstance->m_UploadCommandBuffer;
+				const uint32_t dataBytes = (uint32_t)(data.size() * sizeof(glm::uvec4));
+				const uint32_t dispatchBytes = (uint32_t)(dispatches.size() * sizeof(glm::uvec4));
+				if (cullInstance->m_SBSSkinnedCullData->RT_Get()->GetSize() < dataBytes)
+					cullInstance->m_SBSSkinnedCullData->Resize(dataBytes * 2u);
+				if (cullInstance->m_SBSSkinnedDispatchArgs->RT_Get()->GetSize() < dispatchBytes)
+					cullInstance->m_SBSSkinnedDispatchArgs->Resize(dispatchBytes * 2u);
+				cullInstance->m_SBSSkinnedCullData->RT_Get()->RT_SetData(cmd, data.data(), dataBytes);
+				cullInstance->m_SBSSkinnedDispatchArgs->RT_Get()->RT_SetData(cmd, dispatches.data(), dispatchBytes);
+			});
+		}
+
+		BuildMergedDraws();
 
 		m_UploadCommandBuffer->End();
 		m_UploadCommandBuffer->Submit();
@@ -9182,6 +9262,12 @@ namespace Lux {
 		BeginProfiledGPU("ShadowMapPass");
 		const MeshPassState& shadowPass = GetMeshPass(MeshPassType::ShadowDepth);
 		const uint32_t activeShadowCascadeCount = SanitizeActiveShadowCascadeCount(m_Options.ActiveShadowCascadeCount);
+		{
+			uint32_t mergedCount = 0;
+			for (uint32_t cascade = 0; cascade < activeShadowCascadeCount; cascade++)
+				mergedCount += m_MergedPasses[MergedCascade0 + cascade].Count;
+			DispatchMergedDraws(m_MergedPasses[MergedCascade0].First, mergedCount);
+		}
 
 		auto hasShadowCasters = [&](bool staticCasters)
 		{
@@ -9236,7 +9322,7 @@ namespace Lux {
 				if (it == m_ShadowMeshTransformMap.end()) continue;
 
 				const auto& cascadeTmd = it->second.Cascades[cascade];
-				if (!HasShadowCasterCandidates(key, cascadeTmd)) continue;
+				if (cascadeTmd.Merged || !HasShadowCasterCandidates(key, cascadeTmd)) continue;
 
 				if (key.AlphaMasked != maskedPipeline)
 				{
@@ -9244,10 +9330,10 @@ namespace Lux {
 					Renderer::SwitchRenderPassPipeline(m_CommandBuffer, maskedPipeline ? m_ShadowMapMaskedPass : openPass);
 				}
 
-				// A shadow cull group's draw is indirect: the GPU wrote its instances and count.
+				// A shadow cull group's (or GPU-culled skinned) draw is indirect: the GPU wrote its instances and count.
 				StaticDrawCommand drawCmd = drawIt->second;
 				drawCmd.InstanceCount = (uint32_t)cascadeTmd.ObjectIndices.size();
-				const bool indirect = key.GPUCullGroup;
+				const bool indirect = cascadeTmd.IndirectDrawOffsetBytes != std::numeric_limits<uint32_t>::max();
 
 				const MeshDrawParams params(cascadeTmd);
 				Ref<SceneRenderer> instance = this;
@@ -9255,6 +9341,19 @@ namespace Lux {
 					instance->RT_DrawStaticMesh(
 						instance->m_CommandBuffer, drawCmd, params, /*bindMaterial=*/false, cascade, /*useVisibleObjectIndexes=*/false, indirect);
 					});
+				drewCaster = true;
+			}
+
+			for (const MergedBatch& batch : m_MergedPasses[MergedCascade0 + cascade].Batches)
+			{
+				if (!redrawTogether && ((batch.Variant & 2u) != 0) != staticCasters)
+					continue;
+				if (((batch.Variant & 1u) != 0) != maskedPipeline)
+				{
+					maskedPipeline = !maskedPipeline;
+					Renderer::SwitchRenderPassPipeline(m_CommandBuffer, maskedPipeline ? m_ShadowMapMaskedPass : openPass);
+				}
+				DrawMergedBatch(batch, cascade);
 				drewCaster = true;
 			}
 
@@ -9366,6 +9465,7 @@ namespace Lux {
 		const uint32_t tileSize = m_SpotShadowTileSize;
 		const uint32_t atlasSize = m_SpotShadowMapSize;
 		const MeshPassState& shadowPass = GetMeshPass(MeshPassType::ShadowDepth);
+		DispatchMergedDraws(m_MergedPasses[MergedSpotShadow].First, m_MergedPasses[MergedSpotShadow].Count);
 
 		auto hasShadowCasters = [&](bool staticCasters)
 		{
@@ -9395,7 +9495,7 @@ namespace Lux {
 				auto it = m_ShadowMeshTransformMap.find(key);
 				if (it == m_ShadowMeshTransformMap.end()) continue;
 				const auto& spotTmd = it->second.Spot;
-				if (!HasShadowCasterCandidates(key, spotTmd)) continue;
+				if (spotTmd.Merged || !HasShadowCasterCandidates(key, spotTmd)) continue;
 
 				if (key.AlphaMasked != maskedPipeline)
 				{
@@ -9405,7 +9505,7 @@ namespace Lux {
 
 				StaticDrawCommand drawCmd = drawIt->second;
 				drawCmd.InstanceCount = (uint32_t)spotTmd.ObjectIndices.size();
-				const bool indirect = key.GPUCullGroup;
+				const bool indirect = spotTmd.IndirectDrawOffsetBytes != std::numeric_limits<uint32_t>::max();
 
 				const MeshDrawParams params(spotTmd);
 				Ref<SceneRenderer> instance = this;
@@ -9413,6 +9513,18 @@ namespace Lux {
 					instance->RT_DrawStaticMesh(
 						instance->m_CommandBuffer, drawCmd, params, /*bindMaterial=*/false, shadowIndex, /*useVisibleObjectIndexes=*/false, indirect);
 					});
+			}
+
+			for (const MergedBatch& batch : m_MergedPasses[MergedSpotShadow].Batches)
+			{
+				if (((batch.Variant & 2u) != 0) != staticCasters)
+					continue;
+				if (((batch.Variant & 1u) != 0) != maskedPipeline)
+				{
+					maskedPipeline = !maskedPipeline;
+					Renderer::SwitchRenderPassPipeline(m_CommandBuffer, maskedPipeline ? m_SpotShadowMaskedPass : openPass);
+				}
+				DrawMergedBatch(batch, shadowIndex);
 			}
 		};
 
@@ -9469,7 +9581,8 @@ namespace Lux {
 	void SceneRenderer::PreDepthPass()
 	{
 		// The meshlet prepass reads each mesh's own vertices, so a frame with skinned meshes uses the classic one.
-		if (m_Options.EnableMeshShaders && m_SkinnedMeshes.empty() && m_PreDepthMeshletPass && m_PreDepthMeshletPipeline && m_PreDepthMeshletPipeline->IsMeshletPipeline())
+		// So does a frame with merged draws, which replace it.
+		if (m_Options.EnableMeshShaders && m_SkinnedMeshes.empty() && m_MergedPasses[MergedPreDepth].Count == 0 && m_PreDepthMeshletPass && m_PreDepthMeshletPipeline && m_PreDepthMeshletPipeline->IsMeshletPipeline())
 		{
 			PreDepthMeshletPass();
 			return;
@@ -9477,6 +9590,7 @@ namespace Lux {
 
 		ScopedCPUProfile cpuProfile(*this, "PreDepthPass");
 		BeginProfiledGPU("PreDepthPass");
+		DispatchMergedDraws(m_MergedPasses[MergedPreDepth].First, m_MergedPasses[MergedPreDepth].Count);
 
 		Renderer::BeginRenderPass(m_CommandBuffer, m_PreDepthPass, /*explicitClear=*/true);
 
@@ -9486,29 +9600,32 @@ namespace Lux {
 		bool twoSidedPipeline = false;
 		bool maskedPipeline = false;
 		bool mirroredPipeline = false;
+		auto usePipeline = [&](bool twoSided, bool masked, bool mirrored)
+		{
+			if (twoSided == twoSidedPipeline && masked == maskedPipeline && mirrored == mirroredPipeline)
+				return;
+			twoSidedPipeline = twoSided;
+			maskedPipeline = masked;
+			mirroredPipeline = mirrored;
+			const Ref<Pipeline> twoSidedVariant = maskedPipeline ? m_PreDepthMaskedTwoSidedPipeline : m_PreDepthTwoSidedPipeline;
+			const Ref<Pipeline> mirroredVariant = maskedPipeline ? m_PreDepthMaskedMirroredPipeline : m_PreDepthMirroredPipeline;
+			Renderer::SwitchRenderPassPipeline(m_CommandBuffer, maskedPipeline ? m_PreDepthMaskedPass : m_PreDepthPass,
+				twoSidedPipeline ? twoSidedVariant : (mirroredPipeline ? mirroredVariant : nullptr));
+		};
 		for (const MeshKey& key : depthPass.DrawOrder)
 		{
 			const auto drawIt = depthPass.DrawList.find(key);
 			if (drawIt == depthPass.DrawList.end()) continue;
 			auto it = m_MeshTransformMap.find(key);
-			if (it == m_MeshTransformMap.end()) continue;
+			if (it == m_MeshTransformMap.end() || it->second.EarlyMerged) continue;
 
-			if (key.TwoSided != twoSidedPipeline || key.AlphaMasked != maskedPipeline || key.Mirrored != mirroredPipeline)
-			{
-				twoSidedPipeline = key.TwoSided;
-				maskedPipeline = key.AlphaMasked;
-				mirroredPipeline = key.Mirrored;
-				const Ref<Pipeline> twoSidedVariant = maskedPipeline ? m_PreDepthMaskedTwoSidedPipeline : m_PreDepthTwoSidedPipeline;
-				const Ref<Pipeline> mirroredVariant = maskedPipeline ? m_PreDepthMaskedMirroredPipeline : m_PreDepthMirroredPipeline;
-				Renderer::SwitchRenderPassPipeline(m_CommandBuffer, maskedPipeline ? m_PreDepthMaskedPass : m_PreDepthPass,
-					twoSidedPipeline ? twoSidedVariant : (mirroredPipeline ? mirroredVariant : nullptr));
-			}
+			usePipeline(key.TwoSided, key.AlphaMasked, key.Mirrored);
 
 			StaticDrawCommand drawCmd = drawIt->second;
 
 			// A cull-group draw takes the early cull's instances (frustum and GPU-chosen LOD), indirect;
 			// a CPU-bucketed draw takes all its instances.
-			const bool earlyCulled = key.GPUCullGroup && it->second.EarlyIndirectDrawOffsetBytes != std::numeric_limits<uint32_t>::max();
+			const bool earlyCulled = it->second.EarlyIndirectDrawOffsetBytes != std::numeric_limits<uint32_t>::max();
 			const MeshDrawParams params = earlyCulled ? MeshDrawParams::EarlyCull(it->second) : MeshDrawParams(it->second);
 
 			Ref<SceneRenderer> instance = this;
@@ -9516,6 +9633,11 @@ namespace Lux {
 				instance->RT_DrawStaticMesh(
 					instance->m_CommandBuffer, drawCmd, params, /*bindMaterial=*/false, 0, /*useVisibleObjectIndexes=*/false, /*useIndirect=*/earlyCulled);
 				});
+		}
+		for (const MergedBatch& batch : m_MergedPasses[MergedPreDepth].Batches)
+		{
+			usePipeline((batch.Variant & 2u) != 0, (batch.Variant & 1u) != 0, (batch.Variant & 4u) != 0);
+			DrawMergedBatch(batch, 0);
 		}
 
 		Renderer::EndRenderPass(m_CommandBuffer);
@@ -9986,9 +10108,9 @@ namespace Lux {
 	};
 	static_assert(sizeof(SkinningPushConstants) == 16, "Skinning.glsl push constants");
 
-	uint32_t SceneRenderer::GetSkinnedVertexBase(const StaticMeshRenderProxy& proxy, const Ref<MeshSource>& meshSource)
+	uint32_t SceneRenderer::GetSkinnedMeshIndex(const StaticMeshRenderProxy& proxy, const Ref<MeshSource>& meshSource)
 	{
-		if (const auto it = m_SkinnedOutputBase.find(proxy.PrimitiveID); it != m_SkinnedOutputBase.end())
+		if (const auto it = m_SkinnedMeshIndex.find(proxy.PrimitiveID); it != m_SkinnedMeshIndex.end())
 			return it->second;
 
 		SkinnedMeshFrame frame;
@@ -9998,9 +10120,10 @@ namespace Lux {
 		frame.OutputBase = m_SkinnedVertexTotal;
 		m_SkinPaletteData.insert(m_SkinPaletteData.end(), proxy.SkinPalette.begin(), proxy.SkinPalette.end());
 		m_SkinnedVertexTotal += frame.VertexCount;
+		const uint32_t index = (uint32_t)m_SkinnedMeshes.size();
 		m_SkinnedMeshes.push_back(frame);
-		m_SkinnedOutputBase.emplace(proxy.PrimitiveID, frame.OutputBase);
-		return frame.OutputBase;
+		m_SkinnedMeshIndex.emplace(proxy.PrimitiveID, index);
+		return index;
 	}
 
 	Ref<ComputePass> SceneRenderer::GetSkinMeshPass(const Ref<MeshSource>& meshSource)
@@ -10038,8 +10161,18 @@ namespace Lux {
 			return;
 
 		BeginProfiledGPU("SkinningPass");
-		for (const SkinnedMeshFrame& skinned : m_SkinnedMeshes)
+		const bool gpuCulled = !m_SkinnedCullData.empty();
+		if (gpuCulled)
 		{
+			Renderer::BeginComputePass(m_CommandBuffer, m_SkinnedCullingPass);
+			Renderer::DispatchCompute(m_CommandBuffer, m_SkinnedCullingPass, nullptr, { (m_SkinnedCullConstants.RecordCount + 63) / 64, 1, 1 },
+				Buffer(&m_SkinnedCullConstants, sizeof(m_SkinnedCullConstants)));
+			m_SkinnedCullingPass->GetPipeline()->BufferMemoryBarrier(m_CommandBuffer, m_SBSIndirectDrawCommands, PipelineStage::ComputeShader, ResourceAccessFlags::ShaderWrite, PipelineStage::DrawIndirect, ResourceAccessFlags::IndirectCommandRead);
+			Renderer::EndComputePass(m_CommandBuffer, m_SkinnedCullingPass);
+		}
+		for (size_t meshIndex = 0; meshIndex < m_SkinnedMeshes.size(); meshIndex++)
+		{
+			const SkinnedMeshFrame& skinned = m_SkinnedMeshes[meshIndex];
 			const Ref<ComputePass> pass = GetSkinMeshPass(skinned.Mesh);
 			if (!pass || skinned.VertexCount == 0)
 				continue;
@@ -10049,7 +10182,10 @@ namespace Lux {
 			constants.PaletteBase = skinned.PaletteBase;
 			constants.OutputBase = skinned.OutputBase;
 			Renderer::BeginComputePass(m_CommandBuffer, pass);
-			Renderer::DispatchCompute(m_CommandBuffer, pass, nullptr, { (skinned.VertexCount + 63) / 64, 1, 1 }, Buffer(&constants, sizeof(constants)));
+			if (gpuCulled)
+				Renderer::DispatchComputeIndirect(m_CommandBuffer, pass, m_SBSSkinnedDispatchArgs, meshIndex * sizeof(glm::uvec4), Buffer(&constants, sizeof(constants)));
+			else
+				Renderer::DispatchCompute(m_CommandBuffer, pass, nullptr, { (skinned.VertexCount + 63) / 64, 1, 1 }, Buffer(&constants, sizeof(constants)));
 			Renderer::EndComputePass(m_CommandBuffer, pass);
 		}
 		Renderer::EndGPUPerfMarker(m_CommandBuffer);
@@ -10144,6 +10280,294 @@ namespace Lux {
 		Renderer::EndGPUPerfMarker(m_CommandBuffer);
 	}
 
+	void SceneRenderer::BuildSkinnedCulling(std::vector<DrawIndexedIndirectCommand>& commands)
+	{
+		m_SkinnedCullData.clear();
+		if (m_SkinnedCullRecords.empty())
+			return;
+
+		// The cascades' planes, then each spot tile's, then two uvec4 per record (SkinnedCulling.glsl).
+		std::vector<glm::uvec4> data;
+		auto pushPlanes = [&data](const Frustum& frustum)
+		{
+			for (const glm::vec4& plane : frustum.Planes)
+				data.push_back(glm::floatBitsToUint(plane));
+		};
+		for (uint32_t cascade = 0; cascade < ShadowCascadeCount; cascade++)
+			pushPlanes(m_ShadowCascadeFrustums[cascade]);
+		for (uint32_t spot = 0; spot < m_SpotShadowFrustumCount; spot++)
+			pushPlanes(m_SpotShadowFrustums[spot]);
+
+		m_SkinnedCullConstants.ViewProjection = m_SceneData.SceneCamera.Camera.GetProjectionMatrix() * m_SceneData.SceneCamera.ViewMatrix;
+		m_SkinnedCullConstants.RecordBase = (uint32_t)data.size();
+		m_SkinnedCullConstants.RecordCount = (uint32_t)m_SkinnedCullRecords.size();
+		m_SkinnedCullConstants.FrustumCullingEnabled = m_Options.EnableFrustumCulling ? 1u : 0u;
+		m_SkinnedCullConstants.ShadowCullingEnabled = m_Options.EnableShadowCulling ? 1u : 0u;
+		m_SkinnedCullConstants.CascadeCount = m_ShadowCascadeFrustumCount;
+		m_SkinnedCullConstants.SpotCount = m_SpotShadowFrustumCount;
+
+		// Six commands per bucket (the depth prepass, four cascades, the spot atlas); the cull writes their instances.
+		std::unordered_map<MeshKey, uint32_t, MeshKeyHasher> bucketCommands;
+		constexpr uint32_t targets = 2 + ShadowCascadeCount;
+		for (const SkinnedCullRecord& record : m_SkinnedCullRecords)
+		{
+			const auto prepass = m_MeshTransformMap.find(record.Key);
+			const auto shadow = record.Shadow ? m_ShadowMeshTransformMap.find(record.ShadowKey) : m_ShadowMeshTransformMap.end();
+			const uint32_t instances = prepass != m_MeshTransformMap.end() ? (uint32_t)prepass->second.ObjectIndices.size() : 1u;
+
+			const auto [bucket, added] = bucketCommands.try_emplace(record.Key, (uint32_t)commands.size());
+			const uint32_t first = bucket->second;
+			if (added)
+			{
+				const SubmeshLOD lod = m_SkinnedMeshes[record.Mesh].Mesh->GetSubmeshLOD(record.Key.SubmeshIndex, record.Key.LODIndex);
+				DrawIndexedIndirectCommand command;
+				command.IndexCount = lod.IndexCount;
+				command.InstanceCount = 0;
+				command.FirstIndex = lod.BaseIndex;
+				command.VertexOffset = (int32_t)lod.BaseVertex;
+				command.FirstInstance = 0;
+				commands.insert(commands.end(), targets, command);
+			}
+
+			const auto offset = [first](uint32_t target) { return (first + target) * (uint32_t)sizeof(DrawIndexedIndirectCommand); };
+			uint32_t mask = 1u | (record.Forced ? 0x100u : 0u);
+			if (record.Prepass && prepass != m_MeshTransformMap.end())
+			{
+				TransformMapData& tmd = prepass->second;
+				tmd.EarlyIndirectDrawOffsetBytes = offset(0);
+				tmd.EarlyObjectIndexBase = tmd.ObjectIndexBase;
+				tmd.EarlyCandidateCount = instances;
+			}
+			if (shadow != m_ShadowMeshTransformMap.end())
+			{
+				for (uint32_t cascade = 0; cascade < ShadowCascadeCount; cascade++)
+				{
+					shadow->second.Cascades[cascade].IndirectDrawOffsetBytes = offset(1 + cascade);
+					mask |= 1u << (1 + cascade);
+				}
+				shadow->second.Spot.IndirectDrawOffsetBytes = offset(1 + ShadowCascadeCount);
+				mask |= 1u << (1 + ShadowCascadeCount);
+			}
+
+			data.push_back(glm::floatBitsToUint(record.Sphere));
+			data.push_back(glm::uvec4(record.Mesh, first, instances, mask));
+		}
+
+		m_SkinnedCullData = std::move(data);
+	}
+
+	void SceneRenderer::UpdateGeometryPool()
+	{
+		std::vector<PooledMesh> meshes;
+		bool current = true;
+		auto add = [&](Ref<MeshSource> source)
+		{
+			PooledMesh mesh{ source, source->GetVertexBuffer(), source->GetAttributeBuffer(), source->GetIndexBuffer() };
+			if (!mesh.Vertices || !mesh.Attributes || !mesh.Indices || !mesh.Vertices->GetBuffer() || !mesh.Attributes->GetBuffer() || !mesh.Indices->GetBuffer())
+				return;
+			if (std::any_of(meshes.begin(), meshes.end(), [&](const PooledMesh& other) { return other.Source == source; }))
+				return;
+			const auto pooled = m_GeometryPool.find(source.Raw());
+			current &= pooled != m_GeometryPool.end() && pooled->second.Vertices == mesh.Vertices && pooled->second.Indices == mesh.Indices;
+			meshes.push_back(std::move(mesh));
+		};
+		for (auto& [key, group] : m_CullGroups)
+			add(group.MeshSource);
+		for (auto& [key, group] : m_ShadowCullGroups)
+			add(group.MeshSource);
+		if (current)
+			return;
+
+		// shortcut: the whole pool is copied again when a mesh joins it; grow in place if streaming makes this show.
+		m_GeometryPool.clear();
+		m_PendingPoolCopies.clear();
+		uint64_t vertexCount = 0, indexCount = 0;
+		for (PooledMesh& mesh : meshes)
+		{
+			mesh.VertexBase = (uint32_t)vertexCount;
+			mesh.IndexBase = (uint32_t)indexCount;
+			vertexCount += mesh.Vertices->GetSize() / sizeof(PackedVertex);
+			indexCount += mesh.Indices->GetCount();
+		}
+		if (vertexCount == 0 || indexCount == 0)
+			return;
+		m_PoolVertices = VertexBuffer::CreateCopyTarget(vertexCount * sizeof(PackedVertex));
+		m_PoolAttributes = VertexBuffer::CreateCopyTarget(vertexCount * sizeof(VertexAttributes));
+		m_PoolIndices = IndexBuffer::Create(indexCount * sizeof(uint32_t));
+		for (const PooledMesh& mesh : meshes)
+			m_GeometryPool.emplace(mesh.Source.Raw(), mesh);
+		m_PendingPoolCopies = std::move(meshes);
+		LUX_CORE_INFO_TAG("Renderer", "Merged draws: {} meshes pooled, {} vertices, {} indices", m_GeometryPool.size(), vertexCount, indexCount);
+	}
+
+	void SceneRenderer::BuildMergedDraws()
+	{
+		m_MergedEntries.clear();
+		for (MergedPass& pass : m_MergedPasses)
+		{
+			pass.Batches.clear();
+			pass.First = pass.Count = 0;
+		}
+
+		if (!m_Options.EnableMergedDraws || !m_UseGPUCullGroups || !m_CullGroupsSubmitted || !m_MergeDrawsPass || RHIDevice::MaxIndirectDraws() < 2)
+		{
+			m_GeometryPool.clear();
+			m_PendingPoolCopies.clear();
+			m_PoolVertices = nullptr;
+			m_PoolAttributes = nullptr;
+			m_PoolIndices = nullptr;
+			return;
+		}
+		UpdateGeometryPool();
+
+		// Adds a bucket's commands (one per LOD when batched) to a variant; false leaves it to draw on its own.
+		auto add = [this](uint32_t variant, const StaticDrawCommand& dc, uint32_t argsOffsetBytes, uint32_t commandCount, uint32_t instanceBase)
+		{
+			const auto mesh = m_GeometryPool.find(dc.MeshSource.Raw());
+			if (mesh == m_GeometryPool.end() || argsOffsetBytes == std::numeric_limits<uint32_t>::max()
+				|| dc.SkinnedVertexBase != StaticDrawCommand::NoSkinnedVertices)
+				return false;
+			for (uint32_t i = 0; i < commandCount; i++)
+				m_MergedVariantScratch[variant].push_back({ argsOffsetBytes / (uint32_t)sizeof(DrawIndexedIndirectCommand) + i,
+					mesh->second.IndexBase, mesh->second.VertexBase, instanceBase });
+			return true;
+		};
+		auto close = [this](uint32_t passIndex)
+		{
+			MergedPass& pass = m_MergedPasses[passIndex];
+			pass.First = (uint32_t)m_MergedEntries.size();
+			for (uint32_t variant = 0; variant < (uint32_t)m_MergedVariantScratch.size(); variant++)
+			{
+				std::vector<MergedDrawEntry>& entries = m_MergedVariantScratch[variant];
+				if (entries.empty())
+					continue;
+				pass.Batches.push_back({ variant, (uint32_t)m_MergedEntries.size(), (uint32_t)entries.size() });
+				m_MergedEntries.insert(m_MergedEntries.end(), entries.begin(), entries.end());
+				entries.clear();
+			}
+			pass.Count = (uint32_t)m_MergedEntries.size() - pass.First;
+		};
+		// The cull-group buckets of a main-view pass; the rest draw as usual.
+		auto forEachGroupBucket = [this](MeshPassType passType, auto&& function)
+		{
+			const MeshPassState& pass = GetMeshPass(passType);
+			for (const MeshKey& key : pass.DrawOrder)
+			{
+				if (!key.GPUCullGroup)
+					continue;
+				const auto drawIt = pass.DrawList.find(key);
+				const auto transformIt = m_MeshTransformMap.find(key);
+				if (drawIt != pass.DrawList.end() && transformIt != m_MeshTransformMap.end())
+					function(key, drawIt->second, transformIt->second);
+			}
+		};
+
+		forEachGroupBucket(MeshPassType::DepthPrepass, [&](const MeshKey& key, const StaticDrawCommand& dc, TransformMapData& tmd)
+		{
+			const uint32_t variant = (key.AlphaMasked ? 1u : 0u) | (key.TwoSided ? 2u : 0u) | (key.Mirrored ? 4u : 0u);
+			tmd.EarlyMerged = add(variant, dc, tmd.EarlyIndirectDrawOffsetBytes, tmd.IndirectCount, tmd.EarlyObjectIndexBase);
+		});
+		close(MergedPreDepth);
+		forEachGroupBucket(MeshPassType::Opaque, [&](const MeshKey& key, const StaticDrawCommand& dc, TransformMapData& tmd)
+		{
+			const uint32_t variant = (key.TwoSided ? 2u : 0u) | (key.Mirrored ? 4u : 0u);
+			tmd.Merged = add(variant, dc, tmd.IndirectDrawOffsetBytes, tmd.IndirectCount, tmd.VisibleObjectIndexBase);
+		});
+		close(MergedGBuffer);
+
+		// Shadow targets: the spot atlas, then the cascades back to back (dispatched as one range).
+		const MeshPassState& shadowPass = GetMeshPass(MeshPassType::ShadowDepth);
+		auto addShadowTarget = [&](uint32_t passIndex, auto&& target)
+		{
+			for (const MeshKey& key : shadowPass.DrawOrder)
+			{
+				if (!key.GPUCullGroup)
+					continue;
+				const auto drawIt = shadowPass.DrawList.find(key);
+				const auto transformIt = m_ShadowMeshTransformMap.find(key);
+				if (drawIt == shadowPass.DrawList.end() || transformIt == m_ShadowMeshTransformMap.end())
+					continue;
+				TransformMapData& tmd = target(transformIt->second);
+				const uint32_t variant = (key.AlphaMasked ? 1u : 0u) | (key.StaticShadowCaster ? 2u : 0u);
+				tmd.Merged = HasShadowCasterCandidates(key, tmd) && add(variant, drawIt->second, tmd.IndirectDrawOffsetBytes, tmd.IndirectCount, tmd.ObjectIndexBase);
+			}
+			close(passIndex);
+		};
+		if (m_SpotShadowCount > 0)
+			addShadowTarget(MergedSpotShadow, [](ShadowTransformMapData& data) -> TransformMapData& { return data.Spot; });
+		for (uint32_t cascade = 0; cascade < SanitizeActiveShadowCascadeCount(m_Options.ActiveShadowCascadeCount); cascade++)
+			addShadowTarget(MergedCascade0 + cascade, [cascade](ShadowTransformMapData& data) -> TransformMapData& { return data.Cascades[cascade]; });
+
+		if (m_MergedEntries.empty())
+			return;
+		Ref<SceneRenderer> instance = this;
+		Renderer::Submit([instance, entries = m_MergedEntries]() mutable
+		{
+			const uint32_t entryBytes = (uint32_t)(entries.size() * sizeof(MergedDrawEntry));
+			const uint32_t commandBytes = (uint32_t)(entries.size() * sizeof(DrawIndexedIndirectCommand));
+			if (instance->m_SBSMergedDrawEntries->RT_Get()->GetSize() < entryBytes)
+				instance->m_SBSMergedDrawEntries->Resize(entryBytes * 2u);
+			if (instance->m_SBSMergedDrawCommands->RT_Get()->GetSize() < commandBytes)
+				instance->m_SBSMergedDrawCommands->Resize(commandBytes * 2u);
+			instance->m_SBSMergedDrawEntries->RT_Get()->RT_SetData(instance->m_UploadCommandBuffer, entries.data(), entryBytes);
+		});
+	}
+
+	void SceneRenderer::DispatchMergedDraws(uint32_t first, uint32_t count)
+	{
+		if (count == 0)
+			return;
+
+		if (!m_PendingPoolCopies.empty())
+		{
+			Renderer::Submit([cmd = m_CommandBuffer, copies = std::move(m_PendingPoolCopies), vertices = m_PoolVertices,
+				attributes = m_PoolAttributes, indices = m_PoolIndices]() mutable
+			{
+				for (const PooledMesh& mesh : copies)
+				{
+					cmd->RT_CopyBuffer(vertices->GetBuffer(), (uint64_t)mesh.VertexBase * sizeof(PackedVertex), mesh.Vertices->GetBuffer(), mesh.Vertices->GetSize());
+					cmd->RT_CopyBuffer(attributes->GetBuffer(), (uint64_t)mesh.VertexBase * sizeof(VertexAttributes), mesh.Attributes->GetBuffer(), mesh.Attributes->GetSize());
+					cmd->RT_CopyBuffer(indices->GetBuffer(), (uint64_t)mesh.IndexBase * sizeof(uint32_t), mesh.Indices->GetBuffer(), mesh.Indices->GetSize());
+				}
+			});
+			m_PendingPoolCopies.clear();
+		}
+
+		const glm::uvec2 pushConstants(first, count);
+		Renderer::BeginComputePass(m_CommandBuffer, m_MergeDrawsPass);
+		Renderer::DispatchCompute(m_CommandBuffer, m_MergeDrawsPass, nullptr, { (count + 63) / 64, 1, 1 }, Buffer(&pushConstants, sizeof(pushConstants)));
+		m_MergeDrawsPass->GetPipeline()->BufferMemoryBarrier(m_CommandBuffer, m_SBSMergedDrawCommands, PipelineStage::ComputeShader, ResourceAccessFlags::ShaderWrite, PipelineStage::DrawIndirect, ResourceAccessFlags::IndirectCommandRead);
+		m_MergeDrawsPass->GetPipeline()->BufferMemoryBarrier(m_CommandBuffer, m_SBSIndirectDrawCommands, PipelineStage::ComputeShader, ResourceAccessFlags::ShaderRead, PipelineStage::DrawIndirect, ResourceAccessFlags::IndirectCommandRead);
+		Renderer::EndComputePass(m_CommandBuffer, m_MergeDrawsPass);
+	}
+
+	void SceneRenderer::DrawMergedBatch(const MergedBatch& batch, uint32_t lightIndex)
+	{
+		Ref<SceneRenderer> instance = this;
+		Renderer::Submit([instance, batch, lightIndex, vertices = m_PoolVertices, attributes = m_PoolAttributes, indices = m_PoolIndices]() mutable
+		{
+			// The commands carry each draw's object base in firstInstance.
+			MeshDrawPushConstants pushConstants{};
+			pushConstants.LightIndex = lightIndex;
+
+			Ref<StorageBuffer> arguments = instance->m_SBSMergedDrawCommands->RT_Get();
+			Renderer::IndexedDraw draw;
+			draw.Vertices = vertices.Raw();
+			draw.Attributes = attributes.Raw();
+			draw.Indices = indices.Raw();
+			draw.Constants = &pushConstants;
+			draw.ConstantsSize = sizeof(pushConstants);
+			draw.IndirectArguments = arguments.Raw();
+			const uint32_t maxDraws = RHIDevice::MaxIndirectDraws();
+			for (uint32_t first = 0; first < batch.Count; first += maxDraws)
+			{
+				draw.IndirectOffset = (uint64_t)(batch.First + first) * sizeof(DrawIndexedIndirectCommand);
+				draw.IndirectCount = std::min(maxDraws, batch.Count - first);
+				Renderer::RT_DrawIndexed(*instance->m_CommandBuffer, draw);
+			}
+		});
+	}
+
 	void SceneRenderer::SkyboxPass()
 	{
 		ScopedCPUProfile cpuProfile(*this, "SkyboxPass");
@@ -10216,27 +10640,31 @@ namespace Lux {
 		UpdateLightmapRects();
 		SyncRealtimeGI();
 		BeginProfiledGPU("GBufferPass");
+		DispatchMergedDraws(m_MergedPasses[MergedGBuffer].First, m_MergedPasses[MergedGBuffer].Count);
 		Renderer::BeginRenderPass(m_CommandBuffer, m_GeometryPass);
 
 		// The same culling as the prepass, whose depth this pass tests for equality.
 		const MeshPassState& opaquePass = GetMeshPass(MeshPassType::Opaque);
 		bool twoSidedPipeline = false;
 		bool mirroredPipeline = false;
+		auto usePipeline = [&](bool twoSided, bool mirrored)
+		{
+			if (twoSided == twoSidedPipeline && mirrored == mirroredPipeline)
+				return;
+			twoSidedPipeline = twoSided;
+			mirroredPipeline = mirrored;
+			const Ref<Pipeline> mirroredVariant = twoSidedPipeline ? m_GeometryTwoSidedMirroredPipeline : m_GeometryMirroredPipeline;
+			Renderer::SwitchRenderPassPipeline(m_CommandBuffer, m_GeometryPass,
+				mirroredPipeline ? mirroredVariant : (twoSidedPipeline ? m_GeometryTwoSidedPipeline : nullptr));
+		};
 		for (const MeshKey& key : opaquePass.DrawOrder)
 		{
 			const auto drawIt = opaquePass.DrawList.find(key);
 			if (drawIt == opaquePass.DrawList.end()) continue;
 			auto it = m_MeshTransformMap.find(key);
-			if (it == m_MeshTransformMap.end()) continue;
+			if (it == m_MeshTransformMap.end() || it->second.Merged) continue;
 
-			if (key.TwoSided != twoSidedPipeline || key.Mirrored != mirroredPipeline)
-			{
-				twoSidedPipeline = key.TwoSided;
-				mirroredPipeline = key.Mirrored;
-				const Ref<Pipeline> mirroredVariant = twoSidedPipeline ? m_GeometryTwoSidedMirroredPipeline : m_GeometryMirroredPipeline;
-				Renderer::SwitchRenderPassPipeline(m_CommandBuffer, m_GeometryPass,
-					mirroredPipeline ? mirroredVariant : (twoSidedPipeline ? m_GeometryTwoSidedPipeline : nullptr));
-			}
+			usePipeline(key.TwoSided, key.Mirrored);
 
 			StaticDrawCommand drawCmd = drawIt->second;
 			const MeshDrawParams params(it->second);
@@ -10246,6 +10674,11 @@ namespace Lux {
 				instance->RT_DrawStaticMesh(
 					instance->m_CommandBuffer, drawCmd, params, /*bindMaterial=*/false, 0, /*useVisibleObjectIndexes=*/true, instance->m_Options.EnableGPUDrivenRendering);
 				});
+		}
+		for (const MergedBatch& batch : m_MergedPasses[MergedGBuffer].Batches)
+		{
+			usePipeline((batch.Variant & 2u) != 0, (batch.Variant & 4u) != 0);
+			DrawMergedBatch(batch, 0);
 		}
 
 		Renderer::EndRenderPass(m_CommandBuffer);

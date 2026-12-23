@@ -99,6 +99,8 @@ namespace Lux {
 			{ "VRS", &SceneRendererOptions::EnableVariableRateShading },
 			{ "MeshShaders", &SceneRendererOptions::EnableMeshShaders },
 			{ "AsyncCompute", &SceneRendererOptions::EnableAsyncCompute },
+			{ "MergedDraws", &SceneRendererOptions::EnableMergedDraws },
+			{ "GPUAnimatedCulling", &SceneRendererOptions::EnableGPUAnimatedCulling },
 			{ "OcclusionCulling", &SceneRendererOptions::EnableOcclusionCulling },
 			{ "SoftShadows", &SceneRendererOptions::SoftShadows },
 			{ "GTAOBitmask", &SceneRendererOptions::GTAOVisibilityBitmask },

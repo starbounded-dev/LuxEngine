@@ -212,6 +212,8 @@ namespace Lux {
 		static void BeginComputePass(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<ComputePass> computePass);
 		static void EndComputePass(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<ComputePass> computePass);
 		static void DispatchCompute(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<ComputePass> computePass, Ref<Material> material, const glm::uvec3& workGroups, Buffer constants = Buffer());
+		// The workgroup counts are the three uints at `offset` in this frame's `arguments` (made with DrawIndirect).
+		static void DispatchComputeIndirect(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<ComputePass> computePass, Ref<StorageBufferSet> arguments, uint64_t offset, Buffer constants = Buffer());
 
 		static void BeginGPUPerfMarker(Ref<RenderCommandBuffer> renderCommandBuffer, std::string_view label, const glm::vec4& markerColor = {});
 		static void EndGPUPerfMarker(Ref<RenderCommandBuffer> renderCommandBuffer);

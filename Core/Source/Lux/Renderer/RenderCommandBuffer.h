@@ -105,6 +105,8 @@ namespace Lux {
 		// copy into `buffer` at `offset`, with the buffer required as CopyDest. The staging memory is
 		// recycled after this command buffer's submission.
 		bool RT_WriteBuffer(const NRIBuffer& buffer, const void* data, uint64_t size, uint64_t offset = 0);
+		// Outside a render pass. Copies `size` bytes of one GPU buffer into another.
+		void RT_CopyBuffer(const NRIBuffer& target, uint64_t targetOffset, const NRIBuffer& source, uint64_t size);
 
 		// NRI render passes (NRI migration Phase 10). Render thread.
 		//

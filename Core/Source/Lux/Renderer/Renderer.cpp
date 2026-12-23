@@ -408,7 +408,7 @@ namespace Lux {
 	// Records one compute dispatch: the pass's sets, and the material's at set 0 when it has a
 	// compatible one there. Skipped, logged once per shader, when an NRI object is missing.
 	static void RT_RecordDispatch(RenderCommandBuffer& commandBuffer, const ComputePass& computePass, Material* material,
-		const glm::uvec3& size, const Buffer& constants, bool rayTracing = false)
+		const glm::uvec3& size, const Buffer& constants, bool rayTracing = false, const StorageBuffer* arguments = nullptr, uint64_t argumentsOffset = 0)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		Ref<RHIShader> shader = computePass.GetShader().As<RHIShader>();
@@ -447,11 +447,15 @@ namespace Lux {
 			desc.RootConstantsSize = static_cast<uint32_t>(constants.Size);
 		}
 
+		if (arguments)
+			commandBuffer.RT_RequireBufferState(arguments->GetBuffer().GetTracked(), ResourceState::IndirectArgument);
 		nri::CommandBuffer* nriCommandBuffer = commandBuffer.RT_BeginNRIDispatch(desc);
 		if (!nriCommandBuffer)
 			return;
 
-		if (rayTracing)
+		if (arguments)
+			RHIDevice::API().CmdDispatchIndirect(*nriCommandBuffer, *arguments->GetRHIBuffer(), argumentsOffset);
+		else if (rayTracing)
 			RHIDevice::API().CmdDispatchRays(*nriCommandBuffer, computePass.GetPipeline()->GetRayTracingDispatch(size));
 		else
 			RHIDevice::API().CmdDispatch(*nriCommandBuffer, { size.x, size.y, size.z });
@@ -631,6 +635,8 @@ namespace Lux {
 			Renderer::GetShaderLibrary()->Load("Resources/Shaders/PreDepth_Meshlet.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/MeshCulling.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/ShadowCulling.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/MergeDraws.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/SkinnedCulling.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/ClusterBuild.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/ClusterLightCulling.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/SoundwaveReverb.glsl");
@@ -1261,6 +1267,22 @@ namespace Lux {
 		Renderer::Submit([renderCommandBuffer, computePass, material, workGroups, pushConstantBuffer]() mutable
 			{
 				RT_RecordDispatch(*renderCommandBuffer, *computePass, material.Raw(), workGroups, pushConstantBuffer);
+				pushConstantBuffer.Release();
+			});
+	}
+
+	void Renderer::DispatchComputeIndirect(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<ComputePass> computePass, Ref<StorageBufferSet> arguments, uint64_t offset, Buffer constants)
+	{
+		LUX_PROFILE_FUNCTION_AUTO;
+		Buffer pushConstantBuffer;
+		if (constants)
+			pushConstantBuffer = Buffer::Copy(constants);
+
+		Renderer::Submit([renderCommandBuffer, computePass, arguments, offset, pushConstantBuffer]() mutable
+			{
+				Ref<StorageBuffer> buffer = arguments->RT_Get();
+				if (buffer && buffer->GetRHIBuffer())
+					RT_RecordDispatch(*renderCommandBuffer, *computePass, nullptr, {}, pushConstantBuffer, false, buffer.Raw(), offset);
 				pushConstantBuffer.Release();
 			});
 	}

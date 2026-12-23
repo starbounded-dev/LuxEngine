@@ -1347,6 +1347,9 @@ namespace Lux {
 			uint32_t              EarlyCandidateCount = 0;
 			uint32_t              EarlyObjectIndexBase = 0;
 			uint32_t              EarlyIndirectDrawOffsetBytes = std::numeric_limits<uint32_t>::max();
+			// Drawn by a merged multi-draw (late args, early args) rather than on its own.
+			bool                  Merged = false;
+			bool                  EarlyMerged = false;
 			// This bucket's draw in each pass, set by its first instance: later instances only count.
 			// Valid for the frame (the draw lists and this map are cleared together).
 			std::array<StaticDrawCommand*, MeshPassTypeCount> PassCommands{};
@@ -1587,9 +1590,9 @@ namespace Lux {
 		void PreIntegration();
 		void MeshCullingPass();
 		void SkinningPass();
-		// The first vertex of `proxy`'s skinned copy in this frame's shared output, registering the proxy for
-		// skinning the first time it is asked for in a frame.
-		uint32_t GetSkinnedVertexBase(const StaticMeshRenderProxy& proxy, const Ref<MeshSource>& meshSource);
+		// `proxy`'s entry in m_SkinnedMeshes (its skinned copy's place in this frame's shared output),
+		// registering the proxy for skinning the first time it is asked for in a frame.
+		uint32_t GetSkinnedMeshIndex(const StaticMeshRenderProxy& proxy, const Ref<MeshSource>& meshSource);
 		Ref<ComputePass> GetSkinMeshPass(const Ref<MeshSource>& meshSource);
 		void EarlyMeshCullingPass();
 		void ShadowMeshCullingPass();
@@ -2142,7 +2145,7 @@ namespace Lux {
 		Ref<StorageBufferSet> m_SBSSkinnedVertices; // PackedVertex[]: every skinned proxy's copy (also a vertex buffer)
 		std::vector<SkinnedMeshFrame> m_SkinnedMeshes; // this frame's skinned proxies, in submit order
 		std::vector<glm::mat4> m_SkinPaletteData;      // this frame's palettes, back to back
-		std::unordered_map<RenderPrimitiveID, uint32_t> m_SkinnedOutputBase; // proxy -> its OutputBase this frame
+		std::unordered_map<RenderPrimitiveID, uint32_t> m_SkinnedMeshIndex; // proxy -> its entry in m_SkinnedMeshes this frame
 		uint32_t m_SkinnedVertexTotal = 0;
 		std::unordered_map<const MeshSource*, SkinMeshPass> m_SkinMeshPasses;
 		uint32_t m_SkinFrame = 0;
@@ -2152,6 +2155,86 @@ namespace Lux {
 		// ShadowCulling.glsl: per cascade and for the spot atlas, before the shadow passes; its output binding
 		// is the ObjectIndexes buffer too.
 		Ref<ComputePass> m_ShadowCullingPass;
+
+		// Merged draws (EnableMergedDraws): MergeDraws.glsl rewrites the cull groups' indirect commands into
+		// runs that draw different meshes from one geometry pool with one multi-draw per pipeline.
+		struct MergedDrawEntry // mirrors MergeDraws.glsl
+		{
+			uint32_t SourceCommand = 0;
+			uint32_t FirstIndexAdd = 0;
+			uint32_t VertexOffsetAdd = 0;
+			uint32_t FirstInstanceAdd = 0;
+		};
+		struct MergedBatch
+		{
+			uint32_t Variant = 0; // prepass and G-buffer: masked 1, two-sided 2, mirrored 4; shadows: masked 1, static caster 2
+			uint32_t First = 0;   // in the merged commands
+			uint32_t Count = 0;
+		};
+		struct MergedPass
+		{
+			std::vector<MergedBatch> Batches;
+			uint32_t First = 0;
+			uint32_t Count = 0;
+		};
+		enum : uint32_t { MergedPreDepth = 0, MergedGBuffer, MergedSpotShadow, MergedCascade0, MergedPassCount = MergedCascade0 + ShadowCascadeCount };
+		struct PooledMesh
+		{
+			Ref<MeshSource> Source;
+			Ref<VertexBuffer> Vertices;
+			Ref<VertexBuffer> Attributes;
+			Ref<IndexBuffer> Indices;
+			uint32_t VertexBase = 0;
+			uint32_t IndexBase = 0;
+		};
+		std::array<MergedPass, MergedPassCount> m_MergedPasses;
+		std::vector<MergedDrawEntry> m_MergedEntries;
+		std::array<std::vector<MergedDrawEntry>, 8> m_MergedVariantScratch;
+		Ref<ComputePass> m_MergeDrawsPass;
+		Ref<StorageBufferSet> m_SBSMergedDrawEntries;
+		Ref<StorageBufferSet> m_SBSMergedDrawCommands;
+		// One copy of every merged mesh's vertices, attributes and indices.
+		std::unordered_map<const MeshSource*, PooledMesh> m_GeometryPool;
+		std::vector<PooledMesh> m_PendingPoolCopies;
+		Ref<VertexBuffer> m_PoolVertices;
+		Ref<VertexBuffer> m_PoolAttributes;
+		Ref<IndexBuffer> m_PoolIndices;
+		void UpdateGeometryPool();
+		void BuildMergedDraws();
+		// Before the render pass that draws them: copies pooled meshes not yet copied, then writes the commands.
+		void DispatchMergedDraws(uint32_t first, uint32_t count);
+		void DrawMergedBatch(const MergedBatch& batch, uint32_t lightIndex);
+
+		// GPU Animated Culling: SkinnedCulling.glsl tests each skinned draw against the camera, cascades and spot
+		// atlas, and writes its depth and shadow commands and the mesh's skinning dispatch.
+		struct SkinnedCullRecord
+		{
+			glm::vec4 Sphere{ 0.0f };
+			uint32_t Mesh = 0;     // in m_SkinnedMeshes
+			MeshKey Key{};         // its depth prepass bucket
+			MeshKey ShadowKey{};
+			bool Prepass = false;
+			bool Shadow = false;
+			bool Forced = false;   // selected: skinned even when unseen
+		};
+		std::vector<SkinnedCullRecord> m_SkinnedCullRecords;
+		bool m_UseGPUSkinnedCulling = false; // this frame's skinned draws are culled on the GPU
+		Ref<ComputePass> m_SkinnedCullingPass;
+		Ref<StorageBufferSet> m_SBSSkinnedCullData;
+		Ref<StorageBufferSet> m_SBSSkinnedDispatchArgs;
+		struct SkinnedCullingConstants // SkinnedCulling.glsl's push constants
+		{
+			glm::mat4 ViewProjection{ 1.0f };
+			uint32_t RecordBase = 0;
+			uint32_t RecordCount = 0;
+			uint32_t FrustumCullingEnabled = 0;
+			uint32_t ShadowCullingEnabled = 0;
+			uint32_t CascadeCount = 0;
+			uint32_t SpotCount = 0;
+		} m_SkinnedCullConstants;
+		std::vector<glm::uvec4> m_SkinnedCullData; // this frame's planes and records
+		// FlushDrawList: the skinned draws' indirect commands (appended to `commands`) and the cull's inputs.
+		void BuildSkinnedCulling(std::vector<DrawIndexedIndirectCommand>& commands);
 		Ref<ComputePass> m_ClusterBuildPass;        // builds m_SBSClusterAABBs
 		bool m_PathTracerCompiling = false;         // pipelines are compiling on a worker: raster is shown until they are ready
 		bool m_PathTracerUnavailable = false;       // shader failed to load: do not retry every frame
