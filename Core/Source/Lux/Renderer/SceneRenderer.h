@@ -255,7 +255,8 @@ namespace Lux {
 	// Renderer options / spec
 	// ─────────────────────────────────────────────────────────────────────────
 
-	struct SceneRendererOptions
+	// The ray tracing options that belong to the scene are inherited from SceneRayTracingSettings (Scene/Scene.h).
+	struct SceneRendererOptions : SceneRayTracingSettings
 	{
 		uint32_t TextureStreamingBudgetMiB = 64;
 		enum class RenderResolutionScaleMode : uint32_t
@@ -323,67 +324,19 @@ namespace Lux {
 		// the project, off by default, and the raster renderer is untouched while it is off (RayTracing/PathTracePass.cpp).
 		bool     EnablePathTracer = false;
 		bool     PathTracerReconstruction = false;
-		// Fast path tracing: each frame traces one pixel of every 4x4 block, samples follow their surfaces when the camera or the scene
-		// moves, and a G-buffer guided filter hides the noise until a pixel has enough samples of its own. A still view converges to the
-		// same image as with this off. Perspective cameras; debug, diff and the experimental modes trace every pixel.
-		bool     PathTracerFast = true;
 		// The fast mode ends paths in a world-space radiance cache (RadianceHash.glslh) until a still view has gathered enough samples.
 		bool     PathTracerRadianceCache = true;
 		// Use the scene's baked lightmap (a sidecar written by the baker) as indirect diffuse. No effect without one.
 		bool     EnableLightmaps = true;
-		// Realtime GI: a probe volume updated by ray queries every frame (RayTracing/RealtimeGI.cpp), read as indirect diffuse.
-		// RT-only and off by default. It stacks with lightmaps, so use one or the other.
-		bool     EnableRealtimeGI = false;
 		// Ray-traced GI: per-pixel indirect diffuse by ray queries, denoised and added to scene colour after the raster
 		// lighting (RayTracing/RTGI.cpp). RT-only and off by default; use it instead of lightmaps / probes.
 		bool     EnableRTGI = false;
-		// Ray-traced reflections (RayTracing/RTGI.cpp, RTReflections.glsl): smooth surfaces add the reflection of the ray-traced scene to the raster frame, from the raster depth and G-buffer. RT-only.
-		bool     EnableRTReflections = false;
-		// Ray-traced directional shadows (RayTracing/RTGI.cpp, RTShadows.glsl): deferred lighting reads a visibility mask traced from the raster depth/G-buffer instead of the cascade shadow maps. Soft by the light's angular radius. RT-only.
-		bool     EnableRTShadows = false;
-		bool     EnableRTTranslucentShadows = false;
-		bool     EnableRTCaustics = false;
-		uint32_t RTCausticPhotons = 65536;
-		bool     EnableRTAreaLightShadows = false;
-		uint32_t RTAreaShadowRays = 8;
-		bool     EnableRTContactShadows = false;
-		bool     EnableRTAmbientOcclusion = false;
-		float    RTContactShadowDistance = 0.6f;
-		float    RTAmbientOcclusionRadius = 1.0f;
-		uint32_t RTAmbientOcclusionRays = 6;
-		float    RTShadowAngularRadiusDegrees = 0.5f; // the sun is about 0.27
-		uint32_t RTShadowRays = 4;
-		float    RTReflectionRoughnessCutoff = 0.4f; // surfaces rougher than this keep the raster reflection
-		uint32_t RTReflectionRays = 2;
-		bool     RTReflectionAdaptiveBudget = true;
-		bool     RTReflectionDenoiser = true;
-		// A reflection ray that hits geometry replaces the raster environment reflection it would otherwise add to (no double count under a bright sky).
-		bool     RTReflectionReplaceEnvironment = true;
-		uint32_t RTGIBounces = 1;
-		// ReSTIR GI reuse for RTGI: pixels resample each other's indirect paths (previous frame, reprojected, plus neighbours) instead of using only their own path. Less noise per ray; biased (1/M normalisation, diffuse sample radiance), so opt-in.
-		bool     RTGIReuse = false;
-		// Temporal blend: frames averaged into a pixel's estimate once the camera and scene hold still (the floor of the running-mean weight is 1 / this). 1 = no accumulation.
-		uint32_t RTGIHistoryLength = 32;
-		// Spatiotemporal denoiser for RTGI (SVGF-style, RayTracing/RTGI.cpp): reprojects the accumulated estimate instead of restarting it
-		// when the camera moves, tracks the variance and filters with a variance-guided a-trous. RTGIHistoryLength is its maximum age.
-		bool     RTGIDenoiser = false;
 		bool     RTGINRD = false;
-		// Half-resolution tracing and temporal denoising with a depth/normal-guided full-resolution resolve.
-		bool     RTGIHalfResolution = false;
 		// Radiance cascades (RayTracing/RadianceCascades.cpp, docs/RADIANCE_CASCADES.md): replaces the per-pixel RTGI trace with screen-space
 		// probe cascades traced by ray queries (one bounce of direct light at hits), merged top-down and cosine-integrated per pixel. The RTGI
 		// filters and denoisers still follow it. Not combined with ReSTIR GI reuse or NRD, which keep their own traces.
 		bool     RTGIRadianceCascades = false;
-		uint32_t RTGIRadianceCascadeLevels = 5;    // 2..6 cascades; each level reaches 4x further
-		uint32_t RTGIRadianceCascadeSpacing = 8;   // pixels between level-0 probes, 2..32
-		float    RTGIRadianceCascadeRange = 0.25f; // world-space length of the level-0 ray interval in metres; level i ends at range * 4^i
-		uint32_t RealtimeGIRaysPerProbe = 64;
-		// Probe auto placement: grid spacing in metres (0 = the fixed 16x8x16 grid over the scene bounds); the dimensions follow the scene size
-		// (clamped to 2..64 per axis and 16384 probes) and probes found inside solid geometry are only refreshed now and then.
-		float    RealtimeGIProbeSpacing = 0.0f;
-		bool     RealtimeGIAdaptiveProbes = false;
 		bool     RealtimeGIProbeVisibility = true;
-		uint32_t RealtimeGIBounces = 2;
 		// Debug: a uniform white environment and no lights, for the white-furnace test (an albedo-1 sphere must
 		// converge to the environment radiance).
 		float    PathTracerFurnaceRadiance = 1.0f; // radiance of the uniform environment (the furnace test); other values calibrate the tone mapper in the checks
@@ -394,40 +347,14 @@ namespace Lux {
 		float    PathTracerDiffScale = 0.2f; // linear error mapped to full red
 		float    PathTracerDiffPeak = 1.0f;  // linear radiance mapped to 1 before comparing; above 1 the error covers bright (HDR) areas too
 		uint32_t PathTracerMaxBounces = ScenePathTracingSettings{}.MaxBounces;
-		// Pick the light for next-event estimation by its expected irradiance (RayTracing/PathTraceLights.h) instead of uniformly. Unbiased; fewer noisy pixels with many lights of different power.
-		bool     PathTracerPowerLightSampling = true;
-		// Multiple importance sampling: weight next-event estimation against BSDF-sampled hits of the analytic area lights (power heuristic). Unbiased; far less noise on glossy surfaces under large lights.
-		bool     PathTracerMIS = true;
-		// Clearcoat, sheen and anisotropy of the material rows in the path-traced BRDF (the formulas of PBR.glslh), so Diff views match the raster lobes.
-		bool     PathTracerLobes = true;
 		// Edge-aware denoise of a finished lightmap bake (a-trous in atlas space, weights from the texel's world normal, position and luminance), so low-sample bakes come out clean.
 		bool     LightmapDenoise = true;
 		// Log what an automatic xatlas unwrap (vertex splitting, charts, atlas use) would give for every submesh whose lightmap UVs overlap. Writing the unwrapped UVs back into the mesh is not done yet (#227).
 		bool     LightmapUnwrapReport = false;
-		// Transparent materials with transmission refract in the path tracer: smooth dielectric (Fresnel, Snell, total internal reflection) with Beer-Lambert absorption from the material's attenuation colour and distance. Shadow rays stay opaque.
-		bool     PathTracerGlass = true;
-		// Subsurface materials (row Subsurface) random-walk part of their diffuse light through the closed mesh (mean free path 5 cm, albedo = subsurface colour, thickness 0..1 = how little goes through) instead of the raster lobe's wrap approximation.
-		bool     PathTracerSubsurface = true;
-		// Global homogeneous fog in the path tracer (RayTracing: PathTraceCommon.glslh): extinction per metre (0 = off), scattering albedo, Henyey-Greenstein anisotropy g,
-		// and an optional sphere (radius 0 = unbounded) around FogCenter. Raster direct lighting and ray-traced transport share its extinction.
-		float    PathTracerFogDensity = 0.0f;
-		glm::vec3 PathTracerFogAlbedo{ 1.0f };
-		float    PathTracerFogAnisotropy = 0.0f;
-		float    PathTracerFogRadius = 0.0f;
-		glm::vec3 PathTracerFogCenter{ 0.0f };
-		// ReSTIR DI: the path tracer takes its first-hit direct light from reservoir-resampled light samples (RayTracing: ReSTIRDI.glsl) instead of one fresh sample. Biased (1/M normalisation); off by default and for reference renders. Traces from pixel centres (no sub-pixel jitter).
-		bool     PathTracerReSTIRDI = false;
-		bool     PathTracerSampleEmissiveMeshes = true;
-		// Ray sorting: bounce 1+ of every path runs with rays binned by direction (PathTraceWavefront.glsl) so neighbouring threads trace similar rays. Same image, only the work order changes; measured by the checks, off unless it is faster. No ReSTIR DI, adaptive sampling or heat map in this mode.
-		bool     PathTracerRaySort = false;
-		bool     PathTracerShaderExecutionReordering = false;
 		// Acceleration-structure tuning (RayTracing/RayTracingScene.h Tuning): compact static BLASes, refit skinned BLASes in place on a new pose, refit the TLAS on transform-only changes. All on; off restores the plain rebuilds (A/B).
 		bool     RTCompactBLAS = true;
 		bool     RTRefitSkinned = true;
 		bool     RTUpdateTLAS = true;
-		// Adaptive sampling: once a pixel has 16 samples it stops tracing when the relative standard error of its mean luminance falls
-		// below this (0 = off, every pixel gets every sample). Slightly biased by the stopping rule, so off by default and for reference renders.
-		float    PathTracerAdaptiveThreshold = 0.0f;
 		// Debug: show each pixel's sample count (1.0 = 256 samples) instead of the image.
 		bool     PathTracerSampleHeatmap = false;
 		// Debug view replacing the image: 0 none, 1 bounces per path, 2 rays per path, 3 noise estimate, 4 sample count (the heat map above).
