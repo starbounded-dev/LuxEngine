@@ -122,7 +122,7 @@ project "Core"
 
 	-- These units instantiate every component's copy, serialize, edit and script paths, and have outgrown
 	-- MSVC's default object-file section limit (error C1128).
-	filter { "system:windows", "files:Source/Lux/Scene/Scene.cpp or files:Source/Lux/Scene/SceneSerializer.cpp or files:Source/Lux/Editor/SceneHierarchyPanel.cpp or files:Source/Lux/Scripting/ScriptGlue.cpp" }
+	filter { "system:windows", "files:Source/Lux/Scene/Scene.cpp or files:Source/Lux/Scene/SceneSerializer.cpp or files:Source/Lux/Editor/SceneHierarchyPanel.cpp or files:Source/Lux/Scripting/ScriptGlue.cpp or files:Source/Lux/Renderer/SceneRenderer.cpp" }
 	buildoptions { "/bigobj" }
 	filter {}
 
