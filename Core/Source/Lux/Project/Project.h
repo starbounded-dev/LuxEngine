@@ -126,7 +126,7 @@ namespace Lux
 		bool EnableMeshLODs = true;
 		float MeshLODDistanceScale = 1.0f;
 		bool EnableVariableRateShading = true;
-		bool EnableMeshShaders = true;
+		bool EnableMeshShaders = false;
 		bool EnableAsyncCompute = true;
 		bool EnableMergedDraws = false;       // one multi-draw across meshes (shared geometry pool)
 		bool EnableGPUAnimatedCulling = false;

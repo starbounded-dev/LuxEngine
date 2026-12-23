@@ -149,7 +149,7 @@ namespace Lux {
 			{ "PTHeat", &SceneRendererOptions::PathTracerSampleHeatmap },
 		};
 
-		constexpr std::string_view k_SpecialOptions[] = { "Bloom", "DOF", "Colliders", "PCSS", "MoveEntities", "MoveStop", "MoveHalfway", "Quality", "Select", "Attach", "PathTracerSamples", "PathTracerBounces", "PathTracerQuality", "BakeLightmaps", "DiffPeak", "PTAdaptive", "PTFireflyClamp", "PTStepAtFrame", "PTRawHDR", "RTGIHistory", "RTGIFullResolutionAtFrame", "PrimaryCamera", "CameraSway", "CameraOrbit", "CameraVisit", "CameraWalk", "TextureStreamingBudget", "PosePulse", "PTFog", "PTFurnaceL", "PTDebug", "GIProbeSpacing", "RTReflRays", "RCLevels", "RCSpacing", "RCRange", "WindowCycle", "AutoUnwrap", "AutoUnwrapAsset", "TexLibFetch", "TexLibCached", "GTAOOff", "ReloadShader" };
+		constexpr std::string_view k_SpecialOptions[] = { "Bloom", "DOF", "Colliders", "PCSS", "MoveEntities", "MoveStop", "MoveHalfway", "Quality", "Select", "Attach", "PathTracerSamples", "PathTracerBounces", "PathTracerQuality", "BakeLightmaps", "DiffPeak", "PTAdaptive", "PTFireflyClamp", "PTStepAtFrame", "PTRawHDR", "RTGIHistory", "RTGIFullResolutionAtFrame", "PrimaryCamera", "CameraSway", "CameraOrbit", "CameraVisit", "CameraWalk", "TextureStreamingBudget", "PosePulse", "PTFog", "PTFurnaceL", "PTDebug", "GIProbeSpacing", "RTReflRays", "RCLevels", "RCSpacing", "RCRange", "WindowCycle", "AutoUnwrap", "AutoUnwrapAsset", "TexLibFetch", "TexLibCached", "GTAOOff", "ReloadShader", "FreezeAfter", "Pick" };
 
 		bool IsKnownOption(std::string_view name)
 		{
@@ -260,6 +260,8 @@ namespace Lux {
 		}
 		if (const auto it = m_Options.find("MoveEntities"); it != m_Options.end())
 			std::from_chars(it->second.data(), it->second.data() + it->second.size(), m_MoveEntityCount);
+		if (const auto it = m_Options.find("FreezeAfter"); it != m_Options.end())
+			std::from_chars(it->second.data(), it->second.data() + it->second.size(), m_FreezeAfter);
 		if (const auto it = m_Options.find("MoveStop"); it != m_Options.end())
 			std::from_chars(it->second.data(), it->second.data() + it->second.size(), m_MoveStopFrames);
 
@@ -1057,6 +1059,9 @@ namespace Lux {
 			}
 			case Stage::Perf:
 			{
+				if (m_Options.contains("Pick") && renderer && scene && !RunPicks(*renderer, *scene))
+					break;
+
 				if (m_PerfWarmupDone < m_PerfWarmupFrames)
 				{
 					m_PerfWarmupDone++;
@@ -1283,6 +1288,43 @@ namespace Lux {
 			return;
 		}
 		m_AudioVerified = true;
+	}
+
+	bool GoldenCapture::RunPicks(const SceneRenderer& renderer, Scene& scene)
+	{
+		const std::string& points = m_Options.at("Pick");
+		if (m_PickOffset >= points.size())
+			return true;
+
+		glm::vec2 uv{};
+		int length = 0;
+		if (std::sscanf(points.c_str() + m_PickOffset, "%f/%f%n", &uv.x, &uv.y, &length) != 2)
+		{
+			Finish(false, "Pick takes u/v points separated by ':'");
+			return false;
+		}
+		if (!m_Pick)
+		{
+			m_Pick = renderer.RequestPick(uv);
+			if (!m_Pick)
+				Finish(false, "the renderer has no object ID image to pick from");
+			return false;
+		}
+		if (!m_Pick->Done)
+			return false;
+
+		Entity gpu = m_Pick->ObjectID ? scene.TryGetEntityWithUUID(renderer.FindPickedEntity(m_Pick->ObjectID)) : Entity{};
+		Timer timer;
+		Entity cpu = m_Hooks.CpuPick ? m_Hooks.CpuPick(uv) : Entity{};
+		const float cpuMs = timer.ElapsedMillis();
+		m_PickReport += std::format("{:.4f}/{:.4f}\t{}\t{}\t{:.3f}\t{:.3f}\n", uv.x, uv.y, gpu ? gpu.Name() : "-", cpu ? cpu.Name() : "-", m_Pick->Milliseconds, cpuMs);
+		m_Pick.reset();
+		m_PickOffset += length + 1;
+		if (m_PickOffset < points.size())
+			return false;
+		std::ofstream file(m_OutputDirectory / (m_Name + ".pick.txt"), std::ios::trunc);
+		file << m_PickReport;
+		return true;
 	}
 
 	void GoldenCapture::RunSelfTest() const

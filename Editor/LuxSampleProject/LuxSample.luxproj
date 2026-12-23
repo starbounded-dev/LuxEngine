@@ -30,7 +30,7 @@ Project:
       MeshLODs: true
       MeshLODDistanceScale: 1
       VariableRateShading: true
-      MeshShaders: false
+      MeshShaders: true
       GTAO: true
       GTAOBentNormals: true
       GTAODenoisePasses: 3

@@ -965,10 +965,10 @@ crash or corruption on some driver even if it renders correctly on yours.
   so its static-cache hashes include `MaterialScene::GetAssetRevision`, and a material edit
   re-renders the static shadow caches. The mesh-shader prepass matches the classic one: its fragment
   stage alpha-tests with the same UVs and mip bias, and two-sided draws switch to
-  `m_PreDepthMeshletTwoSidedPipeline` (its task stage never cone-culls). Mesh shaders are on by
-  default and also draw the G-buffer and the shadow maps (`*_Meshlet.glsl`, sharing
-  `MeshletTask.glslh`), with identical images; the prepass alone is still behind the classic one on
-  Benchmark (0.17 vs 0.10 ms). A frame with a skinned proxy or with merged draws uses indexed draws
+  `m_PreDepthMeshletTwoSidedPipeline` (its task stage never cone-culls). Mesh shaders are off by
+  default (the sample project turns them on): they also draw the G-buffer and the shadow maps (`*_Meshlet.glsl`,
+  sharing `MeshletTask.glslh`), with identical images, but the frame was no faster on an RTX 4070 Ti (median ms off
+  → on at 1920x1080: Benchmark 3.26 → 3.42, 40 copies of Sponza 4.99 → 5.31, 40,000 primitives 5.52 → 5.43). A frame with a skinned proxy or with merged draws uses indexed draws
   (`SceneRenderer::UsesMeshlets`). There are no skinned pipeline variants: skinning is a
   separate compute pass (next bullet), and the unused `*_Anim` and `LuxPBR_*` shaders were deleted with
   the packed vertex.

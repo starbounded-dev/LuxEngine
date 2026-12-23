@@ -3997,6 +3997,7 @@ namespace Lux {
 					batch->Texture = item.Texture ? item.Texture : Renderer::GetWhiteTexture();
 					batch->SoftDistance = -1.0f; // the 2D pass tests depth itself
 					item.GPUParticles = std::move(batch);
+					[[maybe_unused]] static const bool s_Logged = (LUX_CORE_INFO_TAG("Renderer", "GPU 2D particles: drawing from the GPU ring"), true);
 				}
 				else
 					Particles::Fill(found->second, particles.Settings, item.Transform, glm::vec3(0.0f), item.ParticleInstances);

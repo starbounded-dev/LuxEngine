@@ -107,11 +107,12 @@ namespace Lux
 		std::string GetPerformanceReadout() const;
 		void UI_ViewportPerformanceHUD();
 		Entity CastMousePick();
+		Entity CastPick(glm::vec2 uv); // uv: 0..1 across the rendered image, from its top left
 		// GPU picking: a click asks the renderer and applies the answer when it arrives.
 		bool RequestGPUPick();
 		void ApplyGPUPick();
 		bool IsInObjectIDBuffer(Entity entity) const;
-		bool GetMouseRay(glm::vec3& outOrigin, glm::vec3& outDirection);
+		bool GetPickRay(glm::vec2 uv, glm::vec3& outOrigin, glm::vec3& outDirection);
 		std::shared_ptr<SceneRenderer::PickRequest> m_PendingPick;
 		Entity m_PickFallback;
 		glm::vec3 m_PickRayOrigin{ 0.0f }, m_PickRayDirection{ 0.0f };
