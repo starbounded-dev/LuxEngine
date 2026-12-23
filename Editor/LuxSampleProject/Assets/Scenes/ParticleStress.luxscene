@@ -1,0 +1,476 @@
+FormatVersion: 1
+Scene: ParticleStress
+Entities:
+  - Entity: 16200000000004000001
+    TagComponent:
+      Tag: Sun
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0, 0]
+      Rotation: [-0.9, 0.5, 0]
+      Scale: [1, 1, 1]
+    DirectionalLightComponent:
+      Intensity: 6
+      Radiance: [1, 0.92, 0.8]
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: true
+      SoftShadows: true
+      LightSize: 0.5
+      ShadowAmount: 1
+      ShadowDistance: 0
+      ShadowResolutionTier: 2
+  - Entity: 16200000000004000002
+    TagComponent:
+      Tag: Sky
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    SkyLightComponent:
+      EnvironmentMap: 0
+      Intensity: 0.4
+      Lod: 0
+      DynamicSky: true
+      TurbidityAzimuthInclination: [2, 0, 0.4]
+  - Entity: 16200000000004000003
+    TagComponent:
+      Tag: Ground
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, -0.5, 0]
+      Rotation: [0, 0, 0]
+      Scale: [40, 1, 40]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/RenderFeatures/RF_Wall.lmat
+      Visible: true
+  - Entity: 16200000000004000004
+    TagComponent:
+      Tag: Wall
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 2, -4]
+      Rotation: [0, 0, 0]
+      Scale: [8, 4, 0.5]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/RenderFeatures/RF_Satin.lmat
+      Visible: true
+  - Entity: 16200000000004009999
+    TagComponent:
+      Tag: ParticlesDemo Camera
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 1.5, 3.5]
+      Rotation: [-0.12, 0, 0]
+      Scale: [1, 1, 1]
+    CameraComponent:
+      Camera:
+        ProjectionType: 0
+        PerspectiveFOV: 60
+        PerspectiveNear: 0.1
+        PerspectiveFar: 200
+        OrthographicSize: 10
+        OrthographicNear: -1
+        OrthographicFar: 1
+      Primary: true
+      FixedAspectRatio: false
+  - Entity: 16200000000004100000
+    TagComponent:
+      Tag: Stress 0
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-3.5, 0.1, -2]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    ParticleSystemComponent:
+      Texture: 0
+      Seed: 1
+      PreviewInEditor: true
+      Looping: true
+      Duration: 3
+      Prewarm: true
+      Rate: 5000
+      MaxParticles: 6000
+      Lifetime: [0.7, 1.3]
+      Speed: [3, 5.5]
+      Size: [0.01, 0.02]
+      Rotation: [0, 0]
+      AngularVelocity: [0, 0]
+      Shape: 0
+      ConeAngle: 35
+      Radius: 0.05
+      BoxSize: [1, 1, 1]
+      Gravity: [0, -9.81, 0]
+      Drag: 0
+      WorldSpace: true
+      StartColor: [8, 3.5, 0.8, 1]
+      ColorOverLife:
+        - [0, 1, 1, 1, 1]
+        - [0.7, 1, 0.6, 0.3, 1]
+        - [1, 0.6, 0.1, 0, 0]
+      SizeOverLife:
+        - [0, 1]
+        - [1, 0.3]
+      SpeedOverLife:
+        - [0, 1]
+      TilesX: 1
+      TilesY: 1
+      FrameMode: 0
+      FrameCycles: 1
+      Blend: 1
+      SoftDistance: 0.05
+      RenderMode: 0
+  - Entity: 16200000000004100001
+    TagComponent:
+      Tag: Stress 1
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-2.5, 0.1, -2]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    ParticleSystemComponent:
+      Texture: 0
+      Seed: 2
+      PreviewInEditor: true
+      Looping: true
+      Duration: 3
+      Prewarm: true
+      Rate: 5000
+      MaxParticles: 6000
+      Lifetime: [0.7, 1.3]
+      Speed: [3, 5.5]
+      Size: [0.01, 0.02]
+      Rotation: [0, 0]
+      AngularVelocity: [0, 0]
+      Shape: 0
+      ConeAngle: 35
+      Radius: 0.05
+      BoxSize: [1, 1, 1]
+      Gravity: [0, -9.81, 0]
+      Drag: 0
+      WorldSpace: true
+      StartColor: [8, 3.5, 0.8, 1]
+      ColorOverLife:
+        - [0, 1, 1, 1, 1]
+        - [0.7, 1, 0.6, 0.3, 1]
+        - [1, 0.6, 0.1, 0, 0]
+      SizeOverLife:
+        - [0, 1]
+        - [1, 0.3]
+      SpeedOverLife:
+        - [0, 1]
+      TilesX: 1
+      TilesY: 1
+      FrameMode: 0
+      FrameCycles: 1
+      Blend: 1
+      SoftDistance: 0.05
+      RenderMode: 0
+  - Entity: 16200000000004100002
+    TagComponent:
+      Tag: Stress 2
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-1.5, 0.1, -2]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    ParticleSystemComponent:
+      Texture: 0
+      Seed: 3
+      PreviewInEditor: true
+      Looping: true
+      Duration: 3
+      Prewarm: true
+      Rate: 5000
+      MaxParticles: 6000
+      Lifetime: [0.7, 1.3]
+      Speed: [3, 5.5]
+      Size: [0.01, 0.02]
+      Rotation: [0, 0]
+      AngularVelocity: [0, 0]
+      Shape: 0
+      ConeAngle: 35
+      Radius: 0.05
+      BoxSize: [1, 1, 1]
+      Gravity: [0, -9.81, 0]
+      Drag: 0
+      WorldSpace: true
+      StartColor: [8, 3.5, 0.8, 1]
+      ColorOverLife:
+        - [0, 1, 1, 1, 1]
+        - [0.7, 1, 0.6, 0.3, 1]
+        - [1, 0.6, 0.1, 0, 0]
+      SizeOverLife:
+        - [0, 1]
+        - [1, 0.3]
+      SpeedOverLife:
+        - [0, 1]
+      TilesX: 1
+      TilesY: 1
+      FrameMode: 0
+      FrameCycles: 1
+      Blend: 1
+      SoftDistance: 0.05
+      RenderMode: 0
+  - Entity: 16200000000004100003
+    TagComponent:
+      Tag: Stress 3
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-0.5, 0.1, -2]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    ParticleSystemComponent:
+      Texture: 0
+      Seed: 4
+      PreviewInEditor: true
+      Looping: true
+      Duration: 3
+      Prewarm: true
+      Rate: 5000
+      MaxParticles: 6000
+      Lifetime: [0.7, 1.3]
+      Speed: [3, 5.5]
+      Size: [0.01, 0.02]
+      Rotation: [0, 0]
+      AngularVelocity: [0, 0]
+      Shape: 0
+      ConeAngle: 35
+      Radius: 0.05
+      BoxSize: [1, 1, 1]
+      Gravity: [0, -9.81, 0]
+      Drag: 0
+      WorldSpace: true
+      StartColor: [8, 3.5, 0.8, 1]
+      ColorOverLife:
+        - [0, 1, 1, 1, 1]
+        - [0.7, 1, 0.6, 0.3, 1]
+        - [1, 0.6, 0.1, 0, 0]
+      SizeOverLife:
+        - [0, 1]
+        - [1, 0.3]
+      SpeedOverLife:
+        - [0, 1]
+      TilesX: 1
+      TilesY: 1
+      FrameMode: 0
+      FrameCycles: 1
+      Blend: 1
+      SoftDistance: 0.05
+      RenderMode: 0
+  - Entity: 16200000000004100004
+    TagComponent:
+      Tag: Stress 4
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0.5, 0.1, -2]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    ParticleSystemComponent:
+      Texture: 0
+      Seed: 5
+      PreviewInEditor: true
+      Looping: true
+      Duration: 3
+      Prewarm: true
+      Rate: 5000
+      MaxParticles: 6000
+      Lifetime: [0.7, 1.3]
+      Speed: [3, 5.5]
+      Size: [0.01, 0.02]
+      Rotation: [0, 0]
+      AngularVelocity: [0, 0]
+      Shape: 0
+      ConeAngle: 35
+      Radius: 0.05
+      BoxSize: [1, 1, 1]
+      Gravity: [0, -9.81, 0]
+      Drag: 0
+      WorldSpace: true
+      StartColor: [8, 3.5, 0.8, 1]
+      ColorOverLife:
+        - [0, 1, 1, 1, 1]
+        - [0.7, 1, 0.6, 0.3, 1]
+        - [1, 0.6, 0.1, 0, 0]
+      SizeOverLife:
+        - [0, 1]
+        - [1, 0.3]
+      SpeedOverLife:
+        - [0, 1]
+      TilesX: 1
+      TilesY: 1
+      FrameMode: 0
+      FrameCycles: 1
+      Blend: 1
+      SoftDistance: 0.05
+      RenderMode: 0
+  - Entity: 16200000000004100005
+    TagComponent:
+      Tag: Stress 5
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [1.5, 0.1, -2]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    ParticleSystemComponent:
+      Texture: 0
+      Seed: 6
+      PreviewInEditor: true
+      Looping: true
+      Duration: 3
+      Prewarm: true
+      Rate: 5000
+      MaxParticles: 6000
+      Lifetime: [0.7, 1.3]
+      Speed: [3, 5.5]
+      Size: [0.01, 0.02]
+      Rotation: [0, 0]
+      AngularVelocity: [0, 0]
+      Shape: 0
+      ConeAngle: 35
+      Radius: 0.05
+      BoxSize: [1, 1, 1]
+      Gravity: [0, -9.81, 0]
+      Drag: 0
+      WorldSpace: true
+      StartColor: [8, 3.5, 0.8, 1]
+      ColorOverLife:
+        - [0, 1, 1, 1, 1]
+        - [0.7, 1, 0.6, 0.3, 1]
+        - [1, 0.6, 0.1, 0, 0]
+      SizeOverLife:
+        - [0, 1]
+        - [1, 0.3]
+      SpeedOverLife:
+        - [0, 1]
+      TilesX: 1
+      TilesY: 1
+      FrameMode: 0
+      FrameCycles: 1
+      Blend: 1
+      SoftDistance: 0.05
+      RenderMode: 0
+  - Entity: 16200000000004100006
+    TagComponent:
+      Tag: Stress 6
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [2.5, 0.1, -2]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    ParticleSystemComponent:
+      Texture: 0
+      Seed: 7
+      PreviewInEditor: true
+      Looping: true
+      Duration: 3
+      Prewarm: true
+      Rate: 5000
+      MaxParticles: 6000
+      Lifetime: [0.7, 1.3]
+      Speed: [3, 5.5]
+      Size: [0.01, 0.02]
+      Rotation: [0, 0]
+      AngularVelocity: [0, 0]
+      Shape: 0
+      ConeAngle: 35
+      Radius: 0.05
+      BoxSize: [1, 1, 1]
+      Gravity: [0, -9.81, 0]
+      Drag: 0
+      WorldSpace: true
+      StartColor: [8, 3.5, 0.8, 1]
+      ColorOverLife:
+        - [0, 1, 1, 1, 1]
+        - [0.7, 1, 0.6, 0.3, 1]
+        - [1, 0.6, 0.1, 0, 0]
+      SizeOverLife:
+        - [0, 1]
+        - [1, 0.3]
+      SpeedOverLife:
+        - [0, 1]
+      TilesX: 1
+      TilesY: 1
+      FrameMode: 0
+      FrameCycles: 1
+      Blend: 1
+      SoftDistance: 0.05
+      RenderMode: 0
+  - Entity: 16200000000004100007
+    TagComponent:
+      Tag: Stress 7
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [3.5, 0.1, -2]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    ParticleSystemComponent:
+      Texture: 0
+      Seed: 8
+      PreviewInEditor: true
+      Looping: true
+      Duration: 3
+      Prewarm: true
+      Rate: 5000
+      MaxParticles: 6000
+      Lifetime: [0.7, 1.3]
+      Speed: [3, 5.5]
+      Size: [0.01, 0.02]
+      Rotation: [0, 0]
+      AngularVelocity: [0, 0]
+      Shape: 0
+      ConeAngle: 35
+      Radius: 0.05
+      BoxSize: [1, 1, 1]
+      Gravity: [0, -9.81, 0]
+      Drag: 0
+      WorldSpace: true
+      StartColor: [8, 3.5, 0.8, 1]
+      ColorOverLife:
+        - [0, 1, 1, 1, 1]
+        - [0.7, 1, 0.6, 0.3, 1]
+        - [1, 0.6, 0.1, 0, 0]
+      SizeOverLife:
+        - [0, 1]
+        - [1, 0.3]
+      SpeedOverLife:
+        - [0, 1]
+      TilesX: 1
+      TilesY: 1
+      FrameMode: 0
+      FrameCycles: 1
+      Blend: 1
+      SoftDistance: 0.05
+      RenderMode: 0

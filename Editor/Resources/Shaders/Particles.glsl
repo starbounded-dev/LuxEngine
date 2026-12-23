@@ -22,13 +22,56 @@ layout(location = 6) in vec4 a_UVRect; // u0 v0 u1 v1, v up like Renderer2D
 layout(push_constant) uniform Batch
 {
 	vec4 Params; // x texture slot (negative: none, draws a soft round dot), y soft distance, z 1 for additive, w 1 for premultiplied
-	vec4 Motion; // acceleration.xyz, fixed step (zero for integrated instances)
+	vec4 Ring;   // GPU-driven: x region base, y first ring slot, z ring size; z 0: the vertex stream has the particle
 } u_Batch;
+
+// GPU-driven systems (Particles::Ring): a 17-vec4 header (Particles::MakeGPUHeader), then 3 vec4 per record.
+layout(std430, set = 1, binding = 230) readonly buffer ParticleRecords
+{
+	vec4 Data[];
+} u_Records;
 
 layout(location = 0) out vec2 v_TexCoord;
 layout(location = 1) out vec2 v_Local;
 layout(location = 2) out vec4 v_Color;
 layout(location = 3) out float v_ViewDepth;
+
+// The curves Particles::Gradient and Particles::Curve evaluate on the CPU: straight lines between keys.
+vec4 ColorAt(uint base, uint count, float t)
+{
+	vec4 color = u_Records.Data[base + 3];
+	float previous = u_Records.Data[base + 11].x;
+	if (count <= 1u || t <= previous)
+		return color;
+	for (uint i = 1u; i < count; i++)
+	{
+		float key = u_Records.Data[base + 11 + i / 4u][i % 4u];
+		vec4 next = u_Records.Data[base + 3 + i];
+		if (t <= key)
+			return mix(color, next, key - previous > 1e-6 ? (t - previous) / (key - previous) : 1.0);
+		color = next;
+		previous = key;
+	}
+	return color;
+}
+
+float SizeAt(uint base, uint count, float t)
+{
+	float value = u_Records.Data[base + 15].x;
+	float previous = u_Records.Data[base + 13].x;
+	if (count <= 1u || t <= previous)
+		return value;
+	for (uint i = 1u; i < count; i++)
+	{
+		float key = u_Records.Data[base + 13 + i / 4u][i % 4u];
+		float next = u_Records.Data[base + 15 + i / 4u][i % 4u];
+		if (t <= key)
+			return mix(value, next, key - previous > 1e-6 ? (t - previous) / (key - previous) : 1.0);
+		value = next;
+		previous = key;
+	}
+	return value;
+}
 
 void main()
 {
@@ -36,12 +79,29 @@ void main()
 	vec2 size = a_Size;
 	vec4 uv = a_UVRect;
 	float angle = a_Rotation;
-	if (u_Batch.Motion.w > 0.0)
+	vec4 tint = vec4(a_ColorRG, a_ColorBA);
+	if (u_Batch.Ring.z > 0.0)
 	{
-		float age = a_UVRect.w;
-		position += age * (a_UVRect.xyz + 0.5 * (age + u_Batch.Motion.w) * u_Batch.Motion.xyz);
-		angle += age * a_Size.y;
-		size = a_Size.xx;
+		uint base = uint(u_Batch.Ring.x);
+		uint slot = (uint(u_Batch.Ring.y) + uint(gl_InstanceIndex)) % uint(u_Batch.Ring.z);
+		uint record = base + 17u + slot * 3u;
+		vec4 origin = u_Records.Data[record];
+		vec4 velocity = u_Records.Data[record + 1u];
+		vec4 launch = u_Records.Data[record + 2u];
+		vec4 gravity = u_Records.Data[base]; // w: the fixed step
+		vec4 counts = u_Records.Data[base + 2u];
+		float age = (counts.z - origin.w) * gravity.w;
+		// The CPU retires a particle on the first step at or past its lifetime.
+		if (age >= velocity.w - 1e-5)
+		{
+			gl_Position = vec4(0.0);
+			return;
+		}
+		float t = clamp(age / velocity.w, 0.0, 1.0);
+		position = origin.xyz + age * (velocity.xyz + 0.5 * (age + gravity.w) * gravity.xyz);
+		angle = launch.x + age * launch.y;
+		size = vec2(launch.z * max(0.0, SizeAt(base, uint(counts.y), t)));
+		tint = u_Records.Data[base + 1u] * ColorAt(base, uint(counts.x), t);
 		uv = vec4(0, 0, 1, 1);
 	}
 	float s = sin(angle);
@@ -55,7 +115,7 @@ void main()
 
 	v_TexCoord = mix(uv.xy, uv.zw, a_Corner + 0.5);
 	v_Local = a_Corner * 2.0;
-	v_Color = vec4(a_ColorRG, a_ColorBA);
+	v_Color = tint;
 	v_ViewDepth = -(u_Camera.ViewMatrix * vec4(world, 1.0)).z;
 	gl_Position = u_Camera.ViewProjectionMatrix * vec4(world, 1.0);
 }
@@ -75,7 +135,7 @@ layout(location = 0) out vec4 o_Color;
 layout(push_constant) uniform Batch
 {
 	vec4 Params;
-	vec4 Motion; // acceleration.xyz, fixed step (zero for integrated instances)
+	vec4 Ring;
 } u_Batch;
 
 layout(set = 0, binding = 0) uniform texture2D u_ParticleTextures[16];

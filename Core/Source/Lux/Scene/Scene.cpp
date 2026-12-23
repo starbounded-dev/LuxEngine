@@ -4074,8 +4074,11 @@ namespace Lux {
 			batch.Texture = AssetManager::GetAsset<Texture2D>(particles.Texture);
 			batch.BlendMode = particles.Settings.BlendMode;
 			batch.SoftDistance = particles.Settings.SoftDistance;
-			if (found->second.Ballistic)
-				batch.Motion = glm::vec4(found->second.Acceleration, Particles::FixedStep);
+			if (found->second.GPU)
+			{
+				batch.GPU = found->second.GPU;
+				batch.Header = Particles::MakeGPUHeader(*found->second.GPU, particles.Settings);
+			}
 			const glm::mat4 world = GetWorldSpaceTransformMatrix(owner);
 			Particles::Fill(found->second, particles.Settings, world, viewPosition, batch.Instances);
 			batches.push_back({ glm::length(glm::vec3(world[3]) - viewPosition), std::move(batch) });

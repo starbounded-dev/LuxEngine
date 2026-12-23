@@ -578,7 +578,8 @@ namespace Lux {
 	// draw. A null texture draws a soft round dot.
 	struct SceneRendererParticleBatch
 	{
-		glm::vec4 Motion{ 0.0f };
+		std::shared_ptr<const Particles::Ring> GPU; // GPU-driven: no Instances, the records are read by the shader
+		Particles::GPUHeader Header{};
 		Ref<Texture2D> Texture;
 		Particles::Blend BlendMode = Particles::Blend::Alpha;
 		float SoftDistance = 0.5f;
@@ -2434,9 +2435,21 @@ namespace Lux {
 		// depth test and the soft edge), one shared quad, and one instance buffer per frame in flight.
 		static constexpr uint32_t c_MaxParticlesPerFrame = 50000;
 		static constexpr uint32_t c_MaxParticleTextures = 16;
+		// GPU-driven systems: a region each (header, then ring records), written only where new.
+		static constexpr uint32_t c_ParticleRecordVec4s = 4 * c_MaxParticlesPerFrame * 3;
+		struct ParticleUpload
+		{
+			uint32_t Base = 0;
+			uint64_t Written = 0;
+		};
+		Ref<StorageBuffer> m_ParticleRecords;
+		std::unordered_map<uint64_t, ParticleUpload> m_ParticleUploads; // by ring id, from the last pass
+		uint32_t m_ParticleRecordCursor = 0;
 		struct ParticleDraw
 		{
-			glm::vec4 Motion{ 0.0f };
+			std::shared_ptr<const Particles::Ring> GPU;
+			Particles::GPUHeader Header{};
+			uint32_t RegionBase = 0;
 			int32_t TextureSlot = -1;
 			Particles::Blend BlendMode = Particles::Blend::Alpha;
 			float SoftDistance = 0.5f;

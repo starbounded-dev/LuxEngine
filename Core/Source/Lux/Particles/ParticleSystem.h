@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 // Particles (docs/PARTICLES_PLAN.md). The simulation is pure code over plain data: no registry, no GPU, any thread, so it is
@@ -138,6 +139,33 @@ namespace Lux::Particles
 	};
 	static_assert(sizeof(Instance) == 48, "Instance is a vertex stream: keep it 48 bytes");
 
+	// GPU-driven billboards: each particle's launch data in a ring, written once. Particles.glsl moves, fades and
+	// retires them from the current step, so the CPU does nothing per live particle. Additive billboards without
+	// drag, speed curve or texture sheet only; anything else uses State's arrays.
+	struct GPURecord
+	{
+		glm::vec4 PositionBirth{ 0.0f };    // w: birth step
+		glm::vec4 VelocityLifetime{ 0.0f }; // w: lifetime, seconds
+		glm::vec4 RotationSize{ 0.0f };     // rotation, angular velocity, start size, frame seed (bits)
+	};
+	static_assert(sizeof(GPURecord) == 48);
+
+	struct Ring
+	{
+		uint64_t Id = 0;                 // unique, so a renderer knows what it already uploaded
+		std::vector<GPURecord> Records;  // slot = spawn number % size; large enough that a live one is never overwritten
+		std::vector<uint32_t> Births;    // per step, over one longest lifetime
+		std::vector<uint32_t> Deaths;
+		glm::vec3 Acceleration{ 0.0f };
+		uint64_t Written = 0;            // spawns since the ring was made
+		uint32_t Step = 0;
+		uint32_t Alive = 0;
+		uint32_t InWindow = 0;           // newest spawns that can still be alive: what is drawn
+	};
+
+	constexpr uint32_t GPUHeaderSize = 17; // vec4s: what Particles.glsl needs besides the records
+	using GPUHeader = std::array<glm::vec4, GPUHeaderSize>;
+
 	struct State
 	{
 		// One entry per live particle (structure of arrays; a dead one is replaced by the last).
@@ -150,9 +178,7 @@ namespace Lux::Particles
 		std::vector<float> StartSize;
 		std::vector<uint32_t> FrameSeed;    // picks the frame in Random mode
 
-		// Ballistic billboards keep launch data until a setting changes.
-		bool Ballistic = false;
-		glm::vec3 Acceleration{ 0.0f };
+		std::shared_ptr<Ring> GPU; // set while this system is GPU-driven; the arrays above are then empty
 
 		uint64_t Rng = 0;
 		float Time = 0.0f;           // seconds into the emitter's duration
@@ -164,7 +190,7 @@ namespace Lux::Particles
 		bool Started = false;        // the first step has run (prewarm happens once)
 		uint32_t Dropped = 0;        // releases refused by the particle limit since the last Clear
 
-		uint32_t Count() const { return static_cast<uint32_t>(Age.size()); }
+		uint32_t Count() const { return GPU ? GPU->Alive : static_cast<uint32_t>(Age.size()); }
 	};
 
 	constexpr float FixedStep = 1.0f / 60.0f;
@@ -194,6 +220,9 @@ namespace Lux::Particles
 	// The particles to draw. A 3D alpha system sorts back to front from viewPosition; a 2D system draws older particles
 	// first; an additive system is not sorted. Appends to `out`.
 	void Fill(const State& state, const Settings& settings, const glm::mat4& emitter, const glm::vec3& viewPosition, std::vector<Instance>& out);
+
+	// The header of a GPU-driven system's region, as Particles.glsl reads it.
+	GPUHeader MakeGPUHeader(const Ring& ring, const Settings& settings);
 
 	// The texture rectangle of frame `frame` of a TilesX by TilesY sheet, frame 0 at the top left, v up.
 	glm::vec4 FrameUV(uint32_t tilesX, uint32_t tilesY, uint32_t frame);

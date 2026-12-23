@@ -2350,6 +2350,10 @@ namespace Lux {
 				for (uint32_t i = 0; i < framesInFlight; i++)
 					m_ParticleInstanceBuffers.push_back(VertexBuffer::Create(static_cast<uint64_t>(c_MaxParticlesPerFrame) * sizeof(Particles::Instance)));
 
+				StorageBufferSpecification recordSpec;
+				recordSpec.DebugName = "ParticleRecords";
+				m_ParticleRecords = StorageBuffer::Create(c_ParticleRecordVec4s * sizeof(glm::vec4), recordSpec);
+
 				VertexBufferLayout instanceLayout = {
 					{ ShaderDataType::Float3, "a_Position" },
 					{ ShaderDataType::Float,  "a_Rotation" },
@@ -2391,6 +2395,7 @@ namespace Lux {
 					particlePassSpec.Pipeline = Pipeline::Create(particlePipelineSpec);
 					m_ParticlePasses[i] = RenderPass::Create(particlePassSpec);
 					BindSceneRenderPassInputs(m_ParticlePasses[i], PassInputCamera | PassInputSamplers | PassInputDepth);
+					m_ParticlePasses[i]->SetInput("ParticleRecords", m_ParticleRecords);
 					LUX_CORE_VERIFY(m_ParticlePasses[i]->Validate());
 					m_ParticlePasses[i]->Bake();
 				}
@@ -5582,6 +5587,7 @@ namespace Lux {
 				snapshot->Clear();
 		}
 		m_ParticleDraws.clear();
+		m_ParticleRecordCursor = 0;
 		m_ParticleInstances.clear();
 		m_ParticleTextures.clear();
 		m_ParticlesDropped = 0;
@@ -10346,7 +10352,7 @@ namespace Lux {
 
 	void SceneRenderer::SubmitParticles(const SceneRendererParticleBatch& batch)
 	{
-		if (batch.Instances.empty() || !m_ParticleMaterial)
+		if ((batch.Instances.empty() && !batch.GPU) || !m_ParticleMaterial)
 			return;
 
 		const size_t room = c_MaxParticlesPerFrame - std::min<size_t>(m_ParticleInstances.size(), c_MaxParticlesPerFrame);
@@ -10357,15 +10363,28 @@ namespace Lux {
 				LUX_CORE_WARN_TAG("Renderer", "Particles: the frame's budget of {} particles is full; the rest are not drawn", c_MaxParticlesPerFrame);
 			m_ParticlesDropped += static_cast<uint32_t>(batch.Instances.size() - count);
 		}
-		if (count == 0)
+		if (count == 0 && !batch.GPU)
 			return;
 
 		ParticleDraw draw;
+		if (batch.GPU)
+		{
+			const uint32_t size = Particles::GPUHeaderSize + static_cast<uint32_t>(batch.GPU->Records.size()) * 3;
+			if (m_ParticleRecordCursor + size > c_ParticleRecordVec4s)
+			{
+				if (m_ParticlesDropped++ == 0)
+					LUX_CORE_WARN_TAG("Renderer", "Particles: the GPU record buffer is full; some systems are not drawn");
+				return;
+			}
+			draw.GPU = batch.GPU;
+			draw.Header = batch.Header;
+			draw.RegionBase = m_ParticleRecordCursor;
+			m_ParticleRecordCursor += size;
+		}
 		draw.BlendMode = batch.BlendMode;
 		draw.SoftDistance = batch.SoftDistance;
-		draw.Motion = batch.Motion;
-		draw.FirstInstance = static_cast<uint32_t>(m_ParticleInstances.size());
-		draw.InstanceCount = static_cast<uint32_t>(count);
+		draw.FirstInstance = batch.GPU ? 0u : static_cast<uint32_t>(m_ParticleInstances.size());
+		draw.InstanceCount = batch.GPU ? batch.GPU->InWindow : static_cast<uint32_t>(count);
 		if (batch.Texture)
 		{
 			const auto found = std::find_if(m_ParticleTextures.begin(), m_ParticleTextures.end(), [&](const Ref<Texture2D>& texture) { return texture.Raw() == batch.Texture.Raw(); });
@@ -10378,7 +10397,8 @@ namespace Lux {
 			}
 			// A frame with more textures than slots draws the rest as dots.
 		}
-		m_ParticleInstances.insert(m_ParticleInstances.end(), batch.Instances.begin(), batch.Instances.begin() + count);
+		if (!batch.GPU)
+			m_ParticleInstances.insert(m_ParticleInstances.end(), batch.Instances.begin(), batch.Instances.begin() + count);
 		m_ParticleDraws.push_back(draw);
 	}
 
@@ -10390,7 +10410,33 @@ namespace Lux {
 
 		const uint32_t frameIndex = Renderer::GetCurrentFrameIndex() % static_cast<uint32_t>(m_ParticleInstanceBuffers.size());
 		Ref<VertexBuffer> instanceBuffer = m_ParticleInstanceBuffers[frameIndex];
-		instanceBuffer->SetData(m_ParticleInstances.data(), m_ParticleInstances.size() * sizeof(Particles::Instance));
+		if (!m_ParticleInstances.empty())
+			instanceBuffer->SetData(m_ParticleInstances.data(), m_ParticleInstances.size() * sizeof(Particles::Instance));
+
+		// GPU-driven systems: the header each frame, and only the records spawned since this renderer's last pass.
+		std::unordered_map<uint64_t, ParticleUpload> uploads;
+		for (const ParticleDraw& draw : m_ParticleDraws)
+		{
+			if (!draw.GPU)
+				continue;
+			const Particles::Ring& ring = *draw.GPU;
+			const uint64_t capacity = ring.Records.size();
+			m_ParticleRecords->SetData(m_CommandBuffer, draw.Header.data(), sizeof(Particles::GPUHeader), draw.RegionBase * sizeof(glm::vec4));
+
+			const auto last = m_ParticleUploads.find(ring.Id);
+			const uint64_t known = last != m_ParticleUploads.end() && last->second.Base == draw.RegionBase ? last->second.Written : 0;
+			uint64_t from = std::max(known, ring.Written - std::min(ring.Written, capacity));
+			while (from < ring.Written)
+			{
+				const uint64_t slot = from % capacity;
+				const uint64_t run = std::min(ring.Written - from, capacity - slot);
+				m_ParticleRecords->SetData(m_CommandBuffer, ring.Records.data() + slot, static_cast<uint32_t>(run * sizeof(Particles::GPURecord)),
+					static_cast<uint32_t>((draw.RegionBase + Particles::GPUHeaderSize + slot * 3) * sizeof(glm::vec4)));
+				from += run;
+			}
+			uploads[ring.Id] = { draw.RegionBase, ring.Written };
+		}
+		m_ParticleUploads = std::move(uploads);
 
 		// The textures of every system this frame, set once: a descriptor set changed between draws would change the
 		// earlier draws of the same frame too.
@@ -10416,7 +10462,11 @@ namespace Lux {
 				openBlend = blend;
 			}
 			const glm::vec4 constants(static_cast<float>(draw.TextureSlot), draw.SoftDistance, draw.BlendMode == Particles::Blend::Additive ? 1.0f : 0.0f, draw.BlendMode == Particles::Blend::Premultiplied ? 1.0f : 0.0f);
-			Renderer::RenderInstancedGeometry(m_CommandBuffer, m_ParticlePasses[blend]->GetPipeline(), m_ParticleMaterial, m_ParticleQuadVertices, m_ParticleQuadIndices, instanceBuffer, 6, draw.FirstInstance, draw.InstanceCount, { constants, draw.Motion });
+			// x region, y first ring slot drawn, z ring size (0: the vertex stream carries the particles).
+			glm::vec4 ring(0.0f);
+			if (draw.GPU)
+				ring = { static_cast<float>(draw.RegionBase), static_cast<float>((draw.GPU->Written - draw.GPU->InWindow) % draw.GPU->Records.size()), static_cast<float>(draw.GPU->Records.size()), 0.0f };
+			Renderer::RenderInstancedGeometry(m_CommandBuffer, m_ParticlePasses[blend]->GetPipeline(), m_ParticleMaterial, m_ParticleQuadVertices, m_ParticleQuadIndices, instanceBuffer, 6, draw.FirstInstance, draw.InstanceCount, { constants, ring });
 		}
 		if (openBlend >= 0)
 			Renderer::EndRenderPass(m_CommandBuffer);
