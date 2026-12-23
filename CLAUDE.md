@@ -81,7 +81,7 @@ Three task skills sit around that loop:
 - **`/shader-debug`** — shader triage: compile errors, edits with no effect (cache fallback, manual
   reload), black/garbage output, binding collisions, startup crashes, device-lost.
 
-The shared rule list lives in `.claude/skills/send-pr/SKILL.md` and is used by all three.
+The shared rule list lives in `.claude/skills/send-pr/SKILL.md` and is used by `/dev`, `/cr` and `/send-pr`.
 
 Two more skills cover feature work and questions:
 
@@ -118,9 +118,10 @@ toggle updates `Building.md`, a new canonical helper updates `Conventions.md`.
 
 A stale architecture doc is worse than none, because it gets trusted.
 
-**Not part of this repo:** `docs/` at the root holds point-in-time planning documents
-(`ENGINE_OPTIMIZATION_PLAN.md`, `RENDERER_PERF_BASELINE.md`), not current architecture. Do not treat
-them as authoritative, and do not update them to match code changes.
+**Planning documents:** plans and baselines in `docs/` (`*_PLAN.md`, `RENDERER_PERF_BASELINE.md`) are
+point-in-time records, not current architecture. Do not treat them as authoritative, and do not update
+them to match code changes. `docs/Editor/` is different: it documents the current editor, so keep it up
+to date.
 
 ---
 
@@ -142,9 +143,9 @@ Premake5 is used to generate build files. Only the Windows binary is committed
 Linux binary. `scripts/Linux-Build.sh` downloads a pinned, checksum-verified build into
 `vendor/bin/premake5` on first run — prefer that script over invoking premake directly.
 
-**Generate Makefiles (Linux):**
+**Generate Makefiles by hand (Linux, once the script has fetched premake):**
 ```bash
-./premake5 gmake2
+vendor/bin/premake5 gmake2 --cc=clang
 ```
 
 **Premake options:**
@@ -248,7 +249,7 @@ premake5.lua           # Workspace definition
 
 ### Audio
 - Playback via `AudioEngine`, `AudioEventInstance` and `AudioListener`, implemented with the vendored miniaudio (`Audio/Native/`). What plays is editor-authored **Sound** assets (`.lsound`, a node tree of clips and containers), grouped for loading into **Sound Banks** (`.lbank`) that scenes list; the project **mixer** (buses, effects, reverb, snapshots, VCAs) lives in `ProjectAudioSettings::Mixer`. Exported clips are read in place inside `AssetPack.lap` through a miniaudio VFS. Acoustics (occlusion, reverb) come from the built-in Soundwave kernel (`Core/vendor/soundwave/`, driven by `AudioAcoustics` / `SceneAudioAcoustics`), applied per voice through `AudioEventInstance::SetAcoustics`.
-- FMOD was removed in November 2026 (`docs/AUDIO_NATIVE_BACKEND_PLAN.md`, then `specs/002-fmod-replacement`). Old projects still load: FMOD GUIDs, Studio settings and bank manifests are read and reported, never played.
+- The engine does not use FMOD. Projects that contain FMOD data must still load: FMOD GUIDs, Studio settings and bank manifests are read and reported, never played (background: `specs/002-fmod-replacement`).
 
 ### Threading
 - Optional dedicated render thread (`RenderThread`, platform-impl in `Core/Platform/<OS>/`).

@@ -21,8 +21,8 @@ Shared context lives in `.claude/docs/`: `Conventions.md`, `Building.md`, `Threa
 
 ## Procedure
 
-1. **Establish the diff.** `git status`, then `git diff master...HEAD` (or the merge-base with the
-   branch this will target). Never review the whole tree — review what changed.
+1. **Establish the diff.** `git status`, then `git diff origin/dev...HEAD` (or the merge-base with the
+   branch this will target, if not `dev`). Never review the whole tree — review what changed.
 2. **Read the rule list below** and apply it to every changed hunk.
 3. **Fix must-fix and should-fix findings** in place. Report consider-tier findings without fixing.
 4. **Verify the build.** See "Verification" below. A PR that has not been compiled is not ready.
@@ -222,7 +222,10 @@ skip edited files: after a change that must be in the binary, prove it (a distin
 
 ## PR body
 
-Include:
+Start from `.github/pull_request_template.md` and keep its `## Required` section: the "PR checklist"
+job fails without it, and until every box in it is ticked. Tick a box only after doing what it says.
+
+Cover these under the template's headings:
 
 - **What** changed, in one or two sentences.
 - **Why** — the underlying problem, not the diff restated.

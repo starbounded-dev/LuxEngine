@@ -91,8 +91,9 @@ These are the facts the triage relies on. Each is from the source, not from conv
   match the complaint, trust the `file:line` in `Compiler output` and open that file.
 - A `Shader pre-process error` (usually a bad `#include`) is reported separately; the compile error
   that follows it is a consequence, not a second bug.
-- The file log is not flushed on abort. After a `VERIFY` crash the tail of the `LUX_*.log` can be missing
-  — the console output is more complete.
+- Warnings and errors are flushed to the file log as they are logged; lower levels once a second. After
+  a crash, up to the last second of info and trace lines can be missing from `LUX_*.log`; the console
+  output is more complete.
 
 **Shipped games**
 
