@@ -488,7 +488,7 @@ namespace Lux {
 		bool  EnableVariableRateShading = true;
 		// Experimental: task/mesh-shader PreDepth with per-meshlet culling.
 		// Requires VK_EXT_mesh_shader; ignored (classic path) when unsupported.
-		bool  EnableMeshShaders = true;
+		bool  EnableMeshShaders = false;
 		EffectResolutionScale GTAOResolutionScale = EffectResolutionScale::Half;
 		SSRQualityPreset SSRQuality = SSRQualityPreset::HalfBilateral;
 		EffectResolutionScale SSRResolutionScale = EffectResolutionScale::Half;
