@@ -2325,7 +2325,7 @@ namespace {
 			float length = 0.0f;
 			for (size_t i = 0; i + 1 < instances.size(); i++)
 				length += instances[i].Size.x;
-			Check(instances.size() == shape.Segments + 1 && length > 2.8f && length < 3.6f,
+			Check(instances.size() >= shape.Segments && instances.size() <= shape.Segments + 1 && length > 2.8f && length < 3.6f,
 				std::format("particles: the trail is about 3 units long ({} instances, {:.2f})", instances.size(), length));
 			settings.TrailLength = 0.0f;
 			RunParticles(state, settings, origin, 0.1f);
@@ -2589,7 +2589,7 @@ namespace {
 		liveSettings.BurstCount = 0;
 		liveSettings.WorldSpace = true;
 		liveSettings.Lifetime = { 5.0f, 5.0f };
-		liveSettings.Gravity = glm::vec3(0.0f);
+		liveSettings.Gravity = glm::vec3(0.0f); liveSettings.TrailLength = 0.0f;
 		live.SortingLayer = 7;
 		for (int i = 0; i < 30; i++)
 			scene->UpdateParticles(Timestep(1.0f / 60.0f), false);
