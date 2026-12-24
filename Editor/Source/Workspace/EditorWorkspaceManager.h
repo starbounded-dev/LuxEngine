@@ -7,6 +7,7 @@
 #include "WorkspaceDocking.h"
 #include "WorkspaceStore.h"
 
+#include <array>
 #include <optional>
 #include <string>
 #include <utility>
@@ -30,6 +31,13 @@ namespace Lux
 		bool RequestShortcut(size_t slot);
 		void DrawMenu();
 		void DrawPanelsMenu();
+		// The panels docked left, right or below the centre of the layout, as one group.
+		bool IsSideShown(ImGuiDir side) const;
+		void ToggleSide(ImGuiDir side);
+		bool HasHiddenPanels(ImGuiDir side) const
+		{
+			return !m_HiddenSides[side].Panels.empty();
+		}
 		void Shutdown();
 		void RequestReset();
 		void RequestDefault(bool simple);
@@ -96,6 +104,15 @@ namespace Lux
 		WorkspaceDocking m_Docking;
 		std::vector<std::pair<ImGuiID, ImGuiID>> m_PendingDockTabs;
 		std::vector<PanelData*> m_PanelMenu;
+		// What ToggleSide closed, to open the same panels and tabs again. Not kept across runs.
+		struct HiddenSide
+		{
+			std::vector<uint32_t> Panels;
+			std::vector<std::pair<ImGuiID, ImGuiID>> Tabs;
+		};
+		ImGuiDir SideOf(const PanelData& panel) const;
+		std::array<HiddenSide, ImGuiDir_COUNT> m_HiddenSides;
+		ImGuiID m_Root = 0;
 		std::string m_Error;
 		char m_Name[256]{};
 		char m_Search[128]{};

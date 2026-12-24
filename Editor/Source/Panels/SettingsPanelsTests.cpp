@@ -9,6 +9,7 @@
 #include "ProjectSettingsWindow.h"
 #include "SceneRendererPanel.h"
 #include "GameViewPanel.h"
+#include "EditorChrome.h"
 #include "Viewport/Viewport.h"
 #include "RuntimeExportUtils.h"
 #include "RuntimeExportBranding.h"
@@ -282,6 +283,7 @@ namespace Lux
 			io.DisplaySize = {1920.0f, 1080.0f};
 			io.BackendFlags = previous->IO.BackendFlags & ImGuiBackendFlags_RendererHasTextures;
 			m_EditorViewport = Ref<Viewport>::Create("Scene View");
+			m_EditorViewport->SetToolbar([this] { UI_SceneToolbar(); });
 			m_ActiveScene = Ref<Scene>::Create();
 			m_SceneHierarchyPanel =
 				Ref<SceneHierarchyPanel>::Create(m_ActiveScene, SelectionContext::PrefabEditor);
@@ -303,7 +305,9 @@ namespace Lux
 						ImGui::NewFrame();
 						ImGui::SetNextWindowPos({50.0f, 50.0f});
 						ImGui::SetNextWindowSize({size.x * scale, size.y * scale});
+						ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f)); // as UI_DrawSceneView does
 						m_EditorViewport->BeginImGui();
+						ImGui::PopStyleVar();
 						// Native floating windows bring their scene root forward when focused.
 						// Exercise that transition after the overlay windows already exist.
 						if (frame > 0)
@@ -311,25 +315,19 @@ namespace Lux
 						UI_ViewportPerformanceHUD();
 						UI_AcousticMaterialLegend();
 						m_EditorViewport->EndImGui();
-						UI_ViewportSettings();
 						UI_ViewportOrientationGizmo();
-						UI_ViewportTools();
 						ImGui::Render();
 					}
 					const auto* bounds = m_EditorViewport->GetBounds();
 					auto* sceneWindow = ImGui::FindWindowByName("Scene View");
+					Require(sceneWindow->ContentSize.x <= sceneWindow->Size.x + 1.0f, "The scene tools did not fit the Scene View");
+					Require(std::abs(bounds[0].y - sceneWindow->InnerRect.Min.y - EditorChrome::ToolbarHeight * scale) <= 1.0f,
+							"The image does not start under the scene tools");
 					Require(context->NavWindow == sceneWindow, "Scene View overlays stole keyboard focus");
 					for (const char* name : {"##viewport_performance_hud", "##acoustic_material_legend",
-											 "##viewport_settings_toolbar", "##viewport_orientation_gizmo",
-											 "##viewport_tools"})
+											 "##viewport_orientation_gizmo"})
 					{
 						auto* window = ImGui::FindWindowByName(name);
-						// A Scene View too narrow for the tools beside the gear leaves them out.
-						if (size.x < 900.0f && !std::strcmp(name, "##viewport_tools"))
-						{
-							Require(!window->Active, "The scene tools were squeezed into a narrow Scene View");
-							continue;
-						}
 						Require(window && window->Active, "A Scene View overlay was not submitted");
 						Require(ImGui::FindWindowDisplayIndex(sceneWindow->RootWindowDockTree) <
 									ImGui::FindWindowDisplayIndex(window),
@@ -456,14 +454,21 @@ namespace Lux
 						for (const auto& command : window->DrawList->CmdBuffer)
 						{
 							if (command.ElemCount == 0 || command.ClipRect.x <= m_TitleBarDragRectMin.x ||
-								std::abs(command.ClipRect.w - m_TitlebarHeight) > 1.0f)
+								std::abs(command.ClipRect.w - m_TitlebarHeight) > 1.0f ||
+								command.ClipRect.z > m_TitleBarDragRectMax.x + 1.0f)
 								continue;
 							foundBreadcrumb = true;
-							Require(command.ClipRect.z <= m_TitleBarTransportRectMin.x,
+							Require(visible || command.ClipRect.z <= m_TitleBarTransportRectMin.x,
 									"Titlebar breadcrumb can draw over scene controls");
 						}
 						if (width >= 1920.0f)
 							Require(foundBreadcrumb, "Wide titlebar lost project/scene identification");
+						// The Scene View carries the scene controls while it shows; a very narrow window has no room for them.
+						const bool shown = m_TitleBarTransportRectMax.x > m_TitleBarTransportRectMin.x;
+						Require(!visible || !shown, "Titlebar repeated the Scene View's controls");
+						Require(visible || shown || width < 900.0f, "Titlebar lost the scene controls");
+						if (!shown)
+							continue;
 						Require(m_TitleBarTransportRectMin.x >= m_TitleBarDragRectMin.x &&
 									m_TitleBarTransportRectMax.x <= m_TitleBarDragRectMax.x,
 								"Titlebar scene controls overlap menus or window controls");

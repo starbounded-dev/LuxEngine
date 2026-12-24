@@ -288,6 +288,7 @@ namespace Lux
 	{
 		LUX_PROFILE_FUNCTION("EditorWorkspaceManager::Apply");
 		m_PendingDockTabs.clear();
+		m_HiddenSides = {};
 		// The editor owns its docking namespace. Clear only docking and managed window
 		// settings, preserving independent ImGui tables, preferences and transient windows.
 		ImGui::DockBuilderRemoveNode(0);
@@ -501,13 +502,16 @@ namespace Lux
 		const float font = ImGui::GetFontSize();
 		const auto share = [](float wanted, float whole, float most) { return whole > 0.0f ? std::min(wanted / whole, most) : most; };
 		// Both sides the same width.
-		const float side = font * 19.0f;
+		const float side = font * 20.0f;
 		const float leftWidth = share(side, size.x, 0.2f);
 		const auto left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, leftWidth, nullptr, &center);
 		const auto right = ImGui::DockBuilderSplitNode(
 			center, ImGuiDir_Right, share(side, size.x * (1.0f - leftWidth), 0.2f / (1.0f - leftWidth)), nullptr, &center);
 		const auto bottom =
 			ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, share(font * 13.0f, size.y, 0.28f), nullptr, &center);
+		// Hierarchy over Properties, in one column.
+		ImGuiID hierarchy = left;
+		const auto properties = ImGui::DockBuilderSplitNode(hierarchy, ImGuiDir_Down, 0.55f, nullptr, &hierarchy);
 		const char* dominant = id == "default.shading"	   ? "Node Canvas"
 							   : id == "default.audio"	   ? "Sound Editor"
 							   : id == "default.scripting" ? "Beam"
@@ -519,9 +523,16 @@ namespace Lux
 			bool open = name == "Scene Hierarchy" || name == "Properties" || name == "Content Browser" ||
 						name == "Log" || name == dominant;
 			if (name == "Scene Hierarchy")
-				home = left;
+				home = hierarchy;
 			if (name == "Properties")
+				home = properties;
+			// Closed at first, so the Scene View reaches the window's edge until one of them opens.
+			if (name == "Scene Renderer" || name == "Light Settings" || name == "History" || name == "Tile Palette")
 				home = right;
+			// These need the room of the centre.
+			if (name == "Beam" || name.starts_with("Node Canvas") || name == "Sound Editor" || name == "Help" ||
+				name == "Application Settings" || name == "Project Settings")
+				home = center;
 			if (name == dominant || name == "Scene View" || name == "Game View")
 				home = center;
 			if (id == "default.shading" && name == "Scene View")
@@ -573,8 +584,62 @@ namespace Lux
 		m_Docking.Reset();
 	}
 
+	ImGuiDir EditorWorkspaceManager::SideOf(const PanelData& panel) const
+	{
+		const ImGuiDockNode* center = m_Root ? ImGui::DockBuilderGetCentralNode(m_Root) : nullptr;
+		const ImGuiWindow* window = ImGui::FindWindowByName(panel.GetWindowName());
+		const ImGuiDockNode* node = window ? window->DockNode : nullptr;
+		if (!center || !node || ImGui::DockNodeGetRootNode(window->DockNode)->ID != m_Root)
+			return ImGuiDir_None;
+		if (node->Pos.x + node->Size.x <= center->Pos.x + 1.0f)
+			return ImGuiDir_Left;
+		if (node->Pos.x + 1.0f >= center->Pos.x + center->Size.x)
+			return ImGuiDir_Right;
+		return node->Pos.y + 1.0f >= center->Pos.y + center->Size.y ? ImGuiDir_Down : ImGuiDir_None;
+	}
+
+	bool EditorWorkspaceManager::IsSideShown(ImGuiDir side) const
+	{
+		return std::ranges::any_of(m_Panels->GetPanels(PanelCategory::View), [&](const auto& entry)
+								   { return entry.second.IsOpen && SideOf(entry.second) == side; });
+	}
+
+	void EditorWorkspaceManager::ToggleSide(ImGuiDir side)
+	{
+		HiddenSide& hidden = m_HiddenSides[side];
+		if (IsSideShown(side))
+		{
+			hidden = {};
+			for (const auto& [id, panel] : m_Panels->GetPanels(PanelCategory::View))
+				if (panel.IsOpen && SideOf(panel) == side)
+				{
+					hidden.Panels.push_back(id);
+					const ImGuiDockNode* node = ImGui::FindWindowByName(panel.GetWindowName())->DockNode;
+					if (std::pair tab{node->ID, node->SelectedTabId}; std::ranges::find(hidden.Tabs, tab) == hidden.Tabs.end())
+						hidden.Tabs.push_back(tab);
+				}
+			for (const uint32_t id : hidden.Panels)
+				m_Panels->SetOpen(id, false);
+			return;
+		}
+		if (hidden.Panels.empty()) // closed one by one, or in an earlier run
+			for (const auto& [id, panel] : m_Panels->GetPanels(PanelCategory::View))
+			{
+				const std::string_view name = panel.Name;
+				if (side == ImGuiDir_Left	 ? name == "Scene Hierarchy" || name == "Properties"
+					: side == ImGuiDir_Right ? name == "Scene Renderer"
+											 : name == "Content Browser" || name == "Log")
+					hidden.Panels.push_back(id);
+			}
+		for (const uint32_t id : hidden.Panels)
+			m_Panels->SetOpen(id, true);
+		m_PendingDockTabs.insert(m_PendingDockTabs.end(), hidden.Tabs.begin(), hidden.Tabs.end());
+		hidden = {};
+	}
+
 	void EditorWorkspaceManager::DrawDockSpace(ImGuiID root, ImVec2 size)
 	{
+		m_Root = root;
 		if (size.x < 2.0f || size.y < 2.0f)
 			return;
 		if (!m_Applied)

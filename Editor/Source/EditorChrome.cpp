@@ -84,26 +84,17 @@ namespace Lux::EditorChrome
 					draw->AddCircleFilled(p(knob, y), 2.6f * u, color);
 				}
 				break;
+			case Icon::Maximize: // the four corners of a frame
+				for (const float x : {-1.0f, 1.0f})
+					for (const float y : {-1.0f, 1.0f})
+					{
+						const ImVec2 corner[] = {p(x * 6.5f, y * 2.5f), p(x * 6.5f, y * 6.5f), p(x * 2.5f, y * 6.5f)};
+						draw->AddPolyline(corner, 3, color, 0, line);
+					}
+				break;
 			}
 		}
 	} // namespace
-
-	void PushOverlayStyle()
-	{
-		const float scale = ImGui::GetStyle()._MainScale;
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 9.0f * scale);
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {ToolStripPadding * scale, ToolStripPadding * scale});
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, {1.0f, 1.0f});
-		ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(19, 20, 23, 225));
-		ImGui::PushStyleColor(ImGuiCol_Border, IM_COL32(255, 255, 255, 26));
-	}
-
-	void PopOverlayStyle()
-	{
-		ImGui::PopStyleColor(2);
-		ImGui::PopStyleVar(4);
-	}
 
 	bool IconButton(const char* id, Icon icon, bool active, const char* tooltip)
 	{
@@ -127,6 +118,99 @@ namespace Lux::EditorChrome
 											color, label, ImGui::FindRenderedTextEnd(label));
 		ImGui::SetItemTooltip("%s", tooltip);
 		return pressed;
+	}
+
+	float DropdownWidth(const char* label)
+	{
+		return ImGui::CalcTextSize(label, nullptr, true).x + 32.0f * ImGui::GetStyle()._MainScale;
+	}
+
+	bool Dropdown(const char* label, const char* tooltip)
+	{
+		const float scale = ImGui::GetStyle()._MainScale;
+		const bool pressed = ImGui::InvisibleButton(label, {DropdownWidth(label), ToolButtonSize * scale});
+		const ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
+		ImDrawList* draw = ImGui::GetWindowDrawList();
+		const bool hovered = ImGui::IsItemHovered() || ImGui::IsItemFocused();
+		draw->AddRectFilled(min, max, IM_COL32(255, 255, 255, hovered ? 26 : 12), 5.0f * scale);
+		const ImU32 color = hovered ? Colors::Theme::textBrighter : Colors::Theme::text;
+		const float middle = (min.y + max.y) * 0.5f;
+		draw->AddText({min.x + 9.0f * scale, ImFloor(middle - ImGui::GetFontSize() * 0.5f)}, color, label,
+					  ImGui::FindRenderedTextEnd(label));
+		const ImVec2 caret{max.x - 12.0f * scale, middle};
+		draw->AddTriangleFilled({caret.x - 3.5f * scale, caret.y - 2.0f * scale}, {caret.x + 3.5f * scale, caret.y - 2.0f * scale},
+								{caret.x, caret.y + 2.5f * scale}, color);
+		ImGui::SetItemTooltip("%s", tooltip);
+		return pressed;
+	}
+
+	bool SideButton(const char* id, ImGuiDir side, bool shown, const char* tooltip)
+	{
+		const float scale = ImGui::GetStyle()._MainScale;
+		const bool pressed = ImGui::InvisibleButton(id, {ToolButtonSize * scale, ToolButtonSize * scale});
+		const ImU32 color = ButtonBack(false);
+		const ImVec2 c{ImFloor((ImGui::GetItemRectMin().x + ImGui::GetItemRectMax().x) * 0.5f),
+					   ImFloor((ImGui::GetItemRectMin().y + ImGui::GetItemRectMax().y) * 0.5f)};
+		const ImVec2 half{7.0f * scale, 6.0f * scale};
+		ImVec2 min{c.x - half.x, c.y - half.y}, max{c.x + half.x, c.y + half.y};
+		ImDrawList* draw = ImGui::GetWindowDrawList();
+		draw->AddRect(min, max, color, 2.0f * scale, 0, 1.3f * scale);
+		if (side == ImGuiDir_Left)
+			max.x = min.x + 5.0f * scale;
+		else if (side == ImGuiDir_Right)
+			min.x = max.x - 5.0f * scale;
+		else
+			min.y = max.y - 5.0f * scale;
+		if (shown)
+			draw->AddRectFilled(min, max, color, 2.0f * scale);
+		else if (side == ImGuiDir_Down)
+			draw->AddLine(min, {max.x, min.y}, color, scale);
+		else
+			draw->AddLine({side == ImGuiDir_Left ? max.x : min.x, min.y}, {side == ImGuiDir_Left ? max.x : min.x, max.y}, color, scale);
+		ImGui::SetItemTooltip("%s", tooltip);
+		return pressed;
+	}
+
+	int Rail(ImVec2 position, ImVec2 size, std::span<const RailItem> top, std::span<const RailItem> bottom)
+	{
+		const float scale = ImGui::GetStyle()._MainScale;
+		const float pitch = 38.0f * scale, gap = 9.0f * scale;
+		ImDrawList* draw = ImGui::GetWindowDrawList();
+		const ImVec2 end{position.x + size.x, position.y + size.y};
+		draw->AddRectFilled(position, end, Colors::Theme::titlebar);
+		ImFont* font = ImGuiEx::Fonts::Get("Default"); // only this one carries the icons
+		const float iconSize = 18.0f * scale;
+		int clicked = -1;
+		const auto item = [&](const RailItem& entry, int index, float y)
+		{
+			ImGui::SetCursorScreenPos({position.x, y});
+			if (ImGui::InvisibleButton(entry.ID, {size.x, pitch}))
+				clicked = index;
+			const bool hovered = ImGui::IsItemHovered() || ImGui::IsItemFocused();
+			const ImVec2 glyph = font->CalcTextSizeA(iconSize, FLT_MAX, 0.0f, entry.Icon);
+			draw->AddText(font, iconSize, {ImFloor(position.x + (size.x - glyph.x) * 0.5f), ImFloor(y + (pitch - glyph.y) * 0.5f)},
+						  entry.Active || hovered ? Colors::Theme::textBrighter : Colors::Theme::textDarker, entry.Icon);
+			ImGui::SetItemTooltip("%s", entry.Tooltip);
+		};
+		const float bottomStart = end.y - 4.0f * scale - pitch * static_cast<float>(bottom.size());
+		for (size_t i = 0; i < bottom.size(); i++)
+			if (const float y = bottomStart + pitch * static_cast<float>(i); y >= position.y)
+				item(bottom[i], static_cast<int>(top.size() + i), y);
+		float y = position.y + 4.0f * scale;
+		for (size_t i = 0; i < top.size(); i++)
+		{
+			if (y + pitch + (top[i].Divider ? gap : 0.0f) > bottomStart)
+				break;
+			if (top[i].Divider)
+			{
+				draw->AddLine({position.x + 10.0f * scale, y + gap * 0.5f}, {end.x - 10.0f * scale, y + gap * 0.5f},
+							  IM_COL32(255, 255, 255, 30));
+				y += gap;
+			}
+			item(top[i], static_cast<int>(i), y);
+			y += pitch;
+		}
+		return clicked;
 	}
 
 	float ToolStripWidth()

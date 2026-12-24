@@ -10,6 +10,8 @@
 
 #include <glm/glm.hpp>
 
+#include <functional>
+
 namespace Lux {
 
 	class Viewport;
@@ -41,6 +43,9 @@ namespace Lux {
 
 		// Brings the panel's tab to the front on its next draw.
 		void RequestFocus() { m_FocusRequested = true; }
+		bool IsShown() const;
+		// Drawn across the top of the panel.
+		void SetToolbar(std::function<void()> toolbar);
 #ifndef LUX_DIST
 		static bool RunPanelSelfTests(std::vector<std::string>& failures);
 #endif

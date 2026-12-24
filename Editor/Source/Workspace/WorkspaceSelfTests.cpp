@@ -204,6 +204,33 @@ namespace Lux
 				manager.SetEnabled(false);
 				Require(!manager.RequestShortcut(2), "Disabled workspaces accepted a shortcut");
 				manager.SetEnabled(true);
+				{
+					const auto shown = [&](const char* name) { return panels.GetPanelData(Hash::GenerateFNVHash(name))->IsOpen; };
+					Require(manager.SideOf(*panels.GetPanelData(Hash::GenerateFNVHash("Properties"))) == ImGuiDir_Left &&
+								!manager.IsSideShown(ImGuiDir_Right),
+							"The default layout is not one column left of the scene");
+					const float width = ImGui::FindWindowByName("Properties")->Size.x;
+					for (const ImGuiDir side : {ImGuiDir_Left, ImGuiDir_Down})
+					{
+						const char* name = side == ImGuiDir_Left ? "Properties" : "Content Browser";
+						Require(manager.IsSideShown(side) && shown(name), "A side of the default layout is missing");
+						manager.ToggleSide(side);
+						Frame(manager, panels);
+						Frame(manager, panels);
+						Require(!manager.IsSideShown(side) && !shown(name) && shown("SceneViewPanel"), "Hiding a side did not close its panels");
+						manager.ToggleSide(side);
+						for (int frame = 0; frame < 3; ++frame)
+							Frame(manager, panels);
+						Require(manager.IsSideShown(side) && shown(name), "Showing a side did not reopen its panels");
+					}
+					Require(std::abs(ImGui::FindWindowByName("Properties")->Size.x - width) <= 1.0f, "A side came back at another width");
+					manager.ToggleSide(ImGuiDir_Right);
+					for (int frame = 0; frame < 3; ++frame)
+						Frame(manager, panels);
+					Require(manager.IsSideShown(ImGuiDir_Right), "The right side did not open");
+					manager.ToggleSide(ImGuiDir_Right);
+					Frame(manager, panels);
+				}
 				size_t shortcut = 0;
 				for (const char* id : {"default.layout", "default.shading", "default.audio",
 									   "default.scripting", "default.debugging"})

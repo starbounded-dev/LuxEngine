@@ -98,10 +98,13 @@ namespace Lux
 		void JumpToEntityBookmark(UUID entityID); // select + frame the camera on it
 		void CreatePrefabFromSelection();       // saves the first selected entity as a .lprefab asset
 		void SetEditorLayoutMode(bool simple);
-		void UI_TitlebarTransport(float titlebarWidth, float minimumX, float maximumX);
+		void UI_TitlebarTransport(float minimumX, float maximumX);
+		void UI_TransportButtons(float size, float transportSpacing);
+		void UI_PanelRail(ImVec2 position, ImVec2 size);
+		void UI_SceneToolbar();
+		void UI_GameToolbar();
 		void UI_ViewportSettings();
 		void UI_ViewportOrientationGizmo();
-		void UI_ViewportTools();
 		void UI_StatusBar(float height);
 		float GetGPUFrameTime() const; // ms, scene and interface
 		std::string GetPerformanceReadout() const;
@@ -484,6 +487,7 @@ namespace Lux
 		ImVec2 m_TitleBarDragRectMax = { 0.0f, 0.0f };
 		// Local-space rect of the titlebar transport, excluded from the drag zone so its buttons
 		// stay clickable instead of initiating a window move.
+		ImVec2 m_ToolbarPopupPos = { 0.0f, 0.0f }; // where the Scene View toolbar's open menu hangs
 		ImVec2 m_TitleBarTransportRectMin = { 0.0f, 0.0f };
 		ImVec2 m_TitleBarTransportRectMax = { 0.0f, 0.0f };
 		static constexpr float k_TitlebarHeight = 40.0f;

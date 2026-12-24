@@ -78,6 +78,7 @@ namespace Lux {
 		bool m_ActivateSearchWidget = false;
 		std::string m_ComponentSearch;
 		size_t m_VisibleEntityCount = 0;
+		float m_ListRight = 0.0f; // right edge of the rows, which the column titles above them line up with
 		float m_RowHeight = 0.0f; // of the last row drawn, for the rows skipped out of view
 		std::vector<UUID> m_QueuedEntityDeletions;
 		std::function<void(AssetHandle)> m_OpenMaterialCallback;

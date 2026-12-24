@@ -114,6 +114,16 @@ namespace Lux {
 		m_Scene->OnRenderRuntime(renderer);
 	}
 
+	bool GameViewPanel::IsShown() const
+	{
+		return m_Open && m_Viewport->IsVisible();
+	}
+
+	void GameViewPanel::SetToolbar(std::function<void()> toolbar)
+	{
+		m_Viewport->SetToolbar(std::move(toolbar));
+	}
+
 	glm::uvec2 GameViewPanel::GetCameraViewportSize() const
 	{
 		if (!m_Open || !m_RendererCreated)

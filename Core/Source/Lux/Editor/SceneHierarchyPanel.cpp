@@ -205,6 +205,56 @@ namespace Lux {
 			return { LUX_ICON_DOT_CIRCLE_O, muted };
 		}
 
+		// The Components column: one icon per kind of component. Returns how many were written.
+		size_t GetComponentIcons(Entity entity, std::array<EntityIconInfo, 4>& icons)
+		{
+			constexpr ImU32 warm   = IM_COL32(224, 176, 92, 255);
+			constexpr ImU32 cool   = IM_COL32(120, 170, 255, 255);
+			constexpr ImU32 purple = IM_COL32(184, 148, 232, 255);
+			constexpr ImU32 green  = IM_COL32(150, 200, 130, 255);
+			const ImU32 neutral = Colors::Theme::text;
+			size_t count = 0;
+			const auto add = [&](bool has, const char* glyph, ImU32 color)
+			{
+				if (has && count < icons.size())
+					icons[count++] = { glyph, color };
+			};
+			add(entity.HasComponent<CameraComponent>(), LUX_ICON_VIDEO_CAMERA, cool);
+			add(entity.HasComponent<DirectionalLightComponent>() || entity.HasComponent<SkyLightComponent>(), LUX_ICON_SUN_O, warm);
+			add(entity.HasComponent<PointLightComponent>() || entity.HasComponent<SpotLightComponent>() ||
+				entity.HasComponent<AreaLightComponent>(), LUX_ICON_LIGHTBULB_O, warm);
+			add(entity.HasComponent<StaticMeshComponent>() || entity.HasComponent<MeshComponent>(), LUX_ICON_CUBE, neutral);
+			add(entity.HasComponent<SpriteRendererComponent>(), LUX_ICON_PICTURE_O, neutral);
+			add(entity.HasComponent<TextComponent>(), LUX_ICON_FONT, neutral);
+			add(entity.HasComponent<BoxColliderComponent>() || entity.HasComponent<SphereColliderComponent>() ||
+				entity.HasComponent<CapsuleColliderComponent>() || entity.HasComponent<MeshColliderComponent>() ||
+				entity.HasComponent<CompoundColliderComponent>() || entity.HasComponent<BoxCollider2DComponent>() ||
+				entity.HasComponent<CircleCollider2DComponent>() || entity.HasComponent<CapsuleCollider2DComponent>() ||
+				entity.HasComponent<PolygonCollider2DComponent>() || entity.HasComponent<EdgeCollider2DComponent>(), LUX_ICON_CODEPEN, purple);
+			add(entity.HasComponent<RigidBodyComponent>() || entity.HasComponent<RigidBody2DComponent>(), LUX_ICON_ARROWS_ALT, purple);
+			add(entity.HasComponent<ScriptComponent>(), LUX_ICON_CODE, green);
+			add(entity.HasComponent<ParticleSystemComponent>(), LUX_ICON_MAGIC, warm);
+			add(entity.HasComponent<AudioSourceComponent>(), LUX_ICON_MUSIC, purple);
+			add(entity.HasComponent<AudioPortalComponent>() || entity.HasComponent<AudioZoneComponent>() ||
+				entity.HasComponent<AudioListenerComponent>(), LUX_ICON_VOLUME_UP, purple);
+			return count;
+		}
+
+		// Where the Components and eye columns start, from the right edge of a row. A list too narrow for
+		// the Components column shows one icon beside each name instead.
+		struct HierarchyColumns
+		{
+			float Components = 0.0f, Eye = 0.0f;
+			bool ShowComponents = false;
+			HierarchyColumns(float left, float right)
+			{
+				const float font = ImGui::GetFontSize();
+				Eye = right - font * 1.6f;
+				Components = Eye - font * 5.6f;
+				ShowComponents = right - left >= font * 15.0f;
+			}
+		};
+
 		// Draws the ImGui control for one script field via its dual-mode FieldStorage (edits the
 		// serializable buffer when idle, the live managed field when playing). Returns true if changed.
 		bool DrawScriptFieldControl(const std::string& name, DataType type, FieldStorage& storage, bool hasRange = false, float rangeMin = 0.0f, float rangeMax = 1.0f)
@@ -564,8 +614,13 @@ namespace Lux {
 
 			(void)icon; // texture section icons dropped for the flat concept look
 
-			// Flat collapsible section: a clipped label + chevron drawn over an empty-label node,
-			// with a faint hover/active wash — no framed header or Hazel texture icon.
+			// Collapsible section: a clipped label + chevron drawn over an empty-label node, on a bar that
+			// sets one component apart from the next.
+			{
+				const ImVec2 min = ImGui::GetCursorScreenPos();
+				ImGui::GetWindowDrawList()->AddRectFilled(min, {min.x + ImGui::GetContentRegionAvail().x, min.y + ImGui::GetFrameHeight()},
+														  Colors::Theme::groupHeader, ImGui::GetStyle().FrameRounding);
+			}
 			ImGui::PushStyleColor(ImGuiCol_Header, IM_COL32(255, 255, 255, 10));
 			ImGui::PushStyleColor(ImGuiCol_HeaderHovered, IM_COL32(255, 255, 255, 16));
 			ImGui::PushStyleColor(ImGuiCol_HeaderActive, IM_COL32(255, 255, 255, 22));
@@ -617,8 +672,6 @@ namespace Lux {
 					labelX = ImGui::GetItemRectMax().x + g.Style.ItemInnerSpacing.x;
 				}
 
-				ImGui::GetWindowDrawList()->AddLine(secRect.Min, {secRect.Max.x, secRect.Min.y}, Colors::Theme::borderSubtle);
-
 				ImGuiEx::Fonts::PushFont("BoldTitle");
 				const float labelY = secRect.Min.y + (secRect.GetHeight() - ImGui::GetTextLineHeight()) * 0.5f;
 				ImGuiEx::ScopedColour title(ImGuiCol_Text, enabled ? Colors::Theme::textBrighter
@@ -650,7 +703,7 @@ namespace Lux {
 				IM_COL32(160, 160, 160, 200),
 				IM_COL32(160, 160, 160, 255),
 				IM_COL32(160, 160, 160, 150),
-				ImGuiEx::GetItemRect());
+				ImGuiEx::RectExpanded(ImGuiEx::GetItemRect(), -lineHeight * 0.18f, -lineHeight * 0.18f));
 
 			ImGui::SetItemTooltip("%s settings", name);
 			ImGui::SetCursorScreenPos(afterHeader);
@@ -882,7 +935,32 @@ namespace Lux {
 		}
 		ImGui::SetNextItemWidth(-FLT_MIN);
 		ImGui::InputTextWithHint("##hierarchy_search", "Search (Ctrl+F)", &m_SearchString);
+		if (m_Context)
+		{
+			const size_t total = m_Context->GetAllEntitiesWith<TagComponent>().size();
+			if (m_SearchString.empty())
+				ImGui::TextDisabled("%zu %s", total, total == 1 ? "entity" : "entities");
+			else
+				ImGui::TextDisabled("%zu of %zu entities", m_VisibleEntityCount, total);
+
+			// Column titles, drawn here so they stay put while the rows scroll.
+			const ImVec2 min = ImGui::GetCursorScreenPos();
+			const ImVec2 max{min.x + ImGui::GetContentRegionAvail().x, min.y + ImGui::GetFrameHeight()};
+			const HierarchyColumns columns(min.x, m_ListRight > min.x ? m_ListRight : max.x);
+			ImDrawList* drawList = ImGui::GetWindowDrawList();
+			const float textY = min.y + ImGui::GetStyle().FramePadding.y;
+			drawList->AddRectFilled(min, max, Colors::Theme::groupHeader);
+			drawList->AddText({min.x + ImGui::GetStyle().FramePadding.x, textY}, Colors::Theme::text, "Label");
+			if (columns.ShowComponents)
+			{
+				drawList->AddText({columns.Components, textY}, Colors::Theme::text, "Components");
+				drawList->AddLine({columns.Components - ImGui::GetStyle().FramePadding.x, min.y + 1.0f},
+								  {columns.Components - ImGui::GetStyle().FramePadding.x, max.y - 1.0f}, Colors::Theme::borderSubtle);
+			}
+			ImGui::Dummy({max.x - min.x, max.y - min.y});
+		}
 		ImGui::BeginChild("##hierarchy_entities");
+		m_ListRight = ImGui::GetCurrentWindow()->WorkRect.Max.x;
 		m_VisibleEntityCount = 0;
 
 		if (m_Context)
@@ -1406,31 +1484,36 @@ namespace Lux {
 		m_RowHeight = rowRect.GetHeight();
 		ImGuiContext& g = *GImGui;
 
-		// Visibility toggle (mesh entities only): an eye at the right edge, revealed on hover or
-		// when hidden. Handled through the node's own click, guarded by the eye rect, so it needs
+		// Visibility toggle (mesh entities only): an eye at the right edge. Handled through the node's own click, guarded by the eye rect, so it needs
 		// no overlapping item (which would steal the node's drag-drop binding).
 		const bool hasVisToggle = entity.HasComponent<StaticMeshComponent>();
 		bool meshVisible = true;
+		const HierarchyColumns columns(ImGui::GetCurrentWindow()->WorkRect.Min.x, rowRect.Max.x);
 		ImRect eyeRect;
 		bool overEye = false;
 		if (hasVisToggle)
 		{
 			meshVisible = entity.GetComponent<StaticMeshComponent>().Visible;
-			const float eyeW = g.FontSize + 6.0f;
-			eyeRect = ImRect(ImVec2(rowRect.Max.x - eyeW, rowRect.Min.y), ImVec2(rowRect.Max.x, rowRect.Max.y));
+			eyeRect = ImRect(ImVec2(columns.Eye, rowRect.Min.y), ImVec2(rowRect.Max.x, rowRect.Max.y));
 			overEye = rowHovered && eyeRect.Contains(ImGui::GetMousePos());
 		}
 
 		// Type icon + name, vertically centred over the node row.
 		{
+			const bool folder = entity.HasComponent<FolderComponent>();
+			// With the Components column the icons are there, and a folder is told by its tinted row.
+			const bool nameIcon = !columns.ShowComponents;
 			EntityIconInfo iconInfo = GetEntityIcon(entity);
 			// A folder shows an open glyph while expanded.
-			if (entity.HasComponent<FolderComponent>() && opened && hasChildren)
+			if (folder && opened && hasChildren)
 				iconInfo.Glyph = LUX_ICON_FOLDER_OPEN;
 			const float arrowWidth = g.FontSize;
 			const float iconX = rowRect.Min.x + g.Style.FramePadding.x + arrowWidth + g.Style.ItemInnerSpacing.x;
 			const float centerY = rowRect.Min.y + rowRect.GetHeight() * 0.5f;
 			ImDrawList* dl = ImGui::GetWindowDrawList();
+
+			if (folder && !isSelected)
+				dl->AddRectFilled(ImVec2(ImGui::GetWindowPos().x, rowRect.Min.y), rowRect.Max, IM_COL32(224, 176, 92, 20));
 
 			// Colour-label stripe at the very left edge of the row.
 			if (tagComponent.LabelColor != 0)
@@ -1440,11 +1523,12 @@ namespace Lux {
 			const ImU32 iconColor = isSelected ? Colors::Theme::accent : iconInfo.Color;
 			const ImVec2 iconSize = ImGui::CalcTextSize(iconInfo.Glyph);
 			// Glyph widths differ: centre them in one column so the names line up.
-			const float iconColumn = g.FontSize * 1.2f;
-			dl->AddText(ImVec2(iconX + (iconColumn - iconSize.x) * 0.5f, centerY - iconSize.y * 0.5f), iconColor, iconInfo.Glyph);
+			const float iconColumn = nameIcon ? g.FontSize * 1.2f + g.Style.ItemInnerSpacing.x : 0.0f;
+			if (nameIcon)
+				dl->AddText(ImVec2(iconX + (g.FontSize * 1.2f - iconSize.x) * 0.5f, centerY - iconSize.y * 0.5f), iconColor, iconInfo.Glyph);
 
 			// Right-side reservations: the visibility eye (if any), then a lock badge (if locked).
-			float contentRight = hasVisToggle ? eyeRect.Min.x - 4.0f : rowRect.Max.x - 4.0f;
+			float contentRight = (columns.ShowComponents ? columns.Components - g.Style.FramePadding.x : columns.Eye) - 4.0f;
 			if (locked)
 			{
 				const ImVec2 lockSize = ImGui::CalcTextSize(LUX_ICON_LOCK);
@@ -1452,7 +1536,7 @@ namespace Lux {
 				contentRight -= lockSize.x + 4.0f;
 			}
 
-			const float nameX = iconX + iconColumn + g.Style.ItemInnerSpacing.x;
+			const float nameX = iconX + iconColumn;
 			const float nameRight = contentRight;
 			const ImU32 baseName = isSelected ? Colors::Theme::accent : Colors::Theme::text;
 			const bool inactive = !m_Context->IsEntityActiveInHierarchy(entity);
@@ -1462,11 +1546,23 @@ namespace Lux {
 			dl->AddText(ImVec2(nameX, centerY - nameSize.y * 0.5f), nameColor, tag.c_str());
 			dl->PopClipRect();
 
-			if (hasVisToggle && (rowHovered || !meshVisible))
+			if (columns.ShowComponents)
+			{
+				std::array<EntityIconInfo, 4> icons;
+				const size_t count = GetComponentIcons(entity, icons);
+				for (size_t i = 0; i < count; i++)
+				{
+					const float x = columns.Components + g.FontSize * 1.35f * static_cast<float>(i);
+					const ImVec2 size = ImGui::CalcTextSize(icons[i].Glyph);
+					dl->AddText(ImVec2(x + (g.FontSize * 1.2f - size.x) * 0.5f, centerY - size.y * 0.5f), icons[i].Color, icons[i].Glyph);
+				}
+			}
+
+			if (hasVisToggle)
 			{
 				const char* eyeGlyph = meshVisible ? LUX_ICON_EYE : LUX_ICON_EYE_SLASH;
 				const ImVec2 eyeSize = ImGui::CalcTextSize(eyeGlyph);
-				const ImU32 eyeColor = overEye ? Colors::Theme::textBrighter : Colors::Theme::textDarker;
+				const ImU32 eyeColor = overEye || (rowHovered && meshVisible) ? Colors::Theme::textBrighter : meshVisible ? Colors::Theme::text : Colors::Theme::textDarker;
 				dl->AddText(ImVec2(eyeRect.GetCenter().x - eyeSize.x * 0.5f, centerY - eyeSize.y * 0.5f), eyeColor, eyeGlyph);
 			}
 		}
@@ -1745,9 +1841,12 @@ namespace Lux {
 				continue;
 
 			listed.push_back(materialHandle);
-			if (listed.size() > 1)
+			const std::string label = std::format("{}  Edit {}##edit_material_slot_{}", LUX_ICON_PENCIL, GetAssetDisplayName(materialHandle), slot);
+			// Beside the last button while it fits, else on a new row.
+			const float width = ImGui::CalcTextSize(label.c_str(), nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+			if (listed.size() > 1 && ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + width <= ImGui::GetCurrentWindow()->WorkRect.Max.x)
 				ImGui::SameLine();
-			if (ImGui::SmallButton(std::format("{}  Edit {}##edit_material_slot_{}", LUX_ICON_PENCIL, GetAssetDisplayName(materialHandle), slot).c_str()))
+			if (ImGui::SmallButton(label.c_str()))
 				m_OpenMaterialCallback(materialHandle);
 		}
 

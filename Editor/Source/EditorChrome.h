@@ -6,6 +6,7 @@
 #include <imgui/imgui.h>
 
 #include <cstdint>
+#include <span>
 #include <string>
 
 // The parts of the editor window that are not panels. They take plain values, so they draw without an
@@ -14,12 +15,9 @@ namespace Lux::EditorChrome
 {
 	// Unscaled heights; multiply by the style's _MainScale.
 	inline constexpr float StatusBarHeight = 22.0f;
-	inline constexpr float ToolButtonSize = 28.0f;
-	inline constexpr float ToolStripPadding = 4.0f;
-
-	// The rounded card the Scene View's overlays sit on. Push before Begin and pop after End.
-	void PushOverlayStyle();
-	void PopOverlayStyle();
+	inline constexpr float ToolButtonSize = 26.0f;
+	inline constexpr float ToolbarHeight = 34.0f;
+	inline constexpr float RailWidth = 42.0f;
 
 	// Drawn as strokes rather than font glyphs, so they keep one line weight at every screen scale.
 	enum class Icon
@@ -29,13 +27,30 @@ namespace Lux::EditorChrome
 		Rotate,
 		Scale,
 		Snap,
-		Settings
+		Settings,
+		Maximize
 	};
 	// A square ToolButtonSize button, filled with the accent while active.
 	bool IconButton(const char* id, Icon icon, bool active, const char* tooltip);
 	// A ToolButtonSize tall button with a short word on it.
 	bool TextButton(const char* label, bool active, const char* tooltip);
+	// A TextButton with a caret, for a button that opens a menu, and the width it takes.
+	bool Dropdown(const char* label, const char* tooltip);
+	float DropdownWidth(const char* label);
+	// A window outline with one edge filled while the panels on that side are shown.
+	bool SideButton(const char* id, ImGuiDir side, bool shown, const char* tooltip);
 
+	struct RailItem
+	{
+		const char* ID = "";
+		const char* Icon = ""; // a LUX_ICON glyph
+		const char* Tooltip = "";
+		bool Active = false;
+		bool Divider = false; // a line above the item
+	};
+	// The column of icons down the left edge. Returns the clicked item, counting `top` then `bottom`, or -1.
+	// Items of `top` that would run into `bottom` are left out.
+	int Rail(ImVec2 position, ImVec2 size, std::span<const RailItem> top, std::span<const RailItem> bottom);
 
 	// Width of the tools, without window padding.
 	float ToolStripWidth();

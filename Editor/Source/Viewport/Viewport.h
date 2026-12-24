@@ -14,6 +14,7 @@
 #include <imgui/imgui_internal.h>
 
 #include <algorithm>
+#include <functional>
 #include <string>
 #include <utility>
 
@@ -135,7 +136,10 @@ namespace Lux
 				return false;
 			}
 
-			const ImVec2 viewportMinRegion = ImGui::GetWindowContentRegionMin();
+			if (m_Toolbar)
+				m_Toolbar();
+
+			const ImVec2 viewportMinRegion = {ImGui::GetWindowContentRegionMin().x, ImGui::GetCursorPosY()};
 			const ImVec2 viewportMaxRegion = ImGui::GetWindowContentRegionMax();
 			const ImVec2 viewportOffset = ImGui::GetWindowPos();
 
@@ -143,7 +147,7 @@ namespace Lux
 			m_Bounds[1] = { viewportMaxRegion.x + viewportOffset.x, viewportMaxRegion.y + viewportOffset.y };
 
 			m_Focused = ImGui::IsWindowFocused();
-			m_Hovered = ImGui::IsWindowHovered();
+			m_Hovered = ImGui::IsWindowHovered() && ImGui::GetMousePos().y >= m_Bounds[0].y;
 
 			// Avoid propagating zero-sized dock/drag transitions into the renderer.
 			const ImVec2 viewportPanelSize = ImGui::GetContentRegionAvail();
@@ -172,6 +176,9 @@ namespace Lux
 
 			return m_Size.x > 1.0f && m_Size.y > 1.0f;
 		}
+
+		// Drawn across the top of the window, above the image. It leaves the cursor where the image starts.
+		void SetToolbar(std::function<void()> toolbar) { m_Toolbar = std::move(toolbar); }
 
 		void EndImGui()
 		{
@@ -309,6 +316,7 @@ namespace Lux
 		}
 
 		std::string m_Name;
+		std::function<void()> m_Toolbar;
 		ImGuiID m_PlatformViewportID = 0;
 		float m_OverlayFontSize = 0.0f;
 		Ref<Framebuffer> m_Framebuffer;

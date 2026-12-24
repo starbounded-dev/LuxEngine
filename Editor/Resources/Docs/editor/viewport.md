@@ -29,9 +29,13 @@ Click an object to select it; it is selected in the Scene Hierarchy as well. Dra
 | **E** | Rotate |
 | **R** | Scale |
 
-The same tools are buttons in the top left corner of the Scene View; the first one is **Select**, with
+The same tools are buttons at the left of the Scene View's toolbar; the first one is **Select**, with
 no gizmo. A Scene View too narrow for them leaves only the keys.
 
 Hold **Ctrl** while dragging a gizmo to snap: half a unit when moving, 45 degrees when rotating. The
-**magnet** button keeps snapping on, and the sliders button in the top right corner opens the settings
-that change the steps. Beside it, **3D** switches to the 2D view and **Wire** draws the selection as wireframe.
+**magnet** button keeps snapping on, and the sliders button at the right of the toolbar opens the settings
+that change the steps.
+
+The menus beside it switch between the **3D** and **2D** views, draw the selection **Lit** or as a wireframe, show
+the physics **colliders**, and render the scene as **Raster** or **Path Traced**. The last button hides the panels
+around the Scene View, and brings them back.

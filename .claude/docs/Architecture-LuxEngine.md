@@ -1377,10 +1377,10 @@ Split between engine-owned framework (`Core/Source/Lux/Editor/`) and the editor 
   Hide clears the transient platform ID. HUD/legend/readout text wraps after setting an explicit
   font-based window width, avoiding auto-size feedback that collapses wrapped text into a column.
   Simultaneous bottom HUD and
-  legend receive separate width budgets. Settings, orientation and scene-tool overlays scope Scene
-  View's detached metrics. Gear/gizmo geometry and hit testing follow those metrics; orientation
-  reserves the gear's height and fits the remaining space. The scene tools are left out when they do
-  not fit beside the gear, and the room readout reserves their height.
+  legend receive separate width budgets. The orientation overlay scopes Scene
+  View's detached metrics, and its geometry and hit testing follow them. The scene tools, transport
+  and view menus are a toolbar row that `Viewport::SetToolbar` draws above the image: bounds, picking
+  and hover start under it, and controls that do not fit are left out.
   `BeginOverlay` retains these windows immediately above their scene root when focusing a floating
   scene raises it in ImGui's display order. It preserves keyboard focus and later popup ordering;
   every caller still owns the matching `ImGui::End`.
@@ -1389,9 +1389,11 @@ Split between engine-owned framework (`Core/Source/Lux/Editor/`) and the editor 
   baseline; `ScopedWindowScale` applies/restores detached panel metrics without accumulating
   rounding. Window units, content scale and framebuffer pixels remain distinct. Linux keeps
   platform viewports disabled. No workspace state enters `FrameRenderPacket` or runtime packs.
-  The main titlebar reserves menus/window buttons before centering its DPI-scaled playback
-  controls. `EditorChrome` draws the scene tools and the status bar from plain values, with no scene or
-  renderer dependency; `EditorLayer` gathers those values and applies the result. Breadcrumb text clips before the control hit rectangle,
+  The main titlebar holds the menus, the centred project/scene title and the left/bottom/right panel
+  toggles (`EditorWorkspaceManager::ToggleSide`, which finds a side from each window's dock node
+  against the central node); it shows the playback controls only while neither the Scene View nor the
+  Game View does. `EditorChrome` draws the icon rail, the scene tools and the status bar from plain values, with no scene or
+  renderer dependency; `EditorLayer` gathers those values and applies the result. Title text clips before the control hit rectangle,
   and hovering the LUX wordmark exposes complete project/scene labels. Native caption hit testing
   excludes scene controls and open popups. An unmodified key (a gizmo or camera shortcut) yields
   while an ImGui popup is open, because popup navigation matches a menu item's first letter;

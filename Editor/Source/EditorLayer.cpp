@@ -70,6 +70,7 @@
 #include "Panels/GameViewPanel.h"
 #include "Lux/Renderer/UI/Font.h"
 #include "Lux/Renderer/DebugPalette.h"
+#include "Lux/Renderer/RHI/RHIDevice.h"
 #include "Lux/Physics/PhysicsScene.h"
 #include "Panels/ProfilerPanel.h"
 #include "Panels/HelpPanel.h"
@@ -815,6 +816,8 @@ namespace Lux {
 
 		m_EditorViewport = Ref<Viewport>::Create("Scene View");
 		m_EditorViewport->Init(m_ActiveScene, fbSpec, sceneRendererSpec);
+		m_EditorViewport->SetToolbar([this] { UI_SceneToolbar(); });
+		m_GameViewPanel->SetToolbar([this] { UI_GameToolbar(); });
 		m_PanelManager->AddPanel<SceneViewPanel>(PanelCategory::View, "SceneViewPanel", "Scene View", true, m_EditorViewport, [this](bool& open) { UI_DrawSceneView(open); });
 		RegisterCommands();
 		m_Framebuffer = m_EditorViewport->GetFramebuffer();
@@ -1456,8 +1459,14 @@ namespace Lux {
 			{
 				const ImGuiID dockspace = ImGui::GetID("MyDockSpace");
 				const float statusHeight = EditorChrome::StatusBarHeight * ImGui::GetStyle()._MainScale;
+				const float railWidth = ImFloor(EditorChrome::RailWidth * ImGui::GetStyle()._MainScale);
+				const ImVec2 origin = ImGui::GetCursorScreenPos();
 				const ImVec2 available = ImGui::GetContentRegionAvail();
-				m_Workspaces->DrawDockSpace(dockspace, {available.x, available.y - statusHeight});
+				const float height = available.y - statusHeight;
+				if (available.x > railWidth && height > 0.0f)
+					UI_PanelRail(origin, {railWidth, height});
+				ImGui::SetCursorScreenPos({origin.x + railWidth, origin.y});
+				m_Workspaces->DrawDockSpace(dockspace, {available.x - railWidth, height});
 				UI_StatusBar(statusHeight);
 			}
 
@@ -1686,12 +1695,10 @@ namespace Lux {
 		}
 		ImGui::PopStyleVar();
 
-		// These only show while the viewport is the visible tab, so they never sit over Beam.
+		// Only while the viewport is the visible tab, so it never sits over Beam.
 		if (m_EditorViewport->IsVisible())
 		{
-			UI_ViewportSettings();
 			UI_ViewportOrientationGizmo();
-			UI_ViewportTools();
 		}
 	}
 
@@ -2209,15 +2216,15 @@ namespace Lux {
 
 		// --- LUX wordmark: the Lux mark + the Display wordmark. ---
 		const float kNoWrap = std::numeric_limits<float>::max();
-		const float markX = windowPos.x + 10.0f;
-		const float markSize = 15.0f; // a multiple of 3 keeps every cell of the 3x3 mark on whole pixels
+		const float scale = ImGui::GetStyle()._MainScale;
+		const float markX = windowPos.x + ImFloor(12.0f * scale);
+		const float markSize = 3.0f * ImFloor(5.0f * scale); // whole pixels for every cell of the 3x3 mark
 		const float markCY = windowPos.y + m_TitlebarHeight * 0.5f;
 		ImGuiEx::Draw::LuxMark(drawList, ImVec2(markX, markCY - markSize * 0.5f), markSize, Colors::Theme::textBrighter, Colors::Brand::lux);
-		const float fontScale = ImGui::GetStyle()._MainScale;
 		ImFont* displayFont = ImGuiEx::Fonts::Get("Display");
-		const float wordmarkSize = 16.0f * fontScale;
+		const float wordmarkSize = 16.0f * scale;
 		const char* wordmarkText = "LUX";
-		const float wordmarkX = markX + markSize + 6.0f;
+		const float wordmarkX = markX + markSize + 6.0f * scale;
 		const ImVec2 wordmarkSizeVec = displayFont->CalcTextSizeA(wordmarkSize, kNoWrap, 0.0f, wordmarkText);
 		drawList->AddText(displayFont, wordmarkSize, ImVec2(wordmarkX, markCY - wordmarkSizeVec.y * 0.5f), Colors::Theme::textBrighter, wordmarkText);
 
@@ -2226,19 +2233,21 @@ namespace Lux {
 
 		// Cursor and native hit-test rectangles are window-local. The wordmark's
 		// draw-list position is desktop-relative when platform viewports are enabled.
-		const float menuBarX = wordmarkX - windowPos.x + wordmarkSizeVec.x + 8.0f;
-		const float iconWidth = 14.0f;
-		const float iconHeight = 14.0f;
-		const float buttonWidth = 46.0f;
+		const float menuBarX = wordmarkX - windowPos.x + wordmarkSizeVec.x + 8.0f * scale;
+		const float iconWidth = 14.0f * scale;
+		const float iconHeight = 14.0f * scale;
+		const float buttonWidth = 46.0f * scale;
 		const float buttonHeight = m_TitlebarHeight;
 		const float buttonY = 0.0f;
 		const float closeButtonX = window->Size.x - buttonWidth;
 		const float maximizeButtonX = closeButtonX - buttonWidth;
 		const float minimizeButtonX = maximizeButtonX - buttonWidth;
-		const float titlebarGap = 12.0f;
+		const float titlebarGap = 12.0f * scale;
+		const float sideButton = EditorChrome::ToolButtonSize * scale;
+		const float sideButtonsX = minimizeButtonX - titlebarGap - sideButton * 3.0f;
 
-		const float dragZoneMinX = 70.0f;
-		const float dragZoneMaxX = std::max(dragZoneMinX, minimizeButtonX - titlebarGap);
+		const float dragZoneMinX = 70.0f * scale;
+		const float dragZoneMaxX = std::max(dragZoneMinX, sideButtonsX - titlebarGap);
 
 		// Vertically centre the menu bar in the (tall) titlebar so it lines up with the logo,
 		// breadcrumb, and window controls instead of hugging the top.
@@ -2308,13 +2317,13 @@ namespace Lux {
 		ImGui::InvisibleButton("##minimizeWindow", ImVec2(buttonWidth, buttonHeight));
 		if (EditorResources::MinimizeIcon)
 		{
-			const float iconHeight = (float)EditorResources::MinimizeIcon->GetHeight();
+			const float iconHeight = (float)EditorResources::MinimizeIcon->GetHeight() * scale;
 			const ImVec2 buttonMin = ImGui::GetItemRectMin();
-			const float padY = (14.0f - iconHeight) * 0.5f;
+			const float padY = (14.0f * scale - iconHeight) * 0.5f;
 			const ImVec2 iconMin(
 				buttonMin.x + (buttonWidth - iconWidth) * 0.5f,
-				buttonMin.y + (buttonHeight - 14.0f) * 0.5f);
-			const ImVec2 iconMax(iconMin.x + iconWidth, iconMin.y + 14.0f);
+				buttonMin.y + (buttonHeight - 14.0f * scale) * 0.5f);
+			const ImVec2 iconMax(iconMin.x + iconWidth, iconMin.y + 14.0f * scale);
 			ImGuiEx::DrawButtonImage(EditorResources::MinimizeIcon, buttonColN, buttonColH, buttonColP,
 				ImGuiEx::RectExpanded(ImRect(iconMin, iconMax), 0.0f, -padY));
 		}
@@ -2348,13 +2357,30 @@ namespace Lux {
 		// Reserve scene controls before clipping project/scene identification.
 		m_TitleBarTransportRectMin = m_TitleBarTransportRectMax = {};
 		if (Project::GetActive())
-			UI_TitlebarTransport(window->Size.x, menuBarRight + 8.0f * fontScale,
-								 dragZoneMaxX - 8.0f * fontScale);
-
-		// --- Breadcrumb: Project / Scene, in the mono face, just after the menu bar. ---
 		{
-			ImFont* monoFont = ImGuiEx::Fonts::Get("Mono");
-			const float bcSize = 13.0f * fontScale;
+			if (m_Workspaces && sideButtonsX >= menuBarRight)
+			{
+				const std::tuple<ImGuiDir, const char*, const char*> sides[] = {
+					{ImGuiDir_Left, "##side_left", "Show or hide the left panels"},
+					{ImGuiDir_Down, "##side_bottom", "Show or hide the bottom panels"},
+					{ImGuiDir_Right, "##side_right", "Show or hide the right panels"}};
+				float x = sideButtonsX;
+				for (const auto& [side, id, tooltip] : sides)
+				{
+					ImGui::SetCursorPos({x, ImFloor((m_TitlebarHeight - sideButton) * 0.5f)});
+					if (EditorChrome::SideButton(id, side, m_Workspaces->IsSideShown(side), tooltip))
+						m_Workspaces->ToggleSide(side);
+					x += sideButton;
+				}
+			}
+			// The Scene View and the Game View carry these controls; with neither in front they move here.
+			if (!m_EditorViewport->IsVisible() && !(m_GameViewPanel && m_GameViewPanel->IsShown()))
+				UI_TitlebarTransport(menuBarRight + 8.0f * scale, dragZoneMaxX);
+		}
+
+		// --- Project · Scene, centred on the window as long as the menus and buttons leave the room. ---
+		{
+			const float titleSize = 14.0f * scale;
 			const std::string projectName = GetProjectDisplayName();
 			const std::string sceneName = GetSceneDisplayName(m_EditorScenePath);
 			// Identification stays available even when the control group leaves no label space.
@@ -2370,30 +2396,24 @@ namespace Lux {
 				}
 			}
 
-			float x = windowPos.x + menuBarRight + 8.0f * fontScale;
+			const float left = windowPos.x + menuBarRight + 12.0f * scale;
 			const float right =
 				windowPos.x + (m_TitleBarTransportRectMax.x > m_TitleBarTransportRectMin.x
-								   ? std::min(dragZoneMaxX, m_TitleBarTransportRectMin.x - 8.0f * fontScale)
+								   ? std::min(dragZoneMaxX, m_TitleBarTransportRectMin.x - 8.0f * scale)
 								   : dragZoneMaxX);
-			if (right > x)
+			if (right > left)
 			{
-				drawList->PushClipRect(ImVec2(x, windowPos.y), ImVec2(right, windowPos.y + m_TitlebarHeight),
-									   true);
-				drawList->AddLine(ImVec2(x, windowPos.y + 10.0f),
-								  ImVec2(x, windowPos.y + m_TitlebarHeight - 10.0f), Colors::Theme::muted,
-								  1.0f);
-				x += 8.0f;
-
-				const float glyphH = monoFont->CalcTextSizeA(bcSize, kNoWrap, 0.0f, "X").y;
-				const float textY = markCY - glyphH * 0.5f;
-
-				drawList->AddText(monoFont, bcSize, ImVec2(x, textY), Colors::Theme::textDarker,
-								  projectName.c_str());
-				x += monoFont->CalcTextSizeA(bcSize, kNoWrap, 0.0f, projectName.c_str()).x + 6.0f;
-				drawList->AddText(monoFont, bcSize, ImVec2(x, textY), Colors::Theme::muted, "/");
-				x += monoFont->CalcTextSizeA(bcSize, kNoWrap, 0.0f, "/").x + 6.0f;
-				drawList->AddText(monoFont, bcSize, ImVec2(x, textY), Colors::Theme::textBrighter,
-								  sceneName.c_str());
+				ImFont* font = ImGui::GetFont();
+				const auto width = [&](const std::string& text)
+				{ return font->CalcTextSizeA(titleSize, kNoWrap, 0.0f, text.c_str()).x; };
+				const std::string project = projectName + "  \xc2\xb7  ";
+				const float projectWidth = width(project);
+				const float total = projectWidth + width(sceneName);
+				const float x = ImFloor(std::max(left, std::min(windowPos.x + (window->Size.x - total) * 0.5f, right - total)));
+				const float textY = ImFloor(markCY - titleSize * 0.5f);
+				drawList->PushClipRect(ImVec2(left, windowPos.y), ImVec2(right, windowPos.y + m_TitlebarHeight), true);
+				drawList->AddText(font, titleSize, ImVec2(x, textY), Colors::Theme::textDarker, project.c_str());
+				drawList->AddText(font, titleSize, ImVec2(x + projectWidth, textY), Colors::Theme::textBrighter, sceneName.c_str());
 				drawList->PopClipRect();
 			}
 		}
@@ -2432,9 +2452,9 @@ namespace Lux {
 		}
 	}
 
-	// Centre playback when space permits, keeping menus and native controls separate.
-	// The local hit rectangle also excludes this group from native titlebar dragging.
-	void EditorLayer::UI_TitlebarTransport(float titlebarWidth, float minimumX, float maximumX)
+	// Against the right of the free space, so the title keeps the middle. The local hit rectangle also
+	// excludes this group from native titlebar dragging.
+	void EditorLayer::UI_TitlebarTransport(float minimumX, float maximumX)
 	{
 		const float scale = ImGui::GetStyle()._MainScale;
 		const ImVec2 buttonSize(22.0f * scale, 22.0f * scale);
@@ -2445,14 +2465,19 @@ namespace Lux {
 		if (availableWidth < totalWidth)
 			return;
 
-		// Clamp remaining space, so a fractional DPI cannot round absolute bounds past each other.
-		const float startX = minimumX + hitPadding +
-							 std::clamp((titlebarWidth - totalWidth) * 0.5f - minimumX - hitPadding, 0.0f,
-										availableWidth - totalWidth);
+		const float startX = maximumX - hitPadding - totalWidth;
 		const float startY = (m_TitlebarHeight - buttonSize.y) * 0.5f;
 		m_TitleBarTransportRectMin = ImVec2(startX - hitPadding, 0.0f);
 		m_TitleBarTransportRectMax = ImVec2(startX + totalWidth + hitPadding, m_TitlebarHeight);
 
+		ImGui::SetCursorPos(ImVec2(startX, startY));
+		UI_TransportButtons(buttonSize.x, transportSpacing);
+	}
+
+	void EditorLayer::UI_TransportButtons(float size, float transportSpacing)
+	{
+		const float scale = ImGui::GetStyle()._MainScale;
+		const ImVec2 buttonSize(size, size);
 		auto controlButton = [&](const char* id, const char* tooltip, ToolGlyph glyph, ImU32 normalCol, ImU32 hoverCol, bool active, const std::function<void()>& onClick, bool primary = false)
 			{
 				ImGui::SetNextItemAllowOverlap();
@@ -2462,19 +2487,17 @@ namespace Lux {
 				const ImVec2 mn = ImGui::GetItemRectMin();
 				const ImVec2 mx = ImGui::GetItemRectMax();
 				if (primary)
-					dl->AddRectFilled(mn, mx, hovered ? Colors::Theme::highlight : Colors::Theme::accent, 4.0f);
+					dl->AddRectFilled(mn, mx, hovered ? Colors::Theme::highlight : Colors::Theme::accent, 5.0f * scale);
 				else if (hovered)
-					dl->AddRectFilled(mn, mx, IM_COL32(255, 255, 255, 16), 4.0f);
+					dl->AddRectFilled(mn, mx, IM_COL32(255, 255, 255, 16), 5.0f * scale);
 				DrawToolGlyph(dl, mn, mx, glyph, hovered ? hoverCol : normalCol);
 				if (active)
-					dl->AddRect(mn, mx, Colors::Theme::signal, 4.0f, 0, 1.5f);
+					dl->AddRect(mn, mx, Colors::Theme::signal, 5.0f * scale, 0, 1.5f * scale);
 				const bool clicked = ImGui::IsItemClicked(ImGuiMouseButton_Left);
 				ImGui::SetItemTooltip("%s", tooltip); // replaces the last item, so the click is read first
 				if (clicked)
 					onClick();
 			};
-
-		ImGui::SetCursorPos(ImVec2(startX, startY));
 
 		const bool playing = m_SceneState == SceneState::Play;
 		const bool simulating = m_SceneState == SceneState::Simulate;
@@ -2683,49 +2706,253 @@ namespace Lux {
 		ImGui::End();
 	}
 
-	void EditorLayer::UI_ViewportSettings()
+	void EditorLayer::UI_SceneToolbar()
 	{
-		if (!m_EditorViewport)
-			return;
+		const ImGuiStyle& style = ImGui::GetStyle();
+		const float scale = style._MainScale;
+		const float button = EditorChrome::ToolButtonSize * scale;
+		const float height = EditorChrome::ToolbarHeight * scale;
+		const float spacing = 2.0f * scale, gap = 10.0f * scale, edge = 6.0f * scale;
+		const ImVec2 origin = ImGui::GetCursorScreenPos();
+		const float right = origin.x + ImGui::GetContentRegionAvail().x;
+		const float y = ImFloor(origin.y + (height - button) * 0.5f);
+		ImDrawList* drawList = ImGui::GetWindowDrawList();
+		drawList->AddRectFilled(origin, {right, origin.y + height}, Colors::Theme::background);
+		drawList->AddLine({origin.x, origin.y + height - 1.0f}, {right, origin.y + height - 1.0f}, Colors::Theme::borderSubtle);
 
-		const glm::vec2& viewportSize = m_EditorViewport->GetSize();
-		if (viewportSize.x <= 0.0f || viewportSize.y <= 0.0f)
-			return;
-		ImGuiEx::ScopedWindowScale windowScale("Scene View");
-		if (!m_EditorViewport->PrepareOverlay({1.0f, 0.0f}))
-			return;
-
-		const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking |
-			ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize |
-			ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
-
-		const float scale = ImGui::GetStyle()._MainScale;
-		EditorChrome::PushOverlayStyle();
-		m_EditorViewport->BeginOverlay("##viewport_settings_toolbar", flags);
-		ImGuiLayer::RequestGlassBackdrop();
-
-		// The two switches used most sit on the card; the rest is behind the sliders button.
+		// Menus open under their button, aligned to its right edge so they stay on the Scene View.
+		const auto openUnder = [&](const char* popup)
 		{
-			const bool view2D = m_EditorViewport->GetCamera().Is2DMode();
-			if (EditorChrome::TextButton(view2D ? "2D###view_mode" : "3D###view_mode", view2D, "Switch between the 3D and 2D views"))
-				m_EditorViewport->GetCamera().Set2DMode(!view2D);
-			ImGui::SameLine(0.0f, 2.0f * scale);
-			const bool wireframe = m_EditorViewport->GetDisplayMode() == Viewport::DisplayMode::SelectedWireframe;
-			ImGui::BeginDisabled(m_PlayModeDebugViewsSuspended);
-			if (EditorChrome::TextButton("Wire", wireframe, "Draw the selection as wireframe"))
-				m_EditorViewport->SetDisplayMode(wireframe ? Viewport::DisplayMode::Lit : Viewport::DisplayMode::SelectedWireframe);
-			ImGui::EndDisabled();
-			ImGui::SameLine(0.0f, 2.0f * scale);
-		}
+			ImGui::OpenPopup(popup);
+			m_ToolbarPopupPos = {ImGui::GetItemRectMax().x, origin.y + height};
+		};
+		const auto beginMenu = [&](const char* popup)
+		{
+			ImGui::SetNextWindowPos(m_ToolbarPopupPos, ImGuiCond_Appearing, {1.0f, 0.0f});
+			return ImGui::BeginPopup(popup);
+		};
+
+		// From the right edge inwards: the settings always show, the rest while there is room.
+		float x = right - edge - button * 2.0f - spacing;
+		ImGui::SetCursorScreenPos({x, y});
 		if (EditorChrome::IconButton("##viewport_settings_btn", EditorChrome::Icon::Settings,
 									 ImGui::IsPopupOpen("##viewport_settings_popup"), "Scene View settings"))
-			ImGui::OpenPopup("##viewport_settings_popup");
-		EditorChrome::PopOverlayStyle();
+			openUnder("##viewport_settings_popup");
+		ImGui::SetCursorScreenPos({x + button + spacing, y});
+		const bool alone = !m_Workspaces || !(m_Workspaces->IsSideShown(ImGuiDir_Left) || m_Workspaces->IsSideShown(ImGuiDir_Right) ||
+											  m_Workspaces->IsSideShown(ImGuiDir_Down));
+		if (EditorChrome::IconButton("##viewport_maximize", EditorChrome::Icon::Maximize, false,
+									 alone ? "Show the panels again" : "Hide the panels around the Scene View") &&
+			m_Workspaces)
+			for (const ImGuiDir side : {ImGuiDir_Left, ImGuiDir_Right, ImGuiDir_Down})
+				if (alone ? side != ImGuiDir_Right || m_Workspaces->HasHiddenPanels(side) : m_Workspaces->IsSideShown(side))
+					m_Workspaces->ToggleSide(side);
 
-		ImGuiEx::ScopedStyleStack popupStyle(ImGuiStyleVar_WindowPadding, ImVec2(14.0f * scale, 12.0f * scale),
-											 ImGuiStyleVar_ItemSpacing, ImVec2(8.0f * scale, 6.0f * scale),
-											 ImGuiStyleVar_PopupRounding, 9.0f * scale);
-		if (ImGui::BeginPopup("##viewport_settings_popup"))
+		const float transport = button * 3.0f + spacing * 2.0f;
+		const float transportX = ImFloor(std::min(origin.x + (right - origin.x - transport) * 0.5f, x - gap - transport));
+		const bool showTransport = transportX >= origin.x + edge;
+		if (showTransport)
+		{
+			ImGui::SetCursorScreenPos({transportX, y});
+			UI_TransportButtons(button, spacing);
+		}
+		const float toolsRight = origin.x + edge + EditorChrome::ToolStripWidth() + gap;
+		if (toolsRight <= (showTransport ? transportX : x))
+		{
+			ImGui::SetCursorScreenPos({origin.x + edge, y});
+			const std::string snapHelp =
+				std::format("Snap while dragging (or hold Ctrl)\nMove {:g}, rotate {:g} degrees, scale {:g}. Change them in the settings on the right.",
+							m_TranslationSnapValue, m_RotationSnapValue, m_ScaleSnapValue);
+			if (EditorChrome::ToolStrip(m_GizmoType, m_UseGizmoSnap, snapHelp))
+				SaveEditorPreferences();
+		}
+
+		// Reserves room for a control to the left of the last one.
+		const float limit = showTransport ? transportX + transport + gap : toolsRight;
+		const auto place = [&](float width)
+		{
+			if (x - 4.0f * scale - width < limit)
+				return false;
+			x -= 4.0f * scale + width;
+			ImGui::SetCursorScreenPos({x, y});
+			return true;
+		};
+		SceneRendererOptions* options = m_SceneRenderer ? &m_SceneRenderer->GetOptions() : nullptr;
+		if (options)
+		{
+			const char* mode = options->EnablePathTracer ? "Path Traced###render_mode" : "Raster###render_mode";
+			if (place(EditorChrome::DropdownWidth(mode)) && EditorChrome::Dropdown(mode, "How the scene is rendered"))
+				openUnder("##render_mode_menu");
+			const char* colliders = !options->ShowPhysicsColliders ? "Colliders: Off###colliders"
+									: options->PhysicsColliderMode == SceneRendererOptions::PhysicsColliderView::All
+										? "Colliders: All###colliders"
+										: "Colliders: Selected###colliders";
+			if (place(EditorChrome::DropdownWidth(colliders)) && EditorChrome::Dropdown(colliders, "Physics collider shapes"))
+				openUnder("##colliders_menu");
+		}
+		const bool wireframe = m_EditorViewport->GetDisplayMode() == Viewport::DisplayMode::SelectedWireframe;
+		const char* shading = wireframe ? "Wireframe###shading" : "Lit###shading";
+		ImGui::BeginDisabled(m_PlayModeDebugViewsSuspended);
+		if (place(EditorChrome::DropdownWidth(shading)) && EditorChrome::Dropdown(shading, "How the selection is drawn"))
+			openUnder("##shading_menu");
+		ImGui::EndDisabled();
+		const bool view2D = m_EditorViewport->GetCamera().Is2DMode();
+		const char* view = view2D ? "2D###view_mode" : "3D###view_mode";
+		if (place(EditorChrome::DropdownWidth(view)) && EditorChrome::Dropdown(view, "Switch between the 3D and 2D views"))
+			openUnder("##view_mode_menu");
+
+		ImGuiEx::ScopedStyleStack popupStyle(ImGuiStyleVar_WindowPadding, ImVec2(12.0f * scale, 10.0f * scale),
+											 ImGuiStyleVar_ItemSpacing, ImVec2(8.0f * scale, 6.0f * scale));
+		if (options && beginMenu("##render_mode_menu"))
+		{
+			const auto choose = [&](bool pathTraced)
+			{
+				if (options->EnablePathTracer == pathTraced)
+					return;
+				options->EnablePathTracer = pathTraced;
+				options->PathTracerResetCounter++;
+				if (m_ActiveScene)
+				{
+					m_ActiveScene->GetPathTracingSettings().Enabled = pathTraced;
+					EditorStack::Get().MarkSceneEdited("Path Tracing Settings");
+				}
+			};
+			if (ImGui::MenuItem("Raster", nullptr, !options->EnablePathTracer))
+				choose(false);
+			if (ImGui::MenuItem("Path Traced", nullptr, options->EnablePathTracer, RHIDevice::SupportsRayQuery()))
+				choose(true);
+			if (!RHIDevice::SupportsRayQuery())
+				ImGui::SetItemTooltip("Needs a GPU with ray queries.");
+			ImGui::EndPopup();
+		}
+		if (options && beginMenu("##colliders_menu"))
+		{
+			using Scope = SceneRendererOptions::PhysicsColliderView;
+			const auto choose = [&](const char* label, bool show, Scope scope)
+			{
+				const bool current = options->ShowPhysicsColliders == show && (!show || options->PhysicsColliderMode == scope);
+				if (!ImGui::MenuItem(label, nullptr, current))
+					return;
+				options->ShowPhysicsColliders = m_ShowPhysicsColliders = show;
+				if (show)
+					options->PhysicsColliderMode = scope;
+				if (!m_PlayModeDebugViewsSuspended) // a Play-only toggle isn't the saved preference
+					SaveEditorPreferences();
+			};
+			choose("Off", false, Scope::SelectedEntity);
+			choose("Selected Entity", true, Scope::SelectedEntity);
+			choose("All Entities", true, Scope::All);
+			ImGui::EndPopup();
+		}
+		if (beginMenu("##shading_menu"))
+		{
+			if (ImGui::MenuItem("Lit", nullptr, !wireframe))
+				m_EditorViewport->SetDisplayMode(Viewport::DisplayMode::Lit);
+			if (ImGui::MenuItem("Selected Wireframe", nullptr, wireframe))
+				m_EditorViewport->SetDisplayMode(Viewport::DisplayMode::SelectedWireframe);
+			ImGui::EndPopup();
+		}
+		if (beginMenu("##view_mode_menu"))
+		{
+			if (ImGui::MenuItem("3D", nullptr, !view2D))
+				m_EditorViewport->GetCamera().Set2DMode(false);
+			if (ImGui::MenuItem("2D", nullptr, view2D))
+				m_EditorViewport->GetCamera().Set2DMode(true);
+			ImGui::EndPopup();
+		}
+		if (beginMenu("##viewport_settings_popup"))
+		{
+			UI_ViewportSettings();
+			ImGui::EndPopup();
+		}
+		ImGui::SetCursorScreenPos({origin.x, origin.y + height});
+	}
+
+	// Play, simulate and stop alone, for the Game View.
+	void EditorLayer::UI_GameToolbar()
+	{
+		const float scale = ImGui::GetStyle()._MainScale;
+		const float button = EditorChrome::ToolButtonSize * scale, height = EditorChrome::ToolbarHeight * scale;
+		const float spacing = 2.0f * scale;
+		const ImVec2 origin = ImGui::GetCursorScreenPos();
+		const float width = ImGui::GetContentRegionAvail().x;
+		ImDrawList* drawList = ImGui::GetWindowDrawList();
+		drawList->AddRectFilled(origin, {origin.x + width, origin.y + height}, Colors::Theme::background);
+		if (const float x = (width - button * 3.0f - spacing * 2.0f) * 0.5f; x >= 0.0f)
+		{
+			ImGui::SetCursorScreenPos({ImFloor(origin.x + x), ImFloor(origin.y + (height - button) * 0.5f)});
+			UI_TransportButtons(button, spacing);
+		}
+		ImGui::SetCursorScreenPos({origin.x, origin.y + height});
+	}
+
+	// The icons down the left edge: each shows its panel, or closes it when it is already in front.
+	void EditorLayer::UI_PanelRail(ImVec2 position, ImVec2 size)
+	{
+		struct Entry
+		{
+			const char* Panel;
+			const char* Icon;
+			const char* Tooltip;
+		};
+		static constexpr const char* k_More = "##rail_more";
+		const Entry entries[] = {
+			{"SceneViewPanel", LUX_ICON_CUBE, "Scene View"},
+			{SCENE_HIERARCHY_PANEL_ID, LUX_ICON_SITEMAP, "Scene Hierarchy"},
+			{CONTENT_BROWSER_PANEL_ID, LUX_ICON_FOLDER_OPEN_O, "Content Browser"},
+			{"TextEditorPanel", LUX_ICON_CODE, "Beam (scripts)"},
+			{NODE_CANVAS_PANEL_ID, LUX_ICON_PAINT_BRUSH, "Node Canvas (materials)"},
+			{AUDIO_MIXER_PANEL_ID, LUX_ICON_VOLUME_UP, "Audio Mixer"},
+			{SCENE_RENDERER_PANEL_ID, LUX_ICON_EYE, "Scene Renderer"},
+			{k_More, LUX_ICON_PLUS, "All panels"},
+			{CONSOLE_PANEL_ID, LUX_ICON_BUG, "Log"},
+			{"ProfilerPanel", LUX_ICON_TACHOMETER, "Profiler"},
+			{HELP_PANEL_ID, LUX_ICON_GRADUATION_CAP, "Manual (F1)"},
+			{APPLICATION_SETTINGS_PANEL_ID, LUX_ICON_COG, "Application Settings"},
+		};
+		constexpr size_t topCount = 8;
+		const auto windowOf = [&](const char* id) -> ImGuiWindow*
+		{
+			const PanelData* panel = m_PanelManager->GetPanelData(Hash::GenerateFNVHash(id));
+			return panel && panel->IsOpen ? ImGui::FindWindowByName(panel->GetWindowName()) : nullptr;
+		};
+		const auto inFront = [](const ImGuiWindow* window)
+		{ return window && window->WasActive && !window->Hidden && (!window->DockIsActive || window->DockTabIsVisible); };
+
+		std::array<EditorChrome::RailItem, std::size(entries)> items;
+		for (size_t i = 0; i < items.size(); i++)
+			items[i] = {entries[i].Panel, entries[i].Icon, entries[i].Tooltip, inFront(windowOf(entries[i].Panel)),
+						entries[i].Panel == k_More};
+		const std::span<const EditorChrome::RailItem> all = items;
+		const int clicked = EditorChrome::Rail(position, size, all.first(topCount), all.subspan(topCount));
+		if (clicked >= 0 && entries[clicked].Panel == k_More)
+			ImGui::OpenPopup("##rail_panels");
+		else if (clicked >= 0)
+		{
+			const char* id = entries[clicked].Panel;
+			ImGuiWindow* window = windowOf(id);
+			// Closing the Scene View from here would leave an empty centre.
+			if (items[clicked].Active && clicked != 0)
+				m_PanelManager->SetOpen(Hash::GenerateFNVHash(id), false);
+			else
+			{
+				m_PanelManager->SetOpen(Hash::GenerateFNVHash(id), true);
+				if (window)
+					ImGui::FocusWindow(window);
+			}
+		}
+		const float scale = ImGui::GetStyle()._MainScale;
+		ImGuiEx::ScopedStyle padding(ImGuiStyleVar_WindowPadding, ImVec2(12.0f * scale, 10.0f * scale));
+		if (ImGui::BeginPopup("##rail_panels"))
+		{
+			m_Workspaces->DrawPanelsMenu();
+			ImGui::EndPopup();
+		}
+	}
+
+	// The contents of the Scene View's settings menu.
+	void EditorLayer::UI_ViewportSettings()
+	{
 		{
 			ImGui::PushItemWidth(ImGui::GetFontSize() * 9.0f);
 			ImGui::SeparatorText("Snapping");
@@ -2858,10 +3085,7 @@ namespace Lux {
 			}
 
 			ImGui::PopItemWidth();
-			ImGui::EndPopup();
 		}
-
-		ImGui::End();
 	}
 
 	void EditorLayer::UI_ViewportOrientationGizmo()
@@ -2877,19 +3101,17 @@ namespace Lux {
 		ImGuiEx::ScopedWindowScale windowScale("Scene View");
 		const float scale = ImGui::GetStyle()._MainScale;
 		const auto& gap = ImGui::GetStyle().ItemSpacing;
-		const float topInset = (EditorChrome::ToolButtonSize + EditorChrome::ToolStripPadding * 2.0f) * scale + gap.y;
-		if (!m_EditorViewport->PrepareOverlay({1.0f, 0.0f}, {0.0f, topInset}))
+		if (!m_EditorViewport->PrepareOverlay({1.0f, 0.0f}))
 			return;
 		const float windowExtent =
 			std::min({(k_OrientationRadius + k_OrientationPadding) * 2.0f * scale,
-					  viewportSize.x - gap.x * 2.0f, viewportSize.y - gap.y * 2.0f - topInset});
+					  viewportSize.x - gap.x * 2.0f, viewportSize.y - gap.y * 2.0f});
 		const float gizmoRadius = std::max(0.0f, windowExtent * 0.5f - k_OrientationPadding * scale);
 
 		const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking |
 			ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize |
 			ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
 
-		// Top-right, tucked below the settings gear so the two don't overlap.
 		ImGui::SetNextWindowBgAlpha(0.0f);
 		ImGuiEx::ScopedStyleStack padding(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f), ImGuiStyleVar_WindowBorderSize, 0.0f);
 		m_EditorViewport->BeginOverlay("##viewport_orientation_gizmo", flags);
@@ -2981,35 +3203,6 @@ namespace Lux {
 		ImGui::End();
 	}
 
-	void EditorLayer::UI_ViewportTools()
-	{
-		if (!m_EditorViewport)
-			return;
-		ImGuiEx::ScopedWindowScale windowScale("Scene View");
-		const float scale = ImGui::GetStyle()._MainScale;
-		const float padding = EditorChrome::ToolStripPadding * scale;
-		// Too narrow to sit beside the settings card: the tools stay on Q, W, E and R.
-		const float settings = (EditorChrome::ToolButtonSize * 4.0f + EditorChrome::ToolStripPadding * 2.0f) * scale;
-		if (EditorChrome::ToolStripWidth() + padding * 2.0f + settings + ImGui::GetStyle().ItemSpacing.x * 3.0f >
-			m_EditorViewport->GetSize().x)
-			return;
-		if (!m_EditorViewport->PrepareOverlay({0.0f, 0.0f}))
-			return;
-
-		const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking |
-			ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize |
-			ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
-		EditorChrome::PushOverlayStyle();
-		m_EditorViewport->BeginOverlay("##viewport_tools", flags);
-		ImGuiLayer::RequestGlassBackdrop();
-		const std::string snapHelp =
-			std::format("Snap while dragging (or hold Ctrl)\nMove {:g}, rotate {:g} degrees, scale {:g}. Change them in the settings on the right.",
-						m_TranslationSnapValue, m_RotationSnapValue, m_ScaleSnapValue);
-		if (EditorChrome::ToolStrip(m_GizmoType, m_UseGizmoSnap, snapHelp))
-			SaveEditorPreferences();
-		ImGui::End();
-		EditorChrome::PopOverlayStyle();
-	}
 
 	void EditorLayer::OnEvent(Event& e)
 	{
@@ -4269,10 +4462,7 @@ namespace Lux {
 		const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking |
 			ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize |
 			ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs;
-		const float topInset =
-			(EditorChrome::ToolButtonSize + EditorChrome::ToolStripPadding * 2.0f) * ImGui::GetStyle()._MainScale +
-			ImGui::GetStyle().ItemSpacing.y; // below the tools
-		if (!m_EditorViewport->PrepareOverlay({0.0f, 0.0f}, {0.0f, topInset}, width))
+		if (!m_EditorViewport->PrepareOverlay({0.0f, 0.0f}, {}, width))
 			return;
 		ImGui::SetNextWindowSize({width, 0.0f});
 		ImGui::SetNextWindowBgAlpha(0.48f);

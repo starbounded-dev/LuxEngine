@@ -143,6 +143,14 @@ cursor:
 
 ---
 
+## The toolbar row
+
+`Viewport::SetToolbar` draws a row across the top of the window; the image and every bound start under it,
+and the row does not count as hovering the viewport. `UI_SceneToolbar` fills it: the tools
+(`EditorChrome::ToolStrip`) on the left, the transport in the middle, and on the right the view, shading,
+collider and render-mode menus, the settings (`UI_ViewportSettings`) and the button that hides the
+panels. What does not fit is left out, menus first. The Game View's row (`UI_GameToolbar`) has the transport alone.
+
 ## Viewport overlays
 
 Drawn on top of the viewport image, **only when `m_EditorViewport->IsVisible()`** (so they vanish
@@ -150,14 +158,12 @@ when another tab covers the viewport). Each is a `UI_Viewport*` method in `Edito
 
 | Overlay | Method | What it shows |
 |---|---|---|
-| Settings | `UI_ViewportSettings` | Display-mode / grid / snap quick controls |
 | Orientation gizmo | `UI_ViewportOrientationGizmo` | The corner axis widget |
-| Scene tools | `UI_ViewportTools` | Select/move/rotate/scale and the snap toggle (`EditorChrome::ToolStrip`) |
 | Performance HUD | `UI_ViewportPerformanceHUD` | Detailed readout, off by default (`m_ShowViewportPerformanceHUD`); the status bar has the main numbers |
 
-The **transport** (play/simulate/stop) is **not** a viewport overlay — it lives
-in the titlebar (`UI_TitlebarTransport`), centred, so it doesn't cover the scene and stays available
-even when Beam is the visible tab. Its rect is excluded from the titlebar drag zone
+The **transport** (play/simulate/stop) is **not** an overlay: it sits in the toolbar row, and moves to the
+titlebar (`UI_TitlebarTransport`) while neither the Scene View nor the Game View is in front, so it stays
+available when Beam is the visible tab. There its rect is excluded from the titlebar drag zone
 (`m_TitleBarTransportRect`, via `OnTitleBarHitTest`) so the buttons stay clickable instead of
 starting a window move.
 
@@ -165,6 +171,6 @@ starting a window move.
 
 - **Hide an overlay:** they're already gated on `IsVisible()`; add your own condition in the
   `UI_Viewport*` method or its call site in `OnImGuiRender`.
-- **Move the transport:** edit `UI_TitlebarTransport(float titlebarWidth)` — it centres the buttons and
+- **Move the transport:** edit `UI_SceneToolbar`. `UI_TitlebarTransport` is the titlebar's copy and
   records `m_TitleBarTransportRectMin/Max`. Keep the rect recording so the drag-exclusion still works.
 - **Restyle the HUD:** it uses `ImGuiEx::Fonts::PushFont("Mono")`; edit `UI_ViewportPerformanceHUD`.
