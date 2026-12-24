@@ -35,7 +35,7 @@ from native_checks import require_clean_graphics_log  # noqa: E402
 CHECKS = ["FixedStep", "FixedBeforeStep", "FallAndLand", "Character", "SlopeClimb", "SlopeBlock",
           "Contacts", "Triggers", "Spawn", "Destroy", "Gizmos", "PrefabSync",
           "Clock", "Transform", "ActiveEnabled", "Find", "Queries", "Components", "Timers", "Application", "Quitting", "SceneLoading",
-          "Physics2DFixed", "Physics2DLanding", "Contacts2D", "Queries2D", "Triggers2D", "Joint2D", "SpriteAnimator", "SpriteAnimatorScript", "UIComponents", "UIEvents", "UIDisabled", "ParticleEmit", "ParticlePlay", "ParticleStop", "ParticleClear"]
+          "Physics2DFixed", "Physics2DLanding", "Contacts2D", "Queries2D", "Triggers2D", "Joint2D", "SpriteAnimator", "SpriteAnimatorScript", "UIComponents", "UIEvents", "UIDisabled", "ParticleEmit", "ParticlePlay", "ParticleStop", "ParticleClear", "ParticleGraph"]
 NAMESPACE = "PlayTest"
 SCENE_HANDLE = 7300000000000000001
 PREFAB_HANDLE = 7300000000000000002
@@ -180,7 +180,12 @@ def write_project(project, keep=None, runtime_config="dist"):
         f"  - Handle: {EXTRA_SCENE_HANDLE}\n    FilePath: Scenes/Extra.luxscene\n    Type: Scene\n"
         f"  - Handle: {SPRITE_TEXTURE_HANDLE}\n    FilePath: Sprites/Blink.png\n    Type: Texture\n"
         f"  - Handle: {SPRITE_SHEET_HANDLE}\n    FilePath: Sprites/Blink.lsheet\n    Type: SpriteSheet\n"
-        f"  - Handle: {FRAME_TEXTURE_HANDLE}\n    FilePath: Sprites/Frame.png\n    Type: Texture\n", encoding="utf-8")
+        f"  - Handle: {FRAME_TEXTURE_HANDLE}\n    FilePath: Sprites/Frame.png\n    Type: Texture\n"
+        "  - Handle: 8100000000000000001\n    FilePath: Silent.lpgraph\n    Type: ParticleGraph\n", encoding="utf-8")
+    # A particle graph that multiplies the spawn rate by 0: ParticleCheck sees it applied, in the exported player too.
+    (assets / "Silent.lpgraph").write_text(
+        "ParticleGraph:\n  Nodes:\n    - ID: 1\n      Type: Output\n    - ID: 2\n      Type: Number\n      Value: [0, 0, 0, 0]\n"
+        "  Links:\n    - [3, 2, 1, 0]\n", encoding="utf-8")
     (assets / "Meshes").mkdir()
     write_two_material_cube(assets / "Meshes/TwoMaterials.gltf")
 
@@ -311,6 +316,7 @@ def write_project(project, keep=None, runtime_config="dist"):
                     "      Lifetime: [30, 30]\n      Speed: [0, 0]\n      Gravity: [0, 0, 0]\n      RenderMode: 1\n"))
     # Nothing to assert: they draw for the whole run, so a validation error in the 3D or the additive 2D particle pass fails it.
     e.append(entity(next(ids), "Sparks3D", (0, 2, 0), body="    ParticleSystemComponent:\n      Rate: 50\n      Collision: true\n"))
+    e.append(entity(next(ids), "Graphed", (4, 2, 0), body="    ParticleSystemComponent:\n      Rate: 50\n      Graph: Silent.lpgraph\n"))
     e.append(entity(next(ids), "Sparks2D", (2, 2, 0), body="    ParticleSystemComponent:\n      Rate: 50\n      Blend: 1\n      RenderMode: 1\n"))
     # Ends the exported game once every check reported; ignored in the editor.
     e.append(entity(next(ids), "Finisher", (0, 1, 30), script="Finisher"))

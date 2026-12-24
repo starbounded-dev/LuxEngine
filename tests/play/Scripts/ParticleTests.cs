@@ -45,6 +45,9 @@ namespace PlayTest
 					// Twenty a second for a second: about twenty more than the burst's ten.
 					int count = particles.ParticleCount;
 					Report.Result("ParticlePlay", count >= 24 && particles.IsPlaying, $"Play() releases at the rate: {count} particles after a second (expected 24 or more with the burst of 10)");
+					var graphed = FindEntityByName("Graphed")?.GetComponent<ParticleSystemComponent>();
+					Report.Result("ParticleGraph", graphed != null && graphed.ParticleCount == 0,
+						$"a graph that multiplies the rate by 0 releases nothing: {graphed?.ParticleCount} particles (expected 0)");
 					particles.Stop();
 					m_CountAtStop = particles.ParticleCount;
 					m_Phase = 2;
