@@ -1911,7 +1911,8 @@ is written only when set. `ImGuiEx::SurfaceEventPicker` lists Sound assets.
 engine's playable asset: a tree of `SoundNode`s (`Nodes[0]` is the root; each other node has
 exactly one parent) plus `Parameters`, `Bus` (`bus:/...`, a bus of the project's mixer; an unknown bus plays through
 the master, reported once), linear `Volume` (0–4), `Pitch` (above 0, up to 4), `Spatial` (3D on/off,
-`SoundAttenuation` None/Inverse/Linear with miniaudio's formulas, min/max distance, rolloff),
+`SoundAttenuation` None/Inverse/Linear with miniaudio's formulas, min/max distance, rolloff, Doppler
+factor, cone angles and outer volume),
 `InstanceLimit` with `SoundStealPolicy` Oldest/Quietest/None, `Cooldown` (seconds) and `Stream`.
 Node types: **Clip** (an `Audio` asset with start offset, loop and optional loop region), **Random**
 (one child by `Weight`, optional avoid-repeat), **Sequence** (one child, the next each start; the
@@ -1928,7 +1929,7 @@ when created. Saving in the Sound Editor calls `AudioEngine::ApplySoundEdit`: ea
 that Sound takes a new copy and keeps its parameter values by name (held to the new range); levels,
 pitch, curves, attenuation and parameters apply in place through `RefreshVoice`, a bus change
 re-attaches each leaf's output, and a change to what `CreateLeaf` fixed (the node tree, clips, start
-offsets, loops, `Stream`, 3D on/off) restarts the instance through its wrapper (`NativeVoice::Owner`),
+offsets, loops, `Stream`) restarts the instance through its wrapper (`NativeVoice::Owner`),
 past the cooldown. Stopped instances play the edit on their next start.
 **Sound Banks (spec 002):** `SoundBank` (`AssetType::SoundBank`, `.lbank`, `Audio/SoundBank.h`) lists
 Sounds (no duplicates or zero handles, at most 2048). `SoundBankSerializer`
@@ -2513,8 +2514,18 @@ lowest UUID deterministically and report the conflict.
 
 `AudioListener::Apply` stores every populated slot with its normalized weight; the engine computes
 distance gain over them and pans toward the listener contributing most (Implementation above). With
-no active listener it uses a neutral listener at the origin. Missing attenuation targets fall back to
+no `AudioListenerComponent` in the scene, `SyncAudioListeners` submits the primary camera as listener 0;
+with neither (or every listener switched off) it uses a neutral listener at the origin. Missing attenuation targets fall back to
 the listener position with a diagnostic. Stopping Play resets listener state.
+
+**3D settings:** `SoundSpatialSettings` (`Audio/Sound.h`) is one struct with one validator and one
+YAML form, used by the Sound and by `AudioSourceComponent::Spatial` when `OverrideSpatial` is set.
+`AudioSourcePlayback::GetSpatial` resolves which applies; the inspector, the Scene View range gizmo and
+C# all read it. `AudioEventInstance::SetSpatialOverride` applies it live. The engine computes distance
+and cone gain and Doppler (from listener and source velocity) itself; miniaudio only pans. With the
+player's `Headphones` preference, stereo output and no Mono, `Native/HeadModel.h` (Brown & Duda's
+structural model: ear delay, head shadow, pinna echoes) replaces that pan. It is a model, not a
+measured HRTF set.
 
 **Event playback:** `Scene` owns an `AudioSourcePlayback` per source entity, with an optional
 `AudioEventInstance`. The cache is keyed by UUID and checked against the assigned Sound and

@@ -5,7 +5,7 @@ Sound in LuxEngine is authored in the editor, with nothing else to install. An *
 ## Make a Sound
 
 - Drop an audio file into the Content Browser. Right-click it and choose **Create Sound** (several selected files make one Random Sound that plays a different one each time), or use **New › Sound**.
-- Double-click the Sound to open the **Sound Editor**: a tree of clips and containers (Random, Sequence, Layer, Switch), volume and pitch with random variation, looping and loop regions, streaming for long music, 3D attenuation, parameters with curves, an instance limit, and the bus it plays on. **Play** auditions it in edit mode.
+- Double-click the Sound to open the **Sound Editor**: a tree of clips and containers (Random, Sequence, Layer, Switch), volume and pitch with random variation, looping and loop regions, streaming for long music, 3D sound, parameters with curves, an instance limit, and the bus it plays on. **Play** auditions it in edit mode.
 
 The Sound Editor keeps **Save**, **Revert**, **Play/Stop**, **Loop** and **Tree** above its
 scrolling content. Choose Node, Sound, Parameters or Banks from the section selector. Drag the
@@ -21,7 +21,8 @@ shown after edits in other tools; a failed bank write leaves membership unchange
 ## Use Sounds in the scene
 
 - An [Audio Source](../components/audio) plays a Sound from an entity: pick the **Sound**, and tick **Play On Awake** to start it with the game.
-- An **Audio Listener** on the camera or player is where the game hears from.
+- To place a Sound in the world, tick **3D** in the Sound Editor's **3D Sound** section and set its distances. One source can differ from its Sound with **Override 3D Settings**. See [3D sound](../components/audio).
+- An **Audio Listener** on the camera or player is where the game hears from. Without one, it is the primary camera.
 - Scripts play Sounds with `Audio.PlayOneShot(sound)` or by path, `Audio.PlayOneShot("Audio/Sounds/Click")`, or keep one with `Audio.CreateInstance` to start, move and stop it. See the [Audio API](../api/Audio).
 
 ## Load Sounds with Sound Banks
