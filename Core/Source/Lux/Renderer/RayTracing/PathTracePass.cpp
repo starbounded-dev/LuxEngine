@@ -679,7 +679,8 @@ namespace Lux {
 			return true;
 		if (m_PathTraceSERUnavailable)
 			return false;
-		if (!RHIDevice::SupportsShaderExecutionReordering())
+		// Exported players get no SER shader: its compile can take many minutes, so the export leaves it out.
+		if (!RHIDevice::SupportsShaderExecutionReordering() || !ShaderCompiler::IsAvailable())
 		{
 			LUX_CORE_WARN_TAG("Renderer", "[PathTracer] shader execution reordering is unavailable on this device");
 			m_PathTraceSERUnavailable = true;

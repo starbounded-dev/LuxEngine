@@ -408,7 +408,8 @@ namespace Lux {
 			std::vector<std::string> paths = { "Resources/Shaders/DeferredLighting_AreaRT.glsl" };
 			std::error_code ec;
 			for (const auto& entry : std::filesystem::directory_iterator("Resources/Shaders/PathTracing", ec))
-				if (entry.path().extension() == ".glsl")
+				// SER is only a speed variant and can take many minutes to compile; players use the compute path.
+				if (entry.path().extension() == ".glsl" && entry.path().stem() != "PathTraceSER")
 					paths.push_back(entry.path().generic_string());
 			for (const std::string& path : paths)
 			{
