@@ -99,7 +99,7 @@ Check each plan's status section before starting; these lines summarise them.
 | 5.1 | Physics ignores switched-off entities and components; colliders have no `Enabled` (needs Jolt add/remove during Play) | M | ✔ Architecture § 2.4 "Not done yet" |
 | 5.2 | No C# `Entity.Active` and no `Enabled` on C# components | S | ✔ same section; it was your call to leave it out then |
 | 5.3 | `NativeScriptComponent` is not covered by the switch-off rules | S | ✔ same section |
-| 5.4 | The simulation thread is scaffolded but nothing constructs it | XL | ✔ `Threading.md` |
+| 5.4 | ~~The simulation thread is scaffolded but nothing constructs it~~ Wired as an opt-in project setting (#83) | — | ✔ `Threading.md` |
 | 5.5 | Linux runs single-threaded by default (render-thread races with Wayland/Vulkan swapchain) | L | ✔ `Threading.md` |
 | 5.6 | Accessibility captions are not shown in runtime VR; no C# `Lux.VR` API | M | ◐ `VR_PLAN.md` follow-ups |
 | 5.7 | Wide lines rely on a fork patch to NRI; quad-expanded lines are the portable follow-up | M | ◐ `NRI_MIGRATION_PLAN.md` D15 |

@@ -33,6 +33,9 @@ namespace Lux {
 		// On the simulation thread: blocks until submit() has returned, so the rest of the update runs alone.
 		// Does nothing elsewhere.
 		static void WaitForSubmission();
+		// True on the simulation thread once submit() has returned: the main thread only waits from then on, so this
+		// thread may record render commands itself (Renderer::Submit).
+		static bool OwnsSubmission();
 		// Held around the loaded-asset map while forked; an empty lock otherwise.
 		static std::unique_lock<std::recursive_mutex> LockAssets();
 

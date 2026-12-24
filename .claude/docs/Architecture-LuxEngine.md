@@ -144,7 +144,7 @@ event queue, application settings, and performance profiler. The client implemen
 `CreateApplication(argc, argv)` (see `EntryPoint.h`).
 
 `ApplicationSpecification` carries name/size/vsync/fullscreen, `RendererConfig`,
-`CoreThreadingPolicy`, `EnableSimulationThread`, `EnableImGui`, `EnableDiscordRichPresence`, and
+`CoreThreadingPolicy`, `EnableImGui`, `EnableDiscordRichPresence`, and
 `IconPath`.
 
 **Construction order matters** and is not obvious: `s_MainThreadID` is captured, settings are

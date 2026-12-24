@@ -8,6 +8,7 @@
 #include "Lux/Renderer/RenderCommandBuffer.h"
 #include "Lux/Renderer/Renderer.h"
 #include "Lux/Renderer/StorageBuffer.h"
+#include "Lux/Core/SimulationThread.h"
 #include "Lux/Renderer/RHI/RHIDevice.h"
 #include <atomic>
 #include <bit>
@@ -81,6 +82,7 @@ namespace Lux
 
 	Ref<AudioAcousticKernel> AudioAcousticKernel::Create()
 	{
+		SimulationThread::WaitForSubmission(); // GPU work is recorded by one thread at a time
 		const auto& shaders = Renderer::GetShaderLibrary()->GetShaders();
 		const auto found = shaders.find("SoundwaveReverb");
 		if (found == shaders.end() || !found->second)
@@ -124,6 +126,7 @@ namespace Lux
 
 	bool AudioAcousticKernel::Bind(const Ref<Geometry>& geometry, uint32_t rays)
 	{
+		SimulationThread::WaitForSubmission(); // GPU work is recorded by one thread at a time
 		const auto& flat = geometry->Flat;
 		m_Nodes = Upload(m_Commands, flat.Nodes.data(), flat.Nodes.size() * sizeof(Soundwave::FlatNode), "SoundwaveNodes");
 		m_Order = Upload(m_Commands, flat.Order.data(), flat.Order.size() * sizeof(uint32_t), "SoundwaveOrder");
@@ -154,6 +157,7 @@ namespace Lux
 
 	bool AudioAcousticKernel::BindVisibility(const Ref<Geometry>& geometry, uint32_t segments, uint32_t portals)
 	{
+		SimulationThread::WaitForSubmission(); // GPU work is recorded by one thread at a time
 		const auto& flat = geometry->Flat;
 		const uint32_t segmentCapacity = std::bit_ceil(segments);
 		const uint32_t portalCapacity = std::bit_ceil(std::max(1u, portals));
@@ -216,6 +220,7 @@ namespace Lux
 	bool AudioAcousticKernel::Dispatch(const Ref<Geometry>& geometry, Soundwave::Position listener,
 		const Soundwave::Settings& settings, const Soundwave::MaterialTable& materials)
 	{
+		SimulationThread::WaitForSubmission(); // GPU work is recorded by one thread at a time
 		LUX_PROFILE_FUNCTION_AUTO;
 		if (!geometry || !settings.Validate())
 			return false;
@@ -334,6 +339,7 @@ namespace Lux
 	bool AudioAcousticKernel::DispatchVisibility(const Ref<Geometry>& geometry,
 		std::span<const Soundwave::FlatVisibilitySegment> segments, std::span<const Soundwave::FlatPortal> portals)
 	{
+		SimulationThread::WaitForSubmission(); // GPU work is recorded by one thread at a time
 		LUX_PROFILE_FUNCTION_AUTO;
 		constexpr size_t kMaximumSegments = 262144;
 		if (!m_VisibilityShader || !geometry || segments.empty() || segments.size() > kMaximumSegments || portals.size() > 4096)
@@ -456,6 +462,7 @@ namespace Lux
 	bool AudioAcousticKernel::DispatchSources(const Ref<Geometry>& geometry, std::span<const SourceInput> inputs,
 		std::span<const Soundwave::FlatPortal> portals)
 	{
+		SimulationThread::WaitForSubmission(); // GPU work is recorded by one thread at a time
 		LUX_PROFILE_FUNCTION_AUTO;
 		if (!m_Sources || !geometry || inputs.empty() || inputs.size() > 64 || portals.size() > 4096)
 			return false;

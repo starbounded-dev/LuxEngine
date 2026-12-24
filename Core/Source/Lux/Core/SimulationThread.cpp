@@ -32,6 +32,16 @@ namespace Lux {
 		}
 	}
 
+	bool SimulationThread::OwnsSubmission()
+	{
+		if (SimulationThread* self = t_Current)
+		{
+			std::scoped_lock lock(self->m_Mutex);
+			return self->m_Submitted;
+		}
+		return false;
+	}
+
 	std::unique_lock<std::recursive_mutex> SimulationThread::LockAssets()
 	{
 		return IsForked() ? std::unique_lock(s_AssetMutex) : std::unique_lock<std::recursive_mutex>();
