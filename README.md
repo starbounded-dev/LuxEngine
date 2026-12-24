@@ -19,7 +19,7 @@ A C++20, Vulkan-only 3D game engine and editor for **Windows and Linux**. It sta
 | ✅ | **Game UI** | Menus and HUDs, keyboard and gamepad. Screen space only |
 | 🟡 | **C# scripting** | Hot reload and most of the common API. No input actions or save games yet |
 | 🟡 | **Audio** | 3D sound (distance, direction, Doppler, headphones), sound editor, mixer, acoustics, music and dialogue. Not verified on native Linux |
-| 🟡 | **Animation** | Skeletal animation is basic and due for a rebuild. Not verified on native Linux |
+| 🟡 | **Animation** | Skeletal clips, state graphs with blend spaces and masked layers, footstep events. No IK or retargeting yet. Not verified on native Linux |
 | 🟡 | **Particles** | GPU particles with physics against colliders, lit 3D mesh particles and a node graph (math and noise); 2D on the CPU or GPU; controlled from C#. No trails yet |
 | 🟡 | **2D** | Sprites, animation, tilemaps and 2D physics. No 2D lighting yet |
 | 🟡 | **Game export** | One folder to ship, no compiler needed. Icon and splash screen are Windows only |
@@ -272,7 +272,6 @@ Dependencies are declared in one place, [`Dependencies.lua`](Dependencies.lua).
 The next release is **2027.1**. The main work before it:
 
 - Finish the C# scripting API, with input actions and save games
-- Rebuild skeletal animation
 - A new terrain system and a real 2D toolset
 - Exported games: icon and splash screen on Linux, better protection
 - Windows packaging, asset streaming, and testing on AMD and Intel GPUs
