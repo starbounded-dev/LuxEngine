@@ -101,6 +101,7 @@ namespace Lux
 		if (track.FadeFrozen)
 		{
 			track.FrozenPose = track.LastPose;
+			track.FrozenTravelRate = track.TravelRate;
 			track.FrozenReference = track.LastReference;
 			track.FrozenPresence = track.LastPresence;
 			track.FadeMotion.clear();
@@ -234,8 +235,8 @@ namespace Lux
 			bool playing, float dt, uint32_t rootBone, bool reference, std::vector<FiredAnimationEvent>& events)
 		{
 			const float duration = GetMotionDuration(motion);
-			// A blend space changing its mix keeps the phase, not the seconds.
-			if ((motion.size() > 1 || track.Motion.size() > 1) && track.Duration > 0.0f && duration > 0.0f)
+			// A motion whose length changed (a blend space changing its mix) keeps its phase, not its seconds.
+			if (track.Duration > 0.0f && duration > 0.0f)
 				track.Time *= duration / track.Duration;
 			track.Motion = motion;
 			track.Duration = duration;
@@ -272,6 +273,8 @@ namespace Lux
 					from.Pose = track.FrozenPose;
 					from.Reference = track.FrozenReference;
 					from.Presence = track.FrozenPresence;
+					if (playing)
+						from.Travel = track.FrozenTravelRate * dt;
 				}
 				else
 				{
@@ -292,6 +295,8 @@ namespace Lux
 				sample.Presence = glm::mix(from.Presence, sample.Presence, weight);
 				sample.Travel = glm::mix(from.Travel, sample.Travel, weight);
 			}
+			if (playing && dt > 0.0f)
+				track.TravelRate = sample.Travel / dt;
 			track.LastPose = sample.Pose;
 			track.LastReference = sample.Reference;
 			track.LastPresence = sample.Presence;

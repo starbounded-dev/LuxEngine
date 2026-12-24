@@ -68,13 +68,16 @@ namespace Lux {
 
 		// The events of a clip (footsteps and other moments), edited in a draft until Save writes them to the model's
 		// events file and the .lanim.
-		void DrawClipEvents(const Ref<Animation>& clip, float playhead)
+		void DrawClipEvents(const Ref<Animation>& playing, float playhead)
 		{
 			static AssetHandle s_Clip = 0;
 			static std::vector<AnimationEvent> s_Events;
 			static bool s_Dirty = false;
-			if (s_Clip != clip->Handle || (!s_Dirty && s_Events.size() != clip->GetEvents().size()))
+			// An unsaved draft stays on its own clip, whatever the preview moves on to.
+			Ref<Animation> clip = s_Dirty ? AssetManager::GetAsset<Animation>(s_Clip) : nullptr;
+			if (!clip)
 			{
+				clip = playing;
 				s_Clip = clip->Handle;
 				s_Events = clip->GetEvents();
 				s_Dirty = false;
@@ -82,6 +85,13 @@ namespace Lux {
 
 			if (!ImGui::TreeNode("Events", "Events (%zu)%s", s_Events.size(), s_Dirty ? " *" : ""))
 				return;
+			if (s_Dirty)
+			{
+				ImGui::TextDisabled("Unsaved: %s", clip->GetName().c_str());
+				ImGui::SameLine();
+				if (ImGui::SmallButton("Revert"))
+					s_Dirty = false;
+			}
 			for (size_t i = 0; i < s_Events.size(); i++)
 			{
 				AnimationEvent& event = s_Events[i];

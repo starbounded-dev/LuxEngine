@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_set>
 
 namespace Lux
 {
@@ -131,8 +132,14 @@ namespace Lux
 			mask[bone] = 1.0f;
 			any = true;
 		}
-		if (!any)
+		if (bones.empty())
 			return {};
+		if (!any)
+		{
+			static std::unordered_set<std::string> reported;
+			if (reported.insert(bones.front()).second)
+				LUX_CORE_WARN_TAG("Animation", "A layer's mask names '{}' but the skeleton has none of its bones; the layer moves nothing", bones.front());
+		}
 		for (uint32_t i = 0; i < skeleton.GetNumBones(); i++) // parents come first
 		{
 			const uint32_t parent = skeleton.GetParentBoneIndex(i);
