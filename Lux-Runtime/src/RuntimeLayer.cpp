@@ -412,7 +412,7 @@ namespace Lux
 		if (!m_VRSession && m_RuntimeScene->CanUpdateOnSimulationThread())
 		{
 			const std::function<void()> submit = m_RuntimeScene->PrepareRenderRuntime(m_SceneRenderer);
-			m_SimulationThread.Fork([scene = m_RuntimeScene, ts]() { scene->OnUpdateRuntime(ts); }, [&submit]() { if (submit) submit(); });
+			m_SimulationThread.Fork([scene = m_RuntimeScene, ts]() mutable { scene->OnUpdateRuntime(ts); }, [&submit]() { if (submit) submit(); });
 		}
 		else
 		{

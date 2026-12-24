@@ -1346,7 +1346,7 @@ namespace Lux {
 				// Both views draw the previous update while this one runs.
 				const std::function<void()> sceneView = m_ActiveScene->PrepareRenderEditor(m_SceneRenderer, viewportCamera, isEntitySelected);
 				const std::function<void()> gameView = renderGameView ? m_GameViewPanel->PrepareRender() : std::function<void()>{};
-				m_SimulationThread.Fork([scene = m_ActiveScene, ts]() { scene->OnUpdateRuntime(ts); }, [&sceneView, &gameView]()
+				m_SimulationThread.Fork([scene = m_ActiveScene, ts]() mutable { scene->OnUpdateRuntime(ts); }, [&sceneView, &gameView]()
 					{
 						if (sceneView)
 							sceneView();
