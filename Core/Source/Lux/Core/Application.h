@@ -148,6 +148,8 @@ namespace Lux {
 
 		static std::thread::id GetMainThreadID();
 		static bool IsMainThread();
+		// The thread that may run game code: the main one, or the simulation thread while it runs the update.
+		static bool IsGameThread();
 
 		static const char* GetConfigurationName();
 		static const char* GetPlatformName();

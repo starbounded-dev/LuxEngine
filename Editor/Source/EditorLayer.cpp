@@ -1341,7 +1341,7 @@ namespace Lux {
 			// Runtime has to update before rendering so sprites, circles and text appear in their
 			// current positions. The Scene View keeps the editor camera; the Game View below
 			// renders the primary camera.
-			if (!m_GoldenCapture && m_SceneRenderer && m_SceneRenderer->IsReady() && m_ActiveScene->CanUpdateOnSimulationThread())
+			if (!capturePrimaryCamera && m_SceneRenderer && m_SceneRenderer->IsReady() && m_ActiveScene->CanUpdateOnSimulationThread())
 			{
 				// Both views draw the previous update while this one runs.
 				const std::function<void()> sceneView = m_ActiveScene->PrepareRenderEditor(m_SceneRenderer, viewportCamera, isEntitySelected);

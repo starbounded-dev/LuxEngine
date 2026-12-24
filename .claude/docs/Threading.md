@@ -312,7 +312,7 @@ Rules while forked:
 - The asset managers commit nothing while forked (`SyncWithAssetThread` returns), lock the loaded-asset map
   (`SimulationThread::LockAssets`), and a load from the simulation thread waits for submission.
 - GLFW window calls are queued to the main thread (`Input::SetCursorMode`, `SetMousePosition`).
-- A main-thread check in script bindings must also accept `SimulationThread::IsCurrent()`.
+- Script bindings guard with `Application::IsGameThread()`, not `IsMainThread()`.
 
 ---
 

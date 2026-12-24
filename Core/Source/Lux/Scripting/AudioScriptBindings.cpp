@@ -3,7 +3,6 @@
 
 #include "lpch.h"
 #include "Lux/Audio/AudioAccessibility.h"
-#include "Lux/Core/SimulationThread.h"
 #include "AudioScriptBindings.h"
 #include "ScriptEngine.h"
 
@@ -38,7 +37,7 @@ namespace Lux
 
 		bool OnMainThread()
 		{
-			if (Application::IsMainThread() || SimulationThread::IsCurrent())
+			if (Application::IsGameThread())
 				return true;
 			LUX_CORE_ERROR_TAG("Audio", "The scripting audio API must be called on the main thread");
 			return false;
@@ -420,7 +419,7 @@ namespace Lux
 
 		Coral::Bool32 Audio_IsMainThread()
 		{
-			return Application::IsMainThread() || SimulationThread::IsCurrent();
+			return Application::IsGameThread();
 		}
 
 		Coral::Bool32 Audio_IsValid(uint64_t handle)

@@ -30,7 +30,7 @@ namespace Lux
 
 		Scene* CurrentScene()
 		{
-			if (!Application::IsMainThread())
+			if (!Application::IsGameThread())
 			{
 				LUX_CORE_ERROR_TAG("ScriptEngine", "UI scripting calls must run on the main thread");
 				return nullptr;
