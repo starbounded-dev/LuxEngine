@@ -3935,6 +3935,81 @@ namespace Lux {
 		{
 			const glm::mat4 worldTransform = m_ActiveScene->GetWorldSpaceTransformMatrix(selectedEntity);
 
+			// Where the selected particle system releases from, as Particles::Spawn reads the shape.
+			if (m_SceneState == SceneState::Edit && selectedEntity.HasComponent<ParticleSystemComponent>())
+			{
+				const Particles::Settings& s = selectedEntity.GetComponent<ParticleSystemComponent>().Settings;
+				const bool planar = s.Mode == Particles::RenderMode::Sprite2D;
+				const glm::vec4 color(0.4f, 0.75f, 1.0f, 1.0f);
+				const glm::vec3 x(1.0f, 0.0f, 0.0f), y(0.0f, 1.0f, 0.0f), z(0.0f, 0.0f, 1.0f);
+				const auto line = [&](const glm::vec3& a, const glm::vec3& b)
+					{
+						m_Renderer2D->DrawLine(glm::vec3(worldTransform * glm::vec4(a, 1.0f)), glm::vec3(worldTransform * glm::vec4(b, 1.0f)), color, true);
+					};
+				const auto circle = [&](const glm::vec3& centre, const glm::vec3& a, const glm::vec3& b, float radius)
+					{
+						constexpr int kSegments = 32;
+						glm::vec3 previous = centre + a * radius;
+						for (int i = 1; i <= kSegments; i++)
+						{
+							const float angle = glm::two_pi<float>() * static_cast<float>(i) / kSegments;
+							const glm::vec3 next = centre + (a * std::cos(angle) + b * std::sin(angle)) * radius;
+							line(previous, next);
+							previous = next;
+						}
+					};
+				switch (s.EmitShape)
+				{
+					case Particles::Shape::Cone:
+					{
+						// One unit of each direction a particle can leave in.
+						const float angle = glm::radians(std::clamp(s.ConeAngle, 0.0f, 180.0f));
+						const float out = std::sin(angle), up = std::cos(angle);
+						if (planar)
+						{
+							line(-x * s.Radius, x * s.Radius);
+							line(-x * s.Radius, -x * s.Radius + glm::vec3(-out, up, 0.0f));
+							line(x * s.Radius, x * s.Radius + glm::vec3(out, up, 0.0f));
+							line(glm::vec3(0.0f), y);
+						}
+						else
+						{
+							circle(glm::vec3(0.0f), x, z, s.Radius);
+							circle(y * up, x, z, s.Radius + out);
+							for (const glm::vec3& side : { x, -x, z, -z })
+								line(side * s.Radius, side * (s.Radius + out) + y * up);
+						}
+						break;
+					}
+					case Particles::Shape::Sphere:
+					{
+						circle(glm::vec3(0.0f), x, y, s.Radius);
+						if (!planar)
+						{
+							circle(glm::vec3(0.0f), x, z, s.Radius);
+							circle(glm::vec3(0.0f), y, z, s.Radius);
+						}
+						break;
+					}
+					case Particles::Shape::Box:
+					{
+						const glm::vec3 half = s.BoxSize * 0.5f;
+						const float depth = planar ? 0.0f : half.z;
+						for (const float side : { -depth, depth })
+						{
+							line({ -half.x, -half.y, side }, { half.x, -half.y, side });
+							line({ half.x, -half.y, side }, { half.x, half.y, side });
+							line({ half.x, half.y, side }, { -half.x, half.y, side });
+							line({ -half.x, half.y, side }, { -half.x, -half.y, side });
+						}
+						for (const float cx : { -half.x, half.x })
+							for (const float cy : { -half.y, half.y })
+								line({ cx, cy, -depth }, { cx, cy, depth });
+						break;
+					}
+				}
+			}
+
 			if (m_ShowBoundingBoxes && selectedEntity.HasComponent<StaticMeshComponent>())
 			{
 				const auto& smc = selectedEntity.GetComponent<StaticMeshComponent>();

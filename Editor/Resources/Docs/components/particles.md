@@ -14,11 +14,11 @@ A system plays when the scene plays. Turn on **Preview In Editor** to watch it w
 
 3D particles are simulated on the GPU. 2D particles run on the CPU unless the project turns on [GPU 2D Particles](../editor/gpu-options). GPU systems share about a million particle slots; a system takes one to four times its Max Particles, more when its shortest and longest lifetime are far apart. When the buffers grow, some systems are missing for one frame. Past a million, the last systems are not drawn and the log says so.
 
-A 3D system whose longest lifetime is more than four times its shortest runs on the CPU instead: it does not collide, and a frame draws at most 50 000 such particles.
+A very large 3D system whose lifetimes are far apart (Max Particles times longest over shortest lifetime above 80 000) runs on the CPU instead: it does not collide, and a frame draws at most 50 000 such particles.
 
 ## Shape and start values
 
-**Shape** picks where particles start and which way they go: a **Cone** (angle from straight up, +Y), a **Sphere**, or a **Box**. **Lifetime**, **Speed**, **Size**, **Rotation** and **Angular Velocity** are each a minimum and a maximum; every particle takes a random value in between. **Start Color** is multiplied by the color over life; values above 1 glow when Bloom is on.
+**Shape** picks where particles start and which way they go: a **Cone** (angle from straight up, +Y), a **Sphere**, or a **Box**. The selected system's shape is drawn in the viewport in blue. **Lifetime**, **Speed**, **Size**, **Rotation** and **Angular Velocity** are each a minimum and a maximum; every particle takes a random value in between. **Start Color** is multiplied by the color over life; values above 1 glow when Bloom is on.
 
 ## Motion
 
@@ -45,12 +45,12 @@ A texture with **Tiles X** by **Tiles Y** frames (frame 0 is the top left) plays
 ## Renderer
 
 - **Render Mode**: **Billboard (3D)** draws camera-facing quads in the 3D scene; **Sprite (2D)** draws sprites in the 2D draw order, so **Sorting Layer** and **Order In Layer** apply.
-- **Blend**: Alpha, Additive or Premultiplied. 2D sprites always blend with alpha.
+- **Blend**: Alpha, Additive or Premultiplied, in 3D and in 2D.
 - **Soft Distance** (3D): particles fade out over this distance where they meet geometry, so there is no hard line.
 - **Seed**: the same seed gives the same particles every time.
 - **Play On Awake**: off, nothing is released until a script plays the system.
 
-3D particles are drawn after transparent meshes and do not sort against them: a particle behind a glass pane draws in front of it.
+3D particles are drawn after transparent meshes. A particle behind a glass pane is dimmed by the pane's opacity.
 
 ## From a script
 
@@ -62,6 +62,9 @@ sparks.Stop();            // stop releasing; the particles in the air finish the
 sparks.Pause();           // freeze everything; Play() resumes
 sparks.Clear();           // remove every particle
 sparks.EmissionRate = 80; // particles per second
+sparks.StartColor = new Vector4(4, 2, 0.5f, 1);
+sparks.Speed = new Vector2(2, 5);   // (min, max), like Size and Lifetime
+sparks.Gravity = new Vector3(0, -3, 0);
 ```
 
 `IsPlaying` is true while the system releases particles or has some in the air, and is not paused. `ParticleCount` is how many are alive. With **Play On Awake** off, nothing is released until `Play()`, but `Emit` works at once. A one-shot system that has ended starts again with `Play()`. See the API reference for [ParticleSystemComponent](../api/ParticleSystemComponent).

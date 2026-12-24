@@ -693,6 +693,33 @@ namespace Lux {
 	static float ParticleSystemComponent_GetEmissionRate(uint64_t entityID)          { return GetEntity(entityID).GetComponent<ParticleSystemComponent>().Settings.Rate; }
 	static void ParticleSystemComponent_SetEmissionRate(uint64_t entityID, float rate) { GetEntity(entityID).GetComponent<ParticleSystemComponent>().Settings.Rate = std::max(rate, 0.0f); }
 
+	static Particles::Settings& ParticleSettingsOf(uint64_t entityID) { return GetEntity(entityID).GetComponent<ParticleSystemComponent>().Settings; }
+
+	// A (min, max) pair from a script: finite, not below lowest, max not below min. Anything else is ignored.
+	static void SetParticleRange(Particles::Range& range, const glm::vec2& value, float lowest)
+	{
+		if (!std::isfinite(value.x) || !std::isfinite(value.y))
+			return;
+		range.Min = std::max(value.x, lowest);
+		range.Max = std::max(value.y, range.Min);
+	}
+
+	static void ParticleSystemComponent_GetLifetime(uint64_t entityID, glm::vec2* out) { const Particles::Range& r = ParticleSettingsOf(entityID).Lifetime; *out = { r.Min, r.Max }; }
+	static void ParticleSystemComponent_SetLifetime(uint64_t entityID, glm::vec2* in)  { SetParticleRange(ParticleSettingsOf(entityID).Lifetime, *in, 0.01f); }
+	static void ParticleSystemComponent_GetSpeed(uint64_t entityID, glm::vec2* out)    { const Particles::Range& r = ParticleSettingsOf(entityID).Speed; *out = { r.Min, r.Max }; }
+	static void ParticleSystemComponent_SetSpeed(uint64_t entityID, glm::vec2* in)     { SetParticleRange(ParticleSettingsOf(entityID).Speed, *in, -10000.0f); }
+	static void ParticleSystemComponent_GetSize(uint64_t entityID, glm::vec2* out)     { const Particles::Range& r = ParticleSettingsOf(entityID).Size; *out = { r.Min, r.Max }; }
+	static void ParticleSystemComponent_SetSize(uint64_t entityID, glm::vec2* in)      { SetParticleRange(ParticleSettingsOf(entityID).Size, *in, 0.0f); }
+	static void ParticleSystemComponent_GetStartColor(uint64_t entityID, glm::vec4* out) { *out = ParticleSettingsOf(entityID).StartColor; }
+	static void ParticleSystemComponent_SetStartColor(uint64_t entityID, glm::vec4* in)  { ParticleSettingsOf(entityID).StartColor = *in; }
+	static void ParticleSystemComponent_GetGravity(uint64_t entityID, glm::vec3* out)  { *out = ParticleSettingsOf(entityID).Gravity; }
+	static void ParticleSystemComponent_SetGravity(uint64_t entityID, glm::vec3* in)   { if (std::isfinite(in->x) && std::isfinite(in->y) && std::isfinite(in->z)) ParticleSettingsOf(entityID).Gravity = *in; }
+	static int32_t ParticleSystemComponent_GetMaxParticles(uint64_t entityID)          { return static_cast<int32_t>(ParticleSettingsOf(entityID).MaxParticles); }
+	static void ParticleSystemComponent_SetMaxParticles(uint64_t entityID, int32_t count)
+	{
+		ParticleSettingsOf(entityID).MaxParticles = static_cast<uint32_t>(std::clamp(count, 1, static_cast<int32_t>(Particles::Settings::HardMaxParticles)));
+	}
+
 	#pragma endregion
 
 	#pragma region SpriteAnimatorComponent
@@ -1568,6 +1595,18 @@ namespace Lux {
 		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_SetLooping);
 		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_GetEmissionRate);
 		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_SetEmissionRate);
+		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_GetLifetime);
+		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_SetLifetime);
+		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_GetSpeed);
+		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_SetSpeed);
+		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_GetSize);
+		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_SetSize);
+		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_GetStartColor);
+		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_SetStartColor);
+		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_GetGravity);
+		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_SetGravity);
+		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_GetMaxParticles);
+		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_SetMaxParticles);
 		LUX_ADD_ENTITY_CALL(SpriteAnimatorComponent_Play);
 		LUX_ADD_ENTITY_CALL(SpriteAnimatorComponent_Stop);
 		LUX_ADD_ENTITY_CALL(SpriteAnimatorComponent_GetClip);

@@ -219,6 +219,48 @@ namespace Lux
 			get => InternalCalls.ParticleSystemComponent_GetEmissionRate(Entity.ID);
 			set => InternalCalls.ParticleSystemComponent_SetEmissionRate(Entity.ID, value);
 		}
+
+		/// <summary>Acceleration in units per second squared.</summary>
+		public Vector3 Gravity
+		{
+			get { Vector3 v; InternalCalls.ParticleSystemComponent_GetGravity(Entity.ID, &v); return v; }
+			set { InternalCalls.ParticleSystemComponent_SetGravity(Entity.ID, &value); }
+		}
+
+		/// <summary>Seconds a particle lives, as (min, max); each takes a random value in between. Changing it starts a 3D system over.</summary>
+		public Vector2 Lifetime
+		{
+			get { Vector2 v; InternalCalls.ParticleSystemComponent_GetLifetime(Entity.ID, &v); return v; }
+			set { InternalCalls.ParticleSystemComponent_SetLifetime(Entity.ID, &value); }
+		}
+
+		/// <summary>Start size in units, as (min, max).</summary>
+		public Vector2 Size
+		{
+			get { Vector2 v; InternalCalls.ParticleSystemComponent_GetSize(Entity.ID, &v); return v; }
+			set { InternalCalls.ParticleSystemComponent_SetSize(Entity.ID, &value); }
+		}
+
+		/// <summary>Start speed in units per second, as (min, max).</summary>
+		public Vector2 Speed
+		{
+			get { Vector2 v; InternalCalls.ParticleSystemComponent_GetSpeed(Entity.ID, &v); return v; }
+			set { InternalCalls.ParticleSystemComponent_SetSpeed(Entity.ID, &value); }
+		}
+
+		/// <summary>Color (RGBA) multiplied by the color over life; above 1 glows with Bloom.</summary>
+		public Vector4 StartColor
+		{
+			get { Vector4 v; InternalCalls.ParticleSystemComponent_GetStartColor(Entity.ID, &v); return v; }
+			set { InternalCalls.ParticleSystemComponent_SetStartColor(Entity.ID, &value); }
+		}
+
+		/// <summary>The most particles alive at once; releases past it are dropped. Changing it starts a 3D system over.</summary>
+		public int MaxParticles
+		{
+			get => InternalCalls.ParticleSystemComponent_GetMaxParticles(Entity.ID);
+			set => InternalCalls.ParticleSystemComponent_SetMaxParticles(Entity.ID, value);
+		}
 	}
 
 	/// <summary>Draws a circle or ring (2D).</summary>

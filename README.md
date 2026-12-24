@@ -20,7 +20,7 @@ A C++20, Vulkan-only 3D game engine and editor for **Windows and Linux**. It sta
 | 🟡 | **C# scripting** | Hot reload and most of the common API. No input actions or save games yet |
 | 🟡 | **Audio** | Sound editor, mixer, acoustics, music and dialogue. Not verified on native Linux |
 | 🟡 | **Animation** | Skeletal animation is basic and due for a rebuild. Not verified on native Linux |
-| 🟡 | **Particles** | GPU particles in 3D with collision against what is on screen; 2D on the CPU or, as an option, the GPU. No trails or lighting yet |
+| 🟡 | **Particles** | GPU particles in 3D with collision against what is on screen; 2D on the CPU or, as an option, the GPU; alpha and additive in both; controlled from C#. No trails or lighting yet |
 | 🟡 | **2D** | Sprites, animation, tilemaps and 2D physics. No 2D lighting yet |
 | 🟡 | **Game export** | One folder to ship, no compiler needed. Icon and splash screen are Windows only |
 | ❌ | **Terrain** | A new terrain system is planned |
