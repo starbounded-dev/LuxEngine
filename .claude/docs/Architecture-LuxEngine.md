@@ -2861,6 +2861,13 @@ at 0.25 s), `Emit`, `Prewarm`, `Fill` (the 48-byte `Instance`s the renderer draw
 color, UV rectangle; 3D alpha systems sort far to near, 2D systems draw older first, additive is unsorted). The same
 settings, seed and elapsed time always give the same particles.
 
+**Particle graph** (`Particles/ParticleGraph.{h,cpp}`, asset `.lpgraph`, `AssetType::ParticleGraph`, YAML in files and asset
+packs): nodes compile to register programs (at most 32 instructions each: rate, spawn, motion, look) that `Particles::Run` and
+`Include/GLSL/ParticleGraph.glslh` interpret, so no shader is generated and exported games need nothing extra. **Edit the two
+interpreters together** (same opcodes, hash and noise). `State::Program` is set by `Scene::GetOrCreateParticleState`; rate and
+spawn run on the CPU, motion and look also in the particle shaders from the GPU header (`GPUHeaderSize`). The editor document is
+`Editor/Source/Panels/NodeCanvas/ParticleGraphDocument.cpp`; it edits the loaded asset directly.
+
 `ParticleSystemComponent` (`Components.h`) holds the `Settings`, a texture, a seed, `PlayOnAwake`, `PreviewInEditor` and the
 2D sorting layer and order. The live `State` lives in `Scene::m_ParticleStates` keyed by entity UUID: never saved, never
 copied (Play starts from the edit scene's copy and so from nothing), erased with the entity and cleared by `OnRuntimeStop`.

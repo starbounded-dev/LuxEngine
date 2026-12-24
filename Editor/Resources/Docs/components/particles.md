@@ -41,13 +41,32 @@ Particles do not push objects back. A very fast particle can cross a very thin w
 
 **Open Particle Editor** on the component (or **View > Particle Editor**) opens a panel for the selected system. With **Preview** on, the system plays in the editor without pressing Play: **Pause** and **Play** freeze and resume it, **Restart** starts it over, **Step** moves it one frame while paused, **Clear** removes the particles in the air. It shows how many particles are alive against Max Particles, how far into its duration the system is, and how many releases were dropped because the limit was reached. The panel holds the over-life curves and gradient with more room; the inspector keeps every other setting.
 
+## Particle graph
+
+A **particle graph** (`.lpgraph`) drives particles with math and noise, for effects the settings above cannot make: turbulence, swirls, pulsing emitters, colors that depend on speed. Make one with **New Graph** in the Particle Editor, or **New > Particle Graph** in the Content Browser, and set it as the component's **Graph**. **Open Graph** shows it in the Node Canvas; the particles follow while you edit.
+
+The **Particle Output** node has two kinds of pins. Only connected ones change anything.
+
+| Pin | What it does |
+|---|---|
+| Spawn Rate x | Multiplies Rate, read every step |
+| Spawn Offset, Spawn Velocity + | Added when a particle is born, in the emitter's axes |
+| Lifetime 0-1 | Picks the lifetime between the Lifetime minimum (0) and maximum (1) |
+| Spawn Size x | Multiplies the start size |
+| Acceleration | Added to the velocity during the particle's life |
+| Size x, Color x | Multiply size and color over its life |
+
+Inputs are the particle's **Age**, **Life 0-1**, **Lifetime**, **Position**, **Velocity** and **Random** (a fixed number per particle), and the emitter's **Time**. **Noise** gives smooth noise from -1 to 1 on x, y and z at a point; connect it to Acceleration for turbulence. Right-click or press Space to add a node. Each stage (spawn rate, birth, motion, look) holds at most 32 values.
+
+The sample scene **ParticlesPhysicsGraph** has mesh particles bouncing on colliders and a graph of swirling sparks.
+
 ## Texture sheet
 
 A texture with **Tiles X** by **Tiles Y** frames (frame 0 is the top left) plays over each particle's life (**Cycles** times) or picks a random frame per particle.
 
 ## Renderer
 
-- **Render Mode**: **Mesh (3D)** draws a static mesh for each particle (**Mesh**, **Roughness**, **Metalness**), lit and shadowed like the scene, with ambient occlusion; particles tumble with Rotation and Angular Velocity, Size scales the mesh and color above 1 glows. Mesh particles are opaque, cast no shadow and the path tracer does not show them. **Billboard (3D)** draws camera-facing quads in the 3D scene; **Sprite (2D)** draws sprites in the 2D draw order, so **Sorting Layer** and **Order In Layer** apply.
+- **Render Mode**: **Mesh (3D)** draws a static mesh for each particle (**Mesh**, **Roughness**, **Metalness**), lit and shadowed like the scene, with ambient occlusion; particles tumble with Rotation and Angular Velocity, Size scales the mesh and color above 1 glows. Mesh particles are opaque and cast the sun's shadow; they cast no shadow from spot or point lights, and the path tracer does not show them. **Billboard (3D)** draws camera-facing quads in the 3D scene; **Sprite (2D)** draws sprites in the 2D draw order, so **Sorting Layer** and **Order In Layer** apply.
 - **Blend**: Alpha, Additive or Premultiplied, in 3D and in 2D.
 - **Soft Distance** (3D): particles fade out over this distance where they meet geometry, so there is no hard line.
 - **Seed**: the same seed gives the same particles every time.
