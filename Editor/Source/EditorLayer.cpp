@@ -663,6 +663,7 @@ namespace Lux {
 		{
 			PushUndoCommand(label, std::move(undo), std::move(redo));
 		});
+		soundEditorPanel->SetOpenGraphCallback(openGraph);
 		auto openSoundEditor = [this, soundEditorPanel](AssetHandle soundHandle) mutable
 		{
 			soundEditorPanel->OpenSound(soundHandle);

@@ -5,6 +5,7 @@
 #include "NodeCanvasPanel.h"
 #include "AnimationGraphDocument.h"
 #include "ParticleGraphDocument.h"
+#include "SoundGraphDocument.h"
 
 #include "Panels/ContentBrowserPanel.h"
 #include "Panels/MaterialEditor/MaterialGraphDocument.h"
@@ -31,6 +32,7 @@ namespace Lux
 			{ AssetType::Material, MaterialGraphDocument::MakeFactory },
 			{ AssetType::AnimationGraph, AnimationGraphDocument::MakeFactory },
 			{ AssetType::ParticleGraph, ParticleGraphDocument::MakeFactory },
+			{ AssetType::Sound, SoundGraphDocument::MakeFactory },
 		};
 	}
 
