@@ -222,3 +222,28 @@ Entities:
       ConeAngle: 180
       Blend: 1
       Graph: Particles/Turbulence.lpgraph
+  - Entity: 990011
+    TagComponent:
+      Tag: TrailSparks
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [1, 0.1, 1]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    ParticleSystemComponent:
+      PreviewInEditor: true
+      Rate: 40
+      MaxParticles: 400
+      Lifetime: [1.2, 1.8]
+      Speed: [3.5, 5]
+      Size: [0.05, 0.08]
+      Gravity: [0, -6, 0]
+      ConeAngle: 25
+      StartColor: [4, 2.2, 0.6, 1]
+      Blend: 1
+      RenderMode: 0
+      TrailLength: 0.25
+      Collision: true
+      Bounce: 0.5

@@ -2523,10 +2523,26 @@ namespace Lux {
 					passSpec.Pipeline = Pipeline::Create(spec);
 					m_ParticleShadowPasses[cascade] = RenderPass::Create(passSpec);
 					m_ParticleShadowPasses[cascade]->SetInput("ShadowData", m_UBSShadow);
+					m_ParticleShadowPasses[cascade]->SetInput("SpotShadowData", m_UBSSpotShadow);
 					m_ParticleShadowPasses[cascade]->SetInput("ParticleRecords", m_ParticleRecords);
 					m_ParticleShadowPasses[cascade]->SetInput("ParticleState", m_ParticleState);
 					LUX_CORE_VERIFY(m_ParticleShadowPasses[cascade]->Validate());
 					m_ParticleShadowPasses[cascade]->Bake();
+				}
+				{
+					PipelineSpecification spec = m_SpotShadowDynamicPass->GetPipeline()->GetSpecification();
+					spec.DebugName = "ParticleSpotShadows";
+					spec.Shader = shadowShader;
+					RenderPassSpecification passSpec;
+					passSpec.DebugName = "ParticleSpotShadowPass";
+					passSpec.Pipeline = Pipeline::Create(spec);
+					m_ParticleSpotShadowPass = RenderPass::Create(passSpec);
+					m_ParticleSpotShadowPass->SetInput("ShadowData", m_UBSShadow);
+					m_ParticleSpotShadowPass->SetInput("SpotShadowData", m_UBSSpotShadow);
+					m_ParticleSpotShadowPass->SetInput("ParticleRecords", m_ParticleRecords);
+					m_ParticleSpotShadowPass->SetInput("ParticleState", m_ParticleState);
+					LUX_CORE_VERIFY(m_ParticleSpotShadowPass->Validate());
+					m_ParticleSpotShadowPass->Bake();
 				}
 
 				VertexBufferLayout instanceLayout = {
@@ -4839,6 +4855,10 @@ namespace Lux {
 			&& (!executable || std::any_of(m_ParticleDraws.begin(), m_ParticleDraws.end(), [](const ParticleDraw& draw) { return draw.MeshSource != nullptr; })))
 			addPass("Particle Shadows", directionalShadowOutputs, directionalShadowOutputs, RenderGraph::PassFlags::Graphics, makeExecute(&SceneRenderer::ParticleShadowPass));
 
+		if (particlesActive && m_ParticleSpotShadowPass
+			&& (!executable || (m_SpotShadowCount > 0 && HasMeshParticles())))
+			addPass("Particle Spot Shadows", spotShadowOutputs, spotShadowOutputs, RenderGraph::PassFlags::Graphics, makeExecute(&SceneRenderer::ParticleSpotShadowPass));
+
 		// Scene color first so the image the G-buffer borrows for emission keeps its own name.
 		std::vector<RenderGraph::ResourceHandle> sceneColorOutputs = addFramebufferResources("SceneColor", m_SceneColorFramebuffer);
 		std::vector<RenderGraph::ResourceHandle> gbufferOutputs = addFramebufferResources("GBuffer", m_GeometryPassFramebuffer);
@@ -5937,6 +5957,7 @@ namespace Lux {
 			repairPassIfStale(m_ParticleMeshPass, "ParticleMeshes");
 		for (auto& pass : m_ParticleShadowPasses)
 			repairPassIfStale(pass, "ParticleShadows");
+		repairPassIfStale(m_ParticleSpotShadowPass, "ParticleSpotShadows");
 			repairPassIfStale(m_AOCompositePass, "AO-Composite");
 			repairPassIfStale(m_SSRCompositePass, "SSR-Composite");
 			repairPassIfStale(m_SkyboxPass, "Skybox");
@@ -9666,6 +9687,11 @@ namespace Lux {
 			return;
 		}
 
+		// Mesh particles are drawn over the atlas later (ParticleSpotShadowPass), so they count as moving casters.
+		const bool particleCasters = ParticlesCastSpotShadows();
+		if (particleCasters || std::exchange(m_ParticleSpotShadowsDrawn, false))
+			m_SpotShadowMapNeedsRender = true;
+
 		if (m_SpotShadowMapCacheValid && !m_SpotShadowMapNeedsRender)
 			return;
 
@@ -9763,7 +9789,7 @@ namespace Lux {
 		};
 
 		// Same rule as the directional cascades: no dynamic casters, no copy.
-		const bool hasDynamicCasters = hasShadowCasters(false);
+		const bool hasDynamicCasters = particleCasters || hasShadowCasters(false);
 		if (!m_StaticSpotShadowMapCacheValid)
 		{
 			const Ref<RenderPass>& staticPass = hasDynamicCasters ? m_SpotShadowStaticCachePass : m_SpotShadowMapPass;
@@ -11084,7 +11110,9 @@ namespace Lux {
 		draw.Overlay = overlay;
 		if (batch.GPU)
 		{
-			const uint32_t size = Particles::GPUHeaderSize + static_cast<uint32_t>(batch.GPU->Records.size()) * 3;
+			// 3 vec4 a slot, and the path history of a system with trails (ParticleRecords.glslh).
+			const uint32_t perSlot = 3 + (batch.Header[35].w > 0.0f ? Particles::TrailPoints : 0);
+			const uint32_t size = Particles::GPUHeaderSize + static_cast<uint32_t>(batch.GPU->Records.size()) * perSlot;
 			m_ParticleRecordsNeeded += size;
 			if (m_ParticleRecordCursor + size > m_ParticleRecordCapacity)
 			{
@@ -11116,6 +11144,8 @@ namespace Lux {
 		draw.SoftDistance = batch.SoftDistance;
 		draw.FirstInstance = batch.GPU ? 0u : static_cast<uint32_t>(m_ParticleInstances.size());
 		draw.InstanceCount = batch.GPU ? batch.GPU->InWindow : static_cast<uint32_t>(count);
+		if (batch.GPU && !draw.MeshSource)
+			draw.InstanceCount *= 1 + static_cast<uint32_t>(batch.Header[35].w); // the trail's segments, then the particle
 		// A 2D system without a texture draws solid quads, like Renderer2D's; a 3D one draws soft dots.
 		const Ref<Texture2D> batchTexture = batch.Texture || !overlay ? batch.Texture : Renderer::GetWhiteTexture();
 		if (batchTexture)
@@ -11202,11 +11232,56 @@ namespace Lux {
 			});
 	}
 
+	bool SceneRenderer::HasMeshParticles() const
+	{
+		return std::ranges::any_of(m_ParticleDraws, [](const ParticleDraw& draw) { return draw.MeshSource && draw.GPU; });
+	}
+
 	bool SceneRenderer::ParticlesCastShadows() const
 	{
 		const auto& dirLight = m_SceneData.SceneLightEnvironment.DirectionalLights[0];
-		return m_ParticleShadowPasses[0] && dirLight.Intensity > 0.0f && dirLight.CastShadows
-			&& std::ranges::any_of(m_ParticleDraws, [](const ParticleDraw& draw) { return draw.MeshSource && draw.GPU; });
+		return m_ParticleShadowPasses[0] && dirLight.Intensity > 0.0f && dirLight.CastShadows && HasMeshParticles();
+	}
+
+	bool SceneRenderer::ParticlesCastSpotShadows() const
+	{
+		return m_ParticleSpotShadowPass && m_SpotShadowCount > 0 && HasMeshParticles();
+	}
+
+	// Every mesh particle into the bound shadow target: a cascade, or -1 - an atlas tile (ParticleShadow.glsl).
+	void SceneRenderer::DrawParticleShadowCasters(float target)
+	{
+		for (const ParticleDraw& draw : m_ParticleDraws)
+		{
+			if (!draw.MeshSource || !draw.GPU)
+				continue;
+			const auto& submeshes = draw.MeshSource->GetSubmeshes();
+			for (uint32_t index : draw.Submeshes)
+			{
+				if (index >= submeshes.size())
+					continue;
+				const Submesh& submesh = submeshes[index];
+				std::array<glm::vec4, 4> constants{};
+				constants[0] = { static_cast<float>(draw.RegionBase), static_cast<float>((draw.GPU->Written - draw.GPU->InWindow) % draw.GPU->Records.size()), static_cast<float>(draw.GPU->Records.size()), target };
+				const glm::mat4 rows = glm::transpose(submesh.Transform);
+				for (int i = 0; i < 3; i++)
+					constants[1 + i] = rows[i];
+				Renderer::Submit([commandBuffer = m_CommandBuffer, source = draw.MeshSource, constants,
+					indexCount = submesh.IndexCount, firstIndex = submesh.BaseIndex, vertexOffset = submesh.BaseVertex, instances = draw.InstanceCount]() mutable
+					{
+						Renderer::IndexedDraw mesh;
+						mesh.Vertices = source->GetVertexBuffer().Raw();
+						mesh.Indices = source->GetIndexBuffer().Raw();
+						mesh.Constants = constants.data();
+						mesh.ConstantsSize = sizeof(constants);
+						mesh.IndexCount = indexCount;
+						mesh.FirstIndex = firstIndex;
+						mesh.VertexOffset = static_cast<int32_t>(vertexOffset);
+						mesh.InstanceCount = instances;
+						Renderer::RT_DrawIndexed(*commandBuffer, mesh);
+					});
+			}
+		}
 	}
 
 	void SceneRenderer::ParticleShadowPass()
@@ -11219,42 +11294,33 @@ namespace Lux {
 		for (uint32_t cascade = 0; cascade < cascades; cascade++)
 		{
 			Renderer::BeginRenderPass(m_CommandBuffer, m_ParticleShadowPasses[cascade], /*explicitClear=*/false);
-			for (const ParticleDraw& draw : m_ParticleDraws)
-			{
-				if (!draw.MeshSource || !draw.GPU)
-					continue;
-				const auto& submeshes = draw.MeshSource->GetSubmeshes();
-				for (uint32_t index : draw.Submeshes)
-				{
-					if (index >= submeshes.size())
-						continue;
-					const Submesh& submesh = submeshes[index];
-					std::array<glm::vec4, 4> constants{};
-					constants[0] = { static_cast<float>(draw.RegionBase), static_cast<float>((draw.GPU->Written - draw.GPU->InWindow) % draw.GPU->Records.size()), static_cast<float>(draw.GPU->Records.size()), static_cast<float>(cascade) };
-					const glm::mat4 rows = glm::transpose(submesh.Transform);
-					for (int i = 0; i < 3; i++)
-						constants[1 + i] = rows[i];
-					Renderer::Submit([commandBuffer = m_CommandBuffer, source = draw.MeshSource, constants,
-						indexCount = submesh.IndexCount, firstIndex = submesh.BaseIndex, vertexOffset = submesh.BaseVertex, instances = draw.InstanceCount]() mutable
-						{
-							Renderer::IndexedDraw mesh;
-							mesh.Vertices = source->GetVertexBuffer().Raw();
-							mesh.Indices = source->GetIndexBuffer().Raw();
-							mesh.Constants = constants.data();
-							mesh.ConstantsSize = sizeof(constants);
-							mesh.IndexCount = indexCount;
-							mesh.FirstIndex = firstIndex;
-							mesh.VertexOffset = static_cast<int32_t>(vertexOffset);
-							mesh.InstanceCount = instances;
-							Renderer::RT_DrawIndexed(*commandBuffer, mesh);
-						});
-				}
-			}
+			DrawParticleShadowCasters(static_cast<float>(cascade));
 			Renderer::EndRenderPass(m_CommandBuffer);
 			m_ShadowMapStaticOnlyCascades &= ~(1u << cascade);
 		}
 		EndProfiledGPU();
 		m_ParticleShadowsDrawn = true;
+	}
+
+	void SceneRenderer::ParticleSpotShadowPass()
+	{
+		ScopedCPUProfile cpuProfile(*this, "ParticleSpotShadowPass");
+		if (!ParticlesCastSpotShadows())
+			return;
+		BeginProfiledGPU("ParticleSpotShadowPass");
+		Renderer::BeginRenderPass(m_CommandBuffer, m_ParticleSpotShadowPass, /*explicitClear=*/false);
+		// shortcut: every particle into every tile; cull by each light's reach if many shadowed lights make this show.
+		for (uint32_t tile = 0; tile < m_SpotShadowCount; tile++)
+		{
+			Renderer::SetViewport(m_CommandBuffer, (tile % m_SpotShadowAtlasGridSize) * m_SpotShadowTileSize, (tile / m_SpotShadowAtlasGridSize) * m_SpotShadowTileSize,
+				m_SpotShadowTileSize, m_SpotShadowTileSize);
+			DrawParticleShadowCasters(-1.0f - static_cast<float>(tile));
+		}
+		Renderer::SetViewport(m_CommandBuffer, 0, 0, m_SpotShadowMapSize, m_SpotShadowMapSize);
+		Renderer::EndRenderPass(m_CommandBuffer);
+		m_SpotShadowMapHoldsStaticOnly = false;
+		EndProfiledGPU();
+		m_ParticleSpotShadowsDrawn = true;
 	}
 
 	void SceneRenderer::ParticleMeshPass()

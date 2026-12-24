@@ -4443,6 +4443,8 @@ namespace Lux {
 					changed |= ImGuiEx::Property("Roughness", s.MeshRoughness, 0.01f, 0.05f, 1.0f);
 					changed |= ImGuiEx::Property("Metalness", s.MeshMetalness, 0.01f, 0.0f, 1.0f);
 				}
+				if (s.Mode != RenderMode::Mesh)
+					changed |= ImGuiEx::Property("Trail Length", s.TrailLength, 0.01f, 0.0f, 10.0f, "Seconds of its path drawn behind each particle, narrowing to the tail. 0 is no trail.");
 				AssetHandle graph = first.Graph;
 				if (ImGuiEx::PropertyAssetReference<Particles::Graph>("Graph", graph, "A particle graph (math and noise nodes). Open it from the Particle Editor."))
 				{

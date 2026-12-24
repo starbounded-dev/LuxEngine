@@ -2304,6 +2304,36 @@ namespace {
 			Check(cold.Count() == 0 && warm.Count() >= 18 && warm.Count() <= 22, std::format("particles: prewarm plays one duration first (cold {}, prewarmed {})", cold.Count(), warm.Count()));
 		}
 
+		// A 2D trail: the path is drawn as segments behind the particle, and a GPU system says how many in its header.
+		{
+			Settings settings;
+			settings.Mode = RenderMode::Sprite2D;
+			settings.Rate = 0.0f;
+			settings.Gravity = glm::vec3(0.0f);
+			settings.Lifetime = { 5.0f, 5.0f };
+			settings.Speed = { 6.0f, 6.0f };
+			settings.ConeAngle = 0.0f;
+			settings.TrailLength = 0.5f;
+			const TrailShape shape = GetTrailShape(settings);
+			Check(shape.Segments > 1 && shape.Segments < TrailPoints && shape.Interval * (shape.Segments - 1) >= 30,
+				std::format("particles: a half-second trail covers 30 steps within its points ({} x {})", shape.Interval, shape.Segments));
+			State state = MakeState(1);
+			Emit(state, settings, origin, 1);
+			RunParticles(state, settings, origin, 1.0f);
+			std::vector<Instance> instances;
+			Fill(state, settings, origin, glm::vec3(0.0f), instances);
+			float length = 0.0f;
+			for (size_t i = 0; i + 1 < instances.size(); i++)
+				length += instances[i].Size.x;
+			Check(instances.size() == shape.Segments + 1 && length > 2.8f && length < 3.6f,
+				std::format("particles: the trail is about 3 units long ({} instances, {:.2f})", instances.size(), length));
+			settings.TrailLength = 0.0f;
+			RunParticles(state, settings, origin, 0.1f);
+			instances.clear();
+			Fill(state, settings, origin, glm::vec3(0.0f), instances);
+			Check(instances.size() == 1 && state.Trail.empty(), "particles: without a trail only the particle is drawn");
+		}
+
 		// World space leaves particles behind a moving emitter; local space carries them along.
 		{
 			Settings settings = base;
@@ -2506,6 +2536,7 @@ namespace {
 		s.FrameCycles = 2.0f;
 		s.BlendMode = Blend::Additive;
 		s.SoftDistance = 1.25f;
+		s.TrailLength = 0.5f;
 		s.MeshRoughness = 0.25f;
 		s.MeshMetalness = 0.75f;
 		s.Collision = true;
