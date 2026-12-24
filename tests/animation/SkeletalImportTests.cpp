@@ -281,6 +281,138 @@ static void CheckCompression(const std::filesystem::path& folder, const std::fil
 	CHECK(Load(emptyBack, Save(empty, out / "empty.lanim")) && emptyBack->GetTracks().empty());
 }
 
+static AnimationMotion One(const Ref<Animation>& clip) { return { { clip, 1.0f } }; }
+
+// Playback faults the first version had, then blend spaces and layers.
+static void CheckBlending()
+{
+	Ref<Skeleton> skeleton = Ref<Skeleton>::Create();
+	skeleton->AddBone("Root", Skeleton::NullIndex, glm::vec3(0.0f), glm::quat(1, 0, 0, 0), glm::vec3(1.0f));
+	skeleton->AddBone("Arm", 0, glm::vec3(0.0f, 1.0f, 0.0f), glm::quat(1, 0, 0, 0), glm::vec3(1.0f));
+	skeleton->CalculateDerivedData();
+	const auto make = [](float duration, float a, float b, float armA = 0.0f, float armB = 0.0f)
+	{
+		Ref<Animation> clip = Ref<Animation>::Create();
+		clip->SetDuration(duration);
+		BoneTrack root;
+		root.Translations = { { 0.0f, glm::vec3(a, 0, 0) }, { duration, glm::vec3(b, 0, 0) } };
+		BoneTrack arm;
+		arm.BoneIndex = 1;
+		arm.Translations = { { 0.0f, glm::vec3(armA, 1, 0) }, { duration, glm::vec3(armB, 1, 0) } };
+		clip->GetTracksMutable() = { root, arm };
+		return clip;
+	};
+	Ref<Animation> jump = make(1.0f, 0.0f, 10.0f), idle = make(1.0f, 0.0f, 0.0f), still = make(1.0f, 10.0f, 10.0f);
+	AnimatorSettings settings;
+	const auto x = [](const AnimatorState& s) { return s.ModelPose[0][3][0]; };
+	{ // a finished one-shot fading out must not wrap back to its first frame
+		AnimatorState s; ResetAnimator(s, 1.0f, true);
+		AnimatorSettings once; once.Loop = false;
+		AdvanceAnimator(s, once, *skeleton, One(jump), 0.0f);
+		StartCrossFade(s, 1.0f);
+		AdvanceAnimator(s, settings, *skeleton, One(idle), 0.01f);
+		CHECK(x(s) > 9.0f);
+	}
+	{ // interrupting a fade must not snap
+		AnimatorState s; ResetAnimator(s, 0.0f, true);
+		AdvanceAnimator(s, settings, *skeleton, One(still), 0.0f);
+		StartCrossFade(s, 1.0f);
+		AdvanceAnimator(s, settings, *skeleton, One(idle), 0.5f);
+		const float before = x(s);
+		StartCrossFade(s, 1.0f);
+		AdvanceAnimator(s, settings, *skeleton, One(idle), 0.001f);
+		CHECK(std::abs(x(s) - before) < 0.1f);
+	}
+	{ // root motion during a fade between two standing clips must not move the entity
+		AnimatorState s; ResetAnimator(s, 0.0f, true);
+		AnimatorSettings root; root.RootBone = 0;
+		AdvanceAnimator(s, root, *skeleton, One(still), 0.01f);
+		StartCrossFade(s, 1.0f);
+		float moved = 0.0f;
+		for (int i = 0; i < 20; i++)
+			moved += AdvanceAnimator(s, root, *skeleton, One(idle), 0.05f).x;
+		CHECK(std::abs(moved) < 0.01f);
+	}
+	{ // an exit time near the end of a loop must not be stepped over
+		AnimationGraph graph;
+		graph.States = { { "A", 1, 1.0f, true }, { "B", 2, 1.0f, true } };
+		graph.Transitions.push_back({ 0, 1, 0.1f, 1.0f, {} });
+		CHECK(graph.Validate());
+		AnimationGraphRuntime runtime; ResetGraph(graph, runtime);
+		CHECK(!UpdateGraph(graph, runtime, 0.9f).Transitioned);
+		CHECK(UpdateGraph(graph, runtime, 0.1f, true).Transitioned);
+	}
+	{ // a blend space picks the points around the value and stays in phase
+		AnimationGraph graph;
+		graph.Parameters = { { "Speed", AnimationParameterType::Float, 0.5f } };
+		AnimationGraphState move{ "Move" };
+		move.BlendParameter = "Speed";
+		move.Blend = { { 3, 2.0f }, { 1, 0.0f }, { 2, 1.0f } };
+		graph.States = { move };
+		CHECK(graph.Validate());
+		std::vector<float> values = { 0.5f };
+		auto clips = GetStateClips(graph.States[0], values);
+		CHECK(clips.size() == 2 && clips[0].first == 1 && clips[1].first == 2 && Near(clips[0].second, 0.5f));
+		values[0] = 9.0f;
+		clips = GetStateClips(graph.States[0], values);
+		CHECK(clips.size() == 1 && clips[0].first == 3 && clips[0].second == 1.0f);
+		CHECK(GetGraphClips(graph).size() == 3);
+		graph.Parameters[0].Type = AnimationParameterType::Bool;
+		CHECK(!graph.Validate());
+
+		Ref<Animation> walk = make(1.0f, 0.0f, 1.0f), run = make(0.5f, 0.0f, 2.0f);
+		AnimatorState s; ResetAnimator(s, 0.0f, true);
+		AnimatorSettings root; root.RootBone = 0;
+		const AnimationMotion mix = { { walk, 0.5f }, { run, 0.5f } };
+		CHECK(Near(GetMotionDuration(mix), 0.75f));
+		float moved = 0.0f;
+		for (int i = 0; i < 30; i++)
+			moved += AdvanceAnimator(s, root, *skeleton, mix, 0.05f).x;
+		CHECK(Near(moved, 3.0f, 1e-3f)); // two loops of the mean travel, 1.5
+		CHECK(Near(x(s), 0.0f)); // the root motion is out of the pose
+	}
+	{ // a masked layer replaces only its bones; an additive one adds its change from its first frame
+		Ref<Animation> wave = make(1.0f, 7.0f, 7.0f, 1.0f, 3.0f);
+		AnimatorState s; ResetAnimator(s, 0.5f, false);
+		AnimatorLayerInput layer;
+		layer.Motion = One(wave);
+		layer.Mask = MakeBoneMask(*skeleton, { "Arm" });
+		CHECK(layer.Mask.size() == 2 && layer.Mask[0] == 0.0f && layer.Mask[1] == 1.0f);
+		AdvanceAnimator(s, settings, *skeleton, One(idle), 0.0f, { layer });
+		s.Layers[0].Time = 0.5f;
+		AdvanceAnimator(s, settings, *skeleton, One(idle), 0.0f, { layer });
+		CHECK(Near(x(s), 0.0f) && Near(s.ModelPose[1][3][0], 2.0f));
+		layer.Weight = 0.5f;
+		AdvanceAnimator(s, settings, *skeleton, One(idle), 0.0f, { layer });
+		CHECK(Near(s.ModelPose[1][3][0], 1.0f));
+		layer.Weight = 1.0f;
+		layer.Additive = true;
+		AdvanceAnimator(s, settings, *skeleton, One(idle), 0.0f, { layer });
+		CHECK(Near(s.ModelPose[1][3][0], 1.0f)); // 2 at half way, 1 at the first frame
+		layer.Motion.clear(); // an empty state contributes nothing
+		AdvanceAnimator(s, settings, *skeleton, One(idle), 0.0f, { layer });
+		CHECK(Near(s.ModelPose[1][3][0], 0.0f));
+	}
+	{ // layers have their own state and share the parameters; a trigger reaches all of them before it clears
+		AnimationGraph graph;
+		graph.Parameters = { { "Hit", AnimationParameterType::Trigger, 0.0f } };
+		graph.States = { { "A", 1 }, { "B", 2 } };
+		graph.Transitions.push_back({ 0, 1, 0.1f, -1.0f, { { "Hit", AnimationConditionOp::Triggered } } });
+		AnimationGraphLayer upper;
+		upper.Name = "Upper";
+		upper.States = { { "None" }, { "Flinch", 3, 1.0f, false } };
+		upper.Transitions = graph.Transitions;
+		graph.Layers = { upper };
+		CHECK(graph.Validate());
+		AnimationGraphRuntime runtime; ResetGraph(graph, runtime);
+		CHECK(SetGraphTrigger(graph, runtime, "Hit"));
+		std::vector<AnimationGraphStep> steps;
+		UpdateGraph(graph, runtime, { {}, {} }, steps);
+		CHECK(runtime.CurrentState == 1 && runtime.LayerStates[0] == 1 && runtime.Values[0] == 0.0f);
+		CHECK(steps.size() == 2 && steps[1].Transitioned);
+	}
+}
+
 // A3: the state machine's logic (parameters, conditions, exit time, Any, triggers). Built in code; the YAML form is
 // tested by RunAnimationGraphSelfTests in the golden capture.
 static void CheckGraph()
@@ -419,14 +551,14 @@ static void CheckEvents(const std::filesystem::path& folder, const std::filesyst
 	std::string sequence;
 	for (int i = 0; i < 150; i++)
 	{
-		AdvanceAnimator(state, settings, *skeleton, *walk, 1, nullptr, 1.0f / 60.0f);
+		AdvanceAnimator(state, settings, *skeleton, One(walk), 1.0f / 60.0f);
 		for (const FiredAnimationEvent& event : state.FiredEvents)
 			sequence += event.Argument[0];
 	}
 	CHECK(sequence == "lrlrl"); // 0.25 l, 0.75 r, 1.25 l, 1.75 r, 2.25 l
 	AnimatorState held;
 	ResetAnimator(held, 0.0f, false);
-	AdvanceAnimator(held, settings, *skeleton, *walk, 1, nullptr, 1.0f);
+	AdvanceAnimator(held, settings, *skeleton, One(walk), 1.0f);
 	CHECK(held.FiredEvents.empty()); // not playing: nothing fires
 
 	// The sidecar parser: unknown clips and late events are reported, bad files change nothing.
@@ -482,7 +614,7 @@ static void CheckAnimator(const std::filesystem::path& folder)
 	glm::vec3 pinned;
 	for (int i = 0; i < frames; i++)
 	{
-		total += AdvanceAnimator(state, settings, *skeleton, *forward, 1, nullptr, dt);
+		total += AdvanceAnimator(state, settings, *skeleton, One(forward), dt);
 		const glm::vec3 here = Horizontal3(glm::vec3(state.ModelPose[hips][3]));
 		if (i == 0)
 			pinned = here;
@@ -495,9 +627,9 @@ static void CheckAnimator(const std::filesystem::path& folder)
 	// Held (not playing): no movement and the same pose, however often it is advanced.
 	AnimatorState held;
 	ResetAnimator(held, 0.3f, false);
-	const glm::vec3 first = AdvanceAnimator(held, settings, *skeleton, *forward, 1, nullptr, dt);
+	const glm::vec3 first = AdvanceAnimator(held, settings, *skeleton, One(forward), dt);
 	const std::vector<glm::mat4> heldPose = held.ModelPose;
-	const glm::vec3 second = AdvanceAnimator(held, settings, *skeleton, *forward, 1, nullptr, dt);
+	const glm::vec3 second = AdvanceAnimator(held, settings, *skeleton, One(forward), dt);
 	CHECK(glm::length(first) == 0.0f && glm::length(second) == 0.0f && Near(held.Time, 0.3f));
 	CHECK(heldPose == held.ModelPose);
 
@@ -507,7 +639,7 @@ static void CheckAnimator(const std::filesystem::path& folder)
 	ResetAnimator(free, 0.0f, true);
 	glm::vec3 moved(0.0f);
 	for (int i = 0; i < 30; i++)
-		moved += AdvanceAnimator(free, inPlace, *skeleton, *forward, 1, nullptr, dt);
+		moved += AdvanceAnimator(free, inPlace, *skeleton, One(forward), dt);
 	CHECK(glm::length(moved) == 0.0f);
 	CHECK(glm::length(Horizontal3(glm::vec3(free.ModelPose[hips][3])) - pinned) > 0.1f);
 
@@ -518,7 +650,7 @@ static void CheckAnimator(const std::filesystem::path& folder)
 	ResetAnimator(back, 0.0f, true);
 	glm::vec3 backTotal(0.0f);
 	for (int i = 0; i < 90; i++)
-		backTotal += AdvanceAnimator(back, backwards, *skeleton, *forward, 1, nullptr, dt);
+		backTotal += AdvanceAnimator(back, backwards, *skeleton, One(forward), dt);
 	CHECK(glm::dot(backTotal, oneLoop) < 0.0f);
 	std::cout << "backwards travel " << glm::length(backTotal) << " of one loop " << glm::length(oneLoop) << std::endl;
 	CHECK(Near(glm::length(backTotal), glm::length(oneLoop) * 1.5f, 0.03f));
@@ -533,9 +665,9 @@ static void CheckAnimator(const std::filesystem::path& folder)
 	AnimatorSettings plain;
 	AnimatorState fading;
 	ResetAnimator(fading, 0.0f, true);
-	AdvanceAnimator(fading, plain, *skeleton, *forward, 1, nullptr, 0.0f);
-	StartCrossFade(fading, 2, 0.5f);
-	AdvanceAnimator(fading, plain, *skeleton, *idle, 3, forward.Raw(), 0.0f);
+	AdvanceAnimator(fading, plain, *skeleton, One(forward), 0.0f);
+	StartCrossFade(fading, 0.5f);
+	AdvanceAnimator(fading, plain, *skeleton, One(idle), 0.0f);
 	const std::vector<glm::mat4> fadeStart = fading.ModelPose; // weight 0: the old clip
 	LocalPose oldPose = MakeRestPose(*skeleton);
 	SampleAnimation(*forward, 0.0f, oldPose);
@@ -545,8 +677,8 @@ static void CheckAnimator(const std::filesystem::path& folder)
 			for (int r = 0; r < 4; r++)
 				CHECK(Near(fadeStart[i][c][r], expectedStart[i][c][r], 1e-4f));
 	for (int i = 0; i < 40; i++)
-		AdvanceAnimator(fading, plain, *skeleton, *idle, 3, forward.Raw(), dt);
-	CHECK(fading.FadeFromClip == 0); // 40 / 60 s is past the 0.5 s fade
+		AdvanceAnimator(fading, plain, *skeleton, One(idle), dt);
+	CHECK(fading.FadeElapsed >= fading.FadeDuration); // 40 / 60 s is past the 0.5 s fade
 	LocalPose newPose = MakeRestPose(*skeleton);
 	SampleAnimation(*idle, fading.Time, newPose);
 	const std::vector<glm::mat4> expectedEnd = BuildModelPose(*skeleton, newPose);
@@ -827,6 +959,13 @@ int main(int argc, char** argv)
 	CheckPlayback();
 	CheckAnimator(model.parent_path());
 	CheckGraph();
+	CheckBlending();
+	{
+		std::vector<std::string> failures;
+		CHECK(RunAnimationGraphSelfTests(&failures));
+		for (const std::string& failure : failures)
+			std::cerr << failure << std::endl;
+	}
 	CheckEvents(model.parent_path(), out);
 	CheckCompression(model.parent_path(), out);
 

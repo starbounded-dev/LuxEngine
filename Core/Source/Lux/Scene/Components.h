@@ -910,7 +910,7 @@ namespace Lux {
 		// Starts `clip` from its beginning and fades from what was playing over `seconds` (0: switch at once).
 		void CrossFadeTo(AssetHandle clip, float seconds)
 		{
-			StartCrossFade(State, Clip, seconds);
+			StartCrossFade(State, seconds);
 			Clip = clip;
 		}
 	};

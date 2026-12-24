@@ -78,10 +78,11 @@ namespace Lux {
 			AnimatorState& state = component.State;
 			const ImGuiEx::ScopedDisable previewDisabled(!component.Enabled || !state.Initialized || state.PlayMode);
 
-			// The clip being played: the graph's current state's, else the component's.
+			// The clip being played: the heaviest one of the last advance (a graph may blend), else the component's.
 			Ref<Animation> current = clip;
-			if (graph && state.Graph.Initialized && state.Graph.CurrentState < graph->States.size())
-				current = AssetManager::GetAsset<Animation>(graph->States[state.Graph.CurrentState].Clip);
+			if (graph && !state.Motion.empty())
+				current = std::ranges::max_element(state.Motion, {}, &AnimationClipWeight::Weight)->Clip;
+			const float length = state.Duration > 0.0f ? state.Duration : (current ? current->GetDuration() : 0.0f);
 			if (current)
 			{
 				ImGui::Text("%s: %.2f s, %zu animated bones, %zu events", current->GetName().c_str(), current->GetDuration(), current->GetTracks().size(), current->GetEvents().size());
@@ -94,11 +95,11 @@ namespace Lux {
 				ImGui::SameLine();
 				float time = state.Time;
 				ImGui::SetNextItemWidth(-1.0f);
-				const ImGuiEx::ScopedDisable noDuration(current->GetDuration() <= 0.0f);
-				if (ImGui::SliderFloat("##PreviewTime", &time, 0.0f, current->GetDuration(), "%.2f s", ImGuiSliderFlags_AlwaysClamp))
+				const ImGuiEx::ScopedDisable noDuration(length <= 0.0f);
+				if (ImGui::SliderFloat("##PreviewTime", &time, 0.0f, length, "%.2f s", ImGuiSliderFlags_AlwaysClamp))
 				{
 					state.Time = time;
-					state.FadeFromClip = 0;
+					state.FadeDuration = 0.0f;
 					state.Playing = false;
 					state.PreviewOverride = true;
 				}
@@ -113,9 +114,19 @@ namespace Lux {
 					const AnimationGraphState& graphState = graph->States[i];
 					const bool isCurrent = state.Graph.Initialized && state.Graph.CurrentState == i;
 					Ref<Animation> stateClip = AssetManager::GetAsset<Animation>(graphState.Clip);
+					const std::string plays = !graphState.Blend.empty() ? std::format("blend of {} by {}", graphState.Blend.size(), graphState.BlendParameter)
+						: (stateClip ? stateClip->GetName() : std::string("no clip"));
 					ImGui::TextColored(isCurrent ? ImGui::ColorConvertU32ToFloat4(Colors::Theme::signal) : ImGui::GetStyleColorVec4(ImGuiCol_Text), "%s %s  (%s, x%.2f%s)", isCurrent ? ">" : " ", graphState.Name.c_str(),
-						stateClip ? stateClip->GetName().c_str() : "no clip", graphState.Speed, graphState.Loop ? "" : ", once");
+						plays.c_str(), graphState.Speed, graphState.Loop ? "" : ", once");
 					ImGui::PopID();
+				}
+
+				for (uint32_t i = 0; i < graph->Layers.size(); i++)
+				{
+					const AnimationGraphLayer& layer = graph->Layers[i];
+					const bool started = state.Graph.Initialized && i < state.Graph.LayerStates.size() && state.Graph.LayerStates[i] < layer.States.size();
+					ImGui::BulletText("Layer %s%s: %s", layer.Name.c_str(), layer.Additive ? " (additive)" : "",
+						started ? layer.States[state.Graph.LayerStates[i]].Name.c_str() : "-");
 				}
 
 				ImGui::TextDisabled("Transitions");
