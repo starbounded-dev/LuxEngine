@@ -65,7 +65,7 @@ namespace Lux::Particles
 
 	enum class Shape : uint8_t { Cone = 0, Sphere, Box };
 	enum class Blend : uint8_t { Alpha = 0, Additive, Premultiplied };
-	enum class RenderMode : uint8_t { Billboard3D = 0, Sprite2D };
+	enum class RenderMode : uint8_t { Billboard3D = 0, Sprite2D, Mesh };
 	enum class FrameMode : uint8_t { OverLife = 0, Random };
 
 	// Particles released at one moment, repeated Cycles times Interval seconds apart.
@@ -128,6 +128,8 @@ namespace Lux::Particles
 		Blend BlendMode = Blend::Alpha;
 		float SoftDistance = 0.5f;      // 3D: units over which a particle fades out against geometry
 		RenderMode Mode = RenderMode::Billboard3D;
+		float MeshRoughness = 0.6f;     // Mesh mode's surface
+		float MeshMetalness = 0.0f;
 
 		bool operator==(const Settings&) const;
 	};

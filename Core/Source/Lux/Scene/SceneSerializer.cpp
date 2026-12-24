@@ -342,6 +342,8 @@ namespace Lux {
 			out << Yaml::Key << "Blend" << Yaml::Value << (int)s.BlendMode;
 			out << Yaml::Key << "SoftDistance" << Yaml::Value << s.SoftDistance;
 			out << Yaml::Key << "RenderMode" << Yaml::Value << (int)s.Mode;
+			out << Yaml::Key << "MeshRoughness" << Yaml::Value << s.MeshRoughness;
+			out << Yaml::Key << "MeshMetalness" << Yaml::Value << s.MeshMetalness;
 		}
 
 		static void ReadParticleSettings(const Yaml::Node& node, Particles::Settings& s)
@@ -439,6 +441,8 @@ namespace Lux {
 			s.BlendMode = (Blend)node["Blend"].as<int>((int)Blend::Alpha);
 			s.SoftDistance = node["SoftDistance"].as<float>(0.5f);
 			s.Mode = (RenderMode)node["RenderMode"].as<int>((int)RenderMode::Billboard3D);
+			s.MeshRoughness = node["MeshRoughness"].as<float>(0.6f);
+			s.MeshMetalness = node["MeshMetalness"].as<float>(0.0f);
 		}
 
 		static void SerializeEntity(Yaml::Writer& out, Entity entity)
@@ -836,6 +840,11 @@ namespace Lux {
 					out << Yaml::Key << "Enabled" << Yaml::Value << false;
 				out << Yaml::Key << "Texture" << Yaml::Value;
 				AssetReference::WriteValue(out, particles.Texture);
+				if (particles.Mesh)
+				{
+					out << Yaml::Key << "Mesh" << Yaml::Value;
+					AssetReference::WriteValue(out, particles.Mesh);
+				}
 				out << Yaml::Key << "Seed" << Yaml::Value << particles.Seed;
 				if (!particles.PlayOnAwake)
 					out << Yaml::Key << "PlayOnAwake" << Yaml::Value << false;
@@ -1723,6 +1732,7 @@ namespace Lux {
 					auto& component = deserializedEntity.AddComponent<ParticleSystemComponent>();
 					component.Enabled = particlesNode["Enabled"].as<bool>(true);
 					component.Texture = AssetReference::ReadValue(particlesNode["Texture"]);
+					component.Mesh = AssetReference::ReadValue(particlesNode["Mesh"]);
 					component.Seed = particlesNode["Seed"].as<uint32_t>(1);
 					component.PlayOnAwake = particlesNode["PlayOnAwake"].as<bool>(true);
 					component.PreviewInEditor = particlesNode["PreviewInEditor"].as<bool>(false);

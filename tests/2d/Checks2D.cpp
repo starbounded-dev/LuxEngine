@@ -2506,6 +2506,8 @@ namespace {
 		s.FrameCycles = 2.0f;
 		s.BlendMode = Blend::Additive;
 		s.SoftDistance = 1.25f;
+		s.MeshRoughness = 0.25f;
+		s.MeshMetalness = 0.75f;
 		s.Collision = true;
 		s.Friction = 0.3f;
 		s.Mass = 2.0f;
@@ -2585,6 +2587,9 @@ namespace {
 		Ref<Scene> textured = Ref<Scene>::Create();
 		const AssetHandle particleTexture;
 		textured->CreateEntity("Textured").AddComponent<ParticleSystemComponent>().Texture = particleTexture;
+		const AssetHandle particleMesh;
+		textured->CreateEntity("Meshed").AddComponent<ParticleSystemComponent>().Mesh = particleMesh;
+		Check(textured->GetAssetList().contains(particleMesh), "Scene::GetAssetList lists a particle system's mesh, so an export packs it");
 		Check(textured->GetAssetList().contains(particleTexture), "Scene::GetAssetList lists a particle system's texture, so an export packs it");
 
 		// Lifetimes far apart keep a small system on the GPU ring; a huge one falls back to the CPU.

@@ -1433,7 +1433,7 @@ namespace Lux {
 			}
 
 			Particles::State* state = GetOrCreateParticleState(entity, component.PlayOnAwake || editorPreview);
-			const bool gpu = gpu2D || component.Settings.Mode == Particles::RenderMode::Billboard3D;
+			const bool gpu = gpu2D || component.Settings.Mode != Particles::RenderMode::Sprite2D;
 			std::span<const Particles::Collider> colliders;
 			if (m_ParticleColliders)
 			{
@@ -4196,7 +4196,7 @@ namespace Lux {
 		for (auto entity : view)
 		{
 			const auto& particles = view.get<ParticleSystemComponent>(entity);
-			if (!particles.Enabled || IsInactive(entity) || particles.Settings.Mode != Particles::RenderMode::Billboard3D)
+			if (!particles.Enabled || IsInactive(entity) || particles.Settings.Mode == Particles::RenderMode::Sprite2D)
 				continue;
 			const Entity owner{ entity, this };
 			const auto found = m_ParticleStates.find(owner.GetUUID());
@@ -4213,6 +4213,17 @@ namespace Lux {
 				batch.GPU = found->second.GPU;
 				batch.Header = Particles::MakeGPUHeader(*found->second.GPU, particles.Settings, world);
 				SetParticleColliderRange(batch.Header, particles.Settings, m_ParticleColliders, m_ParticleColliders3D);
+				// Mesh particles need the GPU ring; without it (or a mesh) they draw as billboards.
+				if (particles.Settings.Mode == Particles::RenderMode::Mesh && particles.Mesh)
+				{
+					if (const Ref<StaticMesh> mesh = StaticMesh::GetOrCreateRuntime(particles.Mesh))
+					{
+						batch.MeshSource = AssetManager::GetAsset<MeshSource>(mesh->GetMeshSource());
+						batch.Submeshes = mesh->GetSubmeshes();
+						batch.Roughness = particles.Settings.MeshRoughness;
+						batch.Metalness = particles.Settings.MeshMetalness;
+					}
+				}
 			}
 			Particles::Fill(found->second, particles.Settings, world, viewPosition, batch.Instances);
 			batches.push_back({ glm::length(glm::vec3(world[3]) - viewPosition), std::move(batch) });
@@ -4787,14 +4798,19 @@ namespace Lux {
 
 		for (auto entity : m_Registry.view<UIImageComponent>())
 			addIfValid(m_Registry.get<UIImageComponent>(entity).Texture);
-		for (auto entity : m_Registry.view<ParticleSystemComponent>())
-			addIfValid(m_Registry.get<ParticleSystemComponent>(entity).Texture);
 		for (auto entity : m_Registry.view<UITextComponent>())
 			addIfValid(m_Registry.get<UITextComponent>(entity).FontHandle);
 
 		auto meshView = m_Registry.view<MeshComponent>();
 		for (auto entity : meshView)
 			addMeshDependencies(meshView.get<MeshComponent>(entity).Mesh);
+
+		for (auto entity : m_Registry.view<ParticleSystemComponent>())
+		{
+			const auto& particles = m_Registry.get<ParticleSystemComponent>(entity);
+			addIfValid(particles.Texture);
+			addMeshDependencies(particles.Mesh);
+		}
 
 		auto submeshView = m_Registry.view<SubmeshComponent>();
 		for (auto entity : submeshView)

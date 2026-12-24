@@ -47,7 +47,7 @@ A texture with **Tiles X** by **Tiles Y** frames (frame 0 is the top left) plays
 
 ## Renderer
 
-- **Render Mode**: **Billboard (3D)** draws camera-facing quads in the 3D scene; **Sprite (2D)** draws sprites in the 2D draw order, so **Sorting Layer** and **Order In Layer** apply.
+- **Render Mode**: **Mesh (3D)** draws a static mesh for each particle (**Mesh**, **Roughness**, **Metalness**), lit and shadowed like the scene, with ambient occlusion; particles tumble with Rotation and Angular Velocity, Size scales the mesh and color above 1 glows. Mesh particles are opaque, cast no shadow and the path tracer does not show them. **Billboard (3D)** draws camera-facing quads in the 3D scene; **Sprite (2D)** draws sprites in the 2D draw order, so **Sorting Layer** and **Order In Layer** apply.
 - **Blend**: Alpha, Additive or Premultiplied, in 3D and in 2D.
 - **Soft Distance** (3D): particles fade out over this distance where they meet geometry, so there is no hard line.
 - **Seed**: the same seed gives the same particles every time.

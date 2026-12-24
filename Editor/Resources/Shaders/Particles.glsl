@@ -42,42 +42,7 @@ layout(location = 1) out vec2 v_Local;
 layout(location = 2) out vec4 v_Color;
 layout(location = 3) out float v_ViewDepth;
 
-// The curves Particles::Gradient and Particles::Curve evaluate on the CPU: straight lines between keys.
-vec4 ColorAt(uint base, uint count, float t)
-{
-	vec4 color = u_Records.Data[base + 3];
-	float previous = u_Records.Data[base + 11].x;
-	if (count <= 1u || t <= previous)
-		return color;
-	for (uint i = 1u; i < count; i++)
-	{
-		float key = u_Records.Data[base + 11 + i / 4u][i % 4u];
-		vec4 next = u_Records.Data[base + 3 + i];
-		if (t <= key)
-			return mix(color, next, key - previous > 1e-6 ? (t - previous) / (key - previous) : 1.0);
-		color = next;
-		previous = key;
-	}
-	return color;
-}
-
-float SizeAt(uint base, uint count, float t)
-{
-	float value = u_Records.Data[base + 15].x;
-	float previous = u_Records.Data[base + 13].x;
-	if (count <= 1u || t <= previous)
-		return value;
-	for (uint i = 1u; i < count; i++)
-	{
-		float key = u_Records.Data[base + 13 + i / 4u][i % 4u];
-		float next = u_Records.Data[base + 15 + i / 4u][i % 4u];
-		if (t <= key)
-			return mix(value, next, key - previous > 1e-6 ? (t - previous) / (key - previous) : 1.0);
-		value = next;
-		previous = key;
-	}
-	return value;
-}
+#include <ParticleCurves.glslh>
 
 void main()
 {

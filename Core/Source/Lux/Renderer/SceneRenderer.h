@@ -515,6 +515,11 @@ namespace Lux {
 		Particles::Blend BlendMode = Particles::Blend::Alpha;
 		float SoftDistance = 0.5f;
 		std::vector<Particles::Instance> Instances;
+		// GPU mesh particles: each one is these submeshes, drawn into the G-buffer instead of as a billboard.
+		Ref<Lux::MeshSource> MeshSource;
+		std::vector<uint32_t> Submeshes;
+		float Roughness = 0.6f;
+		float Metalness = 0.0f;
 	};
 
 	struct SceneRendererCamera
@@ -1590,6 +1595,8 @@ namespace Lux {
 		void JoinAsyncClusters();
 		bool m_AsyncClustersPending = false;
 		void AreaLightPass();
+		void ParticleSimulatePass();
+		void ParticleMeshPass();
 		void ParticlesPass();
 		void TransparentForwardPass();
 		void GeometryWireframePass();
@@ -2517,6 +2524,10 @@ namespace Lux {
 			uint32_t Histogram = 0xffffffffu; // its 1024 buckets; none: drawn in ring order
 			int32_t TextureSlot = -1;
 			Particles::Blend BlendMode = Particles::Blend::Alpha;
+			Ref<Lux::MeshSource> MeshSource;
+			std::vector<uint32_t> Submeshes;
+			float Roughness = 0.6f;
+			float Metalness = 0.0f;
 			float SoftDistance = 0.5f;
 			uint32_t FirstInstance = 0;
 			uint32_t InstanceCount = 0;
@@ -2524,6 +2535,8 @@ namespace Lux {
 		};
 		void DrawParticles(const Ref<RenderCommandBuffer>& commandBuffer, const Ref<RenderPass>& pass, const ParticleDraw& draw);
 		std::array<Ref<RenderPass>, 3> m_ParticlePasses; // Alpha, Additive, Premultiplied
+		Ref<RenderPass> m_ParticleMeshPass;              // mesh particles, into the G-buffer with depth
+		Ref<Material> m_ParticleMeshMaterial;
 		Ref<RenderPass> m_OverlayParticlePass;           // 2D systems, onto the composite target
 		Ref<UniformBufferSet> m_UBSOverlayCamera;
 		Ref<Material> m_ParticleMaterial;

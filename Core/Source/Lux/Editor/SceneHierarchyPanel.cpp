@@ -4430,8 +4430,19 @@ namespace Lux {
 
 				ImGui::SeparatorText("Renderer");
 				ImGuiEx::BeginPropertyGrid();
-				static const char* renderModes[] = { "Billboard (3D)", "Sprite (2D)" };
-				changed |= ImGuiEx::PropertyDropdown("Render Mode", renderModes, 2, s.Mode);
+				static const char* renderModes[] = { "Billboard (3D)", "Sprite (2D)", "Mesh (3D)" };
+				changed |= ImGuiEx::PropertyDropdown("Render Mode", renderModes, 3, s.Mode);
+				if (s.Mode == RenderMode::Mesh)
+				{
+					AssetHandle mesh = first.Mesh;
+					if (ImGuiEx::PropertyAssetReference<StaticMesh>("Mesh", mesh, "What each particle is. Size scales it, Rotation tumbles it. None draws billboards."))
+					{
+						first.Mesh = mesh;
+						changed = true;
+					}
+					changed |= ImGuiEx::Property("Roughness", s.MeshRoughness, 0.01f, 0.05f, 1.0f);
+					changed |= ImGuiEx::Property("Metalness", s.MeshMetalness, 0.01f, 0.0f, 1.0f);
+				}
 				static const char* blends[] = { "Alpha", "Additive", "Premultiplied" };
 				changed |= ImGuiEx::PropertyDropdown("Blend", blends, 3, s.BlendMode, "2D sprites always blend with alpha.");
 				if (s.Mode == RenderMode::Billboard3D)

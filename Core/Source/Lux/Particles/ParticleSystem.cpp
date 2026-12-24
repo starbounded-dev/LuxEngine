@@ -408,7 +408,8 @@ namespace Lux::Particles
 			&& Drag == o.Drag && Collision == o.Collision && Bounce == o.Bounce && Friction == o.Friction && Mass == o.Mass
 			&& Wind == o.Wind && Attraction == o.Attraction && AttractorOffset == o.AttractorOffset && WorldSpace == o.WorldSpace && StartColor == o.StartColor && ColorOverLife == o.ColorOverLife
 			&& SizeOverLife == o.SizeOverLife && SpeedOverLife == o.SpeedOverLife && TilesX == o.TilesX && TilesY == o.TilesY && Frames == o.Frames
-			&& FrameCycles == o.FrameCycles && BlendMode == o.BlendMode && SoftDistance == o.SoftDistance && Mode == o.Mode;
+			&& FrameCycles == o.FrameCycles && BlendMode == o.BlendMode && SoftDistance == o.SoftDistance && Mode == o.Mode
+			&& MeshRoughness == o.MeshRoughness && MeshMetalness == o.MeshMetalness;
 	}
 
 	// ---- Instance -----------------------------------------------------------------------------------------------------
