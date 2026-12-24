@@ -20,13 +20,14 @@ namespace Lux::Particles
 		uint32_t LifetimeSteps(float lifetime) { return static_cast<uint32_t>(std::ceil(std::max(0.01f, lifetime) / FixedStep)); }
 
 		// Ring slots for a system: at most MaxParticles are born within its shortest lifetime, so this many spawns
-		// cover its longest. 0: not worth a ring (lifetimes too far apart).
+		// cover its longest. 0: the ring would be too large (the system runs on the CPU).
 		uint32_t RingCapacity(const Settings& s)
 		{
 			const uint32_t shortest = LifetimeSteps(s.Lifetime.Min);
 			const uint32_t longest = std::max(LifetimeSteps(s.Lifetime.Max), shortest);
 			const uint32_t spans = (longest + shortest - 1) / shortest;
-			return spans > 4 ? 0u : std::min(s.MaxParticles, Settings::HardMaxParticles) * spans;
+			const uint64_t slots = static_cast<uint64_t>(std::min(s.MaxParticles, Settings::HardMaxParticles)) * spans;
+			return slots > 4 * Settings::HardMaxParticles ? 0u : static_cast<uint32_t>(slots);
 		}
 
 		uint32_t RingWindow(const Settings& s) { return std::max(LifetimeSteps(s.Lifetime.Max), LifetimeSteps(s.Lifetime.Min)) + 2; }

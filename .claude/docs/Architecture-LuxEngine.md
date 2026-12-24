@@ -2859,7 +2859,7 @@ particles). All of it is main thread; the renderer sees only the packet.
 
 2D systems (`RenderMode::Sprite2D`) enter the frame packet as one `Draw2DItem::Kind::Particles` item per system from
 `CaptureDraw2D`, sorted with sprites by sorting layer, order and depth, and `SubmitRenderPacket` draws each instance as a
-`Renderer2D::DrawQuad` (alpha blend only; the texture sheet is the instance's UV rectangle). A 2D system's particles stay in
+`Renderer2D::DrawQuad` (the texture sheet is the instance's UV rectangle). Renderer2D only blends alpha, so GPU systems and Additive or Premultiplied ones go through the particle shader instead (`Draw2DItem::GPUParticles`, the `Particles-2D` pass, premultiplied blending for all three modes). A 2D system's particles stay in
 the XY plane. Settings are saved by `WriteParticleSettings` / `ReadParticleSettings` in `SceneSerializer.cpp` (every field,
 curves and gradients as key lists; a missing key loads the default).
 

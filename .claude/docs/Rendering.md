@@ -1298,7 +1298,7 @@ otherwise; the graph's structure hash follows the node. Things that are easy to 
 - **Textures are one table per frame**, `u_ParticleTextures[16]` in the material's set 0, set once before the pass: a
   descriptor set changed between draws would change the earlier draws of the same frame. A system past the 16th texture draws
   as a soft dot, like one with no texture.
-- Particles are drawn after the transparent meshes and do not sort against them (a system behind a glass pane draws in front of it).
+- Particles are drawn after the transparent meshes and do not sort against them; one behind a glass pane is dimmed by the glass mask. With the path tracer on, the pass is added after "Path Trace", which replaces scene color.
 - Cost, RTX 4070 Ti, 1280x720, 10 000 large alpha particles in one column (`tests/rendering` golden scene `ParticlesDemo`
   with the smoke scaled up): +0.32 ms GPU, +0.43 ms frame. No validation messages with the Khronos layer forced on.
 
@@ -1307,8 +1307,8 @@ otherwise; the graph's structure hash follows the node. Things that are easy to 
   uploaded, then `ParticleSimulate.glsl` advances each live slot by the fixed steps it lacks (gravity, drag, speed
   curve, optional collision against this frame's depth buffer) and counting-sorts non-additive systems far to near.
   State, records and the sorted list are per renderer. Changing MaxParticles or
-  lifetimes restarts the system; lifetimes more than 4x apart fall back to the CPU. Collision only sees what is on screen.
-- **2D systems use the CPU arrays unless the project turns on "GPU 2D Particles".** Then they use the same ring and
+  lifetimes restarts the system; a ring over 80 000 slots (Max Particles x longest / shortest lifetime) falls back to the CPU. Collision only sees what is on screen.
+- **2D systems use the CPU arrays unless the project turns on "GPU 2D Particles".** Non-alpha CPU systems also draw in the "Particles-2D" pass (premultiplied blending, so one pipeline covers all three modes; its framebuffer is on the resize, recreate and repair lists). GPU systems use the same ring and
   simulation (no sort, no collision), and are drawn by the "Particles-2D" pass onto the composite target from inside
   the 2D overlay: `Renderer2D::DrawCustom` records it between the quads drawn before and after, so sorting layers hold.
   A negative soft distance tells `Particles.glsl` it is that pass (pipeline depth test, glass dimming). Particle time in
@@ -1625,7 +1625,7 @@ GPU runs. With every ray-traced option off the frame is bit-identical to before 
   keeps them equal). A scene file without a `Quality` key loads as Custom, so its own values stay. `ApplySceneRayTracingSettings` forces a named
   tier's values; the panel re-derives the tier (`PathTraceQuality::Match`) when a value is edited. Golden option `PathTracerQuality=Low..Cinematic`
   applies a tier first, then `PathTracerSamples=` / `PathTracerBounces=` override. A preset change creates no pipelines and restarts accumulation.
-- **Path tracer** (`PathTracePass.cpp`, `Shaders/PathTracing/PathTrace.glsl`). A graph pass added after Particles only
+- **Path tracer** (`PathTracePass.cpp`, `Shaders/PathTracing/PathTrace.glsl`). A graph pass added before Particles, only
   while `SceneRendererOptions::EnablePathTracer` is on: it accumulates a running mean (RGBA32F, one sample per frame,
   restarting when the scene, camera, lights or settings change) and `Renderer::RT_CopyImage`s the result into scene
   colour, so bloom, exposure and tone mapping apply as usual. NEE samples directional, point, spot, area and

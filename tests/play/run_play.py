@@ -309,6 +309,9 @@ def write_project(project, keep=None, runtime_config="dist"):
     e.append(entity(next(ids), "ParticleCheck", (0, 1, 120), script="ParticleCheck",
                     body="    ParticleSystemComponent:\n      PlayOnAwake: false\n      Looping: true\n      Rate: 20\n      MaxParticles: 500\n"
                     "      Lifetime: [30, 30]\n      Speed: [0, 0]\n      Gravity: [0, 0, 0]\n      RenderMode: 1\n"))
+    # Nothing to assert: they draw for the whole run, so a validation error in the 3D or the additive 2D particle pass fails it.
+    e.append(entity(next(ids), "Sparks3D", (0, 2, 0), body="    ParticleSystemComponent:\n      Rate: 50\n      Collision: true\n"))
+    e.append(entity(next(ids), "Sparks2D", (2, 2, 0), body="    ParticleSystemComponent:\n      Rate: 50\n      Blend: 1\n      RenderMode: 1\n"))
     # Ends the exported game once every check reported; ignored in the editor.
     e.append(entity(next(ids), "Finisher", (0, 1, 30), script="Finisher"))
     # The instance, as saved before the prefab gained PrefabAdded.

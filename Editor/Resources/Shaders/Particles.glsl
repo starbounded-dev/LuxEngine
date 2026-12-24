@@ -171,16 +171,14 @@ void main()
 	else
 		color.a *= 1.0 - smoothstep(0.25, 1.0, length(v_Local)); // no texture: a soft round dot
 
-	// Negative: the 2D overlay, where the pipeline tests depth and glass dims as it does Renderer2D's quads.
+	// Glass in front dims a particle, in 3D as in 2D. Negative soft: the 2D overlay, where the pipeline tests depth.
 	float soft = u_Batch.Params.y;
-	float visible = 1.0;
-	if (soft < 0.0)
-		color.a *= GlassTransmittance();
-	else
+	float visible = GlassTransmittance();
+	if (soft >= 0.0)
 	{
 		// The geometry behind the particle, in the same view-space depth as the particle.
 		float sceneDepth = LinearizeDeviceDepth(texelFetch(sampler2D(u_DepthTexture, r_PointSampler), ivec2(gl_FragCoord.xy), 0).r);
-		visible = soft > 0.0 ? clamp((sceneDepth - v_ViewDepth) / soft, 0.0, 1.0) : (v_ViewDepth <= sceneDepth ? 1.0 : 0.0);
+		visible *= soft > 0.0 ? clamp((sceneDepth - v_ViewDepth) / soft, 0.0, 1.0) : (v_ViewDepth <= sceneDepth ? 1.0 : 0.0);
 	}
 	color.a *= visible;
 	if (u_Batch.Params.w > 0.5)
@@ -188,5 +186,13 @@ void main()
 
 	if (u_Batch.Params.z > 0.5)
 		color.rgb *= color.a; // additive: light that is not covered adds nothing
+	if (soft < 0.0)
+	{
+		// The 2D pass blends premultiplied for all three modes: alpha premultiplies here, additive covers nothing.
+		if (u_Batch.Params.z > 0.5)
+			color.a = 0.0;
+		else if (u_Batch.Params.w < 0.5)
+			color.rgb *= color.a;
+	}
 	o_Color = color;
 }

@@ -3990,16 +3990,23 @@ namespace Lux {
 				item.Type = Draw2DItem::Kind::Particles;
 				item.Transform = GetWorldSpaceTransformMatrix(owner);
 				item.Texture = AssetManager::GetAsset<Texture2D>(particles.Texture);
-				if (found->second.GPU)
+				const bool gpu = found->second.GPU != nullptr;
+				// Renderer2D only blends with alpha: GPU systems and the other blend modes are drawn by the particle shader.
+				if (gpu || particles.Settings.BlendMode != Particles::Blend::Alpha)
 				{
-					// Drawn like the quads below: alpha blended whatever the blend mode, solid without a texture.
 					auto batch = std::make_shared<SceneRendererParticleBatch>();
-					batch->GPU = found->second.GPU;
-					batch->Header = Particles::MakeGPUHeader(*found->second.GPU, particles.Settings, item.Transform);
-					batch->Texture = item.Texture ? item.Texture : Renderer::GetWhiteTexture();
+					if (gpu)
+					{
+						batch->GPU = found->second.GPU;
+						batch->Header = Particles::MakeGPUHeader(*found->second.GPU, particles.Settings, item.Transform);
+						[[maybe_unused]] static const bool s_Logged = (LUX_CORE_INFO_TAG("Renderer", "GPU 2D particles: drawing from the GPU ring"), true);
+					}
+					else
+						Particles::Fill(found->second, particles.Settings, item.Transform, glm::vec3(0.0f), batch->Instances);
+					batch->BlendMode = particles.Settings.BlendMode;
+					batch->Texture = item.Texture;
 					batch->SoftDistance = -1.0f; // the 2D pass tests depth itself
 					item.GPUParticles = std::move(batch);
-					[[maybe_unused]] static const bool s_Logged = (LUX_CORE_INFO_TAG("Renderer", "GPU 2D particles: drawing from the GPU ring"), true);
 				}
 				else
 					Particles::Fill(found->second, particles.Settings, item.Transform, glm::vec3(0.0f), item.ParticleInstances);
@@ -4669,6 +4676,8 @@ namespace Lux {
 
 		for (auto entity : m_Registry.view<UIImageComponent>())
 			addIfValid(m_Registry.get<UIImageComponent>(entity).Texture);
+		for (auto entity : m_Registry.view<ParticleSystemComponent>())
+			addIfValid(m_Registry.get<ParticleSystemComponent>(entity).Texture);
 		for (auto entity : m_Registry.view<UITextComponent>())
 			addIfValid(m_Registry.get<UITextComponent>(entity).FontHandle);
 

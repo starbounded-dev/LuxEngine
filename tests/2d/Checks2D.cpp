@@ -2570,8 +2570,29 @@ namespace {
 			else
 				spriteIndex = i;
 		}
-		Check(particleItem && particleItem->ParticleInstances.size() == state->Count(), "particles: the frame packet carries one item with every live particle");
+		// The system is additive, which Renderer2D cannot blend: it goes to the particle shader as a batch.
+		Check(particleItem && particleItem->GPUParticles && particleItem->GPUParticles->BlendMode == Blend::Additive && particleItem->GPUParticles->Instances.size() == state->Count(),
+			"particles: the frame packet carries one item with every live particle and its blend mode");
 		Check(particleItem && particleIndex > spriteIndex, "particles: a system in a higher sorting layer draws after the sprite");
+
+		// An export packs a system's texture.
+		Ref<Scene> textured = Ref<Scene>::Create();
+		const AssetHandle particleTexture;
+		textured->CreateEntity("Textured").AddComponent<ParticleSystemComponent>().Texture = particleTexture;
+		Check(textured->GetAssetList().contains(particleTexture), "Scene::GetAssetList lists a particle system's texture, so an export packs it");
+
+		// Lifetimes far apart keep a small system on the GPU ring; a huge one falls back to the CPU.
+		{
+			Settings spread;
+			spread.Lifetime = { 0.1f, 2.0f };
+			spread.MaxParticles = 1000;
+			State small = MakeState(1);
+			Step(small, spread, glm::mat4(1.0f), 1.0f / 60.0f, true);
+			spread.MaxParticles = Settings::HardMaxParticles;
+			State large = MakeState(1);
+			Step(large, spread, glm::mat4(1.0f), 1.0f / 60.0f, true);
+			Check(small.GPU && !large.GPU, "particles: a wide lifetime spread uses the GPU ring unless the ring would be too large");
+		}
 
 		// The editor steps only systems that ask for a preview, and forgets one that stops asking.
 		Ref<Scene> editing = Ref<Scene>::Create();

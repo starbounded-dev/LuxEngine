@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
@@ -2523,7 +2523,7 @@ namespace Lux {
 					m_ParticlePasses[i]->SetInput("ParticleRecords", m_ParticleRecords);
 					m_ParticlePasses[i]->SetInput("ParticleState", m_ParticleState);
 					m_ParticlePasses[i]->SetInput("ParticleSorted", m_ParticleSorted);
-					m_ParticlePasses[i]->SetInput("u_GlassMask", Renderer::GetBlackTexture()); // only the 2D pass sees one
+					m_ParticlePasses[i]->SetInput("u_GlassMask", Renderer::GetBlackTexture()); // set each frame
 					LUX_CORE_VERIFY(m_ParticlePasses[i]->Validate());
 					m_ParticlePasses[i]->Bake();
 				}
@@ -3040,7 +3040,13 @@ namespace Lux {
 				m_UBSOverlayCamera = UniformBufferSet::Create(sizeof(UBCamera));
 				PipelineSpecification overlaySpec = m_ParticlePasses[0]->GetPipeline()->GetSpecification();
 				overlaySpec.DebugName = "Particles-2D";
-				overlaySpec.TargetFramebuffer = m_CompositingFramebuffer;
+				// The composite images with premultiplied blending: the shader writes each blend mode in that form.
+				FramebufferSpecification overlayTarget = fbSpec;
+				overlayTarget.ExistingImages[0] = m_CompositingFramebuffer->GetImage(0);
+				overlayTarget.Attachments.Attachments[0].BlendMode = FramebufferBlendMode::PremultipliedAlpha;
+				overlayTarget.Blend = true;
+				overlayTarget.DebugName = "Particles-2D";
+				overlaySpec.TargetFramebuffer = Framebuffer::Create(overlayTarget);
 				overlaySpec.DepthTest = true;
 				RenderPassSpecification overlayPassSpec;
 				overlayPassSpec.DebugName = "Particles-2D";
@@ -3494,6 +3500,7 @@ namespace Lux {
 		resizePass(m_AreaLightPass, viewportSize);
 		for (const Ref<RenderPass>& particlePass : m_ParticlePasses)
 			resizePass(particlePass, viewportSize);
+		resizePass(m_OverlayParticlePass, viewportSize);
 		resizePass(m_GBufferDebugPass, viewportSize);
 		resizePass(m_JumpFloodInitPass, viewportSize);
 		resizePass(m_JumpFloodPasses[0], viewportSize);
@@ -4970,15 +4977,21 @@ namespace Lux {
 		}
 
 		// Particles draw over the transparent meshes, in scene color, and read PreDepth for the depth test and the soft edge.
-		if (m_ParticlePasses[0] && (executable ? !m_ParticleDraws.empty() : true))
+		// With the path tracer on they are added after it, since it replaces scene color.
+		const bool pathTraced = m_Options.EnablePathTracer && RHIDevice::SupportsRayQuery();
+		const auto addParticles = [&]()
 		{
+			if (!m_ParticlePasses[0] || (executable && m_ParticleDraws.empty()))
+				return;
 			std::vector<RenderGraph::ResourceHandle> particleReads;
 			appendResources(particleReads, preDepthOutputs);
 			appendResources(particleReads, sceneColorCurrent);
 			std::vector<RenderGraph::ResourceHandle> particleOutputs = addRenderPassResources("Particles", m_ParticlePasses[0]);
 			addPass("Particles", particleReads, particleOutputs, RenderGraph::PassFlags::Graphics, makeExecute(&SceneRenderer::ParticlesPass));
 			sceneColorCurrent = particleOutputs;
-		}
+		};
+		if (!pathTraced)
+			addParticles();
 
 		// Ray-traced reflections: smooth surfaces add the reflected ray-traced scene to scene colour (after the GI, before the path tracer).
 		if (m_Options.EnableRTReflections && RHIDevice::SupportsRayQuery())
@@ -4996,8 +5009,10 @@ namespace Lux {
 
 		// Opt-in path tracer (RayTracing/PathTracePass.cpp): replaces the raster result in scene colour, before
 		// the wireframe overlays and post-processing. Absent from the graph (zero cost) while off.
-		if (m_Options.EnablePathTracer && RHIDevice::SupportsRayQuery())
+		if (pathTraced)
 			addPass("Path Trace", sceneColorCurrent, sceneColorCurrent, static_cast<RenderGraph::PassFlags>(static_cast<uint32_t>(RenderGraph::PassFlags::Compute) | static_cast<uint32_t>(RenderGraph::PassFlags::UntrackedResources) | static_cast<uint32_t>(RenderGraph::PassFlags::NeverCull)), makeExecute(&SceneRenderer::PathTracePass));
+		if (pathTraced)
+			addParticles();
 
 		// Realtime GI: the probe volume update, read by the G-buffer pass (a frame late is fine: the probes blend over time).
 		if (m_Options.EnableRealtimeGI && RHIDevice::SupportsRayQuery())
@@ -5569,6 +5584,7 @@ namespace Lux {
 		recreatePassFramebuffer(m_AreaLightPass);
 		for (const Ref<RenderPass>& particlePass : m_ParticlePasses)
 			recreatePassFramebuffer(particlePass);
+		recreatePassFramebuffer(m_OverlayParticlePass);
 		recreatePassFramebuffer(m_GBufferDebugPass);
 		recreatePassFramebuffer(m_SkyboxPass);
 		recreatePassFramebuffer(m_SelectedGeometryPass);
@@ -5795,6 +5811,8 @@ namespace Lux {
 			if (m_DebugCategoryFillPass)
 				m_DebugCategoryFillPass->GetTargetFramebuffer()->Resize(m_ViewportWidth, m_ViewportHeight);
 			m_CompositingFramebuffer->Resize(m_ViewportWidth, m_ViewportHeight);
+			if (m_OverlayParticlePass)
+				m_OverlayParticlePass->GetTargetFramebuffer()->Resize(m_ViewportWidth, m_ViewportHeight);
 			m_CompositePass->GetTargetFramebuffer()->Resize(m_ViewportWidth, m_ViewportHeight);
 			m_GridRenderPass->GetTargetFramebuffer()->Resize(m_ViewportWidth, m_ViewportHeight);
 			ResizeScreenSpaceEffectResources();
@@ -5840,6 +5858,7 @@ namespace Lux {
 			repairPassIfStale(m_AreaLightPass, "AreaLights");
 			for (const Ref<RenderPass>& particlePass : m_ParticlePasses)
 				repairPassIfStale(particlePass, "Particles");
+			repairPassIfStale(m_OverlayParticlePass, "Particles-2D");
 			repairPassIfStale(m_AOCompositePass, "AO-Composite");
 			repairPassIfStale(m_SSRCompositePass, "SSR-Composite");
 			repairPassIfStale(m_SkyboxPass, "Skybox");
@@ -11007,15 +11026,17 @@ namespace Lux {
 		draw.SoftDistance = batch.SoftDistance;
 		draw.FirstInstance = batch.GPU ? 0u : static_cast<uint32_t>(m_ParticleInstances.size());
 		draw.InstanceCount = batch.GPU ? batch.GPU->InWindow : static_cast<uint32_t>(count);
-		if (batch.Texture)
+		// A 2D system without a texture draws solid quads, like Renderer2D's; a 3D one draws soft dots.
+		const Ref<Texture2D> batchTexture = batch.Texture || !overlay ? batch.Texture : Renderer::GetWhiteTexture();
+		if (batchTexture)
 		{
-			const auto found = std::find_if(m_ParticleTextures.begin(), m_ParticleTextures.end(), [&](const Ref<Texture2D>& texture) { return texture.Raw() == batch.Texture.Raw(); });
+			const auto found = std::find_if(m_ParticleTextures.begin(), m_ParticleTextures.end(), [&](const Ref<Texture2D>& texture) { return texture.Raw() == batchTexture.Raw(); });
 			if (found != m_ParticleTextures.end())
 				draw.TextureSlot = static_cast<int32_t>(found - m_ParticleTextures.begin());
 			else if (m_ParticleTextures.size() < c_MaxParticleTextures)
 			{
 				draw.TextureSlot = static_cast<int32_t>(m_ParticleTextures.size());
-				m_ParticleTextures.push_back(batch.Texture);
+				m_ParticleTextures.push_back(batchTexture);
 			}
 			// A frame with more textures than slots draws the rest as dots.
 		}
@@ -11085,8 +11106,16 @@ namespace Lux {
 		std::array<Ref<Texture2D>, c_MaxParticleTextures> textures;
 		for (uint32_t slot = 0; slot < c_MaxParticleTextures; slot++)
 			textures[slot] = slot < m_ParticleTextures.size() ? m_ParticleTextures[slot] : Renderer::GetWhiteTexture();
-		Renderer::Submit([material = m_ParticleMaterial, textures]() mutable
+		Ref<Image2D> glassMask = GetGlassMask();
+		Renderer::Submit([material = m_ParticleMaterial, textures, passes = m_ParticlePasses, glassMask]() mutable
 			{
+				for (Ref<RenderPass>& pass : passes)
+				{
+					if (glassMask)
+						pass->SetInput("u_GlassMask", glassMask);
+					else
+						pass->SetInput("u_GlassMask", Renderer::GetBlackTexture());
+				}
 				for (uint32_t slot = 0; slot < textures.size(); slot++)
 					material->Set("u_ParticleTextures", textures[slot], slot);
 			});
