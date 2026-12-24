@@ -159,14 +159,14 @@ def write_two_material_cube(path):
     path.write_text(json.dumps(gltf, indent=1) + "\n", encoding="utf-8", newline="\n")
 
 
-def write_project(project, keep=None, runtime_config="dist"):
+def write_project(project, keep=None, runtime_config="dist", simulation_thread=False):
     assets = project / "Assets"
     (assets / "Scenes").mkdir(parents=True)
     (assets / "Prefabs").mkdir()
     (project / "PlayTest.luxproj").write_text(
         "Project:\n  Name: PlayTest\n  AssetDirectory: Assets\n  AssetRegistry: Assets/AssetRegistry.lzr\n"
         f"  ScriptModulePath: Scripts/Binaries/PlayTest.dll\n  DefaultNamespace: {NAMESPACE}\n"
-        f"  StartScene: {SCENE_HANDLE}\n  AutomaticallyReloadAssembly: false\n  AutoSave: false\n"
+        f"  StartScene: {SCENE_HANDLE}\n  AutomaticallyReloadAssembly: false\n  AutoSave: false\n" + ("  SimulationThread: true\n" if simulation_thread else "") +
         # Two physics layers (bit 0 and bit 1 of a query layer mask) that collide with each other and themselves.
         "  Physics:\n    Layers:\n      - Name: Default\n        CollidesWithSelf: true\n        CollidesWith:\n          - Name: Props\n"
         "      - Name: Props\n        CollidesWithSelf: true\n        CollidesWith:\n          - Name: Default\n"
@@ -490,6 +490,7 @@ def main():
     parser.add_argument("--timeout", type=int, default=300)
     parser.add_argument("--only", default="", help="bisecting: keep only these top-level entities (comma list)")
     parser.add_argument("--export", action="store_true", help="export the project and run the checks in the packaged player")
+    parser.add_argument("--simulation-thread", action="store_true", help="turn the project setting on (only Multi overlaps)")
     parser.add_argument("--runtime-config", default="dist", choices=["debug", "release", "dist"], help="player configuration for --export")
     args = parser.parse_args()
     # shortcut: a frame budget scales with frame rate (Release runs ~500 fps); count Play time in the editor hook if a faster GPU outruns 6000.
@@ -507,7 +508,7 @@ def main():
         root = output / policy
         project, user = root / "project", root / "user"
         user.mkdir(parents=True)
-        write_project(project, set(filter(None, args.only.split(","))), args.runtime_config)
+        write_project(project, set(filter(None, args.only.split(","))), args.runtime_config, args.simulation_thread)
         build_scripts(project, root)
         user.mkdir(parents=True, exist_ok=True)
         if args.export:
