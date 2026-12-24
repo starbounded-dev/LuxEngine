@@ -5,9 +5,11 @@ asset registry, a script project. Nothing here reaches into the engine's source 
 Resources/Meshes/Default folder, which every release zip holds. Run a generator from the repository root; it rewrites the sample folder.
 """
 import hashlib
+import math
 import pathlib
 import shutil
 import struct
+import wave
 import zlib
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -181,6 +183,35 @@ class Project:
                 "  AlbedoMap: 0\n  NormalMap: 0\n  MetalnessMap: 0\n  RoughnessMap: 0\n  UVTiling: [1, 1]\n")
         self.write_asset(relative, text, "Material")
         return relative
+
+    def game_sounds(self):
+        """The three sounds of a sample game, synthesised so the repository holds no third-party audio. Returns the GameManager's stored fields."""
+        rate = 22050
+        # Name: (notes in Hz, seconds per note). A rising pair for a coin, a sweep for a jump, an arpeggio for a win.
+        sounds = {"Coin": ((988, 1319), 0.07), "Jump": ((330, 392, 494), 0.035), "Win": ((523, 659, 784, 1047), 0.13)}
+        fields = []
+        for name, (notes, seconds) in sounds.items():
+            samples = []
+            for frequency in notes:
+                count = int(rate * seconds)
+                # Quiet (a fifth of full scale), faded in and out so that no note clicks.
+                samples += [int(6500 * min(1.0, i / 100, (count - i) / (count * 0.5)) * math.sin(2 * math.pi * frequency * i / rate)) for i in range(count)]
+            clip = f"Audio/{name}.wav"
+            (self.assets_dir / "Audio").mkdir(parents=True, exist_ok=True)
+            with wave.open(str(self.assets_dir / clip), "wb") as out:
+                out.setnchannels(1)
+                out.setsampwidth(2)
+                out.setframerate(rate)
+                out.writeframes(struct.pack(f"<{len(samples)}h", *samples))
+            self.add_binary_asset(clip, "Audio")
+            sound = f"Audio/{name}.lsound"
+            # The cooldown keeps a jump held over several fixed steps from stacking.
+            self.write_asset(sound, "Sound:\n  Version: 2\n  Bus: bus:/SFX\n  Volume: 0.6\n  Pitch: 1\n  InstanceLimit: 4\n  Steal: Oldest\n  Cooldown: 0.1\n  Stream: false\n"
+                             "  Spatial:\n    Enabled: false\n    Attenuation: Inverse\n    MinDistance: 1\n    MaxDistance: 30\n    Rolloff: 1\n  Parameters: []\n  Nodes:\n"
+                             f"    - Type: Clip\n      Name: {name}\n      Clip: {clip}\n      StartOffset: 0\n      Loop: false\n      Weight: 1\n      Volume: 1\n"
+                             "      Pitch: 1\n      VolumeVariation: 0\n      PitchVariation: 0\n", "Sound")
+            fields.append(f"        - ID: {fnv1a(f'{self.namespace}.GameManager.{name}Sound')}\n          Name: {name}Sound\n          Type: Sound\n          Data: {handle_for(sound)}\n")
+        return "      StoredFields:\n" + "".join(fields)
 
     def default_mesh(self, name):
         target = self.assets_dir / "Meshes" / "Source" / "Default"

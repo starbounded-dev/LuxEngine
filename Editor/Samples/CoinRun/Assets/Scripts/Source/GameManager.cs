@@ -6,6 +6,8 @@ namespace CoinRun
 	// The interface, the clock, the coin sparkles and the end of a run. R starts the level again.
 	public class GameManager : Entity
 	{
+		public Sound CoinSound, JumpSound, WinSound;
+
 		static GameManager s_Instance;
 
 		UITextComponent m_CoinsText, m_TimeText, m_MessageText;
@@ -100,6 +102,7 @@ namespace CoinRun
 				return;
 			s_Instance.m_SparkleEntity.Translation = at;
 			s_Instance.m_Sparkle.Emit(24);
+			Play(s_Instance.CoinSound);
 		}
 
 		public static void Win()
@@ -110,6 +113,19 @@ namespace CoinRun
 			s_Instance.m_MessageTimer = 0.0f;
 			s_Instance.m_MessageText.Text = $"You made it!\n{Game.Clock:F1} seconds\nPress R to play again";
 			s_Instance.m_GoalSparks.Emit(80);
+			Play(s_Instance.WinSound);
+		}
+
+		public static void Jumped()
+		{
+			if (s_Instance != null)
+				Play(s_Instance.JumpSound);
+		}
+
+		static void Play(Sound sound)
+		{
+			if (sound != null && sound.Handle != 0)
+				Audio.PlayOneShot(sound);
 		}
 	}
 }

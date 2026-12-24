@@ -32,3 +32,21 @@ Assets:
   - Handle: 17039506113451764829
     FilePath: Scripts/Source/CameraFollow.cs
     Type: ScriptFile
+  - Handle: 2744621928096384145
+    FilePath: Audio/Coin.lsound
+    Type: Sound
+  - Handle: 2038055362791303016
+    FilePath: Audio/Coin.wav
+    Type: Audio
+  - Handle: 377058839788567540
+    FilePath: Audio/Jump.lsound
+    Type: Sound
+  - Handle: 4448812014572644562
+    FilePath: Audio/Jump.wav
+    Type: Audio
+  - Handle: 1959675105756566644
+    FilePath: Audio/Win.lsound
+    Type: Sound
+  - Handle: 8446506016621212961
+    FilePath: Audio/Win.wav
+    Type: Audio
