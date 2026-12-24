@@ -43,7 +43,13 @@ namespace Lux {
 		LUX_CORE_VERIFY(ImGui::GetCurrentContext(), "The startup splash needs ImGui (ApplicationSpecification::EnableImGui)");
 		LUX_CORE_ASSERT(!s_Instance, "Only one startup splash at a time");
 		s_Instance = this;
+		// On Linux the native window only covers the start: the main window is shown as the card all the same
+		// (it has to be maximized before the editor lays out), and Report closes the native one over it.
+#ifdef LUX_PLATFORM_LINUX
+		m_Native = false;
+#else
 		m_Native = StartupWindow::IsOpen();
+#endif
 		m_OwnWindow = (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable) != 0;
 
 		// Without platform viewports the splash can only draw inside the main window, so that window
@@ -92,6 +98,8 @@ namespace Lux {
 				if (!s_Instance->m_Native)
 					s_Instance->Draw();
 			});
+		if (!s_Instance->m_Native)
+			StartupWindow::Close();
 	}
 
 	void StartupSplash::Finish()

@@ -30,10 +30,11 @@ namespace Lux {
 
 	}
 
-	// The loading window an application shows before it has a renderer. On Windows it is a borderless
-	// window of its own, painted by a thread of its own: it appears at once and keeps moving, answering
-	// clicks and coming forward while the main and render threads load. Elsewhere Open does nothing and
-	// StartupSplash draws the same card with ImGui once it can. Main thread only.
+	// The loading window an application shows before it has a renderer: a borderless window of its own,
+	// painted by a thread of its own, so it appears at once and keeps moving while the main and render
+	// threads load. On Windows it stays until the application is ready. On Linux (X11 or XWayland) it
+	// only stays until StartupSplash has drawn the same card with ImGui. Without a display Open does
+	// nothing. Main thread only.
 	namespace StartupWindow {
 
 		// Run it from the folder that holds Resources/ (the fonts).

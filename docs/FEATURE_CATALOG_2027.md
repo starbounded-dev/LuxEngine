@@ -5,6 +5,11 @@ Written 2026-11-09 on `feature/native-audio-system`. A planning document, like t
 What is built is described in `.claude/docs/Architecture-LuxEngine.md`; the open work list is
 `docs/NEXT_UP_BACKLOG.md`. This catalog sits above both and gives each feature a verdict.
 
+**Status 2026-12-24.** The verdicts below are from November. Since then `dev` has merged the GI and
+path tracer work (PR #220), the GPU-driven rendering, editor restyle and README (PR #275), and the
+audio and particle work (PR #277): GPU particles, collisions, mesh particles and a particle graph are
+built, so only trails are left of G1. Bugs #263 to #268 are closed. Open: #270 and #276.
+
 ## How to read it
 
 **State** — how sure the "today" column is:
