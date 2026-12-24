@@ -1076,8 +1076,12 @@ namespace Lux {
 		JPH::BodyInterface& bodyInterface = m_Impl->System.GetBodyInterface();
 		if (!it->second.BodyID.IsInvalid())
 		{
+			// Jolt leaves sleeping bodies asleep when their support goes: wake whatever touched this one.
+			JPH::AABox bounds = bodyInterface.GetTransformedShape(it->second.BodyID).GetWorldSpaceBounds();
+			bounds.ExpandBy(JPH::Vec3::sReplicate(0.1f));
 			bodyInterface.RemoveBody(it->second.BodyID);
 			bodyInterface.DestroyBody(it->second.BodyID);
+			bodyInterface.ActivateBodiesInAABox(bounds, {}, {});
 		}
 
 		if (entity.HasComponent<RigidBodyComponent>())

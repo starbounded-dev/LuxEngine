@@ -35,7 +35,8 @@ from native_checks import require_clean_graphics_log  # noqa: E402
 CHECKS = ["FixedStep", "FixedBeforeStep", "FallAndLand", "Character", "SlopeClimb", "SlopeBlock",
           "Contacts", "Triggers", "Spawn", "Destroy", "Gizmos", "PrefabSync",
           "Clock", "Transform", "ActiveEnabled", "Find", "Queries", "Components", "Timers", "Application", "Quitting", "SceneLoading",
-          "Physics2DFixed", "Physics2DLanding", "Contacts2D", "Queries2D", "Triggers2D", "Joint2D", "SpriteAnimator", "SpriteAnimatorScript", "UIComponents", "UIEvents", "UIDisabled", "ParticleEmit", "ParticlePlay", "ParticleStop", "ParticleClear", "ParticleGraph"]
+          "Physics2DFixed", "Physics2DLanding", "Contacts2D", "Queries2D", "Triggers2D", "Joint2D", "SpriteAnimator", "SpriteAnimatorScript", "UIComponents", "UIEvents", "UIDisabled", "ParticleEmit", "ParticlePlay", "ParticleStop", "ParticleClear", "ParticleGraph",
+          "NativeScript", "NegativeScale", "ColliderDisabled", "SwitchedOffBody"]
 NAMESPACE = "PlayTest"
 SCENE_HANDLE = 7300000000000000001
 PREFAB_HANDLE = 7300000000000000002
@@ -59,7 +60,7 @@ def vec(values):
     return "[" + ", ".join(f"{v:g}" for v in values) + "]"
 
 
-def entity(eid, name, pos, rot=(0, 0, 0), parent=0, children=(), body="", script=None, fields="", prefab="", user_tag="", inactive=False):
+def entity(eid, name, pos, rot=(0, 0, 0), parent=0, children=(), body="", script=None, fields="", prefab="", user_tag="", inactive=False, scale=(1, 1, 1)):
     lines = [f"  - Entity: {eid}", "    TagComponent:", f"      Tag: {name}"]
     if inactive:
         lines.append("      Active: false")
@@ -69,7 +70,7 @@ def entity(eid, name, pos, rot=(0, 0, 0), parent=0, children=(), body="", script
     lines.append("    Children:" + ("" if children else "\n      []"))
     lines += [f"      - Handle: {child}" for child in children]
     lines += [prefab.rstrip("\n")] if prefab else []
-    lines += ["    TransformComponent:", f"      Position: {vec(pos)}", f"      Rotation: {vec(rot)}", "      Scale: [1, 1, 1]"]
+    lines += ["    TransformComponent:", f"      Position: {vec(pos)}", f"      Rotation: {vec(rot)}", f"      Scale: {vec(scale)}"]
     if script:
         full = f"{NAMESPACE}.{script}"
         lines += ["    ScriptComponent:", "      Enabled: true", f"      ClassName: {full}", f"      ScriptID: {fnv1a(full)}"]
@@ -318,6 +319,16 @@ def write_project(project, keep=None, runtime_config="dist"):
     e.append(entity(next(ids), "Sparks3D", (0, 2, 0), body="    ParticleSystemComponent:\n      Rate: 50\n      Collision: true\n"))
     e.append(entity(next(ids), "Graphed", (4, 2, 0), body="    ParticleSystemComponent:\n      Rate: 50\n      Graph: Silent.lpgraph\n"))
     e.append(entity(next(ids), "Sparks2D", (2, 2, 0), body="    ParticleSystemComponent:\n      Rate: 50\n      Blend: 1\n      RenderMode: 1\n"))
+    # GapTests.cs, past the floor's edge at x = 80..110, so a ball with nothing under it keeps falling.
+    ball = rigid("dynamic") + box((0.25, 0.25, 0.25))
+    for name, x, extra, scale in (("NegBox", 80, box((1, 0.5, 1)), (-2, -1, -2)),
+                                  ("NegMesh", 90, f"    StaticMeshComponent:\n      AssetID: {MESH_HANDLE}\n    MeshColliderComponent:\n      ColliderAsset: 0\n", (-3, 1, 3)),
+                                  ("OffBox", 100, box((1, 0.5, 1)).replace("HalfSize", "Enabled: false\n      HalfSize"), (1, 1, 1)),
+                                  ("SwitchBox", 110, box((1, 0.5, 1)), (1, 1, 1))):
+        e.append(entity(next(ids), name, (x, 0, -100), body=rigid("static") + extra, scale=scale))
+        e.append(entity(next(ids), {"SwitchBox": "SwitchBall"}.get(name, name + "Ball"), (x, 2, -100), body=ball))
+    e.append(entity(next(ids), "Spinner", (0, 1, -100), body="    NativeScriptComponent:\n      ScriptName: Spinner\n"))
+    e.append(entity(next(ids), "GapCheck", (0, 1, -102), script="GapCheck"))
     # Ends the exported game once every check reported; ignored in the editor.
     e.append(entity(next(ids), "Finisher", (0, 1, 30), script="Finisher"))
     # The instance, as saved before the prefab gained PrefabAdded.
