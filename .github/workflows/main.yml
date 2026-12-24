@@ -362,7 +362,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet build ScriptCore/ScriptCore.csproj -c $config -nologo "-flp:logfile=logs\Build-$config-ScriptCore.log;verbosity=normal"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $projects = @('Editor/Editor.vcxproj', 'Lux-Runtime/Lux-Runtime.vcxproj', 'Watchdog/Lux-Watchdog.vcxproj')
+          $projects = @('Watchdog/Lux-Watchdog.vcxproj', 'Editor/Editor.vcxproj', 'Lux-Runtime/Lux-Runtime.vcxproj')
           foreach ($project in $projects) {
             $name = [IO.Path]::GetFileNameWithoutExtension($project)
             MSBuild $project /m "/p:Configuration=$config" /p:Platform=x64 "/p:SolutionDir=$PWD\" /fl "/flp:logfile=logs\Build-$config-$name.log;verbosity=normal"

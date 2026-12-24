@@ -5842,10 +5842,13 @@ namespace Lux {
 #else
 				const char* watchdog = "Lux-Watchdog";
 #endif
-				// Crash reports for players. A runtime built before the watchdog shipped with it still exports.
-				if (!RuntimeExport::FileExists(runtimeDirectory / watchdog))
-					LUX_CONSOLE_LOG_WARN("{} is missing beside Lux-Runtime: this export writes no crash reports.", watchdog);
-				else if (!CopyFileIfExists(runtimeDirectory / watchdog, exportRoot / watchdog, true))
+				// Crash reports for players. A player built on its own has none beside it; the editor's own is the same program.
+				std::filesystem::path watchdogSource = runtimeDirectory / watchdog;
+				if (!RuntimeExport::FileExists(watchdogSource))
+					watchdogSource = FileSystem::GetExecutablePath().parent_path() / watchdog;
+				if (!RuntimeExport::FileExists(watchdogSource))
+					LUX_CONSOLE_LOG_WARN("{} was not found: this export writes no crash reports.", watchdog);
+				else if (!CopyFileIfExists(watchdogSource, exportRoot / watchdog, true))
 					return false;
 				if (targetConfig != RuntimeExportTarget::Dist)
 				{
