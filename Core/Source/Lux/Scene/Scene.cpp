@@ -1779,6 +1779,22 @@ namespace Lux {
 		return root;
 	}
 
+	Entity Scene::DuplicateRuntimeEntity(Entity entity)
+	{
+		const bool live = m_IsRunning || m_PhysicsScene;
+		m_SpawningPrefab = live;
+		Entity copy = DuplicateEntity(entity);
+		if (copy && entity.GetParent())
+		{
+			copy.SetParent(entity.GetParent());
+			SortEntities();
+		}
+		m_SpawningPrefab = false;
+		if (live && copy)
+			StartSpawnedHierarchy(copy);
+		return copy;
+	}
+
 	Entity Scene::Instantiate(Ref<Prefab> prefab, const glm::vec3* translation, const glm::vec3* rotation, const glm::vec3* scale)
 	{
 		return InstantiateChild(prefab, {}, translation, rotation, scale);

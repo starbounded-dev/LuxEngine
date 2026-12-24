@@ -338,7 +338,7 @@ namespace Lux
 	}
 
 	/// <summary>A camera the game can render from.</summary>
-	public unsafe class CameraComponent : Component
+	public unsafe partial class CameraComponent : Component
 	{
 		private enum Field { FieldOfView = 0, NearClip, FarClip, Orthographic, OrthographicSize }
 
@@ -381,7 +381,7 @@ namespace Lux
 	/// A 2D physics body (Box2D). Its shape comes from the entity's 2D colliders. The body exists only while the scene
 	/// runs; outside Play the runtime values read as zero.
 	/// </summary>
-	public unsafe class RigidBody2DComponent : Component
+	public unsafe partial class RigidBody2DComponent : Component
 	{
 		/// <summary>How a 2D body moves.</summary>
 		public enum BodyType { Static = 0, Dynamic, Kinematic }
@@ -550,7 +550,7 @@ namespace Lux
 	}
 
 	/// <summary>Draws text in the world with an MSDF font.</summary>
-	public unsafe class TextComponent : Component
+	public unsafe partial class TextComponent : Component
 	{
 		/// <summary>The text; <c>\n</c> starts a new line.</summary>
 		public string Text
@@ -595,7 +595,7 @@ namespace Lux
 	/// A 3D physics body (Jolt). Its shape comes from the entity's colliders. The body exists only while the scene runs;
 	/// outside Play the values read as zero. Moving a body from a script works best in <c>OnFixedUpdate</c>.
 	/// </summary>
-	public unsafe class RigidBodyComponent : Component
+	public unsafe partial class RigidBodyComponent : Component
 	{
 		/// <summary>Velocity in meters per second.</summary>
 		public Vector3 LinearVelocity
@@ -665,7 +665,7 @@ namespace Lux
 	/// A character that walks on the world instead of being pushed around by it (a Jolt virtual character): it climbs steps
 	/// and slopes, rides moving platforms and stops at walls. It runs before each 3D physics step.
 	/// </summary>
-	public unsafe class CharacterControllerComponent : Component
+	public unsafe partial class CharacterControllerComponent : Component
 	{
 		/// <summary>Whether the character stands on something walkable.</summary>
 		public bool IsGrounded => InternalCalls.CharacterControllerComponent_IsGrounded(Entity.ID);
@@ -693,7 +693,7 @@ namespace Lux
 	}
 
 	/// <summary>A box shape for the entity's 3D rigid body or character.</summary>
-	public unsafe class BoxColliderComponent : Component
+	public unsafe partial class BoxColliderComponent : Component
 	{
 		/// <summary>Half the box's size on each axis.</summary>
 		public Vector3 HalfSize
@@ -711,7 +711,7 @@ namespace Lux
 	}
 
 	/// <summary>A sphere shape for the entity's 3D rigid body or character.</summary>
-	public unsafe class SphereColliderComponent : Component
+	public unsafe partial class SphereColliderComponent : Component
 	{
 		/// <summary>The radius.</summary>
 		public float Radius
@@ -729,7 +729,7 @@ namespace Lux
 	}
 
 	/// <summary>A capsule shape (along Y) for the entity's 3D rigid body or character.</summary>
-	public unsafe class CapsuleColliderComponent : Component
+	public unsafe partial class CapsuleColliderComponent : Component
 	{
 		/// <summary>The radius of the capsule's cylinder and caps.</summary>
 		public float Radius
@@ -782,7 +782,7 @@ namespace Lux
 	}
 
 	/// <summary>A collider shaped like a mesh; also acoustic geometry.</summary>
-	public unsafe class MeshColliderComponent : Component
+	public unsafe partial class MeshColliderComponent : Component
 	{
 		/// <summary>How the mesh takes part in ray-traced acoustics. Main thread only.</summary>
 		public AcousticGeometryMode AcousticMotion

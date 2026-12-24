@@ -107,7 +107,7 @@ namespace Lux
 	}
 
 	/// <summary>The root of a user interface: the elements under it are drawn over the game, scaled to the screen.</summary>
-	public unsafe class UICanvasComponent : Component
+	public unsafe partial class UICanvasComponent : Component
 	{
 		/// <summary>The same switch as <see cref="Component.Enabled"/>: a canvas that is off is neither drawn nor operated.</summary>
 		public bool Visible
@@ -154,7 +154,7 @@ namespace Lux
 	}
 
 	/// <summary>Fills an element with a color or a texture.</summary>
-	public unsafe class UIImageComponent : Component
+	public unsafe partial class UIImageComponent : Component
 	{
 		/// <summary>Color (RGBA, 0 to 1); tints the texture when there is one.</summary>
 		public Vector4 Color
@@ -165,7 +165,7 @@ namespace Lux
 	}
 
 	/// <summary>Text inside an element.</summary>
-	public unsafe class UITextComponent : Component
+	public unsafe partial class UITextComponent : Component
 	{
 		/// <summary>The text; <c>\n</c> starts a new line. For a text input this is what the player typed.</summary>
 		public string Text
@@ -193,7 +193,7 @@ namespace Lux
 	/// Behaviour of an element: a button, toggle, slider, progress bar, text input or scroll list. Subscribe to the events
 	/// to react to the player; handlers are dropped when the scene ends. Setting a value from a script raises no event.
 	/// </summary>
-	public unsafe class UIWidgetComponent : Component
+	public unsafe partial class UIWidgetComponent : Component
 	{
 		/// <summary>Whether the widget reacts to the pointer, keyboard and gamepad. A disabled one is drawn dimmed.</summary>
 		public bool Interactable

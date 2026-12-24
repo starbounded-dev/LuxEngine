@@ -143,7 +143,7 @@ namespace Lux
 	/// <c>Down</c> is true while a key or button is down; <c>Pressed</c> only on the frame it went down; <c>Held</c>
 	/// while it stays down after that frame; <c>Released</c> only on the frame it went up.
 	/// </remarks>
-	public static unsafe class Input
+	public static unsafe partial class Input
 	{
 		/// <summary>Whether the key is down.</summary>
 		public static bool IsKeyDown(KeyCode keycode) => InternalCalls.Input_IsKeyDown(keycode);

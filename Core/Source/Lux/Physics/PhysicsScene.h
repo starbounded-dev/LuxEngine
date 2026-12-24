@@ -47,6 +47,8 @@ namespace Lux {
 		Ref<PhysicsBody> CreateBody(Entity entity);
 		void DestroyBody(Entity entity);
 		void SetBodyType(Entity entity, EBodyType bodyType);
+		// Makes the live body's shape, friction and restitution again from its collider components.
+		void RefreshShape(Entity entity);
 
 		Ref<CharacterController> GetCharacterControllerByEntityID(UUID entityID) const;
 		Ref<CharacterController> GetCharacterController(Entity entity) const;

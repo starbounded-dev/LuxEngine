@@ -35,7 +35,8 @@ from native_checks import require_clean_graphics_log  # noqa: E402
 CHECKS = ["FixedStep", "FixedBeforeStep", "FallAndLand", "Character", "SlopeClimb", "SlopeBlock",
           "Contacts", "Triggers", "Spawn", "Destroy", "Gizmos", "PrefabSync",
           "Clock", "Transform", "ActiveEnabled", "Find", "Queries", "Components", "Timers", "Application", "Quitting", "SceneLoading",
-          "Physics2DFixed", "Physics2DLanding", "Contacts2D", "Queries2D", "Triggers2D", "Joint2D", "SpriteAnimator", "SpriteAnimatorScript", "UIComponents", "UIEvents", "UIDisabled", "ParticleEmit", "ParticlePlay", "ParticleStop", "ParticleClear", "ParticleGraph"]
+          "Physics2DFixed", "Physics2DLanding", "Contacts2D", "Queries2D", "Triggers2D", "Joint2D", "SpriteAnimator", "SpriteAnimatorScript", "UIComponents", "UIEvents", "UIDisabled", "ParticleEmit", "ParticlePlay", "ParticleStop", "ParticleClear", "ParticleGraph",
+          "CameraRays", "Duplicate", "WorldTransform", "BodySettings", "Shapes2D", "JointMotor", "GameplaySettings"]
 NAMESPACE = "PlayTest"
 SCENE_HANDLE = 7300000000000000001
 PREFAB_HANDLE = 7300000000000000002
@@ -319,6 +320,17 @@ def write_project(project, keep=None, runtime_config="dist"):
     e.append(entity(next(ids), "Graphed", (4, 2, 0), body="    ParticleSystemComponent:\n      Rate: 50\n      Graph: Silent.lpgraph\n"))
     e.append(entity(next(ids), "Sparks2D", (2, 2, 0), body="    ParticleSystemComponent:\n      Rate: 50\n      Blend: 1\n      RenderMode: 1\n"))
     # Ends the exported game once every check reported; ignored in the editor.
+    # Gameplay API checks (tests/play/Scripts/GameplayTests.cs).
+    camera_body = ("    CameraComponent:\n      Camera:\n        ProjectionType: 0\n        PerspectiveFOV: 60\n        PerspectiveNear: 0.1\n"
+                   "        PerspectiveFar: 500\n      Primary: false\n      FixedAspectRatio: false\n")
+    e.append(entity(next(ids), "CameraRays", (0, 1, -100), body=camera_body, script="CameraRayCheck"))
+    e.append(entity(next(ids), "DupSource", (0, 20, -104), body=rigid("dynamic") + box((0.5, 0.5, 0.5)), script="DuplicateTarget"))
+    e.append(entity(next(ids), "DuplicateCheck", (5, 1, -104), script="DuplicateCheck"))
+    e.append(entity(next(ids), "BodySettings", (0, 10, -108), body=rigid("dynamic") + box((0.5, 0.5, 0.5)), script="BodySettingsCheck"))
+    e.append(entity(next(ids), "Shapes2D", (30, 0, 100), script="Shapes2DCheck", body=body2d(0) + "    PolygonCollider2DComponent:\n      Density: 1\n"))
+    e.append(entity(next(ids), "Motor2D", (36, 0, 100), body=body2d(1) + "    CircleCollider2DComponent:\n      Radius: 0.5\n"
+                    "    Joint2DComponent:\n      JointType: 1\n      ConnectedEntity: 0\n      ConnectedAnchor: [36, 0]\n      MaxMotorForce: 1000\n"))
+    e.append(entity(next(ids), "Settings", (0, 1, -112), script="SettingsCheck"))
     e.append(entity(next(ids), "Finisher", (0, 1, 30), script="Finisher"))
     # The instance, as saved before the prefab gained PrefabAdded.
     instance, instance_old, instance_own = next(ids), next(ids), next(ids)

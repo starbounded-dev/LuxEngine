@@ -27,7 +27,8 @@ namespace Lux
 		enum class LightField : int32_t
 		{
 			Intensity = 0, Range, Angle, ColorTemperature, ShadowAmount, Width, Height, Radius, Length, Rotation,
-			CastShadows = 10, SoftShadows, UseColorTemperature, TwoSided
+			CastShadows = 10, SoftShadows, UseColorTemperature, TwoSided,
+			LightSize, ShadowDistance, Falloff, AngleAttenuation
 		};
 		enum class CameraField : int32_t { FieldOfView = 0, NearClip, FarClip, Orthographic, OrthographicSize };
 		enum class MaterialValue : int32_t { Color = 0, Metalness, Roughness, Emission, Transparency };
@@ -92,6 +93,26 @@ namespace Lux
 				case LightField::Intensity: return &light.Intensity;
 				case LightField::ColorTemperature: return &light.ColorTemperature;
 				default: break;
+			}
+			if constexpr (requires { light.LightSize; })
+			{
+				if (field == LightField::LightSize)
+					return &light.LightSize;
+			}
+			if constexpr (requires { light.ShadowDistance; })
+			{
+				if (field == LightField::ShadowDistance)
+					return &light.ShadowDistance;
+			}
+			if constexpr (requires { light.Falloff; })
+			{
+				if (field == LightField::Falloff)
+					return &light.Falloff;
+			}
+			if constexpr (requires { light.AngleAttenuation; })
+			{
+				if (field == LightField::AngleAttenuation)
+					return &light.AngleAttenuation;
 			}
 			if constexpr (requires { light.Range; })
 			{

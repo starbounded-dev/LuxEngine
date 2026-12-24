@@ -26,6 +26,8 @@ void OnUpdate(float ts)
 }
 ```
 
+`Input.MouseScroll` is how far the wheel turned this frame and `Input.MouseDelta` how far the cursor moved, which is what mouse look needs with a captured cursor. `Input.ViewMousePosition` is the mouse inside the game view, the position to give `CameraComponent.ScreenPointToRay`; `Input.MousePosition` is relative to the whole window.
+
 ## Gamepads
 
 Gamepads use a standard layout, whatever the brand. Face buttons are named by position: `South` is A on Xbox and Cross on PlayStation, `East` is B / Circle, `West` is X / Square, `North` is Y / Triangle. Each call takes an optional gamepad number; leave it out to use the first connected gamepad.

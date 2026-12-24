@@ -364,6 +364,23 @@ namespace Lux
 		internal static delegate*<ulong, int, Vector3*, Bool32> Light_SetColor;
 		internal static delegate*<ulong, int, float> Camera_GetScalar;
 		internal static delegate*<ulong, int, float, Bool32> Camera_SetScalar;
+
+		internal static delegate*<ulong, int, Vector4*, Bool32> Property_Get;
+		internal static delegate*<ulong, int, Vector4*, Bool32> Property_Set;
+		internal static delegate*<ulong, ulong> UIImage_GetTexture;
+		internal static delegate*<ulong, ulong, Bool32> UIImage_SetTexture;
+		internal static delegate*<ulong, int, int> Points_Count;
+		internal static delegate*<ulong, int, int, Vector2*, void> Points_Get;
+		internal static delegate*<ulong, int, Vector2*, int, Bool32> Points_Set;
+		internal static delegate*<ulong, ulong> Joint_GetConnected;
+		internal static delegate*<ulong, ulong, void> Joint_SetConnected;
+		internal static delegate*<ulong, ulong> Entity_Duplicate;
+		internal static delegate*<ulong> Camera_GetMain;
+		internal static delegate*<ulong, Vector3*, Vector3*, Bool32> Camera_WorldToScreen;
+		internal static delegate*<ulong, Vector2*, Vector3*, Vector3*, Bool32> Camera_ScreenToRay;
+		internal static delegate*<Vector2*, void> Input_GetMouseScroll;
+		internal static delegate*<Vector2*, void> Input_GetMouseDelta;
+		internal static delegate*<Vector2*, void> Input_GetViewMousePosition;
 		internal static delegate*<ulong, ulong> StaticMesh_GetMesh;
 		internal static delegate*<ulong, ulong, Bool32> StaticMesh_SetMesh;
 		internal static delegate*<ulong, int> StaticMesh_GetMaterialCount;

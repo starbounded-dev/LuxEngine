@@ -6,6 +6,7 @@
 #include "AnimationScriptBindings.h"
 #include "AudioScriptBindings.h"
 #include "ComponentScriptBindings.h"
+#include "GameplayScriptBindings.h"
 #include "Lux/UI/UIScriptBindings.h"
 #include "ScriptEngine.h"
 
@@ -1472,6 +1473,10 @@ namespace Lux {
 
 		// 3D physics
 		RegisterManagedComponent<RigidBodyComponent>(coreAssembly);
+		RegisterManagedComponent<PolygonCollider2DComponent>(coreAssembly);
+		RegisterManagedComponent<CapsuleCollider2DComponent>(coreAssembly);
+		RegisterManagedComponent<EdgeCollider2DComponent>(coreAssembly);
+		RegisterManagedComponent<Joint2DComponent>(coreAssembly);
 		RegisterManagedComponent<CharacterControllerComponent>(coreAssembly);
 		RegisterManagedComponent<BoxColliderComponent>(coreAssembly);
 		RegisterManagedComponent<SphereColliderComponent>(coreAssembly);
@@ -1762,6 +1767,7 @@ namespace Lux {
 		AudioScriptBindings::Register(coreAssembly);
 		AnimationScriptBindings::Register(coreAssembly);
 		ComponentScriptBindings::Register(coreAssembly);
+		GameplayScriptBindings::Register(coreAssembly);
 		UIScriptBindings::Register(coreAssembly);
 		coreAssembly.UploadInternalCalls();
 		UIScriptBindings::Bind(coreAssembly);

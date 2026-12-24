@@ -10,7 +10,8 @@ namespace Lux
 	internal enum LightField
 	{
 		Intensity = 0, Range, Angle, ColorTemperature, ShadowAmount, Width, Height, Radius, Length, Rotation,
-		CastShadows = 10, SoftShadows, UseColorTemperature, TwoSided
+		CastShadows = 10, SoftShadows, UseColorTemperature, TwoSided,
+		LightSize, ShadowDistance, Falloff, AngleAttenuation
 	}
 
 	/// <summary>
@@ -55,6 +56,12 @@ namespace Lux
 	{
 		private protected override LightKind Kind => LightKind.Directional;
 
+		/// <summary>The angular size of the sun, which widens soft shadow edges.</summary>
+		public float LightSize { get => GetFloat(LightField.LightSize); set => SetFloat(LightField.LightSize, value); }
+
+		/// <summary>How far from the camera shadows are drawn, in meters; 0 uses the renderer's setting.</summary>
+		public float ShadowDistance { get => GetFloat(LightField.ShadowDistance); set => SetFloat(LightField.ShadowDistance, value); }
+
 		/// <summary>How dark the shadows are, from 0 (none) to 1.</summary>
 		public float ShadowAmount { get => GetFloat(LightField.ShadowAmount); set => SetFloat(LightField.ShadowAmount, value); }
 	}
@@ -64,6 +71,12 @@ namespace Lux
 	{
 		private protected override LightKind Kind => LightKind.Point;
 
+		/// <summary>The size of the source, which widens soft shadow edges.</summary>
+		public float LightSize { get => GetFloat(LightField.LightSize); set => SetFloat(LightField.LightSize, value); }
+
+		/// <summary>How sharply the light fades towards the edge of its range.</summary>
+		public float Falloff { get => GetFloat(LightField.Falloff); set => SetFloat(LightField.Falloff, value); }
+
 		/// <summary>The distance in meters where the light has faded to nothing.</summary>
 		public float Range { get => GetFloat(LightField.Range); set => SetFloat(LightField.Range, value); }
 	}
@@ -72,6 +85,15 @@ namespace Lux
 	public sealed class SpotLightComponent : LightComponent
 	{
 		private protected override LightKind Kind => LightKind.Spot;
+
+		/// <summary>How far from the camera its shadows are drawn, in meters; 0 uses the renderer's setting.</summary>
+		public float ShadowDistance { get => GetFloat(LightField.ShadowDistance); set => SetFloat(LightField.ShadowDistance, value); }
+
+		/// <summary>How sharply the light fades towards the edge of its range.</summary>
+		public float Falloff { get => GetFloat(LightField.Falloff); set => SetFloat(LightField.Falloff, value); }
+
+		/// <summary>How sharply the light fades towards the edge of its cone.</summary>
+		public float AngleAttenuation { get => GetFloat(LightField.AngleAttenuation); set => SetFloat(LightField.AngleAttenuation, value); }
 
 		/// <summary>The distance in meters where the light has faded to nothing.</summary>
 		public float Range { get => GetFloat(LightField.Range); set => SetFloat(LightField.Range, value); }
@@ -105,7 +127,7 @@ namespace Lux
 	}
 
 	/// <summary>The light and reflections from the sky, the environment the scene sits in.</summary>
-	public unsafe sealed class SkyLightComponent : Component
+	public unsafe sealed partial class SkyLightComponent : Component
 	{
 		/// <summary>How bright the sky light is. Negative values become 0.</summary>
 		public float Intensity
@@ -140,7 +162,7 @@ namespace Lux
 	/// can swap the mesh, assign a material to a slot, or change a slot's values for this entity alone.
 	/// <see cref="Component.Enabled"/> shows or hides the mesh.
 	/// </summary>
-	public unsafe sealed class StaticMeshComponent : Component
+	public unsafe sealed partial class StaticMeshComponent : Component
 	{
 		/// <summary>The mesh asset, or null when none is set. Assigning one that is not a static mesh does nothing.</summary>
 		public StaticMesh? StaticMesh

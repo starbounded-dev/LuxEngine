@@ -288,6 +288,10 @@ namespace Lux {
 		void SetTargetFramebuffer(Ref<Framebuffer> framebuffer);
 
 		Entity DuplicateEntity(Entity entity);
+		// DuplicateEntity for a running scene: the copy keeps the source's parent and gets its physics and scripts.
+		Entity DuplicateRuntimeEntity(Entity entity);
+		// The mouse in the game view's pixels, origin at the top left; (-1, -1) outside it.
+		glm::vec2 GetViewMousePosition() const { return m_UIPointer.Present ? glm::vec2(m_UIPointer.Position.x, static_cast<float>(m_ViewportHeight) - m_UIPointer.Position.y) : glm::vec2(-1.0f); }
 		Entity Instantiate(Ref<Prefab> prefab, const glm::vec3* translation = nullptr, const glm::vec3* rotation = nullptr, const glm::vec3* scale = nullptr);
 		Entity InstantiateChild(Ref<Prefab> prefab, Entity parent, const glm::vec3* translation = nullptr, const glm::vec3* rotation = nullptr, const glm::vec3* scale = nullptr);
 		Entity InstantiatePrefab(Ref<Prefab> prefab);
