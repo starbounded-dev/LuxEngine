@@ -9,9 +9,15 @@ Releases many small quads (smoke, sparks, dust) from this entity: play it, stop 
 | Name | Type | Access | Description |
 |---|---|---|---|
 | `EmissionRate` | `float` | get, set | Particles released per second. |
+| `Gravity` | `Vector3` | get, set | Acceleration in units per second squared. |
 | `IsPlaying` | `bool` | get | True while the system is releasing particles or has some in the air, and is not paused. |
+| `Lifetime` | `Vector2` | get, set | Seconds a particle lives, as (min, max); each takes a random value in between. Changing it starts a 3D system over. |
 | `Looping` | `bool` | get, set | Whether the system starts over when its duration ends. |
+| `MaxParticles` | `int` | get, set | The most particles alive at once; releases past it are dropped. Changing it starts a 3D system over. |
 | `ParticleCount` | `int` | get | How many particles are alive. |
+| `Size` | `Vector2` | get, set | Start size in units, as (min, max). |
+| `Speed` | `Vector2` | get, set | Start speed in units per second, as (min, max). |
+| `StartColor` | `Vector4` | get, set | Color (RGBA) multiplied by the color over life; above 1 glows with Bloom. |
 
 ## Methods
 
