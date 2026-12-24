@@ -297,7 +297,7 @@ const float SPOT_SHADOW_BIAS = 0.00025f;
 // has at that tap's UV. 1 / w (w = linear depth along the light axis) is affine in tile UV for a plane:
 // g_SpotPlane = (1 / w at shadowCoords.xy, d(1/w)/du, d(1/w)/dv, enabled) and g_SpotPlaneDepth = the
 // projection's (DepthA, DepthB), so a device depth is DepthB / w - DepthA. Set by LTC_AreaLightShadow
-// around its filter calls; disabled (the point's own depth) everywhere else.
+// around its filter calls (SetSpotShadowReceiver); disabled (the point's own depth) everywhere else.
 vec4 g_SpotPlane = vec4(0.0);
 vec2 g_SpotPlaneDepth = vec2(0.0);
 
@@ -371,6 +371,73 @@ float LinearizeSpotShadowDepth(SpotShadowProjection projection, float deviceDept
 	return projection.DepthB / (deviceDepth + projection.DepthA);
 }
 
+// Receiver normal offset for soft local shadows, in tile texels, as the directional cascades do: it
+// grows at grazing angles and keeps a floor head-on.
+const float SPOT_SHADOW_NORMAL_BIAS_TEXELS = 1.5;
+const float SPOT_SHADOW_MIN_NORMAL_BIAS = 0.2;
+
+// Prepares a soft-shadow receiver in a tile: offsets it along its normal and sets g_SpotPlane to its
+// plane, so that wide search and filter taps do not take a surface seen at a slant for its own occluder.
+// False when the point is behind the light. The caller clears g_SpotPlane once it has sampled.
+bool SetSpotShadowReceiver(mat4 viewProjection, texture2D shadowMap, float atlasScale, vec3 worldPosition, vec3 N, vec3 lightPosition,
+	out vec3 shadowCoords, out float receiverDepth)
+{
+	g_SpotPlane = vec4(0.0);
+	shadowCoords = vec3(0.0);
+	receiverDepth = 0.0;
+	vec4 clip = viewProjection * vec4(worldPosition, 1.0);
+	if (clip.w <= 0.0)
+		return false;
+
+	// A tile texel spans texelUV * depth / UVPerMetre metres at the receiver.
+	SpotShadowProjection projection = GetSpotShadowProjection(viewProjection);
+	float texelUV = 1.0 / max(float(textureSize(sampler2D(shadowMap, r_LinearSampler), 0).x) * atlasScale, 1.0);
+	float texelWorldSize = texelUV * clip.w / max(projection.UVPerMetre, 1e-6);
+	float NdotL = max(dot(N, normalize(lightPosition - worldPosition)), 0.0);
+	float normalBiasTexels = SPOT_SHADOW_NORMAL_BIAS_TEXELS * max(1.0 - NdotL, SPOT_SHADOW_MIN_NORMAL_BIAS);
+	vec3 biasedPosition = worldPosition + N * (texelWorldSize * normalBiasTexels);
+	clip = viewProjection * vec4(biasedPosition, 1.0);
+	if (clip.w <= 0.0)
+		return false;
+
+	shadowCoords = clip.xyz / clip.w;
+	shadowCoords.xy = ShadowCoordsToUV(shadowCoords.xy);
+	receiverDepth = clip.w;
+
+	vec3 tangent = normalize(cross(N, abs(N.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+	vec3 bitangent = cross(N, tangent);
+	float planeStep = 0.03 * clip.w;
+	vec4 clip1 = viewProjection * vec4(biasedPosition + tangent * planeStep, 1.0);
+	vec4 clip2 = viewProjection * vec4(biasedPosition + bitangent * planeStep, 1.0);
+	if (clip1.w > 1e-4 && clip2.w > 1e-4)
+	{
+		vec2 uv1 = ShadowCoordsToUV(clip1.xy / clip1.w) - shadowCoords.xy;
+		vec2 uv2 = ShadowCoordsToUV(clip2.xy / clip2.w) - shadowCoords.xy;
+		float v0 = 1.0 / clip.w;
+		float dv1 = 1.0 / clip1.w - v0;
+		float dv2 = 1.0 / clip2.w - v0;
+		float det = uv1.x * uv2.y - uv1.y * uv2.x;
+		if (abs(det) > 1e-9)
+		{
+			g_SpotPlane = vec4(v0, (dv1 * uv2.y - dv2 * uv1.y) / det, (uv1.x * dv2 - uv2.x * dv1) / det, 1.0);
+			g_SpotPlaneDepth = vec2(projection.DepthA, projection.DepthB);
+		}
+	}
+	return true;
+}
+
+// A wide penumbra sampled with the same taps in every pixel shows as blobs: turned per pixel it reads as
+// fine grain instead. The noise is fixed on screen, so a still view does not shimmer.
+mat2 ShadowTapRotation()
+{
+#ifdef __FRAGMENT_STAGE__
+	float angle = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+	return mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
+#else
+	return mat2(1.0);
+#endif
+}
+
 // The widest blocker search, in tile UV. Point-light faces keep a 5% margin to their tile edge, so a
 // search no wider than that never reads a neighbouring tile.
 const float SPOT_PCSS_MAX_SEARCH_UV = 0.05;
@@ -381,9 +448,10 @@ float PCF_SpotLight(texture2D shadowMap, vec2 atlasOffset, float atlasScale, vec
 		return 1.0;
 
 	uint sampleCount = GetShadowFilterSampleCount();
+	mat2 spin = ShadowTapRotation();
 	float sum = 0.0;
 	for (uint i = 0u; i < sampleCount; i++)
-		sum += SampleSpotShadowVisibility(shadowMap, atlasOffset, atlasScale, shadowCoords, shadowCoords.xy + ShadowFilterTap(i) * localRadius);
+		sum += SampleSpotShadowVisibility(shadowMap, atlasOffset, atlasScale, shadowCoords, shadowCoords.xy + (spin * ShadowFilterTap(i)) * localRadius);
 	return ApplySpotShadowFades(sum / float(sampleCount), shadowCoords.xy);
 }
 
@@ -428,15 +496,16 @@ float RawPCSS_SpotLight(texture2D shadowMap, vec2 atlasOffset, float atlasScale,
 	uint validSamples = 0u;
 	uint blockers = 0u;
 	float blockerDepthSum = 0.0;
+	mat2 spin = ShadowTapRotation();
 	for (uint i = 0u; i < sampleCount; i++)
 	{
-		vec2 sampleUV = shadowCoords.xy + ShadowBlockerTap(i) * searchRadius;
+		vec2 sampleUV = shadowCoords.xy + (spin * ShadowBlockerTap(i)) * searchRadius;
 		if (!IsSpotShadowSampleValid(shadowCoords, sampleUV))
 			continue;
 
 		validSamples++;
 		float z = SampleLinearLOD(shadowMap, sampleUV * atlasScale + atlasOffset, 0).r;
-		if (z < (shadowCoords.z - SPOT_SHADOW_BIAS))
+		if (z < (SpotReceiverDepth(shadowCoords, sampleUV) - SPOT_SHADOW_BIAS))
 		{
 			blockers++;
 			blockerDepthSum += LinearizeSpotShadowDepth(projection, z);
@@ -506,9 +575,14 @@ vec3 CalculateSpotLightsShadowed(in vec3 F0, vec3 worldPos, texture2D SpotAtlas)
 				// Get atlas offset and scale from light struct
 				vec2 atlasOffset = vec2(light.AtlasOffsetX, light.AtlasOffsetY);
 				float atlasScale = light.AtlasScale;
-				attenuation *= light.SoftShadows
-					? PCSS_SpotLight(SpotAtlas, atlasOffset, atlasScale, shadowMapCoords, coords.w, light.ShadowIndex, light.LightSize)
-					: HardShadows_SpotLight(SpotAtlas, atlasOffset, atlasScale, shadowMapCoords);
+				vec3 softCoords;
+				float receiverDepth;
+				if (!light.SoftShadows)
+					attenuation *= HardShadows_SpotLight(SpotAtlas, atlasOffset, atlasScale, shadowMapCoords);
+				else if (SetSpotShadowReceiver(u_SpotLightMatrices.Mats[light.ShadowIndex], SpotAtlas, atlasScale, worldPos, m_Params.Normal,
+					light.Position, softCoords, receiverDepth))
+					attenuation *= PCSS_SpotLight(SpotAtlas, atlasOffset, atlasScale, softCoords, receiverDepth, light.ShadowIndex, light.LightSize);
+				g_SpotPlane = vec4(0.0);
 			}
 		}
 
@@ -552,9 +626,16 @@ float SamplePointLightShadow(PointLight light, vec3 worldPos, texture2D shadowAt
 
 	uint gridSize = uint(round(1.0 / max(light.AtlasScale, 1e-4)));
 	vec2 atlasOffset = vec2(float(tile % gridSize), float(tile / gridSize)) * light.AtlasScale;
-	return (light.ShadowFlags & POINT_LIGHT_SHADOW_SOFT) != 0u
-		? PCSS_SpotLight(shadowAtlas, atlasOffset, light.AtlasScale, shadowMapCoords, coords.w, tile, light.LightSize)
-		: HardShadows_SpotLight(shadowAtlas, atlasOffset, light.AtlasScale, shadowMapCoords);
+	if ((light.ShadowFlags & POINT_LIGHT_SHADOW_SOFT) == 0u)
+		return HardShadows_SpotLight(shadowAtlas, atlasOffset, light.AtlasScale, shadowMapCoords);
+
+	float receiverDepth;
+	if (!SetSpotShadowReceiver(u_SpotLightMatrices.Mats[tile], shadowAtlas, light.AtlasScale, worldPos, m_Params.Normal, light.Position,
+		shadowMapCoords, receiverDepth))
+		return 1.0;
+	float visibility = PCSS_SpotLight(shadowAtlas, atlasOffset, light.AtlasScale, shadowMapCoords, receiverDepth, tile, light.LightSize);
+	g_SpotPlane = vec4(0.0);
+	return visibility;
 }
 
 vec3 CalculatePointLightsShadowed(in vec3 F0, vec3 worldPos, texture2D shadowAtlas)
