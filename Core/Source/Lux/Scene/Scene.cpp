@@ -3081,7 +3081,17 @@ namespace Lux {
 			AudioEventRef sound;
 			sound.Sound = event.Sound;
 			if (sound.IsValid())
-				m_PhysicsAudio.OneShot(entity.GetUUID(), sound, glm::vec3(GetWorldSpaceTransformMatrix(entity)[3]));
+			{
+				const bool started = m_PhysicsAudio.OneShot(entity.GetUUID(), sound, glm::vec3(GetWorldSpaceTransformMatrix(entity)[3]));
+				static thread_local std::unordered_set<std::string> heard; // one line per event name and outcome
+				if (heard.insert(event.Name + (started ? "+" : "-")).second)
+				{
+					if (started)
+						LUX_CORE_INFO("Animation: event '{}' started its sound", event.Name);
+					else
+						LUX_CORE_WARN("Animation: event '{}' could not start its sound {}", event.Name, static_cast<uint64_t>(event.Sound));
+				}
+			}
 		}
 
 		// Same rules as the collision hooks: an enabled, active, already created script.
