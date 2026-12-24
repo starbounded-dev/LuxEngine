@@ -403,8 +403,12 @@ namespace Lux {
 		std::vector<LightmapRectItem>().swap(m_LightmapRectItems);
 		constexpr std::array<uint32_t, 64> empty{};
 		m_LightmapAtlas = StorageBuffer::Create(sizeof(empty), m_LightmapAtlas->GetSpecification(), empty.data());
-		if (m_GeometryPass->IsInputValid("LightmapAtlas"))
-			m_GeometryPass->SetInput("LightmapAtlas", m_LightmapAtlas);
+		// A new buffer each time: every G-buffer pass must be pointed at it, the mesh shader one too.
+		for (Ref<RenderPass> pass : { m_GeometryPass, m_GeometryMeshletPass })
+		{
+			if (pass && pass->IsInputValid("LightmapAtlas"))
+				pass->SetInput("LightmapAtlas", m_LightmapAtlas);
+		}
 	}
 
 	void SceneRenderer::RefreshLightmap()
@@ -453,8 +457,12 @@ namespace Lux {
 			const uint32_t bytes = static_cast<uint32_t>(packed.size() * sizeof(uint32_t));
 			m_LightmapAtlas = StorageBuffer::Create(bytes, m_LightmapAtlas->GetSpecification(), packed.data());
 		}
-		if (m_GeometryPass->IsInputValid("LightmapAtlas"))
-			m_GeometryPass->SetInput("LightmapAtlas", m_LightmapAtlas);
+		// A new buffer each time: every G-buffer pass must be pointed at it, the mesh shader one too.
+		for (Ref<RenderPass> pass : { m_GeometryPass, m_GeometryMeshletPass })
+		{
+			if (pass && pass->IsInputValid("LightmapAtlas"))
+				pass->SetInput("LightmapAtlas", m_LightmapAtlas);
+		}
 		LUX_CORE_INFO_TAG("Core", "[Lightmap] using {}x{} atlas with {} lit submeshes", lightmap->Width, lightmap->Height, lightmap->Entries.size());
 	}
 

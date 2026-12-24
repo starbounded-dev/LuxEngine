@@ -80,6 +80,7 @@ namespace Lux {
 			quadSpec.Pipeline = Pipeline::Create(pipelineSpecification);
 			m_QuadPass = RenderPass::Create(quadSpec);
 			m_QuadPass->SetInput("Camera", m_UBSCamera);
+			SetGlassMaskInput(m_QuadPass, m_GlassMask);
 			LUX_CORE_VERIFY(m_QuadPass->Validate());
 			m_QuadPass->Bake();
 
@@ -218,6 +219,7 @@ namespace Lux {
 			textSpec.Pipeline = Pipeline::Create(pipelineSpecification);
 			m_TextPass = RenderPass::Create(textSpec);
 			m_TextPass->SetInput("Camera", m_UBSCamera);
+			SetGlassMaskInput(m_TextPass, m_GlassMask);
 			LUX_CORE_VERIFY(m_TextPass->Validate());
 			m_TextPass->Bake();
 
@@ -273,7 +275,8 @@ namespace Lux {
 				{ ShaderDataType::Float3, "a_WorldPosition" },
 				{ ShaderDataType::Float,  "a_Thickness" },
 				{ ShaderDataType::Float2, "a_LocalPosition" },
-				{ ShaderDataType::Float4, "a_Color" }
+				{ ShaderDataType::Float4, "a_Color" },
+				{ ShaderDataType::Float,  "a_Fade" }
 			};
 
 			RenderPassSpecification circleSpec;
@@ -281,6 +284,7 @@ namespace Lux {
 			circleSpec.Pipeline = Pipeline::Create(pipelineSpecification);
 			m_CirclePass = RenderPass::Create(circleSpec);
 			m_CirclePass->SetInput("Camera", m_UBSCamera);
+			SetGlassMaskInput(m_CirclePass, m_GlassMask);
 			LUX_CORE_VERIFY(m_CirclePass->Validate());
 			m_CirclePass->Bake();
 
@@ -395,6 +399,12 @@ namespace Lux {
 
 		m_QuadTextureSlots.clear();
 		m_FontTextureSlots.clear();
+		m_CustomDraws.clear();
+	}
+
+	void Renderer2D::DrawCustom(CustomDraw draw)
+	{
+		m_CustomDraws.emplace_back(m_QuadIndexCount, std::move(draw));
 	}
 
 	void Renderer2D::EndScene()
@@ -407,7 +417,13 @@ namespace Lux {
 		LUX_CORE_TRACE_TAG("Renderer", "Renderer2D::EndScene frame {}", frameIndex);
 		uint32_t dataSize = 0;
 
-		// Quads
+		// Quads, with the custom draws where they were asked for.
+		size_t nextCustom = 0;
+		const auto runCustomDraws = [&](uint32_t upTo)
+		{
+			while (nextCustom < m_CustomDraws.size() && m_CustomDraws[nextCustom].first <= upTo)
+				m_CustomDraws[nextCustom++].second(m_RenderCommandBuffer);
+		};
 		for (uint32_t i = 0; i <= m_QuadBufferWriteIndex; i++)
 		{
 			dataSize = (uint32_t)((uint8_t*)m_QuadVertexBufferPtr[i] - (uint8_t*)m_QuadVertexBufferBases[i][frameIndex]);
@@ -418,14 +434,23 @@ namespace Lux {
 				m_QuadVertexBuffers[i][frameIndex]->SetData(m_QuadVertexBufferBases[i][frameIndex], dataSize);
 				SubmitTextureSlots(m_QuadMaterial, k_QuadTextureArrayName, i < m_QuadTextureSlots.size() ? &m_QuadTextureSlots[i] : nullptr);
 
-				Renderer::BeginRenderPass(m_RenderCommandBuffer, m_QuadPass);
-				Renderer::RenderGeometry(m_RenderCommandBuffer, m_QuadPass->GetPipeline(), m_QuadMaterial, m_QuadVertexBuffers[i][frameIndex], m_QuadIndexBuffer, glm::mat4(1.0f), indexCount);
-				Renderer::EndRenderPass(m_RenderCommandBuffer);
+				const uint32_t chunkStart = i * c_MaxIndices;
+				for (uint32_t drawn = 0; drawn < indexCount;)
+				{
+					runCustomDraws(chunkStart + drawn);
+					const uint32_t end = nextCustom < m_CustomDraws.size() ? std::min(indexCount, m_CustomDraws[nextCustom].first - chunkStart) : indexCount;
+					Renderer::BeginRenderPass(m_RenderCommandBuffer, m_QuadPass);
+					Renderer::RenderGeometry(m_RenderCommandBuffer, m_QuadPass->GetPipeline(), m_QuadMaterial, m_QuadVertexBuffers[i][frameIndex], m_QuadIndexBuffer, glm::mat4(1.0f), end - drawn, drawn);
+					Renderer::EndRenderPass(m_RenderCommandBuffer);
+					m_DrawStats.DrawCalls++;
+					drawn = end;
+				}
 
-				m_DrawStats.DrawCalls++;
 				m_MemoryStats.Used += dataSize;
 			}
 		}
+		runCustomDraws(UINT32_MAX);
+		m_CustomDraws.clear(); // they hold references to their caller
 
 		// Render text
 		for (uint32_t i = 0; i <= m_TextBufferWriteIndex; i++)
@@ -578,6 +603,7 @@ namespace Lux {
 				renderpassSpec.Pipeline = Pipeline::Create(pipelineSpec);
 				// FIX: re-validate and re-bake after pipeline recreation so descriptor sets stay consistent
 				m_QuadPass->SetInput("Camera", m_UBSCamera);
+				SetGlassMaskInput(m_QuadPass, m_GlassMask);
 				LUX_CORE_VERIFY(m_QuadPass->Validate());
 				m_QuadPass->Bake();
 			}
@@ -616,6 +642,7 @@ namespace Lux {
 				renderpassSpec.Pipeline = Pipeline::Create(pipelineSpec);
 				// FIX: re-validate and re-bake
 				m_TextPass->SetInput("Camera", m_UBSCamera);
+				SetGlassMaskInput(m_TextPass, m_GlassMask);
 				LUX_CORE_VERIFY(m_TextPass->Validate());
 				m_TextPass->Bake();
 			}
@@ -628,6 +655,7 @@ namespace Lux {
 				RenderPassSpecification& renderpassSpec = m_CirclePass->GetSpecification();
 				renderpassSpec.Pipeline = Pipeline::Create(pipelineSpec);
 				m_CirclePass->SetInput("Camera", m_UBSCamera);
+				SetGlassMaskInput(m_CirclePass, m_GlassMask);
 				LUX_CORE_VERIFY(m_CirclePass->Validate());
 				m_CirclePass->Bake();
 				m_CirclePipeline = m_CirclePass->GetPipeline();
@@ -1180,6 +1208,27 @@ namespace Lux {
 		}
 	}
 
+	void Renderer2D::SetGlassMaskInput(Ref<RenderPass> pass, const Ref<Image2D>& mask)
+	{
+		if (mask)
+			pass->SetInput("u_GlassMask", mask);
+		else
+			pass->SetInput("u_GlassMask", Renderer::GetBlackTexture());
+	}
+
+	void Renderer2D::SetGlassMask(Ref<Image2D> mask)
+	{
+		if (mask == m_GlassMask)
+			return;
+		m_GlassMask = mask;
+		Renderer::Submit([mask, quad = m_QuadPass, text = m_TextPass, circle = m_CirclePass]()
+			{
+				SetGlassMaskInput(quad, mask);
+				SetGlassMaskInput(text, mask);
+				SetGlassMaskInput(circle, mask);
+			});
+	}
+
 	void Renderer2D::FillCircle(const glm::vec2& position, float radius, const glm::vec4& color, const float thickness)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
@@ -1188,10 +1237,14 @@ namespace Lux {
 
 	void Renderer2D::FillCircle(const glm::vec3& position, float radius, const glm::vec4& color, const float thickness)
 	{
-		LUX_PROFILE_FUNCTION_AUTO;
-		glm::mat4 transform = glm::translate(glm::mat4(1.0f), position)
+		const glm::mat4 transform = glm::translate(glm::mat4(1.0f), position)
 			* glm::scale(glm::mat4(1.0f), { radius * 2.0f, radius * 2.0f, 1.0f });
+		FillCircle(transform, color, thickness, 0.01f);
+	}
 
+	void Renderer2D::FillCircle(const glm::mat4& transform, const glm::vec4& color, const float thickness, const float fade)
+	{
+		LUX_PROFILE_FUNCTION_AUTO;
 		auto& bufferPtr = GetWriteableCircleBuffer();
 		for (int i = 0; i < 4; i++)
 		{
@@ -1199,6 +1252,7 @@ namespace Lux {
 			bufferPtr->Thickness = thickness;
 			bufferPtr->LocalPosition = m_QuadVertexPositions[i] * 2.0f;
 			bufferPtr->Color = color;
+			bufferPtr->Fade = fade;
 			bufferPtr++;
 		}
 

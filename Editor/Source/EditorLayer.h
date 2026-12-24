@@ -98,12 +98,27 @@ namespace Lux
 		void JumpToEntityBookmark(UUID entityID); // select + frame the camera on it
 		void CreatePrefabFromSelection();       // saves the first selected entity as a .lprefab asset
 		void SetEditorLayoutMode(bool simple);
-		void UI_TitlebarTransport(float titlebarWidth, float minimumX, float maximumX);
+		void UI_TitlebarTransport(float minimumX, float maximumX);
+		void UI_TransportButtons(float size, float transportSpacing);
+		void UI_PanelRail(ImVec2 position, ImVec2 size);
+		void UI_SceneToolbar();
+		void UI_GameToolbar();
 		void UI_ViewportSettings();
 		void UI_ViewportOrientationGizmo();
-		void UI_ViewportSelectionBadge();
+		void UI_StatusBar(float height);
+		float GetGPUFrameTime() const; // ms, scene and interface
+		std::string GetPerformanceReadout() const;
 		void UI_ViewportPerformanceHUD();
 		Entity CastMousePick();
+		Entity CastPick(glm::vec2 uv); // uv: 0..1 across the rendered image, from its top left
+		// GPU picking: a click asks the renderer and applies the answer when it arrives.
+		bool RequestGPUPick();
+		void ApplyGPUPick();
+		bool IsInObjectIDBuffer(Entity entity) const;
+		bool GetPickRay(glm::vec2 uv, glm::vec3& outOrigin, glm::vec3& outDirection);
+		std::shared_ptr<SceneRenderer::PickRequest> m_PendingPick;
+		Entity m_PickFallback;
+		glm::vec3 m_PickRayOrigin{ 0.0f }, m_PickRayDirection{ 0.0f };
 		void AcceptTextureLibraryMaterial(Entity entity, std::optional<uint32_t> slot);
 		bool UpdateTilePainting();
 		// View and (unreversed) projection of the camera the viewport is rendering through.
@@ -230,7 +245,6 @@ namespace Lux
 		void OnDuplicateEntity();
 
 		// UI Panels
-		void UI_Toolbar();
 		void LoadEditorPreferences();
 		void SaveEditorPreferences() const;
 		void ApplyEditorPreferences();
@@ -271,8 +285,6 @@ namespace Lux
 		uint32_t m_StartupTestFrames = 0;
 		std::string m_StartupTestReport;
 		Ref<SceneHierarchyPanel> m_SceneHierarchyPanel;
-		std::string m_SelectionBadgeName;
-		std::string m_SelectionBadgeLabel;
 		Ref<SceneRendererPanel> m_SceneRendererPanel;
 		Ref<RendererDebuggerPanel> m_RendererDebuggerPanel;
 		Ref<ProfilerPanel> m_ProfilerPanel;
@@ -366,8 +378,6 @@ namespace Lux
 		Entity m_CameraEntity;
 		Entity m_SecondCamera;
 
-		Entity m_HoveredEntity;
-
 		bool m_PrimaryCamera = true;
 
 		Ref<Texture2D> m_CheckerboardTexture;
@@ -390,7 +400,8 @@ namespace Lux
 		};
 		OverlayVolumeMode m_CameraFrustumMode = OverlayVolumeMode::Selected;
 		OverlayVolumeMode m_LightVolumeMode = OverlayVolumeMode::Selected;
-		bool m_ShowViewportPerformanceHUD = true;
+		bool m_ShowViewportPerformanceHUD = false;
+		float m_StatusGPUTime = 0.0f;
 		// Drive editor UI with a controller (ImGui gamepad navigation). Persisted as
 		// Editor.GamepadNavigation*; suspended during Play so the game gets the pad.
 		bool m_GamepadNavigation = false;
@@ -471,14 +482,16 @@ namespace Lux
 		RendererDebugViewState m_PlayModeDebugViewState;
 		bool m_PlayModeDebugViewsSuspended = false;
 
-		ImVec4 m_AnimatedTitlebarColor = ImGui::ColorConvertU32ToFloat4(Colors::Theme::titlebar);
+		ImVec4 m_AnimatedTitlebarColor = ImGui::ColorConvertU32ToFloat4(Colors::Theme::borderSubtle);
 		ImVec2 m_TitleBarDragRectMin = { 0.0f, 0.0f };
 		ImVec2 m_TitleBarDragRectMax = { 0.0f, 0.0f };
 		// Local-space rect of the titlebar transport, excluded from the drag zone so its buttons
 		// stay clickable instead of initiating a window move.
+		ImVec2 m_ToolbarPopupPos = { 0.0f, 0.0f }; // where the Scene View toolbar's open menu hangs
 		ImVec2 m_TitleBarTransportRectMin = { 0.0f, 0.0f };
 		ImVec2 m_TitleBarTransportRectMax = { 0.0f, 0.0f };
-		float m_TitlebarHeight = 57.0f;
+		static constexpr float k_TitlebarHeight = 40.0f;
+		float m_TitlebarHeight = k_TitlebarHeight;
 
 		bool m_ShowImGuiMetrics = false;
 		bool m_ShowImGuiStyleEditor = false;

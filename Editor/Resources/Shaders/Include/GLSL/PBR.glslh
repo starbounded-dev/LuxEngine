@@ -54,12 +54,12 @@ float GeometrySmith(vec3 N, vec3 V, vec3 L, float roughness)
 // Shlick's approximation of the Fresnel factor.
 vec3 FresnelSchlick(vec3 F0, float cosTheta)
 {
-	return F0 + (1.0 - F0) * pow(1.0 - cosTheta, 5.0);
+	return F0 + (1.0 - F0) * pow(max(1.0 - cosTheta, 0.0), 5.0);
 }
 
 vec3 FresnelSchlickRoughness(vec3 F0, float cosTheta, float roughness)
 {
-	return F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(1.0 - cosTheta, 5.0);
+	return F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(max(1.0 - cosTheta, 0.0), 5.0);
 }
 
 vec3 LuxDielectricF0(float specular)
@@ -121,8 +121,8 @@ vec3 LuxDiffuseFrostbite(vec3 albedo, float roughness, float NdotV, float NdotL,
 	float energyBias = mix(0.0, 0.5, roughness);
 	float energyFactor = mix(1.0, 1.0 / 1.51, roughness);
 	float fd90 = energyBias + 2.0 * LdotH * LdotH * roughness;
-	float lightScatter = 1.0 + (fd90 - 1.0) * pow(1.0 - NdotL, 5.0);
-	float viewScatter = 1.0 + (fd90 - 1.0) * pow(1.0 - NdotV, 5.0);
+	float lightScatter = 1.0 + (fd90 - 1.0) * pow(max(1.0 - NdotL, 0.0), 5.0);
+	float viewScatter = 1.0 + (fd90 - 1.0) * pow(max(1.0 - NdotV, 0.0), 5.0);
 	return albedo * (lightScatter * viewScatter * energyFactor / PI);
 }
 
@@ -227,7 +227,7 @@ vec3 LuxEvaluateDirectBRDF(vec3 F0, vec3 albedo, float metalness, float roughnes
 	float NdotH = max(dot(N, H), 0.0);
 	float VdotH = max(dot(V, H), 0.0);
 
-	vec3 F = F0 + (1.0 - F0) * pow(1.0 - VdotH, 5.0);
+	vec3 F = F0 + (1.0 - F0) * pow(max(1.0 - VdotH, 0.0), 5.0);
 	float alpha = LuxRoughnessToAlpha(roughness);
 
 	vec3 diffuse = (1.0 - F) * (1.0 - metalness) * LuxDiffuseFrostbite(albedo, roughness, NdotV, NdotL, VdotH);
@@ -278,7 +278,7 @@ vec3 LuxEvaluateDirectBRDF(vec3 F0, vec3 albedo, float metalness, float roughnes
 	if (NdotL > 0.0 && (g_LobeFlags & LUX_LOBE_CLEARCOAT) != 0u)
 	{
 		float coatAlpha = LuxRoughnessToAlpha(g_ClearcoatRoughness);
-		float Fc = (0.04 + 0.96 * pow(1.0 - VdotH, 5.0)) * g_Clearcoat;
+		float Fc = (0.04 + 0.96 * pow(max(1.0 - VdotH, 0.0), 5.0)) * g_Clearcoat;
 		float coat = LuxDistributionGGX(NdotH, coatAlpha) * (0.25 / max(VdotH * VdotH, 1e-4)) * Fc;
 		result = result * (1.0 - Fc) + vec3(min(coat, LUX_MAX_DIRECT_SPECULAR) * NdotL);
 	}
@@ -292,6 +292,22 @@ float LuxPunctualLightAttenuation(float distanceSq, float range)
 	float ratio = distanceSq / max(range * range, 1e-4);
 	float window = clamp(1.0 - ratio * ratio, 0.0, 1.0);
 	return (window * window) / max(distanceSq, LUX_MIN_LIGHT_DISTANCE_SQ);
+}
+
+// Share of the environment's light the specular lobe reflects (the split-sum FssEss term).
+vec3 LuxSpecularIBLReflectance(vec3 F0, float roughness, float NdotV, vec2 brdf)
+{
+	vec3 Fr = max(vec3(1.0 - roughness), F0) - F0;
+	vec3 kS = F0 + Fr * pow(clamp(1.0 - NdotV, 0.0, 1.0), 5.0);
+	return kS * brdf.x + brdf.y;
+}
+
+// The environment's prefiltered light along `direction` (world space) for a surface of this roughness.
+vec3 LuxSampleSpecularEnvironment(textureCube envRadiance, vec3 direction, float roughness, float envMapRotation)
+{
+	int mipCount = textureQueryLevels(samplerCube(envRadiance, r_LinearSampler));
+	return SampleLinearLOD(envRadiance, RotateVectorAboutY(envMapRotation, normalize(direction)),
+		LuxRoughnessToReflectionMip(roughness, mipCount)).rgb;
 }
 
 // Energy-preserving image-based lighting (single + multiple scattering), after
@@ -321,19 +337,14 @@ vec3 LuxEvaluateImageBasedLighting(
 
 	vec3 irradiance = SampleLinear(envIrradiance, RotateVectorAboutY(envMapRotation, normal)).rgb;
 
-	int envRadianceMipCount = textureQueryLevels(samplerCube(envRadiance, r_LinearSampler));
-	float reflectionMip = LuxRoughnessToReflectionMip(roughness, envRadianceMipCount);
-	vec3 reflectionVector = RotateVectorAboutY(envMapRotation, normalize(reflectionDirection));
-	vec3 specularIrradiance = SampleLinearLOD(envRadiance, reflectionVector, reflectionMip).rgb;
+	vec3 specularIrradiance = LuxSampleSpecularEnvironment(envRadiance, reflectionDirection, roughness, envMapRotation);
 
 	// Mip 0: (NdotV, roughness) is not a screen UV, so derivative-based LOD would pick arbitrary mips
 	// at silhouettes and on normal-mapped detail, banding along NdotV contours.
 	vec2 brdf = SampleLinearLOD(brdfLut, vec2(NdotV, roughness), 0.0).rg;
 
 	// Single-scattering specular reflectance (FssEss) and white-furnace energy (Ess).
-	vec3 Fr = max(vec3(1.0 - roughness), F0) - F0;
-	vec3 kS = F0 + Fr * pow(1.0 - NdotV, 5.0);
-	vec3 FssEss = kS * brdf.x + brdf.y;
+	vec3 FssEss = LuxSpecularIBLReflectance(F0, roughness, NdotV, brdf);
 	float Ess = brdf.x + brdf.y;
 	float Ems = 1.0 - Ess;
 

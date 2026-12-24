@@ -51,13 +51,9 @@ namespace Lux::ImGuiEx {
 	{
 		const auto& io = ImGui::GetIO();
 
-		if (s_Fonts.find(fontName) == s_Fonts.end())
-		{
-			ImGui::PushFont(io.FontDefault);
-			return;
-		}
-
-		ImGui::PushFont(s_Fonts.at(fontName));
+		// A context with its own atlas (the panel self-tests) cannot use the editor's fonts.
+		const auto it = s_Fonts.find(fontName);
+		ImGui::PushFont(it != s_Fonts.end() && it->second->OwnerAtlas == io.Fonts ? it->second : io.FontDefault);
 	}
 
 	void Fonts::PopFont()

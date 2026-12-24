@@ -8,6 +8,8 @@
 #include <glm/gtc/packing.hpp>
 
 #include <algorithm>
+#include <atomic>
+#include <bit>
 #include <cmath>
 #include <numeric>
 
@@ -15,6 +17,20 @@ namespace Lux::Particles
 {
 	namespace
 	{
+		uint32_t LifetimeSteps(float lifetime) { return static_cast<uint32_t>(std::ceil(std::max(0.01f, lifetime) / FixedStep)); }
+
+		// Ring slots for a system: at most MaxParticles are born within its shortest lifetime, so this many spawns
+		// cover its longest. 0: not worth a ring (lifetimes too far apart).
+		uint32_t RingCapacity(const Settings& s)
+		{
+			const uint32_t shortest = LifetimeSteps(s.Lifetime.Min);
+			const uint32_t longest = std::max(LifetimeSteps(s.Lifetime.Max), shortest);
+			const uint32_t spans = (longest + shortest - 1) / shortest;
+			return spans > 4 ? 0u : std::min(s.MaxParticles, Settings::HardMaxParticles) * spans;
+		}
+
+		uint32_t RingWindow(const Settings& s) { return std::max(LifetimeSteps(s.Lifetime.Max), LifetimeSteps(s.Lifetime.Min)) + 2; }
+
 		// splitmix64 to seed, xorshift64* to draw: small, fast, and the same on every platform.
 		uint64_t SplitMix(uint64_t x)
 		{
@@ -140,20 +156,45 @@ namespace Lux::Particles
 					velocity = rotation * velocity;
 				}
 
+				const float lifetime = std::max(0.01f, Between(state, s.Lifetime));
+				const float turn = glm::radians(Between(state, s.Rotation));
+				const float spin = glm::radians(Between(state, s.AngularVelocity));
+				const float size = std::max(0.0f, Between(state, s.Size));
+				const uint32_t seed = static_cast<uint32_t>(NextBits(state) >> 32);
+				if (Ring* ring = state.GPU.get())
+				{
+					const uint32_t window = static_cast<uint32_t>(ring->Births.size());
+					ring->Records[ring->Written % ring->Records.size()] = { { position, static_cast<float>(ring->Step) }, { velocity, lifetime },
+						{ turn, spin, size, std::bit_cast<float>(seed) } };
+					ring->Births[ring->Step % window]++;
+					ring->Deaths[(ring->Step + std::min(LifetimeSteps(lifetime), window - 1)) % window]++;
+					ring->Written++;
+					ring->InWindow++;
+					ring->Alive++;
+					continue;
+				}
 				state.Position.push_back(position);
 				state.Velocity.push_back(velocity);
 				state.Age.push_back(0.0f);
-				state.Lifetime.push_back(std::max(0.01f, Between(state, s.Lifetime)));
-				state.Rotation.push_back(glm::radians(Between(state, s.Rotation)));
-				state.AngularVelocity.push_back(glm::radians(Between(state, s.AngularVelocity)));
-				state.StartSize.push_back(std::max(0.0f, Between(state, s.Size)));
-				state.FrameSeed.push_back(static_cast<uint32_t>(NextBits(state) >> 32));
+				state.Lifetime.push_back(lifetime);
+				state.Rotation.push_back(turn);
+				state.AngularVelocity.push_back(spin);
+				state.StartSize.push_back(size);
+				state.FrameSeed.push_back(seed);
 			}
 		}
 
 		void StepOnce(State& state, const Settings& s, const glm::mat4& emitter)
 		{
 			constexpr float dt = FixedStep;
+
+			if (Ring* ring = state.GPU.get())
+			{
+				const uint32_t slot = ++ring->Step % static_cast<uint32_t>(ring->Births.size());
+				ring->Alive -= ring->Deaths[slot];
+				ring->InWindow -= ring->Births[slot]; // born one window ago
+				ring->Deaths[slot] = ring->Births[slot] = 0;
+			}
 
 			// Age and retire.
 			for (size_t i = 0; i < state.Age.size();)
@@ -339,7 +380,7 @@ namespace Lux::Particles
 		return Looping == o.Looping && Duration == o.Duration && Prewarm == o.Prewarm && Rate == o.Rate && MaxParticles == o.MaxParticles
 			&& Lifetime == o.Lifetime && Speed == o.Speed && Size == o.Size && Rotation == o.Rotation && AngularVelocity == o.AngularVelocity
 			&& EmitShape == o.EmitShape && ConeAngle == o.ConeAngle && Radius == o.Radius && BoxSize == o.BoxSize && Gravity == o.Gravity
-			&& Drag == o.Drag && WorldSpace == o.WorldSpace && StartColor == o.StartColor && ColorOverLife == o.ColorOverLife
+			&& Drag == o.Drag && Collision == o.Collision && Bounce == o.Bounce && WorldSpace == o.WorldSpace && StartColor == o.StartColor && ColorOverLife == o.ColorOverLife
 			&& SizeOverLife == o.SizeOverLife && SpeedOverLife == o.SpeedOverLife && TilesX == o.TilesX && TilesY == o.TilesY && Frames == o.Frames
 			&& FrameCycles == o.FrameCycles && BlendMode == o.BlendMode && SoftDistance == o.SoftDistance && Mode == o.Mode;
 	}
@@ -370,6 +411,7 @@ namespace Lux::Particles
 
 	void Clear(State& state)
 	{
+		state.GPU.reset();
 		state.Position.clear();
 		state.Velocity.clear();
 		state.Age.clear();
@@ -395,8 +437,24 @@ namespace Lux::Particles
 			StepOnce(state, settings, emitter);
 	}
 
-	void Step(State& state, const Settings& settings, const glm::mat4& emitter, float dt)
+	void Step(State& state, const Settings& settings, const glm::mat4& emitter, float dt, bool gpu)
 	{
+		const uint32_t capacity = gpu ? RingCapacity(settings) : 0u;
+		// Another ring size cannot keep the live particles (their positions are on the GPU): the system starts over.
+		if (state.GPU && (state.GPU->Records.size() != capacity || state.GPU->Births.size() != RingWindow(settings)))
+			state.GPU.reset();
+		// Particles already running on the CPU cannot move to the GPU either.
+		if (!state.GPU && capacity && state.Started && !state.Age.empty())
+			Clear(state);
+		if (!state.GPU && state.Age.empty() && capacity)
+		{
+			static std::atomic<uint64_t> s_NextRing{ 1 };
+			state.GPU = std::make_shared<Ring>();
+			state.GPU->Id = s_NextRing++;
+			state.GPU->Records.resize(capacity);
+			state.GPU->Births.resize(RingWindow(settings));
+			state.GPU->Deaths.resize(RingWindow(settings));
+		}
 		if (!state.Started)
 		{
 			state.Started = true;
@@ -436,6 +494,34 @@ namespace Lux::Particles
 		Spawn(state, settings, emitter, count);
 	}
 
+	GPUHeader MakeGPUHeader(const Ring& ring, const Settings& s, const glm::mat4& emitter)
+	{
+		GPUHeader header{};
+		header[0] = { s.Gravity, FixedStep };
+		header[1] = s.StartColor;
+		header[2] = { static_cast<float>(s.ColorOverLife.Count), static_cast<float>(s.SizeOverLife.Count), static_cast<float>(ring.Step), static_cast<float>(s.SpeedOverLife.Count) };
+		for (uint32_t i = 0; i < Gradient::MaxKeys; i++)
+		{
+			header[3 + i] = s.ColorOverLife.Keys[i].Color;
+			header[11 + i / 4][i % 4] = s.ColorOverLife.Keys[i].T;
+			header[13 + i / 4][i % 4] = s.SizeOverLife.Keys[i].T;
+			header[15 + i / 4][i % 4] = s.SizeOverLife.Keys[i].Value;
+			header[17 + i / 4][i % 4] = s.SpeedOverLife.Keys[i].T;
+			header[19 + i / 4][i % 4] = s.SpeedOverLife.Keys[i].Value;
+		}
+		header[21] = { s.Drag, static_cast<float>(std::max(s.TilesX, 1u)), static_cast<float>(std::max(s.TilesY, 1u)), s.Frames == FrameMode::Random ? 1.0f : 0.0f };
+		header[22] = { s.FrameCycles, s.Collision ? 1.0f : 0.0f, s.Bounce, static_cast<float>(ring.Id & 0xffffffu) };
+		header[23].x = s.WorldSpace ? 0.0f : 1.0f;
+		const glm::mat4 transform = s.WorldSpace ? glm::mat4(1.0f) : emitter;
+		const glm::mat4 inverse = glm::inverse(transform);
+		for (int i = 0; i < 4; i++)
+		{
+			header[24 + i] = transform[i];
+			header[28 + i] = inverse[i];
+		}
+		return header;
+	}
+
 	glm::vec4 FrameUV(uint32_t tilesX, uint32_t tilesY, uint32_t frame)
 	{
 		tilesX = std::max(tilesX, 1u);
@@ -453,7 +539,7 @@ namespace Lux::Particles
 		if (count == 0)
 			return;
 
-		std::vector<uint32_t> order(count);
+		std::vector<uint32_t> order(s.BlendMode == Blend::Additive && s.Mode == RenderMode::Billboard3D ? 0 : count);
 		std::iota(order.begin(), order.end(), 0u);
 
 		const auto worldPosition = [&](size_t i) { return s.WorldSpace ? state.Position[i] : glm::vec3(emitter * glm::vec4(state.Position[i], 1.0f)); };
@@ -471,8 +557,9 @@ namespace Lux::Particles
 
 		const uint32_t frames = std::max(s.TilesX, 1u) * std::max(s.TilesY, 1u);
 		out.reserve(out.size() + count);
-		for (const uint32_t i : order)
+		for (size_t index = 0; index < count; ++index)
 		{
+			const size_t i = order.empty() ? index : order[index];
 			const float t = SafeRatio(state.Age[i], state.Lifetime[i]);
 			Instance instance;
 			instance.Position = worldPosition(i);

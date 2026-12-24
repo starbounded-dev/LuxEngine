@@ -6,6 +6,7 @@
 
 #include "Lux/Editor/ParticleWidgets.h"
 #include "Lux/ImGui/ImGuiEx.h"
+#include "Lux/ImGui/PanelControls.h"
 #include "Lux/Particles/ParticleSystem.h"
 #include "Lux/Scene/Components.h"
 #include "Lux/Scene/Scene.h"
@@ -33,7 +34,7 @@ namespace Lux
 		if (!isOpen)
 			return;
 
-		ImGui::SetNextWindowSize(ImVec2(420.0f, 560.0f), ImGuiCond_FirstUseEver);
+		ImGuiEx::SetNextPanelSize(320.0f, 560.0f);
 		if (!ImGui::Begin("Particle Editor", &isOpen))
 		{
 			m_PanelOpen = false;
@@ -81,7 +82,7 @@ namespace Lux
 			if (ImGui::Button("Step##particle_step"))
 			{
 				state->Playing = true;
-				Particles::Step(*state, system->Settings, world, Particles::FixedStep);
+				Particles::Step(*state, system->Settings, world, Particles::FixedStep, state->GPU != nullptr);
 				state->Playing = false;
 			}
 			ImGui::EndDisabled();
@@ -96,7 +97,7 @@ namespace Lux
 			if (state->Dropped > 0)
 			{
 				ImGui::SameLine();
-				ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "   %u dropped: raise Max Particles", state->Dropped);
+				ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Colors::Theme::textWarning), "   %u dropped: raise Max Particles", state->Dropped);
 			}
 		}
 

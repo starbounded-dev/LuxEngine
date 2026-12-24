@@ -1,0 +1,118 @@
+// The task stage of the meshlet passes: one workgroup culls up to 32 meshlets of one instance against
+// the pass's view and emits the survivors. Include after Buffers.glslh, with MeshletViewProjection()
+// defined. Shadow passes define MESHLET_SHADOW: their push constants carry the light index, and depth
+// planes are not tested (casters between the light and its volume still cast).
+//
+// Set 0 is the per-mesh meshlet data (MeshSource::RT_GetOrCreateMeshletSet):
+//   binding 0 = meshlet descriptors, 1 = meshlet vertex indices, 2 = packed meshlet triangles,
+//   3 = the shared render vertex buffer, 4 = the vertex attribute stream.
+
+struct MeshletData
+{
+	vec4 BoundsSphere; // xyz = mesh-local center, w = radius
+	vec4 Cone;         // xyz = axis, w = cutoff (>= 1 disables the cone test)
+	uvec4 Counts;      // x = vertex offset, y = triangle offset, z = vertex count, w = triangle count
+};
+
+layout(std430, set = 0, binding = 0) readonly buffer Meshlets
+{
+	MeshletData Data[];
+} r_Meshlets;
+
+// The shadow passes use set 1 binding 4 for ShadowData, so they read the commands from a second slot.
+#ifdef MESHLET_SHADOW
+layout(std430, set = 1, binding = 238) readonly buffer ShadowIndirectDrawCommands
+#else
+layout(std430, set = 1, binding = 4) readonly buffer IndirectDrawCommands
+#endif
+{
+	uint Data[];
+} b_IndirectDrawCommands;
+
+// One task workgroup culls up to 32 meshlets of one instance.
+layout(local_size_x = 32, local_size_y = 1, local_size_z = 1) in;
+
+struct TaskPayload
+{
+	uint MeshletIndices[32];
+	uint ObjectIndex;
+};
+taskPayloadSharedEXT TaskPayload o_Payload;
+
+shared uint s_VisibleCount;
+
+// Signed-distance plane test for UNNORMALIZED planes: dot(plane, p) measures
+// distance in units of length(plane.xyz), so the radius must be scaled by it.
+// Comparing against the bare radius over-culls wherever the plane normal is
+// longer than 1 (visible meshlets popping out at the viewport edges).
+bool OutsidePlane(vec4 plane, vec4 position, float radius)
+{
+	return dot(plane, position) < -radius * length(plane.xyz);
+}
+
+bool IsSphereVisible(vec3 center, float radius)
+{
+	// Gribb-Hartmann plane extraction from the world -> clip matrix.
+	mat4 m = MeshletViewProjection();
+	vec4 row0 = vec4(m[0][0], m[1][0], m[2][0], m[3][0]);
+	vec4 row1 = vec4(m[0][1], m[1][1], m[2][1], m[3][1]);
+	vec4 row3 = vec4(m[0][3], m[1][3], m[2][3], m[3][3]);
+
+	vec4 position = vec4(center, 1.0);
+	if (OutsidePlane(row3 + row0, position, radius)) return false; // left
+	if (OutsidePlane(row3 - row0, position, radius)) return false; // right
+	if (OutsidePlane(row3 + row1, position, radius)) return false; // bottom
+	if (OutsidePlane(row3 - row1, position, radius)) return false; // top
+#ifndef MESHLET_SHADOW
+	vec4 row2 = vec4(m[0][2], m[1][2], m[2][2], m[3][2]);
+	if (OutsidePlane(row3 - row2, position, radius)) return false; // far
+	if (OutsidePlane(row2, position, radius)) return false;        // near (reverse-Z)
+#endif
+	return true;
+}
+
+void main()
+{
+	if (gl_LocalInvocationIndex == 0)
+		s_VisibleCount = 0;
+	barrier();
+
+	const uint meshletLocal = gl_WorkGroupID.x * 32u + gl_LocalInvocationIndex;
+	const uint objectIndex = u_PushConstants.ObjectIndexBase + gl_WorkGroupID.y;
+
+	bool activeInstance = true;
+	if (u_PushConstants.CountWord != 0xffffffffu)
+		activeInstance = gl_WorkGroupID.y < b_IndirectDrawCommands.Data[u_PushConstants.CountWord];
+	if (activeInstance && meshletLocal < u_PushConstants.MeshletCount)
+	{
+		const MeshletData meshlet = r_Meshlets.Data[u_PushConstants.MeshletOffset + meshletLocal];
+		const mat4 transform = GetInstanceTransform(objectIndex);
+
+		// World-space bounds; radius scaled by the largest basis-vector length so
+		// non-uniform scale stays conservative for the sphere test.
+		const vec3 worldCenter = vec3(transform * vec4(meshlet.BoundsSphere.xyz, 1.0));
+		const float scale = max(length(transform[0].xyz), max(length(transform[1].xyz), length(transform[2].xyz)));
+		const float worldRadius = meshlet.BoundsSphere.w * scale;
+
+		const bool visible = IsSphereVisible(worldCenter, worldRadius);
+
+		// NOTE: the per-meshlet backface-cone data (meshlet.Cone) is intentionally
+		// NOT used. The cone test assumes the geometric (cross-product) winding
+		// matches the rasterizer's front-face convention; with the projection
+		// Y-flip and mirrored instance transforms that inverts and culls visible
+		// meshlets (chunks of geometry disappear). Re-enable only after validating
+		// winding per-instance.
+
+		if (visible)
+		{
+			const uint slot = atomicAdd(s_VisibleCount, 1u);
+			o_Payload.MeshletIndices[slot] = u_PushConstants.MeshletOffset + meshletLocal;
+		}
+	}
+
+	if (gl_LocalInvocationIndex == 0)
+		o_Payload.ObjectIndex = objectIndex;
+
+	barrier();
+	EmitMeshTasksEXT(s_VisibleCount, 1, 1);
+}

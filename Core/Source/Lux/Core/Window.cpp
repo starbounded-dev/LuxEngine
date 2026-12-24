@@ -441,7 +441,11 @@ namespace Lux {
 		createInfo.InstanceExtensions.assign(vulkanDeviceManager->GetEnabledInstanceExtensions().begin(), vulkanDeviceManager->GetEnabledInstanceExtensions().end());
 		createInfo.DeviceExtensions.assign(vulkanDeviceManager->GetEnabledDeviceExtensions().begin(), vulkanDeviceManager->GetEnabledDeviceExtensions().end());
 		createInfo.EnableValidation = enableValidation;
-		createInfo.FragmentStorageAtomics = vulkanDeviceManager->GetVulkanPhysicalDevice().getFeatures().fragmentStoresAndAtomics;
+		const auto physical = vulkanDeviceManager->GetVulkanPhysicalDevice();
+		const auto features = physical.getFeatures();
+		createInfo.FragmentStorageAtomics = features.fragmentStoresAndAtomics;
+		if (features.multiDrawIndirect && features.drawIndirectFirstInstance)
+			createInfo.MaxIndirectDraws = physical.getProperties().limits.maxDrawIndirectCount;
 
 		// NRI owns every GPU texture and buffer (NRI migration Phase 8), so there is no fallback.
 		LUX_CORE_VERIFY(RHIDevice::Init(createInfo), "Failed to wrap the Vulkan device in NRI");
@@ -610,6 +614,12 @@ namespace Lux {
 		int x = (videmode->width / 2) - (m_Data.Width / 2);
 		int y = (videmode->height / 2) - (m_Data.Height / 2);
 		glfwSetWindowPos(m_WindowHandle, x, y);
+	}
+
+	void Window::Hide()
+	{
+		if (m_WindowHandle)
+			glfwHideWindow(m_WindowHandle);
 	}
 
 	void Window::Show()

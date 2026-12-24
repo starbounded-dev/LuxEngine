@@ -8,7 +8,13 @@ A system plays when the scene plays. Turn on **Preview In Editor** to watch it w
 
 - **Looping** and **Duration**: a looping system starts over when its duration ends; a one-shot system stops releasing at its duration and its particles live out their lifetime. **Prewarm** starts a looping system as if one whole duration had already played.
 - **Rate**: particles released per second. **Bursts** release a number of particles at once at a time, repeated for a number of cycles. Up to four.
-- **Max Particles**: a release past this many live particles is dropped. No system goes past 20 000, and a frame draws at most 50 000 particles in 3D; the rest are dropped.
+- **Max Particles**: a release past this many live particles is dropped. No system goes past 20 000.
+
+## Where particles run
+
+3D particles are simulated on the GPU. 2D particles run on the CPU unless the project turns on [GPU 2D Particles](../editor/gpu-options). GPU systems share about a million particle slots; a system takes one to four times its Max Particles, more when its shortest and longest lifetime are far apart. When the buffers grow, some systems are missing for one frame. Past a million, the last systems are not drawn and the log says so.
+
+A 3D system whose longest lifetime is more than four times its shortest runs on the CPU instead: it does not collide, and a frame draws at most 50 000 such particles.
 
 ## Shape and start values
 
@@ -17,6 +23,12 @@ A system plays when the scene plays. Turn on **Preview In Editor** to watch it w
 ## Motion
 
 **Gravity** is in units per second squared (a positive Y rises, like smoke). **Drag** slows particles down. With **World Space** on, particles stay where they were released when the entity moves; off, they travel with it.
+
+## Collision
+
+Turn on **Collision** to make 3D particles bounce off surfaces. **Bounce** is how much speed they keep: 0 stops them dead against the surface, 1 keeps it all.
+
+The GPU collides particles against the picture on screen, so only surfaces the camera sees stop them. A particle falls through what is off screen or hidden behind something else. 2D particles do not collide.
 
 ## Over life
 

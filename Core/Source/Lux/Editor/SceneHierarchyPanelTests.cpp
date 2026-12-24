@@ -223,6 +223,41 @@ namespace Lux
 			require(panel.m_QueuedEntityDeletions.empty() && panel.m_SearchString.empty() &&
 						panel.m_ComponentSearch.empty() && !panel.m_IsPropertiesFocused,
 					"Scene switch retained deferred actions or search/focus");
+			// Rows out of view are skipped: the scroll height and the arrow keys must not notice.
+			auto crowd = Ref<Scene>::Create();
+			constexpr int rows = 300;
+			for (int row = 0; row < rows; ++row)
+				crowd->CreateEntity("Row");
+			panel.SetContext(crowd);
+			for (int settle = 0; settle < 3; ++settle)
+				frame(280.0f);
+			tree = nullptr;
+			for (auto* window : GImGui->Windows)
+				if (window->Active && std::strstr(window->Name, "##hierarchy_entities"))
+					tree = window;
+			const float spacing = ImGui::GetStyle().ItemSpacing.y;
+			const float expected = rows * (panel.m_RowHeight + spacing) - spacing;
+			require(tree && std::abs(tree->ContentSize.y - expected) < 2.0f,
+					"Skipped hierarchy rows changed the scroll height");
+			// The middle of the last row but one in view, never the gap between two rows.
+			const float pitch = panel.m_RowHeight + spacing;
+			const float row = std::floor((tree->InnerRect.Max.y - tree->WorkRect.Min.y) / pitch) - 2.0f;
+			io.AddMousePosEvent(tree->WorkRect.Min.x + 40.0f, tree->WorkRect.Min.y + row * pitch + panel.m_RowHeight * 0.5f);
+			frame(280.0f);
+			io.AddMouseButtonEvent(0, true);
+			frame(280.0f);
+			io.AddMouseButtonEvent(0, false);
+			frame(280.0f);
+			io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+			for (int press = 0; press < 20; ++press)
+			{
+				io.AddKeyEvent(ImGuiKey_DownArrow, true);
+				frame(280.0f);
+				io.AddKeyEvent(ImGuiKey_DownArrow, false);
+				frame(280.0f);
+			}
+			frame(280.0f);
+			require(tree->Scroll.y > panel.m_RowHeight * 10.0f, "Arrow keys stopped at the last visible hierarchy row");
 			panel.SetContext(nullptr);
 			frame(190.0f);
 		}

@@ -7,6 +7,7 @@ layout(location = 0) in vec3 a_WorldPosition;
 layout(location = 1) in float a_Thickness;
 layout(location = 2) in vec2 a_LocalPosition;
 layout(location = 3) in vec4 a_Color;
+layout(location = 4) in float a_Fade;
 
 layout (std140, set = 1, binding = 0) uniform Camera
 {
@@ -23,6 +24,7 @@ struct VertexOutput
 	vec2 LocalPosition;
 	float Thickness;
 	vec4 Color;
+	float Fade;
 };
 
 layout (location = 0) out VertexOutput Output;
@@ -32,11 +34,14 @@ void main()
 	Output.LocalPosition = a_LocalPosition;
 	Output.Thickness = a_Thickness;
 	Output.Color = a_Color;
+	Output.Fade = a_Fade;
 	gl_Position = u_ViewProjection * u_Renderer.Transform * vec4(a_WorldPosition, 1.0);
 }
 
 #version 430 core
 #pragma stage : frag
+
+#include <GlassMask.glslh>
 
 layout(location = 0) out vec4 color;
 
@@ -45,13 +50,15 @@ struct VertexOutput
 	vec2 LocalPosition;
 	float Thickness;
 	vec4 Color;
+	float Fade;
 };
 
 layout (location = 0) in VertexOutput Input;
 
 void main()
 {
-	float fade = 0.01;
+	// smoothstep is undefined for equal edges.
+	float fade = max(Input.Fade, 0.0001);
 	float dist = sqrt(dot(Input.LocalPosition, Input.LocalPosition));
 	if (dist > 1.0 || dist < 1.0 - Input.Thickness - fade)
 	    discard;
@@ -59,5 +66,6 @@ void main()
 	float alpha = 1.0 - smoothstep(1.0f - fade, 1.0f, dist);
 	alpha *= smoothstep(1.0 - Input.Thickness - fade, 1.0 - Input.Thickness, dist);
 	color = Input.Color;
-	color.a = alpha;
+	color.a *= alpha;
+	color.a *= GlassTransmittance();
 }

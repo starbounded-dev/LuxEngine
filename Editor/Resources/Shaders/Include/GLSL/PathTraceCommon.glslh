@@ -14,9 +14,9 @@ layout(push_constant) uniform PathTracePush
 {
 	uvec4 SizeFrameBounces; // width, height, frame index (samples already accumulated), max bounces
 	uvec4 Counts;           // light count, flags (bit 0: uniform-environment debug), 0, 0
-	vec4 SkyRadiance;       // rgb sky (upper hemisphere), a unused
+	vec4 SkyRadiance;       // rgb sky (upper hemisphere), a = environment intensity
 	vec4 GroundRadiance;    // rgb ground (lower hemisphere)
-	vec4 Medium;            // global fog: x density (1/m, 0 = off), y Henyey-Greenstein anisotropy g, z sphere radius (0 = unbounded)
+	vec4 Medium;            // global fog: x density (1/m, 0 = off), y Henyey-Greenstein anisotropy g, z sphere radius (0 = unbounded), w log2 of the radiance cache size (0 = off)
 	vec4 MediumAlbedo;      // rgb single-scattering albedo of the fog
 	vec4 MediumCenter;      // xyz centre of the fog sphere
 } u_Push;
@@ -80,6 +80,9 @@ float g_InitialConeAngle = 0.002;
 // Set by PathTrace.glsl when ReSTIR DI supplies the first hit's direct light (and then BSDF-sampled light hits from that hit are not counted).
 bool g_UseExternalDirect = false;
 vec3 g_ExternalDirect = vec3(0.0);
+// Set by the fast path tracer: after the first hit, one shadow ray goes to a light or to the sky (each half the time, counted
+// double) and Russian roulette starts a bounce earlier. The mean stays the same.
+bool g_CheapBounces = false;
 
 // uvFootprint: the ray cone's width at the hit expressed in uv units (width / cos * uv-per-world).
 vec4 PTSampleMaterialTexture(uint index, vec2 uv, float uvFootprint)
@@ -106,7 +109,7 @@ vec4 PTSampleMapped(uint index, uint mode, vec2 uv, vec2 uvX, vec2 uvY, vec2 uvZ
 }
 
 
-const float PI = 3.14159265359;
+#include <Atmosphere.glslh> // PI, and the sun disc of a generated sky
 const float MIN_ALPHA = 0.0064;
 const float PT_DIELECTRIC_SMOOTH_ROUGHNESS = 0.05;
 // No next-event sample competes with an emitter hit after this scattering event.
@@ -789,6 +792,7 @@ vec3 Environment(vec3 d)
 }
 
 // ---- environment importance sampling -------------------------------------------------------------
+const uint FLAG_SUN_DISC = 4096u; // generated sky seen by the camera: SkyRadiance.rgb = towards the sun, GroundRadiance.x = turbidity, .y = disc radiance
 const uint FLAG_ENV_SAMPLING = 1024u; // next-event estimation toward the environment map, MIS-weighted against BSDF misses
 layout(set = 1, binding = 77) uniform textureCube u_PTEnvironmentLuminance; // EnvironmentLuminance.glsl
 
@@ -1408,6 +1412,85 @@ vec3 AreaLightEmission(vec3 o, vec3 d, float tMax, float bsdfPdf)
 	return sum;
 }
 
+#ifdef LUX_PATH_TRACE_CACHE
+#include <RadianceHash.glslh>
+
+// The camera position in xyz; set by PathTracePixel.glslh, which owns the camera block. Medium.w holds the table size's log2, 0 = no cache.
+vec3 g_CacheViewer = vec3(0.0);
+const uint CACHE_NONE = 0xffffffffu;
+const uint CACHE_PROBES = 4u;
+const uint CACHE_MIN_SAMPLES = 128u;   // a cell answers from this many samples on (fewer shows as light spots)
+const float CACHE_REFRESH = 0.125;     // share of the paths that reach a known cell and still carry on, to refresh it
+const float CACHE_COARSE = 4.0;        // a surface that just came into view first reads cells this many times larger, which fill sooner
+const uint CACHE_SETTLED_SAMPLES = 1024u; // cells the camera sees need fewer new paths from here on
+const uint CACHE_REFLECTED = 0u;       // a cell holds all the light a surface reflects,
+const uint CACHE_INDIRECT = 1u;        // or, for a surface the camera sees, only what arrives by way of other surfaces
+
+// Cells grow with the distance to the viewer, in powers of two.
+float CacheCellSize(vec3 P)
+{
+	return exp2(floor(log2(max(distance(P, g_CacheViewer) * 0.015, 0.01)) + 0.5 * Rand())); // random, to hide where the size changes
+}
+
+vec3 CacheReflectance(Surface s)
+{
+	return max(s.Albedo + 0.04 * (1.0 - s.Metal), vec3(0.02));
+}
+
+void CacheSlot(vec3 P, vec3 N, float size, uint kind, out uint slot, out uint key)
+{
+	// A random offset along the surface hides the cell borders.
+	vec3 t, b;
+	Basis(N, t, b);
+	const ivec3 cell = ivec3(floor((P + (t * (Rand() - 0.5) + b * (Rand() - 0.5)) * size + N * (0.25 * size)) / size));
+	const vec3 a = abs(N);
+	const uint face = a.x > a.y && a.x > a.z ? (N.x > 0.0 ? 0u : 1u) : (a.y > a.z ? (N.y > 0.0 ? 2u : 3u) : (N.z > 0.0 ? 4u : 5u));
+	const uint seed = PCG(floatBitsToUint(size) + face + 6u * kind);
+	slot = PCG(uint(cell.x) + PCG(uint(cell.y) + PCG(uint(cell.z) + seed))) >> (32u - uint(u_Push.Medium.w));
+	key = max(PCG(uint(cell.z) * 7919u + PCG(uint(cell.x) * 104729u + PCG(uint(cell.y) + seed * 31u))), 1u);
+}
+
+bool CacheRead(uint slot, uint key, out vec3 light, out uint samples)
+{
+	light = vec3(0.0);
+	samples = 0u;
+	const uint mask = (1u << uint(u_Push.Medium.w)) - 1u;
+	for (uint i = 0u; i < CACHE_PROBES; i++)
+	{
+		const uint index = (slot + i) & mask;
+		if (b_RadianceHash.Entries[index].Key != key)
+			continue;
+		samples = b_RadianceHash.Entries[index].Samples;
+		if (samples < CACHE_MIN_SAMPLES)
+			return false;
+		light = vec3(b_RadianceHash.Entries[index].R, b_RadianceHash.Entries[index].G, b_RadianceHash.Entries[index].B) / (float(samples) * RADIANCE_HASH_SCALE);
+		return true;
+	}
+	return false;
+}
+
+void CacheWrite(uint slot, uint key, vec3 light)
+{
+	if (any(isnan(light)) || any(isinf(light)))
+		return;
+	const uint mask = (1u << uint(u_Push.Medium.w)) - 1u;
+	for (uint i = 0u; i < CACHE_PROBES; i++)
+	{
+		const uint index = (slot + i) & mask;
+		const uint previous = atomicCompSwap(b_RadianceHash.Entries[index].Key, 0u, key);
+		if (previous != 0u && previous != key)
+			continue;
+		// Rounded up or down at random, or dim light would vanish.
+		const uvec3 value = uvec3(clamp(light, vec3(0.0), vec3(RADIANCE_HASH_MAX)) * RADIANCE_HASH_SCALE + Rand());
+		atomicAdd(b_RadianceHash.Entries[index].R, value.r);
+		atomicAdd(b_RadianceHash.Entries[index].G, value.g);
+		atomicAdd(b_RadianceHash.Entries[index].B, value.b);
+		atomicAdd(b_RadianceHash.Entries[index].Samples, 1u);
+		return;
+	}
+}
+#endif
+
 // A path in flight: where the next ray starts, what it has gathered, and the ray cone, so a path can be suspended after
 // some bounces and resumed (the wavefront / ray-sorting experiment keeps these between kernels).
 struct PathState
@@ -1441,6 +1524,15 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 	uint walkSteps = 0u; // scatter events inside a subsurface object: they do not use up the path's bounces
 	bool alive = true;
 	const bool mis = (u_Push.Counts.y & FLAG_MIS) != 0u && u_Push.Counts.x > 0u && (u_Push.Counts.y & FLAG_UNIFORM_ENV) == 0u;
+#ifdef LUX_PATH_TRACE_CACHE
+	// The first cell this path refreshes, and what the path had gathered when it got there.
+	uint cacheSlot = CACHE_NONE, cacheKey = 0u;
+	vec3 cacheThroughput = vec3(1.0), cacheRadiance = vec3(0.0);
+	// The same for the surface the camera sees; with a known cell its mean replaces what this path finds.
+	uint firstSlot = CACHE_NONE, firstKey = 0u, coarseSlot = CACHE_NONE, coarseKey = 0u;
+	vec3 firstThroughput = vec3(1.0), firstRadiance = vec3(0.0), firstLight = vec3(0.0);
+	bool firstKnown = false;
+#endif
 
 	for (uint bounce = firstBounce; bounce <= lastBounce; bounce++)
 	{
@@ -1544,6 +1636,10 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 				environmentWeight = PowerHeuristic(prevPdf, environmentPdf);
 			}
 			radiance += throughput * Environment(dir) * environmentWeight;
+			// The directional light already lights surfaces; only the camera ray sees the disc itself.
+			if (bounce == 0u && (u_Push.Counts.y & FLAG_SUN_DISC) != 0u)
+				radiance += throughput * u_Push.SkyRadiance.a * AtmosphereSunDisc(PTRotateAboutY(u_Push.GroundRadiance.a, dir),
+					u_Push.SkyRadiance.rgb, u_Push.GroundRadiance.x, u_Push.GroundRadiance.y, 0.1);
 			alive = false;
 			break;
 		}
@@ -1679,10 +1775,44 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 			continue;
 		}
 
+#ifdef LUX_PATH_TRACE_CACHE
+		// Only for a surface that looks the same from everywhere, seen by a ray wide enough that the cells cannot be told apart.
+		const bool cacheable = u_Push.Medium.w > 0.0 && !inObject && bsdfScale == 1.0 && s.Lobes == 0u && !s.Glass && s.Rough > 0.4 && s.Metal < 0.5;
+		if (cacheable && bounce > 0u)
+		{
+			const float cellSize = CacheCellSize(s.P);
+			if (g_ConeWidth > cellSize)
+			{
+				uint slot, key;
+				CacheSlot(s.P, s.N, cellSize, CACHE_REFLECTED, slot, key);
+				vec3 light;
+				uint samples;
+				if (CacheRead(slot, key, light, samples) && (cacheSlot != CACHE_NONE || Rand() >= CACHE_REFRESH))
+				{
+					radiance += throughput * light * CacheReflectance(s);
+					alive = false;
+					break;
+				}
+				if (cacheSlot == CACHE_NONE)
+				{
+					cacheSlot = slot;
+					cacheKey = key;
+					cacheThroughput = throughput * CacheReflectance(s);
+					cacheRadiance = radiance;
+				}
+			}
+		}
+#endif
+
 		vec3 V = -dir;
 		g_NEERefractiveBudget = maxBounces - bounce;
-		radiance += throughput * (bsdfScale * ((g_UseExternalDirect && bounce == 0u) ? g_ExternalDirect : DirectLight(s, V, bounce == maxBounces)));
-		radiance += throughput * bsdfScale * EnvironmentDirectLight(s, V, bounce == maxBounces);
+		const bool oneShadowRay = g_CheapBounces && bounce > 0u && SamplesEnvironment() && u_Push.Counts.x > 0u;
+		const bool towardLight = !oneShadowRay || Rand() < 0.5;
+		const float directScale = oneShadowRay ? 2.0 * bsdfScale : bsdfScale;
+		if (towardLight)
+			radiance += throughput * (directScale * ((g_UseExternalDirect && bounce == 0u) ? g_ExternalDirect : DirectLight(s, V, bounce == maxBounces)));
+		if (!oneShadowRay || !towardLight)
+			radiance += throughput * directScale * EnvironmentDirectLight(s, V, bounce == maxBounces);
 		g_NEERefractiveBudget = 0u;
 
 		if (bounce == maxBounces)
@@ -1690,6 +1820,35 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 			alive = false;
 			break;
 		}
+
+#ifdef LUX_PATH_TRACE_CACHE
+		if (cacheable && bounce == 0u)
+		{
+			uint samples;
+			const float cellSize = CacheCellSize(s.P);
+			CacheSlot(s.P, s.N, cellSize, CACHE_INDIRECT, firstSlot, firstKey);
+			CacheSlot(s.P, s.N, cellSize * CACHE_COARSE, CACHE_INDIRECT, coarseSlot, coarseKey);
+			firstKnown = CacheRead(firstSlot, firstKey, firstLight, samples);
+			if (!firstKnown || samples < CACHE_SETTLED_SAMPLES)
+			{
+				vec3 coarse;
+				uint coarseSamples;
+				if (CacheRead(coarseSlot, coarseKey, coarse, coarseSamples))
+				{
+					firstLight = firstKnown ? mix(coarse, firstLight, float(samples) / float(CACHE_SETTLED_SAMPLES)) : coarse;
+					firstKnown = true;
+				}
+			}
+			firstThroughput = throughput * CacheReflectance(s);
+			firstRadiance = radiance;
+			if (firstKnown && samples >= CACHE_SETTLED_SAMPLES && Rand() < 0.75)
+			{
+				firstSlot = CACHE_NONE;
+				alive = false;
+				break;
+			}
+		}
+#endif
 
 		vec3 L;
 		if (!SampleBSDF(s, V, L))
@@ -1707,7 +1866,7 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 		prevPdf = pdf;
 
 		// Russian roulette after a few bounces.
-		if (bounce >= 2u)
+		if (bounce >= (g_CheapBounces ? 1u : 2u))
 		{
 			float p = clamp(max(throughput.r, max(throughput.g, throughput.b)), 0.05, 0.95);
 			if (Rand() > p)
@@ -1721,6 +1880,19 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 		origin = s.P + s.N * 1e-3;
 		dir = L;
 	}
+
+#ifdef LUX_PATH_TRACE_CACHE
+	if (cacheSlot != CACHE_NONE)
+		CacheWrite(cacheSlot, cacheKey, (radiance - cacheRadiance) / max(cacheThroughput, vec3(1e-6)));
+	if (firstSlot != CACHE_NONE)
+	{
+		const vec3 light = (radiance - firstRadiance) / max(firstThroughput, vec3(1e-6));
+		CacheWrite(firstSlot, firstKey, light);
+		CacheWrite(coarseSlot, coarseKey, light);
+	}
+	if (firstKnown)
+		radiance = firstRadiance + firstThroughput * firstLight;
+#endif
 
 	st.Origin = origin;
 	st.Dir = dir;

@@ -643,6 +643,8 @@ namespace Lux {
 #undef APPEND_EXTENSION
 
 		auto deviceFeatures = vk::PhysicalDeviceFeatures()
+			.setMultiDrawIndirect(physicalDeviceFeatures2.features.multiDrawIndirect)
+			.setDrawIndirectFirstInstance(physicalDeviceFeatures2.features.drawIndirectFirstInstance)
 			.setShaderImageGatherExtended(true)
 			.setSamplerAnisotropy(true)
 			.setTessellationShader(true)

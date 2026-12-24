@@ -394,9 +394,9 @@ once an Xbox pad is connected. When `--version` fails in CI, the zip step prints
 Tracy builds define `TRACY_TIMER_FALLBACK`: on a CPU without invariant TSC (most VMs) Tracy would
 otherwise show "CPU doesn't support invariant TSC" and exit before `main`.
 
-### Linux runtime fails to load `Archivo-Bold.ttf`
+### Linux runtime fails to load `IBMPlexSans-Bold.ttf`
 
-The runtime needs `Resources/Fonts/Archivo/static/Archivo-Bold.ttf` relative to its working
+The runtime needs `Resources/Fonts/IBMPlexSans/IBMPlexSans-Bold.ttf` relative to its working
 directory. Linux post-build copies must merge `Editor/Resources` and `Editor/DotNet` into the
 runtime **parent directory**. Copying to an existing `Resources`/`DotNet` destination instead
 creates nested `Resources/Resources` and `DotNet/DotNet`, leaving the files used at startup stale.
@@ -562,7 +562,7 @@ Builds write to the real filesystem, so run them with the sandbox disabled, and 
 
 - `LUX_STARTUP_SELFTEST=<report path>` — every config, Dist included. Once `EditorLayer::OnAttach`
   runs (so `Renderer::Init` accepted its shaders), the editor writes `PASS` there and closes.
-  It reports after 30 frames, so an open project's material graphs have been compiled by then.
+  It reports 30 frames after the loading splash closes, so an open project's material graphs have been compiled by then.
   `python tests/editor/run_dist_editor_start.py` uses it to prove the Dist editor starts after another
   project's graphs changed the material-graph include, and compiles a graph project (needs the Dist editor:
   `tests/run_local.py --build` builds it).

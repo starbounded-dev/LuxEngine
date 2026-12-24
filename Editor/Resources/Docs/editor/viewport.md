@@ -16,6 +16,8 @@ The camera moves only while the mouse is over the Scene View.
 | **Alt** + left / middle / right drag | Orbit / pan / dolly |
 | Scroll | Zoom |
 
+When a drag reaches the edge of the screen, the pointer comes back in on the opposite side and the drag continues.
+
 ## Selecting
 
 Click an object to select it; it is selected in the Scene Hierarchy as well. Dragging a mesh from the Content Browser into the Scene View creates an entity with a [Static Mesh](../components/static-mesh). Dropping a scene opens it.
@@ -29,4 +31,13 @@ Click an object to select it; it is selected in the Scene Hierarchy as well. Dra
 | **E** | Rotate |
 | **R** | Scale |
 
-Hold **Ctrl** while dragging a gizmo to snap: half a unit when moving, 45 degrees when rotating.
+The same tools are buttons at the left of the Scene View's toolbar; the first one is **Select**, with
+no gizmo. A Scene View too narrow for them leaves only the keys.
+
+Hold **Ctrl** while dragging a gizmo to snap: half a unit when moving, 45 degrees when rotating. The
+**magnet** button keeps snapping on, and the sliders button at the right of the toolbar opens the settings
+that change the steps.
+
+The menus beside it switch between the **3D** and **2D** views, draw the selection **Lit** or as a wireframe, show
+the physics **colliders**, and render the scene as **Raster** or **Path Traced**. The last button hides the panels
+around the Scene View, and brings them back.

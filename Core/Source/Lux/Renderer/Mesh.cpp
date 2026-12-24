@@ -780,8 +780,7 @@ namespace Lux
 		m_MeshletBuffer.Reset();
 		m_MeshletVertexBuffer.Reset();
 		m_MeshletTriangleBuffer.Reset();
-		m_MeshletSet = nullptr;
-		m_MeshletSetLayout = nullptr;
+		m_MeshletSets.clear();
 		if (s_BuildMeshlets)
 		{
 			std::vector<MeshletDesc> meshlets;
@@ -858,15 +857,19 @@ namespace Lux
 	BoundDescriptorSet MeshSource::RT_GetOrCreateMeshletSet(const RHIShader& shader)
 	{
 		const nri::PipelineLayout* layout = shader.GetNRIPipelineLayout();
-		if (layout && layout == m_MeshletSetLayout)
-			return m_MeshletSet ? m_MeshletSet->Bind(0) : BoundDescriptorSet{};
+		for (const auto& [setLayout, set] : m_MeshletSets)
+		{
+			if (setLayout == layout)
+				return set ? set->Bind(0) : BoundDescriptorSet{};
+		}
 
 		// Not cached: the buffers may still be on their way.
-		if (!layout || !m_MeshletBuffer || !m_MeshletVertexBuffer || !m_MeshletTriangleBuffer || !m_VertexBuffer || !m_VertexBuffer->GetRHIBuffer())
+		if (!layout || !m_MeshletBuffer || !m_MeshletVertexBuffer || !m_MeshletTriangleBuffer || !m_VertexBuffer || !m_VertexBuffer->GetRHIBuffer()
+			|| !m_AttributeBuffer || !m_AttributeBuffer->GetRHIBuffer())
 			return {};
 
-		m_MeshletSet = nullptr;
-		m_MeshletSetLayout = layout;
+		// A failure is cached too, so it is logged once.
+		m_MeshletSets.emplace_back(layout, nullptr);
 
 		const std::string meshName = m_FilePath.empty() ? std::string("<memory>") : m_FilePath;
 		const uint32_t setIndex = shader.GetNRISetIndex(0);
@@ -882,8 +885,8 @@ namespace Lux
 			return {};
 
 		// Read-only raw buffers: 0 = meshlet descs, 1 = meshlet vertices, 2 = meshlet triangles,
-		// 3 = the shared render vertex buffer.
-		const std::array<const NRIBuffer*, 4> buffers = { &m_MeshletBuffer, &m_MeshletVertexBuffer, &m_MeshletTriangleBuffer, &m_VertexBuffer->GetBuffer() };
+		// 3 = the shared render vertex buffer, 4 = the attribute stream. A shader binds those it reads.
+		const std::array<const NRIBuffer*, 5> buffers = { &m_MeshletBuffer, &m_MeshletVertexBuffer, &m_MeshletTriangleBuffer, &m_VertexBuffer->GetBuffer(), &m_AttributeBuffer->GetBuffer() };
 		const auto& storageBuffers = shader.GetShaderDescriptorSets()[0].StorageBuffers;
 		for (uint32_t binding = 0; binding < buffers.size(); binding++)
 		{
@@ -906,8 +909,8 @@ namespace Lux
 			group->GetUses(0).AddBuffer(buffers[binding]->GetTracked(), ResourceState::ShaderResource);
 		}
 
-		m_MeshletSet = group;
-		return m_MeshletSet->Bind(0);
+		m_MeshletSets.back().second = group;
+		return group->Bind(0);
 	}
 
 	static std::string LevelToSpaces(uint32_t level)

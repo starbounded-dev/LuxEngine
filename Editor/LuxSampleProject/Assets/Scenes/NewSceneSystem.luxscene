@@ -1,5 +1,12 @@
 FormatVersion: 1
 Scene: New Scene
+PathTracing:
+  Enabled: true
+  MaxBounces: 12
+  TargetSamples: 4096
+  RayReconstruction: false
+  FireflyClamp: 256
+  Quality: Custom
 PostProcess:
   Exposure: 1
   ExposureMode: 0
@@ -22,6 +29,14 @@ PostProcess:
   Lift: [0, 0, 0]
   GradeGamma: [1, 1, 1]
   Gain: [1, 1, 1]
+  HeightFog:
+    Enabled: false
+    Density: 0.05
+    ReferenceHeight: 0
+    HeightFalloff: 0.1
+    StartDistance: 0
+    MaxDistance: 100
+    Colour: [0.6, 0.7, 0.8]
 Entities:
   - Entity: 11990470919303431615
     TagComponent:
@@ -79,29 +94,6 @@ Entities:
         OrthographicFar: 1
       Primary: true
       FixedAspectRatio: false
-  - Entity: 8091695794772928150
-    TagComponent:
-      Tag: Spot Light
-    Parent: 7022982668959240531
-    Children: []
-    TransformComponent:
-      Position: [-5.0007577, 1.4311785, -1.6500168]
-      Rotation: [-3.0578167, 0.9508554, 0.012217305]
-      Scale: [1, 0.99995023, 0.9999302]
-    SpotLightComponent:
-      Radiance: [1, 1, 1]
-      Angle: 90
-      AngleAttenuation: 1.83
-      CastsShadows: true
-      SoftShadows: true
-      Falloff: 2.41
-      Intensity: 125.9
-      Unit: 2
-      ColorTemperature: 7100
-      UseColorTemperature: true
-      Range: 21.7
-      ShadowDistance: 0
-      ShadowResolutionTier: 1
   - Entity: 14121814355416061655
     TagComponent:
       Tag: LuxWelcome
@@ -156,7 +148,7 @@ Entities:
     Parent: 0
     Children:
       - Handle: 12726918091783066847
-      - Handle: 8091695794772928150
+      - Handle: 7686710839852339089
     TransformComponent:
       Position: [0, 0, 0]
       Rotation: [0, 0, 0]
@@ -164,7 +156,7 @@ Entities:
   - Entity: 7686710839852339089
     TagComponent:
       Tag: Point Light
-    Parent: 0
+    Parent: 7022982668959240531
     Children: []
     TransformComponent:
       Position: [-5.7803264, 9.922574, -0.0970566]

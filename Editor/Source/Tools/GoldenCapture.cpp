@@ -99,6 +99,8 @@ namespace Lux {
 			{ "VRS", &SceneRendererOptions::EnableVariableRateShading },
 			{ "MeshShaders", &SceneRendererOptions::EnableMeshShaders },
 			{ "AsyncCompute", &SceneRendererOptions::EnableAsyncCompute },
+			{ "MergedDraws", &SceneRendererOptions::EnableMergedDraws },
+			{ "GPUAnimatedCulling", &SceneRendererOptions::EnableGPUAnimatedCulling },
 			{ "OcclusionCulling", &SceneRendererOptions::EnableOcclusionCulling },
 			{ "SoftShadows", &SceneRendererOptions::SoftShadows },
 			{ "GTAOBitmask", &SceneRendererOptions::GTAOVisibilityBitmask },
@@ -106,6 +108,8 @@ namespace Lux {
 			{ "PathTracer", &SceneRendererOptions::EnablePathTracer },
 			{ "PTPaused", &SceneRendererOptions::PathTracerPaused },
 			{ "PTRayReconstruction", &SceneRendererOptions::PathTracerReconstruction },
+			{ "PTFast", &SceneRendererOptions::PathTracerFast },
+			{ "PTCache", &SceneRendererOptions::PathTracerRadianceCache },
 			{ "PathTracerFurnace", &SceneRendererOptions::PathTracerUniformEnvironment },
 			{ "PathTracerDiff", &SceneRendererOptions::PathTracerDiffHeatmap },
 			{ "Lightmaps", &SceneRendererOptions::EnableLightmaps },
@@ -145,7 +149,7 @@ namespace Lux {
 			{ "PTHeat", &SceneRendererOptions::PathTracerSampleHeatmap },
 		};
 
-		constexpr std::string_view k_SpecialOptions[] = { "Bloom", "DOF", "Colliders", "PCSS", "MoveEntities", "MoveStop", "Quality", "Select", "Attach", "PathTracerSamples", "PathTracerBounces", "PathTracerQuality", "BakeLightmaps", "DiffPeak", "PTAdaptive", "PTFireflyClamp", "PTStepAtFrame", "PTRawHDR", "RTGIHistory", "RTGIFullResolutionAtFrame", "PrimaryCamera", "CameraSway", "CameraVisit", "TextureStreamingBudget", "PosePulse", "PTFog", "PTFurnaceL", "PTDebug", "GIProbeSpacing", "RTReflRays", "RCLevels", "RCSpacing", "RCRange", "WindowCycle", "AutoUnwrap", "AutoUnwrapAsset", "TexLibFetch", "TexLibCached", "GTAOOff", "ReloadShader" };
+		constexpr std::string_view k_SpecialOptions[] = { "Bloom", "DOF", "Colliders", "PCSS", "MoveEntities", "MoveStop", "MoveHalfway", "Quality", "Select", "Attach", "PathTracerSamples", "PathTracerBounces", "PathTracerQuality", "BakeLightmaps", "DiffPeak", "PTAdaptive", "PTFireflyClamp", "PTStepAtFrame", "PTRawHDR", "RTGIHistory", "RTGIFullResolutionAtFrame", "PrimaryCamera", "CameraSway", "CameraOrbit", "CameraVisit", "CameraWalk", "TextureStreamingBudget", "PosePulse", "PTFog", "PTFurnaceL", "PTDebug", "GIProbeSpacing", "RTReflRays", "RCLevels", "RCSpacing", "RCRange", "WindowCycle", "AutoUnwrap", "AutoUnwrapAsset", "TexLibFetch", "TexLibCached", "GTAOOff", "ReloadShader", "FreezeAfter", "Pick" };
 
 		bool IsKnownOption(std::string_view name)
 		{
@@ -235,6 +239,8 @@ namespace Lux {
 		}
 
 		m_MinFrames = GetEnvUInt("LUX_GOLDEN_FRAME", m_MinFrames);
+		m_PanelCycles = GetEnvUInt("LUX_GOLDEN_PANEL_CYCLES", 0);
+		m_VaryPanelSizes = ParseBool(GetEnv("LUX_GOLDEN_VARY_PANEL_SIZES"));
 		m_IdleFramesRequired = GetEnvUInt("LUX_GOLDEN_IDLE_FRAMES", m_IdleFramesRequired);
 		m_TimeoutFrames = GetEnvUInt("LUX_GOLDEN_TIMEOUT", m_TimeoutFrames);
 		m_PerfFrames = GetEnvUInt("LUX_GOLDEN_PERF_FRAMES", m_PerfFrames);
@@ -254,6 +260,8 @@ namespace Lux {
 		}
 		if (const auto it = m_Options.find("MoveEntities"); it != m_Options.end())
 			std::from_chars(it->second.data(), it->second.data() + it->second.size(), m_MoveEntityCount);
+		if (const auto it = m_Options.find("FreezeAfter"); it != m_Options.end())
+			std::from_chars(it->second.data(), it->second.data() + it->second.size(), m_FreezeAfter);
 		if (const auto it = m_Options.find("MoveStop"); it != m_Options.end())
 			std::from_chars(it->second.data(), it->second.data() + it->second.size(), m_MoveStopFrames);
 
@@ -304,6 +312,7 @@ namespace Lux {
 	void GoldenCapture::ApplyOptions(SceneRenderer& renderer) const
 	{
 		SceneRendererOptions& options = renderer.GetOptions();
+		options.PathTracerFast = false; // captures count whole samples; PTFast=1 turns it on
 
 		// A tier first, so PathTracerSamples= / PathTracerBounces= / PTFireflyClamp= still override one of its values.
 		if (const auto it = m_Options.find("PathTracerQuality"); it != m_Options.end())
@@ -511,8 +520,45 @@ namespace Lux {
 		}
 	}
 
+	// Exercise the real ImGui panel and its render targets instead of pinning a synthetic
+	// render size. Each cycle shrinks and expands the panel, with time for GPU retirement.
+	static constexpr uint32_t k_DragFrames = 20;
+	static constexpr uint32_t k_LegFrames = 60;
+
+	void GoldenCapture::PrepareScenePanel() const
+	{
+		if (!m_PanelCycles || m_Stage != Stage::WarmUp)
+			return;
+
+		const uint32_t leg = m_PanelFrame / k_LegFrames;
+		const uint32_t step = m_PanelFrame % k_LegFrames;
+		const float progress = (float)std::min(step, k_DragFrames) / (float)k_DragFrames;
+		// Sweep different small extents to catch caches keyed by size. Always return
+		// to the same large extent so the settled memory samples remain comparable.
+		const float amplitude = m_VaryPanelSizes ? 0.5f + (float)((leg / 2) % 101) / 100.0f : 1.0f;
+		const float shrink = amplitude * (leg % 2 == 0 ? progress : 1.0f - progress);
+		const ImGuiViewport* main = ImGui::GetMainViewport();
+		ImGui::SetNextWindowViewport(main->ID);
+		ImGui::SetNextWindowDockID(0);
+		ImGui::SetNextWindowPos({ main->Pos.x + 10.0f, main->Pos.y + 40.0f });
+		ImGui::SetNextWindowSize({ m_Size.x * (1.0f - 0.30f * shrink), m_Size.y * (1.0f - 0.25f * shrink) + ImGui::GetFrameHeight() });
+	}
+
 	void GoldenCapture::ConfigureViewport(Viewport& viewport)
 	{
+		if (m_PanelCycles && m_Stage == Stage::WarmUp)
+		{
+			const glm::uvec2 output = viewport.GetOutputSize();
+			const uint32_t step = m_PanelFrame % k_LegFrames;
+			if (m_PanelFrame && ((step == k_DragFrames) != (output != m_PreviousOutput)))
+			{
+				Finish(false, std::format("unexpected panel resize at frame {} ({}x{} -> {}x{})",
+					m_PanelFrame, m_PreviousOutput.x, m_PreviousOutput.y, output.x, output.y));
+				return;
+			}
+			m_PreviousOutput = output;
+			return;
+		}
 		viewport.SetSize({ (float)m_Size.x, (float)m_Size.y });
 	}
 
@@ -549,6 +595,15 @@ namespace Lux {
 			if (std::sscanf(it->second.c_str(), "%f:%u:%u", &amplitude, &first, &last) == 3 && m_SceneFrames >= first && m_SceneFrames <= last)
 				swayYaw = amplitude * std::sin(static_cast<float>(m_SceneFrames - first) * 6.2831853f / 40.0f);
 		}
+		// CameraOrbit=<amplitude radians>:<last frame>: the yaw keeps moving, also while performance is measured (CameraSway holds still there),
+		// over a 400-frame sine period, and stays where it is after the last frame.
+		if (const auto it = m_Options.find("CameraOrbit"); it != m_Options.end())
+		{
+			float amplitude = 0.0f;
+			unsigned last = 0;
+			if (std::sscanf(it->second.c_str(), "%f:%u", &amplitude, &last) == 2)
+				swayYaw = amplitude * std::sin(static_cast<float>(std::min(m_SceneFrames + m_PerfWarmupDone + m_PerfFramesSeen, last)) * 6.2831853f / 400.0f);
+		}
 		glm::vec3 focus = m_CameraPose.FocalPoint;
 		if (const auto it = m_Options.find("CameraVisit"); it != m_Options.end())
 		{
@@ -556,6 +611,17 @@ namespace Lux {
 			unsigned first = 0, last = 0;
 			if (std::sscanf(it->second.c_str(), "%f:%u:%u", &translation, &first, &last) == 3 && m_SceneFrames >= first && m_SceneFrames < last)
 				focus.x += translation;
+		}
+		// CameraWalk=<metres per frame>: walks 40 frames along +x and 40 back, without end. Unlike CameraSway it
+		// goes on while frames are timed, so it measures what a moving camera costs.
+		if (const auto it = m_Options.find("CameraWalk"); it != m_Options.end())
+		{
+			float step = 0.0f;
+			if (std::sscanf(it->second.c_str(), "%f", &step) == 1)
+			{
+				const uint32_t phase = m_WalkFrames++ % 80u;
+				focus.x += step * static_cast<float>(phase <= 40u ? phase : 80u - phase);
+			}
 		}
 		camera.SetOrbitState(focus, m_CameraPose.Distance, m_CameraPose.Pitch, m_CameraPose.Yaw + swayYaw);
 		ApplyOptions(renderer);
@@ -895,6 +961,35 @@ namespace Lux {
 					++m_CompilingFrames;
 				const uint32_t timedFrames = m_SceneFrames - std::min(m_SceneFrames, m_CompilingFrames);
 				const bool rendererReady = m_IdleFrames >= m_IdleFramesRequired && renderer && renderer->IsReady() && !compilingInBackground;
+				if (m_PanelCycles && m_PanelFrame / (2 * k_LegFrames) < m_PanelCycles)
+				{
+					if (!m_PanelFrame && !rendererReady)
+					{
+						if (timedFrames >= m_TimeoutFrames)
+							Finish(false, "scene not ready for panel resize test");
+						break;
+					}
+					const uint32_t step = m_PanelFrame % k_LegFrames;
+					if (step == 0 || step == k_DragFrames || step == k_DragFrames + 2 || step == k_LegFrames - 1)
+					{
+						const auto memory = Renderer::GetGPUMemoryStats();
+						const auto& stats = renderer->GetStatistics().MemoryStats;
+						const uint32_t samples = renderer->GetPathTraceSampleCount();
+						LUX_CORE_INFO_TAG("Editor", "[PanelCycle] frame={} size={}x{} samples={} used={} budget={} targets={} textures={} buffers={}",
+							m_PanelFrame, renderer->GetViewportWidth(), renderer->GetViewportHeight(), samples,
+							memory.Used, memory.TotalAvailable, stats.RenderTargetBytes, stats.TextureBytes, stats.BufferBytes);
+						if (step == k_LegFrames - 1 && m_Options.contains("PathTracer") && ParseBool(m_Options.at("PathTracer")) && !samples)
+						{
+							Finish(false, "path tracer produced no samples after resize");
+							break;
+						}
+					}
+					++m_PanelFrame;
+					const uint32_t next = m_PanelFrame % k_LegFrames;
+					if (next == 1 || next == k_DragFrames)
+						ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, next == 1);
+					break;
+				}
 				const bool lightmapReady = m_LightmapBakeSamples == 0 || m_LightmapBakeCompleted;
 				if (!lightmapReady && m_LightmapBakeStarted && rendererReady && !renderer->IsLightmapBaking())
 				{
@@ -908,16 +1003,17 @@ namespace Lux {
 					m_LightmapBakeCompleted = true;
 				}
 
-				// With MoveEntities, capture only on a frame rendered at the loop's start (the original pose).
-				const bool atRestPose = m_MoveEntityCount == 0 || m_MovePhase == 0;
+				// Match the same pose during motion and after the static shadow cache takes over.
+				const uint32_t capturePhase = m_Options.contains("MoveHalfway") && ParseBool(m_Options.at("MoveHalfway")) ? k_MovePeriod / 2 : 0;
+				const bool atCapturePose = m_MoveEntityCount == 0 || m_MovePhase == capturePhase;
 				const bool textureReady = (!m_Options.contains("TexLibFetch") && !m_Options.contains("TexLibCached")) || m_TextureFixtureApplied;
 				const bool canCapture = (!m_Play || m_AudioVerified) && m_SceneFrames >= m_MinFrames && rendererReady && lightmapReady && textureReady;
 				if (m_MoveEntityCount > 0 && m_MoveStopFrames > 0)
 				{
-					// MoveStop: stop on a rest-pose frame, then capture exactly MoveStop frames later.
+					// Stop at the requested pose, then capture exactly MoveStop frames later.
 					if (m_MoveStopped)
 						m_FramesSinceMoveStop++;
-					else if (canCapture && atRestPose)
+					else if (canCapture && atCapturePose)
 						m_MoveStopped = true;
 
 					if (m_MoveStopped && m_FramesSinceMoveStop == m_MoveStopFrames)
@@ -932,7 +1028,7 @@ namespace Lux {
 					}
 					break;
 				}
-				if (canCapture && atRestPose)
+				if (canCapture && atCapturePose)
 				{
 					m_ReadyAfterFrames = m_SceneFrames;
 					RequestReadback(renderer);
@@ -963,6 +1059,9 @@ namespace Lux {
 			}
 			case Stage::Perf:
 			{
+				if (m_Options.contains("Pick") && renderer && scene && !RunPicks(*renderer, *scene))
+					break;
+
 				if (m_PerfWarmupDone < m_PerfWarmupFrames)
 				{
 					m_PerfWarmupDone++;
@@ -1067,6 +1166,12 @@ namespace Lux {
 		m_PathTraceSamples = renderer.GetPathTraceSampleCount();
 
 		m_GPUTime += stats.TotalGPUTime;
+#ifndef LUX_DIST
+		// SceneRenderer counts mesh draw-list entries, excluding shadow and full-screen passes.
+		m_MeshDraws += stats.DrawCalls;
+		m_IndirectMeshDraws += stats.IndirectDraws;
+		m_MeshInstances += stats.Instances;
+#endif
 		m_CPUTime += stats.TotalCPUTime;
 		m_MainThreadWorkTime += timers.MainThreadWorkTime;
 		m_RenderThreadWorkTime += timers.RenderThreadWorkTime;
@@ -1139,6 +1244,10 @@ namespace Lux {
 		json += std::format("  \"gpuStats\": {},\n", SummarizeSamples(m_GPUSamples));
 		json += std::format("  \"frames\": {},\n", m_PerfSamples);
 		json += std::format("  \"pathTraceSamples\": {},\n", m_PathTraceSamples);
+#ifndef LUX_DIST
+		json += std::format("  \"meshListsPerFrame\": {{ \"draws\": {:.2f}, \"indirect\": {:.2f}, \"instances\": {:.2f} }},\n",
+			m_MeshDraws / samples, m_IndirectMeshDraws / samples, m_MeshInstances / samples);
+#endif
 		json += std::format("  \"frameMs\": {:.4f},\n", m_FrameTime / samples);
 		json += std::format("  \"gpuMs\": {:.4f},\n", m_GPUTime / samples);
 		json += std::format("  \"sceneRendererCpuMs\": {:.4f},\n", m_CPUTime / samples);
@@ -1179,6 +1288,43 @@ namespace Lux {
 			return;
 		}
 		m_AudioVerified = true;
+	}
+
+	bool GoldenCapture::RunPicks(const SceneRenderer& renderer, Scene& scene)
+	{
+		const std::string& points = m_Options.at("Pick");
+		if (m_PickOffset >= points.size())
+			return true;
+
+		glm::vec2 uv{};
+		int length = 0;
+		if (std::sscanf(points.c_str() + m_PickOffset, "%f/%f%n", &uv.x, &uv.y, &length) != 2)
+		{
+			Finish(false, "Pick takes u/v points separated by ':'");
+			return false;
+		}
+		if (!m_Pick)
+		{
+			m_Pick = renderer.RequestPick(uv);
+			if (!m_Pick)
+				Finish(false, "the renderer has no object ID image to pick from");
+			return false;
+		}
+		if (!m_Pick->Done)
+			return false;
+
+		Entity gpu = m_Pick->ObjectID ? scene.TryGetEntityWithUUID(renderer.FindPickedEntity(m_Pick->ObjectID)) : Entity{};
+		Timer timer;
+		Entity cpu = m_Hooks.CpuPick ? m_Hooks.CpuPick(uv) : Entity{};
+		const float cpuMs = timer.ElapsedMillis();
+		m_PickReport += std::format("{:.4f}/{:.4f}\t{}\t{}\t{:.3f}\t{:.3f}\n", uv.x, uv.y, gpu ? gpu.Name() : "-", cpu ? cpu.Name() : "-", m_Pick->Milliseconds, cpuMs);
+		m_Pick.reset();
+		m_PickOffset += length + 1;
+		if (m_PickOffset < points.size())
+			return false;
+		std::ofstream file(m_OutputDirectory / (m_Name + ".pick.txt"), std::ios::trunc);
+		file << m_PickReport;
+		return true;
 	}
 
 	void GoldenCapture::RunSelfTest() const

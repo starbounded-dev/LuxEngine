@@ -26,6 +26,7 @@
 
 #include "lpch.h"
 #include "ImGuizmo.h"
+#include "Lux/ImGui/Colors.h"
 
 #include "Lux/Core/Input.h"
 #include "Lux/Core/KeyCodes.h"
@@ -745,12 +746,16 @@ namespace ImGuizmo
 	static Context gContext;
 
 	static const vec_t directionUnary[3] = { makeVect(1.f, 0.f, 0.f), makeVect(0.f, 1.f, 0.f), makeVect(0.f, 0.f, 1.f) };
-	static const ImU32 directionColor[3] = { 0xFF715ED8, 0xFF25AA25, 0xFFCC532C };
+	static const ImU32 directionColor[3] = { Colors::Theme::axisX, Colors::Theme::axisY, Colors::Theme::axisZ };
 
 	// Alpha: 100%: FF, 87%: DE, 70%: B3, 54%: 8A, 50%: 80, 38%: 61, 12%: 1F
 	//static const ImU32 planeColor[3] = { IM_COL32(0xAA, 0, 0, 0x61), IM_COL32(0, 0xAA, 0, 0x61), IM_COL32(0, 0, 0xAA, 0x61) };
-	static const ImU32 planeColor[3] = { 0xFF7A68D8, 0xFF55AB55, 0xFFD96742 };
-	static const ImU32 selectionColor = 0xFF20AACC;
+	// The axis colors, mostly see-through.
+	static const ImU32 planeColor[3] = { (directionColor[0] & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 0x73),
+		(directionColor[1] & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 0x73), (directionColor[2] & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 0x73) };
+	static const ImU32 selectionColor = Colors::Theme::accent;
+	// Handle sizes are in 100% pixels; this is the screen's scale.
+	static float Px(float value) { return value * ImGui::GetStyle()._MainScale; }
 	static const ImU32 inactiveColor = IM_COL32(0x99, 0x99, 0x99, 0x99);
 	static const ImU32 translationLineColor = IM_COL32(0xAA, 0xAA, 0xAA, 0xAA);
 	static const char* translationInfoMask[] = { "X : %5.3f", "Y : %5.3f", "Z : %5.3f",
@@ -1209,8 +1214,8 @@ namespace ImGuizmo
 
 		bool hasRSC = Intersects(op, ROTATE_SCREEN);
 		int circleMul = hasRSC ? 1 : 2;
-		constexpr float circleLineThickness = 6.0f;
-		constexpr float lineThickness = 6.0f;
+		const float circleLineThickness = Px(2.0f);
+		const float lineThickness = Px(3.0f);
 		for (int axis = 0; axis < 3; axis++)
 		{
 			if (!Intersects(op, static_cast<OPERATION>(ROTATE_Z >> axis)))
@@ -1257,8 +1262,8 @@ namespace ImGuizmo
 				pos *= gContext.mScreenFactor;
 				circlePos[i] = worldToPos(pos + gContext.mModel.v.position, gContext.mViewProjection);
 			}
-			drawList->AddConvexPolyFilled(circlePos, halfCircleSegmentCount, IM_COL32(0xFF, 0x80, 0x10, 0x80));
-			drawList->AddPolyline(circlePos, halfCircleSegmentCount, IM_COL32(0xFF, 0x80, 0x10, 0xFF), true, 2);
+			drawList->AddConvexPolyFilled(circlePos, halfCircleSegmentCount, (selectionColor & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 0x60));
+			drawList->AddPolyline(circlePos, halfCircleSegmentCount, selectionColor, true, Px(2.0f));
 
 			ImVec2 destinationPosOnScreen = circlePos[1];
 			char tmps[512];
@@ -1299,8 +1304,8 @@ namespace ImGuizmo
 			scaleDisplay = gContext.mScale;
 		}
 
-		constexpr float lineThickness = 6.0f;
-		constexpr float circleSize = 12.0f;
+		const float lineThickness = Px(3.0f);
+		const float circleSize = Px(6.5f);
 		for (unsigned int i = 0; i < 3; i++)
 		{
 			if (!Intersects(op, static_cast<OPERATION>(SCALE_X << i)))
@@ -1340,7 +1345,7 @@ namespace ImGuizmo
 		}
 
 		// draw screen cirle
-		drawList->AddCircleFilled(gContext.mScreenSquareCenter, 6.f, colors[0], 32);
+		drawList->AddCircleFilled(gContext.mScreenSquareCenter, Px(4.5f), colors[0], 32);
 
 		if (gContext.mbUsing && (gContext.mActualID == -1 || gContext.mActualID == gContext.mEditingID) && IsScaleType(type))
 		{
@@ -1385,8 +1390,8 @@ namespace ImGuizmo
 		// draw
 		bool belowAxisLimit = false;
 		bool belowPlaneLimit = false;
-		constexpr float arrowSize = 12.0f;
-		constexpr float lineThickness = 6.0f;
+		const float arrowSize = Px(9.0f);
+		const float lineThickness = Px(3.0f);
 		for (unsigned int i = 0; i < 3; ++i)
 		{
 			vec_t dirPlaneX, dirPlaneY, dirAxis;
@@ -1432,7 +1437,7 @@ namespace ImGuizmo
 			}
 		}
 
-		drawList->AddCircleFilled(gContext.mScreenSquareCenter, 6.f, colors[0], 32);
+		drawList->AddCircleFilled(gContext.mScreenSquareCenter, Px(4.5f), colors[0], 32);
 
 		if (gContext.mbUsing && (gContext.mActualID == -1 || gContext.mActualID == gContext.mEditingID) && IsTranslateType(type))
 		{

@@ -255,7 +255,8 @@ namespace Lux {
 	// Renderer options / spec
 	// ─────────────────────────────────────────────────────────────────────────
 
-	struct SceneRendererOptions
+	// The ray tracing options that belong to the scene are inherited from SceneRayTracingSettings (Scene/Scene.h).
+	struct SceneRendererOptions : SceneRayTracingSettings
 	{
 		uint32_t TextureStreamingBudgetMiB = 64;
 		enum class RenderResolutionScaleMode : uint32_t
@@ -323,61 +324,19 @@ namespace Lux {
 		// the project, off by default, and the raster renderer is untouched while it is off (RayTracing/PathTracePass.cpp).
 		bool     EnablePathTracer = false;
 		bool     PathTracerReconstruction = false;
+		// The fast mode ends paths in a world-space radiance cache (RadianceHash.glslh) until a still view has gathered enough samples.
+		bool     PathTracerRadianceCache = true;
 		// Use the scene's baked lightmap (a sidecar written by the baker) as indirect diffuse. No effect without one.
 		bool     EnableLightmaps = true;
-		// Realtime GI: a probe volume updated by ray queries every frame (RayTracing/RealtimeGI.cpp), read as indirect diffuse.
-		// RT-only and off by default. It stacks with lightmaps, so use one or the other.
-		bool     EnableRealtimeGI = false;
 		// Ray-traced GI: per-pixel indirect diffuse by ray queries, denoised and added to scene colour after the raster
 		// lighting (RayTracing/RTGI.cpp). RT-only and off by default; use it instead of lightmaps / probes.
 		bool     EnableRTGI = false;
-		// Ray-traced reflections (RayTracing/RTGI.cpp, RTReflections.glsl): smooth surfaces add the reflection of the ray-traced scene to the raster frame, from the raster depth and G-buffer. RT-only.
-		bool     EnableRTReflections = false;
-		// Ray-traced directional shadows (RayTracing/RTGI.cpp, RTShadows.glsl): deferred lighting reads a visibility mask traced from the raster depth/G-buffer instead of the cascade shadow maps. Soft by the light's angular radius. RT-only.
-		bool     EnableRTShadows = false;
-		bool     EnableRTTranslucentShadows = false;
-		bool     EnableRTCaustics = false;
-		uint32_t RTCausticPhotons = 65536;
-		bool     EnableRTAreaLightShadows = false;
-		uint32_t RTAreaShadowRays = 8;
-		bool     EnableRTContactShadows = false;
-		bool     EnableRTAmbientOcclusion = false;
-		float    RTContactShadowDistance = 0.6f;
-		float    RTAmbientOcclusionRadius = 1.0f;
-		uint32_t RTAmbientOcclusionRays = 6;
-		float    RTShadowAngularRadiusDegrees = 0.5f; // the sun is about 0.27
-		uint32_t RTShadowRays = 4;
-		float    RTReflectionRoughnessCutoff = 0.4f; // surfaces rougher than this keep the raster reflection
-		uint32_t RTReflectionRays = 2;
-		bool     RTReflectionAdaptiveBudget = true;
-		bool     RTReflectionDenoiser = true;
-		// A reflection ray that hits geometry replaces the raster environment reflection it would otherwise add to (no double count under a bright sky).
-		bool     RTReflectionReplaceEnvironment = true;
-		uint32_t RTGIBounces = 1;
-		// ReSTIR GI reuse for RTGI: pixels resample each other's indirect paths (previous frame, reprojected, plus neighbours) instead of using only their own path. Less noise per ray; biased (1/M normalisation, diffuse sample radiance), so opt-in.
-		bool     RTGIReuse = false;
-		// Temporal blend: frames averaged into a pixel's estimate once the camera and scene hold still (the floor of the running-mean weight is 1 / this). 1 = no accumulation.
-		uint32_t RTGIHistoryLength = 32;
-		// Spatiotemporal denoiser for RTGI (SVGF-style, RayTracing/RTGI.cpp): reprojects the accumulated estimate instead of restarting it
-		// when the camera moves, tracks the variance and filters with a variance-guided a-trous. RTGIHistoryLength is its maximum age.
-		bool     RTGIDenoiser = false;
 		bool     RTGINRD = false;
-		// Half-resolution tracing and temporal denoising with a depth/normal-guided full-resolution resolve.
-		bool     RTGIHalfResolution = false;
 		// Radiance cascades (RayTracing/RadianceCascades.cpp, docs/RADIANCE_CASCADES.md): replaces the per-pixel RTGI trace with screen-space
 		// probe cascades traced by ray queries (one bounce of direct light at hits), merged top-down and cosine-integrated per pixel. The RTGI
 		// filters and denoisers still follow it. Not combined with ReSTIR GI reuse or NRD, which keep their own traces.
 		bool     RTGIRadianceCascades = false;
-		uint32_t RTGIRadianceCascadeLevels = 5;    // 2..6 cascades; each level reaches 4x further
-		uint32_t RTGIRadianceCascadeSpacing = 8;   // pixels between level-0 probes, 2..32
-		float    RTGIRadianceCascadeRange = 0.25f; // world-space length of the level-0 ray interval in metres; level i ends at range * 4^i
-		uint32_t RealtimeGIRaysPerProbe = 64;
-		// Probe auto placement: grid spacing in metres (0 = the fixed 16x8x16 grid over the scene bounds); the dimensions follow the scene size
-		// (clamped to 2..64 per axis and 16384 probes) and probes found inside solid geometry are only refreshed now and then.
-		float    RealtimeGIProbeSpacing = 0.0f;
-		bool     RealtimeGIAdaptiveProbes = false;
 		bool     RealtimeGIProbeVisibility = true;
-		uint32_t RealtimeGIBounces = 2;
 		// Debug: a uniform white environment and no lights, for the white-furnace test (an albedo-1 sphere must
 		// converge to the environment radiance).
 		float    PathTracerFurnaceRadiance = 1.0f; // radiance of the uniform environment (the furnace test); other values calibrate the tone mapper in the checks
@@ -388,40 +347,14 @@ namespace Lux {
 		float    PathTracerDiffScale = 0.2f; // linear error mapped to full red
 		float    PathTracerDiffPeak = 1.0f;  // linear radiance mapped to 1 before comparing; above 1 the error covers bright (HDR) areas too
 		uint32_t PathTracerMaxBounces = ScenePathTracingSettings{}.MaxBounces;
-		// Pick the light for next-event estimation by its expected irradiance (RayTracing/PathTraceLights.h) instead of uniformly. Unbiased; fewer noisy pixels with many lights of different power.
-		bool     PathTracerPowerLightSampling = true;
-		// Multiple importance sampling: weight next-event estimation against BSDF-sampled hits of the analytic area lights (power heuristic). Unbiased; far less noise on glossy surfaces under large lights.
-		bool     PathTracerMIS = true;
-		// Clearcoat, sheen and anisotropy of the material rows in the path-traced BRDF (the formulas of PBR.glslh), so Diff views match the raster lobes.
-		bool     PathTracerLobes = true;
 		// Edge-aware denoise of a finished lightmap bake (a-trous in atlas space, weights from the texel's world normal, position and luminance), so low-sample bakes come out clean.
 		bool     LightmapDenoise = true;
 		// Log what an automatic xatlas unwrap (vertex splitting, charts, atlas use) would give for every submesh whose lightmap UVs overlap. Writing the unwrapped UVs back into the mesh is not done yet (#227).
 		bool     LightmapUnwrapReport = false;
-		// Transparent materials with transmission refract in the path tracer: smooth dielectric (Fresnel, Snell, total internal reflection) with Beer-Lambert absorption from the material's attenuation colour and distance. Shadow rays stay opaque.
-		bool     PathTracerGlass = true;
-		// Subsurface materials (row Subsurface) random-walk part of their diffuse light through the closed mesh (mean free path 5 cm, albedo = subsurface colour, thickness 0..1 = how little goes through) instead of the raster lobe's wrap approximation.
-		bool     PathTracerSubsurface = true;
-		// Global homogeneous fog in the path tracer (RayTracing: PathTraceCommon.glslh): extinction per metre (0 = off), scattering albedo, Henyey-Greenstein anisotropy g,
-		// and an optional sphere (radius 0 = unbounded) around FogCenter. Raster direct lighting and ray-traced transport share its extinction.
-		float    PathTracerFogDensity = 0.0f;
-		glm::vec3 PathTracerFogAlbedo{ 1.0f };
-		float    PathTracerFogAnisotropy = 0.0f;
-		float    PathTracerFogRadius = 0.0f;
-		glm::vec3 PathTracerFogCenter{ 0.0f };
-		// ReSTIR DI: the path tracer takes its first-hit direct light from reservoir-resampled light samples (RayTracing: ReSTIRDI.glsl) instead of one fresh sample. Biased (1/M normalisation); off by default and for reference renders. Traces from pixel centres (no sub-pixel jitter).
-		bool     PathTracerReSTIRDI = false;
-		bool     PathTracerSampleEmissiveMeshes = true;
-		// Ray sorting: bounce 1+ of every path runs with rays binned by direction (PathTraceWavefront.glsl) so neighbouring threads trace similar rays. Same image, only the work order changes; measured by the checks, off unless it is faster. No ReSTIR DI, adaptive sampling or heat map in this mode.
-		bool     PathTracerRaySort = false;
-		bool     PathTracerShaderExecutionReordering = false;
 		// Acceleration-structure tuning (RayTracing/RayTracingScene.h Tuning): compact static BLASes, refit skinned BLASes in place on a new pose, refit the TLAS on transform-only changes. All on; off restores the plain rebuilds (A/B).
 		bool     RTCompactBLAS = true;
 		bool     RTRefitSkinned = true;
 		bool     RTUpdateTLAS = true;
-		// Adaptive sampling: once a pixel has 16 samples it stops tracing when the relative standard error of its mean luminance falls
-		// below this (0 = off, every pixel gets every sample). Slightly biased by the stopping rule, so off by default and for reference renders.
-		float    PathTracerAdaptiveThreshold = 0.0f;
 		// Debug: show each pixel's sample count (1.0 = 256 samples) instead of the image.
 		bool     PathTracerSampleHeatmap = false;
 		// Debug view replacing the image: 0 none, 1 bounces per path, 2 rays per path, 3 noise estimate, 4 sample count (the heat map above).
@@ -457,7 +390,7 @@ namespace Lux {
 		RendererQualityCategories QualityCategories;
 		bool  EnableGTAO = true;
 		bool  GTAOBentNormals = false;
-		int   GTAODenoisePasses = 4;
+		int   GTAODenoisePasses = 3;
 		// XeGTAO sampling: SliceCount * StepsPerSlice * 2 depth samples per pixel, and
 		// the dominant cost of the GTAO pass. Driven by the AO quality tier - see
 		// ApplyAmbientOcclusionQuality - using XeGTAO's own preset values.
@@ -507,7 +440,11 @@ namespace Lux {
 		// bloom) on the async compute queue overlapping graphics work. Off by
 		// default while the cross-queue path is brought up one pass at a time;
 		// nothing submits async until a pass is wired to honor this flag.
-		bool  EnableAsyncCompute = false;
+		bool  EnableAsyncCompute = true;
+		bool  EnableMergedDraws = false;
+		bool  EnableGPUAnimatedCulling = false;
+		bool  EnableGPUPicking = false;
+		bool  EnableGPU2DParticles = false;
 		RenderResolutionScaleMode ResolutionScaleMode = RenderResolutionScaleMode::Native;
 		// Only meaningful for RenderResolutionScaleMode::FixedResolution.
 		uint32_t FixedRenderWidth = 1920;
@@ -554,7 +491,7 @@ namespace Lux {
 	{
 		glm::vec2 HZBUvFactor = { 1.0f, 1.0f };
 		glm::vec2 FadeIn = { 0.1f, 0.15f };
-		float Brightness = 0.7f;
+		float Brightness = 1.0f;
 		float DepthTolerance = 0.8f;
 		float FacingReflectionsFading = 0.1f;
 		int MaxSteps = 70;
@@ -564,19 +501,16 @@ namespace Lux {
 		char Padding[3]{ 0, 0, 0 };
 		bool EnableConeTracing = true;
 		char Padding1[3]{ 0, 0, 0 };
-		float LuminanceFactor = 1.0f;
 		uint32_t ResolutionScale = 2;
-		// Which byte the GTAO visibility term lives in (high byte for bent normals,
-		// low byte otherwise). Decoded at runtime in SSR.glsl so it can't desync
-		// from the GTAO producer's packing. Was previously named Padding2.
 		// NOTE: mirrors the u_SSRInfo block in SSR.glsl field-for-field - edit both.
-		uint32_t BentNormals = 0;
 	};
 
 	// One particle system's particles for the frame (Scene::CaptureParticles): drawn by the Particles pass as one instanced
 	// draw. A null texture draws a soft round dot.
 	struct SceneRendererParticleBatch
 	{
+		std::shared_ptr<const Particles::Ring> GPU; // GPU-driven: no Instances, the records are read by the shader
+		Particles::GPUHeader Header{};
 		Ref<Texture2D> Texture;
 		Particles::Blend BlendMode = Particles::Blend::Alpha;
 		float SoftDistance = 0.5f;
@@ -732,9 +666,9 @@ namespace Lux {
 				uint32_t CullGroupInstances = 0;
 				uint32_t ShadowCullGroups = 0;
 				uint32_t StaticShadowCasters = 0;
-				bool     GPUCullGroups = false;   // the main view and static shadows are culled on the GPU
+				bool     GPUCullGroups = false;   // the main view and grouped shadows are culled on the GPU
 				bool     CullGroupsKept = false;  // kept from last frame: no per-instance CPU work
-				bool     ShadowCullRan = false;   // a static shadow cache re-rendered from the GPU cull
+				bool     ShadowCullRan = false;   // the GPU culled moving or static shadow casters
 			} RetainedScene;
 
 			float    TotalCPUTime = 0.0f;
@@ -961,7 +895,11 @@ namespace Lux {
 		void SubmitRenderScene(const Ref<RenderScene>& renderScene);
 		// Particles for this frame, drawn after the transparent meshes (they do not sort against them). Main thread, between
 		// BeginScene and EndScene. Past the frame's budget the rest are dropped.
-		void SubmitParticles(const SceneRendererParticleBatch& batch);
+		// Overlay: a 2D system, drawn by DrawOverlayParticles inside the 2D pass instead of with the 3D ones.
+		// Returns the draw's index, or -1 when it was not accepted.
+		int32_t SubmitParticles(const SceneRendererParticleBatch& batch, bool overlay = false);
+		// Records one overlay draw into the 2D renderer's command buffer, over the composite target.
+		void DrawOverlayParticles(const Ref<RenderCommandBuffer>& commandBuffer, int32_t draw, const glm::mat4& viewProjection, const glm::mat4& view);
 
 		void SubmitStaticMesh(Ref<StaticMesh>    staticMesh,
 			Ref<MeshSource>    meshSource,
@@ -1023,6 +961,8 @@ namespace Lux {
 		Ref<RenderPass>  GetFinalRenderPass();
 		Ref<RenderPass>  GetCompositeRenderPass() { return m_CompositePass; }
 		Ref<Framebuffer> GetDepthCompositeFramebuffer();
+		// This frame's transparent depth and coverage for the world 2D overlay; null when nothing transparent drew.
+		Ref<Image2D> GetGlassMask();
 		Ref<Framebuffer> GetExternalCompositeFramebuffer();
 		Ref<RenderCommandBuffer> GetCommandBuffer() { return m_CommandBuffer; }
 		void SetWorldOverlayRenderCallback(std::function<void()> callback) { m_WorldOverlayRenderCallback = std::move(callback); }
@@ -1328,6 +1268,7 @@ namespace Lux {
 
 		struct TransformMapData
 		{
+			uint32_t IndirectCount = 1;
 			std::vector<uint32_t> ObjectIndices; // persistent GPUScene IDs or encoded transient IDs
 			uint32_t              ObjectIndexBase = 0;  // offset into ObjectIndexes SSBO
 			uint32_t              VisibleObjectIndexBase = 0;
@@ -1335,8 +1276,12 @@ namespace Lux {
 			uint32_t              IndirectDrawOffsetBytes = std::numeric_limits<uint32_t>::max();
 			// Cull-group draws only: the early cull's instances (in ObjectIndexes) and indirect args,
 			// which the depth prepass draws.
+			uint32_t              EarlyCandidateCount = 0;
 			uint32_t              EarlyObjectIndexBase = 0;
 			uint32_t              EarlyIndirectDrawOffsetBytes = std::numeric_limits<uint32_t>::max();
+			// Drawn by a merged multi-draw (late args, early args) rather than on its own.
+			bool                  Merged = false;
+			bool                  EarlyMerged = false;
 			// This bucket's draw in each pass, set by its first instance: later instances only count.
 			// Valid for the frame (the draw lists and this map are cleared together).
 			std::array<StaticDrawCommand*, MeshPassTypeCount> PassCommands{};
@@ -1349,6 +1294,7 @@ namespace Lux {
 		// main thread while the render thread executes a frame behind.
 		struct MeshDrawParams
 		{
+			uint32_t IndirectCount = 1;
 			uint32_t ObjectIndexBase = 0;
 			uint32_t VisibleObjectIndexBase = 0;
 			uint32_t VisibleInstanceCount = 0;
@@ -1356,7 +1302,8 @@ namespace Lux {
 
 			MeshDrawParams() = default;
 			explicit MeshDrawParams(const TransformMapData& tmd)
-				: ObjectIndexBase(tmd.ObjectIndexBase)
+				: IndirectCount(tmd.IndirectCount)
+				, ObjectIndexBase(tmd.ObjectIndexBase)
 				, VisibleObjectIndexBase(tmd.VisibleObjectIndexBase)
 				, VisibleInstanceCount(tmd.VisibleInstanceCount)
 				, IndirectDrawOffsetBytes(tmd.IndirectDrawOffsetBytes)
@@ -1367,6 +1314,8 @@ namespace Lux {
 			static MeshDrawParams EarlyCull(const TransformMapData& tmd)
 			{
 				MeshDrawParams params;
+				params.IndirectCount = tmd.IndirectCount;
+				params.VisibleInstanceCount = tmd.EarlyCandidateCount;
 				params.ObjectIndexBase = tmd.EarlyObjectIndexBase;
 				params.IndirectDrawOffsetBytes = tmd.EarlyIndirectDrawOffsetBytes;
 				return params;
@@ -1415,14 +1364,12 @@ namespace Lux {
 			uint32_t EarlyObjectIndexBase = 0;
 		};
 
-		// A shadow cull group: every static shadow caster (unmoved for StaticShadowCasterStableFrames) among
-		// the cull-group instances of one mesh submesh. ShadowCulling.glsl culls them per cascade and for the
-		// spot atlas and sorts them into one draw per (target, LOD) for the static shadow caches. A caster
-		// still moving takes the CPU shadow path: its lists are exact, and it is re-synced anyway.
+		// Separate moving and static casters of one submesh. ShadowCulling.glsl writes one
+		// indirect draw per (target, LOD) for the dynamic overlay or the static cache.
 		// Built and kept with the main cull groups.
 		struct ShadowCullGroup
 		{
-			MeshKey Key{}; // LODIndex 0, StaticShadowCaster true; the draws set LODIndex
+			MeshKey Key{}; // LODIndex 0; the draws set LODIndex
 			Ref<StaticMesh> StaticMesh;
 			Ref<MeshSource> MeshSource;
 			uint64_t MeshSortKey = 0;
@@ -1528,8 +1475,7 @@ namespace Lux {
 		// True when the main view is culled and LOD-selected on the GPU through cull groups this frame:
 		// GPU-driven rendering on and the mesh-shader prepass (which needs CPU LOD buckets) not in use.
 		bool CanUseGPUCullGroups() const;
-		// staticCaster: the instance has not moved for StaticShadowCasterStableFrames; only such a caster
-		// joins a shadow cull group.
+		// staticCaster: the instance has not moved for StaticShadowCasterStableFrames.
 		void AddToCullGroup(const SubmeshSubmitData& data, const Ref<StaticMesh>& staticMesh, const Ref<MeshSource>& meshSource,
 			const Ref<MaterialTable>& materialTable, uint32_t submeshIndex, uint32_t sceneInstanceIndex, bool staticCaster, bool mirrored);
 		void ClearCullGroups();
@@ -1576,9 +1522,9 @@ namespace Lux {
 		void PreIntegration();
 		void MeshCullingPass();
 		void SkinningPass();
-		// The first vertex of `proxy`'s skinned copy in this frame's shared output, registering the proxy for
-		// skinning the first time it is asked for in a frame.
-		uint32_t GetSkinnedVertexBase(const StaticMeshRenderProxy& proxy, const Ref<MeshSource>& meshSource);
+		// `proxy`'s entry in m_SkinnedMeshes (its skinned copy's place in this frame's shared output),
+		// registering the proxy for skinning the first time it is asked for in a frame.
+		uint32_t GetSkinnedMeshIndex(const StaticMeshRenderProxy& proxy, const Ref<MeshSource>& meshSource);
 		Ref<ComputePass> GetSkinMeshPass(const Ref<MeshSource>& meshSource);
 		void EarlyMeshCullingPass();
 		void ShadowMeshCullingPass();
@@ -1587,7 +1533,10 @@ namespace Lux {
 		// SceneRendererOptions::EnablePathTracer is set and the device supports ray queries.
 		struct PathTraceState;
 		struct PathTraceReconstruction;
+		struct PathTraceFast;
 		void PathTracePass();
+		// The path-traced image overwrites this frame's raster lighting, so passes that only light it can be skipped.
+		bool PathTracerCoversRaster() const;
 		// Lightmaps, Lightmaps/LightmapBake.cpp.
 		struct LightmapBakeState;
 		// Realtime GI, RayTracing/RealtimeGI.cpp.
@@ -1623,6 +1572,7 @@ namespace Lux {
 		bool EnsurePathTraceCutout();
 		void EnsurePathTraceLights();
 		Ref<PathTraceReconstruction> EnsurePathTraceReconstruction();
+		Ref<PathTraceFast> EnsurePathTraceFast();
 		bool EnsurePathTraceSER();
 		Ref<ComputePass> CreatePathTracePass(const Ref<Shader>& shader, const PathTraceReconstruction* reconstruction = nullptr);
 		// Binds the scene's radiance map (or a black cube) and its sampler to a ray-traced compute pass; returns what the push constants need.
@@ -1636,6 +1586,8 @@ namespace Lux {
 		void SelectedGeometryPass();
 		void GBufferPass();
 		void DeferredLightingPass();
+		void JoinAsyncClusters();
+		bool m_AsyncClustersPending = false;
 		void AreaLightPass();
 		void ParticlesPass();
 		void TransparentForwardPass();
@@ -1710,6 +1662,19 @@ namespace Lux {
 		Ref<Image2D> GetGeometryMetalRoughOutput() const;
 		Ref<Image2D> GetGeometryMaterialIDOutput() const;
 		Ref<Image2D> GetGeometryObjectIDOutput() const;
+	public:
+		// GPU picking: the answer arrives a frame later. ObjectID 0: no mesh under that pixel.
+		struct PickRequest
+		{
+			std::atomic<bool> Done{ false };
+			uint32_t ObjectID = 0;
+			float Milliseconds = 0.0f; // the render thread's wait for the copy
+		};
+		// uv: 0..1 across the rendered image, from its top left. Main thread.
+		std::shared_ptr<PickRequest> RequestPick(glm::vec2 uv) const;
+		// The entity behind an ObjectID of the last submitted scene; 0 when none.
+		UUID FindPickedEntity(uint32_t objectID) const;
+	private:
 		void CreateHZBPassMaterials();
 		void CreatePreIntegrationPassMaterials();
 		void CreatePreConvolutionPassMaterials();
@@ -1742,6 +1707,11 @@ namespace Lux {
 		{
 			glm::mat4 ViewProj{ 1.0f };
 			float SplitDepth = 0.0f;
+			// The bounding sphere of the cascade's slice of the view, and the radius ViewProj covers
+			// around Center: wider than the slice, so the camera can move before it has to be refitted.
+			glm::vec3 Center{ 0.0f };
+			float SliceRadius = 0.0f;
+			float Radius = 0.0f;
 		};
 		void CalculateCascades(CascadeData* cascades, const SceneRendererCamera& sceneCamera, const glm::vec3& lightDirection, float maxShadowDistance, uint32_t activeCascadeCount) const;
 
@@ -1785,9 +1755,14 @@ namespace Lux {
 
 		// Mesh-shader PreDepth (task/mesh culled meshlets).
 		void PreDepthMeshletPass();
-		void RT_DrawStaticMeshMeshlets(Ref<RenderCommandBuffer> cmd,
-			const StaticDrawCommand& dc,
-			MeshDrawParams           params);
+		// Whether this frame's prepass, G-buffer and shadows draw meshlets. Skinned and merged draws keep
+		// the vertex pipelines: meshlets read a mesh's own vertices, and merging replaces them.
+		bool UsesMeshlets() const;
+		// One bucket drawn with `pipeline`'s meshlet shaders, a task dispatch per LOD of its batched indirect
+		// args. `drawCmd.InstanceCount` is the candidates the dispatch covers; `lightIndex` for shadows.
+		void DrawMeshletBucket(const Ref<Pipeline>& pipeline, const StaticDrawCommand& drawCmd, const MeshDrawParams& params, bool indirect, uint32_t lightIndex = NoMeshletLight);
+		static constexpr uint32_t NoMeshletLight = ~0u;
+		void RT_DrawStaticMeshMeshlets(const RHIShader& shader, const StaticDrawCommand& dc, const MeshDrawParams& params, uint32_t lightIndex);
 
 		// ── Uniform buffer GPU structs ────────────────────────────────────────
 
@@ -1887,10 +1862,12 @@ namespace Lux {
 			float     Time = 0.0f; // seconds, for material graphs
 			uint32_t  RTShadows = 0;
 			uint32_t  ShadowKernelPadding2 = 0;
+			glm::vec4 ShadowCascadeTexelSize{ 0.01f };
+			glm::vec4 ShadowCascadeDepthRange{ 100.0f };
 			// xy = filter tap i, zw = blocker-search tap i; each a Vogel disk over its own count.
 			glm::vec4 ShadowKernel[ShadowKernelSize] = {};
 		} m_RendererDataUB;
-		static_assert(sizeof(UBRendererData) == 656, "UBRendererData must match the GLSL std140 RendererData block.");
+		static_assert(sizeof(UBRendererData) == 688, "UBRendererData must match the GLSL std140 RendererData block.");
 
 		struct UBScreenData
 		{
@@ -1932,11 +1909,12 @@ namespace Lux {
 			uint32_t ResolutionScale = 2;
 		} m_GTAODenoiseConstants;
 
+		static constexpr uint32_t MaxPointLights = 1000; // PointLightData in Buffers.glslh
 		struct UBPointLights
 		{
 			uint32_t   Count = 0;
 			glm::vec3  Padding{};
-			PointLight PointLights[256]{};
+			PointLight PointLights[MaxPointLights]{};
 		} m_PointLightsUB;
 
 		struct UBAreaLights
@@ -2081,6 +2059,11 @@ namespace Lux {
 		Ref<Pipeline>    m_PreDepthMeshletTwoSidedPipeline; // without back-face culling (MeshKey::TwoSided)
 		Ref<Pipeline>    m_PreDepthMeshletMirroredPipeline; // clockwise front faces (MeshKey::Mirrored)
 		Ref<RenderPass>  m_PreDepthMeshletPass;
+		// The G-buffer's and the shadow passes' meshlet pipelines. G-buffer: two-sided 1, mirrored 2.
+		std::array<Ref<Pipeline>, 4> m_GeometryMeshletPipelines;
+		Ref<RenderPass>  m_GeometryMeshletPass;
+		// [spot][masked]
+		std::array<std::array<Ref<RenderPass>, 2>, 2> m_ShadowMeshletPasses;
 
 		// ── Tiled light culling ──────────────────────────────────────────────
 		Ref<ComputePass> m_MeshCullingPass;
@@ -2106,7 +2089,7 @@ namespace Lux {
 		Ref<StorageBufferSet> m_SBSSkinnedVertices; // PackedVertex[]: every skinned proxy's copy (also a vertex buffer)
 		std::vector<SkinnedMeshFrame> m_SkinnedMeshes; // this frame's skinned proxies, in submit order
 		std::vector<glm::mat4> m_SkinPaletteData;      // this frame's palettes, back to back
-		std::unordered_map<RenderPrimitiveID, uint32_t> m_SkinnedOutputBase; // proxy -> its OutputBase this frame
+		std::unordered_map<RenderPrimitiveID, uint32_t> m_SkinnedMeshIndex; // proxy -> its entry in m_SkinnedMeshes this frame
 		uint32_t m_SkinnedVertexTotal = 0;
 		std::unordered_map<const MeshSource*, SkinMeshPass> m_SkinMeshPasses;
 		uint32_t m_SkinFrame = 0;
@@ -2116,6 +2099,86 @@ namespace Lux {
 		// ShadowCulling.glsl: per cascade and for the spot atlas, before the shadow passes; its output binding
 		// is the ObjectIndexes buffer too.
 		Ref<ComputePass> m_ShadowCullingPass;
+
+		// Merged draws (EnableMergedDraws): MergeDraws.glsl rewrites the cull groups' indirect commands into
+		// runs that draw different meshes from one geometry pool with one multi-draw per pipeline.
+		struct MergedDrawEntry // mirrors MergeDraws.glsl
+		{
+			uint32_t SourceCommand = 0;
+			uint32_t FirstIndexAdd = 0;
+			uint32_t VertexOffsetAdd = 0;
+			uint32_t FirstInstanceAdd = 0;
+		};
+		struct MergedBatch
+		{
+			uint32_t Variant = 0; // prepass and G-buffer: masked 1, two-sided 2, mirrored 4; shadows: masked 1, static caster 2
+			uint32_t First = 0;   // in the merged commands
+			uint32_t Count = 0;
+		};
+		struct MergedPass
+		{
+			std::vector<MergedBatch> Batches;
+			uint32_t First = 0;
+			uint32_t Count = 0;
+		};
+		enum : uint32_t { MergedPreDepth = 0, MergedGBuffer, MergedSpotShadow, MergedCascade0, MergedPassCount = MergedCascade0 + ShadowCascadeCount };
+		struct PooledMesh
+		{
+			Ref<MeshSource> Source;
+			Ref<VertexBuffer> Vertices;
+			Ref<VertexBuffer> Attributes;
+			Ref<IndexBuffer> Indices;
+			uint32_t VertexBase = 0;
+			uint32_t IndexBase = 0;
+		};
+		std::array<MergedPass, MergedPassCount> m_MergedPasses;
+		std::vector<MergedDrawEntry> m_MergedEntries;
+		std::array<std::vector<MergedDrawEntry>, 8> m_MergedVariantScratch;
+		Ref<ComputePass> m_MergeDrawsPass;
+		Ref<StorageBufferSet> m_SBSMergedDrawEntries;
+		Ref<StorageBufferSet> m_SBSMergedDrawCommands;
+		// One copy of every merged mesh's vertices, attributes and indices.
+		std::unordered_map<const MeshSource*, PooledMesh> m_GeometryPool;
+		std::vector<PooledMesh> m_PendingPoolCopies;
+		Ref<VertexBuffer> m_PoolVertices;
+		Ref<VertexBuffer> m_PoolAttributes;
+		Ref<IndexBuffer> m_PoolIndices;
+		void UpdateGeometryPool();
+		void BuildMergedDraws();
+		// Before the render pass that draws them: copies pooled meshes not yet copied, then writes the commands.
+		void DispatchMergedDraws(uint32_t first, uint32_t count);
+		void DrawMergedBatch(const MergedBatch& batch, uint32_t lightIndex);
+
+		// GPU Animated Culling: SkinnedCulling.glsl tests each skinned draw against the camera, cascades and spot
+		// atlas, and writes its depth and shadow commands and the mesh's skinning dispatch.
+		struct SkinnedCullRecord
+		{
+			glm::vec4 Sphere{ 0.0f };
+			uint32_t Mesh = 0;     // in m_SkinnedMeshes
+			MeshKey Key{};         // its depth prepass bucket
+			MeshKey ShadowKey{};
+			bool Prepass = false;
+			bool Shadow = false;
+			bool Forced = false;   // selected: skinned even when unseen
+		};
+		std::vector<SkinnedCullRecord> m_SkinnedCullRecords;
+		bool m_UseGPUSkinnedCulling = false; // this frame's skinned draws are culled on the GPU
+		Ref<ComputePass> m_SkinnedCullingPass;
+		Ref<StorageBufferSet> m_SBSSkinnedCullData;
+		Ref<StorageBufferSet> m_SBSSkinnedDispatchArgs;
+		struct SkinnedCullingConstants // SkinnedCulling.glsl's push constants
+		{
+			glm::mat4 ViewProjection{ 1.0f };
+			uint32_t RecordBase = 0;
+			uint32_t RecordCount = 0;
+			uint32_t FrustumCullingEnabled = 0;
+			uint32_t ShadowCullingEnabled = 0;
+			uint32_t CascadeCount = 0;
+			uint32_t SpotCount = 0;
+		} m_SkinnedCullConstants;
+		std::vector<glm::uvec4> m_SkinnedCullData; // this frame's planes and records
+		// FlushDrawList: the skinned draws' indirect commands (appended to `commands`) and the cull's inputs.
+		void BuildSkinnedCulling(std::vector<DrawIndexedIndirectCommand>& commands);
 		Ref<ComputePass> m_ClusterBuildPass;        // builds m_SBSClusterAABBs
 		bool m_PathTracerCompiling = false;         // pipelines are compiling on a worker: raster is shown until they are ready
 		bool m_PathTracerUnavailable = false;       // shader failed to load: do not retry every frame
@@ -2143,6 +2206,9 @@ namespace Lux {
 		Ref<ComputePass> m_PathTraceCutoutPass;
 		Ref<ComputePass> m_PathTraceSERPass;
 		Ref<RefCounted> m_PathTraceReconstruction;
+		Ref<RefCounted> m_PathTraceFast;
+		Ref<StorageBuffer> m_PathTraceCache;
+		bool m_PathTraceFastUnavailable = false;
 		bool m_PathTraceCutoutUnavailable = false;
 		bool m_PathTraceReconstructionUnavailable = false;
 		bool m_PathTraceSERUnavailable = false;
@@ -2210,6 +2276,7 @@ namespace Lux {
 		static constexpr uint32_t k_RTFullDirectionalShadow = 1u;
 		static constexpr uint32_t k_RTContactShadow = 2u;
 		static constexpr uint32_t k_RTAmbientOcclusion = 4u;
+		static constexpr uint32_t k_RTGIReplacesAmbient = 8u;
 		Ref<ComputePass> m_RTShadowPass;
 		Ref<Image2D> m_RTShadowMask;
 		Ref<StorageImageClear> m_RTShadowMaskClear;
@@ -2411,15 +2478,49 @@ namespace Lux {
 		// depth test and the soft edge), one shared quad, and one instance buffer per frame in flight.
 		static constexpr uint32_t c_MaxParticlesPerFrame = 50000;
 		static constexpr uint32_t c_MaxParticleTextures = 16;
+		// GPU-driven systems: a region each (header, then ring records), written only where new. The buffers start
+		// at this size and grow to the frame's need, 3 vec4 a slot, up to a million slots (about 100 MB).
+		static constexpr uint32_t c_ParticleRecordVec4s = 4 * c_MaxParticlesPerFrame * 3;
+		static constexpr uint32_t c_MaxParticleRecordVec4s = 3 * 1'000'000;
+		uint32_t m_ParticleRecordCapacity = c_ParticleRecordVec4s;
+		uint32_t m_ParticleRecordsNeeded = 0; // this frame, including the systems that did not fit
+		void GrowParticleBuffers();
+		struct ParticleUpload
+		{
+			uint32_t Base = 0;
+			uint64_t Written = 0;
+		};
+		Ref<StorageBuffer> m_ParticleRecords;
+		// ParticleSimulate.glsl: each slot's moving state, the sorted slot list and sort histograms of alpha systems.
+		static constexpr uint32_t c_MaxSortedParticleSystems = 64;
+		static constexpr uint32_t c_ParticleSortBuckets = 1024;
+		Ref<StorageBuffer> m_ParticleState;
+		Ref<StorageBuffer> m_ParticleSorted;
+		Ref<StorageBuffer> m_ParticleHistogram;
+		Ref<ComputePass> m_ParticleSimulatePass;
+		uint32_t m_ParticleSortedCursor = 0;
+		uint32_t m_ParticleSortedSystems = 0;
+		void SimulateParticles();
+		std::unordered_map<uint64_t, ParticleUpload> m_ParticleUploads; // by ring id, from the last pass
+		uint32_t m_ParticleRecordCursor = 0;
 		struct ParticleDraw
 		{
+			std::shared_ptr<const Particles::Ring> GPU;
+			Particles::GPUHeader Header{};
+			uint32_t RegionBase = 0;
+			uint32_t SortBase = 0;
+			uint32_t Histogram = 0xffffffffu; // its 1024 buckets; none: drawn in ring order
 			int32_t TextureSlot = -1;
 			Particles::Blend BlendMode = Particles::Blend::Alpha;
 			float SoftDistance = 0.5f;
 			uint32_t FirstInstance = 0;
 			uint32_t InstanceCount = 0;
+			bool Overlay = false;
 		};
+		void DrawParticles(const Ref<RenderCommandBuffer>& commandBuffer, const Ref<RenderPass>& pass, const ParticleDraw& draw);
 		std::array<Ref<RenderPass>, 3> m_ParticlePasses; // Alpha, Additive, Premultiplied
+		Ref<RenderPass> m_OverlayParticlePass;           // 2D systems, onto the composite target
+		Ref<UniformBufferSet> m_UBSOverlayCamera;
 		Ref<Material> m_ParticleMaterial;
 		Ref<VertexBuffer> m_ParticleQuadVertices;
 		Ref<IndexBuffer> m_ParticleQuadIndices;
@@ -2529,7 +2630,7 @@ namespace Lux {
 		// which every submit recomputes from the casters still moving or settling.
 		std::unordered_map<MeshKey, ShadowCullGroup, MeshKeyHasher> m_ShadowCullGroups;
 		uint32_t m_NextStaticCasterFrame = std::numeric_limits<uint32_t>::max();
-		// By RenderPrimitiveID: 1 when the proxy is in a shadow cull group. Moving one of these changes the
+		// By RenderPrimitiveID: 1 when the proxy is in a static shadow cull group. Moving one of these changes the
 		// groups, so it rebuilds them; moving any other proxy keeps them.
 		std::vector<uint8_t> m_ShadowCullGroupPrimitives;
 		// By RenderPrimitiveID: whether the proxy's grouped draws were mirrored (MeshKey::Mirrored). A move
@@ -2541,6 +2642,7 @@ namespace Lux {
 		uint64_t m_LastShadowStaticCasterSetHash = 0;
 		// This frame's shadow cull dispatch: its records and the frustum planes in m_SBSMeshCullDrawData.
 		uint32_t m_ShadowCullDrawCount = 0;
+		uint32_t m_DynamicShadowCullDrawCount = 0; // record prefix, retained to detect the last caster leaving
 		bool m_ShadowCullDispatched = false; // statistics: the shadow cull ran this frame
 		uint32_t m_ShadowCullRecordBase = 0;
 		uint32_t m_ShadowCullFrustumBase = 0;
@@ -2553,11 +2655,18 @@ namespace Lux {
 			bool LODEnabled = false;
 			bool ShadowCullingEnabled = false;
 
-			bool operator==(const ShadowCullCameraState& other) const = default;
+			// Without the position: a cascade re-renders when the camera leaves its margin, and the spot
+			// atlas when the camera has gone far enough to change LODs.
+			bool operator==(const ShadowCullCameraState& other) const
+			{
+				return TinyCasterPixelsPerRadian == other.TinyCasterPixelsPerRadian && LODDistanceScale == other.LODDistanceScale
+					&& LODEnabled == other.LODEnabled && ShadowCullingEnabled == other.ShadowCullingEnabled;
+			}
 		};
 		ShadowCullCameraState GetShadowCullCameraState() const;
 		ShadowCullCameraState m_ShadowCullCameraState;
 		bool m_ShadowCullCameraStateValid = false;
+		glm::vec3 m_SpotShadowLODPosition{ 0.0f };
 		std::vector<glm::vec4> m_ScratchShadowCullPlanes;
 		std::vector<GPUSceneInstanceData>    m_TransientGPUSceneInstances;
 		std::vector<GPUMaterialData>         m_TransientGPUMaterials;
@@ -2666,12 +2775,25 @@ namespace Lux {
 		bool  m_ShadowCascadeCacheValid = false;
 		bool  m_DirectionalShadowMapCacheValid = false;
 		bool  m_DirectionalShadowMapNeedsRender = true;
-		bool  m_StaticShadowMapCacheValid = false;
-		// Where the current static caster depth lives. With no dynamic casters the static casters render
-		// straight into the shadow map and the cache image goes stale; it is filled from the map the first
-		// frame dynamic casters need it. HoldsStaticOnly: the shadow map has no dynamic depth in it.
-		bool  m_StaticShadowCacheImageStale = false;
-		bool  m_ShadowMapHoldsStaticOnly = false;
+		// One bit per cascade. Valid: its static caster depth exists for its current matrix.
+		uint32_t m_StaticShadowValidCascades = 0;
+		// Where that depth lives. With no dynamic casters the static casters render straight into the
+		// shadow map and the cache layer goes stale; it is filled from the map the first frame dynamic
+		// casters need it. MapStaticOnly: the map layer holds exactly the static depth.
+		uint32_t m_StaticShadowCacheStaleCascades = 0;
+		uint32_t m_ShadowMapStaticOnlyCascades = 0;
+		// Compare restoring cached depth with drawing both sets in one pass during sustained motion.
+		struct ShadowDrawTrial
+		{
+			uint32_t Frames = 0;
+			float CachedMs = 0.0f;
+			bool Combined = false;
+		};
+		ShadowDrawTrial m_ShadowDrawTrial;
+		void UpdateShadowDrawTrial();
+		uint32_t GetActiveShadowCascadeMask() const;
+		bool AreStaticShadowCascadesValid() const;
+		void InvalidateStaticShadowCascades(uint32_t cascadeMask = ~0u);
 		bool  m_SpotShadowMapCacheValid = false;
 		bool  m_SpotShadowMapNeedsRender = true;
 		bool  m_StaticSpotShadowMapCacheValid = false;
@@ -2697,8 +2819,13 @@ namespace Lux {
 		std::vector<ShadowCasterMotionState> m_ShadowCasterMotion;
 		uint32_t m_ShadowMotionFrameIndex = 0;
 		uint64_t m_LastSpotShadowStateHash = 0;
-		glm::vec3 m_CachedShadowCameraPosition{ 0.0f };
-		glm::vec3 m_CachedShadowCameraForward{ 0.0f, 0.0f, -1.0f };
+		// The sphere each cascade's cached matrix covers.
+		struct ShadowCascadeFit
+		{
+			glm::vec3 Center{ 0.0f };
+			float Radius = 0.0f;
+		};
+		std::array<ShadowCascadeFit, ShadowCascadeCount> m_ShadowCascadeFits{};
 		glm::vec3 m_CachedShadowLightDirection{ 0.0f, 1.0f, 0.0f }; // toward the light
 		float m_CachedShadowFOV = 0.0f;
 		float m_CachedShadowNear = 0.0f;

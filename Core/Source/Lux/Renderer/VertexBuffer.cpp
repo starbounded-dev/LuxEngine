@@ -51,6 +51,19 @@ namespace Lux {
 		LUX_CORE_VERIFY(m_Buffer, "Failed to create a {} byte vertex buffer", size);
 	}
 
+	VertexBuffer::VertexBuffer(uint64_t size, bool)
+		: m_Size(size)
+	{
+		RHIBufferDesc vertexBufferDesc;
+		vertexBufferDesc.Size = size;
+		vertexBufferDesc.IsVertexBuffer = true;
+		vertexBufferDesc.RestingState = ResourceState::VertexBuffer;
+		vertexBufferDesc.DebugName = "GeometryPoolVertices";
+
+		m_Buffer = NRIBuffer::Create(vertexBufferDesc);
+		LUX_CORE_VERIFY(m_Buffer, "Failed to create a {} byte vertex buffer", size);
+	}
+
 	void VertexBuffer::SetData(Buffer buffer, uint64_t offset)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;

@@ -71,7 +71,8 @@ vec3 IBL(vec3 F0, vec3 Lr, float ao)
 		u_BRDFLUTTexture,
 		m_Params.Normal,
 		Lr,
-		m_Params.Albedo,
+		// Ray-traced GI traces the sky itself, with visibility: the unoccluded ambient diffuse would add it again.
+		(u_RendererData.RTShadows & 8u) != 0u ? vec3(0.0) : m_Params.Albedo,
 		m_Params.Roughness,
 		m_Params.Metalness,
 		m_Params.NdotV,
@@ -255,8 +256,11 @@ void main()
 		m_Params.Albedo *= 1.0 - diffuseTransmission;
 	}
 
-	vec3 shadowScale = CalculateDirectionalShadow(worldPosition, viewPosition, m_Params.Normal);
-	vec3 directLighting = CalculateDirLights(F0, worldPosition) * shadowScale;
+	// The shadow taps cost far more than the light: skip them where the sun adds nothing anyway
+	// (faces turned away from it, or no sun).
+	vec3 directLighting = CalculateDirLights(F0, worldPosition);
+	if (any(greaterThan(directLighting, vec3(0.0))))
+		directLighting *= CalculateDirectionalShadow(worldPosition, viewPosition, m_Params.Normal);
 	if (diffuseTransmission > 0.0)
 		directLighting += CalculateDirLightTransmission(worldPosition, viewPosition);
 	directLighting += CalculatePointLightsShadowed(F0, worldPosition, u_SpotShadowTexture);

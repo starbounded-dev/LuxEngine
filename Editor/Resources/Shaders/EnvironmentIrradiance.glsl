@@ -4,45 +4,48 @@
 #include <EnvironmentMapping.glslh>
 #include <Samplers.glslh>
 
-// Computes diffuse irradiance cubemap convolution for image-based lighting.
-// Uses quasi Monte Carlo sampling with Hammersley sequence.
+// Diffuse irradiance of an environment, divided by pi: the light a white Lambertian surface sends back.
+//
+// Every texel of a small box-filtered mip is summed with its solid angle, so the result has no
+// sampling noise and a small bright sun in a photograph keeps exactly its energy. Random samples of
+// the full-size map used to land on such a sun or miss it, which left blotches in the ambient light.
 
 layout(binding = 0, rgba32f) restrict writeonly uniform image2DArray o_IrradianceMap;
-layout(binding = 1) uniform textureCube u_RadianceMap;
+layout(binding = 1) uniform textureCube u_RadianceMap; // box-filtered mips, not the roughness-filtered map
 
 layout(push_constant) uniform Uniforms
 {
-	uint Samples;
+	uint SourceMip;
 } u_Uniforms;
 
-// Small groups: the whole map is only 32x32x6 texels, each doing tens of thousands of samples. 32x32 groups made it 6 groups on the
-// GPU (about 48 ms for one environment map, the longest GPU stall of a scene load); 8x8 groups give 96 and a few ms, bit for bit
-// the same result since every texel is computed on its own.
 layout(local_size_x=8, local_size_y=8, local_size_z=1) in;
 void main()
 {
 	vec3 N = GetCubeMapTexCoord(vec2(imageSize(o_IrradianceMap).xy));
-	
-	vec3 S, T;
-	ComputeBasisVectors(N, S, T);
+	int faceSize = textureSize(samplerCube(u_RadianceMap, r_PointSampler), int(u_Uniforms.SourceMip)).x;
 
-	uint samples = 64 * u_Uniforms.Samples;
-
-	// Monte Carlo integration of hemispherical irradiance.
-	// As a small optimization this also includes Lambertian BRDF assuming perfectly white surface (albedo of 1.0)
-	// so we don't need to normalize in PBR fragment shader (so technically it encodes exitant radiance rather than irradiance).
-	vec3 irradiance = vec3(0);
-	for(uint i = 0; i < samples; i++)
+	vec3 irradiance = vec3(0.0);
+	float weight = 0.0;
+	for (uint face = 0u; face < 6u; face++)
 	{
-		vec2 u  = SampleHammersley(i, samples);
-		vec3 Li = TangentToWorld(SampleHemisphere(u.x, u.y), N, S, T);
-		float cosTheta = max(0.0, dot(Li, N));
+		for (int y = 0; y < faceSize; y++)
+		{
+			for (int x = 0; x < faceSize; x++)
+			{
+				vec2 st = (vec2(x, y) + 0.5) / float(faceSize);
+				vec3 toTexel = CubeFaceDirection(face, 2.0 * vec2(st.x, 1.0 - st.y) - 1.0);
+				float inverseLength = inversesqrt(dot(toTexel, toTexel));
+				float cosTheta = dot(toTexel, N) * inverseLength;
+				if (cosTheta <= 0.0)
+					continue;
 
-		// PIs here cancel out because of division by pdf.
-		vec3 radianceSample = textureLod(samplerCube(u_RadianceMap, r_LinearSampler), Li, 0).rgb;
-		irradiance += 2.0 * radianceSample * cosTheta;
+				// Solid angle of a cube texel, up to a constant that the division below removes.
+				float texelWeight = cosTheta * inverseLength * inverseLength * inverseLength;
+				irradiance += textureLod(samplerCube(u_RadianceMap, r_PointSampler), toTexel, float(u_Uniforms.SourceMip)).rgb * texelWeight;
+				weight += texelWeight;
+			}
+		}
 	}
-	irradiance /= vec3(samples);
 
-	imageStore(o_IrradianceMap, ivec3(gl_GlobalInvocationID), vec4(irradiance, 1.0));
+	imageStore(o_IrradianceMap, ivec3(gl_GlobalInvocationID), vec4(irradiance / weight, 1.0));
 }

@@ -96,6 +96,9 @@ namespace Lux
 		float m_IntroVersionDuration = 5.0f;
 
 		bool m_SceneRunning = false;
+		bool m_Loading = true; // black frames until the first pipelines have compiled
+		bool m_WindowShown = false; // deferred behind the startup splash
+		uint32_t m_LoadingFrames = 0;
 		bool m_ShowDebugDisplay = false;
 		bool m_ShowAudioAccessibility = false;
 		bool m_AccessibilityWasPaused = false;

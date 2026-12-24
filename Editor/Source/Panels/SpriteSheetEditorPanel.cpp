@@ -7,6 +7,7 @@
 #include "Lux/Asset/AssetImporter.h"
 #include "Lux/Asset/AssetManager.h"
 #include "Lux/ImGui/Colors.h"
+#include "Lux/ImGui/PanelControls.h"
 #include "Lux/ImGui/ImGuiCore.h"
 #include "Lux/ImGui/ImGuiEx.h"
 #include "Lux/ImGui/ImGuiUtilities.h"
@@ -114,7 +115,7 @@ namespace Lux
 			ImGui::SetNextWindowFocus();
 			m_RequestFocus = false;
 		}
-		ImGui::SetNextWindowSize(ImVec2(980.0f, 620.0f), ImGuiCond_FirstUseEver);
+		ImGuiEx::SetNextPanelSize(980.0f, 620.0f);
 		if (!ImGui::Begin("Sprite Sheet Editor", &isOpen))
 		{
 			ImGui::End();

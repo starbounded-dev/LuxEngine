@@ -562,6 +562,19 @@ between runs:
 - no grid, colliders or editor overlays
 - uncapped present mode
 
+For a Scene View resize test, set `LUX_GOLDEN_PANEL_CYCLES` to the number of shrink/expand
+pairs. During warm-up the capture drives an undocked ImGui panel and queues left-button events.
+Each leg drags for 20 frames then holds for 40. Only the release should change the output size.
+`LUX_GOLDEN_VARY_PANEL_SIZES=1` sweeps the smaller endpoints while keeping the large endpoint
+fixed. The `[PanelCycle]` log records device usage and budget in bytes, target and texture
+estimates, and path tracer samples. Use a private `LUX_USER_DATA_DIR` for this layout test.
+With `PathTracer=1`, a settled leg with no completed sample fails the capture.
+
+`MoveHalfway=1` captures moving entities at the far end of the motion loop. Pair it with
+`MoveStop=6` to check the same pose after the static cache takes over. Non-Dist perf reports
+include `meshListsPerFrame`, averages from SceneRenderer's mesh lists excluding shadow and
+full-screen passes.
+
 It waits until `LUX_GOLDEN_FRAME` frames have passed **and** asset streaming has been idle for
 `LUX_GOLDEN_IDLE_FRAMES`. It then reads back `SceneRenderer::GetFinalPassImage()` inside a
 `Renderer::Submit` lambda and writes `<name>.lximg` (a 32-byte header plus raw texels). After that
@@ -952,10 +965,11 @@ crash or corruption on some driver even if it renders correctly on yours.
   so its static-cache hashes include `MaterialScene::GetAssetRevision`, and a material edit
   re-renders the static shadow caches. The mesh-shader prepass matches the classic one: its fragment
   stage alpha-tests with the same UVs and mip bias, and two-sided draws switch to
-  `m_PreDepthMeshletTwoSidedPipeline` (its task stage never cone-culls). Mesh shaders stay off by
-  default: at parity they are still behind the classic prepass on Benchmark (0.151 vs 0.118 ms), and
-  backface cones, fuller task groups, a position-only output and meshoptimizer-built meshlets did not
-  close it (render features plan, phase 8). There are no skinned pipeline variants: skinning is a
+  `m_PreDepthMeshletTwoSidedPipeline` (its task stage never cone-culls). Mesh shaders are off by
+  default (the sample project turns them on): they also draw the G-buffer and the shadow maps (`*_Meshlet.glsl`,
+  sharing `MeshletTask.glslh`), with identical images, but the frame was no faster on an RTX 4070 Ti (median ms off
+  → on at 1920x1080: Benchmark 3.26 → 3.42, 40 copies of Sponza 4.99 → 5.31, 40,000 primitives 5.52 → 5.43). A frame with a skinned proxy or with merged draws uses indexed draws
+  (`SceneRenderer::UsesMeshlets`). There are no skinned pipeline variants: skinning is a
   separate compute pass (next bullet), and the unused `*_Anim` and `LuxPBR_*` shaders were deleted with
   the packed vertex.
 - **Skinned meshes are skinned once, then drawn like static ones.** An entity with a `SkeletonComponent`
@@ -983,7 +997,7 @@ crash or corruption on some driver even if it renders correctly on yours.
     pose changes and not otherwise. A skinned caster never reaches the static shadow cache.
   - Its GPU scene row is the entity's world transform alone (`RebuildStaticMeshGPUInstances`), and its
     bounds are every palette matrix applied to the mesh bounds, unioned.
-  - A frame with a skinned proxy uses the classic depth prepass: the meshlet prepass reads each mesh's
+  - A frame with a skinned proxy uses the classic draws: the meshlet passes read each mesh's
     own vertices.
   - It draws unskinned (with the node transform) until its mesh, skeleton and palette exist; a bone the
     skeleton lacks gets the identity.
@@ -1005,31 +1019,47 @@ crash or corruption on some driver even if it renders correctly on yours.
   keeping every location number and stream stride. Depth-only shaders read the position alone, so
   they no longer fetch the tangent frame and UV. An input it cannot size (a matrix or array) keeps
   every attribute.
-- **Shadow cull groups.** A cull-group instance that casts shadows and is static (its proxy has not
-  moved, `StaticMeshRenderProxy::LastMovedFrame`, for `StaticShadowCasterStableFrames` syncs) joins a
-  `ShadowCullGroup` (mesh, submesh); the groups rebuild on the frame a caster settles. A caster still
-  moving keeps the CPU shadow path (exact lists, `UpdateShadowCasterMotion`). `ShadowCulling.glsl`
-  runs before the shadow passes only when a static cache re-renders, and appends each instance to its
+- **Shadow cull groups.** Grouped casters use separate `ShadowCullGroup` entries for moving and
+  static instances of a submesh. The groups rebuild when a static caster moves or a moving one
+  settles after `StaticShadowCasterStableFrames` syncs. Moving records occupy the first
+  `m_DynamicShadowCullDrawCount` slots. A static cache hit dispatches only that prefix. A miss
+  dispatches all groups. The dynamic overlay also refreshes once when the last moving group leaves.
+  Skinned and ungrouped instances keep CPU visibility lists. `ShadowCulling.glsl` appends each grouped instance to its
   (cascade or spot atlas, LOD) slot, testing the CPU's own `Frustum` planes (packed after the cull
-  records) and the tiny-caster cull of `ShouldCullTinyDirectionalShadowCaster`; the static caches
+  records) and the tiny-caster cull of `ShouldCullTinyDirectionalShadowCaster`. Both shadow layers
   draw those slots indirect. These casters are not in `CalculateShadowCasterHashes`: the static caches
   re-render when the static caster set changes or when what the GPU cull reads from the camera
   changes (`ShadowCullCameraState`: position, tiny-caster pixels per radian, LOD settings). **Edit the
   tiny-caster rule in both places.** The groups are kept on a frame whose only changes are moves of
-  proxies outside the shadow cull groups (a move updates its GPUScene rows in place; a moving caster
-  shadows from the CPU path either way); a static caster that starts moving, any other change, or a
+  proxies outside the static shadow groups that preserve mirroring. A move updates GPUScene rows
+  in place. A static caster that starts moving, any other change, or a
   caster due to settle rebuilds them. On a frame with the groups kept, `SubmitRenderScene` skips every
   proxy they cover that is not selected and has not moved within `StaticShadowCasterStableFrames`
-  (those still cast their shadows from the CPU, settling included). The Renderer Debugger's GPU
+  (recent moves refresh the settlement deadline). The Renderer Debugger's GPU
   Scene tab shows this state (`Statistics::RetainedScene`): changed proxies, cached submit entries,
   cull groups kept or rebuilt, static casters, whether the shadow cull ran.
 - **Shadow caches.** The directional cascades and the spot atlas are `DEPTH32F` (no stencil) and each
   keeps a static cache image: the shadow map is the static depth plus the dynamic casters drawn over
-  it. A frame with dynamic casters copies the cache into the map first (bandwidth-bound: ~0.3 ms per
-  4096² cascade on an RTX 4070 Ti). A frame without them renders static casters straight into the
-  map and copies nothing; the cache is filled from the map the first frame dynamic casters need it
-  (`m_StaticShadowCacheImageStale`, `m_ShadowMapHoldsStaticOnly` and their spot twins). A new path
-  that writes a shadow map or its cache must keep those flags true to what the images hold.
+  it. The cached path copies the cache into the map before drawing dynamic casters. A frame
+  without them renders static casters straight into the
+  map and copies nothing; the cache is filled from the map the first frame dynamic casters need it.
+  The directional state is one bit per cascade (`m_StaticShadowValidCascades`,
+  `m_StaticShadowCacheStaleCascades`, `m_ShadowMapStaticOnlyCascades`; the spot atlas keeps bools). A
+  new path that writes a shadow map or its cache must keep those true to what the images hold.
+- **Directional shadow timing.** During sustained grouped movement, `UpdateShadowDrawTrial`
+  compares the smoothed GPU time for shadow culling plus the directional pass after 40 timed
+  frames of cached drawing and 40 of combined drawing. Missing timestamps leave the trial
+  waiting. Scene changes, resized maps, disabled shadows, changes to static casters and the end
+  of grouped movement reset it. Combined drawing dispatches all groups and clears each active
+  cascade once. Its depth includes movers, so invalidate the static layers before reuse.
+  `ShadowDrawCombined`, `ShadowRestoreDepth` and `ShadowDrawMoving` are nested inside
+  `ShadowMapPass`. The spot atlas keeps its existing cache policy.
+- **Cascade margin.** `CalculateCascades` fits each cascade 15% wider than its slice of the view, and
+  `BeginScene` keeps a cascade's matrix while its cached sphere still covers the slice, so moving and
+  turning re-render only the cascades that ran out of margin (cascade 0 often, the far ones rarely).
+  A light turning more than ~1.8 degrees, or changed shadow settings, refit all four. The camera
+  position is not part of `ShadowCullCameraState` for the cascades; the spot atlas re-renders after
+  the camera has moved 2 m, for its casters' LODs.
 - PCSS reads its taps from the `RendererData` uniform buffer (`ShadowKernel`), never from a local
   array. Dynamic indexing of a local sample array expands into repeated per-fragment scratch arrays
   on RADV Renoir and can cause a GPU timeout.
@@ -1273,6 +1303,30 @@ otherwise; the graph's structure hash follows the node. Things that are easy to 
   with the smoke scaled up): +0.32 ms GPU, +0.43 ms frame. No validation messages with the Khronos layer forced on.
 
 ---
+- **GPU simulation (every 3D system).** The CPU only spawns and counts (`Particles::Ring`): new launch records are
+  uploaded, then `ParticleSimulate.glsl` advances each live slot by the fixed steps it lacks (gravity, drag, speed
+  curve, optional collision against this frame's depth buffer) and counting-sorts non-additive systems far to near.
+  State, records and the sorted list are per renderer. Changing MaxParticles or
+  lifetimes restarts the system; lifetimes more than 4x apart fall back to the CPU. Collision only sees what is on screen.
+- **2D systems use the CPU arrays unless the project turns on "GPU 2D Particles".** Then they use the same ring and
+  simulation (no sort, no collision), and are drawn by the "Particles-2D" pass onto the composite target from inside
+  the 2D overlay: `Renderer2D::DrawCustom` records it between the quads drawn before and after, so sorting layers hold.
+  A negative soft distance tells `Particles.glsl` it is that pass (pipeline depth test, glass dimming). Particle time in
+  the editor preview follows the real frame time, so freeze it before comparing two captures.
+
+## Optional GPU paths
+
+Project settings, all off by default; the panel is Scene Renderer, "Quality / Performance".
+
+| Setting | What it does | Buffers, set 1 |
+|---|---|---|
+| Merged Draws | One multi-draw across meshes from a shared geometry pool (`MergeDraws.glsl`) | 234, 235 |
+| GPU Animated Culling | Skins only the visible animated meshes (`SkinnedCulling.glsl`, indirect dispatch) | 236, 237 |
+| GPU Picking | An editor click reads the object ID target; falls back to the CPU ray | none |
+| GPU 2D Particles | See "Particles pass" | 230-233 |
+
+None of them measured a gain on the sample scenes: they are there for much heavier ones. The shadow meshlet task stage
+reads its indirect arguments at binding 238.
 
 ## The GPU material table
 
@@ -1580,6 +1634,10 @@ GPU runs. With every ray-traced option off the frame is bit-identical to before 
   compiler. Enable, bounce count, sample target, firefly clamp and Ray Reconstruction are stored
   with the scene. The shared primary-ray code uses camera position and angular pixel footprints
   for perspective, or near-plane origins and fixed world-space pixel footprints for orthographic.
+  `PathTracerFast` (default on, off in golden captures unless `PTFast=1`) traces one pixel of each 4x4 block per frame. Its paths end in a world-space radiance cache (`RadianceHash.glslh`, binding 221; cache size in `Medium.w`).
+  `PathTraceReproject.glsl` carries samples to the new camera and `PathTraceResolve.glsl` filters them with the raster
+  G-buffer as guides (set 1, bindings 209-220). `PathTraceState::Frame` then counts dispatches, `FramesPerSample` per sample.
+  Not used with refractive glass, orthographic cameras, diff/debug views or the experimental trace modes.
   Adaptive and noise views use running mean and squared deviations for luminance. Other modes
   allocate a single placeholder texel and skip variance traffic. Diff statistics use host-visible
   transfers read back from retired command-buffer frame slots. For an automated linear-HDR

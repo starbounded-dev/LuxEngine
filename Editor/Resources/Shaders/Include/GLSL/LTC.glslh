@@ -177,11 +177,6 @@ AreaLight LTC_FacingShape(AreaLight light, vec3 worldPosition)
 	return facing;
 }
 
-// Receiver normal offset for area-light shadows, in tile texels, as the directional cascades do: it
-// grows at grazing angles and keeps a floor head-on. A 120-degree tile spreads its texels thin.
-const float AREA_SHADOW_NORMAL_BIAS_TEXELS = 1.5;
-const float AREA_SHADOW_MIN_NORMAL_BIAS = 0.2;
-
 // The widest blocker search on a rect or disk tile, in tile UV. Unlike a cube face (spheres and tubes
 // keep SPOT_PCSS_MAX_SEARCH_UV), such a tile has no seam to stay away from: IsSpotShadowSampleValid
 // drops taps outside the tile.
@@ -210,13 +205,15 @@ float RawPCSS_AreaLight(texture2D shadowMap, vec2 atlasOffset, float atlasScale,
 	vec2 searchRadius = uvPerMetre * lightRadius * max(receiverDepth - nearPlane, 0.0) / max((receiverDepth - emitterDepth) * nearPlane, 1e-6);
 	searchRadius = clamp(searchRadius, vec2(texelUV), vec2(maxSearchUV));
 
+	mat2 spin = ShadowTapRotation();
+
 	uint blockerSamples = GetShadowBlockerSampleCount();
 	uint validSamples = 0u;
 	uint blockers = 0u;
 	float blockerDepthSum = 0.0;
 	for (uint i = 0u; i < blockerSamples; i++)
 	{
-		vec2 sampleUV = shadowCoords.xy + ShadowBlockerTap(i) * searchRadius;
+		vec2 sampleUV = shadowCoords.xy + (spin * ShadowBlockerTap(i)) * searchRadius;
 		if (!IsSpotShadowSampleValid(shadowCoords, sampleUV))
 			continue;
 
@@ -242,7 +239,7 @@ float RawPCSS_AreaLight(texture2D shadowMap, vec2 atlasOffset, float atlasScale,
 	uint filterSamples = GetShadowFilterSampleCount();
 	float sum = 0.0;
 	for (uint i = 0u; i < filterSamples; i++)
-		sum += SampleSpotShadowVisibility(shadowMap, atlasOffset, atlasScale, shadowCoords, shadowCoords.xy + ShadowFilterTap(i) * filterRadius);
+		sum += SampleSpotShadowVisibility(shadowMap, atlasOffset, atlasScale, shadowCoords, shadowCoords.xy + (spin * ShadowFilterTap(i)) * filterRadius);
 	return ApplySpotShadowFades(sum / float(filterSamples), shadowCoords.xy);
 }
 
@@ -283,48 +280,10 @@ float LTC_AreaLightShadowTile(AreaLight light, vec3 worldPosition, vec3 N, bool 
 		return 1.0;
 
 	mat4 viewProjection = u_SpotLightMatrices.Mats[tile];
-	vec4 clip = viewProjection * vec4(worldPosition, 1.0);
-	if (clip.w <= 0.0)
+	vec3 shadowMapCoords;
+	float receiverDepth;
+	if (!SetSpotShadowReceiver(viewProjection, shadowAtlas, light.AtlasScale, worldPosition, N, light.Position, shadowMapCoords, receiverDepth))
 		return 1.0;
-
-	// A tile texel spans texelUV * depth / UVPerMetre metres at the receiver (along the tile's long axis,
-	// the coarser one).
-	SpotShadowProjection projection = GetSpotShadowProjection(viewProjection);
-	float texelUV = 1.0 / max(float(textureSize(sampler2D(shadowAtlas, r_LinearSampler), 0).x) * light.AtlasScale, 1.0);
-	float texelWorldSize = texelUV * clip.w / max(projection.UVPerMetre, 1e-6);
-	float NdotL = max(dot(N, normalize(light.Position - worldPosition)), 0.0);
-	float normalBiasTexels = AREA_SHADOW_NORMAL_BIAS_TEXELS * max(1.0 - NdotL, AREA_SHADOW_MIN_NORMAL_BIAS);
-	clip = viewProjection * vec4(worldPosition + N * (texelWorldSize * normalBiasTexels), 1.0);
-	if (clip.w <= 0.0)
-		return 1.0;
-
-	vec3 shadowMapCoords = clip.xyz / clip.w;
-	shadowMapCoords.xy = ShadowCoordsToUV(shadowMapCoords.xy);
-
-	// The receiver's plane in tile space (see g_SpotPlane): a wall seen at a slant must not shadow itself.
-	g_SpotPlane = vec4(0.0);
-	{
-		vec3 biasedPosition = worldPosition + N * (texelWorldSize * normalBiasTexels);
-		vec3 tangent = normalize(cross(N, abs(N.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
-		vec3 bitangent = cross(N, tangent);
-		float planeStep = 0.03 * clip.w;
-		vec4 clip1 = viewProjection * vec4(biasedPosition + tangent * planeStep, 1.0);
-		vec4 clip2 = viewProjection * vec4(biasedPosition + bitangent * planeStep, 1.0);
-		if (clip1.w > 1e-4 && clip2.w > 1e-4)
-		{
-			vec2 uv1 = ShadowCoordsToUV(clip1.xy / clip1.w) - shadowMapCoords.xy;
-			vec2 uv2 = ShadowCoordsToUV(clip2.xy / clip2.w) - shadowMapCoords.xy;
-			float v0 = 1.0 / clip.w;
-			float dv1 = 1.0 / clip1.w - v0;
-			float dv2 = 1.0 / clip2.w - v0;
-			float det = uv1.x * uv2.y - uv1.y * uv2.x;
-			if (abs(det) > 1e-9)
-			{
-				g_SpotPlane = vec4(v0, (dv1 * uv2.y - dv2 * uv1.y) / det, (uv1.x * dv2 - uv2.x * dv1) / det, 1.0);
-				g_SpotPlaneDepth = vec2(projection.DepthA, projection.DepthB);
-			}
-		}
-	}
 
 	uint gridSize = uint(round(1.0 / max(light.AtlasScale, 1e-4)));
 	vec2 atlasOffset = vec2(float(tile % gridSize), float(tile / gridSize)) * light.AtlasScale;
@@ -334,7 +293,7 @@ float LTC_AreaLightShadowTile(AreaLight light, vec3 worldPosition, vec3 N, bool 
 		return TunedPCF_SpotLight(shadowAtlas, atlasOffset, light.AtlasScale, shadowMapCoords);
 
 	// A cube face's emitter is its centre, at the apex; a cube face keeps the seam margin of a point light.
-	return RawPCSS_AreaLight(shadowAtlas, atlasOffset, light.AtlasScale, shadowMapCoords, clip.w, tile,
+	return RawPCSS_AreaLight(shadowAtlas, atlasOffset, light.AtlasScale, shadowMapCoords, receiverDepth, tile,
 		LTC_AreaLightTileRadius(light, viewProjection),
 		flatShape ? light.ShadowEmitterDepth : 0.0,
 		flatShape ? AREA_PCSS_MAX_SEARCH_UV : SPOT_PCSS_MAX_SEARCH_UV);
@@ -408,7 +367,7 @@ vec3 LuxEvaluateAreaLights(vec3 worldPosition, vec3 N, vec3 V, vec3 albedo, floa
 		// The punctual lights' and the path tracer's diffuse (Frostbite), taken at the light's centre; Lambert is its 1 / PI.
 		vec3 L = normalize(-fromLight);
 		float LdotH = max(dot(L, normalize(L + V)), 0.0);
-		vec3 fresnel = F0 + (1.0 - F0) * pow(1.0 - LdotH, 5.0);
+		vec3 fresnel = F0 + (1.0 - F0) * pow(max(1.0 - LdotH, 0.0), 5.0);
 		vec3 diffuseWeight = (1.0 - fresnel) * PI * LuxDiffuseFrostbite(diffuseColor, roughness, NdotV, max(dot(N, L), 0.0), LdotH);
 
 		if (!flatShape)

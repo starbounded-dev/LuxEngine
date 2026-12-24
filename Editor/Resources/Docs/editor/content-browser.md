@@ -3,12 +3,12 @@
 The Content Browser shows the project's `Assets` folder. Everything a scene uses is an **asset**: meshes, textures, materials, scenes, prefabs, fonts and audio settings. Assets are tracked by an ID, so renaming or moving a file in the Content Browser does not break the scenes that use it. Move files inside the editor rather than in your file explorer.
 
 **New** stays at the front of the toolbar. Navigation, filters, grid/list view, sorting and view
-options move into **More** when space is limited. **Ctrl+F** focuses the search, which filters as
+options move into the **…** menu when space is limited. **Ctrl+F** focuses the search, which filters as
 you type. The location button shows the current path; hover for the full path or click to choose
 a parent folder. **Alt+Left/Right** goes back to a parent folder and forward again.
 
 **Folders** shows or hides the resizable folder pane. Narrow panels replace it with **Browse
-folders** in the toolbar or More menu, preserving your preferred pane width for when there is
+folders** in the toolbar or **…** menu, preserving your preferred pane width for when there is
 room again. This choice belongs to the workspace. The footer remains below the item list and
 shows the visible item count or selected asset details; hover clipped text to read it fully.
 Thumbnail size remains available in View options when the footer slider cannot fit.

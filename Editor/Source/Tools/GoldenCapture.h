@@ -5,6 +5,7 @@
 
 #include "Lux/Core/Base.h"
 #include "Lux/Core/Ref.h"
+#include "Lux/Core/TimeStep.h"
 #include "Lux/Core/UUID.h"
 #include "Lux/Renderer/SceneRenderer.h"
 
@@ -45,6 +46,8 @@ namespace Lux {
 	//                           MoveEntities=N moves the first N static-mesh entities (by UUID) along a
 	//                           loop every frame and captures on a frame where the loop is back at
 	//                           its start, so the image must match the unmoved capture.
+	//                           CameraWalk=M walks the camera M metres a frame, 40 frames along +x and
+	//                           40 back, also while timing.
 	//                           MoveStop=K (with MoveEntities) stops them at the loop's start once
 	//                           the capture could happen and captures K frames later, while the
 	//                           renderer still treats them as settling: their shadows must be there.
@@ -62,6 +65,7 @@ namespace Lux {
 		struct Hooks
 		{
 			std::function<bool()> StartPlay;
+			std::function<Entity(glm::vec2)> CpuPick;
 			std::function<void()> StopPlay;
 			std::function<void(const std::filesystem::path&)> OpenProject;
 			std::function<bool(const std::filesystem::path&)> OpenScene;   // absolute scene file path
@@ -81,10 +85,16 @@ namespace Lux {
 		void OnIdleTick();
 		// Call before Viewport::SyncSceneViewport: pins the render resolution.
 		void ConfigureViewport(Viewport& viewport);
+		void PrepareScenePanel() const;
 		// Call after the editor applied its per-frame renderer options, before rendering.
 		void ConfigureFrame(Scene& scene, EditorCamera& camera, SceneRenderer& renderer);
 		// Call after the frame's render work has been submitted.
 		void EndFrame(const Ref<SceneRenderer>& renderer, Ref<Scene> scene);
+		// FreezeAfter=N: particles advance 1/60 s a frame for the first N scene frames, then hold, so two captures show the same ones.
+		Timestep ParticleTimestep(Timestep ts) const
+		{
+			return !m_FreezeAfter ? ts : Timestep(m_SceneFrames < m_FreezeAfter ? 1.0f / 60.0f : 0.0f);
+		}
 		bool UsesPrimaryCamera() const
 		{
 			const auto option = m_Options.find("PrimaryCamera");
@@ -129,6 +139,8 @@ namespace Lux {
 		void AccumulatePerf(const SceneRenderer& renderer);
 		void WritePerf() const;
 		void RunSelfTest() const;
+		// Pick=u/v:u/v...: each point picked through the ID buffer and by the CPU ray, into <name>.pick.txt. False while it waits.
+		bool RunPicks(const SceneRenderer& renderer, Scene& scene);
 		void VerifyAudio(Scene& scene);
 		void Finish(bool success, const std::string& reason);
 
@@ -141,6 +153,10 @@ namespace Lux {
 		std::filesystem::path m_ScenePath;
 		std::string m_Name;
 		glm::uvec2 m_Size = { 1280, 720 };
+		uint32_t m_PanelCycles = 0;
+		bool m_VaryPanelSizes = false;
+		uint32_t m_PanelFrame = 0;
+		glm::uvec2 m_PreviousOutput = {};
 		uint32_t m_MinFrames = 300;
 		uint32_t m_IdleFramesRequired = 60;
 		uint32_t m_TimeoutFrames = 6000;
@@ -148,6 +164,10 @@ namespace Lux {
 		// Frames rendered after the readback (which blocks the queue) before timing starts.
 		uint32_t m_PerfWarmupFrames = 30;
 		bool m_RunSelfTest = false;
+		uint32_t m_FreezeAfter = 0;
+		std::shared_ptr<SceneRenderer::PickRequest> m_Pick;
+		size_t m_PickOffset = 0;
+		std::string m_PickReport;
 		bool m_Play = false, m_PlayStarted = false, m_AudioVerified = false;
 		bool m_ExitWhenDone = true;
 		uint32_t m_LightmapBakeSamples = 0;
@@ -194,6 +214,7 @@ namespace Lux {
 		uint32_t m_MoveEntityCount = 0;
 		uint32_t m_MoveFrame = 0;
 		uint32_t m_MovePhase = 0;
+		uint32_t m_WalkFrames = 0; // CameraWalk
 		// MoveStop: frames to wait after the entities stop (0 = never stop), and frames waited so far.
 		uint32_t m_MoveStopFrames = 0;
 		bool m_MoveStopped = false;
@@ -204,6 +225,11 @@ namespace Lux {
 		std::vector<std::pair<UUID, glm::vec3>> m_MovedEntities;
 
 		double m_GPUTime = 0.0;
+#ifndef LUX_DIST
+		uint64_t m_MeshDraws = 0;
+		uint64_t m_IndirectMeshDraws = 0;
+		uint64_t m_MeshInstances = 0;
+#endif
 		double m_CPUTime = 0.0;
 		double m_MainThreadWorkTime = 0.0;
 		double m_RenderThreadWorkTime = 0.0;

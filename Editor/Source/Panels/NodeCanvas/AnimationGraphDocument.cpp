@@ -552,6 +552,7 @@ namespace Lux
 
 	void AnimationGraphDocument::DrawDetails()
 	{
+		const auto tabColours = ImGuiEx::PanelTabColours();
 		if (!ImGui::BeginTabBar("##graph_details"))
 			return;
 

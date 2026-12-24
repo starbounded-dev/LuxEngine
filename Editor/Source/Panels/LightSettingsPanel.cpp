@@ -28,7 +28,7 @@ namespace Lux {
 		if (!isOpen)
 			return;
 
-		ImGui::SetNextWindowSize({560.0f, 680.0f}, ImGuiCond_FirstUseEver);
+		ImGuiEx::SetNextPanelSize(320.0f, 560.0f);
 		if (!ImGui::Begin("Light Settings", &isOpen))
 		{
 			ImGui::End();
@@ -45,13 +45,13 @@ namespace Lux {
 			return;
 		}
 
+		const float top = ImGui::GetCursorPosY();
 		RenderDirectionalLight();
-		ImGui::Separator();
 		RenderPointLights();
-		ImGui::Separator();
 		RenderSpotLights();
-		ImGui::Separator();
 		RenderSkyLight();
+		if (ImGui::GetCursorPosY() == top)
+			ImGuiEx::PanelEmptyState("##lights_none", "No lights", "Lights you add to the scene show up here.");
 
 		ImGui::End();
 	}
@@ -73,14 +73,14 @@ namespace Lux {
 			return;
 
 		auto view = scene->GetAllEntitiesWith<DirectionalLightComponent>();
+		if (view.begin() == view.end())
+			return;
 
 		if (ImGuiEx::BoundedCollapsingHeader("Directional Light", ImGuiTreeNodeFlags_DefaultOpen))
 		{
-			int lightCount = 0;
 			for (auto e : view)
 			{
 				Entity entity = { e, scene.get() };
-				lightCount++;
 				auto& light = entity.GetComponent<DirectionalLightComponent>();
 				const auto& name = entity.GetComponent<TagComponent>().Tag;
 
@@ -107,17 +107,12 @@ namespace Lux {
 
 				ImGuiEx::Property("Cast Shadows", light.CastShadows);
 				ImGuiEx::Property("Soft Shadows", light.SoftShadows);
-				ImGuiEx::Property("Light Size", light.LightSize, 0.01f, 0.0f, 10.0f);
+				ImGuiEx::Property("Sun Size (degrees)", light.LightSize, 0.01f, 0.0f, 10.0f);
 				ImGuiEx::Property("Shadow Amount", light.ShadowAmount, 0.01f, 0.0f, 1.0f);
 				ImGuiEx::Property("Shadow Distance", light.ShadowDistance, 1.0f, 0.0f, 10000.0f);
 				ImGuiEx::Property("Shadow Tier", light.ShadowResolutionTier, 0u, 3u);
 
 				ImGuiEx::EndPropertyGrid();
-			}
-
-			if (lightCount == 0)
-			{
-				ImGui::Text("No directional light in scene");
 			}
 		}
 	}
@@ -130,14 +125,14 @@ namespace Lux {
 			return;
 
 		auto view = scene->GetAllEntitiesWith<PointLightComponent>();
+		if (view.begin() == view.end())
+			return;
 
 		if (ImGuiEx::BoundedCollapsingHeader("Point Lights", ImGuiTreeNodeFlags_DefaultOpen))
 		{
-			int lightCount = 0;
 			for (auto e : view)
 			{
 				Entity entity = { e, scene.get() };
-				lightCount++;
 				auto& light = entity.GetComponent<PointLightComponent>();
 				const auto& name = entity.GetComponent<TagComponent>().Tag;
 
@@ -160,11 +155,6 @@ namespace Lux {
 
 				ImGuiEx::EndPropertyGrid();
 			}
-
-			if (lightCount == 0)
-			{
-				ImGui::Text("No point lights in scene");
-			}
 		}
 	}
 
@@ -176,14 +166,14 @@ namespace Lux {
 			return;
 
 		auto view = scene->GetAllEntitiesWith<SpotLightComponent>();
+		if (view.begin() == view.end())
+			return;
 
 		if (ImGuiEx::BoundedCollapsingHeader("Spot Lights", ImGuiTreeNodeFlags_DefaultOpen))
 		{
-			int lightCount = 0;
 			for (auto e : view)
 			{
 				Entity entity = { e, scene.get() };
-				lightCount++;
 				auto& light = entity.GetComponent<SpotLightComponent>();
 				const auto& name = entity.GetComponent<TagComponent>().Tag;
 
@@ -210,11 +200,6 @@ namespace Lux {
 
 				ImGuiEx::EndPropertyGrid();
 			}
-
-			if (lightCount == 0)
-			{
-				ImGui::Text("No spot lights in scene");
-			}
 		}
 	}
 
@@ -226,14 +211,14 @@ namespace Lux {
 			return;
 
 		auto view = scene->GetAllEntitiesWith<SkyLightComponent>();
+		if (view.begin() == view.end())
+			return;
 
 		if (ImGuiEx::BoundedCollapsingHeader("Sky Light (IBL)", ImGuiTreeNodeFlags_DefaultOpen))
 		{
-			int lightCount = 0;
 			for (auto e : view)
 			{
 				Entity entity = { e, scene.get() };
-				lightCount++;
 				auto& light = entity.GetComponent<SkyLightComponent>();
 				const auto& name = entity.GetComponent<TagComponent>().Tag;
 
@@ -243,22 +228,29 @@ namespace Lux {
 				ImGuiEx::BeginPropertyGrid(2, ImGui::GetFontSize() * 12.0f, ImGui::GetFontSize() * 28.0f);
 				ImGuiEx::Property("Intensity", light.Intensity, 0.1f, 0.0f, 100.0f);
 				ImGuiEx::Property("Lod", light.Lod, 0.01f, 0.0f, 10.0f);
-				ImGuiEx::Property("Dynamic Sky", light.DynamicSky);
-				ImGuiEx::Property("Turbidity", light.TurbidityAzimuthInclination.x, 0.01f, 0.0f, 20.0f);
-				ImGuiEx::Property("Azimuth", light.TurbidityAzimuthInclination.y, 0.01f, -360.0f, 360.0f);
-				ImGuiEx::Property("Inclination", light.TurbidityAzimuthInclination.z, 0.01f, -180.0f, 180.0f);
+				if (ImGuiEx::Property("Dynamic Sky", light.DynamicSky) && light.DynamicSky)
+					light.SceneEnvironment = 0;
+				if (light.DynamicSky)
+				{
+					ImGuiEx::Property("Turbidity", light.TurbidityAzimuthInclination.x, 0.01f, 1.0f, 20.0f, "Haze: 1 is perfectly clean air, 2 a clear day, 10 thick haze");
+					ImGuiEx::Property("Sun Follows Light", light.SunFollowsLight, "The sky's sun sits where the scene's first directional light comes from");
+					if (!light.SunFollowsLight)
+					{
+						glm::vec2 angles = glm::degrees(glm::vec2(light.TurbidityAzimuthInclination.y, light.TurbidityAzimuthInclination.z));
+						if (ImGuiEx::Property("Sun Azimuth", angles.x, 0.5f, -360.0f, 360.0f, "Compass direction of the sun, in degrees"))
+							light.TurbidityAzimuthInclination.y = glm::radians(angles.x);
+						if (ImGuiEx::Property("Sun Inclination", angles.y, 0.5f, -180.0f, 180.0f, "Angle of the sun from straight up, in degrees; 90 is the horizon"))
+							light.TurbidityAzimuthInclination.z = glm::radians(angles.y);
+					}
+				}
 				ImGuiEx::EndPropertyGrid();
 
 				ImGuiEx::BeginPropertyGrid(2, ImGui::GetFontSize() * 12.0f, ImGui::GetFontSize() * 28.0f);
-				ImGuiEx::PropertyAssetReference<Environment>(
+				if (ImGuiEx::PropertyAssetReference<Environment>(
 					"Environment Map", light.SceneEnvironment,
-					"Choose an environment map from the project, or drag one from Content Browser.");
+					"Choose an environment map from the project, or drag one from Content Browser."))
+					light.DynamicSky = !light.SceneEnvironment;
 				ImGuiEx::EndPropertyGrid();
-			}
-
-			if (lightCount == 0)
-			{
-				ImGui::Text("No sky light in scene");
 			}
 		}
 	}

@@ -64,6 +64,11 @@ namespace Lux {
 	static std::unordered_map<size_t, Ref<PipelineCompute>> s_MipGenPipelineCache;
 	static std::mutex s_MipGenPipelineCacheMutex;
 
+	// The compute passes that build environment maps, by shader name. A dynamic sky is rebuilt whenever its
+	// sun moves, and creating the pipelines again each time cost more than running them.
+	static std::unordered_map<std::string, Ref<ComputePass>> s_EnvironmentPasses;
+	static std::mutex s_EnvironmentPassesMutex;
+
 	// The global macros the consumed shader pack was compiled with ("name=value;", from its stamp).
 	// A build with no shader compiler cannot switch variants, so SetGlobalMacroInShaders reports any
 	// value the pack doesn't hold instead of silently rendering the packed variant. Main thread.
@@ -403,7 +408,7 @@ namespace Lux {
 	// Records one compute dispatch: the pass's sets, and the material's at set 0 when it has a
 	// compatible one there. Skipped, logged once per shader, when an NRI object is missing.
 	static void RT_RecordDispatch(RenderCommandBuffer& commandBuffer, const ComputePass& computePass, Material* material,
-		const glm::uvec3& size, const Buffer& constants, bool rayTracing = false)
+		const glm::uvec3& size, const Buffer& constants, bool rayTracing = false, const StorageBuffer* arguments = nullptr, uint64_t argumentsOffset = 0)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		Ref<RHIShader> shader = computePass.GetShader().As<RHIShader>();
@@ -442,11 +447,15 @@ namespace Lux {
 			desc.RootConstantsSize = static_cast<uint32_t>(constants.Size);
 		}
 
+		if (arguments)
+			commandBuffer.RT_RequireBufferState(arguments->GetBuffer().GetTracked(), ResourceState::IndirectArgument);
 		nri::CommandBuffer* nriCommandBuffer = commandBuffer.RT_BeginNRIDispatch(desc);
 		if (!nriCommandBuffer)
 			return;
 
-		if (rayTracing)
+		if (arguments)
+			RHIDevice::API().CmdDispatchIndirect(*nriCommandBuffer, *arguments->GetRHIBuffer(), argumentsOffset);
+		else if (rayTracing)
 			RHIDevice::API().CmdDispatchRays(*nriCommandBuffer, computePass.GetPipeline()->GetRayTracingDispatch(size));
 		else
 			RHIDevice::API().CmdDispatch(*nriCommandBuffer, { size.x, size.y, size.z });
@@ -587,6 +596,7 @@ namespace Lux {
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/GBufferDebug.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Grid.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Particles.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/ParticleSimulate.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Wireframe.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Skybox.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/DirShadowMap.glsl");
@@ -605,7 +615,8 @@ namespace Lux {
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/EquirectangularToCubeMap.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/EnvironmentLuminance.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/EnvironmentIrradiance.glsl");
-		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PreethamSky.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/AtmosphereMultiScattering.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/AtmosphereSky.glsl");
 
 		// Post-processing
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/BloomFFT.glsl");
@@ -621,9 +632,17 @@ namespace Lux {
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PreDepth.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PreDepth_Masked.glsl");
 		if (Renderer::SupportsMeshShaders())
-			Renderer::GetShaderLibrary()->Load("Resources/Shaders/PreDepth_Meshlet.glsl");
+		{
+			for (const char* shader : { "PreDepth_Meshlet", "GBuffer_Meshlet", "DirShadowMap_Meshlet", "DirShadowMap_Masked_Meshlet",
+				"SpotShadowMap_Meshlet", "SpotShadowMap_Masked_Meshlet" })
+				Renderer::GetShaderLibrary()->Load(std::format("Resources/Shaders/{}.glsl", shader));
+			if (RHIDevice::SupportsFragmentStorageAtomics())
+				Renderer::GetShaderLibrary()->Load("Resources/Shaders/GBuffer_VirtualTexture_Meshlet.glsl");
+		}
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/MeshCulling.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/ShadowCulling.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/MergeDraws.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/SkinnedCulling.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/ClusterBuild.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/ClusterLightCulling.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/SoundwaveReverb.glsl");
@@ -809,6 +828,11 @@ namespace Lux {
 			// (their deferred frees are drained by the release queues below).
 			std::scoped_lock lock(s_MipGenPipelineCacheMutex);
 			s_MipGenPipelineCache.clear();
+		}
+
+		{
+			std::scoped_lock lock(s_EnvironmentPassesMutex);
+			s_EnvironmentPasses.clear();
 		}
 
 		// File-scope texture caches outlive the device unless released here; the CRT would otherwise
@@ -1253,6 +1277,22 @@ namespace Lux {
 			});
 	}
 
+	void Renderer::DispatchComputeIndirect(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<ComputePass> computePass, Ref<StorageBufferSet> arguments, uint64_t offset, Buffer constants)
+	{
+		LUX_PROFILE_FUNCTION_AUTO;
+		Buffer pushConstantBuffer;
+		if (constants)
+			pushConstantBuffer = Buffer::Copy(constants);
+
+		Renderer::Submit([renderCommandBuffer, computePass, arguments, offset, pushConstantBuffer]() mutable
+			{
+				Ref<StorageBuffer> buffer = arguments->RT_Get();
+				if (buffer && buffer->GetRHIBuffer())
+					RT_RecordDispatch(*renderCommandBuffer, *computePass, nullptr, {}, pushConstantBuffer, false, buffer.Raw(), offset);
+				pushConstantBuffer.Release();
+			});
+	}
+
 	void Renderer::BeginGPUPerfMarker(Ref<RenderCommandBuffer> renderCommandBuffer, std::string_view label, const glm::vec4& markerColor)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
@@ -1330,9 +1370,87 @@ namespace Lux {
 
 	namespace
 	{
-		Ref<TextureCube> CreateEnvironmentIrradianceMap(const Ref<TextureCube>& radianceMap, const char* debugName)
+		Ref<ComputePass> GetEnvironmentPass(const std::string& shaderName)
+		{
+			std::scoped_lock lock(s_EnvironmentPassesMutex);
+			Ref<ComputePass>& pass = s_EnvironmentPasses[shaderName];
+			if (!pass)
+			{
+				ComputePassSpecification spec;
+				spec.Pipeline = PipelineCompute::Create(Renderer::GetShaderLibrary()->Get(shaderName));
+				spec.DebugName = shaderName;
+				pass = ComputePass::Create(spec);
+				pass->SetInput("r_DefaultSampler", Renderer::GetDefaultSampler());
+				pass->SetInput("r_PointSampler", Renderer::GetPointSampler());
+				pass->SetInput("r_LinearSampler", Renderer::GetClampSampler());
+			}
+			return pass;
+		}
+
+		void RunEnvironmentPass(const Ref<ComputePass>& pass, const Ref<Material>& material, const glm::uvec3& workGroups, Buffer constants = {})
+		{
+			Ref<RenderCommandBuffer> commandBuffer = RenderCommandBuffer::Create(1, pass->GetSpecification().DebugName + "-Compute");
+			commandBuffer->Begin();
+			Renderer::BeginComputePass(commandBuffer, pass);
+			Renderer::DispatchCompute(commandBuffer, pass, material, workGroups, constants);
+			Renderer::EndComputePass(commandBuffer, pass);
+			commandBuffer->End();
+			commandBuffer->Submit();
+		}
+
+		// Fills every mip of `filtered` below 0 with `source` convolved for that mip's roughness (specular image-based
+		// lighting). `source` needs its box-filtered mips; both cubes have the same size.
+		void FilterEnvironmentMips(const Ref<TextureCube>& source, const Ref<TextureCube>& filtered, uint32_t samples)
+		{
+			Ref<ComputePass> pass = GetEnvironmentPass("EnvironmentMipFilter");
+			Ref<RenderCommandBuffer> commandBuffer = RenderCommandBuffer::Create(1, "EnvironmentMipFilter-Compute");
+			commandBuffer->Begin();
+			Renderer::BeginComputePass(commandBuffer, pass);
+
+			const uint32_t mipCount = filtered->GetMipLevelCount();
+			const float deltaRoughness = 1.0f / glm::max(static_cast<float>(mipCount) - 1.0f, 1.0f);
+			for (uint32_t mip = 1; mip < mipCount; mip++)
+			{
+				ImageViewSpecification outputViewSpec;
+				outputViewSpec.Image = filtered->GetImage();
+				outputViewSpec.Mip = mip;
+				outputViewSpec.MipCount = 1;
+				outputViewSpec.Layer = 0;
+				outputViewSpec.LayerCount = 6;
+				outputViewSpec.Dimension = TextureDimension::TextureCube;
+				outputViewSpec.DebugName = std::format("EnvMipFilter-Output-Mip{}", mip);
+
+				Ref<Material> material = Material::Create(pass->GetShader());
+				material->Set("outputTexture", ImageView::Create(outputViewSpec));
+				material->Set("inputTexture", source);
+
+				struct
+				{
+					float Roughness;
+					uint32_t Samples;
+				} constants{ static_cast<float>(mip) * deltaRoughness, samples };
+
+				// EnvironmentMipFilter.glsl: 32x32 threads per group.
+				const uint32_t groups = glm::max(1u, (filtered->GetWidth() >> mip) / 32);
+				Renderer::DispatchCompute(commandBuffer, pass, material, { groups, groups, 6 }, Buffer(&constants, sizeof(constants)));
+
+				Renderer::Submit([commandBuffer]() mutable
+					{
+						commandBuffer->RT_CommitBarriers();
+					});
+			}
+
+			Renderer::EndComputePass(commandBuffer, pass);
+			commandBuffer->End();
+			commandBuffer->Submit();
+		}
+
+		// `source` needs box-filtered mips, not the roughness-filtered ones: the light of the whole hemisphere is summed
+		// from one of them.
+		Ref<TextureCube> CreateEnvironmentIrradianceMap(const Ref<TextureCube>& source, const char* debugName)
 		{
 			constexpr uint32_t irradianceMapSize = 32;
+			constexpr uint32_t sourceFaceSize = 32;
 
 			TextureSpecification irradianceSpec;
 			irradianceSpec.DebugName = debugName;
@@ -1342,38 +1460,23 @@ namespace Lux {
 			irradianceSpec.Storage = true;
 			Ref<TextureCube> irradianceMap = TextureCube::Create(irradianceSpec);
 
-			Ref<Shader> irradianceShader = Renderer::GetShaderLibrary()->Get("EnvironmentIrradiance");
-			Ref<Material> irradianceMaterial = Material::Create(irradianceShader);
-			irradianceMaterial->Set("o_IrradianceMap", irradianceMap);
-			irradianceMaterial->Set("u_RadianceMap", radianceMap);
+			Ref<ComputePass> pass = GetEnvironmentPass("EnvironmentIrradiance");
+			Ref<Material> material = Material::Create(pass->GetShader());
+			material->Set("o_IrradianceMap", irradianceMap);
+			material->Set("u_RadianceMap", source);
 
-			ComputePassSpecification computePassSpec;
-			computePassSpec.Pipeline = PipelineCompute::Create(irradianceShader);
-			computePassSpec.DebugName = debugName;
-			Ref<ComputePass> computePass = ComputePass::Create(computePassSpec);
-			computePass->SetInput("r_DefaultSampler", Renderer::GetDefaultSampler());
-			computePass->SetInput("r_PointSampler", Renderer::GetPointSampler());
-			computePass->SetInput("r_LinearSampler", Renderer::GetClampSampler());
+			uint32_t sourceMip = 0;
+			while ((source->GetWidth() >> sourceMip) > sourceFaceSize && sourceMip + 1 < source->GetMipLevelCount())
+				sourceMip++;
 
-			Ref<RenderCommandBuffer> commandBuffer = RenderCommandBuffer::Create(1, std::string(debugName) + "-Compute");
-			commandBuffer->Begin();
-			Renderer::BeginComputePass(commandBuffer, computePass);
-
-			uint32_t samples = Renderer::GetConfig().IrradianceMapComputeSamples;
-			Buffer pushConstantBuffer(&samples, sizeof(uint32_t));
 			// EnvironmentIrradiance.glsl: 8x8 threads per group.
-			glm::uvec3 workGroups{ irradianceMapSize / 8, irradianceMapSize / 8, 6 };
-			Renderer::DispatchCompute(commandBuffer, computePass, irradianceMaterial, workGroups, pushConstantBuffer);
-
-			Renderer::EndComputePass(commandBuffer, computePass);
-			commandBuffer->End();
-			commandBuffer->Submit();
+			RunEnvironmentPass(pass, material, { irradianceMapSize / 8, irradianceMapSize / 8, 6 }, Buffer(&sourceMip, sizeof(sourceMip)));
 
 			irradianceMap->GenerateMips();
 			return irradianceMap;
 		}
 	}
-	
+
 	std::pair<Ref<TextureCube>, Ref<TextureCube>> Renderer::CreateEnvironmentMap(const std::string& filepath)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
@@ -1428,188 +1531,84 @@ namespace Lux {
 		cubemapSpec.DebugName = "EnvFiltered";
 		Ref<TextureCube> envFiltered = TextureCube::Create(cubemapSpec);
 
-		// Convert equirectangular to unfiltered cubemap
+		// The unfiltered cube is the source of both convolutions; mip 0 of the filtered one is what a perfect mirror reflects.
+		Ref<ComputePass> equirectToCubePass = GetEnvironmentPass("EquirectangularToCubeMap");
+		for (const Ref<TextureCube>& cube : { envUnfiltered, envFiltered })
 		{
-			Ref<Shader> equirectToCubeShader = Renderer::GetShaderLibrary()->Get("EquirectangularToCubeMap");
-			Ref<Material> equirectToCubeMaterial = Material::Create(equirectToCubeShader);
-			equirectToCubeMaterial->Set("o_CubeMap", envUnfiltered);
-			equirectToCubeMaterial->Set("u_EquirectangularTex", envEquirect);
-
-			ComputePassSpecification computePassSpec;
-			computePassSpec.Pipeline = PipelineCompute::Create(equirectToCubeShader);
-			computePassSpec.DebugName = "EquirectToCubeMap";
-			Ref<ComputePass> computePass = ComputePass::Create(computePassSpec);
-			computePass->SetInput("r_DefaultSampler", Renderer::GetDefaultSampler());
-			computePass->SetInput("r_PointSampler", Renderer::GetPointSampler());
-			computePass->SetInput("r_LinearSampler", Renderer::GetClampSampler());
-
-			Ref<RenderCommandBuffer> commandBuffer = RenderCommandBuffer::Create(1, "EquirectToCubeMap-Compute");
-			commandBuffer->Begin();
-			BeginComputePass(commandBuffer, computePass);
-
-			glm::uvec3 workGroups{ cubemapSize / 32, cubemapSize / 32, 6 };
-			DispatchCompute(commandBuffer, computePass, equirectToCubeMaterial, workGroups, Buffer());
-
-			EndComputePass(commandBuffer, computePass);
-			commandBuffer->End();
-			commandBuffer->Submit();
-
-			envUnfiltered->GenerateMips();
+			Ref<Material> material = Material::Create(equirectToCubePass->GetShader());
+			material->Set("o_CubeMap", cube);
+			material->Set("u_EquirectangularTex", envEquirect);
+			// EquirectangularToCubeMap.glsl: 32x32 threads per group.
+			RunEnvironmentPass(equirectToCubePass, material, { cubemapSize / 32, cubemapSize / 32, 6 });
 		}
+		envUnfiltered->GenerateMips();
 
-		// Copy environment map as-is to filtered mip level 0.  This level is used for perfectly reflective materials
-		{
-			Ref<Shader> equirectToCubeShader = Renderer::GetShaderLibrary()->Get("EquirectangularToCubeMap");
-			Ref<Material> equirectToCubeMaterial = Material::Create(equirectToCubeShader);
-			equirectToCubeMaterial->Set("o_CubeMap", envFiltered);
-			equirectToCubeMaterial->Set("u_EquirectangularTex", envEquirect);
+		constexpr uint32_t filterSamples = 1024;
+		FilterEnvironmentMips(envUnfiltered, envFiltered, filterSamples);
 
-			ComputePassSpecification computePassSpec;
-			computePassSpec.Pipeline = PipelineCompute::Create(equirectToCubeShader);
-			computePassSpec.DebugName = "EquirectToCubeMapFiltered";
-			Ref<ComputePass> computePass = ComputePass::Create(computePassSpec);
-			computePass->SetInput("r_DefaultSampler", Renderer::GetDefaultSampler());
-			computePass->SetInput("r_PointSampler", Renderer::GetPointSampler());
-			computePass->SetInput("r_LinearSampler", Renderer::GetClampSampler());
-
-			Ref<RenderCommandBuffer> commandBuffer = RenderCommandBuffer::Create(1, "EquirectToCubeMapFiltered-Compute");
-			commandBuffer->Begin();
-			BeginComputePass(commandBuffer, computePass);
-
-			glm::uvec3 workGroups{ cubemapSize / 32, cubemapSize / 32, 6 };
-			DispatchCompute(commandBuffer, computePass, equirectToCubeMaterial, workGroups, Buffer());
-
-			EndComputePass(commandBuffer, computePass);
-			commandBuffer->End();
-			commandBuffer->Submit();
-		}
-
-		// Step 2b: Environment Mip Filtering - pre-filter each mip level with increasing roughness for PBR
-		// This is crucial for physically-based rendering as it allows materials with different roughness values
-		// to sample the appropriate pre-filtered mip level for accurate specular reflections.
-		{
-			Ref<Shader> mipFilterShader = Renderer::GetShaderLibrary()->Get("EnvironmentMipFilter");
-
-			ComputePassSpecification computePassSpec;
-			computePassSpec.Pipeline = PipelineCompute::Create(mipFilterShader);
-			computePassSpec.DebugName = "EnvironmentMipFilter";
-			Ref<ComputePass> computePass = ComputePass::Create(computePassSpec);
-			computePass->SetInput("r_DefaultSampler", Renderer::GetDefaultSampler());
-			computePass->SetInput("r_PointSampler", Renderer::GetPointSampler());
-			computePass->SetInput("r_LinearSampler", Renderer::GetClampSampler());
-
-			Ref<RenderCommandBuffer> commandBuffer = RenderCommandBuffer::Create(1, "EnvironmentMipFilter-Compute");
-			commandBuffer->Begin();
-			BeginComputePass(commandBuffer, computePass);
-
-			const uint32_t mipCount = envFiltered->GetMipLevelCount();
-			const float deltaRoughness = 1.0f / glm::max((float)mipCount - 1.0f, 1.0f);
-
-			// Note: mip level 0 is the unfiltered copy from the previous step
-			// Start from mip 1 and apply increasing roughness
-			for (uint32_t mip = 1; mip < mipCount; mip++)
-			{
-				uint32_t mipSize = cubemapSize >> mip;
-				float roughness = mip * deltaRoughness;
-
-				// Create image views for the specific mip level output
-				ImageViewSpecification outputViewSpec;
-				outputViewSpec.Image = envFiltered->GetImage();
-				outputViewSpec.Mip = mip;
-				outputViewSpec.MipCount = 1;
-				outputViewSpec.Layer = 0;
-				outputViewSpec.LayerCount = 6; // All cubemap faces
-				outputViewSpec.Dimension = TextureDimension::TextureCube;
-				outputViewSpec.DebugName = std::format("EnvMipFilter-Output-Mip{}", mip);
-				Ref<ImageView> outputView = ImageView::Create(outputViewSpec);
-
-				Ref<Material> mipFilterMaterial = Material::Create(mipFilterShader);
-				mipFilterMaterial->Set("outputTexture", outputView);
-				mipFilterMaterial->Set("inputTexture", envUnfiltered);
-
-				uint32_t numGroups = glm::max(1u, mipSize / 32);
-				glm::uvec3 workGroups{ numGroups, numGroups, 6 };
-				DispatchCompute(commandBuffer, computePass, mipFilterMaterial, workGroups, Buffer(&roughness, sizeof(float)));
-
-				// Commit barriers between mip levels to ensure writes complete before next iteration
-				Renderer::Submit([commandBuffer]() mutable
-					{
-						commandBuffer->RT_CommitBarriers();
-					});
-			}
-
-			EndComputePass(commandBuffer, computePass);
-			commandBuffer->End();
-			commandBuffer->Submit();
-		}
-
-		Ref<TextureCube> irradianceMap = CreateEnvironmentIrradianceMap(envFiltered, "EnvironmentIrradiance");
+		Ref<TextureCube> irradianceMap = CreateEnvironmentIrradianceMap(envUnfiltered, "EnvironmentIrradiance");
 		if (!irradianceMap)
 			return { Renderer::GetBlackCubeTexture(), Renderer::GetBlackCubeTexture() };
 
 		return { envFiltered, irradianceMap };
 	}
 
-	Ref<TextureCube> Renderer::CreatePreethamSky(float turbidity, float azimuth, float inclination)
-	{
-		LUX_PROFILE_FUNCTION_AUTO;
-		const uint32_t cubemapSize = Renderer::GetConfig().EnvironmentMapResolution;
-
-		TextureSpecification cubemapSpec;
-		cubemapSpec.DebugName = "PreethamSky";
-		cubemapSpec.Format = ImageFormat::RGBA32F;
-		cubemapSpec.Width = cubemapSize;
-		cubemapSpec.Height = cubemapSize;
-		cubemapSpec.Storage = true;
-
-		Ref<TextureCube> environmentMap = TextureCube::Create(cubemapSpec);
-
-		Ref<Shader> preethamSkyShader = Renderer::GetShaderLibrary()->Get("PreethamSky");
-
-		Ref<Material> preethamSkyMaterial = Material::Create(preethamSkyShader);
-		preethamSkyMaterial->Set("o_CubeMap", environmentMap);
-
-		ComputePassSpecification computePassSpec;
-		computePassSpec.Pipeline = PipelineCompute::Create(preethamSkyShader);
-		computePassSpec.DebugName = "PreethamSky";
-		Ref<ComputePass> computePass = ComputePass::Create(computePassSpec);
-
-		Ref<RenderCommandBuffer> commandBuffer = RenderCommandBuffer::Create(1, "PreethamSky-Compute");
-
-		commandBuffer->Begin();
-
-		BeginComputePass(commandBuffer, computePass);
-
-		glm::vec3 params = { turbidity, azimuth, inclination };
-		Buffer pushConstantBuffer(&params, sizeof(glm::vec3));
-		glm::uvec3 workGroups{ cubemapSize / 32, cubemapSize / 32, 6 };
-		DispatchCompute(commandBuffer, computePass, preethamSkyMaterial, workGroups, pushConstantBuffer);
-
-		EndComputePass(commandBuffer, computePass);
-
-		commandBuffer->End();
-		commandBuffer->Submit();
-
-		environmentMap->GenerateMips();
-
-		return environmentMap;
-	}
-
-	Ref<Environment> Renderer::CreatePreethamSkyEnvironment(float turbidity, float azimuth, float inclination)
+	Ref<Environment> Renderer::CreateSkyEnvironment(const glm::vec3& sunDirection, float turbidity)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		if (!Renderer::GetConfig().ComputeEnvironmentMaps)
 			return GetEmptyEnvironment();
 
-		Ref<TextureCube> radianceMap = CreatePreethamSky(turbidity, azimuth, inclination);
-		if (!radianceMap)
-			return GetEmptyEnvironment();
+		// A clear sky has no detail finer than this; only photographs need the configured size.
+		const uint32_t cubemapSize = glm::min(Renderer::GetConfig().EnvironmentMapResolution, 512u);
 
-		Ref<TextureCube> irradianceMap = CreateEnvironmentIrradianceMap(radianceMap, "PreethamSkyIrradiance");
-		if (!irradianceMap)
-			return GetEmptyEnvironment();
+		TextureSpecification cubemapSpec;
+		cubemapSpec.Format = ImageFormat::RGBA16F;
+		cubemapSpec.Width = cubemapSize;
+		cubemapSpec.Height = cubemapSize;
+		cubemapSpec.Storage = true;
+		cubemapSpec.DebugName = "SkySource";
+		Ref<TextureCube> source = TextureCube::Create(cubemapSpec);
+		cubemapSpec.DebugName = "SkyRadiance";
+		Ref<TextureCube> radiance = TextureCube::Create(cubemapSpec);
 
-		return Ref<Environment>::Create(radianceMap, irradianceMap);
+		constexpr uint32_t multiScatteringSize = 32;
+		ImageSpecification multiScatteringSpec;
+		multiScatteringSpec.Format = ImageFormat::RGBA16F;
+		multiScatteringSpec.Usage = ImageUsage::Storage;
+		multiScatteringSpec.Width = multiScatteringSize;
+		multiScatteringSpec.Height = multiScatteringSize;
+		multiScatteringSpec.DebugName = "SkyMultiScattering";
+		Ref<Image2D> multiScattering = Image2D::Create(multiScatteringSpec);
+		multiScattering->Invalidate();
+
+		{
+			Ref<ComputePass> pass = GetEnvironmentPass("AtmosphereMultiScattering");
+			Ref<Material> material = Material::Create(pass->GetShader());
+			material->Set("o_MultiScattering", multiScattering);
+			// AtmosphereMultiScattering.glsl: 8x8 threads per group.
+			RunEnvironmentPass(pass, material, { multiScatteringSize / 8, multiScatteringSize / 8, 1 }, Buffer(&turbidity, sizeof(turbidity)));
+		}
+
+		{
+			Ref<ComputePass> pass = GetEnvironmentPass("AtmosphereSky");
+			Ref<Material> material = Material::Create(pass->GetShader());
+			material->Set("o_Source", source);
+			material->Set("o_Filtered", radiance);
+			material->Set("u_MultiScattering", multiScattering);
+
+			glm::vec4 constants(sunDirection, turbidity);
+			// AtmosphereSky.glsl: 8x8 threads per group.
+			RunEnvironmentPass(pass, material, { cubemapSize / 8, cubemapSize / 8, 6 }, Buffer(&constants, sizeof(constants)));
+		}
+		source->GenerateMips();
+
+		constexpr uint32_t filterSamples = 128;
+		FilterEnvironmentMips(source, radiance, filterSamples);
+
+		Ref<Environment> environment = Ref<Environment>::Create(radiance, CreateEnvironmentIrradianceMap(source, "SkyIrradiance"));
+		environment->Sky = Environment::ClearSky{ sunDirection, turbidity };
+		return environment;
 	}
 
 	void Renderer::RenderQuad(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<Pipeline> pipeline, Ref<Material> material, const glm::mat4& transform)
@@ -1635,10 +1634,10 @@ namespace Lux {
 			});
 	}
 
-	void Renderer::RenderGeometry(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<Pipeline> pipeline, Ref<Material> material, Ref<VertexBuffer> vertexBuffer, Ref<IndexBuffer> indexBuffer, const glm::mat4& transform, uint32_t indexCount /*= 0*/)
+	void Renderer::RenderGeometry(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<Pipeline> pipeline, Ref<Material> material, Ref<VertexBuffer> vertexBuffer, Ref<IndexBuffer> indexBuffer, const glm::mat4& transform, uint32_t indexCount /*= 0*/, uint32_t firstIndex /*= 0*/)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
-		Renderer::Submit([renderCommandBuffer, pipeline, material, vertexBuffer, indexBuffer, transform, indexCount]() mutable
+		Renderer::Submit([renderCommandBuffer, pipeline, material, vertexBuffer, indexBuffer, transform, indexCount, firstIndex]() mutable
 			{
 				IndexedDraw draw;
 				draw.MaterialSet = RT_GetMaterialDescriptorSet(pipeline->GetShader(), material.Raw());
@@ -1647,11 +1646,12 @@ namespace Lux {
 				draw.Constants = &transform;
 				draw.ConstantsSize = sizeof(glm::mat4);
 				draw.IndexCount = indexCount;
+				draw.FirstIndex = firstIndex;
 				RT_DrawIndexed(*renderCommandBuffer, draw);
 			});
 	}
 
-	void Renderer::RenderInstancedGeometry(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<Pipeline> pipeline, Ref<Material> material, Ref<VertexBuffer> vertexBuffer, Ref<IndexBuffer> indexBuffer, Ref<VertexBuffer> instanceBuffer, uint32_t indexCount, uint32_t firstInstance, uint32_t instanceCount, const glm::vec4& constants)
+	void Renderer::RenderInstancedGeometry(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<Pipeline> pipeline, Ref<Material> material, Ref<VertexBuffer> vertexBuffer, Ref<IndexBuffer> indexBuffer, Ref<VertexBuffer> instanceBuffer, uint32_t indexCount, uint32_t firstInstance, uint32_t instanceCount, const std::array<glm::vec4, 2>& constants)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		Renderer::Submit([renderCommandBuffer, pipeline, material, vertexBuffer, indexBuffer, instanceBuffer, indexCount, firstInstance, instanceCount, constants]() mutable
@@ -1662,7 +1662,7 @@ namespace Lux {
 				draw.Attributes = instanceBuffer.Raw();
 				draw.Indices = indexBuffer.Raw();
 				draw.Constants = &constants;
-				draw.ConstantsSize = sizeof(glm::vec4);
+				draw.ConstantsSize = sizeof(constants);
 				draw.IndexCount = indexCount;
 				draw.InstanceCount = instanceCount;
 				draw.FirstInstance = firstInstance;
@@ -1789,7 +1789,7 @@ namespace Lux {
 		const NRIInterface& api = RHIDevice::API();
 		if (draw.IndirectArguments)
 		{
-			api.CmdDrawIndexedIndirect(*commandBuffer, *draw.IndirectArguments->GetRHIBuffer(), draw.IndirectOffset, 1, sizeof(DrawIndexedIndirectCommand), nullptr, 0);
+			api.CmdDrawIndexedIndirect(*commandBuffer, *draw.IndirectArguments->GetRHIBuffer(), draw.IndirectOffset, draw.IndirectCount, sizeof(DrawIndexedIndirectCommand), nullptr, 0);
 			return true;
 		}
 
@@ -1847,14 +1847,14 @@ namespace Lux {
 			});
 	}
 
-	void Renderer::CopyImage(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<Image2D> sourceImage, Ref<Image2D> destinationImage)
+	void Renderer::CopyImage(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<Image2D> sourceImage, Ref<Image2D> destinationImage, uint32_t layerMask)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		LUX_CORE_VERIFY(renderCommandBuffer);
 		LUX_CORE_VERIFY(sourceImage);
 		LUX_CORE_VERIFY(destinationImage);
 
-		Renderer::Submit([renderCommandBuffer, sourceImage, destinationImage]() mutable
+		Renderer::Submit([renderCommandBuffer, sourceImage, destinationImage, layerMask]() mutable
 		{
 			const ImageInfo& source = sourceImage->GetImageInfo();
 			const ImageInfo& destination = destinationImage->GetImageInfo();
@@ -1880,6 +1880,8 @@ namespace Lux {
 			const NRIInterface& api = RHIDevice::API();
 			for (uint32_t layer = 0; layer < copyLayerCount; layer++)
 			{
+				if (layer < 32 && (layerMask & (1u << layer)) == 0)
+					continue;
 				nri::TextureRegionDesc region = {};
 				region.width = static_cast<nri::Dim_t>(copyWidth);
 				region.height = static_cast<nri::Dim_t>(copyHeight);
@@ -2080,11 +2082,10 @@ namespace Lux {
 		LUX_PROFILE_FUNCTION_AUTO;
 		if (!s_Data->DefaultEnvironment)
 		{
-			constexpr float defaultTurbidity = 3.0f;
-			constexpr float defaultAzimuth = 0.25f;
-			constexpr float defaultInclination = 1.0f;
+			constexpr float defaultTurbidity = 2.0f;
+			const glm::vec3 defaultSunDirection = Environment::SunDirectionFromAngles(0.25f, 0.9f);
 
-			s_Data->DefaultEnvironment = CreatePreethamSkyEnvironment(defaultTurbidity, defaultAzimuth, defaultInclination);
+			s_Data->DefaultEnvironment = CreateSkyEnvironment(defaultSunDirection, defaultTurbidity);
 			if (!s_Data->DefaultEnvironment)
 				s_Data->DefaultEnvironment = GetEmptyEnvironment();
 		}

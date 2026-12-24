@@ -41,7 +41,10 @@ def find_msbuild():
 def derive_project(config, output):
     source = (ROOT / "Editor" / "Editor.vcxproj").read_text(encoding="utf-8")
     item = '<ItemGroup>\n    <ClCompile Include="' + str(ROOT / "tests/2d/Checks2D.cpp") + '" />\n  </ItemGroup>'
-    project = re.sub(r"<ItemGroup>\s*(<ClCompile Include=[^>]*/>\s*)+</ItemGroup>", lambda m: item, source, count=1)
+    # Some entries have child settings (/bigobj). A miss here would build and launch the real editor.
+    project, replaced = re.subn(r"<ItemGroup>\s*<ClCompile Include=.*?</ItemGroup>", lambda m: item, source, flags=re.S)
+    if replaced != 1:
+        sys.exit("Editor.vcxproj source list changed; update tests/2d/run_2d_checks.py")
     project = re.sub(r"\s*<ClInclude Include=[^>]*/>", "", project)
     project = re.sub(r"\s*<ResourceCompile Include=[^>]*/>", "", project)
     project = re.sub(r"<PostBuildEvent>.*?</PostBuildEvent>", "", project, flags=re.S)

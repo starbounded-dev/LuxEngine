@@ -152,27 +152,35 @@ deserialized, `JobSystem::Init` runs, then `m_RenderThread.Run()`, and only *the
 created. The threading policy is therefore read from `App.lsettings` in `LuxEditorApp.cpp` *before*
 the `Application` object exists, because `RenderThread` is constructed with it.
 
-**Startup splash.** `ApplicationSpecification::DeferWindowShow` leaves the window hidden and unplaced
-after construction; the client places it with `Application::PlaceWindow()` (maximized or centred, per
-the specification) and shows it with `GetWindow().Show()`. A deferred window is not maximized while
-hidden because X11 cannot restore it before it is shown. `StartupSplash`
-(`Core/Source/Lux/Core/StartupSplash.h`, board 06 of the brand sheet) is the loading splash a layer
-creates at the top of its `OnAttach` and `Finish()`es at the end of it. After `OnAttach` the layer calls `DrawUntilPresented()` from its
-`OnImGuiRender` and destroys the splash when that returns false, three frames in: by then its first
-frames have been presented into the still-hidden main window, so the window appears already drawn
-rather than as an empty (debug-magenta) frame covering the splash. The static
-`StartupSplash::Report(progress, status)` (a no-op when no splash is up, so any startup code may call
-it) draws one frame through `Application::RenderStartupFrame`: one `Run()` iteration whose only UI is
-the splash, with OS events polled but not dispatched to layers (`m_InStartupFrame`) and the event
-queue left for `Run()`. With ImGui platform viewports (Windows) the splash is a borderless OS window of
-its own; it places the hidden main window on creation and shows it when destroyed. Without them
-(Linux) the splash can only draw in the main window, so on creation it sizes that window to the card
-(960x540 at UI scale), centres and shows it; `Finish()` sets it back to `WindowWidth x WindowHeight`
-(the size an unmaximize returns to), places it, and draws startup frames until the window manager has
-maximized it (up to 30), because a frame laid out at the card's size would pull floating ImGui
-windows into it and ImGui saves that. The editor sets `DeferWindowShow`. Because the
-splash renders ImGui's first frame from inside `OnAttach`, `io.IniFilename` must be set before the first
-`Report` (ImGui loads the ini on its first frame).
+**Startup splash.** Two pieces, both in `Core/Source/Lux/Core/`. `StartupWindow`
+(`StartupWindow.h`, Windows implementation in `Core/Platform/Windows/`, no-op on Linux) is a
+borderless GDI card with a window thread of its own. The editor opens it in `CreateApplication`,
+before there is a renderer, so it appears at once and keeps answering while the main and render
+threads load; `SetStatus` is how they tell it the step. `StartupSplash` (`StartupSplash.h`) is what
+a layer creates at the top of its `OnAttach` and `Finish()`es at the end of it. It forwards `Report`
+to the window, decides when startup is over, and closes the window.
+`ApplicationSpecification::DeferWindowShow` (set by the editor) leaves the main window hidden and
+unplaced until then; `Application::PlaceWindow()` maximizes or centres it. A deferred window is not
+maximized while hidden on X11, which cannot restore it before it is shown.
+
+After `OnAttach` the layer calls `DrawUntilPresented()` from its `OnImGuiRender` and destroys the
+splash when that returns false: six frames in a row with no pipeline compiling
+(`RHIDevice::BackgroundCompileCount()` less the path tracer's `WarmingPipelineCount()`), so the main
+window appears already drawn and its scene does not pop in. It gives up waiting after 60 seconds.
+The static `StartupSplash::Report(progress, status)` (safe to call from any startup code) also runs
+`Application::RenderStartupFrame`: one `Run()` iteration with no layer UI, OS events polled but not
+dispatched to layers (`m_InStartupFrame`) and the event queue left for `Run()`.
+
+Where there is no `StartupWindow` (Linux) `StartupSplash` draws the same card with ImGui, laid out
+by the `StartupCard` constants. It can only draw in the main window there, so it sizes that window
+to the card and shows it; `Finish()` sets it back to `WindowWidth x WindowHeight` (the size an
+unmaximize returns to), places it, and draws startup frames until the window manager has maximized
+it (up to 30), because a frame laid out at the card's size would pull floating ImGui windows into
+it and ImGui saves that. Because the splash renders ImGui's first frame from inside `OnAttach`,
+`io.IniFilename` must be set before the first `Report`.
+
+The application's display name and stage are `LUX_EDITOR_NAME` and `LUX_VERSION_DISPLAY`
+(`Version.h`). `LUX_VERSION` is compared in projects and shader packs, so it carries no stage.
 
 **Per-user data** lives in `FileSystem::GetPersistentStoragePath()` — `%APPDATA%\LuxEngine` on
 Windows, `$XDG_DATA_HOME/LuxEngine` (default `~/.local/share/LuxEngine`) on Linux. The editor keeps
@@ -410,6 +418,12 @@ Structurally:
   behind a structure hash. The pipeline is deferred PBR: G-buffer, clustered (froxel) light culling,
   HZB + GPU mesh culling (with GPU LOD through persistent main-view and shadow cull groups), GTAO, SSR, volumetric clouds, sky atmosphere, transparent forward, particles, then
   post (TAA, auto-exposure, bloom, composite, SMAA, DOF).
+- Shadow groups separate moving and static instances of each submesh. The GPU culls the moving
+  groups for the dynamic overlay even when the static depth is cached. On a cache miss the same
+  dispatch includes the static groups. During sustained movement `SceneRenderer` compares
+  the GPU cost of restoring the directional cache with drawing both groups together. The
+  combined path invalidates its mixed depth on every draw. Skinned meshes and instances without persistent GPUScene
+  rows use the CPU shadow lists. See `Rendering.md` for the settlement and cache rules.
 - The renderer's fog settings supply the same homogeneous medium to raster direct lighting and
   ray-traced transport. Raster shaders read density, radius and centre from `SceneData`; the
   path tracer, ReSTIR, RT reflections, probes, RTGI and the lightmap baker use the shared path
@@ -886,11 +900,14 @@ every engine feature stays available in both.
   the default, runtime project format 32). `SpriteRendererComponent`, `CircleRendererComponent` and
   `TextComponent` carry `SortingLayer` (an ID) and `OrderInLayer` (written only when not 0).
   `Scene::CaptureDraw2D` stable-sorts the three kinds together by (layer rank, order, view depth farthest first)
-  after the camera background; `Renderer2D` still batches quads, text and circle outlines separately, so the
-  order holds within each kind (text and outlines draw after quads). An unknown layer ID draws as Default.
+  after the camera background; `Renderer2D` still batches quads, text and circles separately, so the
+  order holds within each kind (text and circles draw after quads). An unknown layer ID draws as Default.
   `Scene::GetDrawOrder` is the same key for the editor's click picking. Project Settings > 2D edits the list
-  (and the project type). The legacy direct 2D paths in `OnUpdateRuntime` / `RenderScene` draw into an
-  undisplayed framebuffer and are not sorted.
+  (and the project type). The frame packet is the only 2D path; `Scene::RenderScene` (unsorted) serves the
+  editor's Edit and Simulate views only while the scene renderer is not ready.
+- **2D behind glass.** The transparent forward pass also writes each surface's depth and coverage to an unblended
+  RG32F attachment (the nearest wins); the overlay's quad, circle and text shaders fade by it
+  (`GlassMask.glslh`, `SceneRenderer::GetGlassMask`). Particles do not write it.
 - **Pixel perfect.** `SceneCamera::SetPixelPerfect` (`PixelsPerUnit`, `ReferenceHeight`, serialized only when on):
   the orthographic height is `viewport pixels / (PPU x scale)` with `scale = max(1, floor(height / reference))`, so
   a sprite pixel is a whole number of screen pixels; `BuildRenderPacketRuntime` rounds the camera position to
@@ -1360,10 +1377,10 @@ Split between engine-owned framework (`Core/Source/Lux/Editor/`) and the editor 
   Hide clears the transient platform ID. HUD/legend/readout text wraps after setting an explicit
   font-based window width, avoiding auto-size feedback that collapses wrapped text into a column.
   Simultaneous bottom HUD and
-  legend receive separate width budgets. Settings, orientation and selection overlays scope Scene
-  View's detached metrics. Gear/gizmo geometry and hit testing follow those metrics; orientation
-  reserves the gear's height and fits the remaining space. Selection uses the font size captured in
-  Scene View, and the room readout reserves the selected-name badge's height.
+  legend receive separate width budgets. The orientation overlay scopes Scene
+  View's detached metrics, and its geometry and hit testing follow them. The scene tools, transport
+  and view menus are a toolbar row that `Viewport::SetToolbar` draws above the image: bounds, picking
+  and hover start under it, and controls that do not fit are left out.
   `BeginOverlay` retains these windows immediately above their scene root when focusing a floating
   scene raises it in ImGui's display order. It preserves keyboard focus and later popup ordering;
   every caller still owns the matching `ImGui::End`.
@@ -1372,9 +1389,11 @@ Split between engine-owned framework (`Core/Source/Lux/Editor/`) and the editor 
   baseline; `ScopedWindowScale` applies/restores detached panel metrics without accumulating
   rounding. Window units, content scale and framebuffer pixels remain distinct. Linux keeps
   platform viewports disabled. No workspace state enters `FrameRenderPacket` or runtime packs.
-  The main titlebar reserves menus/window buttons before centering its DPI-scaled scene controls.
-  When the inline group cannot fit, a Controls popup retains gizmo and playback commands; returning
-  to inline mode closes that owned popup. Breadcrumb text clips before the control hit rectangle,
+  The main titlebar holds the menus, the centred project/scene title and the left/bottom/right panel
+  toggles (`EditorWorkspaceManager::ToggleSide`, which finds a side from each window's dock node
+  against the central node); it shows the playback controls only while neither the Scene View nor the
+  Game View does. `EditorChrome` draws the icon rail, the scene tools and the status bar from plain values, with no scene or
+  renderer dependency; `EditorLayer` gathers those values and applies the result. Title text clips before the control hit rectangle,
   and hovering the LUX wordmark exposes complete project/scene labels. Native caption hit testing
   excludes scene controls and open popups. An unmodified key (a gizmo or camera shortcut) yields
   while an ImGui popup is open, because popup navigation matches a menu item's first letter;
@@ -1554,9 +1573,16 @@ Split between engine-owned framework (`Core/Source/Lux/Editor/`) and the editor 
 - **Scene View and Game View.** `Viewport` (`Editor/Source/Viewport/Viewport.h`) pairs a panel with a
   `SceneRenderer` and an `EditorCamera`; it renders at the panel's *pixel* size (window units ×
   the ImGui viewport's `FramebufferScale`, so Wayland display scaling renders at native resolution;
-  `SetSize` takes exact pixels). The **Scene View** (`EditorLayer::m_EditorViewport`, window
+  `SetSize` takes exact pixels). During a splitter drag the panel fits the current render into
+  the live bounds. `GetOutputSize` keeps the previous pixel extent until release so `SyncSize`
+  doesn't replace GPU targets for every mouse movement. Native resizes without a mouse event
+  settle on two equal samples. First layout and explicit `SetSize` requests apply immediately.
+  The **Scene View** (`EditorLayer::m_EditorViewport`, window
   "Scene View", formerly "Viewport") always renders the editor camera, in Play too; picking, gizmos
   and editor overlays live there, and it owns the scene's 2D target (`SyncSceneViewport`).
+  Mouse picking runs on clicks and texture-library material drops. Passive hover has no
+  consumer for an entity hit. GoldenCapture can drive the actual Scene View through resize
+  cycles before capture (see the golden image section of `Rendering.md`).
   `GameViewPanel` is the **Game View**: the primary camera through a second `SceneRenderer`
   (`EnableEditorRenderTargets = false`, no framebuffer of its own, project renderer settings
   re-applied on change), created on first show and rendered only while it is the visible tab. It
@@ -2075,7 +2101,8 @@ authored on the Sound's clips.
 **Acoustics:** `Scene` owns a `SceneAudioAcoustics` (main-thread capture of acoustic geometry) and
 through it an `AudioAcoustics` (prepared snapshots, per-UUID source state, listener reverb and
 zone echograms). Both
-start on Play. Soundwave simulates one listener: highest weight wins, lowest index breaks ties, and
+start on Play. A mesh without a Mesh Collider, over 128 triangles and at most 4 m across is
+captured as its bounding box, so thousands of instanced props fit the GPU upload budget. Soundwave simulates one listener: highest weight wins, lowest index breaks ties, and
 an attenuation target overrides its acoustic position. Vercidium Audio was removed on 2026-11-02;
 nothing in the build, deploy or tests references it.
 

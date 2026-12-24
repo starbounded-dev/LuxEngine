@@ -5,36 +5,42 @@ The visual language of the editor: the colour theme, the font stack, the two kin
 
 ---
 
-## The theme — "Monolith, warmed"
+## The theme: Lux Studio
 
 All editor colours come from one table: `Colors::Theme` in `Core/Source/Lux/ImGui/Colors.h`. They
-are `constexpr` `IM_COL32` values, so the palette is a single edit away.
+are `constexpr` `IM_COL32` values, built on the brand sheet's tokens in `Colors::Brand`, so the
+palette is a single edit away.
 
-The design: **a warm-graphite dark base with a single luminous lime accent**. The accent is used
-sparingly (selection, active separators, focus, checkmarks) so the UI reads calm. It is deliberately
-distinct from Hazel's orange/cyan and from this engine's earlier cool-graphite/indigo theme.
+The design: **neutral near-black surfaces separated by hairlines, with a single amber accent**. The
+accent marks selection, focus and the primary action (Play). Teal (`signal`) means running, live or
+succeeded. There are no gradients or shadows on panels, and controls have 3 px corners (4 px on popups) while docked surfaces stay square.
+
+It is **dense**: a control is 20 px tall on a 23 px row, a toolbar is one row, and the title bar is
+40 px (`EditorLayer::k_TitlebarHeight`), the Scene View toolbar 34 px, the icon rail 42 px wide and the status bar 22 px
+(all in `EditorChrome.h`). A fill marks a control, never an outline, and rows carry no
+dividers. The metrics live in `ImGuiLayer::SetDarkThemeV2Colors`; panels should not push their own.
+The dock tab strip is 16 px taller than the font because the ImGui fork hard-codes that padding.
 
 ### The palette
 
 | Token | Value | Role |
 |---|---|---|
-| `accent` | `#C8FF4D` | The signature acid-lime — selection, focus, active states |
-| `highlight` | brighter lime | Hover/emphasis relative of the accent |
-| `background` | `rgb(34,31,28)` | Default surface (warm graphite) |
-| `backgroundDark` | `rgb(24,22,20)` | Recessed surface |
-| `titlebar` | `rgb(20,18,16)` | Titlebar |
-| `propertyField` | `rgb(16,14,12)` | Input field background |
-| `groupHeader` | `rgb(43,39,35)` | Collapsing-header background |
-| `backgroundPopup` | `rgb(45,41,36)` | Popups / menus |
-| `titlebarGreen` / `Orange` / `Red` | — | Play / Simulate / stopped-state titlebars (semantic) |
-| `text` | `rgb(210,204,196)` | Body text (warm white) |
-| `textBrighter` | `rgb(236,230,220)` | Emphasised text |
-| `textDarker` | `rgb(138,128,116)` | Dim text (timestamps, hints) |
-| `textError` | `rgb(232,84,84)` | Error text |
-| `muted` | `rgb(86,78,68)` | Disabled / very dim |
-| `selection` / `selectionMuted` | accent / accent α38 | Selected row fill / muted selection |
-| `accentTabHovered` / `accentTabActive` / `accentSeparatorHovered` | accent at varying α | Non-widget hover/active tints |
-| `validPrefab` / `invalidPrefab` / `missingMesh` / `meshNotSet` | — | Asset-status semantic colours |
+| `accent` / `highlight` | `#FFB224` / `#FFC861` | Selection, focus, primary action / its hover |
+| `signal` | `#52D6C8` | Playing, live, succeeded |
+| `titlebar`, `backgroundDark`, `propertyField` | `#0C0D0F` | Title bar and tab strips, wells (plots, canvases, code), input fields |
+| `background`, `backgroundFooter` | `#15171A` | Panel surface |
+| `backgroundPopup` | `#1B1E22` | Popups and menus |
+| `groupHeader` | `#1C1F23` | Section headers, table headers |
+| `button` / `backgroundHover` | `#22262B` / `#2B2F35` | Buttons / any hovered row or button |
+| `borderSubtle` / `muted` | `#2B2F35` / `#4A4F57` | Hairline / stronger line. `muted` is too dark for text |
+| `textBrighter`, `text`, `textCaption`, `textDarker` | `#EDEAE3`, `#D6D3CC`, `#9C9EA2`, `#7D8087` | Emphasis, body, labels, disabled and hints |
+| `textWarning` / `textError` | `#F0A35A` / `#FF7A6B` | Warnings / errors |
+| `barOverBudget` | `#96342E` | Timing bars over budget, behind light text |
+| `selection` / `selectionMuted` | accent / accent α46 | Selected outline / selected row fill |
+| `accentTabActive` / `accentSeparatorHovered` | accent at varying α | Pressed / hovered-separator tints |
+| `axisX` / `axisY` / `axisZ` | coral / green / blue | Vector fields and the view gizmo |
+| `chartCPU` / `chartGPU` | `#C98A10` / `#1FA394` | Timing series |
+| `validPrefab` / `invalidPrefab` / `missingMesh` / `meshNotSet` | | Asset-status semantic colours |
 
 ### How the theme is applied
 
@@ -45,7 +51,7 @@ onto ImGui's `ImGuiCol_*` style slots. It's called once in `ImGuiLayer::OnAttach
 ### How to modify the theme
 
 - **Change the accent:** edit `accent` (and optionally `highlight`) in `Colors.h`. Because
-  `selection`, `selectionMuted`, and the `accentTab*` tints all derive from the same lime, keep them
+  `selection`, `selectionMuted`, and the `accentTab*` tints all derive from the same amber, keep them
   in step (they are literal copies of the accent at different alphas — update them together).
 - **Change a surface / text colour:** edit the token in `Colors.h`; every panel that references it
   updates automatically.
@@ -86,16 +92,18 @@ class Fonts {
 
 | Name | File | Size | Purpose |
 |---|---|---|---|
-| `Bold` | Archivo-Bold | 18 | `io.Fonts->Fonts[0]` — bold UI text |
-| `Large` | Archivo-Regular | 24 | `Fonts[1]` — large headings |
-| `Default` | Archivo-Medium | 15 | The default UI face (`isDefault = true`) |
+| `Bold` | IBMPlexSans-Bold | 17 | `io.Fonts->Fonts[0]` — bold UI text |
+| `Large` | IBMPlexSans-Regular | 22 | `Fonts[1]` — large headings |
+| `Default` | IBMPlexSans-Regular | 16 | The default UI face (`isDefault = true`) |
 | `FontAwesome` | fontawesome-webfont | 16 | **Merged into `Default`** (`MergeWithLast`) so icon glyphs render inline in normal text |
-| `Medium` | Archivo-Medium | 18 | |
-| `Small` | Archivo-Regular | 12 | |
-| `ExtraSmall` | Archivo-Regular | 10 | |
-| `BoldTitle` | Archivo-SemiBold | 16 | |
-| `Mono` | JetBrainsMono-Medium | 13 | **Numeric readouts** — perf HUD, stats, console, ImPlot |
+| `Medium` | IBMPlexSans-Medium | 17 | |
+| `Small` | IBMPlexSans-Regular | 14 | |
+| `ExtraSmall` | IBMPlexSans-Regular | 12 | |
+| `BoldTitle` | IBMPlexSans-SemiBold | 16 | |
+| `Mono` | JetBrainsMono-Medium | 14 | **Numeric readouts** — perf HUD, stats, console, ImPlot |
 | `Display` | BricolageGrotesque-Bold | 18 | Wordmarks / large headers (LUX, BEAM) |
+
+Sizes are ImGui line heights (ascent + descent), not em sizes: IBM Plex Sans at 16 is a 12 px em.
 
 > **Order is load-bearing.** Several call sites index `io.Fonts->Fonts[0]` (= `Bold`) and `Fonts[1]`
 > (= `Large`), and named lookups depend on the keys — so `Add` order must not change. `Mono` and

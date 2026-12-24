@@ -1,0 +1,14 @@
+// The task stage of the camera's meshlet passes (depth prepass and G-buffer).
+#include <Buffers.glslh>
+
+layout(push_constant) uniform PushConstants
+{
+	uint ObjectIndexBase;
+	uint MeshletOffset;
+	uint MeshletCount;
+	uint CountWord;
+} u_PushConstants;
+
+mat4 MeshletViewProjection() { return u_Camera.ViewProjectionMatrix; }
+
+#include <MeshletTask.glslh>

@@ -7,6 +7,7 @@
 #include "Lux/Asset/AssetManager.h"
 #include "Lux/Editor/EditorStack.h"
 #include "Lux/ImGui/ImGuiEx.h"
+#include "Lux/ImGui/PanelControls.h"
 #include "Lux/Physics2D/PhysicsScene2D.h"
 #include "Lux/Renderer/Renderer2D.h"
 #include "Lux/Renderer/SpriteSheet.h"
@@ -67,7 +68,7 @@ namespace Lux
 			return;
 		}
 
-		ImGui::SetNextWindowSize(ImVec2(320.0f, 460.0f), ImGuiCond_FirstUseEver);
+		ImGuiEx::SetNextPanelSize(280.0f, 460.0f);
 		if (!ImGui::Begin("Tile Palette", &isOpen))
 		{
 			m_PanelOpen = false;
@@ -166,7 +167,7 @@ namespace Lux
 				const glm::ivec4& rect = sheet->Frames[static_cast<size_t>(i)].Rect;
 				const ImVec2 min(origin.x + rect.x * m_Zoom, origin.y + rect.y * m_Zoom);
 				const ImVec2 max(min.x + rect.z * m_Zoom, min.y + rect.w * m_Zoom);
-				drawList->AddRect(min, max, i == m_Tile ? IM_COL32(255, 200, 40, 255) : IM_COL32(255, 255, 255, 50), 0.0f, 0, i == m_Tile ? 2.0f : 1.0f);
+				drawList->AddRect(min, max, i == m_Tile ? Colors::Theme::accent : IM_COL32(255, 255, 255, 50), 0.0f, 0, i == m_Tile ? 2.0f : 1.0f);
 			}
 			if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
 			{

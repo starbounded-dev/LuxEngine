@@ -263,3 +263,40 @@ imported materials from disk in a second run.
 
 Open follow-ups cover isolated probe-leak evidence (#225), the Dist lightmap export
 (#226), and the Debug and Dist configuration sweep (#228).
+
+### Fast path tracing (2026-12-22)
+
+`PathTracerFast` (on by default, "Fast Path Tracing" in the panel, `PTFast=1` in golden captures, where it defaults to off) makes the
+path tracer interactive without changing what a still view converges to:
+
+- Each frame traces one pixel of every 4x4 block, with one shadow ray per bounce after the first hit (to a light or to the sky).
+- When the camera moves, `PathTraceReproject.glsl` moves the accumulated samples to where their surfaces are now instead of clearing them.
+  At most 48 samples are carried (4 when the scene changed, fewer on smooth surfaces, whose reflections move with the viewer).
+- A world-space radiance cache (`RadianceHash.glslh`, 2^20 cells, `PathTracerRadianceCache`, `PTCache=0` turns it off) holds the mean
+  light each small surface cell reflects. A path that reaches a known cell takes that mean and ends; one in eight carries on to keep it
+  current, and `RadianceHashSweep.glsl` ages one slice of the table per frame. The surface the camera sees keeps only its indirect light,
+  with a four times coarser cell to fall back on when it has just come into view. A still view stops using the cache after 128 samples
+  per pixel (or a quarter of the target), so its small bias averages out of the finished image.
+- Refractive glass is not in the G-buffer, so with glass in the scene a ray that sees only glass instances (TLAS mask bit 1) finds it
+  for the guides and the reprojection; a pixel behind glass keeps fewer samples when the camera moves.
+- `PathTraceGuides.glsl` packs normal, depth and reflectance once, so a filter tap costs two fetches.
+- `PathTraceResolve.glsl` fills and denoises with a two-pass edge-aware a-trous filter guided by those. It fades out between 64 and
+  1,024 samples per pixel, so targets below 1,024 keep a light filter and higher targets end on the plain accumulated image.
+- While the path-traced image covers the frame, GTAO, deferred lighting, pre-convolution and SSR are skipped (also with the fast mode off).
+
+CPU-written storage buffers also moved from system memory to CPU-visible video memory (`DEVICE_UPLOAD`): every ray hit used to read its material
+row over PCIe. That alone took the path tracing pass from 27.8 to 16.9 ms, and it speeds up the raster G-buffer pass too.
+
+RTX 4070 Ti, Release, Sponza (`NewSceneSystem`, 12 bounces, one point light and an HDR sky), median frame while samples are still being traced:
+
+| Size | Before | Fast, still | Fast, camera moving |
+|---|---|---|---|
+| 1920x1080 | 38.1 ms (26 fps) | 3.8 ms (263 fps) | 3.8 ms (261 fps) |
+| 1280x720 | 9.3 ms (107 fps), buffer fix already in | 2.0 ms (490 fps) | 2.3 ms (441 fps) |
+
+Against a 2,048-sample reference at 1280x720, the image right after a camera move has an RMSE of 0.031 with the cache and 0.035 without;
+a still view's first 200 frames 0.020 against 0.023.
+
+**Limits:** orthographic cameras, the diff and debug views, adaptive sampling, ray sorting, SER and Ray Reconstruction trace
+every pixel as before. Soft blotches remain in the darkest indirect light while the camera moves. A moving object's own shadow and
+reflections lag by a few frames.

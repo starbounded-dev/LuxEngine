@@ -15,12 +15,14 @@ Welcome. This manual ships with the editor, so it works offline and always match
 
 - [The Editor at a Glance](editor/interface) — the windows, Play and Simulate.
 - [Scene View and Camera](editor/viewport) — moving around, selecting and the transform gizmos.
+- [Ray Tracing and Path Tracing](editor/ray-tracing) — the path tracer, ray-traced effects, lightmaps and what the terms mean.
 - [Game View](editor/game-view) — the game as the player sees it.
 - [Content Browser and Assets](editor/content-browser) — importing meshes and textures, creating materials and scenes.
 - [Materials](editor/materials) — surfaces, textures and transparency.
-- [Node Canvas](editor/material-editor) — editing materials with a live preview.
+- [Node Canvas](editor/material-editor) — the node editor: materials and animation graphs today.
 - [Material Graphs](editor/material-graphs) — procedural materials from nodes.
 - [Inspecting CPU and GPU Timings](editor/diagnostics) — live charts, paused history and GPU passes.
+- [GPU Options](editor/gpu-options) — mesh shaders, async compute, GPU particles, picking and culling.
 - [Prefabs](editor/prefabs) — reusable entity hierarchies, overrides, Apply and Revert.
 - [Authoring Audio](editor/audio-authoring) — Sounds, Sound Banks, the mixer and the parameters the engine drives.
 - [Project Versions and Upgrades](editor/project-versions) — what happens when you open a project made by another Lux.

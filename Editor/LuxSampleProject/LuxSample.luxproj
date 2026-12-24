@@ -30,10 +30,10 @@ Project:
       MeshLODs: true
       MeshLODDistanceScale: 1
       VariableRateShading: true
-      MeshShaders: false
+      MeshShaders: true
       GTAO: true
       GTAOBentNormals: true
-      GTAODenoisePasses: 8
+      GTAODenoisePasses: 3
       GTAOSliceCount: 9
       GTAOStepsPerSlice: 3
       GTAOVisibilityBitmask: false
@@ -48,11 +48,11 @@ Project:
       DynamicResolutionMinScale: 0.5
       DynamicResolutionMaxScale: 1
       DynamicResolutionTargetGPUTime: 16.67
-      TextureMipBias: -1.5
+      TextureMipBias: -0.25
       DistanceMipBias: true
       DistanceMipBiasStart: 10
       DistanceMipBiasEnd: 100
-      DistanceMipBiasMax: 0.5
+      DistanceMipBiasMax: 0
       OcclusionDepthBias: 0.003
       OcclusionBoundsScale: 1.15
       GTAOResolutionScale: 1
@@ -88,14 +88,14 @@ Project:
         Intensity: 0.33
         DirtIntensity: 1
       DOF:
-        Enabled: true
+        Enabled: false
         ResolutionScale: 1
         FocusDistance: 5.1
         BlurSize: 0.6
       SSR:
         HalfRes: false
         MaxSteps: 128
-        Brightness: 0.7
+        Brightness: 1
         DepthTolerance: 0.8
   Audio:
     FileStreamingDurationThreshold: 1

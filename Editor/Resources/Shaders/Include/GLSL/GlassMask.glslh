@@ -1,0 +1,11 @@
+// World 2D behind a transparent surface is seen through it. The transparent pass leaves the depth and
+// coverage of its nearest surface in u_GlassMask (black, so no effect, when nothing transparent drew).
+#extension GL_EXT_samplerless_texture_functions : require
+
+layout (set = 1, binding = 19) uniform texture2D u_GlassMask;
+
+float GlassTransmittance()
+{
+	vec2 glass = texelFetch(u_GlassMask, min(ivec2(gl_FragCoord.xy), textureSize(u_GlassMask, 0) - 1), 0).rg;
+	return glass.r > gl_FragCoord.z ? 1.0 - clamp(glass.g, 0.0, 1.0) : 1.0; // reversed Z: larger is nearer
+}

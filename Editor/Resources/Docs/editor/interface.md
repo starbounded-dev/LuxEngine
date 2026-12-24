@@ -6,11 +6,22 @@ There is no workspace bar above the panels. The first five shortcuts select the 
 on a fresh setup; the remaining shortcuts select personal layouts. Saved workspace order is retained.
 Drag panel tabs and splitters to arrange your tools; the arrangement adapts when you resize the
 editor or move it between monitors.
-Scene View's corner controls and diagnostic overlays stay within its panel. Readouts wrap as
+
+The **icons down the left edge** each open a panel and bring it to the front; clicking one whose panel is
+already in front closes it. **+** lists every panel. By default the Scene Hierarchy sits above the
+Properties in one column on the left, with the Content Browser and Log below the Scene View.
+The three buttons at the right of the title bar hide or show all the panels on the **left**, at the
+**bottom** or on the **right** at once.
+
+Scene View's diagnostic overlays stay within its panel. Readouts wrap as
 space shrinks; enlarge Scene View when you need to inspect the full diagnostic readout.
-The titlebar keeps scene controls separate from its menus and project/scene labels. In a narrow
-window, **Controls** contains the scene tools and playback commands. Hover **LUX** to read the
-complete project and scene names when their titlebar labels are clipped.
+The middle of the title bar names the project and the scene. Hover **LUX** to read both in full when they
+are clipped.
+
+The **status bar** along the bottom shows what is selected on the left. On the right are the errors
+and warnings in the Log (click to open it), then the frame rate and frame time, the processor share
+and memory the editor uses, the GPU time and the video memory.
+Hover those numbers for more detail, or click them to keep the detail over the Scene View.
 
 **Default layouts** are protected starting points. Changes to them last for this session. To keep
 an arrangement, choose **View → Workspaces → Save as Personal Layout...**, enter a name and create your personal copy.
@@ -37,7 +48,7 @@ unaffected by layout recovery.
 |---|---|
 | **Scene View** | Edit the scene with the editor camera: select, move, rotate and scale. See [Scene View and Camera](viewport). |
 | **Game View** | The scene through its primary camera, as the game will see it. Play opens it. See [Game View](game-view). |
-| **Scene Hierarchy** | Every entity in the scene. Drag to re-parent; use **Create** or right-click to create entities. |
+| **Scene Hierarchy** | Every entity in the scene, with icons for its components and an eye that hides its mesh. Drag to re-parent; use **+** or right-click to create entities. |
 | **Properties** | The components of the selected entity. **Add Component** adds more. |
 | **Content Browser** | The project's assets: scenes, meshes, textures, materials, prefabs. See [Content Browser and Assets](content-browser). |
 | **Log** | Messages from the engine and from your scripts (`Log.Info`, `Log.Warn`, `Log.Error`). |
@@ -63,7 +74,7 @@ column; hover to read the full label. Help and component settings remain at the 
 ## Log and asset diagnostics
 
 The **Log** action bar contains Clear, Follow latest, severity toggles, Tags and Recent searches.
-Secondary actions move into **More** as the panel narrows; Clear on Play is there too. **Ctrl+F**
+Secondary actions move into the **…** menu as the panel narrows; Clear on Play is there too. **Ctrl+F**
 focuses search while Log has focus. Search includes the complete message and tag. Clear empties
 the retained message list. Scroll up to inspect older output; **Follow latest** resumes live
 following. The footer shows matching and retained message counts.
@@ -91,7 +102,7 @@ unsaved indication. Leaving Audio stops its dialogue preview.
 
 **Scene Renderer** keeps Save, the quality selector and search above its scrolling settings.
 Use **More → Reset Debug Views** to clear editor overlays. Individual quality categories remain
-available below the renderer status. Narrow panels move resolution presets into **More** and
+available below the renderer status. Narrow panels move resolution presets into the **…** menu and
 clip long property headings; hover to read them in full. Search opens matching cards temporarily.
 A failed save keeps your settings in memory and displays an error; repair the destination and
 choose **Save Renderer Settings** again.
@@ -99,11 +110,12 @@ choose **Save Renderer Settings** again.
 **F1** opens the offline manual. **Topics** shows or hides the topic list; narrow panels switch
 between the full-width list and page. Search covers page titles and text, and **Ctrl+F** focuses
 it while Help has focus. Selecting a result returns to its page. Back, Forward and Start page
-remain available in the action bar or **More**. Hover a clipped topic title to read it in full.
+remain available in the action bar or the **…** menu. Hover a clipped topic title to read it in full.
 
 ## Play, Simulate and Stop
 
-The buttons in the middle of the title bar control the scene:
+The buttons in the middle of the Scene View's and Game View's toolbar control the scene. They move to the title bar
+while neither view is in front:
 
 - **Play** runs the game: scripts, physics and audio start, and the Game View shows the primary camera.
 - **Simulate** runs physics only, so you can watch objects settle while still using the editor camera.

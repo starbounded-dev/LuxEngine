@@ -11,7 +11,7 @@ Each project has a C# project in `Assets/Scripts` (`<ProjectName>.csproj`), and 
 Open **View → Panels → Scripting → Beam**, or use the Scripting workspace. **New** creates an
 untitled file; **Save** writes the active file and asks for a destination if it is untitled.
 Open existing text files from the Content Browser or **Ctrl+O** (**More → Open File**). The toolbar adapts to its panel width: primary
-actions can become icons, and **More** keeps the remaining actions available. Hover an icon to see
+actions can become icons, and the **…** menu keeps the remaining actions available. Hover an icon to see
 its name and shortcut. More also contains **Save As**, **Go to Line** and **Close File**.
 
 Use **Ctrl+N**, **Ctrl+S**, **Ctrl+Shift+S**, **Ctrl+F**, **Ctrl+G** and **Ctrl+W** while Beam is

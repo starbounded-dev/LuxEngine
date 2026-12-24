@@ -26,9 +26,11 @@ Shared context lives in `.claude/docs/`: `Conventions.md`, `Building.md`, `Threa
 2. **Read the rule list below** and apply it to every changed hunk.
 3. **Fix must-fix and should-fix findings** in place. Report consider-tier findings without fixing.
 4. **Verify the build.** See "Verification" below. A PR that has not been compiled is not ready.
-5. **Update the architecture doc** if the change altered a system boundary, interface, ownership
+5. **Update the README** if the change makes any of it wrong (`CLAUDE.md § README`), and run
+   `python3 tools/check_readme.py`.
+6. **Update the architecture doc** if the change altered a system boundary, interface, ownership
    rule, or integration point (`CLAUDE.md` requires this).
-6. **Commit and open the PR** with a description covering what changed, why, and how it was
+7. **Commit and open the PR** with a description covering what changed, why, and how it was
    verified.
 
 Do **not** skip step 4 because the change "looks trivial". Premake does not regenerate

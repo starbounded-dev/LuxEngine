@@ -161,7 +161,7 @@ always-available View panel.)
 ## Scene states: Edit / Play / Simulate
 
 `EditorLayer::m_SceneState` (`enum SceneState { Edit, Play, Simulate }`) is the editor's core state
-machine, driven from the titlebar transport buttons:
+machine, driven from the play/simulate/stop buttons (`UI_TransportButtons`):
 
 - **Edit** — the default. `m_EditorScene` is the live scene; the editor camera flies freely; nothing
   simulates.
@@ -188,15 +188,17 @@ checked against moving bodies; a Play-time toggle isn't saved as the preference.
 
 `EditorLayer::OnImGuiRender` (`EditorLayer.cpp`, ~line 600+) each frame:
 
-1. **`UI_DrawTitlebar()`** — the custom titlebar: LUX wordmark, project/scene breadcrumb, window
-   controls, and the centred **transport** (gizmo tools + play/simulate/stop) via
-   `UI_TitlebarTransport`. See [Viewport & Camera](Viewport-and-Camera.md) and
+1. **`UI_DrawTitlebar()`** — the custom titlebar: LUX wordmark, menus, the centred project · scene
+   title, the three buttons that hide or show the left, bottom and right panels
+   (`EditorWorkspaceManager::ToggleSide`), and the window controls. See [Viewport & Camera](Viewport-and-Camera.md) and
    [Keybindings](Keybindings.md#menus).
 2. **`UI_DrawMenubar()`** — File / Edit / View / Tools / Help.
-3. The **dockspace** — the full-window ImGui dockspace that panels dock into.
+3. The **icon rail** down the left edge (`UI_PanelRail`, drawn by `EditorChrome::Rail`), then the
+   **dockspace** — the ImGui dockspace that panels dock into — and `UI_StatusBar` in the row
+   under it (drawn by `EditorChrome::StatusBar`).
 4. **`m_PanelManager->OnImGuiRender()`** — every open panel (`EditorLayer.cpp:651`).
-5. The **viewport window** + its overlays (`UI_ViewportSettings`, `UI_ViewportOrientationGizmo`,
-   `UI_ViewportSelectionBadge`, `UI_ViewportPerformanceHUD`) — but only when the viewport is the
+5. The **viewport window** + its toolbar row (`UI_SceneToolbar`, above the image) and overlays
+   (`UI_ViewportOrientationGizmo`, `UI_ViewportPerformanceHUD`) — but only when the viewport is the
    visible tab (`m_EditorViewport->IsVisible()`).
 
 ---

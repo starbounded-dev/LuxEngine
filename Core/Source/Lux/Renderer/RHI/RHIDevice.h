@@ -78,6 +78,7 @@ namespace Lux {
 		std::vector<std::string> DeviceExtensions;
 		bool EnableValidation = false;
 		bool FragmentStorageAtomics = false;
+		uint32_t MaxIndirectDraws = 1;
 	};
 
 	// The NRI device. It wraps the VkDevice that VulkanDevice creates (so Aftermath and the
@@ -110,6 +111,7 @@ namespace Lux {
 		static bool SupportsRayQuery();
 		static bool SupportsShaderExecutionReordering();
 		static bool SupportsFragmentStorageAtomics();
+		static uint32_t MaxIndirectDraws();
 
 		// The persistent pipeline cache (Vulkan VkPipelineCache through NRI), loaded from
 		// FileSystem::GetPersistentStoragePath()/PipelineCache at Init. Pass it as the "cache" of every
@@ -135,6 +137,10 @@ namespace Lux {
 		// the first frames, so the first image is complete, and in golden captures (synchronous warm-up).
 		// While one compiles, the pass that uses it is skipped (Pipeline::IsNRIPipelinePending).
 		static bool AsyncPipelineCreation();
+		// From now on, not only after the first frames. For a player that keeps presenting while it loads.
+		static void ForceAsyncPipelineCreation();
+		// Pipelines still queued or compiling on the background pool (not the ray-tracing warmups).
+		static uint32_t PendingPipelineCount();
 		// Runs `job` on one of a few shared worker threads, in the order submitted: the pipeline creations that
 		// must not stall the render thread (they take seconds on a cold driver cache). A job must not wait for
 		// another job. Long compiles that would hold a worker for a minute use WarmComputePipeline instead.

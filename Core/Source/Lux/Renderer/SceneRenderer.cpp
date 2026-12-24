@@ -492,6 +492,9 @@ namespace Lux {
 		// list without also editing the count is exactly how that happened once already.
 		constexpr auto s_ProfiledSceneRendererPasses = std::to_array<const char*>({
 			"ShadowMapPass",
+			"ShadowRestoreDepth",
+			"ShadowDrawMoving",
+			"ShadowDrawCombined",
 			"SpotShadowMapPass",
 			"MeshCullingPass",
 			"PreDepthPass",
@@ -517,6 +520,8 @@ namespace Lux {
 			"RTTLASBuild",
 			"RTTLASRefit",
 			"RTPathTrace",
+			"RTPathTraceReproject",
+			"RTPathTraceResolve",
 			"RTShadowsPass",
 			"RTVisibilityFilter",
 			"RTCausticsPass",
@@ -604,6 +609,7 @@ namespace Lux {
 		LUX_CORE_ASSERT(!m_Active, "Cannot change scene while rendering");
 		if (m_Scene != scene)
 		{
+			m_ShadowDrawTrial = {};
 			m_FrameRayTracingInstances = nullptr;
 			m_RayTracingInstancePool = {};
 		}
@@ -642,6 +648,7 @@ namespace Lux {
 		m_Options.EnableRTGI = gi.Enabled;
 		m_Options.RTGINRD = gi.UseNRD;
 		m_Options.RTGIRadianceCascades = gi.RadianceCascades;
+		static_cast<SceneRayTracingSettings&>(m_Options) = m_Scene ? m_Scene->GetRayTracingSettings() : SceneRayTracingSettings{};
 	}
 
 	void SceneRenderer::InitOptions()
@@ -940,16 +947,16 @@ namespace Lux {
 				break;
 			case QualityPreset::High:
 				m_Options.GTAOResolutionScale = SceneRendererOptions::EffectResolutionScale::Full;
-				// 4 rather than 2: with temporal accumulation off, spatial denoising is the
-				// only thing cleaning up GTAO's noise.
-				m_Options.GTAODenoisePasses = 4;
+				// 3 rather than 2: with temporal accumulation off, spatial denoising is the
+				// only thing cleaning up GTAO's noise. More passes only smear the detail.
+				m_Options.GTAODenoisePasses = 3;
 				m_Options.GTAOSliceCount = 3;
 				m_Options.GTAOStepsPerSlice = 3;
 				break;
 			case QualityPreset::Ultra:
 				m_Options.GTAOBentNormals = true;
 				m_Options.GTAOResolutionScale = SceneRendererOptions::EffectResolutionScale::Full;
-				m_Options.GTAODenoisePasses = 6;
+				m_Options.GTAODenoisePasses = 3;
 				m_Options.GTAONoisePasses = 2;
 				m_Options.GTAOSliceCount = 9;
 				m_Options.GTAOStepsPerSlice = 3;
@@ -957,7 +964,7 @@ namespace Lux {
 			case QualityPreset::Cinematic:
 				m_Options.GTAOBentNormals = true;
 				m_Options.GTAOResolutionScale = SceneRendererOptions::EffectResolutionScale::Full;
-				m_Options.GTAODenoisePasses = 8;
+				m_Options.GTAODenoisePasses = 3;
 				m_Options.GTAONoisePasses = 3;
 				m_Options.GTAOSliceCount = 9;
 				m_Options.GTAOStepsPerSlice = 3;
@@ -975,7 +982,7 @@ namespace Lux {
 		m_Options.EnableSSR = true;
 		// NEVER enabled by a tier. Reprojected reflections ghost badly on moving geometry
 		// and on the camera cut. Ray count carries the quality instead.
-		m_SSROptions.Brightness = 0.7f;
+		m_SSROptions.Brightness = 1.0f;
 		m_SSROptions.DepthTolerance = 0.8f;
 
 		switch (level)
@@ -1054,6 +1061,9 @@ namespace Lux {
 
 		m_Options.EnableDistanceMipBias = true;
 
+		// No temporal filter resolves what a sharper mip than the pixel needs, so a large negative
+		// bias only shimmers. Anisotropic filtering (16x) is what keeps surfaces at a slant sharp.
+
 		switch (level)
 		{
 			case QualityPreset::Low:
@@ -1069,22 +1079,22 @@ namespace Lux {
 				m_Options.DistanceMipBiasMax = 2.0f;
 				break;
 			case QualityPreset::High:
-				m_Options.TextureMipBias = -0.5f;
+				m_Options.TextureMipBias = 0.0f;
 				m_Options.DistanceMipBiasStart = 50.0f;
 				m_Options.DistanceMipBiasEnd = 250.0f;
-				m_Options.DistanceMipBiasMax = 1.5f;
+				m_Options.DistanceMipBiasMax = 0.5f;
 				break;
 			case QualityPreset::Ultra:
-				m_Options.TextureMipBias = -1.0f;
+				m_Options.TextureMipBias = -0.25f;
 				m_Options.DistanceMipBiasStart = 25.0f;
 				m_Options.DistanceMipBiasEnd = 150.0f;
-				m_Options.DistanceMipBiasMax = 1.0f;
+				m_Options.DistanceMipBiasMax = 0.25f;
 				break;
 			case QualityPreset::Cinematic:
-				m_Options.TextureMipBias = -1.5f;
+				m_Options.TextureMipBias = -0.25f;
 				m_Options.DistanceMipBiasStart = 10.0f;
 				m_Options.DistanceMipBiasEnd = 100.0f;
-				m_Options.DistanceMipBiasMax = 0.5f;
+				m_Options.DistanceMipBiasMax = 0.0f;
 				break;
 			default:
 				break;
@@ -1277,6 +1287,11 @@ namespace Lux {
 		m_Options.MeshLODDistanceScale = std::clamp(settings.MeshLODDistanceScale, 0.25f, 4.0f);
 		m_Options.EnableVariableRateShading = settings.EnableVariableRateShading;
 		m_Options.EnableMeshShaders = settings.EnableMeshShaders;
+		m_Options.EnableAsyncCompute = settings.EnableAsyncCompute;
+		m_Options.EnableMergedDraws = settings.EnableMergedDraws;
+		m_Options.EnableGPUAnimatedCulling = settings.EnableGPUAnimatedCulling;
+		m_Options.EnableGPUPicking = settings.EnableGPUPicking;
+		m_Options.EnableGPU2DParticles = settings.EnableGPU2DParticles;
 		m_Options.EnableGTAO = settings.EnableGTAO;
 		m_Options.GTAOBentNormals = settings.GTAOBentNormals;
 		m_Options.GTAODenoisePasses = settings.GTAODenoisePasses;
@@ -1383,6 +1398,11 @@ namespace Lux {
 		settings.MeshLODDistanceScale = m_Options.MeshLODDistanceScale;
 		settings.EnableVariableRateShading = m_Options.EnableVariableRateShading;
 		settings.EnableMeshShaders = m_Options.EnableMeshShaders;
+		settings.EnableAsyncCompute = m_Options.EnableAsyncCompute;
+		settings.EnableMergedDraws = m_Options.EnableMergedDraws;
+		settings.EnableGPUAnimatedCulling = m_Options.EnableGPUAnimatedCulling;
+		settings.EnableGPUPicking = m_Options.EnableGPUPicking;
+		settings.EnableGPU2DParticles = m_Options.EnableGPU2DParticles;
 		settings.EnableGTAO = m_Options.EnableGTAO;
 		settings.GTAOBentNormals = m_Options.GTAOBentNormals;
 		settings.GTAODenoisePasses = m_Options.GTAODenoisePasses;
@@ -1474,7 +1494,8 @@ namespace Lux {
 		// Async-compute queue command buffer. Created unconditionally (the compute
 		// queue is enabled at device creation); only used when EnableAsyncCompute
 		// routes independent compute passes onto it.
-		m_ComputeCommandBuffer = RenderCommandBuffer::Create(0, "SceneRenderer-AsyncCompute", /*queries=*/false, GPUQueue::Compute);
+		if (RHIDevice::GetQueue(GPUQueue::Compute))
+			m_ComputeCommandBuffer = RenderCommandBuffer::Create(0, "SceneRenderer-AsyncCompute", /*queries=*/false, GPUQueue::Compute);
 
 		m_Renderer2D = Ref<Renderer2D>::Create(Renderer2DSpecification{});
 		m_Renderer2DScreenSpace = Ref<Renderer2D>::Create(Renderer2DSpecification{});
@@ -1525,6 +1546,12 @@ namespace Lux {
 			spec.DrawIndirect = true;
 			spec.DebugName = "IndirectDrawCommands";
 			m_SBSIndirectDrawCommands = StorageBufferSet::Create(spec, sizeof(DrawIndexedIndirectCommand) * 4096);
+
+			spec.DebugName = "MergedDrawCommands";
+			m_SBSMergedDrawCommands = StorageBufferSet::Create(spec, sizeof(DrawIndexedIndirectCommand) * 1024);
+			spec.DrawIndirect = false;
+			spec.DebugName = "MergedDrawEntries";
+			m_SBSMergedDrawEntries = StorageBufferSet::Create(spec, sizeof(MergedDrawEntry) * 1024);
 		}
 		{
 			StorageBufferSpecification indexSpec;
@@ -1878,6 +1905,7 @@ namespace Lux {
 
 			// Mesh-shader variant on the same framebuffer (used when the
 			// EnableMeshShaders option is on and the GPU supports it).
+			// (The shadow and G-buffer meshlet variants are made after their vertex pipelines.)
 			if (Renderer::SupportsMeshShaders())
 			{
 				PipelineSpecification meshletPipelineSpec;
@@ -1907,6 +1935,7 @@ namespace Lux {
 				m_PreDepthMeshletPass->SetInput("Camera", m_UBSCamera);
 				m_PreDepthMeshletPass->SetInput("GPUSceneInstances", m_SBSGPUSceneInstances);
 				m_PreDepthMeshletPass->SetInput("ObjectIndexes", m_SBSObjectIndexes);
+				m_PreDepthMeshletPass->SetInput("IndirectDrawCommands", m_SBSIndirectDrawCommands);
 				// The same alpha-test inputs as m_PreDepthMaskedPass, bound the same way.
 				SetRenderPassInputIfValid(m_PreDepthMeshletPass, "RendererData", m_UBSRendererData);
 				SetRenderPassInputIfValid(m_PreDepthMeshletPass, "GPUMaterials", m_SBSGPUMaterials);
@@ -1997,6 +2026,23 @@ namespace Lux {
 			skinSpecification.DebugName = "SkinnedVertices";
 			skinSpecification.VertexBuffer = true;
 			m_SBSSkinnedVertices = StorageBufferSet::Create(skinSpecification, sizeof(PackedVertex) * 1024);
+
+			skinSpecification.VertexBuffer = false;
+			skinSpecification.DebugName = "SkinnedCullData";
+			m_SBSSkinnedCullData = StorageBufferSet::Create(skinSpecification, sizeof(glm::uvec4) * 256);
+			skinSpecification.DrawIndirect = true;
+			skinSpecification.DebugName = "SkinnedDispatchArgs";
+			m_SBSSkinnedDispatchArgs = StorageBufferSet::Create(skinSpecification, sizeof(glm::uvec4) * 64);
+
+			ComputePassSpecification cullSpec;
+			cullSpec.DebugName = "SkinnedCulling";
+			cullSpec.Pipeline = PipelineCompute::Create(Renderer::GetShaderLibrary()->Get("SkinnedCulling"));
+			m_SkinnedCullingPass = ComputePass::Create(cullSpec);
+			m_SkinnedCullingPass->SetInput("SkinnedCullData", m_SBSSkinnedCullData);
+			m_SkinnedCullingPass->SetInput("SkinnedDispatchArgs", m_SBSSkinnedDispatchArgs);
+			m_SkinnedCullingPass->SetInput("IndirectDrawCommands", m_SBSIndirectDrawCommands);
+			LUX_CORE_VERIFY(m_SkinnedCullingPass->Validate());
+			m_SkinnedCullingPass->Bake();
 		}
 
 		{
@@ -2043,6 +2089,16 @@ namespace Lux {
 			m_ShadowCullingPass->SetInput("IndirectDrawCommands", m_SBSIndirectDrawCommands);
 			LUX_CORE_VERIFY(m_ShadowCullingPass->Validate());
 			m_ShadowCullingPass->Bake();
+
+			ComputePassSpecification mergeSpec;
+			mergeSpec.DebugName = "MergeDraws";
+			mergeSpec.Pipeline = PipelineCompute::Create(Renderer::GetShaderLibrary()->Get("MergeDraws"));
+			m_MergeDrawsPass = ComputePass::Create(mergeSpec);
+			m_MergeDrawsPass->SetInput("MergedDrawEntries", m_SBSMergedDrawEntries);
+			m_MergeDrawsPass->SetInput("IndirectDrawCommands", m_SBSIndirectDrawCommands);
+			m_MergeDrawsPass->SetInput("MergedDrawCommands", m_SBSMergedDrawCommands);
+			LUX_CORE_VERIFY(m_MergeDrawsPass->Validate());
+			m_MergeDrawsPass->Bake();
 		}
 
 		// ── Cluster build pass (froxel AABB grid) ────────────────────────────
@@ -2181,6 +2237,68 @@ namespace Lux {
 			LUX_CORE_VERIFY(m_GeometryPass->Validate());
 			m_GeometryPass->Bake();
 
+			if (Renderer::SupportsMeshShaders())
+			{
+				PipelineSpecification meshletSpec = m_GeometryPipeline->GetSpecification();
+				meshletSpec.Shader = Renderer::GetShaderLibrary()->Get(m_VirtualTextureFeedbackSupported ? "GBuffer_VirtualTexture_Meshlet" : "GBuffer_Meshlet");
+				meshletSpec.Layout = {};
+				meshletSpec.AttributeLayout = {};
+				for (uint32_t variant = 0; variant < 4; variant++)
+				{
+					PipelineSpecification spec = meshletSpec;
+					spec.DebugName = "GBuffer-Meshlet-" + std::to_string(variant);
+					spec.BackfaceCulling = (variant & 1u) == 0;
+					spec.Mirrored = (variant & 2u) != 0;
+					m_GeometryMeshletPipelines[variant] = Pipeline::Create(spec);
+				}
+
+				RenderPassSpecification meshletPassSpec;
+				meshletPassSpec.DebugName = "GBufferMeshletPass";
+				meshletPassSpec.Pipeline = m_GeometryMeshletPipelines[0];
+				m_GeometryMeshletPass = RenderPass::Create(meshletPassSpec);
+				m_GeometryMeshletPass->SetOptionalInput("SceneData", m_UBSScene);
+				BindSceneRenderPassInputs(m_GeometryMeshletPass, PassInputCamera | PassInputRenderer | PassInputMaterialScene);
+				SetRenderPassInputIfValid(m_GeometryMeshletPass, "GIProbes", m_GIProbes);
+				SetRenderPassInputIfValid(m_GeometryMeshletPass, "LightmapRects", m_LightmapRects);
+				SetRenderPassInputIfValid(m_GeometryMeshletPass, "LightmapAtlas", m_LightmapAtlas);
+				m_GeometryMeshletPass->SetInput("IndirectDrawCommands", m_SBSIndirectDrawCommands);
+				LUX_CORE_VERIFY(m_GeometryMeshletPass->Validate());
+				m_GeometryMeshletPass->Bake();
+
+				// Shadows: opaque and cutout, directional and spot, from the vertex passes' raster state.
+				for (uint32_t spot = 0; spot < 2; spot++)
+				{
+					for (uint32_t masked = 0; masked < 2; masked++)
+					{
+						const std::string name = std::string(spot ? "SpotShadowMap" : "DirShadowMap") + (masked ? "_Masked" : "") + "_Meshlet";
+						PipelineSpecification spec = (spot ? m_SpotShadowMapPass : m_ShadowMapPass)->GetPipeline()->GetSpecification();
+						spec.DebugName = name;
+						spec.Shader = Renderer::GetShaderLibrary()->Get(name);
+						spec.Layout = {};
+
+						RenderPassSpecification passSpec;
+						passSpec.DebugName = name;
+						passSpec.Pipeline = Pipeline::Create(spec);
+						Ref<RenderPass> pass = RenderPass::Create(passSpec);
+						pass->SetInput(spot ? "SpotShadowData" : "ShadowData", spot ? m_UBSSpotShadow : m_UBSShadow);
+						pass->SetInput("GPUSceneInstances", m_SBSGPUSceneInstances);
+						pass->SetInput("ObjectIndexes", m_SBSObjectIndexes);
+						pass->SetInput("ShadowIndirectDrawCommands", m_SBSIndirectDrawCommands);
+						if (masked)
+						{
+							pass->SetOptionalInput("SceneData", m_UBSScene);
+							pass->SetOptionalInput("RendererData", m_UBSRendererData);
+							SetRenderPassInputIfValid(pass, "GPUMaterials", m_SBSGPUMaterials);
+							SetRenderPassInputIfValid(pass, "r_MaterialSampler", Renderer::GetRepeatSampler());
+							pass->SetBindlessTextures(m_BindlessTextures);
+						}
+						LUX_CORE_VERIFY(pass->Validate());
+						pass->Bake();
+						m_ShadowMeshletPasses[spot][masked] = pass;
+					}
+				}
+			}
+
 			// Transparents draw into scene colour and the G-buffer's normal and metal/rough targets.
 			FramebufferTextureSpecification forwardSceneColor = ImageFormat::RGBA16F;
 			FramebufferTextureSpecification forwardNormal = ImageFormat::RGBA16F;
@@ -2188,6 +2306,10 @@ namespace Lux {
 			forwardSceneColor.Blend = false;
 			forwardNormal.Blend = false;
 			forwardMetalRough.Blend = false;
+			// Depth and coverage of the nearest transparent surface, for the world 2D drawn over the frame.
+			FramebufferTextureSpecification forwardGlassMask = ImageFormat::RG32F;
+			forwardGlassMask.Blend = false;
+			forwardGlassMask.LoadOp = AttachmentLoadOp::Clear;
 			FramebufferSpecification transparentSpec;
 			transparentSpec.Width = m_ViewportWidth;
 			transparentSpec.Height = m_ViewportHeight;
@@ -2195,12 +2317,13 @@ namespace Lux {
 				forwardSceneColor,
 				forwardNormal,
 				forwardMetalRough,
+				forwardGlassMask,
 				ImageFormat::DEPTH32FSTENCIL8UINT
 			};
 			transparentSpec.ExistingImages[0] = m_SceneColorFramebuffer->GetImage(0);
 			transparentSpec.ExistingImages[1] = m_GeometryPassFramebuffer->GetImage(1);
 			transparentSpec.ExistingImages[2] = m_GeometryPassFramebuffer->GetImage(2);
-			transparentSpec.ExistingImages[3] = m_PreDepthPass->GetDepthOutput();
+			transparentSpec.ExistingImages[4] = m_PreDepthPass->GetDepthOutput();
 			transparentSpec.ClearColorOnLoad = false;
 			transparentSpec.ClearDepthOnLoad = false;
 			transparentSpec.Blend = true;
@@ -2332,6 +2455,30 @@ namespace Lux {
 				for (uint32_t i = 0; i < framesInFlight; i++)
 					m_ParticleInstanceBuffers.push_back(VertexBuffer::Create(static_cast<uint64_t>(c_MaxParticlesPerFrame) * sizeof(Particles::Instance)));
 
+				StorageBufferSpecification recordSpec;
+				recordSpec.DebugName = "ParticleRecords";
+				m_ParticleRecords = StorageBuffer::Create(c_ParticleRecordVec4s * sizeof(glm::vec4), recordSpec);
+				recordSpec.DebugName = "ParticleState";
+				m_ParticleState = StorageBuffer::Create(c_ParticleRecordVec4s * sizeof(glm::vec4), recordSpec);
+				recordSpec.DebugName = "ParticleSorted";
+				m_ParticleSorted = StorageBuffer::Create(c_ParticleRecordVec4s / 3 * sizeof(uint32_t), recordSpec);
+				recordSpec.DebugName = "ParticleHistogram";
+				m_ParticleHistogram = StorageBuffer::Create(c_MaxSortedParticleSystems * c_ParticleSortBuckets * sizeof(uint32_t), recordSpec);
+
+				ComputePassSpecification simulateSpec;
+				simulateSpec.DebugName = "ParticleSimulate";
+				simulateSpec.Pipeline = PipelineCompute::Create(Renderer::GetShaderLibrary()->Get("ParticleSimulate"));
+				m_ParticleSimulatePass = ComputePass::Create(simulateSpec);
+				m_ParticleSimulatePass->SetInput("Camera", m_UBSCamera);
+				m_ParticleSimulatePass->SetInput("ParticleRecords", m_ParticleRecords);
+				m_ParticleSimulatePass->SetInput("ParticleState", m_ParticleState);
+				m_ParticleSimulatePass->SetInput("ParticleSorted", m_ParticleSorted);
+				m_ParticleSimulatePass->SetInput("ParticleHistogram", m_ParticleHistogram);
+				m_ParticleSimulatePass->SetInput("u_DepthTexture", m_PreDepthPass->GetDepthOutput());
+				m_ParticleSimulatePass->SetInput("r_PointSampler", Renderer::GetPointSampler());
+				LUX_CORE_VERIFY(m_ParticleSimulatePass->Validate());
+				m_ParticleSimulatePass->Bake();
+
 				VertexBufferLayout instanceLayout = {
 					{ ShaderDataType::Float3, "a_Position" },
 					{ ShaderDataType::Float,  "a_Rotation" },
@@ -2373,6 +2520,10 @@ namespace Lux {
 					particlePassSpec.Pipeline = Pipeline::Create(particlePipelineSpec);
 					m_ParticlePasses[i] = RenderPass::Create(particlePassSpec);
 					BindSceneRenderPassInputs(m_ParticlePasses[i], PassInputCamera | PassInputSamplers | PassInputDepth);
+					m_ParticlePasses[i]->SetInput("ParticleRecords", m_ParticleRecords);
+					m_ParticlePasses[i]->SetInput("ParticleState", m_ParticleState);
+					m_ParticlePasses[i]->SetInput("ParticleSorted", m_ParticleSorted);
+					m_ParticlePasses[i]->SetInput("u_GlassMask", Renderer::GetBlackTexture()); // only the 2D pass sees one
 					LUX_CORE_VERIFY(m_ParticlePasses[i]->Validate());
 					m_ParticlePasses[i]->Bake();
 				}
@@ -2549,8 +2700,12 @@ namespace Lux {
 			m_SSRPass->SetInput("u_HiZBuffer", m_HierarchicalDepthTexture.Texture);
 			m_SSRPass->SetInput("u_MetalnessRoughness", GetGeometryMetalRoughOutput());
 			m_SSRPass->SetInput("u_VisibilityBuffer", m_PreIntegrationVisibilityTexture.Texture);
-			if (m_SSRPass->IsInputValid("u_GTAOTex"))
-				m_SSRPass->SetInput("u_GTAOTex", m_GTAOFinalImage);
+			m_SSRPass->SetInput("u_BaseColor", GetGeometryBaseColorOutput());
+			// Replaced every frame with the frame's environment and ambient occlusion, as deferred lighting's are.
+			m_SSRPass->SetInput("u_EnvRadianceTex", Renderer::GetBlackCubeTexture());
+			m_SSRPass->SetInput("u_AmbientOcclusion", Renderer::GetWhiteTexture());
+			m_SSRPass->SetInput("u_BRDFLUTTexture", Renderer::GetBRDFLutTexture());
+			m_SSRPass->SetInput("SceneData", m_UBSScene);
 			m_SSRPass->SetInput("Camera", m_UBSCamera);
 			m_SSRPass->SetInput("ScreenData", m_UBSScreenData);
 			m_SSRPass->SetInput("r_DefaultSampler", Renderer::GetDefaultSampler());
@@ -2566,7 +2721,8 @@ namespace Lux {
 			ssrCompositeFBSpec.ExistingImages[0] = GetSceneColorOutput();
 			ssrCompositeFBSpec.ClearColorOnLoad = false;
 			ssrCompositeFBSpec.Blend = true;
-			ssrCompositeFBSpec.BlendMode = FramebufferBlendMode::SrcAlphaOneMinusSrcAlpha;
+			// The SSR buffer holds what to add to the lit image (SSR.glsl), negative where it replaces brighter sky.
+			ssrCompositeFBSpec.BlendMode = FramebufferBlendMode::Additive;
 			ssrCompositeFBSpec.DebugName = "SSR-Composite";
 
 			PipelineSpecification ssrCompositePipelineSpec;
@@ -2877,6 +3033,29 @@ namespace Lux {
 			fbSpec.ClearDepthOnLoad = false;
 			fbSpec.DebugName = "SceneComposite";
 			m_CompositingFramebuffer = Framebuffer::Create(fbSpec);
+
+			// 2D GPU particles: the 3D particle shader over this target, with the 2D renderer's depth and blend state.
+			if (m_ParticleMaterial)
+			{
+				m_UBSOverlayCamera = UniformBufferSet::Create(sizeof(UBCamera));
+				PipelineSpecification overlaySpec = m_ParticlePasses[0]->GetPipeline()->GetSpecification();
+				overlaySpec.DebugName = "Particles-2D";
+				overlaySpec.TargetFramebuffer = m_CompositingFramebuffer;
+				overlaySpec.DepthTest = true;
+				RenderPassSpecification overlayPassSpec;
+				overlayPassSpec.DebugName = "Particles-2D";
+				overlayPassSpec.Pipeline = Pipeline::Create(overlaySpec);
+				m_OverlayParticlePass = RenderPass::Create(overlayPassSpec);
+				BindSceneRenderPassInputs(m_OverlayParticlePass, PassInputSamplers);
+				m_OverlayParticlePass->SetInput("Camera", m_UBSOverlayCamera);
+				m_OverlayParticlePass->SetInput("u_DepthTexture", Renderer::GetWhiteTexture()); // not sampled: the pipeline tests depth
+				m_OverlayParticlePass->SetInput("u_GlassMask", Renderer::GetBlackTexture());
+				m_OverlayParticlePass->SetInput("ParticleRecords", m_ParticleRecords);
+				m_OverlayParticlePass->SetInput("ParticleState", m_ParticleState);
+				m_OverlayParticlePass->SetInput("ParticleSorted", m_ParticleSorted);
+				LUX_CORE_VERIFY(m_OverlayParticlePass->Validate());
+				m_OverlayParticlePass->Bake();
+			}
 
 			// Tone mapping samples PreDepth, so it must not also bind that image as
 			// an attachment. Keep the depth-bearing framebuffer for later overlays.
@@ -3414,8 +3593,6 @@ namespace Lux {
 				m_AODebugPass->SetInput("u_Depth", m_PreDepthPass->GetDepthOutput());
 				m_AODebugPass->SetInput("u_Normal", GetGeometryNormalOutput());
 			}
-			if (m_SSRPass && m_SSRPass->IsInputValid("u_GTAOTex"))
-				m_SSRPass->SetInput("u_GTAOTex", m_GTAOFinalImage);
 		}
 
 
@@ -3855,10 +4032,16 @@ namespace Lux {
 				frustumCenter += corner;
 			frustumCenter /= 8.0f;
 
-			float radius = 0.0f;
+			float sliceRadius = 0.0f;
 			for (const glm::vec3& corner : frustumCorners)
-				radius = glm::max(radius, glm::length(corner - frustumCenter));
-			radius = glm::max(std::ceil(radius * 16.0f) / 16.0f, 0.01f);
+				sliceRadius = glm::max(sliceRadius, glm::length(corner - frustumCenter));
+			// The margin costs that much texel density, and lets the camera move and turn while the
+			// cascade's static casters stay cached.
+			constexpr float cacheMargin = 0.15f;
+			const float radius = glm::max(std::ceil(sliceRadius * (1.0f + cacheMargin) * 16.0f) / 16.0f, 0.01f);
+			cascades[cascade].Center = frustumCenter;
+			cascades[cascade].SliceRadius = sliceRadius;
+			cascades[cascade].Radius = radius;
 
 			const glm::vec3 maxExtents(radius);
 			const glm::vec3 minExtents = -maxExtents;
@@ -4155,6 +4338,10 @@ namespace Lux {
 		addRenderPass(m_JumpFloodPasses[1]);
 		addRenderPass(m_JumpFloodCompositePass);
 		addRenderPass(m_GeometryPass);
+		addRenderPass(m_GeometryMeshletPass);
+		for (const auto& passes : m_ShadowMeshletPasses)
+			for (const Ref<RenderPass>& pass : passes)
+				addRenderPass(pass);
 		addRenderPass(m_GeometryPassTransparent);
 		addRenderPass(m_DeferredLightingPass);
 		addRenderPass(m_AreaLightPass);
@@ -4564,7 +4751,7 @@ namespace Lux {
 		// cross-queue ordering is a QueueWaitForCommandList, not a graph edge; the
 		// in-graph readers then see the light buffers as external inputs. A cross-queue
 		// graph edge is a follow-up (NRI migration plan, follow-ups).
-		if (!m_Options.EnableAsyncCompute)
+		if (!m_Options.EnableAsyncCompute || !m_ComputeCommandBuffer)
 		{
 			// Cluster build runs before light culling; it only depends on the camera projection.
 			addPass("Cluster Build", {}, {}, RenderGraph::PassFlags::Compute, makeExecute(&SceneRenderer::ClusterBuildPass),
@@ -5538,6 +5725,7 @@ namespace Lux {
 		m_MeshDrawCommandCacheFrame++;
 		m_ShadowMotionFrameIndex++;
 		m_UseGPUCullGroups = CanUseGPUCullGroups();
+		m_UseGPUSkinnedCulling = m_Options.EnableGPUAnimatedCulling && m_UseGPUCullGroups && m_SkinnedCullingPass;
 		m_CullGroupsSubmitted = false;
 		m_CullGroupsFrozen = false;
 		m_ShadowCullDispatched = false;
@@ -5555,6 +5743,10 @@ namespace Lux {
 				snapshot->Clear();
 		}
 		m_ParticleDraws.clear();
+		GrowParticleBuffers();
+		m_ParticleRecordCursor = 0;
+		m_ParticleSortedCursor = 0;
+		m_ParticleSortedSystems = 0;
 		m_ParticleInstances.clear();
 		m_ParticleTextures.clear();
 		m_ParticlesDropped = 0;
@@ -5608,7 +5800,7 @@ namespace Lux {
 			ResizeScreenSpaceEffectResources();
 			ApplyRenderTargetAliasing();
 			m_ShadowCascadeCacheValid = false;
-			m_StaticShadowMapCacheValid = false;
+			InvalidateStaticShadowCascades();
 			m_DirectionalShadowMapNeedsRender = true;
 		}
 
@@ -5801,7 +5993,7 @@ namespace Lux {
 		// ── Point lights (uploaded below, once the shadow atlas assigns their tiles) ──
 		{
 			const auto& pointLights = m_SceneData.SceneLightEnvironment.PointLights;
-			m_PointLightsUB.Count = (uint32_t)glm::min((size_t)256, pointLights.size());
+			m_PointLightsUB.Count = (uint32_t)glm::min((size_t)MaxPointLights, pointLights.size());
 			if (m_PointLightsUB.Count > 0)
 				std::memcpy(m_PointLightsUB.PointLights, pointLights.data(),
 					sizeof(PointLight) * m_PointLightsUB.Count);
@@ -5993,7 +6185,7 @@ namespace Lux {
 			const uint32_t selectedShadowCount = glm::min((uint32_t)shadowCandidates.size(), (uint32_t)MaxSpotShadows);
 			const uint32_t selectedPointShadowCount = std::min({ (uint32_t)pointShadowCandidates.size(), MaxPointShadows,
 				(MaxShadowAtlasTiles - selectedShadowCount) / 6u });
-			std::array<bool, 256> selectedPointShadowCasters{};
+			std::array<bool, MaxPointLights> selectedPointShadowCasters{};
 			for (uint32_t i = 0; i < selectedPointShadowCount; i++)
 				selectedPointShadowCasters[pointShadowCandidates[i].Index] = true;
 			// Best score first; a light whose tiles no longer fit is skipped, a smaller one after it may still fit.
@@ -6305,23 +6497,19 @@ namespace Lux {
 
 			if (directionalShadowFramebufferResized)
 			{
+				m_ShadowDrawTrial = {};
 				m_ShadowCascadeCacheValid = false;
 				m_DirectionalShadowMapCacheValid = false;
-				m_StaticShadowMapCacheValid = false;
+				InvalidateStaticShadowCascades();
 				m_DirectionalShadowMapNeedsRender = true;
 			}
 
 			if (dirLight.Intensity > 0.0f && dirLight.CastShadows)
 			{
-				constexpr float cameraMoveThreshold = 0.25f;
 				constexpr float directionDotThreshold = 0.9995f;
 				constexpr float floatThreshold = 0.0001f;
 
-				const glm::mat4 viewInverse = glm::inverse(camera.ViewMatrix);
-				const glm::vec3 cameraPosition = glm::vec3(viewInverse[3]);
-				const glm::vec3 cameraForward = NormalizeOrFallback(-glm::vec3(viewInverse[2]), m_CachedShadowCameraForward);
 				const glm::vec3 lightDirection = NormalizeOrFallback(dirLight.Direction, m_CachedShadowLightDirection);
-				const glm::vec3 cachedCameraForward = NormalizeOrFallback(m_CachedShadowCameraForward, cameraForward);
 				const glm::vec3 cachedLightDirection = NormalizeOrFallback(m_CachedShadowLightDirection, lightDirection);
 				const uint32_t shadowMapResolution = m_ShadowMapPass && m_ShadowMapPass->GetTargetFramebuffer()
 					? m_ShadowMapPass->GetTargetFramebuffer()->GetWidth()
@@ -6350,40 +6538,10 @@ namespace Lux {
 					}
 				}
 
-				const bool cameraMoved =
-					glm::dot(cameraPosition - m_CachedShadowCameraPosition, cameraPosition - m_CachedShadowCameraPosition)
-					> cameraMoveThreshold * cameraMoveThreshold;
-				const bool cameraRotated = glm::dot(cameraForward, cachedCameraForward) < directionDotThreshold;
 				const bool lightMoved = glm::dot(lightDirection, cachedLightDirection) < directionDotThreshold;
-				const bool shouldRecalculateCascades =
-					!m_ShadowCascadeCacheValid || cascadeSettingsChanged || cameraMoved || cameraRotated || lightMoved;
-
-				if (shouldRecalculateCascades)
+				const bool refitAll = !m_ShadowCascadeCacheValid || cascadeSettingsChanged || lightMoved;
+				if (refitAll)
 				{
-					CascadeData cascades[ShadowCascadeCount];
-					CalculateCascades(cascades, camera, lightDirection, directionalShadowDistance, activeShadowCascadeCount);
-					for (uint32_t cascade = 0; cascade < ShadowCascadeCount; cascade++)
-					{
-						m_ShadowUB.ViewProjection[cascade] = cascades[cascade].ViewProj;
-						m_ShadowCascadeFrustums[cascade] = cascade < activeShadowCascadeCount
-							? Frustum::FromViewProjection(cascades[cascade].ViewProj)
-							: Frustum{};
-						// The caster volume is the cascade extruded toward the light: no near plane, since the
-						// shadow pass clamps depth (DepthClamp). A tall caster outside the view, sunward of the
-						// cascade, still shadows it. Feeds the CPU caster mask and the GPU shadow culling.
-						if (cascade < activeShadowCascadeCount)
-							m_ShadowCascadeFrustums[cascade].Planes[4] = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
-					}
-
-					m_RendererDataUB.CascadeSplits = {
-						cascades[0].SplitDepth,
-						cascades[1].SplitDepth,
-						cascades[2].SplitDepth,
-						cascades[3].SplitDepth
-					};
-
-					m_CachedShadowCameraPosition = cameraPosition;
-					m_CachedShadowCameraForward = cameraForward;
 					m_CachedShadowLightDirection = lightDirection;
 					m_CachedShadowFOV = camera.FOV;
 					m_CachedShadowNear = camera.Near;
@@ -6399,8 +6557,56 @@ namespace Lux {
 					m_CachedActiveShadowCascadeCount = activeShadowCascadeCount;
 					m_CachedShadowMapResolution = shadowMapResolution;
 					m_ShadowCascadeCacheValid = true;
-					m_StaticShadowMapCacheValid = false;
+				}
+
+				// Each cascade keeps its matrix, and with it its cached static casters, for as long as
+				// that still covers its slice of the view.
+				CascadeData cascades[ShadowCascadeCount];
+				CalculateCascades(cascades, camera, m_CachedShadowLightDirection, directionalShadowDistance, activeShadowCascadeCount);
+				uint32_t refitted = 0;
+				for (uint32_t cascade = 0; cascade < ShadowCascadeCount; cascade++)
+				{
+					ShadowCascadeFit& fit = m_ShadowCascadeFits[cascade];
+					const bool covered = !refitAll
+						&& glm::distance(cascades[cascade].Center, fit.Center) + cascades[cascade].SliceRadius <= fit.Radius
+						&& fit.Radius <= cascades[cascade].Radius * 1.05f; // not much wider than it needs to be
+					if (covered)
+						continue;
+
+					refitted |= 1u << cascade;
+					fit = { cascades[cascade].Center, cascades[cascade].Radius };
+					m_ShadowUB.ViewProjection[cascade] = cascades[cascade].ViewProj;
+					m_ShadowCascadeFrustums[cascade] = cascade < activeShadowCascadeCount
+						? Frustum::FromViewProjection(cascades[cascade].ViewProj)
+						: Frustum{};
+					// The caster volume is the cascade extruded toward the light: no near plane, since the
+					// shadow pass clamps depth (DepthClamp). A tall caster outside the view, sunward of the
+					// cascade, still shadows it. Feeds the CPU caster mask and the GPU shadow culling.
+					if (cascade < activeShadowCascadeCount)
+						m_ShadowCascadeFrustums[cascade].Planes[4] = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+				}
+
+				m_RendererDataUB.CascadeSplits = {
+					cascades[0].SplitDepth,
+					cascades[1].SplitDepth,
+					cascades[2].SplitDepth,
+					cascades[3].SplitDepth
+				};
+
+				if (refitted != 0)
+				{
+					InvalidateStaticShadowCascades(refitted);
 					m_DirectionalShadowMapNeedsRender = true;
+				}
+
+				// What the shadow filter needs to work in metres (ShadowMapping.glslh).
+				for (uint32_t cascade = 0; cascade < ShadowCascadeCount; cascade++)
+				{
+					const glm::mat4& m = m_ShadowUB.ViewProjection[cascade];
+					const float ndcPerMetre = glm::max(glm::length(glm::vec3(m[0][0], m[1][0], m[2][0])), 1e-6f);
+					const float depthPerMetre = glm::max(glm::length(glm::vec3(m[0][2], m[1][2], m[2][2])), 1e-6f);
+					m_RendererDataUB.ShadowCascadeTexelSize[cascade] = 2.0f / (ndcPerMetre * glm::max((float)shadowMapResolution, 1.0f));
+					m_RendererDataUB.ShadowCascadeDepthRange[cascade] = 1.0f / depthPerMetre;
 				}
 
 				m_ShadowCascadeFrustumCount = activeShadowCascadeCount;
@@ -6476,6 +6682,8 @@ namespace Lux {
 			m_RendererDataUB.GPUSceneDebugMode = ResolveGPUSceneDebugMode(m_DebugViewMode);
 			m_RendererDataUB.Time = Application::Get().GetTime();
 			m_RendererDataUB.RTShadows = m_RTShadowMask ? GetRTVisibilityFlags() : 0u;
+			if (m_Options.EnableRTGI && RHIDevice::SupportsRayQuery() && ShaderCompiler::IsAvailable() && !m_RTGIBuiltinUnavailable)
+				m_RendererDataUB.RTShadows |= k_RTGIReplacesAmbient;
 
 			auto rdData = m_RendererDataUB;
 			Ref<SceneRenderer> instance = this;
@@ -6497,8 +6705,16 @@ namespace Lux {
 		const uint32_t visibilityFlags = GetRTVisibilityFlags();
 		const bool filteredVisibility = (visibilityFlags & (k_RTContactShadow | k_RTAmbientOcclusion)) != 0u && m_RTFilteredVisibility;
 		Ref<Image2D> shadowMask = filteredVisibility ? m_RTFilteredVisibility : (visibilityFlags != 0u ? m_RTShadowMask : nullptr);
-		Renderer::Submit([deferredPass = m_DeferredLightingPass, transparentPass = m_GeometryPassTransparent, radianceMap, irradianceMap, ambientOcclusion, shadowMask]() mutable
+		Renderer::Submit([deferredPass = m_DeferredLightingPass, transparentPass = m_GeometryPassTransparent, ssrPass = m_SSRPass, radianceMap, irradianceMap, ambientOcclusion, shadowMask]() mutable
 		{
+			if (ssrPass)
+			{
+				ssrPass->SetInput("u_EnvRadianceTex", radianceMap);
+				if (ambientOcclusion)
+					ssrPass->SetInput("u_AmbientOcclusion", ambientOcclusion);
+				else
+					ssrPass->SetInput("u_AmbientOcclusion", Renderer::GetWhiteTexture());
+			}
 			if (deferredPass)
 			{
 				if (shadowMask)
@@ -6562,11 +6778,10 @@ namespace Lux {
 		}
 
 		// A move updates the proxy's GPUScene rows in place (same instance IDs) and the GPU culls read the
-		// new transforms, so a frame whose only changes are moves of proxies outside the shadow cull
-		// groups (moving casters take the CPU shadow path either way) changes nothing the groups hold.
+		// new transforms. Only a move out of a static group changes shadow group membership.
 		// Every changed primitive must be a visible proxy checked here: a hidden one may have left a group.
 		const uint32_t sceneFrame = renderScene->GetFrameIndex();
-		auto onlyCPUShadowProxiesMoved = [&]()
+		auto movesPreserveGroups = [&]()
 			{
 				const std::vector<RenderPrimitiveID>& changedPrimitives = renderScene->GetChangedPrimitives();
 				if (changedPrimitives.empty())
@@ -6604,7 +6819,7 @@ namespace Lux {
 			&& m_CullGroupsSubmitEpoch == m_ProxySubmitCacheEpoch
 			&& renderScene->GetRemovedPrimitives().empty()
 			&& sceneFrame < m_NextStaticCasterFrame
-			&& onlyCPUShadowProxiesMoved();
+			&& movesPreserveGroups();
 		m_CullGroupsFrozen = m_UseGPUCullGroups && cullGroupsCurrent;
 		if (!m_CullGroupsFrozen)
 		{
@@ -6619,9 +6834,8 @@ namespace Lux {
 		m_NextStaticCasterFrame = std::numeric_limits<uint32_t>::max();
 
 		// With the groups kept, a proxy whose every instance is in them needs nothing from the CPU this
-		// frame: its main view and static shadows are culled on the GPU. A selected one still draws an
-		// outline, and one that moved within StaticShadowCasterStableFrames still casts its shadows from
-		// the CPU path, settling included.
+		// frame. A selected one still draws an outline. Moving proxies refresh the settlement
+		// deadline below even when the GPU handles all their visibility tests.
 		auto coveredByCullGroups = [sceneFrame](const StaticMeshRenderProxy& proxy)
 			{
 				// A skinned proxy's rigged submeshes are never in the groups: they draw from the skinning pass's
@@ -6987,7 +7201,8 @@ namespace Lux {
 	{
 		m_SkinnedMeshes.clear();
 		m_SkinPaletteData.clear();
-		m_SkinnedOutputBase.clear();
+		m_SkinnedMeshIndex.clear();
+		m_SkinnedCullRecords.clear();
 		m_SkinnedVertexTotal = 0;
 		m_SkinFrame++;
 		// A mesh's skinning pass goes when nothing has used it for a while (it keeps the mesh's buffers alive).
@@ -7297,9 +7512,7 @@ namespace Lux {
 
 	bool SceneRenderer::CanUseGPUCullGroups() const
 	{
-		const bool meshletPrepass = m_Options.EnableMeshShaders && m_PreDepthMeshletPass && m_PreDepthMeshletPipeline
-			&& m_PreDepthMeshletPipeline->IsMeshletPipeline();
-		return m_Options.EnableGPUDrivenRendering && m_MeshCullingPass && m_MeshEarlyCullingPass && !meshletPrepass;
+		return m_Options.EnableGPUDrivenRendering && m_MeshCullingPass && m_MeshEarlyCullingPass && m_ShadowCullingPass;
 	}
 
 	void SceneRenderer::AddToCullGroup(const SubmeshSubmitData& data, const Ref<StaticMesh>& staticMesh, const Ref<MeshSource>& meshSource,
@@ -7334,11 +7547,10 @@ namespace Lux {
 
 		group.ObjectIndices.push_back(sceneInstanceIndex);
 
-		// A caster still moving takes the CPU shadow path.
-		if (!data.CastsShadows || !staticCaster)
+		if (!data.CastsShadows)
 			return;
 
-		MeshKey shadowKey{ data.MeshKeyHandle, 0, submeshIndex, 0, false, true };
+		MeshKey shadowKey{ data.MeshKeyHandle, 0, submeshIndex, 0, false, staticCaster };
 		shadowKey.GPUCullGroup = true;
 		shadowKey.AlphaMasked = data.AlphaMasked;
 		auto [shadowIt, shadowInserted] = m_ShadowCullGroups.try_emplace(shadowKey);
@@ -7353,6 +7565,9 @@ namespace Lux {
 		}
 
 		shadowGroup.ObjectIndices.push_back(sceneInstanceIndex);
+		if (!staticCaster)
+			return;
+
 		// Order-independent: the sum over the static casters' rows. An alpha-tested caster's shadow also
 		// follows its material (alpha texture, cutoff); a material edit rebuilds the groups.
 		const uint64_t casterKey = (uint64_t)sceneInstanceIndex + 1u;
@@ -7370,6 +7585,14 @@ namespace Lux {
 		m_CullGroupsValid = false;
 	}
 
+	// The culler writes consecutive commands for each LOD. A shared push constant
+	// addresses LOD zero and firstInstance advances gl_InstanceIndex to each slice.
+	// Keep the transparent draw order and material bindings intact.
+	static uint32_t IndirectBatchSize(uint32_t lodCount, bool transparent = false)
+	{
+		return !transparent && lodCount <= RHIDevice::MaxIndirectDraws() ? lodCount : 1u;
+	}
+
 	void SceneRenderer::ExpandCullGroupDraws()
 	{
 		const PassSortKeys& passSortKeys = GetPassSortKeys();
@@ -7379,7 +7602,8 @@ namespace Lux {
 				? glm::clamp(group.MeshSource->GetSubmeshLODCount(group.SubmeshIndex), 1u, MaxCullGroupLODs)
 				: 1u;
 
-			for (uint32_t lodIndex = 0; lodIndex < group.LODCount; lodIndex++)
+			const uint32_t batchSize = IndirectBatchSize(group.LODCount, group.Transparent);
+			for (uint32_t lodIndex = 0; lodIndex < group.LODCount; lodIndex += batchSize)
 			{
 				MeshKey key = groupKey;
 				key.LODIndex = lodIndex;
@@ -7405,14 +7629,15 @@ namespace Lux {
 			}
 		}
 
-		// One static shadow draw per LOD.
+		// Each cascade and spot atlas has its own contiguous block of LOD commands.
 		for (auto& [groupKey, group] : m_ShadowCullGroups)
 		{
 			group.LODCount = m_Options.EnableMeshLODs
 				? glm::clamp(group.MeshSource->GetSubmeshLODCount(group.SubmeshIndex), 1u, MaxCullGroupLODs)
 				: 1u;
 
-			for (uint32_t lodIndex = 0; lodIndex < group.LODCount; lodIndex++)
+			const uint32_t batchSize = IndirectBatchSize(group.LODCount);
+			for (uint32_t lodIndex = 0; lodIndex < group.LODCount; lodIndex += batchSize)
 			{
 				MeshKey key = groupKey;
 				key.LODIndex = lodIndex;
@@ -7466,17 +7691,14 @@ namespace Lux {
 				: CalculateWorldBoundsSphere(submesh.BoundingBox, submeshTransform());
 			const BoundingSphere boundsSphere{ glm::vec3(boundsSphereData), boundsSphereData.w };
 			// A proxy instance with a GPUScene row joins its cull group: the GPU culls it for the main view
-			// and picks its LOD there. Only its selection outline and its shadows still need the CPU here.
-			// A static caster's shadows are culled on the GPU too, from its shadow cull group; one still
-			// moving keeps the CPU shadow path. A caster is static once it has not moved for
-			// StaticShadowCasterStableFrames syncs.
+			// and shadows and picks the LOD. The CPU still submits selection outlines.
 			const bool gpuCullGroup = m_UseGPUCullGroups && !skinnedSubmesh && gpuSceneInstanceRef && gpuSceneInstanceRef->InstanceID != InvalidGPUSceneInstanceID;
 			const uint32_t sceneFrame = m_SubmittedRenderScene ? m_SubmittedRenderScene->GetFrameIndex() : 0u;
 			const bool staticCaster = gpuCullGroup && renderProxy && sceneFrame - renderProxy->LastMovedFrame >= StaticShadowCasterStableFrames;
 			if (gpuCullGroup && !m_CullGroupsFrozen)
 			{
 				AddToCullGroup(data, staticMesh, meshSource, materialTable, submeshIndex, gpuSceneInstanceRef->InstanceID, staticCaster, mirrored);
-				// Kept groups are only valid while this stays the same (onlyCPUShadowProxiesMoved).
+				// Kept groups are only valid while this stays the same (movesPreserveGroups).
 				if (renderProxy)
 				{
 					if (renderProxy->PrimitiveID >= m_CullGroupPrimitiveMirroring.size())
@@ -7493,10 +7715,13 @@ namespace Lux {
 			if (gpuCullGroup && castsShadows && !staticCaster && renderProxy)
 				m_NextStaticCasterFrame = glm::min(m_NextStaticCasterFrame, renderProxy->LastMovedFrame + StaticShadowCasterStableFrames);
 
-			const bool mainViewVisible = (!gpuCullGroup || isSelected) && IsMainViewVisible(boundsSphere);
-			const bool cpuShadows = castsShadows && !staticCaster;
-			const uint32_t directionalShadowCascadeMask = cpuShadows ? GetDirectionalShadowCascadeMask(boundsSphere) : 0;
-			const bool spotShadowVisible = cpuShadows && IsSpotShadowCasterVisible(boundsSphere);
+			// A GPU-culled skinned draw goes to every target here; SkinnedCulling.glsl decides which draw.
+			const bool gpuSkinned = skinnedSubmesh && m_UseGPUSkinnedCulling;
+			const bool mainViewVisible = gpuSkinned || ((!gpuCullGroup || isSelected) && IsMainViewVisible(boundsSphere));
+			const bool cpuShadows = castsShadows && !gpuCullGroup;
+			const uint32_t directionalShadowCascadeMask = !cpuShadows ? 0u
+				: gpuSkinned ? (m_ShadowCascadeFrustumCount ? GetActiveShadowCascadeMask() : 0u) : GetDirectionalShadowCascadeMask(boundsSphere);
+			const bool spotShadowVisible = cpuShadows && (gpuSkinned ? m_SpotShadowFrustumCount > 0 : IsSpotShadowCasterVisible(boundsSphere));
 			const bool shadowVisible = directionalShadowCascadeMask != 0 || spotShadowVisible;
 
 			m_FrameCullingStats.SubmittedInstances++;
@@ -7513,7 +7738,8 @@ namespace Lux {
 
 			const uint32_t lodIndex = SelectStaticMeshLOD(*meshSource, submeshIndex, boundsSphere);
 			// Registered for skinning only once something will draw it (the first submesh asks for the proxy).
-			const uint32_t skinnedVertexBase = skinnedSubmesh ? GetSkinnedVertexBase(*renderProxy, meshSource) : StaticDrawCommand::NoSkinnedVertices;
+			const uint32_t skinnedMesh = skinnedSubmesh ? GetSkinnedMeshIndex(*renderProxy, meshSource) : 0u;
+			const uint32_t skinnedVertexBase = skinnedSubmesh ? m_SkinnedMeshes[skinnedMesh].OutputBase : StaticDrawCommand::NoSkinnedVertices;
 			const uint64_t skinPoseHash = skinnedSubmesh ? renderProxy->SkinPaletteHash : 0;
 			// The transparent pass's key: a two-sided material's draws record back faces, then front faces.
 			MeshKey materialKey{ meshKeyHandle, data.KeyMaterialHandle, submeshIndex, lodIndex, false, false };
@@ -7562,6 +7788,17 @@ namespace Lux {
 				transientInstance.ObjectData.z = transientIndex;
 				m_TransientGPUSceneInstances.push_back(transientInstance);
 				sceneInstanceIndex = EncodeTransientGPUSceneInstanceIndex(transientIndex);
+			}
+
+			SkinnedCullRecord* skinnedRecord = nullptr;
+			if (gpuSkinned)
+			{
+				skinnedRecord = &m_SkinnedCullRecords.emplace_back();
+				skinnedRecord->Sphere = boundsSphereData;
+				skinnedRecord->Mesh = skinnedMesh;
+				skinnedRecord->Key = bindlessMeshKey;
+				skinnedRecord->Prepass = !isTransparent;
+				skinnedRecord->Forced = isSelected;
 			}
 
 			if (mainViewVisible)
@@ -7636,6 +7873,11 @@ namespace Lux {
 				// A Cutout caster draws through the alpha-tested shadow pipelines.
 				MeshKey shadowKey{ meshKeyHandle, 0, submeshIndex, lodIndex, false, !dynamicShadowCaster };
 				shadowKey.AlphaMasked = data.AlphaMasked;
+				if (skinnedRecord)
+				{
+					skinnedRecord->ShadowKey = shadowKey;
+					skinnedRecord->Shadow = true;
+				}
 				ShadowTransformMapData& shadowTransformData = GetShadowTransformBucket(shadowKey);
 				for (uint32_t cascade = 0; cascade < ShadowCascadeCount; cascade++)
 				{
@@ -8196,6 +8438,7 @@ namespace Lux {
 					tmd.VisibleObjectIndexBase = group.VisibleObjectIndexBase + lodIndex * instanceCount;
 					tmd.VisibleInstanceCount = 0; // decided on the GPU
 					tmd.IndirectDrawOffsetBytes = std::numeric_limits<uint32_t>::max();
+					tmd.EarlyCandidateCount = instanceCount;
 					tmd.EarlyObjectIndexBase = group.EarlyObjectIndexBase + lodIndex * instanceCount;
 					tmd.EarlyIndirectDrawOffsetBytes = std::numeric_limits<uint32_t>::max();
 				}
@@ -8233,6 +8476,7 @@ namespace Lux {
 				cullDraw.EarlyObjectIndexBase = group.EarlyObjectIndexBase;
 
 				const uint32_t argsSets = group.Transparent ? 1u : 2u;
+				const uint32_t batchSize = IndirectBatchSize(group.LODCount, group.Transparent);
 				for (uint32_t argsSet = 0; argsSet < argsSets; argsSet++)
 				{
 					for (uint32_t lodIndex = 0; lodIndex < group.LODCount; lodIndex++)
@@ -8240,6 +8484,7 @@ namespace Lux {
 						MeshKey key = groupKey;
 						key.LODIndex = lodIndex;
 						TransformMapData& tmd = m_MeshTransformMap[key];
+						tmd.IndirectCount = batchSize;
 						const uint32_t offsetBytes = (uint32_t)(indirectDrawData.size() * sizeof(DrawIndexedIndirectCommand));
 						if (argsSet == 0)
 							tmd.IndirectDrawOffsetBytes = offsetBytes;
@@ -8252,7 +8497,7 @@ namespace Lux {
 						args.InstanceCount = 0; // written by the cull
 						args.FirstIndex = lod.BaseIndex;
 						args.VertexOffset = (int32_t)lod.BaseVertex;
-						args.FirstInstance = 0;
+						args.FirstInstance = batchSize > 1 ? lodIndex * instanceCount : 0;
 						indirectDrawData.push_back(args);
 					}
 				}
@@ -8300,13 +8545,21 @@ namespace Lux {
 		// Shadow cull groups (ShadowCulling.glsl): their records after the main view's, then the frustum
 		// planes (the CPU's own, so the GPU tests what GetDirectionalShadowCascadeMask would).
 		m_ShadowCullDrawCount = 0;
+		const bool hadMovingGroups = m_DynamicShadowCullDrawCount != 0;
+		m_DynamicShadowCullDrawCount = 0;
 		m_ShadowCullRecordBase = (uint32_t)meshCullDrawData.size();
 		if (drawCullGroups && !m_ShadowCullGroups.empty())
 		{
+			// Pack moving records from the front and static records from the back. On a
+			// cache hit dispatch only the prefix. Each record carries its own output offsets.
+			m_ShadowCullDrawCount = (uint32_t)m_ShadowCullGroups.size();
+			meshCullDrawData.resize(m_ShadowCullRecordBase + m_ShadowCullDrawCount);
+			uint32_t staticBegin = m_ShadowCullDrawCount;
 			for (auto& [groupKey, group] : m_ShadowCullGroups)
 			{
 				const uint32_t instanceCount = (uint32_t)group.ObjectIndices.size();
 				group.IndirectArgsBase = (uint32_t)indirectDrawData.size();
+				const uint32_t batchSize = IndirectBatchSize(group.LODCount);
 
 				// Args in slot order: target * LODCount + lod.
 				for (uint32_t target = 0; target < ShadowCullTargetCount; target++)
@@ -8319,7 +8572,7 @@ namespace Lux {
 						args.InstanceCount = 0; // written by the cull
 						args.FirstIndex = lod.BaseIndex;
 						args.VertexOffset = (int32_t)lod.BaseVertex;
-						args.FirstInstance = 0;
+						args.FirstInstance = batchSize > 1 ? lodIndex * instanceCount : 0;
 						indirectDrawData.push_back(args);
 					}
 				}
@@ -8333,6 +8586,7 @@ namespace Lux {
 						{
 							const uint32_t slot = target * group.LODCount + lodIndex;
 							tmd.ObjectIndexBase = group.OutputBase + slot * instanceCount;
+							tmd.IndirectCount = batchSize;
 							tmd.IndirectDrawOffsetBytes = (group.IndirectArgsBase + slot) * (uint32_t)sizeof(DrawIndexedIndirectCommand);
 							tmd.VisibleInstanceCount = instanceCount; // candidates; the cull decides
 						};
@@ -8349,8 +8603,8 @@ namespace Lux {
 				cullDraw.LODCountAndFlags = group.LODCount;
 				for (uint32_t lodIndex = 1; lodIndex < group.LODCount; lodIndex++)
 					cullDraw.LODDistanceMultipliers[lodIndex - 1] = group.MeshSource->GetSubmeshLOD(group.SubmeshIndex, lodIndex).DistanceMultiplier;
-				meshCullDrawData.push_back(cullDraw);
-				m_ShadowCullDrawCount++;
+				const uint32_t record = groupKey.StaticShadowCaster ? --staticBegin : m_DynamicShadowCullDrawCount++;
+				meshCullDrawData[m_ShadowCullRecordBase + record] = cullDraw;
 			}
 
 			// Six planes per frustum: the four cascades, then each spot tile.
@@ -8370,15 +8624,17 @@ namespace Lux {
 			std::memcpy(&meshCullDrawData[planeRecordStart], planes.data(), planes.size() * sizeof(glm::vec4));
 		}
 
+		BuildSkinnedCulling(indirectDrawData);
+
 		uint64_t staticDirectionalShadowCasterHash = 0;
 		uint64_t dynamicDirectionalShadowCasterHash = 0;
 		uint64_t staticSpotShadowCasterHash = 0;
 		uint64_t dynamicSpotShadowCasterHash = 0;
 		CalculateShadowCasterHashes(staticDirectionalShadowCasterHash, dynamicDirectionalShadowCasterHash, staticSpotShadowCasterHash, dynamicSpotShadowCasterHash);
 
-		// Shadow cull groups (static casters) are not in those hashes (the GPU culls them): the static caches
-		// re-render when the static caster set or what the GPU cull reads from the camera (LOD, tiny
-		// casters) changed. Moving casters are on the CPU path, so in the hashes.
+		// GPU groups are absent from the CPU hashes. Refresh the dynamic overlay while they
+		// move and once after the last group leaves, to restore the clean static depth.
+		const bool refreshMovingShadows = hadMovingGroups || m_DynamicShadowCullDrawCount != 0;
 		bool groupStaticShadowCastersChanged = false;
 		if (m_UseGPUCullGroups && m_CullGroupsSubmitted)
 		{
@@ -8390,6 +8646,12 @@ namespace Lux {
 			m_ShadowCullCameraState = cameraState;
 			m_ShadowCullCameraStateValid = true;
 		}
+		// The spot atlas has no margin to leave: its casters' LODs follow the camera in steps.
+		constexpr float spotShadowLODDistance = 2.0f;
+		const bool spotShadowLODsStale = m_UseGPUCullGroups && m_SpotShadowCount > 0
+			&& glm::distance(m_SceneData.CameraPosition, m_SpotShadowLODPosition) > spotShadowLODDistance;
+		if (spotShadowLODsStale || groupStaticShadowCastersChanged)
+			m_SpotShadowLODPosition = m_SceneData.CameraPosition;
 
 		for (ShadowCasterMotionState& state : m_ShadowCasterMotion)
 		{
@@ -8400,16 +8662,19 @@ namespace Lux {
 		const auto& dirLight = m_SceneData.SceneLightEnvironment.DirectionalLights[0];
 		const bool directionalShadowsEnabled = dirLight.Intensity > 0.0f && dirLight.CastShadows;
 		const bool staticDirectionalShadowCastersChanged = staticDirectionalShadowCasterHash != m_LastStaticShadowCasterHash || groupStaticShadowCastersChanged;
-		const bool dynamicDirectionalShadowCastersChanged = dynamicDirectionalShadowCasterHash != m_LastDynamicShadowCasterHash;
-		const bool staticSpotShadowCastersChanged = staticSpotShadowCasterHash != m_LastStaticSpotShadowCasterHash || groupStaticShadowCastersChanged;
-		const bool dynamicSpotShadowCastersChanged = dynamicSpotShadowCasterHash != m_LastDynamicSpotShadowCasterHash;
+		const bool dynamicDirectionalShadowCastersChanged = refreshMovingShadows || dynamicDirectionalShadowCasterHash != m_LastDynamicShadowCasterHash;
+		const bool staticSpotShadowCastersChanged = staticSpotShadowCasterHash != m_LastStaticSpotShadowCasterHash || groupStaticShadowCastersChanged
+			|| spotShadowLODsStale;
+		const bool dynamicSpotShadowCastersChanged = refreshMovingShadows || dynamicSpotShadowCasterHash != m_LastDynamicSpotShadowCasterHash;
+		if (!directionalShadowsEnabled || !m_DynamicShadowCullDrawCount || staticDirectionalShadowCastersChanged)
+			m_ShadowDrawTrial = {};
 		if (staticDirectionalShadowCastersChanged)
-			m_StaticShadowMapCacheValid = false;
+			InvalidateStaticShadowCascades();
 		if (staticSpotShadowCastersChanged)
 			m_StaticSpotShadowMapCacheValid = false;
 		if (directionalShadowsEnabled
 			&& (!m_DirectionalShadowMapCacheValid
-				|| !m_StaticShadowMapCacheValid
+				|| !AreStaticShadowCascadesValid()
 				|| dynamicDirectionalShadowCastersChanged))
 		{
 			m_DirectionalShadowMapNeedsRender = true;
@@ -8860,6 +9125,29 @@ namespace Lux {
 					skinInstance->m_SBSSkinnedVertices->Resize(vertexBytes * 2u);
 			});
 		}
+		if (!m_SkinnedCullData.empty())
+		{
+			std::vector<glm::uvec4> dispatches; // x written by SkinnedCulling.glsl, w the mesh's groups
+			dispatches.reserve(m_SkinnedMeshes.size());
+			for (const SkinnedMeshFrame& skinned : m_SkinnedMeshes)
+				dispatches.push_back({ 0u, 1u, 1u, (skinned.VertexCount + 63) / 64 });
+
+			Ref<SceneRenderer> cullInstance = this;
+			Renderer::Submit([cullInstance, data = m_SkinnedCullData, dispatches = std::move(dispatches)]() mutable
+			{
+				Ref<RenderCommandBuffer> cmd = cullInstance->m_UploadCommandBuffer;
+				const uint32_t dataBytes = (uint32_t)(data.size() * sizeof(glm::uvec4));
+				const uint32_t dispatchBytes = (uint32_t)(dispatches.size() * sizeof(glm::uvec4));
+				if (cullInstance->m_SBSSkinnedCullData->RT_Get()->GetSize() < dataBytes)
+					cullInstance->m_SBSSkinnedCullData->Resize(dataBytes * 2u);
+				if (cullInstance->m_SBSSkinnedDispatchArgs->RT_Get()->GetSize() < dispatchBytes)
+					cullInstance->m_SBSSkinnedDispatchArgs->Resize(dispatchBytes * 2u);
+				cullInstance->m_SBSSkinnedCullData->RT_Get()->RT_SetData(cmd, data.data(), dataBytes);
+				cullInstance->m_SBSSkinnedDispatchArgs->RT_Get()->RT_SetData(cmd, dispatches.data(), dispatchBytes);
+			});
+		}
+
+		BuildMergedDraws();
 
 		m_UploadCommandBuffer->End();
 		m_UploadCommandBuffer->Submit();
@@ -8869,8 +9157,7 @@ namespace Lux {
 		// above, so they run on the compute queue. Their SSBO outputs feed deferred
 		// lighting on the graphics queue; the graphics submit below waits on this
 		// compute submission (QueueWaitForCommandList) so the reads are safe.
-		// Correctness-first: the graphics queue waits up front, so this does not yet
-		// overlap graphics work — that split comes later. Gated + off by default.
+		// Submit independent graphics before waiting for the light grids.
 		const bool asyncCompute = m_Options.EnableAsyncCompute && m_ComputeCommandBuffer;
 		if (asyncCompute)
 		{
@@ -8878,7 +9165,12 @@ namespace Lux {
 			ClusterBuildPass();
 			ClusterLightCullingPass();
 			m_ComputeCommandBuffer->End();
+			Renderer::Submit([upload = m_UploadCommandBuffer]()
+			{
+				Renderer::QueueWaitForCommandList(GPUQueue::Compute, GPUQueue::Graphics, upload->GetLastExecutionInstance());
+			});
 			m_ComputeCommandBuffer->Submit();
+			m_AsyncClustersPending = true;
 		}
 
 		// ── 3. Execute render passes ──────────────────────────────────────────
@@ -8958,19 +9250,15 @@ namespace Lux {
 
 		m_CommandBuffer->End();
 
-		// Make the graphics submit wait for the async compute cluster work so
-		// deferred lighting reads valid light grids/index lists. Enqueued on the
-		// render thread before the graphics submit; reads the compute execution
-		// instance at that point (it was set when the compute buffer submitted above).
-		if (asyncCompute)
+		// Also retire compute if this graph skipped both consumers.
+		if (m_AsyncClustersPending)
 		{
-			Ref<RenderCommandBuffer> computeCB = m_ComputeCommandBuffer;
-			Renderer::Submit([computeCB]()
+			Renderer::Submit([compute = m_ComputeCommandBuffer]()
 			{
-				Renderer::QueueWaitForCommandList(GPUQueue::Graphics, GPUQueue::Compute, computeCB->GetLastExecutionInstance());
+				Renderer::QueueWaitForCommandList(GPUQueue::Graphics, GPUQueue::Compute, compute->GetLastExecutionInstance());
 			});
+			m_AsyncClustersPending = false;
 		}
-
 		m_CommandBuffer->Submit();
 
 		m_PreviousViewProjection = m_CurrentViewProjection;
@@ -8996,6 +9284,47 @@ namespace Lux {
 		return key.GPUCullGroup ? tmd.VisibleInstanceCount > 0 : !tmd.ObjectIndices.empty();
 	}
 
+	uint32_t SceneRenderer::GetActiveShadowCascadeMask() const
+	{
+		return (1u << SanitizeActiveShadowCascadeCount(m_Options.ActiveShadowCascadeCount)) - 1u;
+	}
+
+	bool SceneRenderer::AreStaticShadowCascadesValid() const
+	{
+		return (GetActiveShadowCascadeMask() & ~m_StaticShadowValidCascades) == 0;
+	}
+
+	void SceneRenderer::InvalidateStaticShadowCascades(uint32_t cascadeMask)
+	{
+		m_StaticShadowValidCascades &= ~cascadeMask;
+		m_ShadowMapStaticOnlyCascades &= ~cascadeMask;
+	}
+
+	void SceneRenderer::UpdateShadowDrawTrial()
+	{
+		// The existing timestamps are delayed by the frames in flight and smoothed (weight 0.1).
+		// After 40 frames less than 2% of the previous timing remains. Compare the entire
+		// shadow workload, since drawing both sets also has to cull the static groups.
+		constexpr uint32_t window = 40;
+		auto& trial = m_ShadowDrawTrial;
+		if (!m_DynamicShadowCullDrawCount || trial.Frames >= 2 * window)
+			return;
+		const auto* draw = FindPassProfile("ShadowMapPass");
+		const auto* cull = FindPassProfile("ShadowMeshCullingPass");
+		if (!draw || !cull || !draw->GPUActive || !cull->GPUActive || draw->GPUTime <= 0.0f || cull->GPUTime <= 0.0f)
+			return;
+		const float elapsed = draw->GPUTime + cull->GPUTime;
+		if (++trial.Frames == window)
+		{
+			trial.CachedMs = elapsed;
+			trial.Combined = true;
+		}
+		else if (trial.Frames == 2 * window)
+		{
+			trial.Combined = elapsed < trial.CachedMs;
+		}
+	}
+
 	void SceneRenderer::ShadowMapPass()
 	{
 		ScopedCPUProfile cpuProfile(*this, "ShadowMapPass");
@@ -9017,9 +9346,9 @@ namespace Lux {
 				Renderer::EndRenderPass(m_CommandBuffer);
 			}
 			m_DirectionalShadowMapCacheValid = true;
-			m_StaticShadowMapCacheValid = true;
-			m_StaticShadowCacheImageStale = false;
-			m_ShadowMapHoldsStaticOnly = true;
+			m_StaticShadowValidCascades = ~0u;
+			m_StaticShadowCacheStaleCascades = 0;
+			m_ShadowMapStaticOnlyCascades = ~0u;
 			m_DirectionalShadowMapNeedsRender = false;
 			return;
 		}
@@ -9030,6 +9359,12 @@ namespace Lux {
 		BeginProfiledGPU("ShadowMapPass");
 		const MeshPassState& shadowPass = GetMeshPass(MeshPassType::ShadowDepth);
 		const uint32_t activeShadowCascadeCount = SanitizeActiveShadowCascadeCount(m_Options.ActiveShadowCascadeCount);
+		{
+			uint32_t mergedCount = 0;
+			for (uint32_t cascade = 0; cascade < activeShadowCascadeCount; cascade++)
+				mergedCount += m_MergedPasses[MergedCascade0 + cascade].Count;
+			DispatchMergedDraws(m_MergedPasses[MergedCascade0].First, mergedCount);
+		}
 
 		auto hasShadowCasters = [&](bool staticCasters)
 		{
@@ -9067,14 +9402,23 @@ namespace Lux {
 
 		// `openPass` is the cascade pass the draws record into; alpha-masked casters switch to the
 		// masked pipeline inside it, and back. Draws sort by pipeline, so that is one switch each way.
+		const bool redrawTogether = m_ShadowDrawTrial.Combined;
+		const bool meshlets = UsesMeshlets();
 		auto drawShadowCasters = [&](const Ref<RenderPass>& openPass, uint32_t cascade, bool staticCasters)
 		{
 			bool drewCaster = false;
-			bool maskedPipeline = false;
+			const RenderPass* bound = openPass.Raw();
+			auto usePass = [&](const Ref<RenderPass>& pass)
+			{
+				if (bound == pass.Raw())
+					return;
+				bound = pass.Raw();
+				Renderer::SwitchRenderPassPipeline(m_CommandBuffer, pass);
+			};
 
 			for (const MeshKey& key : shadowPass.DrawOrder)
 			{
-				if (key.StaticShadowCaster != staticCasters)
+				if (!redrawTogether && key.StaticShadowCaster != staticCasters)
 					continue;
 
 				const auto drawIt = shadowPass.DrawList.find(key);
@@ -9083,18 +9427,25 @@ namespace Lux {
 				if (it == m_ShadowMeshTransformMap.end()) continue;
 
 				const auto& cascadeTmd = it->second.Cascades[cascade];
-				if (!HasShadowCasterCandidates(key, cascadeTmd)) continue;
+				if (cascadeTmd.Merged || !HasShadowCasterCandidates(key, cascadeTmd)) continue;
 
-				if (key.AlphaMasked != maskedPipeline)
+				if (meshlets)
 				{
-					maskedPipeline = key.AlphaMasked;
-					Renderer::SwitchRenderPassPipeline(m_CommandBuffer, maskedPipeline ? m_ShadowMapMaskedPass : openPass);
+					const Ref<RenderPass>& pass = m_ShadowMeshletPasses[0][key.AlphaMasked ? 1 : 0];
+					usePass(pass);
+					StaticDrawCommand drawCmd = drawIt->second;
+					const bool indirect = cascadeTmd.IndirectDrawOffsetBytes != std::numeric_limits<uint32_t>::max();
+					drawCmd.InstanceCount = indirect ? cascadeTmd.VisibleInstanceCount : (uint32_t)cascadeTmd.ObjectIndices.size();
+					DrawMeshletBucket(pass->GetPipeline(), drawCmd, MeshDrawParams(cascadeTmd), indirect, cascade);
+					drewCaster = true;
+					continue;
 				}
+				usePass(key.AlphaMasked ? m_ShadowMapMaskedPass : openPass);
 
-				// A shadow cull group's draw is indirect: the GPU wrote its instances and count.
+				// A shadow cull group's (or GPU-culled skinned) draw is indirect: the GPU wrote its instances and count.
 				StaticDrawCommand drawCmd = drawIt->second;
 				drawCmd.InstanceCount = (uint32_t)cascadeTmd.ObjectIndices.size();
-				const bool indirect = key.GPUCullGroup;
+				const bool indirect = cascadeTmd.IndirectDrawOffsetBytes != std::numeric_limits<uint32_t>::max();
 
 				const MeshDrawParams params(cascadeTmd);
 				Ref<SceneRenderer> instance = this;
@@ -9105,40 +9456,77 @@ namespace Lux {
 				drewCaster = true;
 			}
 
+			for (const MergedBatch& batch : m_MergedPasses[MergedCascade0 + cascade].Batches)
+			{
+				if (!redrawTogether && ((batch.Variant & 2u) != 0) != staticCasters)
+					continue;
+				usePass((batch.Variant & 1u) != 0 ? m_ShadowMapMaskedPass : openPass);
+				DrawMergedBatch(batch, cascade);
+				drewCaster = true;
+			}
+
 			return drewCaster;
 		};
 
 		// Without dynamic casters the static casters render straight into the shadow map, and the copy is
-		// skipped; the cache image is only needed once dynamic casters must be redrawn over a clean base.
+		// skipped; a cache layer is only needed once dynamic casters must be redrawn over a clean base.
+		// Only the cascades that were refitted, or lost their casters, are rendered again.
+		const uint32_t activeCascades = GetActiveShadowCascadeMask();
+		const uint32_t invalidCascades = activeCascades & ~m_StaticShadowValidCascades;
 		const bool hasDynamicCasters = hasShadowCasters(false);
-		if (!m_StaticShadowMapCacheValid)
+		auto renderClearedCascades = [&](const std::array<Ref<RenderPass>, ShadowCascadeCount>& passes, uint32_t cascades)
 		{
-			const auto& staticPasses = hasDynamicCasters ? m_ShadowMapStaticCachePasses : m_ShadowMapPasses;
 			for (uint32_t cascade = 0; cascade < activeShadowCascadeCount; cascade++)
 			{
-				Renderer::BeginRenderPass(m_CommandBuffer, staticPasses[cascade], /*explicitClear=*/true);
-				drawShadowCasters(staticPasses[cascade], cascade, true);
+				if ((cascades & (1u << cascade)) == 0)
+					continue;
+				Renderer::BeginRenderPass(m_CommandBuffer, passes[cascade], /*explicitClear=*/true);
+				drawShadowCasters(passes[cascade], cascade, true);
 				Renderer::EndRenderPass(m_CommandBuffer);
 			}
-			m_StaticShadowMapCacheValid = true;
-			m_StaticShadowCacheImageStale = !hasDynamicCasters;
-			m_ShadowMapHoldsStaticOnly = !hasDynamicCasters;
-		}
+		};
 
-		if (m_StaticShadowCacheImageStale && hasDynamicCasters)
+		if (redrawTogether)
 		{
-			// The shadow map holds exactly the static depth: keep it in the cache, then draw over it.
-			Renderer::CopyImage(m_CommandBuffer, m_ShadowMapImage, m_ShadowMapStaticCacheImage);
-			m_StaticShadowCacheImageStale = false;
+			// Clear and draw both sets in the same pass. The resulting depth includes
+			// moving objects, so the first settled frame must rebuild the static layers.
+			BeginProfiledGPU("ShadowDrawCombined");
+			renderClearedCascades(m_ShadowMapPasses, activeCascades);
+			EndProfiledGPU();
+			InvalidateStaticShadowCascades(activeCascades);
+			EndProfiledGPU();
+			m_DirectionalShadowMapCacheValid = true;
+			m_DirectionalShadowMapNeedsRender = false;
+			return;
 		}
-		else if (!m_ShadowMapHoldsStaticOnly)
-		{
-			Renderer::CopyImage(m_CommandBuffer, m_ShadowMapStaticCacheImage, m_ShadowMapImage);
-		}
-		m_ShadowMapHoldsStaticOnly = !hasDynamicCasters;
 
 		if (hasDynamicCasters)
 		{
+			// Those layers of the map hold exactly the static depth: keep it, then draw over it.
+			if (const uint32_t stale = activeCascades & m_StaticShadowValidCascades & m_StaticShadowCacheStaleCascades)
+				Renderer::CopyImage(m_CommandBuffer, m_ShadowMapImage, m_ShadowMapStaticCacheImage, stale);
+			renderClearedCascades(m_ShadowMapStaticCachePasses, invalidCascades);
+			m_StaticShadowCacheStaleCascades &= ~activeCascades;
+			if (const uint32_t restore = activeCascades & ~m_ShadowMapStaticOnlyCascades)
+			{
+				BeginProfiledGPU("ShadowRestoreDepth");
+				Renderer::CopyImage(m_CommandBuffer, m_ShadowMapStaticCacheImage, m_ShadowMapImage, restore);
+				EndProfiledGPU();
+			}
+		}
+		else
+		{
+			if (const uint32_t restore = activeCascades & m_StaticShadowValidCascades & ~m_ShadowMapStaticOnlyCascades)
+				Renderer::CopyImage(m_CommandBuffer, m_ShadowMapStaticCacheImage, m_ShadowMapImage, restore);
+			renderClearedCascades(m_ShadowMapPasses, invalidCascades);
+			m_StaticShadowCacheStaleCascades |= invalidCascades;
+		}
+		m_StaticShadowValidCascades |= activeCascades;
+		m_ShadowMapStaticOnlyCascades |= activeCascades;
+
+		if (hasDynamicCasters)
+		{
+			BeginProfiledGPU("ShadowDrawMoving");
 			for (uint32_t cascade = 0; cascade < activeShadowCascadeCount; cascade++)
 			{
 				if (!hasShadowCastersForCascade(cascade, false))
@@ -9146,7 +9534,9 @@ namespace Lux {
 				Renderer::BeginRenderPass(m_CommandBuffer, m_ShadowMapDynamicPasses[cascade], /*explicitClear=*/false);
 				drawShadowCasters(m_ShadowMapDynamicPasses[cascade], cascade, false);
 				Renderer::EndRenderPass(m_CommandBuffer);
+				m_ShadowMapStaticOnlyCascades &= ~(1u << cascade);
 			}
+			EndProfiledGPU();
 		}
 
 		EndProfiledGPU();
@@ -9183,6 +9573,7 @@ namespace Lux {
 		const uint32_t tileSize = m_SpotShadowTileSize;
 		const uint32_t atlasSize = m_SpotShadowMapSize;
 		const MeshPassState& shadowPass = GetMeshPass(MeshPassType::ShadowDepth);
+		DispatchMergedDraws(m_MergedPasses[MergedSpotShadow].First, m_MergedPasses[MergedSpotShadow].Count);
 
 		auto hasShadowCasters = [&](bool staticCasters)
 		{
@@ -9199,9 +9590,17 @@ namespace Lux {
 		};
 
 		// As the directional cascades: alpha-masked casters switch to the masked pipeline inside
-		// `openPass` and back. `maskedPipeline` is what the pass has bound, across the atlas tiles.
-		auto drawSpotShadowCasters = [&](const Ref<RenderPass>& openPass, bool& maskedPipeline, uint32_t shadowIndex, bool staticCasters)
+		// `openPass` and back. `bound` is the pass whose pipeline is bound, across the atlas tiles.
+		const bool meshlets = UsesMeshlets();
+		auto drawSpotShadowCasters = [&](const Ref<RenderPass>& openPass, const RenderPass*& bound, uint32_t shadowIndex, bool staticCasters)
 		{
+			auto usePass = [&](const Ref<RenderPass>& pass)
+			{
+				if (bound == pass.Raw())
+					return;
+				bound = pass.Raw();
+				Renderer::SwitchRenderPassPipeline(m_CommandBuffer, pass);
+			};
 			for (const MeshKey& key : shadowPass.DrawOrder)
 			{
 				if (key.StaticShadowCaster != staticCasters)
@@ -9212,17 +9611,23 @@ namespace Lux {
 				auto it = m_ShadowMeshTransformMap.find(key);
 				if (it == m_ShadowMeshTransformMap.end()) continue;
 				const auto& spotTmd = it->second.Spot;
-				if (!HasShadowCasterCandidates(key, spotTmd)) continue;
+				if (spotTmd.Merged || !HasShadowCasterCandidates(key, spotTmd)) continue;
 
-				if (key.AlphaMasked != maskedPipeline)
+				if (meshlets)
 				{
-					maskedPipeline = key.AlphaMasked;
-					Renderer::SwitchRenderPassPipeline(m_CommandBuffer, maskedPipeline ? m_SpotShadowMaskedPass : openPass);
+					const Ref<RenderPass>& pass = m_ShadowMeshletPasses[1][key.AlphaMasked ? 1 : 0];
+					usePass(pass);
+					StaticDrawCommand drawCmd = drawIt->second;
+					const bool indirect = spotTmd.IndirectDrawOffsetBytes != std::numeric_limits<uint32_t>::max();
+					drawCmd.InstanceCount = indirect ? spotTmd.VisibleInstanceCount : (uint32_t)spotTmd.ObjectIndices.size();
+					DrawMeshletBucket(pass->GetPipeline(), drawCmd, MeshDrawParams(spotTmd), indirect, shadowIndex);
+					continue;
 				}
+				usePass(key.AlphaMasked ? m_SpotShadowMaskedPass : openPass);
 
 				StaticDrawCommand drawCmd = drawIt->second;
 				drawCmd.InstanceCount = (uint32_t)spotTmd.ObjectIndices.size();
-				const bool indirect = key.GPUCullGroup;
+				const bool indirect = spotTmd.IndirectDrawOffsetBytes != std::numeric_limits<uint32_t>::max();
 
 				const MeshDrawParams params(spotTmd);
 				Ref<SceneRenderer> instance = this;
@@ -9231,17 +9636,25 @@ namespace Lux {
 						instance->m_CommandBuffer, drawCmd, params, /*bindMaterial=*/false, shadowIndex, /*useVisibleObjectIndexes=*/false, indirect);
 					});
 			}
+
+			for (const MergedBatch& batch : m_MergedPasses[MergedSpotShadow].Batches)
+			{
+				if (((batch.Variant & 2u) != 0) != staticCasters)
+					continue;
+				usePass((batch.Variant & 1u) != 0 ? m_SpotShadowMaskedPass : openPass);
+				DrawMergedBatch(batch, shadowIndex);
+			}
 		};
 
 		auto drawSpotAtlas = [&](const Ref<RenderPass>& openPass, bool staticCasters)
 		{
-			bool maskedPipeline = false;
+			const RenderPass* bound = openPass.Raw();
 			for (uint32_t shadowIndex = 0; shadowIndex < m_SpotShadowCount; shadowIndex++)
 			{
 				const uint32_t tileX = shadowIndex % tilesPerRow;
 				const uint32_t tileY = shadowIndex / tilesPerRow;
 				Renderer::SetViewport(m_CommandBuffer, tileX * tileSize, tileY * tileSize, tileSize, tileSize);
-				drawSpotShadowCasters(openPass, maskedPipeline, shadowIndex, staticCasters);
+				drawSpotShadowCasters(openPass, bound, shadowIndex, staticCasters);
 			}
 
 			Renderer::SetViewport(m_CommandBuffer, 0, 0, atlasSize, atlasSize);
@@ -9283,10 +9696,16 @@ namespace Lux {
 		m_SpotShadowMapNeedsRender = false;
 	}
 
+	bool SceneRenderer::UsesMeshlets() const
+	{
+		return m_Options.EnableMeshShaders && m_SkinnedMeshes.empty() && m_MergedPasses[MergedPreDepth].Count == 0
+			&& m_PreDepthMeshletPass && m_PreDepthMeshletPipeline && m_PreDepthMeshletPipeline->IsMeshletPipeline()
+			&& m_GeometryMeshletPass && m_GeometryMeshletPipelines[0]->IsMeshletPipeline();
+	}
+
 	void SceneRenderer::PreDepthPass()
 	{
-		// The meshlet prepass reads each mesh's own vertices, so a frame with skinned meshes uses the classic one.
-		if (m_Options.EnableMeshShaders && m_SkinnedMeshes.empty() && m_PreDepthMeshletPass && m_PreDepthMeshletPipeline && m_PreDepthMeshletPipeline->IsMeshletPipeline())
+		if (UsesMeshlets())
 		{
 			PreDepthMeshletPass();
 			return;
@@ -9294,6 +9713,7 @@ namespace Lux {
 
 		ScopedCPUProfile cpuProfile(*this, "PreDepthPass");
 		BeginProfiledGPU("PreDepthPass");
+		DispatchMergedDraws(m_MergedPasses[MergedPreDepth].First, m_MergedPasses[MergedPreDepth].Count);
 
 		Renderer::BeginRenderPass(m_CommandBuffer, m_PreDepthPass, /*explicitClear=*/true);
 
@@ -9303,29 +9723,32 @@ namespace Lux {
 		bool twoSidedPipeline = false;
 		bool maskedPipeline = false;
 		bool mirroredPipeline = false;
+		auto usePipeline = [&](bool twoSided, bool masked, bool mirrored)
+		{
+			if (twoSided == twoSidedPipeline && masked == maskedPipeline && mirrored == mirroredPipeline)
+				return;
+			twoSidedPipeline = twoSided;
+			maskedPipeline = masked;
+			mirroredPipeline = mirrored;
+			const Ref<Pipeline> twoSidedVariant = maskedPipeline ? m_PreDepthMaskedTwoSidedPipeline : m_PreDepthTwoSidedPipeline;
+			const Ref<Pipeline> mirroredVariant = maskedPipeline ? m_PreDepthMaskedMirroredPipeline : m_PreDepthMirroredPipeline;
+			Renderer::SwitchRenderPassPipeline(m_CommandBuffer, maskedPipeline ? m_PreDepthMaskedPass : m_PreDepthPass,
+				twoSidedPipeline ? twoSidedVariant : (mirroredPipeline ? mirroredVariant : nullptr));
+		};
 		for (const MeshKey& key : depthPass.DrawOrder)
 		{
 			const auto drawIt = depthPass.DrawList.find(key);
 			if (drawIt == depthPass.DrawList.end()) continue;
 			auto it = m_MeshTransformMap.find(key);
-			if (it == m_MeshTransformMap.end()) continue;
+			if (it == m_MeshTransformMap.end() || it->second.EarlyMerged) continue;
 
-			if (key.TwoSided != twoSidedPipeline || key.AlphaMasked != maskedPipeline || key.Mirrored != mirroredPipeline)
-			{
-				twoSidedPipeline = key.TwoSided;
-				maskedPipeline = key.AlphaMasked;
-				mirroredPipeline = key.Mirrored;
-				const Ref<Pipeline> twoSidedVariant = maskedPipeline ? m_PreDepthMaskedTwoSidedPipeline : m_PreDepthTwoSidedPipeline;
-				const Ref<Pipeline> mirroredVariant = maskedPipeline ? m_PreDepthMaskedMirroredPipeline : m_PreDepthMirroredPipeline;
-				Renderer::SwitchRenderPassPipeline(m_CommandBuffer, maskedPipeline ? m_PreDepthMaskedPass : m_PreDepthPass,
-					twoSidedPipeline ? twoSidedVariant : (mirroredPipeline ? mirroredVariant : nullptr));
-			}
+			usePipeline(key.TwoSided, key.AlphaMasked, key.Mirrored);
 
 			StaticDrawCommand drawCmd = drawIt->second;
 
 			// A cull-group draw takes the early cull's instances (frustum and GPU-chosen LOD), indirect;
 			// a CPU-bucketed draw takes all its instances.
-			const bool earlyCulled = key.GPUCullGroup && it->second.EarlyIndirectDrawOffsetBytes != std::numeric_limits<uint32_t>::max();
+			const bool earlyCulled = it->second.EarlyIndirectDrawOffsetBytes != std::numeric_limits<uint32_t>::max();
 			const MeshDrawParams params = earlyCulled ? MeshDrawParams::EarlyCull(it->second) : MeshDrawParams(it->second);
 
 			Ref<SceneRenderer> instance = this;
@@ -9334,6 +9757,11 @@ namespace Lux {
 					instance->m_CommandBuffer, drawCmd, params, /*bindMaterial=*/false, 0, /*useVisibleObjectIndexes=*/false, /*useIndirect=*/earlyCulled);
 				});
 		}
+		for (const MergedBatch& batch : m_MergedPasses[MergedPreDepth].Batches)
+		{
+			usePipeline((batch.Variant & 2u) != 0, (batch.Variant & 1u) != 0, (batch.Variant & 4u) != 0);
+			DrawMergedBatch(batch, 0);
+		}
 
 		Renderer::EndRenderPass(m_CommandBuffer);
 		Renderer::EndGPUPerfMarker(m_CommandBuffer);
@@ -9341,6 +9769,7 @@ namespace Lux {
 
 	void SceneRenderer::PreDepthMeshletPass()
 	{
+		[[maybe_unused]] static const bool s_Logged = (LUX_CORE_INFO_TAG("Renderer", "Mesh shaders: drawing with meshlets"), true);
 		ScopedCPUProfile cpuProfile(*this, "PreDepthPass");
 		BeginProfiledGPU("PreDepthPass");
 
@@ -9377,12 +9806,12 @@ namespace Lux {
 					: (mirroredPipeline ? m_PreDepthMeshletMirroredPipeline : nullptr));
 			}
 
-			const MeshDrawParams params(it->second);
+			const bool early = key.GPUCullGroup && it->second.EarlyIndirectDrawOffsetBytes != ~0u;
+			const MeshDrawParams params = early ? MeshDrawParams::EarlyCull(it->second) : MeshDrawParams(it->second);
 			StaticDrawCommand drawCmd = drawIt->second;
-
-			Renderer::Submit([instance, drawCmd, params]() mutable {
-				instance->RT_DrawStaticMeshMeshlets(instance->m_CommandBuffer, drawCmd, params);
-				});
+			if (early)
+				drawCmd.InstanceCount = params.VisibleInstanceCount;
+			DrawMeshletBucket(m_PreDepthMeshletPipeline, drawCmd, params, early);
 		}
 
 		Renderer::Submit([instance]() mutable {
@@ -9392,7 +9821,28 @@ namespace Lux {
 		Renderer::EndGPUPerfMarker(m_CommandBuffer);
 	}
 
-	void SceneRenderer::RT_DrawStaticMeshMeshlets(Ref<RenderCommandBuffer> cmd, const StaticDrawCommand& dc, MeshDrawParams params)
+	void SceneRenderer::DrawMeshletBucket(const Ref<Pipeline>& pipeline, const StaticDrawCommand& drawCmd, const MeshDrawParams& params, bool indirect, uint32_t lightIndex)
+	{
+		Ref<SceneRenderer> instance = this;
+		Renderer::Submit([instance, shader = Ref<RHIShader>(pipeline->GetShader()), dc = drawCmd, params, indirect, lightIndex]() mutable
+		{
+			MeshDrawParams range = params;
+			if (!indirect)
+				range.IndirectDrawOffsetBytes = ~0u;
+
+			// Task dispatches consume one compacted range per LOD.
+			for (uint32_t i = 0; i < params.IndirectCount; ++i)
+			{
+				instance->RT_DrawStaticMeshMeshlets(*shader, dc, range, lightIndex);
+				++dc.LODIndex;
+				range.ObjectIndexBase += dc.InstanceCount;
+				if (indirect)
+					range.IndirectDrawOffsetBytes += sizeof(DrawIndexedIndirectCommand);
+			}
+		});
+	}
+
+	void SceneRenderer::RT_DrawStaticMeshMeshlets(const RHIShader& shader, const StaticDrawCommand& dc, const MeshDrawParams& params, uint32_t lightIndex)
 	{
 		Ref<MeshSource> meshSource = dc.MeshSource;
 		if (!meshSource || dc.SubmeshIndex >= meshSource->GetSubmeshes().size())
@@ -9405,25 +9855,29 @@ namespace Lux {
 			return; // still streaming, or built before meshlet support was known
 
 		// Empty while the meshlet buffers stream in, or when the set cannot be built (logged once).
-		Ref<RHIShader> shader = Ref<RHIShader>(m_PreDepthMeshletPipeline->GetShader());
-		const BoundDescriptorSet meshletSet = meshSource->RT_GetOrCreateMeshletSet(*shader);
+		const BoundDescriptorSet meshletSet = meshSource->RT_GetOrCreateMeshletSet(shader);
 		if (!meshletSet.Set)
 			return;
 
-		struct MeshletPushConstants
+		struct MeshletPushConstants // MeshletTask.glslh; the light index for the shadow shaders only
 		{
 			uint32_t ObjectIndexBase = 0;
 			uint32_t MeshletOffset = 0;
 			uint32_t MeshletCount = 0;
-			uint32_t _pad0 = 0;
+			uint32_t CountWord = ~0u;
+			uint32_t LightIndex = 0;
 		} pushConstants;
 		pushConstants.ObjectIndexBase = params.ObjectIndexBase;
 		pushConstants.MeshletOffset = lod.MeshletOffset;
 		pushConstants.MeshletCount = lod.MeshletCount;
+		if (params.IndirectDrawOffsetBytes != ~0u)
+			pushConstants.CountWord = params.IndirectDrawOffsetBytes / sizeof(uint32_t) + 1u;
+		pushConstants.LightIndex = lightIndex;
+		const uint32_t pushSize = static_cast<uint32_t>(lightIndex == NoMeshletLight ? offsetof(MeshletPushConstants, LightIndex) : sizeof(MeshletPushConstants));
 
 		// One task workgroup culls 32 meshlets; Y = instance index.
 		const glm::uvec3 groups = { DivideRoundUp(lod.MeshletCount, 32u), dc.InstanceCount, 1 };
-		Renderer::RT_DrawMeshTasks(*cmd, meshletSet, &pushConstants, sizeof(pushConstants), groups);
+		Renderer::RT_DrawMeshTasks(*m_CommandBuffer, meshletSet, &pushConstants, pushSize, groups);
 	}
 
 	void SceneRenderer::HZBCompute()
@@ -9599,7 +10053,7 @@ namespace Lux {
 		// When async, this records onto the compute-queue command buffer (submitted
 		// separately in FlushDrawList); the GPU perf markers/timer queries target the
 		// graphics command buffer, so skip them on the async path.
-		const bool async = m_Options.EnableAsyncCompute;
+		const bool async = m_Options.EnableAsyncCompute && m_ComputeCommandBuffer;
 		Ref<RenderCommandBuffer> cb = async ? m_ComputeCommandBuffer : m_CommandBuffer;
 
 		if (!async) BeginProfiledGPU("ClusterBuildPass");
@@ -9617,7 +10071,7 @@ namespace Lux {
 			return;
 
 		// When async, record onto the compute-queue command buffer (see ClusterBuildPass).
-		const bool async = m_Options.EnableAsyncCompute;
+		const bool async = m_Options.EnableAsyncCompute && m_ComputeCommandBuffer;
 		Ref<RenderCommandBuffer> cb = async ? m_ComputeCommandBuffer : m_CommandBuffer;
 
 		// With no local lights, skip the cull dispatch entirely: zero-fill the
@@ -9786,9 +10240,9 @@ namespace Lux {
 	};
 	static_assert(sizeof(SkinningPushConstants) == 16, "Skinning.glsl push constants");
 
-	uint32_t SceneRenderer::GetSkinnedVertexBase(const StaticMeshRenderProxy& proxy, const Ref<MeshSource>& meshSource)
+	uint32_t SceneRenderer::GetSkinnedMeshIndex(const StaticMeshRenderProxy& proxy, const Ref<MeshSource>& meshSource)
 	{
-		if (const auto it = m_SkinnedOutputBase.find(proxy.PrimitiveID); it != m_SkinnedOutputBase.end())
+		if (const auto it = m_SkinnedMeshIndex.find(proxy.PrimitiveID); it != m_SkinnedMeshIndex.end())
 			return it->second;
 
 		SkinnedMeshFrame frame;
@@ -9798,9 +10252,10 @@ namespace Lux {
 		frame.OutputBase = m_SkinnedVertexTotal;
 		m_SkinPaletteData.insert(m_SkinPaletteData.end(), proxy.SkinPalette.begin(), proxy.SkinPalette.end());
 		m_SkinnedVertexTotal += frame.VertexCount;
+		const uint32_t index = (uint32_t)m_SkinnedMeshes.size();
 		m_SkinnedMeshes.push_back(frame);
-		m_SkinnedOutputBase.emplace(proxy.PrimitiveID, frame.OutputBase);
-		return frame.OutputBase;
+		m_SkinnedMeshIndex.emplace(proxy.PrimitiveID, index);
+		return index;
 	}
 
 	Ref<ComputePass> SceneRenderer::GetSkinMeshPass(const Ref<MeshSource>& meshSource)
@@ -9838,8 +10293,19 @@ namespace Lux {
 			return;
 
 		BeginProfiledGPU("SkinningPass");
-		for (const SkinnedMeshFrame& skinned : m_SkinnedMeshes)
+		const bool gpuCulled = !m_SkinnedCullData.empty();
+		if (gpuCulled)
 		{
+			[[maybe_unused]] static const bool s_Logged = (LUX_CORE_INFO_TAG("Renderer", "GPU animated culling: {} records", m_SkinnedCullConstants.RecordCount), true);
+			Renderer::BeginComputePass(m_CommandBuffer, m_SkinnedCullingPass);
+			Renderer::DispatchCompute(m_CommandBuffer, m_SkinnedCullingPass, nullptr, { (m_SkinnedCullConstants.RecordCount + 63) / 64, 1, 1 },
+				Buffer(&m_SkinnedCullConstants, sizeof(m_SkinnedCullConstants)));
+			m_SkinnedCullingPass->GetPipeline()->BufferMemoryBarrier(m_CommandBuffer, m_SBSIndirectDrawCommands, PipelineStage::ComputeShader, ResourceAccessFlags::ShaderWrite, PipelineStage::DrawIndirect, ResourceAccessFlags::IndirectCommandRead);
+			Renderer::EndComputePass(m_CommandBuffer, m_SkinnedCullingPass);
+		}
+		for (size_t meshIndex = 0; meshIndex < m_SkinnedMeshes.size(); meshIndex++)
+		{
+			const SkinnedMeshFrame& skinned = m_SkinnedMeshes[meshIndex];
 			const Ref<ComputePass> pass = GetSkinMeshPass(skinned.Mesh);
 			if (!pass || skinned.VertexCount == 0)
 				continue;
@@ -9849,7 +10315,10 @@ namespace Lux {
 			constants.PaletteBase = skinned.PaletteBase;
 			constants.OutputBase = skinned.OutputBase;
 			Renderer::BeginComputePass(m_CommandBuffer, pass);
-			Renderer::DispatchCompute(m_CommandBuffer, pass, nullptr, { (skinned.VertexCount + 63) / 64, 1, 1 }, Buffer(&constants, sizeof(constants)));
+			if (gpuCulled)
+				Renderer::DispatchComputeIndirect(m_CommandBuffer, pass, m_SBSSkinnedDispatchArgs, meshIndex * sizeof(glm::uvec4), Buffer(&constants, sizeof(constants)));
+			else
+				Renderer::DispatchCompute(m_CommandBuffer, pass, nullptr, { (skinned.VertexCount + 63) / 64, 1, 1 }, Buffer(&constants, sizeof(constants)));
 			Renderer::EndComputePass(m_CommandBuffer, pass);
 		}
 		Renderer::EndGPUPerfMarker(m_CommandBuffer);
@@ -9902,9 +10371,10 @@ namespace Lux {
 	void SceneRenderer::ShadowMeshCullingPass()
 	{
 		ScopedCPUProfile cpuProfile(*this, "ShadowMeshCullingPass");
-		// The groups hold static casters: only a static cache about to re-render reads this frame's lists.
-		if (!m_UseGPUCullGroups || !m_ShadowCullingPass || m_ShadowCullDrawCount == 0
-			|| (m_StaticShadowMapCacheValid && m_StaticSpotShadowMapCacheValid))
+		// Moving groups need fresh lists even on a static cache hit.
+		const bool staticCached = !m_ShadowDrawTrial.Combined && AreStaticShadowCascadesValid() && m_StaticSpotShadowMapCacheValid;
+		const uint32_t drawCount = staticCached ? m_DynamicShadowCullDrawCount : m_ShadowCullDrawCount;
+		if (!m_UseGPUCullGroups || !m_ShadowCullingPass || drawCount == 0)
 			return;
 
 		// ShadowCulling.glsl's push constants.
@@ -9924,7 +10394,7 @@ namespace Lux {
 
 		const ShadowCullCameraState cameraState = GetShadowCullCameraState();
 		pushConstants.CameraPositionAndLODScale = glm::vec4(cameraState.CameraPosition, cameraState.LODDistanceScale);
-		pushConstants.DrawCount = m_ShadowCullDrawCount;
+		pushConstants.DrawCount = drawCount;
 		pushConstants.RecordBase = m_ShadowCullRecordBase;
 		pushConstants.FrustumBase = m_ShadowCullFrustumBase;
 		pushConstants.CascadeCount = m_ShadowCascadeFrustumCount;
@@ -9936,11 +10406,299 @@ namespace Lux {
 		m_ShadowCullDispatched = true;
 		BeginProfiledGPU("ShadowMeshCullingPass");
 		Renderer::BeginComputePass(m_CommandBuffer, m_ShadowCullingPass);
-		Renderer::DispatchCompute(m_CommandBuffer, m_ShadowCullingPass, nullptr, { m_ShadowCullDrawCount, 1, 1 }, Buffer(&pushConstants, sizeof(pushConstants)));
+		Renderer::DispatchCompute(m_CommandBuffer, m_ShadowCullingPass, nullptr, { drawCount, 1, 1 }, Buffer(&pushConstants, sizeof(pushConstants)));
 		m_ShadowCullingPass->GetPipeline()->BufferMemoryBarrier(m_CommandBuffer, m_SBSObjectIndexes, ResourceAccessFlags::ShaderWrite, ResourceAccessFlags::ShaderRead);
 		m_ShadowCullingPass->GetPipeline()->BufferMemoryBarrier(m_CommandBuffer, m_SBSIndirectDrawCommands, PipelineStage::ComputeShader, ResourceAccessFlags::ShaderWrite, PipelineStage::DrawIndirect, ResourceAccessFlags::IndirectCommandRead);
 		Renderer::EndComputePass(m_CommandBuffer, m_ShadowCullingPass);
 		Renderer::EndGPUPerfMarker(m_CommandBuffer);
+	}
+
+	void SceneRenderer::BuildSkinnedCulling(std::vector<DrawIndexedIndirectCommand>& commands)
+	{
+		m_SkinnedCullData.clear();
+		if (m_SkinnedCullRecords.empty())
+			return;
+
+		// The cascades' planes, then each spot tile's, then two uvec4 per record (SkinnedCulling.glsl).
+		std::vector<glm::uvec4> data;
+		auto pushPlanes = [&data](const Frustum& frustum)
+		{
+			for (const glm::vec4& plane : frustum.Planes)
+				data.push_back(glm::floatBitsToUint(plane));
+		};
+		for (uint32_t cascade = 0; cascade < ShadowCascadeCount; cascade++)
+			pushPlanes(m_ShadowCascadeFrustums[cascade]);
+		for (uint32_t spot = 0; spot < m_SpotShadowFrustumCount; spot++)
+			pushPlanes(m_SpotShadowFrustums[spot]);
+
+		m_SkinnedCullConstants.ViewProjection = m_SceneData.SceneCamera.Camera.GetProjectionMatrix() * m_SceneData.SceneCamera.ViewMatrix;
+		m_SkinnedCullConstants.RecordBase = (uint32_t)data.size();
+		m_SkinnedCullConstants.RecordCount = (uint32_t)m_SkinnedCullRecords.size();
+		m_SkinnedCullConstants.FrustumCullingEnabled = m_Options.EnableFrustumCulling ? 1u : 0u;
+		m_SkinnedCullConstants.ShadowCullingEnabled = m_Options.EnableShadowCulling ? 1u : 0u;
+		m_SkinnedCullConstants.CascadeCount = m_ShadowCascadeFrustumCount;
+		m_SkinnedCullConstants.SpotCount = m_SpotShadowFrustumCount;
+
+		// Six commands per bucket (the depth prepass, four cascades, the spot atlas); the cull writes their instances.
+		std::unordered_map<MeshKey, uint32_t, MeshKeyHasher> bucketCommands;
+		constexpr uint32_t targets = 2 + ShadowCascadeCount;
+		for (const SkinnedCullRecord& record : m_SkinnedCullRecords)
+		{
+			const auto prepass = m_MeshTransformMap.find(record.Key);
+			const auto shadow = record.Shadow ? m_ShadowMeshTransformMap.find(record.ShadowKey) : m_ShadowMeshTransformMap.end();
+			const uint32_t instances = prepass != m_MeshTransformMap.end() ? (uint32_t)prepass->second.ObjectIndices.size() : 1u;
+
+			const auto [bucket, added] = bucketCommands.try_emplace(record.Key, (uint32_t)commands.size());
+			const uint32_t first = bucket->second;
+			if (added)
+			{
+				const SubmeshLOD lod = m_SkinnedMeshes[record.Mesh].Mesh->GetSubmeshLOD(record.Key.SubmeshIndex, record.Key.LODIndex);
+				DrawIndexedIndirectCommand command;
+				command.IndexCount = lod.IndexCount;
+				command.InstanceCount = 0;
+				command.FirstIndex = lod.BaseIndex;
+				command.VertexOffset = (int32_t)lod.BaseVertex;
+				command.FirstInstance = 0;
+				commands.insert(commands.end(), targets, command);
+			}
+
+			const auto offset = [first](uint32_t target) { return (first + target) * (uint32_t)sizeof(DrawIndexedIndirectCommand); };
+			uint32_t mask = 1u | (record.Forced ? 0x100u : 0u);
+			if (record.Prepass && prepass != m_MeshTransformMap.end())
+			{
+				TransformMapData& tmd = prepass->second;
+				tmd.EarlyIndirectDrawOffsetBytes = offset(0);
+				tmd.EarlyObjectIndexBase = tmd.ObjectIndexBase;
+				tmd.EarlyCandidateCount = instances;
+			}
+			if (shadow != m_ShadowMeshTransformMap.end())
+			{
+				for (uint32_t cascade = 0; cascade < ShadowCascadeCount; cascade++)
+				{
+					shadow->second.Cascades[cascade].IndirectDrawOffsetBytes = offset(1 + cascade);
+					mask |= 1u << (1 + cascade);
+				}
+				shadow->second.Spot.IndirectDrawOffsetBytes = offset(1 + ShadowCascadeCount);
+				mask |= 1u << (1 + ShadowCascadeCount);
+			}
+
+			data.push_back(glm::floatBitsToUint(record.Sphere));
+			data.push_back(glm::uvec4(record.Mesh, first, instances, mask));
+		}
+
+		m_SkinnedCullData = std::move(data);
+	}
+
+	void SceneRenderer::UpdateGeometryPool()
+	{
+		std::vector<PooledMesh> meshes;
+		bool current = true;
+		auto add = [&](Ref<MeshSource> source)
+		{
+			PooledMesh mesh{ source, source->GetVertexBuffer(), source->GetAttributeBuffer(), source->GetIndexBuffer() };
+			if (!mesh.Vertices || !mesh.Attributes || !mesh.Indices || !mesh.Vertices->GetBuffer() || !mesh.Attributes->GetBuffer() || !mesh.Indices->GetBuffer())
+				return;
+			if (std::any_of(meshes.begin(), meshes.end(), [&](const PooledMesh& other) { return other.Source == source; }))
+				return;
+			const auto pooled = m_GeometryPool.find(source.Raw());
+			current &= pooled != m_GeometryPool.end() && pooled->second.Vertices == mesh.Vertices && pooled->second.Indices == mesh.Indices;
+			meshes.push_back(std::move(mesh));
+		};
+		for (auto& [key, group] : m_CullGroups)
+			add(group.MeshSource);
+		for (auto& [key, group] : m_ShadowCullGroups)
+			add(group.MeshSource);
+		if (current)
+			return;
+
+		// shortcut: the whole pool is copied again when a mesh joins it; grow in place if streaming makes this show.
+		m_GeometryPool.clear();
+		m_PendingPoolCopies.clear();
+		uint64_t vertexCount = 0, indexCount = 0;
+		for (PooledMesh& mesh : meshes)
+		{
+			mesh.VertexBase = (uint32_t)vertexCount;
+			mesh.IndexBase = (uint32_t)indexCount;
+			vertexCount += mesh.Vertices->GetSize() / sizeof(PackedVertex);
+			indexCount += mesh.Indices->GetCount();
+		}
+		if (vertexCount == 0 || indexCount == 0)
+			return;
+		m_PoolVertices = VertexBuffer::CreateCopyTarget(vertexCount * sizeof(PackedVertex));
+		m_PoolAttributes = VertexBuffer::CreateCopyTarget(vertexCount * sizeof(VertexAttributes));
+		m_PoolIndices = IndexBuffer::Create(indexCount * sizeof(uint32_t));
+		for (const PooledMesh& mesh : meshes)
+			m_GeometryPool.emplace(mesh.Source.Raw(), mesh);
+		m_PendingPoolCopies = std::move(meshes);
+		LUX_CORE_INFO_TAG("Renderer", "Merged draws: {} meshes pooled, {} vertices, {} indices", m_GeometryPool.size(), vertexCount, indexCount);
+	}
+
+	void SceneRenderer::BuildMergedDraws()
+	{
+		m_MergedEntries.clear();
+		for (MergedPass& pass : m_MergedPasses)
+		{
+			pass.Batches.clear();
+			pass.First = pass.Count = 0;
+		}
+
+		if (!m_Options.EnableMergedDraws || !m_UseGPUCullGroups || !m_CullGroupsSubmitted || !m_MergeDrawsPass || RHIDevice::MaxIndirectDraws() < 2)
+		{
+			m_GeometryPool.clear();
+			m_PendingPoolCopies.clear();
+			m_PoolVertices = nullptr;
+			m_PoolAttributes = nullptr;
+			m_PoolIndices = nullptr;
+			return;
+		}
+		UpdateGeometryPool();
+
+		// Adds a bucket's commands (one per LOD when batched) to a variant; false leaves it to draw on its own.
+		auto add = [this](uint32_t variant, const StaticDrawCommand& dc, uint32_t argsOffsetBytes, uint32_t commandCount, uint32_t instanceBase)
+		{
+			const auto mesh = m_GeometryPool.find(dc.MeshSource.Raw());
+			if (mesh == m_GeometryPool.end() || argsOffsetBytes == std::numeric_limits<uint32_t>::max()
+				|| dc.SkinnedVertexBase != StaticDrawCommand::NoSkinnedVertices)
+				return false;
+			for (uint32_t i = 0; i < commandCount; i++)
+				m_MergedVariantScratch[variant].push_back({ argsOffsetBytes / (uint32_t)sizeof(DrawIndexedIndirectCommand) + i,
+					mesh->second.IndexBase, mesh->second.VertexBase, instanceBase });
+			return true;
+		};
+		auto close = [this](uint32_t passIndex)
+		{
+			MergedPass& pass = m_MergedPasses[passIndex];
+			pass.First = (uint32_t)m_MergedEntries.size();
+			for (uint32_t variant = 0; variant < (uint32_t)m_MergedVariantScratch.size(); variant++)
+			{
+				std::vector<MergedDrawEntry>& entries = m_MergedVariantScratch[variant];
+				if (entries.empty())
+					continue;
+				pass.Batches.push_back({ variant, (uint32_t)m_MergedEntries.size(), (uint32_t)entries.size() });
+				m_MergedEntries.insert(m_MergedEntries.end(), entries.begin(), entries.end());
+				entries.clear();
+			}
+			pass.Count = (uint32_t)m_MergedEntries.size() - pass.First;
+		};
+		// The cull-group buckets of a main-view pass; the rest draw as usual.
+		auto forEachGroupBucket = [this](MeshPassType passType, auto&& function)
+		{
+			const MeshPassState& pass = GetMeshPass(passType);
+			for (const MeshKey& key : pass.DrawOrder)
+			{
+				if (!key.GPUCullGroup)
+					continue;
+				const auto drawIt = pass.DrawList.find(key);
+				const auto transformIt = m_MeshTransformMap.find(key);
+				if (drawIt != pass.DrawList.end() && transformIt != m_MeshTransformMap.end())
+					function(key, drawIt->second, transformIt->second);
+			}
+		};
+
+		forEachGroupBucket(MeshPassType::DepthPrepass, [&](const MeshKey& key, const StaticDrawCommand& dc, TransformMapData& tmd)
+		{
+			const uint32_t variant = (key.AlphaMasked ? 1u : 0u) | (key.TwoSided ? 2u : 0u) | (key.Mirrored ? 4u : 0u);
+			tmd.EarlyMerged = add(variant, dc, tmd.EarlyIndirectDrawOffsetBytes, tmd.IndirectCount, tmd.EarlyObjectIndexBase);
+		});
+		close(MergedPreDepth);
+		forEachGroupBucket(MeshPassType::Opaque, [&](const MeshKey& key, const StaticDrawCommand& dc, TransformMapData& tmd)
+		{
+			const uint32_t variant = (key.TwoSided ? 2u : 0u) | (key.Mirrored ? 4u : 0u);
+			tmd.Merged = add(variant, dc, tmd.IndirectDrawOffsetBytes, tmd.IndirectCount, tmd.VisibleObjectIndexBase);
+		});
+		close(MergedGBuffer);
+
+		// Shadow targets: the spot atlas, then the cascades back to back (dispatched as one range).
+		const MeshPassState& shadowPass = GetMeshPass(MeshPassType::ShadowDepth);
+		auto addShadowTarget = [&](uint32_t passIndex, auto&& target)
+		{
+			for (const MeshKey& key : shadowPass.DrawOrder)
+			{
+				if (!key.GPUCullGroup)
+					continue;
+				const auto drawIt = shadowPass.DrawList.find(key);
+				const auto transformIt = m_ShadowMeshTransformMap.find(key);
+				if (drawIt == shadowPass.DrawList.end() || transformIt == m_ShadowMeshTransformMap.end())
+					continue;
+				TransformMapData& tmd = target(transformIt->second);
+				const uint32_t variant = (key.AlphaMasked ? 1u : 0u) | (key.StaticShadowCaster ? 2u : 0u);
+				tmd.Merged = HasShadowCasterCandidates(key, tmd) && add(variant, drawIt->second, tmd.IndirectDrawOffsetBytes, tmd.IndirectCount, tmd.ObjectIndexBase);
+			}
+			close(passIndex);
+		};
+		if (m_SpotShadowCount > 0)
+			addShadowTarget(MergedSpotShadow, [](ShadowTransformMapData& data) -> TransformMapData& { return data.Spot; });
+		for (uint32_t cascade = 0; cascade < SanitizeActiveShadowCascadeCount(m_Options.ActiveShadowCascadeCount); cascade++)
+			addShadowTarget(MergedCascade0 + cascade, [cascade](ShadowTransformMapData& data) -> TransformMapData& { return data.Cascades[cascade]; });
+
+		if (m_MergedEntries.empty())
+			return;
+		Ref<SceneRenderer> instance = this;
+		Renderer::Submit([instance, entries = m_MergedEntries]() mutable
+		{
+			const uint32_t entryBytes = (uint32_t)(entries.size() * sizeof(MergedDrawEntry));
+			const uint32_t commandBytes = (uint32_t)(entries.size() * sizeof(DrawIndexedIndirectCommand));
+			if (instance->m_SBSMergedDrawEntries->RT_Get()->GetSize() < entryBytes)
+				instance->m_SBSMergedDrawEntries->Resize(entryBytes * 2u);
+			if (instance->m_SBSMergedDrawCommands->RT_Get()->GetSize() < commandBytes)
+				instance->m_SBSMergedDrawCommands->Resize(commandBytes * 2u);
+			instance->m_SBSMergedDrawEntries->RT_Get()->RT_SetData(instance->m_UploadCommandBuffer, entries.data(), entryBytes);
+		});
+	}
+
+	void SceneRenderer::DispatchMergedDraws(uint32_t first, uint32_t count)
+	{
+		if (count == 0)
+			return;
+
+		if (!m_PendingPoolCopies.empty())
+		{
+			Renderer::Submit([cmd = m_CommandBuffer, copies = std::move(m_PendingPoolCopies), vertices = m_PoolVertices,
+				attributes = m_PoolAttributes, indices = m_PoolIndices]() mutable
+			{
+				for (const PooledMesh& mesh : copies)
+				{
+					cmd->RT_CopyBuffer(vertices->GetBuffer(), (uint64_t)mesh.VertexBase * sizeof(PackedVertex), mesh.Vertices->GetBuffer(), mesh.Vertices->GetSize());
+					cmd->RT_CopyBuffer(attributes->GetBuffer(), (uint64_t)mesh.VertexBase * sizeof(VertexAttributes), mesh.Attributes->GetBuffer(), mesh.Attributes->GetSize());
+					cmd->RT_CopyBuffer(indices->GetBuffer(), (uint64_t)mesh.IndexBase * sizeof(uint32_t), mesh.Indices->GetBuffer(), mesh.Indices->GetSize());
+				}
+			});
+			m_PendingPoolCopies.clear();
+		}
+
+		const glm::uvec2 pushConstants(first, count);
+		Renderer::BeginComputePass(m_CommandBuffer, m_MergeDrawsPass);
+		Renderer::DispatchCompute(m_CommandBuffer, m_MergeDrawsPass, nullptr, { (count + 63) / 64, 1, 1 }, Buffer(&pushConstants, sizeof(pushConstants)));
+		m_MergeDrawsPass->GetPipeline()->BufferMemoryBarrier(m_CommandBuffer, m_SBSMergedDrawCommands, PipelineStage::ComputeShader, ResourceAccessFlags::ShaderWrite, PipelineStage::DrawIndirect, ResourceAccessFlags::IndirectCommandRead);
+		m_MergeDrawsPass->GetPipeline()->BufferMemoryBarrier(m_CommandBuffer, m_SBSIndirectDrawCommands, PipelineStage::ComputeShader, ResourceAccessFlags::ShaderRead, PipelineStage::DrawIndirect, ResourceAccessFlags::IndirectCommandRead);
+		Renderer::EndComputePass(m_CommandBuffer, m_MergeDrawsPass);
+	}
+
+	void SceneRenderer::DrawMergedBatch(const MergedBatch& batch, uint32_t lightIndex)
+	{
+		Ref<SceneRenderer> instance = this;
+		Renderer::Submit([instance, batch, lightIndex, vertices = m_PoolVertices, attributes = m_PoolAttributes, indices = m_PoolIndices]() mutable
+		{
+			// The commands carry each draw's object base in firstInstance.
+			MeshDrawPushConstants pushConstants{};
+			pushConstants.LightIndex = lightIndex;
+
+			Ref<StorageBuffer> arguments = instance->m_SBSMergedDrawCommands->RT_Get();
+			Renderer::IndexedDraw draw;
+			draw.Vertices = vertices.Raw();
+			draw.Attributes = attributes.Raw();
+			draw.Indices = indices.Raw();
+			draw.Constants = &pushConstants;
+			draw.ConstantsSize = sizeof(pushConstants);
+			draw.IndirectArguments = arguments.Raw();
+			const uint32_t maxDraws = RHIDevice::MaxIndirectDraws();
+			for (uint32_t first = 0; first < batch.Count; first += maxDraws)
+			{
+				draw.IndirectOffset = (uint64_t)(batch.First + first) * sizeof(DrawIndexedIndirectCommand);
+				draw.IndirectCount = std::min(maxDraws, batch.Count - first);
+				Renderer::RT_DrawIndexed(*instance->m_CommandBuffer, draw);
+			}
+		});
 	}
 
 	void SceneRenderer::SkyboxPass()
@@ -9955,8 +10713,13 @@ namespace Lux {
 		// Set on the render thread, which reads the material in Prepare / the push constants; see
 		// the environment bindings in BeginScene for the race a main-thread Set caused.
 		Renderer::Submit([material = m_SkyboxMaterial, radianceMap, lod = m_FrameEnvironment.SkyboxLod,
-			intensity = m_FrameEnvironment.EnvironmentIntensity, rotation = m_FrameEnvironment.EnvironmentRotation]() mutable
+			intensity = m_FrameEnvironment.EnvironmentIntensity, rotation = m_FrameEnvironment.EnvironmentRotation,
+			sky = m_FrameEnvironment.Environment->Sky]() mutable
 		{
+			// A blurred sky has no sharp sun in it.
+			material->Set("u_Uniforms.SunDiscRadiance", sky && lod <= 0.0f ? Environment::ClearSky::DiscRadiance : 0.0f);
+			material->Set("u_Uniforms.SunDirection", sky ? sky->SunDirection : glm::vec3(0.0f, 1.0f, 0.0f));
+			material->Set("u_Uniforms.Turbidity", sky ? sky->Turbidity : 1.0f);
 			material->Set("u_Uniforms.TextureLod", lod);
 			material->Set("u_Uniforms.Intensity", intensity);
 			material->Set("u_Uniforms.Rotation", rotation);
@@ -10010,30 +10773,50 @@ namespace Lux {
 		UpdateLightmapRects();
 		SyncRealtimeGI();
 		BeginProfiledGPU("GBufferPass");
+		DispatchMergedDraws(m_MergedPasses[MergedGBuffer].First, m_MergedPasses[MergedGBuffer].Count);
 		Renderer::BeginRenderPass(m_CommandBuffer, m_GeometryPass);
+		const bool meshlets = UsesMeshlets();
+		int boundMeshletVariant = -1;
 
 		// The same culling as the prepass, whose depth this pass tests for equality.
 		const MeshPassState& opaquePass = GetMeshPass(MeshPassType::Opaque);
 		bool twoSidedPipeline = false;
 		bool mirroredPipeline = false;
+		auto usePipeline = [&](bool twoSided, bool mirrored)
+		{
+			if (twoSided == twoSidedPipeline && mirrored == mirroredPipeline)
+				return;
+			twoSidedPipeline = twoSided;
+			mirroredPipeline = mirrored;
+			const Ref<Pipeline> mirroredVariant = twoSidedPipeline ? m_GeometryTwoSidedMirroredPipeline : m_GeometryMirroredPipeline;
+			Renderer::SwitchRenderPassPipeline(m_CommandBuffer, m_GeometryPass,
+				mirroredPipeline ? mirroredVariant : (twoSidedPipeline ? m_GeometryTwoSidedPipeline : nullptr));
+		};
 		for (const MeshKey& key : opaquePass.DrawOrder)
 		{
 			const auto drawIt = opaquePass.DrawList.find(key);
 			if (drawIt == opaquePass.DrawList.end()) continue;
 			auto it = m_MeshTransformMap.find(key);
-			if (it == m_MeshTransformMap.end()) continue;
-
-			if (key.TwoSided != twoSidedPipeline || key.Mirrored != mirroredPipeline)
-			{
-				twoSidedPipeline = key.TwoSided;
-				mirroredPipeline = key.Mirrored;
-				const Ref<Pipeline> mirroredVariant = twoSidedPipeline ? m_GeometryTwoSidedMirroredPipeline : m_GeometryMirroredPipeline;
-				Renderer::SwitchRenderPassPipeline(m_CommandBuffer, m_GeometryPass,
-					mirroredPipeline ? mirroredVariant : (twoSidedPipeline ? m_GeometryTwoSidedPipeline : nullptr));
-			}
+			if (it == m_MeshTransformMap.end() || it->second.Merged) continue;
 
 			StaticDrawCommand drawCmd = drawIt->second;
-			const MeshDrawParams params(it->second);
+			MeshDrawParams params(it->second);
+			if (meshlets)
+			{
+				const int variant = (key.TwoSided ? 1 : 0) | (key.Mirrored ? 2 : 0);
+				if (variant != boundMeshletVariant)
+				{
+					boundMeshletVariant = variant;
+					Renderer::SwitchRenderPassPipeline(m_CommandBuffer, m_GeometryMeshletPass, m_GeometryMeshletPipelines[variant]);
+				}
+				// As RT_DrawStaticMesh with the visible list: the late cull's instances, indirect when it wrote them.
+				const bool indirect = m_Options.EnableGPUDrivenRendering && params.IndirectDrawOffsetBytes != std::numeric_limits<uint32_t>::max();
+				params.ObjectIndexBase = params.VisibleObjectIndexBase;
+				drawCmd.InstanceCount = key.GPUCullGroup ? it->second.EarlyCandidateCount : indirect ? drawCmd.InstanceCount : params.VisibleInstanceCount;
+				DrawMeshletBucket(m_GeometryMeshletPipelines[variant], drawCmd, params, indirect);
+				continue;
+			}
+			usePipeline(key.TwoSided, key.Mirrored);
 
 			Ref<SceneRenderer> instance = this;
 			Renderer::Submit([instance, drawCmd, params]() mutable {
@@ -10041,15 +10824,37 @@ namespace Lux {
 					instance->m_CommandBuffer, drawCmd, params, /*bindMaterial=*/false, 0, /*useVisibleObjectIndexes=*/true, instance->m_Options.EnableGPUDrivenRendering);
 				});
 		}
+		for (const MergedBatch& batch : m_MergedPasses[MergedGBuffer].Batches)
+		{
+			usePipeline((batch.Variant & 2u) != 0, (batch.Variant & 4u) != 0);
+			DrawMergedBatch(batch, 0);
+		}
 
 		Renderer::EndRenderPass(m_CommandBuffer);
 		Renderer::EndGPUPerfMarker(m_CommandBuffer);
 	}
 
+	void SceneRenderer::JoinAsyncClusters()
+	{
+		if (!m_AsyncClustersPending)
+			return;
+		m_CommandBuffer->End();
+		m_CommandBuffer->Submit();
+		Renderer::Submit([compute = m_ComputeCommandBuffer]()
+		{
+			Renderer::QueueWaitForCommandList(GPUQueue::Graphics, GPUQueue::Compute, compute->GetLastExecutionInstance());
+		});
+		m_AsyncClustersPending = false;
+		m_CommandBuffer->Begin(/*continueFrame*/ true);
+	}
+
 	void SceneRenderer::DeferredLightingPass()
 	{
+		JoinAsyncClusters();
 		ScopedCPUProfile cpuProfile(*this, "DeferredLightingPass");
 		if (!m_DeferredLightingPass || !m_DeferredLightingMaterial)
+			return;
+		if (PathTracerCoversRaster())
 			return;
 
 		BeginProfiledGPU("DeferredLightingPass");
@@ -10157,10 +10962,10 @@ namespace Lux {
 		Renderer::EndGPUPerfMarker(m_CommandBuffer);
 	}
 
-	void SceneRenderer::SubmitParticles(const SceneRendererParticleBatch& batch)
+	int32_t SceneRenderer::SubmitParticles(const SceneRendererParticleBatch& batch, bool overlay)
 	{
-		if (batch.Instances.empty() || !m_ParticleMaterial)
-			return;
+		if ((batch.Instances.empty() && !batch.GPU) || !m_ParticleMaterial)
+			return -1;
 
 		const size_t room = c_MaxParticlesPerFrame - std::min<size_t>(m_ParticleInstances.size(), c_MaxParticlesPerFrame);
 		const size_t count = std::min(room, batch.Instances.size());
@@ -10170,14 +10975,38 @@ namespace Lux {
 				LUX_CORE_WARN_TAG("Renderer", "Particles: the frame's budget of {} particles is full; the rest are not drawn", c_MaxParticlesPerFrame);
 			m_ParticlesDropped += static_cast<uint32_t>(batch.Instances.size() - count);
 		}
-		if (count == 0)
-			return;
+		if (count == 0 && !batch.GPU)
+			return -1;
 
 		ParticleDraw draw;
+		draw.Overlay = overlay;
+		if (batch.GPU)
+		{
+			const uint32_t size = Particles::GPUHeaderSize + static_cast<uint32_t>(batch.GPU->Records.size()) * 3;
+			m_ParticleRecordsNeeded += size;
+			if (m_ParticleRecordCursor + size > m_ParticleRecordCapacity)
+			{
+				// Drawn from the next frame on, once the buffers have grown; past the maximum, never.
+				if (m_ParticlesDropped++ == 0 && m_ParticleRecordCapacity == c_MaxParticleRecordVec4s)
+					LUX_CORE_WARN_TAG("Renderer", "Particles: more than {} GPU particle slots; some systems are not drawn", c_MaxParticleRecordVec4s / 3);
+				return -1;
+			}
+			draw.GPU = batch.GPU;
+			draw.Header = batch.Header;
+			draw.RegionBase = m_ParticleRecordCursor;
+			m_ParticleRecordCursor += size;
+			// Blended particles are drawn far to near; additive ones need no order.
+			if (!overlay && batch.BlendMode != Particles::Blend::Additive && m_ParticleSortedSystems < c_MaxSortedParticleSystems)
+			{
+				draw.SortBase = m_ParticleSortedCursor;
+				draw.Histogram = m_ParticleSortedSystems++ * c_ParticleSortBuckets;
+				m_ParticleSortedCursor += static_cast<uint32_t>(batch.GPU->Records.size());
+			}
+		}
 		draw.BlendMode = batch.BlendMode;
 		draw.SoftDistance = batch.SoftDistance;
-		draw.FirstInstance = static_cast<uint32_t>(m_ParticleInstances.size());
-		draw.InstanceCount = static_cast<uint32_t>(count);
+		draw.FirstInstance = batch.GPU ? 0u : static_cast<uint32_t>(m_ParticleInstances.size());
+		draw.InstanceCount = batch.GPU ? batch.GPU->InWindow : static_cast<uint32_t>(count);
 		if (batch.Texture)
 		{
 			const auto found = std::find_if(m_ParticleTextures.begin(), m_ParticleTextures.end(), [&](const Ref<Texture2D>& texture) { return texture.Raw() == batch.Texture.Raw(); });
@@ -10190,8 +11019,28 @@ namespace Lux {
 			}
 			// A frame with more textures than slots draws the rest as dots.
 		}
-		m_ParticleInstances.insert(m_ParticleInstances.end(), batch.Instances.begin(), batch.Instances.begin() + count);
+		if (!batch.GPU)
+			m_ParticleInstances.insert(m_ParticleInstances.end(), batch.Instances.begin(), batch.Instances.begin() + count);
 		m_ParticleDraws.push_back(draw);
+		return static_cast<int32_t>(m_ParticleDraws.size()) - 1;
+	}
+
+	void SceneRenderer::GrowParticleBuffers()
+	{
+		const uint32_t needed = std::exchange(m_ParticleRecordsNeeded, 0);
+		if (needed <= m_ParticleRecordCapacity || m_ParticleRecordCapacity == c_MaxParticleRecordVec4s || !m_ParticleRecords)
+			return;
+
+		m_ParticleRecordCapacity = std::min(std::max(needed, m_ParticleRecordCapacity * 2), c_MaxParticleRecordVec4s);
+		// The new buffers hold nothing: every record is uploaded again and the simulation starts each slot over.
+		m_ParticleUploads.clear();
+		LUX_CORE_INFO_TAG("Renderer", "Particles: GPU buffers grown to {} slots", m_ParticleRecordCapacity / 3);
+		Renderer::Submit([records = m_ParticleRecords, state = m_ParticleState, sorted = m_ParticleSorted, capacity = m_ParticleRecordCapacity]() mutable
+			{
+				records->Resize(capacity * sizeof(glm::vec4));
+				state->Resize(capacity * sizeof(glm::vec4));
+				sorted->Resize(capacity / 3 * sizeof(uint32_t));
+			});
 	}
 
 	void SceneRenderer::ParticlesPass()
@@ -10202,7 +11051,34 @@ namespace Lux {
 
 		const uint32_t frameIndex = Renderer::GetCurrentFrameIndex() % static_cast<uint32_t>(m_ParticleInstanceBuffers.size());
 		Ref<VertexBuffer> instanceBuffer = m_ParticleInstanceBuffers[frameIndex];
-		instanceBuffer->SetData(m_ParticleInstances.data(), m_ParticleInstances.size() * sizeof(Particles::Instance));
+		if (!m_ParticleInstances.empty())
+			instanceBuffer->SetData(m_ParticleInstances.data(), m_ParticleInstances.size() * sizeof(Particles::Instance));
+
+		// GPU-driven systems: the header each frame, and only the records spawned since this renderer's last pass.
+		std::unordered_map<uint64_t, ParticleUpload> uploads;
+		for (const ParticleDraw& draw : m_ParticleDraws)
+		{
+			if (!draw.GPU)
+				continue;
+			const Particles::Ring& ring = *draw.GPU;
+			const uint64_t capacity = ring.Records.size();
+			m_ParticleRecords->SetData(m_CommandBuffer, draw.Header.data(), sizeof(Particles::GPUHeader), draw.RegionBase * sizeof(glm::vec4));
+
+			const auto last = m_ParticleUploads.find(ring.Id);
+			const uint64_t known = last != m_ParticleUploads.end() && last->second.Base == draw.RegionBase ? last->second.Written : 0;
+			uint64_t from = std::max(known, ring.Written - std::min(ring.Written, capacity));
+			while (from < ring.Written)
+			{
+				const uint64_t slot = from % capacity;
+				const uint64_t run = std::min(ring.Written - from, capacity - slot);
+				m_ParticleRecords->SetData(m_CommandBuffer, ring.Records.data() + slot, static_cast<uint32_t>(run * sizeof(Particles::GPURecord)),
+					static_cast<uint32_t>((draw.RegionBase + Particles::GPUHeaderSize + slot * 3) * sizeof(glm::vec4)));
+				from += run;
+			}
+			uploads[ring.Id] = { draw.RegionBase, ring.Written };
+		}
+		m_ParticleUploads = std::move(uploads);
+		SimulateParticles();
 
 		// The textures of every system this frame, set once: a descriptor set changed between draws would change the
 		// earlier draws of the same frame too.
@@ -10219,6 +11095,8 @@ namespace Lux {
 		int openBlend = -1;
 		for (const ParticleDraw& draw : m_ParticleDraws)
 		{
+			if (draw.Overlay)
+				continue;
 			const int blend = static_cast<int>(draw.BlendMode);
 			if (blend != openBlend)
 			{
@@ -10227,16 +11105,107 @@ namespace Lux {
 				Renderer::BeginRenderPass(m_CommandBuffer, m_ParticlePasses[blend]);
 				openBlend = blend;
 			}
-			const glm::vec4 constants(static_cast<float>(draw.TextureSlot), draw.SoftDistance, draw.BlendMode == Particles::Blend::Additive ? 1.0f : 0.0f, draw.BlendMode == Particles::Blend::Premultiplied ? 1.0f : 0.0f);
-			Renderer::RenderInstancedGeometry(m_CommandBuffer, m_ParticlePasses[blend]->GetPipeline(), m_ParticleMaterial, m_ParticleQuadVertices, m_ParticleQuadIndices, instanceBuffer, 6, draw.FirstInstance, draw.InstanceCount, constants);
+			DrawParticles(m_CommandBuffer, m_ParticlePasses[blend], draw);
 		}
 		if (openBlend >= 0)
 			Renderer::EndRenderPass(m_CommandBuffer);
 		Renderer::EndGPUPerfMarker(m_CommandBuffer);
 	}
 
+	void SceneRenderer::DrawParticles(const Ref<RenderCommandBuffer>& commandBuffer, const Ref<RenderPass>& pass, const ParticleDraw& draw)
+	{
+		const Ref<VertexBuffer>& instanceBuffer = m_ParticleInstanceBuffers[Renderer::GetCurrentFrameIndex() % static_cast<uint32_t>(m_ParticleInstanceBuffers.size())];
+		const glm::vec4 constants(static_cast<float>(draw.TextureSlot), draw.SoftDistance, draw.BlendMode == Particles::Blend::Additive ? 1.0f : 0.0f, draw.BlendMode == Particles::Blend::Premultiplied ? 1.0f : 0.0f);
+		// x region, y first ring slot drawn, z ring size (0: the vertex stream carries the particles).
+		glm::vec4 ring(0.0f);
+		if (draw.GPU)
+			ring = { static_cast<float>(draw.RegionBase), static_cast<float>((draw.GPU->Written - draw.GPU->InWindow) % draw.GPU->Records.size()), static_cast<float>(draw.GPU->Records.size()),
+				draw.Histogram != 0xffffffffu ? static_cast<float>(draw.SortBase + 1) : 0.0f };
+		Renderer::RenderInstancedGeometry(commandBuffer, pass->GetPipeline(), m_ParticleMaterial, m_ParticleQuadVertices, m_ParticleQuadIndices, instanceBuffer, 6, draw.FirstInstance, draw.InstanceCount, { constants, ring });
+	}
+
+	void SceneRenderer::DrawOverlayParticles(const Ref<RenderCommandBuffer>& commandBuffer, int32_t draw, const glm::mat4& viewProjection, const glm::mat4& view)
+	{
+		if (!m_OverlayParticlePass || m_ParticleInstanceBuffers.empty() || draw < 0 || draw >= static_cast<int32_t>(m_ParticleDraws.size()))
+			return;
+
+		// 2D particles lie in the world's XY plane like Renderer2D's quads, so the quad's axes are the world's.
+		UBCamera camera{};
+		camera.ViewProjection = viewProjection;
+		camera.View = view;
+		camera.InverseView = glm::mat4(1.0f);
+		Ref<Image2D> glassMask = GetGlassMask();
+		Renderer::Submit([commandBuffer, ubs = m_UBSOverlayCamera, camera, pass = m_OverlayParticlePass, glassMask]() mutable
+			{
+				ubs->RT_Get()->RT_SetData(commandBuffer, &camera, sizeof(camera));
+				if (glassMask)
+					pass->SetInput("u_GlassMask", glassMask);
+				else
+					pass->SetInput("u_GlassMask", Renderer::GetBlackTexture());
+			});
+
+		Renderer::BeginRenderPass(commandBuffer, m_OverlayParticlePass);
+		DrawParticles(commandBuffer, m_OverlayParticlePass, m_ParticleDraws[draw]);
+		Renderer::EndRenderPass(commandBuffer);
+	}
+
+	// ParticleSimulate.glsl's push constants: edit both together.
+	struct ParticleSimulatePushConstants
+	{
+		uint32_t Base, Start, Count, Capacity, Mode, SortBase, Histogram, Collide;
+	};
+
+	void SceneRenderer::SimulateParticles()
+	{
+		const bool any = std::any_of(m_ParticleDraws.begin(), m_ParticleDraws.end(), [](const ParticleDraw& draw) { return draw.GPU != nullptr; });
+		if (!any)
+			return;
+
+		if (m_ParticleSortedSystems)
+		{
+			const std::vector<uint32_t> zeros(m_ParticleSortedSystems * c_ParticleSortBuckets, 0u);
+			m_ParticleHistogram->SetData(m_CommandBuffer, zeros.data(), static_cast<uint32_t>(zeros.size() * sizeof(uint32_t)));
+		}
+
+		Renderer::BeginComputePass(m_CommandBuffer, m_ParticleSimulatePass);
+		const auto barrier = [this](const Ref<StorageBuffer>& buffer)
+			{
+				m_ParticleSimulatePass->GetPipeline()->BufferMemoryBarrier(m_CommandBuffer, buffer, PipelineStage::ComputeShader, ResourceAccessFlags::ShaderWrite,
+					PipelineStage::ComputeShader, ResourceAccessFlags::ShaderRead);
+			};
+		barrier(m_ParticleState); // the last frame's writes
+
+		// Mode 0 moves every system; 1 and 2 sort the blended ones.
+		for (uint32_t mode = 0; mode < 3; mode++)
+		{
+			for (const ParticleDraw& draw : m_ParticleDraws)
+			{
+				if (!draw.GPU || (mode > 0 && draw.Histogram == 0xffffffffu))
+					continue;
+				const Particles::Ring& ring = *draw.GPU;
+				const uint32_t capacity = static_cast<uint32_t>(ring.Records.size());
+				const ParticleSimulatePushConstants constants{ draw.RegionBase, static_cast<uint32_t>((ring.Written - ring.InWindow) % capacity), ring.InWindow,
+					capacity, mode, draw.SortBase, draw.Histogram, draw.Overlay ? 0u : 1u }; // 2D systems do not collide
+				const uint32_t groups = mode == 1 ? 1u : (ring.InWindow + 63) / 64;
+				if (groups)
+					Renderer::DispatchCompute(m_CommandBuffer, m_ParticleSimulatePass, nullptr, { groups, 1, 1 }, Buffer(&constants, sizeof(constants)));
+			}
+			if (!m_ParticleSortedSystems)
+				break;
+			barrier(m_ParticleState);
+			barrier(m_ParticleHistogram);
+		}
+		for (const Ref<StorageBuffer>& buffer : { m_ParticleState, m_ParticleSorted })
+		{
+			m_ParticleSimulatePass->GetPipeline()->BufferMemoryBarrier(m_CommandBuffer, buffer, PipelineStage::ComputeShader, ResourceAccessFlags::ShaderWrite,
+				PipelineStage::VertexShader, ResourceAccessFlags::ShaderRead);
+		}
+		Renderer::EndComputePass(m_CommandBuffer, m_ParticleSimulatePass);
+	}
+
 	void SceneRenderer::TransparentForwardPass()
 	{
+		JoinAsyncClusters();
 		ScopedCPUProfile cpuProfile(*this, "TransparentForwardPass");
 		const MeshPassState& transparentPass = GetMeshPass(MeshPassType::Transparent);
 		if (transparentPass.DrawList.empty())
@@ -10396,6 +11365,8 @@ namespace Lux {
 		ScopedCPUProfile cpuProfile(*this, "GTAO");
 		if (!m_Options.EnableGTAO || !m_GTAOComputePass || !m_GTAOOutputImage)
 			return;
+		if (PathTracerCoversRaster())
+			return;
 
 		BeginProfiledGPU("GTAO");
 		Renderer::BeginComputePass(m_CommandBuffer, m_GTAOComputePass);
@@ -10411,6 +11382,8 @@ namespace Lux {
 		ScopedCPUProfile cpuProfile(*this, "GTAO-Denoise");
 		if (!m_Options.EnableGTAO || !m_GTAODenoisePass[0] || !m_GTAODenoisePass[1] || !m_GTAOOutputImage)
 			return;
+		if (PathTracerCoversRaster())
+			return;
 
 		const uint32_t denoisePasses = (uint32_t)glm::max(m_Options.GTAODenoisePasses, 0);
 		if (denoisePasses == 0)
@@ -10422,8 +11395,6 @@ namespace Lux {
 				m_AOCompositePass->SetInput("u_Depth", m_PreDepthPass->GetDepthOutput());
 				m_AOCompositePass->SetInput("u_Normal", GetGeometryNormalOutput());
 			}
-			if (m_SSRPass && m_SSRPass->IsInputValid("u_GTAOTex"))
-				m_SSRPass->SetInput("u_GTAOTex", m_GTAOFinalImage);
 			return;
 		}
 
@@ -10450,8 +11421,6 @@ namespace Lux {
 			m_AOCompositePass->SetInput("u_Depth", m_PreDepthPass->GetDepthOutput());
 			m_AOCompositePass->SetInput("u_Normal", GetGeometryNormalOutput());
 		}
-		if (m_SSRPass && m_SSRPass->IsInputValid("u_GTAOTex"))
-			m_SSRPass->SetInput("u_GTAOTex", m_GTAOFinalImage);
 
 		Renderer::EndGPUPerfMarker(m_CommandBuffer);
 	}
@@ -10494,6 +11463,8 @@ namespace Lux {
 	{
 		ScopedCPUProfile cpuProfile(*this, "AOComposite");
 		if (!m_AOCompositePass || !m_AOCompositeMaterial || !m_GTAOFinalImage)
+			return;
+		if (PathTracerCoversRaster())
 			return;
 
 		if (m_AOPassInputsDirty)
@@ -10550,6 +11521,8 @@ namespace Lux {
 	{
 		ScopedCPUProfile cpuProfile(*this, "PreConvolution");
 		if (!(SSRActive() || m_FrameHasRefraction) || !m_PreConvolutionComputePass || !m_PreConvolutedTexture.Texture || m_PreConvolutionMaterials.empty())
+			return;
+		if (PathTracerCoversRaster())
 			return;
 
 		struct PreConvolutionComputePushConstants
@@ -10626,15 +11599,13 @@ namespace Lux {
 		ScopedCPUProfile cpuProfile(*this, "SSR");
 		if (!SSRActive() || !m_SSRPass || !m_SSRImage)
 			return;
+		if (PathTracerCoversRaster())
+			return;
 
 		SSROptionsUB ssrOptions = m_SSROptions;
 		m_Options.SSRResolutionScale = GetSSRQualityResolutionScale(m_Options.SSRQuality);
 		ssrOptions.ResolutionScale = GetEffectResolutionDivisor(m_Options.SSRResolutionScale);
 		ssrOptions.HalfRes = ssrOptions.ResolutionScale > 1u;
-		ssrOptions.BentNormals = m_Options.GTAOBentNormals ? 1u : 0u;
-
-		if (m_SSRPass->IsInputValid("u_GTAOTex") && m_GTAOFinalImage)
-			m_SSRPass->SetInput("u_GTAOTex", m_GTAOFinalImage);
 
 		BeginProfiledGPU("SSR");
 		Renderer::BeginComputePass(m_CommandBuffer, m_SSRPass);
@@ -10651,6 +11622,8 @@ namespace Lux {
 	{
 		ScopedCPUProfile cpuProfile(*this, "SSRComposite");
 		if (!SSRActive() || !m_SSRCompositePass || !m_SSRCompositeMaterial)
+			return;
+		if (PathTracerCoversRaster())
 			return;
 
 		// The composite is a straight upsampling sample of the SSR buffer, matching Hazel.
@@ -11298,13 +12271,15 @@ namespace Lux {
 			retained.CullGroupInstances += (uint32_t)group.ObjectIndices.size();
 		retained.ShadowCullGroups = (uint32_t)m_ShadowCullGroups.size();
 		for (const auto& [groupKey, group] : m_ShadowCullGroups)
-			retained.StaticShadowCasters += (uint32_t)group.ObjectIndices.size();
+			if (groupKey.StaticShadowCaster)
+				retained.StaticShadowCasters += (uint32_t)group.ObjectIndices.size();
 		retained.ShadowCullRan = m_ShadowCullDispatched;
 #endif
 
 		m_Statistics.TotalGPUTime = m_CommandBuffer->GetExecutionGPUTime();
 		m_Statistics.PipelineStats = m_CommandBuffer->GetPipelineStatistics();
 		UpdateGPUProfileTimes();
+		UpdateShadowDrawTrial();
 		UpdateMemoryStatistics();
 		UpdateDynamicRenderResolution();
 	}
@@ -11418,6 +12393,7 @@ namespace Lux {
 		{
 			draw.IndirectArguments = indirectArguments.Raw();
 			draw.IndirectOffset = params.IndirectDrawOffsetBytes;
+			draw.IndirectCount = params.IndirectCount;
 		}
 		else
 		{
@@ -11470,6 +12446,44 @@ namespace Lux {
 	{
 		// Same packed RG32UI target as the material IDs (object ID in .y).
 		return m_GeometryPassFramebuffer ? m_GeometryPassFramebuffer->GetImage(3) : nullptr;
+	}
+
+	std::shared_ptr<SceneRenderer::PickRequest> SceneRenderer::RequestPick(glm::vec2 uv) const
+	{
+		Ref<Image2D> image = GetGeometryObjectIDOutput();
+		if (!image)
+			return nullptr;
+		auto request = std::make_shared<PickRequest>();
+		// shortcut: copies the whole ID target and waits for it, once per click; copy one texel if a click ever hitches.
+		Renderer::Submit([image, uv, request]() mutable
+			{
+				Buffer pixels;
+				Timer timer;
+				image->CopyToHostBuffer(pixels);
+				request->Milliseconds = timer.ElapsedMillis();
+				const ImageSpecification& spec = image->GetSpecification();
+				const uint32_t x = std::min(static_cast<uint32_t>(uv.x * spec.Width), spec.Width - 1);
+				const uint32_t y = std::min(static_cast<uint32_t>(uv.y * spec.Height), spec.Height - 1);
+				const uint64_t offset = (static_cast<uint64_t>(y) * spec.Width + x) * sizeof(glm::uvec2);
+				if (offset + sizeof(glm::uvec2) <= pixels.Size)
+					request->ObjectID = pixels.As<glm::uvec2>()[offset / sizeof(glm::uvec2)].y;
+				pixels.Release();
+				request->Done = true;
+			});
+		return request;
+	}
+
+	UUID SceneRenderer::FindPickedEntity(uint32_t objectID) const
+	{
+		if (objectID && m_SubmittedRenderScene)
+		{
+			for (const StaticMeshRenderProxy* proxy : m_SubmittedRenderScene->GetStaticMeshProxies())
+			{
+				if (proxy && proxy->PrimitiveID == objectID)
+					return proxy->EntityID;
+			}
+		}
+		return 0;
 	}
 
 	Ref<Image2D> SceneRenderer::GetFinalPassImage()
@@ -11576,6 +12590,14 @@ namespace Lux {
 			return finalPass->GetTargetFramebuffer();
 
 		return m_CompositingFramebuffer;
+	}
+
+	Ref<Image2D> SceneRenderer::GetGlassMask()
+	{
+		// The pass is skipped without transparent draws, which leaves last frame's mask behind.
+		if (GetMeshPass(MeshPassType::Transparent).DrawList.empty())
+			return nullptr;
+		return m_GeometryPassTransparent->GetOutput(3);
 	}
 
 	Ref<Framebuffer> SceneRenderer::GetDepthCompositeFramebuffer()

@@ -127,9 +127,14 @@ namespace Lux
 		float MeshLODDistanceScale = 1.0f;
 		bool EnableVariableRateShading = true;
 		bool EnableMeshShaders = false;
+		bool EnableAsyncCompute = true;
+		bool EnableMergedDraws = false;       // one multi-draw across meshes (shared geometry pool)
+		bool EnableGPUAnimatedCulling = false;
+		bool EnableGPUPicking = false;        // editor: a click reads the object ID buffer
+		bool EnableGPU2DParticles = false;    // 2D particle systems simulate and draw on the GPU
 		bool EnableGTAO = true;
 		bool GTAOBentNormals = false;
-		int GTAODenoisePasses = 4;
+		int GTAODenoisePasses = 3;
 		// XeGTAO sample counts. Serialized like every other resolved quality value,
 		// because the tier in the project file is only a label on load.
 		uint32_t GTAOSliceCount = 9;
@@ -201,7 +206,7 @@ namespace Lux
 
 		bool SSRHalfRes = true;
 		int SSRMaxSteps = 70;
-		float SSRBrightness = 0.7f;
+		float SSRBrightness = 1.0f;
 		float SSRDepthTolerance = 0.8f;
 
 		bool operator==(const ProjectSceneRendererSettings&) const = default;

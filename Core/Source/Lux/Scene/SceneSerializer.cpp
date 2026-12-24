@@ -310,6 +310,8 @@ namespace Lux {
 			out << Yaml::Key << "BoxSize" << Yaml::Value << s.BoxSize;
 			out << Yaml::Key << "Gravity" << Yaml::Value << s.Gravity;
 			out << Yaml::Key << "Drag" << Yaml::Value << s.Drag;
+			out << Yaml::Key << "Collision" << Yaml::Value << s.Collision;
+			out << Yaml::Key << "Bounce" << Yaml::Value << s.Bounce;
 			out << Yaml::Key << "WorldSpace" << Yaml::Value << s.WorldSpace;
 			out << Yaml::Key << "StartColor" << Yaml::Value << s.StartColor;
 			out << Yaml::Key << "ColorOverLife" << Yaml::Value << Yaml::BeginSeq;
@@ -379,6 +381,8 @@ namespace Lux {
 			s.BoxSize = node["BoxSize"].as<glm::vec3>(glm::vec3(1.0f));
 			s.Gravity = node["Gravity"].as<glm::vec3>(glm::vec3(0.0f, -9.81f, 0.0f));
 			s.Drag = node["Drag"].as<float>(0.0f);
+			s.Collision = node["Collision"].as<bool>(false);
+			s.Bounce = node["Bounce"].as<float>(0.4f);
 			s.WorldSpace = node["WorldSpace"].as<bool>(true);
 			s.StartColor = node["StartColor"].as<glm::vec4>(glm::vec4(1.0f));
 			if (const auto n = node["ColorOverLife"]; n && n.IsSequence())
@@ -764,7 +768,10 @@ namespace Lux {
 				out << Yaml::Key << "Rotation" << Yaml::Value << skyLight.Rotation;
 				out << Yaml::Key << "DynamicSky" << Yaml::Value << skyLight.DynamicSky;
 				if (skyLight.DynamicSky)
+				{
+					out << Yaml::Key << "SunFollowsLight" << Yaml::Value << skyLight.SunFollowsLight;
 					out << Yaml::Key << "TurbidityAzimuthInclination" << Yaml::Value << skyLight.TurbidityAzimuthInclination;
+				}
 				out << Yaml::EndMap;
 			}
 
@@ -1665,7 +1672,14 @@ namespace Lux {
 					component.Lod = skyLight["Lod"].as<float>(0.0f);
 					component.Rotation = skyLight["Rotation"].as<float>(0.0f);
 					component.DynamicSky = skyLight["DynamicSky"].as<bool>(false);
-					component.TurbidityAzimuthInclination = skyLight["TurbidityAzimuthInclination"].as<glm::vec3>(glm::vec3{ 2.0f, 0.0f, 0.0f });
+					component.SunFollowsLight = skyLight["SunFollowsLight"].as<bool>(true);
+					component.TurbidityAzimuthInclination = skyLight["TurbidityAzimuthInclination"].as<glm::vec3>(SkyLightComponent().TurbidityAzimuthInclination);
+					// Older scenes could hold these angles in degrees: anything past a full turn in radians was read as degrees.
+					for (float* angle : { &component.TurbidityAzimuthInclination.y, &component.TurbidityAzimuthInclination.z })
+					{
+						if (glm::abs(*angle) > glm::two_pi<float>())
+							*angle = glm::radians(*angle);
+					}
 				}
 
 				if (const auto sprite = entity["SpriteRendererComponent"])
@@ -2214,6 +2228,15 @@ namespace Lux {
 			out << Yaml::Key << "RadianceCascades" << Yaml::Value << settings.RadianceCascades;
 			out << Yaml::EndMap;
 		}
+		if (const auto& settings = scene->GetRayTracingSettings(); settings != SceneRayTracingSettings{})
+		{
+			out << Yaml::Key << "RayTracing" << Yaml::Value << Yaml::BeginMap;
+			SceneRayTracingSettings::ForEachField([&](const char* name, auto member, float, float)
+			{
+				out << Yaml::Key << name << Yaml::Value << settings.*member;
+			});
+			out << Yaml::EndMap;
+		}
 		if (!scene->GetSoundBanks().empty())
 		{
 			out << Yaml::Key << "SoundBanks" << Yaml::Value << Yaml::Flow << Yaml::BeginSeq;
@@ -2306,6 +2329,31 @@ namespace Lux {
 			rayTracedGI.RadianceCascades = settings["RadianceCascades"].as<bool>(rayTracedGI.RadianceCascades);
 		}
 		scene->GetRayTracedGISettings() = rayTracedGI;
+
+		SceneRayTracingSettings rayTracing;
+		if (const auto settings = data["RayTracing"]; settings && settings.IsMap())
+		{
+			SceneRayTracingSettings::ForEachField([&](const char* name, auto member, float min, float max)
+			{
+				auto& value = rayTracing.*member;
+				using T = std::remove_reference_t<decltype(value)>;
+				const auto node = settings[name];
+				if (!node)
+					return;
+				const T read = node.template as<T>(value);
+				// A hand-edited file must not ask the GPU for a billion rays.
+				if constexpr (std::is_same_v<T, bool>)
+					value = read;
+				else if constexpr (std::is_same_v<T, glm::vec3>)
+				{
+					if (std::isfinite(read.x) && std::isfinite(read.y) && std::isfinite(read.z))
+						value = glm::clamp(read, glm::vec3(min), glm::vec3(max));
+				}
+				else if (std::isfinite(static_cast<float>(read)))
+					value = std::clamp(read, static_cast<T>(min), static_cast<T>(max));
+			});
+		}
+		scene->GetRayTracingSettings() = rayTracing;
 
 		// Absent in scenes written before post-processing moved off volumes; those simply
 		// keep the struct defaults.
@@ -2865,6 +2913,18 @@ namespace Lux {
 		childA.GetComponent<PointLightComponent>().Enabled = false;
 		src->GetPathTracingSettings() = { true, 7, 192, true, 128.0f, PathTraceQuality::k_Custom };
 		src->GetRayTracedGISettings() = { true, true, true };
+		// Every ray tracing field away from its default, inside its range.
+		SceneRayTracingSettings::ForEachField([&](const char*, auto member, float min, float max)
+		{
+			auto& value = src->GetRayTracingSettings().*member;
+			using T = std::remove_reference_t<decltype(value)>;
+			if constexpr (std::is_same_v<T, bool>)
+				value = !value;
+			else if constexpr (std::is_same_v<T, glm::vec3>)
+				value = glm::vec3(value.x == max ? min : max);
+			else
+				value = value == static_cast<T>(max) ? static_cast<T>(min) : static_cast<T>(max);
+		});
 
 		std::string meta1;
 		std::map<UUID, std::string> ents1 = SceneSerializer(src).SerializeEntitySnapshots(meta1);
@@ -2889,6 +2949,8 @@ namespace Lux {
 				fail(std::format("{} changed scene path tracing settings", operation));
 			if (scene->GetRayTracedGISettings() != src->GetRayTracedGISettings())
 				fail(std::format("{} changed scene ray-traced GI settings", operation));
+			if (scene->GetRayTracingSettings() != src->GetRayTracingSettings())
+				fail(std::format("{} changed scene ray tracing settings", operation));
 			Entity restoredLight = scene->TryGetEntityWithUUID(childA.GetUUID());
 			if (!restoredLight || scene->IsEntityActiveInHierarchy(restoredLight) || !restoredLight.HasComponent<PointLightComponent>()
 				|| restoredLight.GetComponent<PointLightComponent>().Enabled)

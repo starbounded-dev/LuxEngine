@@ -96,8 +96,8 @@ namespace Lux
 			frame();
 			Require(LegendItem(drawn, "CPU") && LegendItem(drawn, "GPU") && LegendItem(drawn, "Budget"),
 					"Single-sample plot lost a series or its budget legend");
-			Require(LegendItem(drawn, "CPU")->Color == Colors::Theme::accent &&
-						LegendItem(drawn, "GPU")->Color == Colors::Theme::titlebarOrange,
+			Require(LegendItem(drawn, "CPU")->Color == Colors::Theme::chartCPU &&
+						LegendItem(drawn, "GPU")->Color == Colors::Theme::chartGPU,
 					"CPU/GPU series colors differ from the shared convention");
 			const auto& plotStyle = ImPlot::GetStyle();
 			const float textHeight = ImGui::GetTextLineHeight();

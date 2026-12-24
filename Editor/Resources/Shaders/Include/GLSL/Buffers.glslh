@@ -169,8 +169,12 @@ layout(std140, set = 2, binding = 1) uniform RendererData
 	uniform vec4 ShadowFilterParams; // x = directional PCF radius in texels, y = spot PCF radius in texels
 	uniform uint ShadowFilterSampleCount;  // PCSS filter taps, 1..SHADOW_KERNEL_SIZE
 	uniform float Time; // seconds since the application started, for material graphs
-	uniform uint RTShadows; // visibility mask bits: 1 full directional, 2 contact, 4 ambient occlusion
+	uniform uint RTShadows; // visibility mask bits: 1 full directional, 2 contact, 4 ambient occlusion, 8 ray-traced GI replaces ambient diffuse
 	uniform uint ShadowKernelPadding2;
+	// Per directional cascade: the world size of one shadow texel, and the world length of the
+	// shadow map's 0..1 depth.
+	uniform vec4 ShadowCascadeTexelSize;
+	uniform vec4 ShadowCascadeDepthRange;
 	// Unit-disk sample offsets built on the CPU: xy = filter tap i of ShadowFilterSampleCount,
 	// zw = blocker-search tap i of ShadowBlockerSampleCount. Each set is a Vogel disk over its own count.
 	uniform vec4 ShadowKernel[SHADOW_KERNEL_SIZE];

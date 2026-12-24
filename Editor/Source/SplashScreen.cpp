@@ -52,11 +52,11 @@ namespace Lux {
 
 		constexpr float k_TitleSize = 52.0f;
 		constexpr float k_FormTitleSize = 30.0f;
-		constexpr float k_SubtitleSize = 14.0f;
-		constexpr float k_BodySize = 15.0f;
-		constexpr float k_NoteSize = 13.0f;
-		constexpr float k_SmallSize = 12.0f;
-		constexpr float k_CaptionSize = 11.0f;
+		constexpr float k_SubtitleSize = 16.0f;
+		constexpr float k_BodySize = 17.0f;
+		constexpr float k_NoteSize = 15.0f;
+		constexpr float k_SmallSize = 14.0f;
+		constexpr float k_CaptionSize = 13.0f;
 
 		// Banner art from board 06 of the Lux brand sheet: the dot grid over the banner's right part
 		// and the Lux mark in its top-right corner. Banner-local.
@@ -246,7 +246,7 @@ namespace Lux {
 			return pressed && enabled;
 		}
 
-		// Themed single-line input, 44px tall, with the lime focus ring from the design.
+		// Themed single-line input, 44px tall, with the accent focus ring from the design.
 		// `width` is in scaled pixels.
 		bool Field(const char* id, char* buffer, size_t bufferSize, float width, const char* hint, const char* font, float fontSize, ImGuiInputTextFlags flags = 0)
 		{
@@ -415,10 +415,8 @@ namespace Lux {
 			drawList->PushClipRect(origin, bannerMax, true);
 			DrawBannerArt(drawList, origin, bannerMax, k_BannerDotsLeft, k_BannerMarkSize, k_BannerMarkInset);
 
-			// Studio label top left; title + subtitle bottom left; version and build bottom right.
-			DrawTextOnGround(drawList, "Mono", k_CaptionSize, ImVec2(origin.x + S(32.0f), origin.y + S(28.0f)), Colors::Brand::inkMuted, "LUX STUDIO");
-
-			const char* title = firstLaunch ? "Welcome to LuxEngine" : "LuxEngine";
+			// Title + subtitle bottom left; version and build bottom right.
+			const char* title = firstLaunch ? "Welcome to " LUX_EDITOR_NAME : LUX_EDITOR_NAME;
 			const char* subtitle = firstLaunch ? "Create your first project, or open one you already have." : "Open a project, or start a new one.";
 			const ImVec2 subtitleSize = MeasureText("Small", k_SubtitleSize, subtitle);
 			const ImVec2 titleSize = MeasureText("Display", k_TitleSize, title);
@@ -427,7 +425,7 @@ namespace Lux {
 			DrawTextOnGround(drawList, "Display", k_TitleSize, ImVec2(origin.x + S(32.0f), titleY), Colors::Brand::ink, title);
 			DrawTextOnGround(drawList, "Small", k_SubtitleSize, ImVec2(origin.x + S(32.0f), subtitleY), Colors::Brand::inkMuted, subtitle);
 
-			const std::string build = std::format("{} {} {} {} {}", LUX_VERSION, k_MiddleDot, LUX_BUILD_CONFIG_NAME, k_MiddleDot, LUX_BUILD_PLATFORM_NAME);
+			const std::string build = std::format("{} {} {} {} {}", LUX_VERSION_DISPLAY, k_MiddleDot, LUX_BUILD_CONFIG_NAME, k_MiddleDot, LUX_BUILD_PLATFORM_NAME);
 			const ImVec2 buildSize = MeasureText("Mono", k_CaptionSize, build.c_str());
 			DrawTextOnGround(drawList, "Mono", k_CaptionSize, ImVec2(bannerMax.x - S(32.0f) - buildSize.x, subtitleY + subtitleSize.y - buildSize.y), Colors::Brand::inkMuted, build.c_str());
 
@@ -445,7 +443,7 @@ namespace Lux {
 		ImGui::SetCursorPos(ImVec2(S(k_PadX), bodyTop));
 		ImGui::BeginGroup();
 		{
-			DrawCaption(drawList, ImGui::GetCursorScreenPos(), "START");
+			DrawCaption(drawList, ImGui::GetCursorScreenPos(), "Start");
 			ImGui::Dummy(S(k_LeftColumnWidth, 24.0f));
 
 			if (ActionButton("##splash_new", LUX_ICON_PLUS, "New Project...", nullptr, S(k_LeftColumnWidth, k_ActionHeight), ButtonKind::Primary, false))
@@ -485,10 +483,10 @@ namespace Lux {
 	{
 		ImDrawList* drawList = ImGui::GetWindowDrawList();
 
-		// Header: "RECENT" + count.
+		// Header: "Recent" + count.
 		{
 			const ImVec2 pos = ImGui::GetCursorScreenPos();
-			DrawCaption(drawList, ImVec2(pos.x + S(12.0f), pos.y), "RECENT");
+			DrawCaption(drawList, ImVec2(pos.x + S(12.0f), pos.y), "Recent");
 			if (!recentProjects.empty())
 			{
 				const std::string count = std::format("{} project{}", recentProjects.size(), recentProjects.size() == 1 ? "" : "s");
@@ -848,7 +846,7 @@ namespace Lux {
 			float y = min.y + S(14.0f);
 			const char* icon = error.empty() ? LUX_ICON_CHECK : LUX_ICON_EXCLAMATION_TRIANGLE;
 			DrawText(drawList, "Default", k_NoteSize, ImVec2(min.x + pad, y), error.empty() ? Theme::accent : messageColour, icon);
-			DrawCaption(drawList, ImVec2(min.x + pad + S(22.0f), y + S(1.0f)), error.empty() ? "WILL CREATE" : "CAN'T CREATE YET");
+			DrawCaption(drawList, ImVec2(min.x + pad + S(22.0f), y + S(1.0f)), error.empty() ? "Will create" : "Can't create yet");
 			y += headerHeight + S(10.0f);
 
 			if (error.empty())

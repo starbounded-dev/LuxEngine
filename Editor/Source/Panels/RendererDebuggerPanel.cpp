@@ -35,7 +35,7 @@ namespace Lux {
 
 		// Shadow atlas tile outlines by light type.
 		constexpr ImU32 kSpotTileColor = IM_COL32(120, 170, 255, 255);
-		constexpr ImU32 kPointTileColor = IM_COL32(200, 255, 77, 255);
+		constexpr ImU32 kPointTileColor = Colors::Theme::axisY;
 		constexpr ImU32 kAreaTileColor = IM_COL32(255, 200, 90, 255);
 		constexpr ImU32 kTileLabelShadowColor = IM_COL32(0, 0, 0, 200);
 
@@ -270,8 +270,8 @@ namespace Lux {
 		{
 			switch (severity)
 			{
-				case RenderGraph::DiagnosticSeverity::Error: return ImVec4(0.95f, 0.25f, 0.25f, 1.0f);
-				case RenderGraph::DiagnosticSeverity::Warning: return ImVec4(0.95f, 0.72f, 0.20f, 1.0f);
+				case RenderGraph::DiagnosticSeverity::Error: return ImGui::ColorConvertU32ToFloat4(Colors::Theme::textError);
+				case RenderGraph::DiagnosticSeverity::Warning: return ImGui::ColorConvertU32ToFloat4(Colors::Theme::textWarning);
 				case RenderGraph::DiagnosticSeverity::Info: return ImVec4(0.55f, 0.55f, 0.55f, 1.0f);
 			}
 			return ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
@@ -357,13 +357,13 @@ namespace Lux {
 					if (buffer != snapshot.Buffers.end())
 						ImGui::TextWrapped("%s", std::format("buffer {} [{}] life {}-{}", buffer->Name, resource.State, buffer->FirstPass, buffer->LastPass).c_str());
 					else
-						ImGui::TextColored(ImVec4(0.95f, 0.25f, 0.25f, 1.0f), "buffer [%s] Invalid", resource.State.c_str());
+						ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Colors::Theme::textError), "buffer [%s] Invalid", resource.State.c_str());
 					continue;
 				}
 
 				if (resource.Resource >= snapshot.Textures.size())
 				{
-					ImGui::TextColored(ImVec4(0.95f, 0.25f, 0.25f, 1.0f), "#%u [%s] Invalid", resource.Resource, resource.State.c_str());
+					ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Colors::Theme::textError), "#%u [%s] Invalid", resource.Resource, resource.State.c_str());
 					continue;
 				}
 				const auto& texture = snapshot.Textures[resource.Resource];
@@ -463,7 +463,7 @@ namespace Lux {
 				ImGui::TextWrapped("%s", m_PassChartLabels[i]);
 				char value[32];
 				std::snprintf(value, sizeof(value), "%.3f ms", m_PassChartValues[i]);
-				ImGuiEx::ScopedColour color(ImGuiCol_PlotHistogram, Colors::Theme::titlebarOrange);
+				ImGuiEx::ScopedColour color(ImGuiCol_PlotHistogram, Colors::Theme::chartGPU);
 				ImGui::ProgressBar(m_PassChartValues[i] / maximum, {-1.0f, 0.0f}, value);
 			}
 			return;
@@ -487,7 +487,7 @@ namespace Lux {
 			}
 			ImPlot::SetupAxisTicks(ImAxis_Y1, m_PassChartTicks.data(), count, m_PassChartLabels.data());
 			ImPlotSpec spec;
-			spec.FillColor = ImGui::ColorConvertU32ToFloat4(Colors::Theme::titlebarOrange);
+			spec.FillColor = ImGui::ColorConvertU32ToFloat4(Colors::Theme::chartGPU);
 			spec.LineColor = spec.FillColor;
 			spec.Flags = ImPlotBarsFlags_Horizontal;
 			ImPlot::PlotBars("GPU ms", m_PassChartValues.data(), count, 0.67, 0.0, spec);
@@ -713,7 +713,7 @@ namespace Lux {
 				? std::format("{} groups, {} instances ({})", retained.CullGroups, retained.CullGroupInstances, retained.CullGroupsKept ? "kept" : "rebuilt").c_str()
 				: "off (CPU culling)");
 			DrawStat("Shadow Cull Groups", std::format("{} groups, {} static casters", retained.ShadowCullGroups, retained.StaticShadowCasters).c_str());
-			DrawStat("Shadow Cull This Frame", retained.ShadowCullRan ? "ran (static cache re-rendered)" : "skipped (cache valid)");
+			DrawStat("GPU Shadow Cull This Frame", retained.ShadowCullRan ? "ran" : "skipped");
 			ImGui::EndTable();
 		}
 
@@ -1022,11 +1022,11 @@ namespace Lux {
 			ImGui::SameLine();
 			if (m_RenderGraphSelfTestPassed)
 			{
-				ImGui::TextColored(ImVec4(0.35f, 0.85f, 0.35f, 1.0f), "Self tests passed");
+				ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Colors::Theme::signal), "Self tests passed");
 			}
 			else
 			{
-				ImGui::TextColored(ImVec4(0.95f, 0.25f, 0.25f, 1.0f), "Self tests failed (%zu)", m_RenderGraphSelfTestFailures.size());
+				ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Colors::Theme::textError), "Self tests failed (%zu)", m_RenderGraphSelfTestFailures.size());
 				for (const std::string& failure : m_RenderGraphSelfTestFailures)
 					ImGui::TextWrapped("%s", failure.c_str());
 			}
@@ -1043,11 +1043,11 @@ namespace Lux {
 			ImGui::SameLine();
 			if (m_SerializerSelfTestPassed)
 			{
-				ImGui::TextColored(ImVec4(0.35f, 0.85f, 0.35f, 1.0f), "Self tests passed");
+				ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Colors::Theme::signal), "Self tests passed");
 			}
 			else
 			{
-				ImGui::TextColored(ImVec4(0.95f, 0.25f, 0.25f, 1.0f), "Self tests failed (%zu)", m_SerializerSelfTestFailures.size());
+				ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Colors::Theme::textError), "Self tests failed (%zu)", m_SerializerSelfTestFailures.size());
 				for (const std::string& failure : m_SerializerSelfTestFailures)
 					ImGui::TextWrapped("%s", failure.c_str());
 			}
@@ -1064,11 +1064,11 @@ namespace Lux {
 			ImGui::SameLine();
 			if (m_ToolHostSelfTestPassed)
 			{
-				ImGui::TextColored(ImVec4(0.35f, 0.85f, 0.35f, 1.0f), "Self tests passed");
+				ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Colors::Theme::signal), "Self tests passed");
 			}
 			else
 			{
-				ImGui::TextColored(ImVec4(0.95f, 0.25f, 0.25f, 1.0f), "Self tests failed (%zu)", m_ToolHostSelfTestFailures.size());
+				ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Colors::Theme::textError), "Self tests failed (%zu)", m_ToolHostSelfTestFailures.size());
 				for (const std::string& failure : m_ToolHostSelfTestFailures)
 					ImGui::TextWrapped("%s", failure.c_str());
 			}
@@ -1312,7 +1312,7 @@ namespace Lux {
 					const std::string label = std::format("Group #{}: {} texture(s), backing {}, saved {}", aliasGroup.AliasGroup, aliasGroup.Resources.size(), Utils::BytesToString(aliasGroup.BackingBytes), Utils::BytesToString(aliasGroup.SavedBytes));
 					if (ImGui::TreeNode(label.c_str()))
 					{
-						ImGui::TextColored(aliasGroup.Compatible ? ImVec4(0.35f, 0.85f, 0.35f, 1.0f) : RenderGraphDiagnosticColor(RenderGraph::DiagnosticSeverity::Error),
+						ImGui::TextColored(aliasGroup.Compatible ? ImGui::ColorConvertU32ToFloat4(Colors::Theme::signal) : RenderGraphDiagnosticColor(RenderGraph::DiagnosticSeverity::Error),
 							"%s",
 							aliasGroup.Compatible ? "Compatible: same descriptor shape and non-overlapping lifetimes." : "Invalid: incompatible descriptors or overlapping lifetimes.");
 						for (uint32_t resource : aliasGroup.Resources)
@@ -1543,48 +1543,52 @@ namespace Lux {
 		// Sections are grouped into tabs so the panel is scanned by concern rather than scrolled as
 		// one long column. Each section keeps its collapsing sub-header; closely-related sections
 		// share a tab.
-		if (ImGui::BeginTabBar("##renderer_debugger_tabs", ImGuiTabBarFlags_Reorderable | ImGuiTabBarFlags_FittingPolicyScroll))
+		// Scoped: the colours must be popped before End().
 		{
-			if (ImGui::BeginTabItem("Overview"))
+			const auto tabColours = ImGuiEx::PanelTabColours();
+			if (ImGui::BeginTabBar("##renderer_debugger_tabs", ImGuiTabBarFlags_Reorderable | ImGuiTabBarFlags_FittingPolicyScroll))
 			{
-				DrawOverview(stats);
-				ImGui::Spacing();
-				DrawFrameHistoryPlot();
-				ImGui::EndTabItem();
+				if (ImGui::BeginTabItem("Overview"))
+				{
+					DrawOverview(stats);
+					ImGui::Spacing();
+					DrawFrameHistoryPlot();
+					ImGui::EndTabItem();
+				}
+				if (ImGui::BeginTabItem("Profiling"))
+				{
+					DrawProfiling(stats);
+					ImGui::EndTabItem();
+				}
+				if (ImGui::BeginTabItem("Memory"))
+				{
+					DrawMemory(stats);
+					ImGui::EndTabItem();
+				}
+				if (ImGui::BeginTabItem("Render Graph"))
+				{
+					DrawRenderGraphInspector();
+					DrawRenderPassIsolation();
+					ImGui::EndTabItem();
+				}
+				if (ImGui::BeginTabItem("GPU Scene"))
+				{
+					DrawGPUScene();
+					DrawWorkload(stats);
+					ImGui::EndTabItem();
+				}
+				if (ImGui::BeginTabItem("Shaders"))
+				{
+					DrawShaders();
+					ImGui::EndTabItem();
+				}
+				if (ImGui::BeginTabItem("Shadows"))
+				{
+					DrawShadowAtlas();
+					ImGui::EndTabItem();
+				}
+				ImGui::EndTabBar();
 			}
-			if (ImGui::BeginTabItem("Profiling"))
-			{
-				DrawProfiling(stats);
-				ImGui::EndTabItem();
-			}
-			if (ImGui::BeginTabItem("Memory"))
-			{
-				DrawMemory(stats);
-				ImGui::EndTabItem();
-			}
-			if (ImGui::BeginTabItem("Render Graph"))
-			{
-				DrawRenderGraphInspector();
-				DrawRenderPassIsolation();
-				ImGui::EndTabItem();
-			}
-			if (ImGui::BeginTabItem("GPU Scene"))
-			{
-				DrawGPUScene();
-				DrawWorkload(stats);
-				ImGui::EndTabItem();
-			}
-			if (ImGui::BeginTabItem("Shaders"))
-			{
-				DrawShaders();
-				ImGui::EndTabItem();
-			}
-			if (ImGui::BeginTabItem("Shadows"))
-			{
-				DrawShadowAtlas();
-				ImGui::EndTabItem();
-			}
-			ImGui::EndTabBar();
 		}
 
 		ImGui::End();

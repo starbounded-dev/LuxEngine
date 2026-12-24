@@ -90,6 +90,7 @@ namespace Lux {
 			glm::vec3 Emission{ 0.0f };
 			float Roughness = 0.5f;
 			bool Refractive = false;
+			bool Glass = false; // refracts, so the raster G-buffer has no trace of it
 			bool AlphaTested = false; // ordinary cutout coverage from the same GPU row as raster
 			uint32_t MaterialID = 0xffffffffu; // the raster renderer's GPU material row (textures), or none
 			uint64_t Variant = 0;              // nonzero: a skinned instance, with its own CPU-skinned geometry (stable per entity)
@@ -102,7 +103,6 @@ namespace Lux {
 
 		struct PathTraceInstanceLists
 		{
-			std::vector<uint32_t> CutoutTextureSlots;
 			std::vector<uint32_t> MeshEmitterIndices;
 			bool HasCutouts = false;
 		};
@@ -123,7 +123,6 @@ namespace Lux {
 			void Clear()
 			{
 				m_Instances.clear();
-				m_PathTrace.CutoutTextureSlots.clear();
 				m_PathTrace.MeshEmitterIndices.clear();
 				m_PathTrace.HasCutouts = false;
 				m_HasUntrackedMaterial = false;

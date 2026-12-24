@@ -210,7 +210,6 @@ namespace Lux {
 			Refresh();
 
 		RenderTopBar();
-		ImGui::Separator();
 		const auto split =
 			ImGuiEx::PanelSplitWidths(ImGui::GetContentRegionAvail().x, m_FolderFraction,
 									  ImGui::GetFontSize() * 10.0f, ImGui::GetFontSize() * 15.0f);
@@ -224,9 +223,9 @@ namespace Lux {
 			ImGuiEx::PanelSplitHandle("##folders_split", split, m_FolderFraction);
 			ImGui::SameLine(0.0f, 0.0f);
 		}
-		ImGui::BeginChild("##content_browser_main", {folders ? split.Second : 0.0f, 0.0f});
+		ImGui::BeginChild("##content_browser_main");
 		{
-			const float footerHeight = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y;
+			const float footerHeight = ImGui::GetFrameHeight();
 			const float itemsHeight =
 				std::max(ImGui::GetFontSize(),
 						 ImGui::GetContentRegionAvail().y - footerHeight - ImGui::GetStyle().ItemSpacing.y);
@@ -303,7 +302,7 @@ namespace Lux {
 					}
 
 					const float paddingForOutline = 2.0f;
-					const float scrollBarOffset = 20.0f + ImGui::GetStyle().ScrollbarSize;
+					const float scrollBarOffset = ImGui::GetStyle().ScrollbarSize;
 					const float panelWidth = ImGui::GetContentRegionAvail().x - scrollBarOffset;
 					const float cellSize = GetThumbnailSize() + 2.0f + paddingForOutline;
 					int columnCount = IsListView() ? 1 : static_cast<int>(panelWidth / cellSize);
@@ -566,7 +565,7 @@ namespace Lux {
 			return;
 
 		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(Colors::Theme::textDarker));
-		ImGui::TextUnformatted("FAVORITES");
+		ImGui::TextUnformatted("Favorites");
 		ImGui::PopStyleColor();
 
 		// A removal (ToggleFavorite) mutates m_Favorites, so it can't run inside the range-for over it —
@@ -681,18 +680,21 @@ namespace Lux {
 		const bool wide = ImGui::GetContentRegionAvail().x >= ImGui::GetFontSize() * 25.0f;
 		const ImGuiEx::PanelAction actions[] = {
 			{New, "New", LUX_ICON_PLUS, nullptr, true, false, true},
-			{Back, "Back", LUX_ICON_ARROW_LEFT, "Alt+Left", m_CurrentDirectory && m_CurrentDirectory->Parent},
-			{Forward, "Forward", LUX_ICON_ARROW_RIGHT, "Alt+Right", m_NextDirectory != nullptr},
+			{Back, "Back", LUX_ICON_ARROW_LEFT, "Alt+Left", m_CurrentDirectory && m_CurrentDirectory->Parent,
+			 false, false, false, true},
+			{Forward, "Forward", LUX_ICON_ARROW_RIGHT, "Alt+Right", m_NextDirectory != nullptr, false, false,
+			 false, true},
 			{Folders, wide ? "Folders" : "Browse folders", LUX_ICON_FOLDER, nullptr, true,
-			 wide && m_ShowFolders},
-			{Filter, "Filter", LUX_ICON_FILTER, nullptr, true, m_TypeFilter != 0},
+			 wide && m_ShowFolders, false, false, true},
+			{Filter, "Filter", LUX_ICON_FILTER, nullptr, true, m_TypeFilter != 0, false, false, true},
 			{View, IsListView() ? "Grid view" : "List view",
-			 IsListView() ? LUX_ICON_TH_LARGE : LUX_ICON_LIST},
-			{Sort, "Sort", LUX_ICON_SORT},
-			{Options, "View options", LUX_ICON_COG},
+			 IsListView() ? LUX_ICON_TH_LARGE : LUX_ICON_LIST, nullptr, true, false, false, false, true},
+			{Sort, "Sort", LUX_ICON_SORT, nullptr, true, false, false, false, true},
+			{Options, "View options", LUX_ICON_COG, nullptr, true, false, false, false, true},
 			{RefreshItems, "Refresh", LUX_ICON_REFRESH, "F5", true, false, false, true},
 			{ClearThumbnails, "Clear thumbnail cache", nullptr, nullptr, true, false, false, true}};
-		switch (ImGuiEx::PanelActionBar("##browser_actions", actions))
+		const bool singleRow = ImGui::GetContentRegionAvail().x >= ImGui::GetFontSize() * 40.0f;
+		switch (ImGuiEx::PanelActionBar("##browser_actions", actions, singleRow))
 		{
 		case New:
 			ImGui::OpenPopup("ContentBrowserNew");
@@ -737,9 +739,9 @@ namespace Lux {
 			break;
 		}
 
-		const float width = ImGui::GetContentRegionAvail().x;
-		const bool singleRow = width >= ImGui::GetFontSize() * 28.0f;
-		const float pathWidth = singleRow ? width * 0.4f : width;
+		if (singleRow)
+			ImGui::SameLine();
+		const float pathWidth = ImGui::GetContentRegionAvail().x * 0.5f;
 		if (ImGui::Button("##browser_location", {pathWidth, ImGui::GetFrameHeight()}))
 			ImGui::OpenPopup("ContentBrowserLocation");
 		ImGui::SetItemTooltip("%s\nChoose a parent folder", m_LocationLabel.c_str());
@@ -750,15 +752,14 @@ namespace Lux {
 			{maximum.x - ImGui::GetStyle().FramePadding.x, maximum.y},
 			maximum.x - ImGui::GetStyle().FramePadding.x, m_LocationLabel.c_str(), nullptr, nullptr);
 		UpdateDropArea(m_CurrentDirectory);
-		if (singleRow)
-			ImGui::SameLine();
+		ImGui::SameLine();
 		if (m_FocusSearchWidget)
 		{
 			ImGui::SetKeyboardFocusHere();
 			m_FocusSearchWidget = false;
 		}
 		ImGui::SetNextItemWidth(-FLT_MIN);
-		if (ImGui::InputTextWithHint("##browser_search", "Search assets... (Ctrl+F)", m_SearchBuffer,
+		if (ImGui::InputTextWithHint("##browser_search", "Search (Ctrl+F)", m_SearchBuffer,
 									 sizeof(m_SearchBuffer)))
 			RebuildItems();
 
@@ -1052,7 +1053,7 @@ namespace Lux {
 				m_StatusText.clear();
 		}
 		char itemCount[64];
-		std::snprintf(itemCount, sizeof(itemCount), "%zu visible items | %s", m_VisibleItems,
+		std::snprintf(itemCount, sizeof(itemCount), m_TypeFilter ? "%zu items, %s" : "%zu items", m_VisibleItems,
 					  s_FilterLabels[m_TypeFilter]);
 		const char* text = count ? m_StatusText.c_str() : itemCount;
 		const float available = ImGui::GetContentRegionAvail().x;
@@ -1460,7 +1461,7 @@ namespace Lux {
 	void ContentBrowserPanel::LoadSettings()
 	{
 		auto& settings = Application::Get().GetSettings();
-		m_ThumbnailSize = settings.GetFloat("ContentBrowser.ThumbnailSize", 128.0f);
+		m_ThumbnailSize = settings.GetFloat("ContentBrowser.ThumbnailSize", 80.0f);
 		m_ShowAssetType = settings.GetInt("ContentBrowser.ShowAssetTypes", 1) != 0;
 		m_ViewMode = static_cast<ViewMode>(std::clamp(settings.GetInt("ContentBrowser.ViewMode", 0), 0, 1));
 		m_SortMode = static_cast<SortMode>(std::clamp(settings.GetInt("ContentBrowser.SortMode", 0), 0, 2));

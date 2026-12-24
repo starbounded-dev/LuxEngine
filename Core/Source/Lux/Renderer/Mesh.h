@@ -360,8 +360,8 @@ namespace Lux {
 		NRIBuffer m_MeshletTriangleBuffer;
 		// The meshlet set and the layout it was built for. The layout is kept when the build failed
 		// too, so the failure is logged once.
-		Ref<DescriptorSetGroup> m_MeshletSet;
-		const nri::PipelineLayout* m_MeshletSetLayout = nullptr;
+		// One set per meshlet pipeline layout: the prepass, G-buffer and shadow shaders each have their own.
+		std::vector<std::pair<const nri::PipelineLayout*, Ref<DescriptorSetGroup>>> m_MeshletSets;
 
 		inline static bool s_BuildMeshlets = false;
 

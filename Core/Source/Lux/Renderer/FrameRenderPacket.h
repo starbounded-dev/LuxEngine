@@ -44,6 +44,10 @@ namespace Lux {
 			glm::mat4 Transform{ 1.0f };
 			glm::vec4 Color{ 1.0f };
 
+			// Circle: 1 is a filled disc, less a ring; Fade softens the edges.
+			float Thickness = 1.0f;
+			float Fade = 0.005f;
+
 			// TexturedQuad
 			Ref<Texture2D> Texture;
 			float TilingFactor = 1.0f;
@@ -57,6 +61,9 @@ namespace Lux {
 
 			// Particles: one 2D system's particles, older first, in world space; Texture is the system's (none draws colored quads).
 			std::vector<Lux::Particles::Instance> ParticleInstances;
+			// Or, with GPU 2D particles, the system's ring; ParticleDraw is the renderer's index for it.
+			std::shared_ptr<const SceneRendererParticleBatch> GPUParticles;
+			int32_t ParticleDraw = -1;
 
 			// Text
 			Ref<Font> FontAsset;

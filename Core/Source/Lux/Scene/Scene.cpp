@@ -54,6 +54,7 @@
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtx/rotate_vector.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -248,6 +249,7 @@ namespace Lux {
 		newScene->m_PostProcessSettings = other->m_PostProcessSettings;
 		newScene->m_PathTracingSettings = other->m_PathTracingSettings;
 		newScene->m_RayTracedGISettings = other->m_RayTracedGISettings;
+		newScene->m_RayTracingSettings = other->m_RayTracingSettings;
 
 		auto& srcSceneRegistry = other->m_Registry;
 		auto& dstSceneRegistry = newScene->m_Registry;
@@ -1391,79 +1393,6 @@ namespace Lux {
 			}
 		}
 
-		// Render 2D
-		Camera* mainCamera = nullptr;
-		glm::mat4 cameraTransform;
-		{
-			auto view = m_Registry.view<TransformComponent, CameraComponent>();
-			for (auto entity : view)
-			{
-				auto& camera = view.get<CameraComponent>(entity);
-				if (camera.Primary && !IsInactive(entity))
-				{
-					mainCamera = &camera.Camera;
-					cameraTransform = GetWorldSpaceTransformMatrix(Entity{ entity, this });
-					break;
-				}
-			}
-		}
-
-		if (mainCamera)
-		{
-			glm::mat4 view = glm::inverse(cameraTransform);
-			m_Renderer2D->BeginScene(mainCamera->GetProjectionMatrix() * view, view);
-
-			// Draw sprites
-			{
-				auto group = m_Registry.group<TransformComponent>(entt::get<SpriteRendererComponent>);
-				for (auto entity : group)
-				{
-					auto& sprite = group.get<SpriteRendererComponent>(entity);
-					if (!sprite.Enabled || IsInactive(entity))
-						continue;
-
-					Ref<Texture2D> texture = AssetManager::GetAsset<Texture2D>(sprite.Texture);
-					const glm::mat4 worldTransform = GetWorldSpaceTransformMatrix(Entity{ entity, this });
-					if (texture)
-						m_Renderer2D->DrawQuad(worldTransform, texture, sprite.TilingFactor, sprite.Color);
-					else
-						m_Renderer2D->DrawQuad(worldTransform, sprite.Color); // fallback to solid color
-				}
-			}
-
-			// Draw circles
-			{
-				auto view = m_Registry.view<TransformComponent, CircleRendererComponent>();
-				for (auto entity : view)
-				{
-					auto& circle = view.get<CircleRendererComponent>(entity);
-					if (!circle.Enabled || IsInactive(entity))
-						continue;
-
-					m_Renderer2D->DrawCircle(GetWorldSpaceTransformMatrix(Entity{ entity, this }), circle.Color);
-				}
-			}
-
-			// Draw text
-			{
-				auto view = m_Registry.view<TransformComponent, TextComponent>();
-				for (auto entity : view)
-				{
-					auto& text = view.get<TextComponent>(entity);
-					if (!text.Enabled || IsInactive(entity))
-						continue;
-
-					Ref<Font> font = Font::GetFontAssetForTextComponent(text);
-					if (font)
-					{
-						m_Renderer2D->DrawString(text.TextString, font, GetWorldSpaceTransformMatrix(Entity{ entity, this }), text.MaxWidth, text.Color, text.LineSpacing, text.Kerning);
-					}
-				}
-			}
-
-			m_Renderer2D->EndScene();
-		}
-
 		for (auto& func : m_PostUpdateQueue)
 			func();
 		m_PostUpdateQueue.clear();
@@ -1479,6 +1408,8 @@ namespace Lux {
 			return;
 		}
 
+		const Ref<Project> project = Project::GetActive();
+		const bool gpu2D = project && project->GetConfig().SceneRenderer.EnableGPU2DParticles;
 		for (auto e : view)
 		{
 			const auto& component = view.get<ParticleSystemComponent>(e);
@@ -1492,7 +1423,8 @@ namespace Lux {
 			}
 
 			Particles::State* state = GetOrCreateParticleState(entity, component.PlayOnAwake || editorPreview);
-			Particles::Step(*state, component.Settings, GetWorldSpaceTransformMatrix(entity), static_cast<float>(ts));
+			const bool gpu = gpu2D || component.Settings.Mode == Particles::RenderMode::Billboard3D;
+			Particles::Step(*state, component.Settings, GetWorldSpaceTransformMatrix(entity), static_cast<float>(ts), gpu);
 		}
 
 		// A system that lost its component or its entity leaves nothing behind.
@@ -1554,7 +1486,7 @@ namespace Lux {
 		}
 	}
 
-	void Scene::OnUpdateSimulation(Timestep ts, EditorCamera& camera)
+	void Scene::OnUpdateSimulation(Timestep ts)
 	{
 		AdvanceAnimators(m_Registry, ts, true, m_IsPaused, false, [this](entt::entity e, const FiredAnimationEvent& event) { DispatchAnimationEvent(Entity{ e, this }, event); });
 		ApplyBoneAttachments();
@@ -1570,9 +1502,6 @@ namespace Lux {
 			if (m_PhysicsScene)
 				m_PhysicsScene->DrainContactEvents(m_PhysicsContactEvents);
 		}
-
-		// Render
-		RenderScene(camera);
 
 		for (auto& func : m_PostUpdateQueue)
 			func();
@@ -2650,6 +2579,7 @@ namespace Lux {
 		target->m_PostProcessSettings = m_PostProcessSettings;
 		target->m_PathTracingSettings = m_PathTracingSettings;
 		target->m_RayTracedGISettings = m_RayTracedGISettings;
+		target->m_RayTracingSettings = m_RayTracingSettings;
 
 		std::unordered_map<UUID, entt::entity> enttMap;
 		// A view iterates newest-first, so create in reverse to keep this scene's iteration order.
@@ -3062,7 +2992,7 @@ namespace Lux {
 				auto& circle = view.get<CircleRendererComponent>(entity);
 				if (!circle.Enabled || IsInactive(entity))
 					continue;
-				m_Renderer2D->DrawCircle(GetWorldSpaceTransformMatrix(Entity{ entity, this }), circle.Color);
+				m_Renderer2D->FillCircle(GetWorldSpaceTransformMatrix(Entity{ entity, this }), circle.Color, circle.Thickness, circle.Fade);
 			}
 		}
 		// Draw text
@@ -3233,6 +3163,35 @@ namespace Lux {
 		return lightEnv;
 	}
 
+	std::optional<glm::vec3> Scene::GetSunDirection() const
+	{
+		auto view = m_Registry.view<const TransformComponent, const DirectionalLightComponent>();
+		for (auto entity : view)
+		{
+			if (!view.get<const DirectionalLightComponent>(entity).Enabled || IsInactive(entity))
+				continue;
+			// The light shines along its -Z, so its +Z points back at the sun.
+			const glm::vec3 towardLight = glm::vec3(GetWorldSpaceTransformMatrix(Entity{ entity, const_cast<Scene*>(this) })[2]);
+			const float length = glm::length(towardLight);
+			if (length > 0.0f)
+				return towardLight / length;
+		}
+		return std::nullopt;
+	}
+
+	Ref<Environment> Scene::GetDynamicSky(const glm::vec3& sunDirection, float turbidity) const
+	{
+		// A sun that turns slowly need not rebuild the sky every frame: a twentieth of a degree cannot be seen.
+		constexpr float sunTolerance = 0.0009f;
+		if (m_DynamicSkyEnvironment && m_DynamicSkyEnvironment->Sky
+			&& m_DynamicSkyEnvironment->Sky->Turbidity == turbidity
+			&& glm::distance(m_DynamicSkyEnvironment->Sky->SunDirection, sunDirection) < sunTolerance)
+			return m_DynamicSkyEnvironment;
+
+		m_DynamicSkyEnvironment = Renderer::CreateSkyEnvironment(sunDirection, turbidity);
+		return m_DynamicSkyEnvironment;
+	}
+
 	Ref<Environment> Scene::CollectEnvironment(float& outIntensity, float& outLod, float& outRotation) const
 	{
 		outIntensity = 1.0f;
@@ -3254,25 +3213,17 @@ namespace Lux {
 
 			if (skyLight.DynamicSky)
 			{
-				const glm::vec3 parameters = skyLight.TurbidityAzimuthInclination;
-				const bool needsRebuild = !m_DynamicSkyEnvironmentValid
-					|| !m_DynamicSkyEnvironment
-					|| m_DynamicSkyParameters.x != parameters.x
-					|| m_DynamicSkyParameters.y != parameters.y
-					|| m_DynamicSkyParameters.z != parameters.z;
-
-				if (needsRebuild)
+				const glm::vec3& parameters = skyLight.TurbidityAzimuthInclination;
+				glm::vec3 sunDirection = Environment::SunDirectionFromAngles(parameters.y, parameters.z);
+				if (skyLight.SunFollowsLight)
 				{
-					// Keep a transient scene-local cache so we do not regenerate the sky every frame.
-					m_DynamicSkyEnvironment = Renderer::CreatePreethamSkyEnvironment(parameters.x, parameters.y, parameters.z);
-					m_DynamicSkyParameters = parameters;
-					m_DynamicSkyEnvironmentValid = m_DynamicSkyEnvironment
-						&& m_DynamicSkyEnvironment->RadianceMap
-						&& m_DynamicSkyEnvironment->IrradianceMap;
+					// The sky is turned by Rotation when it is drawn; undo that so its sun lands on the light. The sign
+					// matches RotateVectorAboutY in Common.glslh.
+					if (const std::optional<glm::vec3> light = GetSunDirection())
+						sunDirection = glm::rotateY(*light, -glm::radians(skyLight.Rotation));
 				}
-
-				if (m_DynamicSkyEnvironmentValid)
-					return m_DynamicSkyEnvironment;
+				if (Ref<Environment> sky = GetDynamicSky(sunDirection, parameters.x))
+					return sky;
 			}
 
 			if (skyLight.SceneEnvironment)
@@ -3293,6 +3244,13 @@ namespace Lux {
 			}
 
 			return fallbackEnvironment;
+		}
+
+		// No sky light: still put the sun of the default sky where the scene's light comes from.
+		if (const std::optional<glm::vec3> light = GetSunDirection())
+		{
+			if (Ref<Environment> sky = GetDynamicSky(*light, SkyLightComponent().TurbidityAzimuthInclination.x))
+				return sky;
 		}
 
 		return fallbackEnvironment;
@@ -4032,7 +3990,19 @@ namespace Lux {
 				item.Type = Draw2DItem::Kind::Particles;
 				item.Transform = GetWorldSpaceTransformMatrix(owner);
 				item.Texture = AssetManager::GetAsset<Texture2D>(particles.Texture);
-				Particles::Fill(found->second, particles.Settings, item.Transform, glm::vec3(0.0f), item.ParticleInstances);
+				if (found->second.GPU)
+				{
+					// Drawn like the quads below: alpha blended whatever the blend mode, solid without a texture.
+					auto batch = std::make_shared<SceneRendererParticleBatch>();
+					batch->GPU = found->second.GPU;
+					batch->Header = Particles::MakeGPUHeader(*found->second.GPU, particles.Settings, item.Transform);
+					batch->Texture = item.Texture ? item.Texture : Renderer::GetWhiteTexture();
+					batch->SoftDistance = -1.0f; // the 2D pass tests depth itself
+					item.GPUParticles = std::move(batch);
+					[[maybe_unused]] static const bool s_Logged = (LUX_CORE_INFO_TAG("Renderer", "GPU 2D particles: drawing from the GPU ring"), true);
+				}
+				else
+					Particles::Fill(found->second, particles.Settings, item.Transform, glm::vec3(0.0f), item.ParticleInstances);
 				const float depth = depthOf(item.Transform);
 				sorted.push_back({ rankOf(particles.SortingLayer), particles.OrderInLayer, depth, std::move(item) });
 			}
@@ -4049,6 +4019,8 @@ namespace Lux {
 
 				Draw2DItem item;
 				item.Type = Draw2DItem::Kind::Circle;
+				item.Thickness = circle.Thickness;
+				item.Fade = circle.Fade;
 				item.Transform = GetWorldSpaceTransformMatrix(Entity{ entity, const_cast<Scene*>(this) });
 				item.Color = circle.Color;
 				const float depth = depthOf(item.Transform);
@@ -4120,6 +4092,11 @@ namespace Lux {
 			batch.BlendMode = particles.Settings.BlendMode;
 			batch.SoftDistance = particles.Settings.SoftDistance;
 			const glm::mat4 world = GetWorldSpaceTransformMatrix(owner);
+			if (found->second.GPU)
+			{
+				batch.GPU = found->second.GPU;
+				batch.Header = Particles::MakeGPUHeader(*found->second.GPU, particles.Settings, world);
+			}
 			Particles::Fill(found->second, particles.Settings, world, viewPosition, batch.Instances);
 			batches.push_back({ glm::length(glm::vec3(world[3]) - viewPosition), std::move(batch) });
 		}
@@ -4187,6 +4164,11 @@ namespace Lux {
 		// The 2D overlay runs as a deferred render-graph pass (possibly off the submitting thread), so the
 		// callback owns its own copy of the captured draw items - it never touches the live registry.
 		std::vector<FrameRenderPacket::Draw2DItem> draw2D = packet.Draw2D;
+		for (FrameRenderPacket::Draw2DItem& item : draw2D)
+		{
+			if (item.GPUParticles)
+				item.ParticleDraw = renderer->SubmitParticles(*item.GPUParticles, /*overlay=*/true);
+		}
 		auto audioZoneLines = packet.AudioZoneLines;
 		audioZoneLines.insert(audioZoneLines.end(), packet.ScriptLines.begin(), packet.ScriptLines.end());
 		std::vector<FrameRenderPacket::Draw2DItem> uiItems = packet.UI;
@@ -4200,6 +4182,7 @@ namespace Lux {
 				return;
 
 			renderer2D->ResetStats();
+			renderer2D->SetGlassMask(renderer->GetGlassMask());
 			renderer2D->BeginScene(overlayViewProjection, overlayView, true);
 			renderer2D->SetTargetFramebuffer(renderer->GetDepthCompositeFramebuffer());
 
@@ -4215,9 +4198,14 @@ namespace Lux {
 						renderer2D->DrawQuad(item.Transform, item.Color);
 						break;
 						case FrameRenderPacket::Draw2DItem::Kind::Circle:
-						renderer2D->DrawCircle(item.Transform, item.Color);
+						renderer2D->FillCircle(item.Transform, item.Color, item.Thickness, item.Fade);
 						break;
 					case FrameRenderPacket::Draw2DItem::Kind::Particles:
+							if (item.ParticleDraw >= 0)
+							{
+								renderer2D->DrawCustom([renderer, draw = item.ParticleDraw, overlayViewProjection, overlayView](const Ref<RenderCommandBuffer>& commandBuffer) mutable
+									{ renderer->DrawOverlayParticles(commandBuffer, draw, overlayViewProjection, overlayView); });
+							}
 							for (const Particles::Instance& particle : item.ParticleInstances)
 							{
 								const glm::vec4 color = particle.GetColor();
@@ -4258,6 +4246,7 @@ namespace Lux {
 			if (!uiItems.empty())
 			{
 				Ref<Renderer2D> uiRenderer = renderer->GetScreenSpaceRenderer2D();
+				uiRenderer->SetGlassMask(nullptr);
 				uiRenderer->BeginScene(glm::ortho(0.0f, uiScreenSize.x, 0.0f, uiScreenSize.y), glm::mat4(1.0f), false);
 				uiRenderer->SetTargetFramebuffer(renderer->GetDepthCompositeFramebuffer());
 				for (const FrameRenderPacket::Draw2DItem& item : uiItems)

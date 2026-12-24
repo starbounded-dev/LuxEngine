@@ -103,12 +103,13 @@ Drawn in `EditorLayer::UI_DrawMenubar` (`EditorLayer.cpp:891`+).
 
 ---
 
-## The titlebar transport
+## The transport
 
-Not a menu — the centred cluster in the custom titlebar (`UI_TitlebarTransport`,
-`EditorLayer.cpp`): the gizmo tool buttons and the **play / simulate / stop** transport. It drives the
-[scene state machine](Architecture.md#scene-states-edit--play--simulate). Its rect is excluded from
-the window-drag zone so the buttons stay clickable.
+Not a menu — **play / simulate / stop**, centred in the toolbar of the Scene View and of the Game View
+(`UI_TransportButtons`, `EditorLayer.cpp`). It drives the
+[scene state machine](Architecture.md#scene-states-edit--play--simulate). While neither view is in
+front, `UI_TitlebarTransport` draws it in the titlebar, where its rect is excluded from the window-drag
+zone so the buttons stay clickable.
 
 ---
 

@@ -20,6 +20,7 @@
 //#include "Lux/Audio/AudioEvents/AudioCommandRegistry.h"
 
 #include "Input.h"
+#include "StartupSplash.h"
 //#include "FatalSignal.h"
 
 #include "Lux/Physics/PhysicsSystem.h"
@@ -87,6 +88,7 @@ namespace Lux {
 		windowSpec.Fullscreen = specification.Fullscreen;
 		windowSpec.VSync = specification.VSync;
 		windowSpec.IconPath = specification.IconPath;
+		StartupSplash::Report(0.05f, "Starting the graphics card");
 		m_Window = std::unique_ptr<Window>(Window::Create(windowSpec));
 		m_Window->Init();
 		m_Window->SetEventCallback([this](Event& e) { OnEvent(e); });
@@ -102,6 +104,7 @@ namespace Lux {
 		LUX_CORE_VERIFY(NFD::Init() == NFD_OKAY);
 
 		// Init renderer and execute command queue to compile all shaders
+		StartupSplash::Report(0.1f, "Loading shaders");
 		Renderer::Init();
 		PhysicsSystem::Init();
 		// Render one frame (TODO: maybe make a func called Pump or something)
@@ -125,6 +128,7 @@ namespace Lux {
 		Font::Init();
 
 		// Bring up the .NET host once; per-project assemblies are loaded in Project::SetActive.
+		StartupSplash::Report(0.35f, "Starting C# scripting");
 		ScriptEngine::GetMutable().InitializeHost();
 
 		if (m_Specification.EnableDiscordRichPresence)
@@ -141,6 +145,10 @@ namespace Lux {
 		//EditorApplicationSettingsSerializer::SaveSettings();
 
 		m_Window->SetEventCallback([](Event& e) {});
+
+		// Teardown pumps no messages, and RHIDevice::Shutdown waits out a pipeline compile the driver cannot
+		// cancel (up to 40 s cold). Hidden, the window cannot show as "Not responding".
+		m_Window->Hide();
 
 		m_RenderThread.Terminate();
 

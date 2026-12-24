@@ -1,0 +1,28 @@
+// The Cutout alpha test of the shadow passes: the same test the pre-depth and G-buffer passes apply, so a
+// leaf card casts the leaf rather than the card.
+#include <Buffers.glslh>
+#include <MaterialScene.glslh>
+#include <Samplers.glslh>
+#include <MaterialCutout.glslh>
+
+layout(location = 0) in vec2 InputTexCoord;
+layout(location = 1) flat in uint InputObjectIndex;
+layout(location = 2) in vec3 InputWorldPosition;
+layout(location = 3) in vec3 InputNormal;
+layout(location = 4) in mat3 InputWorldNormals;
+
+void main()
+{
+	// A material edited out of Cutout draws here until its bucket follows; it stays solid.
+	GPUMaterial gpuMaterial = GetGPUMaterialForObject(InputObjectIndex);
+	if (GetGPUMaterialAlphaMode(gpuMaterial, GPU_MATERIAL_ALPHA_OPAQUE) != GPU_MATERIAL_ALPHA_MASKED)
+		return;
+
+	// The mip the light's view of the texture needs; nothing here has to match the camera passes.
+	// Shadows render without culling, so the face sign is the one the camera passes see for this side.
+	const float faceSign = gl_FrontFacing ? 1.0 : -1.0;
+	float alpha = LuxMaterialCutoutOpacity(gpuMaterial, InputTexCoord, InputWorldPosition, InputNormal * faceSign,
+		InputWorldNormals * faceSign, InputObjectIndex, 0.0);
+	if (alpha < GetGPUMaterialAlphaCutoff(gpuMaterial, 0.5))
+		discard;
+}

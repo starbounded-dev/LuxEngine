@@ -17,6 +17,7 @@
 #include "Lux/Renderer/UI/Font.h"
 #include "Lux/Scripting/ScriptEngine.h"
 #include "Lux/Utilities/StringUtils.h"
+#include "Lux/Renderer/RHI/RHIDevice.h"
 #include "Lux/Renderer/RHI/RHISwapChain.h"
 
 #include "Lux/Scene/SceneAudioVerification.h"
@@ -77,6 +78,12 @@ namespace Lux
 			return;
 		}
 
+		// Before forcing background compiles: the loading frames need the swapchain pass's own pipeline.
+		CreateSwapChainResources();
+		// The renderer's pipelines take seconds on a first launch. Compiled on workers, the window keeps
+		// answering; OnUpdate holds the game until they are done.
+		RHIDevice::ForceAsyncPipelineCreation();
+
 		SceneRendererSpecification rendererSpec;
 		rendererSpec.ViewportWidth = Application::Get().GetWindow().GetWidth();
 		rendererSpec.ViewportHeight = Application::Get().GetWindow().GetHeight();
@@ -90,8 +97,6 @@ namespace Lux
 
 		m_Renderer2D = Ref<Renderer2D>::Create();
 		m_Renderer2D->SetLineWidth(2.0f);
-
-		CreateSwapChainResources();
 
 		// The accessibility overlay draws through ImGui on top of the game frame this layer has
 		// already put in the swapchain; ImGui's default clear would wipe it.
@@ -331,10 +336,18 @@ namespace Lux
 
 	void RuntimeLayer::OnUpdate(Timestep ts)
 	{
-		// The game window is up and drawing: the startup splash has done its job. A few frames in, so the first
-		// image is on screen before the splash leaves.
-		if (m_RuntimeScene && m_SceneRenderer && ++m_FramesSinceStart == 4)
+		// The game is drawing: show its window in place of the startup splash. A few frames in, and with nothing
+		// left compiling, so the first image the player sees is complete.
+		if (m_RuntimeScene && m_SceneRenderer && !m_Loading && !m_WindowShown
+			&& ++m_FramesSinceStart >= 4 && RHIDevice::PendingPipelineCount() == 0)
+		{
+			m_WindowShown = true;
+#ifdef LUX_PLATFORM_WINDOWS
+			Application::Get().PlaceWindow(); // the deferred window was never centred
+#endif
+			Application::Get().GetWindow().Show();
 			RuntimeSplash::Hide();
+		}
 
 		if (!m_RuntimeScene || !m_SceneRenderer)
 			return;
@@ -364,6 +377,22 @@ namespace Lux
 			m_Width = width;
 			m_Height = height;
 			RecreateSwapChainResources(width, height);
+		}
+
+		if (m_Loading)
+		{
+			// The pipelines are requested on the render thread, hence a few frames before the count means anything.
+			if (++m_LoadingFrames > 3 && RHIDevice::PendingPipelineCount() == 0)
+				m_Loading = false;
+			else
+			{
+				m_CommandBuffer->Begin();
+				Renderer::BeginRenderPass(m_CommandBuffer, m_SwapChainRenderPass, true);
+				Renderer::EndRenderPass(m_CommandBuffer);
+				m_CommandBuffer->End();
+				SubmitCommandBufferToSwapChain();
+				return;
+			}
 		}
 
 		m_SceneRenderer->SetViewportSize(width, height);
@@ -525,8 +554,10 @@ namespace Lux
 		if (!m_Renderer2D || (!m_ShowDebugDisplay && !showVRStats && !ShouldShowIntroVersion()))
 			return;
 
+		// Screen text: never depth tested, or a mesh near the camera would hide it. The target comes second
+		// because it is what rebuilds the pipelines for the new setting.
+		m_Renderer2D->BeginScene(m_Renderer2DProjection, glm::mat4(1.0f), false);
 		m_Renderer2D->SetTargetFramebuffer(m_SceneRenderer->GetExternalCompositeFramebuffer());
-		m_Renderer2D->BeginScene(m_Renderer2DProjection, glm::mat4(1.0f));
 
 		glm::vec2 statsPosition = { 20.0f, (float)m_Height - 35.0f };
 		if (m_ShowDebugDisplay)

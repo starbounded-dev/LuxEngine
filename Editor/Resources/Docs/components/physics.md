@@ -16,7 +16,7 @@ Each collider has a material: **Friction** (how much it grips), **Restitution** 
 
 A model can be made of several parts, for example one imported mesh placed by several nodes. A new Mesh Collider covers all of them. To collide with one part only, untick **All Submeshes** and pick the part with **Submesh Index**.
 
-To check that colliders match what you see while the game runs, turn on **Show Physics Colliders** in the Scene View settings (the gear) or in the Scene Renderer panel under Debug Views. It is off when you press Play, and Stop puts back the setting you had. The other debug views stay off during Play.
+To check that colliders match what you see while the game runs, turn on **Show Physics Colliders** in the Scene View settings (the sliders button, top right) or in the Scene Renderer panel under Debug Views. It is off when you press Play, and Stop puts back the setting you had. The other debug views stay off during Play.
 
 ## Rigidbody
 

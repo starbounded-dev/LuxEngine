@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 // Particles (docs/PARTICLES_PLAN.md). The simulation is pure code over plain data: no registry, no GPU, any thread, so it is
@@ -103,6 +104,8 @@ namespace Lux::Particles
 
 		glm::vec3 Gravity{ 0.0f, -9.81f, 0.0f };
 		float Drag = 0.0f;              // 1/s
+		bool Collision = false;         // 3D: bounces off what the camera sees
+		float Bounce = 0.4f;            // part of the speed kept by a bounce
 		bool WorldSpace = true;         // particles stay where they were released when the emitter moves
 
 		glm::vec4 StartColor{ 1.0f };
@@ -138,6 +141,31 @@ namespace Lux::Particles
 	};
 	static_assert(sizeof(Instance) == 48, "Instance is a vertex stream: keep it 48 bytes");
 
+	// GPU particles (3D billboards, and 2D systems when the project asks): each one's launch data in a ring, written
+	// once. ParticleSimulate.glsl moves it, Particles.glsl draws it, so the CPU does nothing per live particle.
+	struct GPURecord
+	{
+		glm::vec4 PositionBirth{ 0.0f };    // w: birth step
+		glm::vec4 VelocityLifetime{ 0.0f }; // w: lifetime, seconds
+		glm::vec4 RotationSize{ 0.0f };     // rotation, angular velocity, start size, frame seed (bits)
+	};
+	static_assert(sizeof(GPURecord) == 48);
+
+	struct Ring
+	{
+		uint64_t Id = 0;                 // unique, so a renderer knows what it already uploaded
+		std::vector<GPURecord> Records;  // slot = spawn number % size; large enough that a live one is never overwritten
+		std::vector<uint32_t> Births;    // per step, over one longest lifetime
+		std::vector<uint32_t> Deaths;
+		uint64_t Written = 0;            // spawns since the ring was made
+		uint32_t Step = 0;
+		uint32_t Alive = 0;
+		uint32_t InWindow = 0;           // newest spawns that can still be alive: what is drawn
+	};
+
+	constexpr uint32_t GPUHeaderSize = 32; // vec4s: what the shaders need besides the records (ParticleRecords.glslh)
+	using GPUHeader = std::array<glm::vec4, GPUHeaderSize>;
+
 	struct State
 	{
 		// One entry per live particle (structure of arrays; a dead one is replaced by the last).
@@ -150,6 +178,8 @@ namespace Lux::Particles
 		std::vector<float> StartSize;
 		std::vector<uint32_t> FrameSeed;    // picks the frame in Random mode
 
+		std::shared_ptr<Ring> GPU; // set while this system is GPU-driven; the arrays above are then empty
+
 		uint64_t Rng = 0;
 		float Time = 0.0f;           // seconds into the emitter's duration
 		float StepRemainder = 0.0f;  // time not yet covered by a fixed step
@@ -160,7 +190,7 @@ namespace Lux::Particles
 		bool Started = false;        // the first step has run (prewarm happens once)
 		uint32_t Dropped = 0;        // releases refused by the particle limit since the last Clear
 
-		uint32_t Count() const { return static_cast<uint32_t>(Age.size()); }
+		uint32_t Count() const { return GPU ? GPU->Alive : static_cast<uint32_t>(Age.size()); }
 	};
 
 	constexpr float FixedStep = 1.0f / 60.0f;
@@ -172,7 +202,8 @@ namespace Lux::Particles
 	void Clear(State& state);
 
 	// Advances by dt seconds in fixed steps (a long frame is cut to 0.25 s). `emitter` is the emitter's world matrix.
-	void Step(State& state, const Settings& settings, const glm::mat4& emitter, float dt);
+	// `gpu` keeps them in a GPU ring (State::GPU) instead of State's arrays; a change starts the system over.
+	void Step(State& state, const Settings& settings, const glm::mat4& emitter, float dt, bool gpu = false);
 
 	// Starts releasing again, from the start of the emitter's duration when it had stopped or a one-shot had ended, and
 	// resumes a paused system.
@@ -190,6 +221,9 @@ namespace Lux::Particles
 	// The particles to draw. A 3D alpha system sorts back to front from viewPosition; a 2D system draws older particles
 	// first; an additive system is not sorted. Appends to `out`.
 	void Fill(const State& state, const Settings& settings, const glm::mat4& emitter, const glm::vec3& viewPosition, std::vector<Instance>& out);
+
+	// The header of a GPU-driven system's region, as Particles.glsl reads it.
+	GPUHeader MakeGPUHeader(const Ring& ring, const Settings& settings, const glm::mat4& emitter);
 
 	// The texture rectangle of frame `frame` of a TilesX by TilesY sheet, frame 0 at the top left, v up.
 	glm::vec4 FrameUV(uint32_t tilesX, uint32_t tilesY, uint32_t frame);

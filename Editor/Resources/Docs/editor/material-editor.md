@@ -1,6 +1,11 @@
 # Materials in Node Canvas
 
-Open a [material](materials) by double-clicking it in the Content Browser or choosing **Edit** next to a material slot in Properties. Open **View â†’ Node Canvas 2** and focus it before opening a second graph to compare two documents side by side.
+The Node Canvas is the editor's shared place for node graphs, not only for materials. Today it opens materials (including
+[material graphs](material-graphs), with maths, noise and texture nodes) and [animation graphs](../components/animation-graph).
+Block scripting, more animation tools, and procedural 3D models and textures built from maths alone are planned and not
+built yet. The rest of this page is about materials.
+
+Open a [material](materials) by double-clicking it in the Content Browser or choosing **Edit** next to a material slot in Properties. Open **View → Node Canvas 2** and focus it before opening a second graph to compare two documents side by side.
 
 ## The window
 
@@ -9,7 +14,7 @@ Open a [material](materials) by double-clicking it in the Content Browser or cho
 - **Properties** — the material's settings, in collapsible sections.
 - **Save** writes the material to disk; **Revert** goes back to the saved version. Each tab has its own **Undo** and **Redo** history. Use **Ctrl+Z** and **Ctrl+Shift+Z** while Node Canvas is focused. A slider drag counts as one edit.
 
-The action bar keeps secondary commands in **More** as space shrinks. **Ctrl+S** saves the active
+The action bar keeps secondary commands in the **…** menu as space shrinks. **Ctrl+S** saves the active
 material while this panel is focused. A failed save keeps the material dirty and shows a reason;
 retry after fixing the destination. The close prompt remains open when Save fails, and **Cancel**
 returns to editing. Revert also restores a removed graph and can be undone.
