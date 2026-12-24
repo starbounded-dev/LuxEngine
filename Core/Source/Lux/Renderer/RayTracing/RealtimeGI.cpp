@@ -89,7 +89,7 @@ namespace Lux {
 	{
 		if (m_GIProbePass)
 			return true;
-		if (m_RealtimeGIUnavailable || !RHIDevice::SupportsRayQuery() || !ShaderCompiler::IsAvailable() || !m_GIProbes)
+		if (m_RealtimeGIUnavailable || !RHIDevice::SupportsRayQuery() || !Renderer::GetShaderLibrary()->HasRayTracingShaders() || !m_GIProbes)
 			return false;
 
 		auto library = Renderer::GetShaderLibrary();

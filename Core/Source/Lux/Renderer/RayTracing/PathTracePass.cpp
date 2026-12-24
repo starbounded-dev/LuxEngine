@@ -341,7 +341,7 @@ namespace Lux {
 	{
 		if (m_PathTracePass)
 			return true;
-		if (m_PathTracerUnavailable || !RHIDevice::SupportsRayQuery() || !ShaderCompiler::IsAvailable())
+		if (m_PathTracerUnavailable || !RHIDevice::SupportsRayQuery() || !Renderer::GetShaderLibrary()->HasRayTracingShaders())
 			return false;
 
 		// Loaded on first use: the shader needs ray queries, so it must not exist on the raster-only path.

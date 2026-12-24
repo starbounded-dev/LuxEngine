@@ -396,6 +396,35 @@ namespace Lux {
 			return true;
 		}
 
+		// The ray-traced shaders load on first use, so the pack would only hold those this session happened to
+		// run. A Dist player cannot compile them: load them all, so ray tracing works in the export.
+		bool LoadRayTracingShadersForExport(ShaderLibrary& library)
+		{
+			if (!RHIDevice::SupportsRayQuery())
+			{
+				LUX_CONSOLE_LOG_WARN("This GPU has no ray tracing, so its shaders cannot be packed: ray tracing will be off in a Dist export. Export from a PC with ray tracing to keep it.");
+				return true;
+			}
+			std::vector<std::string> paths = { "Resources/Shaders/DeferredLighting_AreaRT.glsl" };
+			std::error_code ec;
+			for (const auto& entry : std::filesystem::directory_iterator("Resources/Shaders/PathTracing", ec))
+				if (entry.path().extension() == ".glsl")
+					paths.push_back(entry.path().generic_string());
+			for (const std::string& path : paths)
+			{
+				const std::string name = std::filesystem::path(path).stem().string();
+				if (!library.GetShaders().contains(name))
+					library.Load(path);
+				if (!library.GetShaders().contains(name))
+				{
+					// A pack with only some of them would stop the player at the first missing one.
+					LUX_CONSOLE_LOG_ERROR("Runtime export failed: ray tracing shader '{}' did not compile.", path);
+					return false;
+				}
+			}
+			return !ec;
+		}
+
 		bool WriteRuntimeShaderPack(const std::filesystem::path& shaderPackPath)
 		{
 			std::error_code ec;
@@ -412,6 +441,9 @@ namespace Lux {
 				LUX_CONSOLE_LOG_ERROR("Runtime export failed: renderer shader library is not available.");
 				return false;
 			}
+
+			if (!LoadRayTracingShadersForExport(*shaderLibrary))
+				return false;
 
 			// Stamped so the exported runtime can tell a stale pack (Renderer::Init evaluates the sidecar).
 			const std::optional<Obfuscation::Key> packKey = Project::GetActive() ? Project::GetActive()->GetConfig().Obfuscation.ExportKey() : std::nullopt;

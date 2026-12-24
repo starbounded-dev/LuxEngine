@@ -156,7 +156,7 @@ namespace Lux
 		{
 			s_IsRuntime = true;
 
-			const bool canTraceRays = ShaderCompiler::IsAvailable() && RHIDevice::SupportsRayQuery();
+			const bool canTraceRays = Renderer::GetShaderLibrary()->HasRayTracingShaders() && RHIDevice::SupportsRayQuery();
 			MeshSource::SetCPUGeometryRetention(canTraceRays
 				? MeshSource::CPUGeometryRetention::Packed : MeshSource::CPUGeometryRetention::PositionsOnly);
 		}

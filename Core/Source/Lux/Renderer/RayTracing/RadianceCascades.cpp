@@ -74,7 +74,7 @@ namespace Lux {
 	// created once and pick up resized images through their descriptor sets, as the RTGI images do.
 	bool SceneRenderer::EnsureRadianceCascades(uint32_t width, uint32_t height, uint32_t levels, uint32_t spacing)
 	{
-		if (m_RCUnavailable || !RHIDevice::SupportsRayQuery() || !ShaderCompiler::IsAvailable() || !m_RTGIAccum)
+		if (m_RCUnavailable || !RHIDevice::SupportsRayQuery() || !Renderer::GetShaderLibrary()->HasRayTracingShaders() || !m_RTGIAccum)
 			return false;
 
 		RadianceCascades::Settings settings;
