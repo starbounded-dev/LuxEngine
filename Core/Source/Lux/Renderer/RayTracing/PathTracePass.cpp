@@ -74,7 +74,8 @@ namespace Lux {
 	{
 		static constexpr uint32_t Stride = 4; // one pixel of each Stride x Stride block per frame
 		static constexpr uint32_t Iterations = 2;
-		static constexpr uint32_t Steps[Iterations] = { 1, 4 };
+		// No step may share a factor with Stride: taps would stay at one position of the block, and the block grid would show.
+		static constexpr uint32_t Steps[Iterations] = { 1, 3 };
 		static constexpr float CarriedSamples = 48.0f;
 		// Radiance cache (RadianceHash.glslh): 2^20 cells of 24 bytes, one slice aged per frame.
 		static constexpr uint32_t CacheBits = 20;
