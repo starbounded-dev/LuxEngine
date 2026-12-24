@@ -27,4 +27,8 @@ namespace Lux
 	// changes nothing when the text is not a valid events file. A clip name that matches nothing, or an event
 	// outside its clip, is reported in `warnings` (when given) and skipped.
 	bool ApplyAnimationEvents(const std::string& yaml, std::vector<Ref<Animation>>& clips, std::vector<std::string>* warnings = nullptr);
+
+	// Replaces one clip's events in the text of an events file (empty text starts one), keeping the other clips.
+	// Comments are not kept. Returns false, leaving `yaml` as it was, when it is not a valid events file.
+	bool SetClipEvents(std::string& yaml, const std::string& clipName, const std::vector<AnimationEvent>& events);
 }

@@ -32,6 +32,8 @@
 #include "Lux/Renderer/MaterialAsset.h"
 #include "Lux/Renderer/Mesh.h"
 #include "Lux/Animation/Skeleton.h"
+#include "Lux/Asset/SkeletalAssetExtraction.h"
+#include "Lux/Audio/Sound.h"
 #include "Lux/Renderer/SceneEnvironment.h"
 #include "Lux/Renderer/UI/Font.h"
 #include "Lux/Scene/Scene.h"
@@ -63,6 +65,61 @@ namespace Lux {
 	SelectionContext SceneHierarchyPanel::s_ActiveSelectionContext = SelectionContext::Scene;
 
 	namespace {
+
+		// The events of a clip (footsteps and other moments), edited in a draft until Save writes them to the model's
+		// events file and the .lanim.
+		void DrawClipEvents(const Ref<Animation>& clip, float playhead)
+		{
+			static AssetHandle s_Clip = 0;
+			static std::vector<AnimationEvent> s_Events;
+			static bool s_Dirty = false;
+			if (s_Clip != clip->Handle || (!s_Dirty && s_Events.size() != clip->GetEvents().size()))
+			{
+				s_Clip = clip->Handle;
+				s_Events = clip->GetEvents();
+				s_Dirty = false;
+			}
+
+			if (!ImGui::TreeNode("Events", "Events (%zu)%s", s_Events.size(), s_Dirty ? " *" : ""))
+				return;
+			for (size_t i = 0; i < s_Events.size(); i++)
+			{
+				AnimationEvent& event = s_Events[i];
+				ImGui::PushID(static_cast<int>(i));
+				ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
+				s_Dirty |= ImGui::DragFloat("##Time", &event.Time, 0.01f, 0.0f, clip->GetDuration(), "%.2f s", ImGuiSliderFlags_AlwaysClamp);
+				ImGui::SameLine();
+				ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
+				s_Dirty |= ImGui::InputTextWithHint("##Name", "Name", &event.Name);
+				ImGui::SameLine();
+				ImGui::SetNextItemWidth(-ImGui::GetFrameHeight() * 1.5f);
+				s_Dirty |= ImGui::InputTextWithHint("##Argument", "Argument", &event.Argument);
+				ImGui::SameLine();
+				const bool remove = ImGui::SmallButton(LUX_ICON_TIMES);
+				ImGuiEx::BeginPropertyGrid();
+				s_Dirty |= ImGuiEx::PropertyAssetReference<Sound>("Sound", event.Sound, "Played at the entity when the clip passes this event", nullptr, {}, false);
+				ImGuiEx::EndPropertyGrid();
+				ImGui::PopID();
+				if (remove)
+				{
+					s_Events.erase(s_Events.begin() + i);
+					s_Dirty = true;
+					break;
+				}
+			}
+			if (ImGui::Button("Add at Playhead"))
+			{
+				s_Events.push_back({ std::clamp(playhead, 0.0f, clip->GetDuration()), "Footstep", "", 0 });
+				s_Dirty = true;
+			}
+			ImGui::SameLine();
+			{
+				const ImGuiEx::ScopedDisable clean(!s_Dirty);
+				if (ImGui::Button("Save Events") && SaveClipEvents(clip->Handle, s_Events))
+					s_Dirty = false;
+			}
+			ImGui::TreePop();
+		}
 
 		// Clip preview and animation graph view under the Skeleton section. Editor tools only: they change the
 		// component's runtime State (never its saved settings), so using them does not dirty the scene.
@@ -104,6 +161,10 @@ namespace Lux {
 					state.PreviewOverride = true;
 				}
 			}
+
+			// A blended motion's playhead is in the mix's length, not the clip's: map it by phase.
+			if (current && current->GetDuration() > 0.0f)
+				DrawClipEvents(current, length > 0.0f ? state.Time / length * current->GetDuration() : 0.0f);
 
 			if (graph && ImGui::TreeNode("Animation graph"))
 			{

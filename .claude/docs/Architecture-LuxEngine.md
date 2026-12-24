@@ -1194,33 +1194,41 @@ Rules:
   (play: honours pause, moves an entity whose `RootMotion` is on). `OnRender*` calls it with `dt = 0` for
   components without a pose, so a frame that renders before any update still shows the clip. The maths is
   in two engine-independent units: `Animation/AnimationPose` (`LocalPose`, `SampleAnimation`,
-  `BlendPoses`, `BuildModelPose(skeleton, pose)`, root-motion offset and removal) and `Animation/Animator`
-  (`AdvanceAnimator`: time, loop wrap, cross-fade with a smoothstep weight, the evaluated
-  `AnimatorState::ModelPose`, and the root bone's horizontal travel since the last advance, with the
-  loop's travel added on a wrap). The render sync and later "read bone transform" read `State.ModelPose`;
+  `BlendPoses`, `ApplyPoseLayer`, `MakeBoneMask`, `BuildModelPose(skeleton, pose)`, root-motion offset and
+  removal) and `Animation/Animator` (`AdvanceAnimator`). An `AnimatorTrack` plays an `AnimationMotion`
+  (clips with weights, advanced in one shared phase so a blend space keeps the feet in step); `AnimatorState`
+  is the base track plus one per graph layer. A cross-fade (smoothstep weight) keeps the outgoing motion
+  playing with its own speed and loop, or freezes the reached pose when it interrupts another fade. Root
+  motion is taken out of each clip before blending and the base layer's per-clip travel is summed by weight. The render sync and later "read bone transform" read `State.ModelPose`;
   nothing re-evaluates it. Both units are compiled into `tests/animation/run_windows.py` and tested on
   the real binary-FBX rig (travel per loop across wraps, held pose, backwards, cross-fade ends).
   `Scene::GetAssetList` collects the clip and the skeleton the clip names, so an export never ships a
   clip without it; `tests/animation/run_export_rig.py` plays the packaged FBX rig and clip.
 - **`AnimationGraph` (`.lanimgraph`) is a state machine that picks the clip** (`Animation/AnimationGraph.h`):
-  parameters (Float, Bool, Trigger), states (a clip, speed, loop each), ordered transitions (conditions,
-  optional exit time, cross-fade seconds, `Any` source). It is YAML text (`AnimationGraphYaml.cpp`), also
+  parameters (Float, Bool, Trigger), states (a clip or a 1D blend space over a Float parameter, speed,
+  loop; a state with neither plays nothing), ordered transitions (conditions, optional exit time,
+  cross-fade seconds, `Any` source), and optional `Layers` (their own states and transitions, a bone mask,
+  override or additive relative to the clip's first frame, fixed or parameter weight). YAML is written as
+  version 1 unless it uses blends or layers (2). It is YAML text (`AnimationGraphYaml.cpp`), also
   the pack form (a length-prefixed string, 4 MiB cap); `AnimationGraphSerializer`
   (`AnimationAssetSerializer.cpp`) is registered in `AssetImporter.cpp` and the type is in
   `IsSerializedByAssetPack`. `Validate` resolves condition parameter indices and refuses a graph that does
   not hold together at load, save and pack time. `SkeletonComponent::Graph` replaces `Clip`; its runtime
   is `AnimatorState::Graph` (`AnimationGraphRuntime`: current state, parameter values) and
-  `AdvanceAnimators` calls `UpdateGraph` once per update, which takes at most one transition (first match
-  in file order; a taken transition clears the triggers it tested) and starts a cross-fade through the
+  `AdvanceAnimators` calls `UpdateGraph` once per update, which takes at most one transition per layer
+  (first match in file order; a looped playhead satisfies any exit time; the tested triggers clear after
+  every layer has seen them) and starts a cross-fade through the
   animator. `SetGraphFloat/Bool/Trigger` are the gameplay-facing setters (A5 binds them).
   `Scene::GetAssetList` collects the graph, every state clip and each clip's skeleton. The logic is
   tested headless (`SkeletalImportTests.cpp`, `CheckGraph`); the YAML half by
   `RunAnimationGraphSelfTests`, run from the golden capture's self-test; the exported game by
-  `run_export_rig.py --graph`. Node Canvas hosts the graph editor. Blend trees and layers are follow-ups.
+  `run_export_rig.py --graph`. Node Canvas hosts the graph editor. 2D blend spaces and IK are follow-ups.
 - **Clip events** (`Animation::GetEvents`, `.lanim` version 3: the compressed layout, then count, then per event
   time, name, argument, Sound handle; versions 1 and 2 still load). They are authored in
   `<model>.events.yaml` beside the model (`Animation/AnimationEvents.h`, `ApplyAnimationEvents`), which
-  `ImportSkeletonAndAnimations` reads and bakes into the clips, so extraction keeps them. `AdvanceAnimator`
+  `ImportSkeletonAndAnimations` reads and bakes into the clips, so extraction keeps them. The Skeleton
+  inspector edits them through `SaveClipEvents` (`SkeletalAssetExtraction`), which writes that file and the
+  `.lanim`. `AdvanceAnimator`
   fills `AnimatorState::FiredEvents` with the events the playhead passed (`CollectAnimationEvents`:
   (before, after] forward, [after, before) backward, wraps in play order, the first advance includes time 0,
   a held animator and a clip fading out fire nothing). `AdvanceAnimators` hands them to

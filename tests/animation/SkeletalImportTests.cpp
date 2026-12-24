@@ -960,6 +960,21 @@ int main(int argc, char** argv)
 	CheckAnimator(model.parent_path());
 	CheckGraph();
 	CheckBlending();
+	{ // the inspector's event edits replace one clip's events in the file and keep the others
+		std::string yaml;
+		CHECK(SetClipEvents(yaml, "Model|Walk", { { 0.25f, "Footstep", "left", 0 } }));
+		CHECK(SetClipEvents(yaml, "Idle", { { 0.5f, "Blink", "", 7 } }));
+		CHECK(SetClipEvents(yaml, "Walk", { { 0.75f, "Footstep", "right", 9 } }));
+		Ref<Animation> walk = Ref<Animation>::Create(), idle = Ref<Animation>::Create();
+		walk->SetName("Walk"); walk->SetDuration(1.0f);
+		idle->SetName("Idle"); idle->SetDuration(1.0f);
+		std::vector<Ref<Animation>> clips = { walk, idle };
+		CHECK(ApplyAnimationEvents(yaml, clips));
+		CHECK(walk->GetEvents().size() == 1 && walk->GetEvents()[0].Argument == "right" && walk->GetEvents()[0].Sound == 9);
+		CHECK(idle->GetEvents().size() == 1 && idle->GetEvents()[0].Sound == 7);
+		std::string broken = "nothing: here";
+		CHECK(!SetClipEvents(broken, "Walk", {}) && broken == "nothing: here");
+	}
 	{
 		std::vector<std::string> failures;
 		CHECK(RunAnimationGraphSelfTests(&failures));
