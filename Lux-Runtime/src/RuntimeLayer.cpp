@@ -408,15 +408,24 @@ namespace Lux
 			pointer.Down = Input::IsMouseButtonDown(MouseButton::Left);
 			m_RuntimeScene->SetUIPointer(pointer);
 		}
-		m_RuntimeScene->OnUpdateRuntime(ts);
-		if (m_VRSession)
+		// The simulation thread draws the previous update while this one runs. VR stays serial.
+		if (!m_VRSession && m_RuntimeScene->CanUpdateOnSimulationThread())
 		{
-			m_VRSession->OnUpdate();
-			m_VRSession->Render(m_RuntimeScene, m_SceneRenderer, { width, height });
+			const std::function<void()> submit = m_RuntimeScene->PrepareRenderRuntime(m_SceneRenderer);
+			m_SimulationThread.Fork([scene = m_RuntimeScene, ts]() { scene->OnUpdateRuntime(ts); }, [&submit]() { if (submit) submit(); });
 		}
 		else
 		{
-			m_RuntimeScene->OnRenderRuntime(m_SceneRenderer);
+			m_RuntimeScene->OnUpdateRuntime(ts);
+			if (m_VRSession)
+			{
+				m_VRSession->OnUpdate();
+				m_VRSession->Render(m_RuntimeScene, m_SceneRenderer, { width, height });
+			}
+			else
+			{
+				m_RuntimeScene->OnRenderRuntime(m_SceneRenderer);
+			}
 		}
 
 		DrawRuntimeOverlay();

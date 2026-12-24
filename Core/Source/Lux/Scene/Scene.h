@@ -426,6 +426,9 @@ namespace Lux {
 
 		bool IsRunning() const { return m_IsRunning; }
 		bool IsPaused() const { return m_IsPaused; }
+		// Whether this frame's update may overlap render submission: the project asks for it, rendering is
+		// multi-threaded, and the scene is past its first update and not paused or stepping.
+		bool CanUpdateOnSimulationThread() const;
 		void SetPaused(bool paused) { m_IsPaused = paused; }
 		void Step(int frames = 1);
 		bool HasScripts() const;
@@ -505,6 +508,10 @@ namespace Lux {
 		void OnRenderEditor(Ref<SceneRenderer> renderer, const EditorCamera& camera, const std::function<bool(Entity)>& isSelected = nullptr);
 		void OnRenderSimulation(Ref<SceneRenderer> renderer, const EditorCamera& camera, const std::function<bool(Entity)>& isSelected = nullptr);
 		void OnRenderRuntime(Ref<SceneRenderer> renderer);
+		// The same renders in two steps, for the simulation thread: the call reads the scene, the returned
+		// function only reads what was captured. Empty when there is nothing to draw.
+		std::function<void()> PrepareRenderRuntime(Ref<SceneRenderer> renderer);
+		std::function<void()> PrepareRenderEditor(Ref<SceneRenderer> renderer, const EditorCamera& camera, const std::function<bool(Entity)>& isSelected = nullptr);
 		std::unordered_set<AssetHandle> GetAssetList();
 
 		// ============================================================================

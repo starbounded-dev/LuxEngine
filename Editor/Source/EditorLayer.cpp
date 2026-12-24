@@ -1298,6 +1298,7 @@ namespace Lux {
 				m_ActiveScene->OnRenderEditor(m_SceneRenderer, viewportCamera, isEntitySelected);
 		};
 
+		bool gameViewRendered = false;
 		switch (m_SceneState)
 		{
 		case SceneState::Edit:
@@ -1340,6 +1341,22 @@ namespace Lux {
 			// Runtime has to update before rendering so sprites, circles and text appear in their
 			// current positions. The Scene View keeps the editor camera; the Game View below
 			// renders the primary camera.
+			if (!m_GoldenCapture && m_SceneRenderer && m_SceneRenderer->IsReady() && m_ActiveScene->CanUpdateOnSimulationThread())
+			{
+				// Both views draw the previous update while this one runs.
+				const std::function<void()> sceneView = m_ActiveScene->PrepareRenderEditor(m_SceneRenderer, viewportCamera, isEntitySelected);
+				const std::function<void()> gameView = renderGameView ? m_GameViewPanel->PrepareRender() : std::function<void()>{};
+				m_SimulationThread.Fork([scene = m_ActiveScene, ts]() { scene->OnUpdateRuntime(ts); }, [&sceneView, &gameView]()
+					{
+						if (sceneView)
+							sceneView();
+						if (gameView)
+							gameView();
+					});
+				gameViewRendered = true;
+				break;
+			}
+
 			m_ActiveScene->OnUpdateRuntime(ts);
 			if (m_SceneRenderer && m_SceneRenderer->IsReady())
 				renderSceneView();
@@ -1352,7 +1369,7 @@ namespace Lux {
 		if (!cameraWasCaptured && viewportCamera.IsMouseCaptured() && !m_EditorViewport->IsFocused())
 			m_FocusSceneViewRequested = true;
 
-		if (renderGameView)
+		if (renderGameView && !gameViewRendered)
 			m_GameViewPanel->Render();
 
 		if (!m_GoldenCapture || !m_GoldenCapture->SuppressOverlays())

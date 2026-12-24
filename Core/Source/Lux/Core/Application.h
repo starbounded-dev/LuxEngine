@@ -40,10 +40,6 @@ namespace Lux {
 		//ScriptEngineConfig ScriptConfig;
 		RendererConfig RenderConfig;
 		ThreadingPolicy CoreThreadingPolicy = ThreadingPolicy::MultiThreaded;
-		// Opt-in: run game simulation on a dedicated thread (a frame ahead of render submission).
-		// Only honored when CoreThreadingPolicy == MultiThreaded. Default off - it is experimental and
-		// requires the layer to feed render state through a FrameRenderPacket (see RuntimeLayer).
-		bool EnableSimulationThread = false;
 		// Allows the app to refuse the Discord integration outright. Even when true it stays gated
 		// on the "Discord.RichPresenceEnabled" setting, which defaults to off.
 		bool EnableDiscordRichPresence = true;

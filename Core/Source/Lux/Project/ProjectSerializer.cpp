@@ -753,6 +753,8 @@ namespace Lux
 			out << Yaml::Key << "StartScene" << Yaml::Value << config.StartScene;
 			out << Yaml::Key << "AutomaticallyReloadAssembly" << Yaml::Value << config.AutomaticallyReloadAssembly;
 			out << Yaml::Key << "AutoSave" << Yaml::Value << config.EnableAutoSave;
+			if (config.EnableSimulationThread)
+				out << Yaml::Key << "SimulationThread" << Yaml::Value << true;
 			out << Yaml::Key << "AutoSaveInterval" << Yaml::Value << config.AutoSaveIntervalSeconds;
 			if (config.SortingLayers != ProjectConfig{}.SortingLayers)
 			{
@@ -1003,6 +1005,7 @@ namespace Lux
 			serializer.WriteRaw<uint32_t>(layer.ID);
 			serializer.WriteString(layer.Name);
 		}
+		serializer.WriteRaw<bool>(m_Project->GetConfig().EnableSimulationThread);
 
 		if (!serializer.IsStreamGood())
 		{
@@ -1056,6 +1059,7 @@ namespace Lux
 		config.DefaultNamespace = projectNode["DefaultNamespace"].as<std::string>(config.Name);
 		config.AutomaticallyReloadAssembly = projectNode["AutomaticallyReloadAssembly"].as<bool>(true);
 		config.EnableAutoSave = projectNode["AutoSave"].as<bool>(false);
+		config.EnableSimulationThread = projectNode["SimulationThread"].as<bool>(false);
 		config.AutoSaveIntervalSeconds = projectNode["AutoSaveInterval"].as<int>(300);
 		config.SortingLayers = ProjectConfig{}.SortingLayers;
 		if (auto layersNode = projectNode["SortingLayers"])
@@ -1405,6 +1409,10 @@ namespace Lux
 				config.SortingLayers.push_back(std::move(layer));
 			}
 		}
+
+		config.EnableSimulationThread = false;
+		if (projectInfo.HeaderData.Version >= 36)
+			stream.ReadRaw<bool>(config.EnableSimulationThread);
 
 		// A short file fails its reads (no assert since 2026-10-26); refuse it rather than run on half a config.
 		if (!stream.IsStreamGood())

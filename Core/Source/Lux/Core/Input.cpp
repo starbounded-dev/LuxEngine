@@ -3,6 +3,7 @@
 
 #include "lpch.h"
 #include "Lux/Core/Input.h"
+#include "Lux/Core/SimulationThread.h"
 #include "Window.h"
 
 #include "Lux/Core/Application.h"
@@ -384,12 +385,26 @@ namespace Lux {
 
 	void Input::SetMousePosition(float x, float y)
 	{
+		if (SimulationThread::IsCurrent())
+		{
+			// GLFW window calls belong to the main thread; applied at the start of the next frame.
+			Application::Get().QueueEvent([x, y]() { Input::SetMousePosition(x, y); });
+			return;
+		}
+
 		auto& window = static_cast<Window&>(Application::Get().GetWindow());
 		glfwSetCursorPos(static_cast<GLFWwindow*>(window.GetNativeWindow()), x, y);
 	}
 
 	void Input::SetCursorMode(CursorMode mode)
 	{
+		if (SimulationThread::IsCurrent())
+		{
+			// GLFW window calls belong to the main thread; applied at the start of the next frame.
+			Application::Get().QueueEvent([mode]() { Input::SetCursorMode(mode); });
+			return;
+		}
+
 		auto& window = static_cast<Window&>(Application::Get().GetWindow());
 		glfwSetInputMode(static_cast<GLFWwindow*>(window.GetNativeWindow()), GLFW_CURSOR, GLFW_CURSOR_NORMAL + (int)mode);
 

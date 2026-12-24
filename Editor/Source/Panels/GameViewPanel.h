@@ -36,6 +36,8 @@ namespace Lux {
 		bool PrepareFrame();
 		// Renders the scene through its primary camera. Only after PrepareFrame returned true.
 		void Render();
+		// Render() in two steps, for the simulation thread (Scene::PrepareRenderRuntime).
+		std::function<void()> PrepareRender();
 
 		// Render size of the open Game View, which the scene cameras take their aspect from; zero
 		// while the panel is closed or has never been shown.

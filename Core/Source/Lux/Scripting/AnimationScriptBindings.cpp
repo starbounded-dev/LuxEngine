@@ -3,6 +3,7 @@
 
 #include "lpch.h"
 #include "AnimationScriptBindings.h"
+#include "Lux/Core/SimulationThread.h"
 #include "ScriptEngine.h"
 
 #include "Lux/Animation/AnimationGraph.h"
@@ -26,7 +27,7 @@ namespace Lux
 		// not on the main thread. Every binding below goes through this.
 		SkeletonComponent* AnimatorOf(uint64_t id, Scene** sceneOut = nullptr)
 		{
-			if (!Application::IsMainThread())
+			if (!Application::IsMainThread() && !SimulationThread::IsCurrent())
 			{
 				LUX_CORE_ERROR_TAG("Animation", "The scripting animation API must be called on the main thread");
 				return nullptr;

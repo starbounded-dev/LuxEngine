@@ -623,6 +623,10 @@ namespace Lux {
 		if (ImGuiEx::Property("Auto Save", config.EnableAutoSave))
 			m_Dirty = true;
 
+		if (ImGuiEx::Property("Simulation Thread", config.EnableSimulationThread,
+			"Runs the game update on its own thread while the previous frame is drawn. Can raise the frame rate when both take long; adds one frame of input delay."))
+			m_Dirty = true;
+
 		int32_t autoSaveInterval = config.AutoSaveIntervalSeconds;
 		if (ImGuiEx::Property("Auto Save Interval", autoSaveInterval, 0, 86400))
 		{

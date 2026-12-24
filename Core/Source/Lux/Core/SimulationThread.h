@@ -11,41 +11,40 @@
 
 namespace Lux {
 
-	// Drives game-state simulation on its own thread so it can run a frame ahead of (in parallel with)
-	// the main thread's render submission + ImGui. Mirrors the RenderThread Kick/Idle handshake.
+	// Runs the game update on its own thread while the calling (main) thread submits the previous update's
+	// FrameRenderPacket to the renderer. Fork and join: outside Fork the thread is idle, so events, editor
+	// panels, scene changes and packet building stay serial on the main thread.
 	//
-	// The simulation thread is the sole writer of the scene ECS while it runs; the main thread must only
-	// read render state from the captured FrameRenderPacket between BlockUntilComplete() and Kick().
+	// While forked the simulation thread owns the scene ECS. The main thread may only submit packets.
+	// Anything the update shares with submission (materials, asset loads) calls WaitForSubmission() first.
 	class SimulationThread
 	{
 	public:
 		SimulationThread() = default;
 		~SimulationThread();
 
-		// Spawn the worker thread (idle until first Kick).
-		void Run();
-		bool IsRunning() const { return m_Running; }
+		// update() runs on the simulation thread, submit() here; both have finished on return.
+		void Fork(std::function<void()> update, const std::function<void()>& submit);
 
-		// Hand the per-frame simulation work to the thread and start it. Returns immediately; the work
-		// runs concurrently with the caller until BlockUntilComplete().
-		void Kick(std::function<void()> work);
-
-		// Block the calling (main) thread until the simulation work from the last Kick has finished.
-		void BlockUntilComplete();
-
-		// Stop and join the worker thread.
-		void Terminate();
+		// True on a simulation thread.
+		static bool IsCurrent();
+		// True between the start and the end of a Fork, on any thread.
+		static bool IsForked();
+		// On the simulation thread: blocks until submit() has returned, so the rest of the update runs alone.
+		// Does nothing elsewhere.
+		static void WaitForSubmission();
+		// Held around the loaded-asset map while forked; an empty lock otherwise.
+		static std::unique_lock<std::recursive_mutex> LockAssets();
 
 	private:
 		void ThreadFunc();
-
-		enum class State { Idle, Kicked, Running };
+		void Terminate();
 
 		Thread m_Thread{ "Simulation Thread" };
 		std::mutex m_Mutex;
 		std::condition_variable m_CV;
 		std::function<void()> m_Work;
-		State m_State = State::Idle;
+		bool m_Submitted = true;
 		bool m_Running = false;
 	};
 

@@ -3,6 +3,7 @@
 
 #include "lpch.h"
 #include "ComponentScriptBindings.h"
+#include "Lux/Core/SimulationThread.h"
 #include "ScriptEngine.h"
 
 #include "Lux/Asset/AssetManager.h"
@@ -435,6 +436,7 @@ namespace Lux
 			auto* component = ComponentOf<StaticMeshComponent>(id);
 			if (!component || slot < 0 || static_cast<uint32_t>(slot) >= MaterialSlotCount(*component))
 				return false;
+			SimulationThread::WaitForSubmission();
 			if (handle == 0)
 			{
 				component->MaterialTable->ClearMaterial(static_cast<uint32_t>(slot));
@@ -475,6 +477,7 @@ namespace Lux
 				return false;
 			if (!IsFinite(in->x) || !IsFinite(in->y) || !IsFinite(in->z) || !IsFinite(in->w))
 				return false;
+			SimulationThread::WaitForSubmission();
 			Ref<MaterialAsset> material = PrivateSlotMaterial(entity, *component, static_cast<uint32_t>(slot));
 			if (!material)
 				return false;

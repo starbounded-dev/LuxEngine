@@ -3,6 +3,7 @@
 
 #include "lpch.h"
 #include "Lux/Asset/AssetManager/EditorAssetManager.h"
+#include "Lux/Core/SimulationThread.h"
 
 #include "Lux/Asset/AssetManager.h"
 #include "Lux/Asset/AssetImporter.h"
@@ -157,6 +158,8 @@ namespace Lux
 
 	AsyncAssetResult<Asset> EditorAssetManager::GetAssetAsync(AssetHandle assetHandle)
 	{
+		SimulationThread::WaitForSubmission();
+		const auto assetLock = SimulationThread::LockAssets();
 		SyncWithAssetThread();
 
 		if (auto memoryAsset = GetMemoryAsset(assetHandle))
@@ -339,6 +342,7 @@ namespace Lux
 			return true;
 
 		AssetMetadata metadata = GetMetadata(handle);
+		const auto assetLock = SimulationThread::LockAssets();
 		return metadata.IsValid() && metadata.IsDataLoaded && m_LoadedAssets.contains(handle);
 	}
 
@@ -481,7 +485,8 @@ namespace Lux
 
 	void EditorAssetManager::SyncWithAssetThread()
 	{
-		if (!m_AssetThread)
+		// Nothing is committed while the game update and render submission overlap; the next sync does it.
+		if (!m_AssetThread || SimulationThread::IsForked())
 			return;
 
 		std::vector<EditorAssetLoadResponse> loadedAssets;
@@ -835,6 +840,12 @@ namespace Lux
 	{
 		if (auto memoryAsset = GetMemoryAsset(assetHandle))
 			return memoryAsset;
+
+		// A load on the simulation thread creates GPU resources and updates materials: let submission finish
+		// first. Before the lock, which submission takes.
+		if (SimulationThread::IsCurrent() && !IsAssetLoaded(assetHandle))
+			SimulationThread::WaitForSubmission();
+		const auto assetLock = SimulationThread::LockAssets();
 
 		// Already loaded (the per-frame case): answer from the registry entry in place, without
 		// copying its metadata.
