@@ -20,6 +20,7 @@ namespace Lux {
 	{
 	public:
 		SceneHierarchyPanel() = default;
+		~SceneHierarchyPanel() override;
 		SceneHierarchyPanel(const Ref<Scene>& scene, SelectionContext selectionContext = SelectionContext::Scene, bool isWindow = true);
 
 		void SetContext(const Ref<Scene>& scene);

@@ -43,6 +43,7 @@
 #include "Lux/Scripting/ScriptEngine.h"
 #include "Lux/Core/Hash.h"
 
+#include <any>
 #include <concepts>
 #include <entt/entt.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -676,6 +677,9 @@ namespace Lux {
 			return changedAxes;
 		}
 
+		// The values taken by "Copy values" in a component's menu. Cleared with the panel, before the renderer goes.
+		std::any s_ComponentClipboard;
+
 		template<typename TComponent, typename Fn>
 		void DrawComponentSection(const Ref<Scene>& scene, const std::vector<UUID>& entityIDs, const char* name, const Ref<Texture2D>& icon, Fn&& drawUI)
 		{
@@ -766,6 +770,10 @@ namespace Lux {
 
 			bool resetComponent = false;
 			bool removeComponent = false;
+			bool pasteValues = false;
+			// Prefab links and script fields belong to one entity, so their values are not copied.
+			constexpr bool copyable = !std::is_same_v<TComponent, PrefabComponent> && !std::is_same_v<TComponent, ScriptComponent>
+				&& !std::is_same_v<TComponent, SkeletonComponent>;
 
 			// The component's manual page, left of the settings gear.
 			if constexpr (!ComponentDocTopic<TComponent>::Topic.empty())
@@ -796,6 +804,14 @@ namespace Lux {
 				if (ImGui::MenuItem("Reset"))
 					resetComponent = true;
 
+				if constexpr (copyable)
+				{
+					if (ImGui::MenuItem("Copy values", nullptr, false, entityIDs.size() == 1))
+						s_ComponentClipboard = TComponent(firstComponent);
+					if (ImGui::MenuItem("Paste values", nullptr, false, s_ComponentClipboard.type() == typeid(TComponent)))
+						pasteValues = true;
+				}
+
 				if constexpr (!std::is_same_v<TComponent, TransformComponent>)
 				{
 					if (ImGui::MenuItem("Remove component"))
@@ -825,6 +841,27 @@ namespace Lux {
 				});
 			}
 
+			if constexpr (copyable)
+			{
+				if (pasteValues)
+				{
+					const TComponent& copied = std::any_cast<const TComponent&>(s_ComponentClipboard);
+					ApplyToSelection<TComponent>(scene, entityIDs, [&copied](TComponent& component, Entity)
+					{
+						TComponent value(copied);
+						// The live physics objects stay with the entity being pasted onto.
+						if constexpr (requires { value.RuntimeBody; })
+							value.RuntimeBody = component.RuntimeBody;
+						if constexpr (requires { value.RuntimeFixture; })
+							value.RuntimeFixture = component.RuntimeFixture;
+						if constexpr (requires { value.RuntimeJoint; })
+							value.RuntimeJoint = component.RuntimeJoint;
+						component = std::move(value);
+					});
+					EditorStack::Get().MarkEntitiesEdited(entityIDs, "Paste Component Values");
+				}
+			}
+
 			if (removeComponent)
 			{
 				for (UUID entityID : entityIDs)
@@ -841,6 +878,11 @@ namespace Lux {
 		}
 
 	} // namespace
+
+	SceneHierarchyPanel::~SceneHierarchyPanel()
+	{
+		s_ComponentClipboard.reset();
+	}
 
 	SceneHierarchyPanel::SceneHierarchyPanel(const Ref<Scene>& context, SelectionContext selectionContext, bool isWindow)
 		: m_SelectionContext(selectionContext), m_IsWindow(isWindow)

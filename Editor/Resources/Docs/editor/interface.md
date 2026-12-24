@@ -131,3 +131,8 @@ while neither view is in front:
 History provides **Undo**, **Redo** and **Current state** actions. Selecting an applied edit
 undoes back to just before that edit; selecting a future edit redoes through it. Long labels have
 complete hover text. History is available in Edit mode.
+
+## Copying component values
+
+A component's gear menu has **Copy values** and **Paste values**: copy from one object, then paste onto the
+same component of any selection. Script and Prefab components are not copied.
