@@ -8,8 +8,12 @@ A 2D physics body (Box2D). Its shape comes from the entity's 2D colliders. The b
 
 | Name | Type | Access | Description |
 |---|---|---|---|
+| `AngularDrag` | `float` | get, set | How much the body's spinning slows by itself. |
 | `AngularVelocity` | `float` | get, set | Spin in radians per second. |
+| `FixedRotation` | `bool` | get, set | Whether collisions cannot spin the body. |
 | `GravityScale` | `float` | get, set | Multiplier on world gravity for this body. |
+| `IsBullet` | `bool` | get, set | Whether a fast body is checked along its whole way, so it cannot pass through thin walls. |
+| `LinearDrag` | `float` | get, set | How much the body's movement slows by itself. |
 | `LinearVelocity` | `Vector2` | get, set | Velocity in meters per second. |
 | `Mass` | `float` | get | The mass in kilograms, from the colliders' density and area. |
 | `Position` | `Vector2` | get, set | The body's world position; setting it teleports the body. |

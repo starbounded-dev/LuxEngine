@@ -13,6 +13,7 @@ Behaviour of an element: a button, toggle, slider, progress bar, text input or s
 | `IsFocused` | `bool` | get | True while the widget has the keyboard and gamepad focus. |
 | `IsHovered` | `bool` | get | True while the pointer is over the widget (and no widget in front of it is). |
 | `IsPressed` | `bool` | get | True while the primary button is held down on the widget. |
+| `MaxLength` | `int` | get, set | The most characters a text input takes. |
 | `MaxValue` | `float` | get, set | The value at the right end of a slider or progress bar. |
 | `MinValue` | `float` | get, set | The value at the left end of a slider or progress bar. |
 | `Placeholder` | `string` | get, set | The text a text input shows, in half strength, while it is empty and not being edited. |

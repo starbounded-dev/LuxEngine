@@ -4,6 +4,12 @@
 
 Questions about the 2D physics world: what a ray hits and which colliders overlap a shape. They see Box Collider 2D, Circle Collider 2D, Polygon, Capsule and Edge colliders while the game is playing, and answer "nothing" otherwise. Call them from `OnUpdate` or `OnFixedUpdate`. By default they skip triggers, and every `ignore` parameter leaves out one entity (usually the caller), which is how a ray from inside a character avoids hitting it.
 
+## Properties
+
+| Name | Type | Access | Description |
+|---|---|---|---|
+| `Gravity` | `Vector2` | get, set | The acceleration every 2D body falls with, in units/s². A change lasts until the scene stops. |
+
 ## Methods
 
 ```
