@@ -1314,6 +1314,14 @@ otherwise; the graph's structure hash follows the node. Things that are easy to 
   A negative soft distance tells `Particles.glsl` it is that pass (pipeline depth test, glass dimming). Particle time in
   the editor preview follows the real frame time, so freeze it before comparing two captures.
 
+- **Mesh particles** (`RenderMode::Mesh`, GPU ring only). "Particle Meshes" draws them into the G-buffer after "GBuffer"
+  (`ParticleMesh.glsl`, MaterialID `0xffffffff`); "Particle Shadows" draws them over the sun's cascades after "Particle
+  Simulate" (`ParticleShadow.glsl`), so `ShadowMapPass` treats them as moving casters and restores the static depth every
+  frame. Placement is shared in `ParticleMeshVertex.glslh`. No spot or point shadows, and not in the path tracer: positions
+  exist only on the GPU and the acceleration structure is built from the CPU.
+- **Particle graph.** Motion and look programs travel in the GPU header and are interpreted by
+  `ParticleGraph.glslh` (keep in step with `Particles::Run`).
+
 ## Optional GPU paths
 
 Project settings, all off by default; the panel is Scene Renderer, "Quality / Performance".
