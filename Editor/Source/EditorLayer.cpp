@@ -2905,7 +2905,7 @@ namespace Lux {
 			{SCENE_HIERARCHY_PANEL_ID, LUX_ICON_SITEMAP, "Scene Hierarchy"},
 			{CONTENT_BROWSER_PANEL_ID, LUX_ICON_FOLDER_OPEN_O, "Content Browser"},
 			{"TextEditorPanel", LUX_ICON_CODE, "Beam (scripts)"},
-			{NODE_CANVAS_PANEL_ID, LUX_ICON_PAINT_BRUSH, "Node Canvas (materials)"},
+			{NODE_CANVAS_PANEL_ID, LUX_ICON_SHARE_ALT, "Node Canvas"},
 			{AUDIO_MIXER_PANEL_ID, LUX_ICON_VOLUME_UP, "Audio Mixer"},
 			{SCENE_RENDERER_PANEL_ID, LUX_ICON_EYE, "Scene Renderer"},
 			{k_More, LUX_ICON_PLUS, "All panels"},
