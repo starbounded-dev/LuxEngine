@@ -16,6 +16,8 @@ The camera moves only while the mouse is over the Scene View.
 | **Alt** + left / middle / right drag | Orbit / pan / dolly |
 | Scroll | Zoom |
 
+When a drag reaches the edge of the screen, the pointer comes back in on the opposite side and the drag continues.
+
 ## Selecting
 
 Click an object to select it; it is selected in the Scene Hierarchy as well. Dragging a mesh from the Content Browser into the Scene View creates an entity with a [Static Mesh](../components/static-mesh). Dropping a scene opens it.

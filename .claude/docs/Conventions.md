@@ -375,7 +375,8 @@ specific state is reached, so they are verified by reading, not by glancing at t
   scopes (`ScopedID`, `ScopedStyle`, `ScopedColour`, `ScopedFont`, `ScopedDisable`, …) so an early
   exit cannot leak a push.
 - A loop that opens per item closes per item, inside the loop.
-- `ImGuiEx::PushID()` / `PopID()` pair the same way as `ImGui::PushID` / `PopID`.
+- `ImGuiEx::PushID()` / `PopID()` pair the same way as `ImGui::PushID` / `PopID`. Scopes opened one after
+  another at the same level are numbered 0, 1, 2… within the frame, so consecutive property grids differ.
 
 **2. Every ID in a scope is unique.** An ID is the hash of the label combined with the ID stack
 (window → `PushID` scopes → tree nodes, tables, tab bars).

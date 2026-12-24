@@ -19,7 +19,6 @@
 
 namespace Lux::ImGuiEx {
 
-	static int s_UIContextID = 0;
 	static uint32_t s_Counter = 0;
 	static std::vector<float> s_PropertyGridControlWidths;
 	static char s_IDBuffer[16 + 2 + 1] = "##";
@@ -39,14 +38,25 @@ namespace Lux::ImGuiEx {
 
 	void PushID()
 	{
-		ImGui::PushID(s_UIContextID++);
+		// Numbered among the scopes opened from the same place of the ID stack in this frame, so two
+		// property grids in a row never share an ID and a panel's IDs do not depend on other panels.
+		static std::unordered_map<ImGuiID, int> s_Siblings;
+		static const ImGuiContext* s_Context = nullptr;
+		static int s_Frame = -1;
+		const ImGuiContext* context = ImGui::GetCurrentContext();
+		if (s_Context != context || s_Frame != context->FrameCount)
+		{
+			s_Context = context;
+			s_Frame = context->FrameCount;
+			s_Siblings.clear();
+		}
+		ImGui::PushID(s_Siblings[context->CurrentWindow->IDStack.back()]++);
 		s_Counter = 0;
 	}
 
 	void PopID()
 	{
 		ImGui::PopID();
-		s_UIContextID--;
 	}
 
 	bool IsInputEnabled()

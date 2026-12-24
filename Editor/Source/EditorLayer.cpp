@@ -2865,6 +2865,8 @@ namespace Lux {
 			UI_ViewportSettings();
 			ImGui::EndPopup();
 		}
+		ImGui::SetCursorScreenPos(origin);
+		ImGui::Dummy({right - origin.x, height}); // the row counts as content even with no image under it
 		ImGui::SetCursorScreenPos({origin.x, origin.y + height});
 	}
 
@@ -2883,6 +2885,8 @@ namespace Lux {
 			ImGui::SetCursorScreenPos({ImFloor(origin.x + x), ImFloor(origin.y + (height - button) * 0.5f)});
 			UI_TransportButtons(button, spacing);
 		}
+		ImGui::SetCursorScreenPos(origin);
+		ImGui::Dummy({width, height});
 		ImGui::SetCursorScreenPos({origin.x, origin.y + height});
 	}
 
