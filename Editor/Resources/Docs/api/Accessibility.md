@@ -15,6 +15,7 @@ Player audio preferences. Call on the main thread in a running scene. Save expli
 | `DirectionIndicators` | `bool` | get, set | Show where off-screen speakers and sounds are. |
 | `DurationMultiplier` | `float` | get, set | How much longer subtitles stay up (default 1). |
 | `DynamicRange` | `AudioDynamicRange` | get, set | How much the mix is compressed. |
+| `Headphones` | `bool` | get, set | Place 3D sounds around the head, so above, below and behind can be told apart. For players on headphones; leave it off on speakers. [`Accessibility.Mono`](Accessibility) turns it off. |
 | `MaxLines` | `int` | get, set | The most subtitle lines shown at once (default 3). |
 | `Mono` | `bool` | get, set | Mix everything down to mono. |
 | `SpeakerNames` | `bool` | get, set | Show the speaker's name with subtitles. |
