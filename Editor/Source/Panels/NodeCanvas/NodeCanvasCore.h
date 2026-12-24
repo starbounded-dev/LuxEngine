@@ -80,5 +80,6 @@ namespace Lux
 		char m_PaletteQuery[64] = {};
 		ax::NodeEditor::EditorContext* m_Context = nullptr;
 		bool m_FitRequested = true;
+		int m_FitWait = 0;
 	};
 }
