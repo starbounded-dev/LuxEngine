@@ -38,6 +38,9 @@ namespace Lux::ImGuiEx
 			if (!available && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
 				ImGui::SetTooltip("This category needs a mixer bus mapped in Project Settings > Audio.");
 		}
+		changed |= ImGui::Checkbox("3D sound for headphones", &preferences.Headphones);
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("Places 3D sounds around the head, so above, below and behind can be told apart.\nLeave it off on speakers. Mono audio turns it off.");
 		changed |= ImGui::Checkbox("Mono audio", &preferences.Mono);
 		int range = static_cast<int>(preferences.DynamicRange);
 		if (ImGui::Combo("Dynamic range", &range, "Full\0Reduced\0Night\0"))

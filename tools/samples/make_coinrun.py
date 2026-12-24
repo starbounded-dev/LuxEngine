@@ -96,7 +96,7 @@ def main():
     entities.append(lux.entity(help_text, "HelpText", parent=canvas,
                                body=lux.ui_text("WASD move   Space jump   Q / E turn the camera   R restart", 34, (1, 1, 1, 0.8), (0, 0), (1, 0), (0, 24), (0, 80), 1, 1)))
 
-    entities.append(lux.entity(ids(), "GameManager", script="GameManager", namespace=NAMESPACE))
+    entities.append(lux.entity(ids(), "GameManager", script="GameManager", namespace=NAMESPACE, fields=project.game_sounds()))
 
     scene = project.scene("Level", entities)
     project.script_project(SCRIPTS)

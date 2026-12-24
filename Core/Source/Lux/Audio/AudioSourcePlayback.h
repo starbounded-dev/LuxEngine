@@ -5,6 +5,7 @@
 #include "AudioEventInstance.h"
 #include "AudioListener.h"
 #include "AudioEventRef.h"
+#include "Sound.h"
 #include <map>
 namespace Lux
 {
@@ -24,9 +25,11 @@ namespace Lux
 		bool SetParameterLabel(const std::string& name, const std::string& value);
 		int GetTimelinePosition() const;
 		void SetTimelinePosition(int value);
+		// The 3D settings the source plays with: its override, or its Sound's. Defaults without a Sound.
+		static SoundSpatialSettings GetSpatial(const AudioSourceComponent& source);
 		static bool OutOfRange(const glm::vec3& position, float maximum, const AudioListener::States& listeners, bool wasCulled);
 	private:
-		void Apply();
+		void Apply(const AudioSourceComponent& source);
 		Ref<AudioEventInstance> m_Instance;
 		AudioEventRef m_Event;     // the assignment last applied
 		std::string m_Reference;   // its GetReference(), what this backend resolves
@@ -39,6 +42,8 @@ namespace Lux
 		double m_TimelineCarry = 0; // Sub-millisecond remainder of culled timeline advance.
 		float m_Maximum = 0, m_Volume = 1, m_Pitch = 1;
 		glm::mat4 m_Transform{ 1.0f };
+		glm::vec3 m_Velocity{ 0.0f }, m_LastPosition{ 0.0f }; // for doppler, between timed updates
+		bool m_HasLastPosition = false;
 		std::map<std::string, float> m_Parameters;
 		std::map<std::string, std::string> m_Labels;
 	};

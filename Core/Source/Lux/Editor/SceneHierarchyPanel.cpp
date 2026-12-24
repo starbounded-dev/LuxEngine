@@ -4398,8 +4398,13 @@ namespace Lux {
 				ImGuiEx::BeginPropertyGrid();
 				changed |= ImGuiEx::Property("Gravity", s.Gravity, 0.05f, -1000.0f, 1000.0f, "Units per second squared. A negative Y falls; a positive one rises, like smoke.");
 				changed |= ImGuiEx::Property("Drag", s.Drag, 0.01f, 0.0f, 60.0f);
-				changed |= ImGuiEx::Property("Collision", s.Collision, "3D particles bounce off the surfaces the camera sees. Surfaces out of view do not collide.");
+				changed |= ImGuiEx::Property("Wind", s.Wind, 0.05f, -1000.0f, 1000.0f, "The air's velocity in world space. Particles feel it through Drag.");
+				changed |= ImGuiEx::Property("Attraction", s.Attraction, 0.1f, -1000.0f, 1000.0f, "Force towards the attractor. Negative pushes away.");
+				changed |= ImGuiEx::Property("Attractor Offset", s.AttractorOffset, 0.05f, -1000.0f, 1000.0f, "Where the attractor is, from the emitter, in world axes.");
+				changed |= ImGuiEx::Property("Mass", s.Mass, 0.05f, 0.01f, 1000.0f, "A heavier particle is moved less by drag, wind and attraction. Gravity is the same for all.");
+				changed |= ImGuiEx::Property("Collision", s.Collision, "Particles bounce off box, sphere and capsule colliders (2D systems off 2D colliders). 3D particles also bounce off what the camera sees.");
 				changed |= ImGuiEx::Property("Bounce", s.Bounce, 0.01f, 0.0f, 1.0f, "Part of the speed a particle keeps when it bounces.");
+				changed |= ImGuiEx::Property("Friction", s.Friction, 0.01f, 0.0f, 1.0f, "How much a surface slows a particle sliding on it.");
 				changed |= ImGuiEx::Property("World Space", s.WorldSpace, "On: particles stay where they were released when the entity moves. Off: they follow it.");
 				ImGuiEx::EndPropertyGrid();
 
@@ -4425,8 +4430,25 @@ namespace Lux {
 
 				ImGui::SeparatorText("Renderer");
 				ImGuiEx::BeginPropertyGrid();
-				static const char* renderModes[] = { "Billboard (3D)", "Sprite (2D)" };
-				changed |= ImGuiEx::PropertyDropdown("Render Mode", renderModes, 2, s.Mode);
+				static const char* renderModes[] = { "Billboard (3D)", "Sprite (2D)", "Mesh (3D)" };
+				changed |= ImGuiEx::PropertyDropdown("Render Mode", renderModes, 3, s.Mode);
+				if (s.Mode == RenderMode::Mesh)
+				{
+					AssetHandle mesh = first.Mesh;
+					if (ImGuiEx::PropertyAssetReference<StaticMesh>("Mesh", mesh, "What each particle is. Size scales it, Rotation tumbles it. None draws billboards."))
+					{
+						first.Mesh = mesh;
+						changed = true;
+					}
+					changed |= ImGuiEx::Property("Roughness", s.MeshRoughness, 0.01f, 0.05f, 1.0f);
+					changed |= ImGuiEx::Property("Metalness", s.MeshMetalness, 0.01f, 0.0f, 1.0f);
+				}
+				AssetHandle graph = first.Graph;
+				if (ImGuiEx::PropertyAssetReference<Particles::Graph>("Graph", graph, "A particle graph (math and noise nodes). Open it from the Particle Editor."))
+				{
+					first.Graph = graph;
+					changed = true;
+				}
 				static const char* blends[] = { "Alpha", "Additive", "Premultiplied" };
 				changed |= ImGuiEx::PropertyDropdown("Blend", blends, 3, s.BlendMode, "2D sprites always blend with alpha.");
 				if (s.Mode == RenderMode::Billboard3D)
@@ -4743,6 +4765,29 @@ namespace Lux {
 						audioComponent.Config.PlayOnAwake = config.PlayOnAwake;
 					});
 				}
+
+				bool overrideSpatial = component.OverrideSpatial;
+				if (ImGuiEx::Property("Override 3D Settings", overrideSpatial, "3D, distances, doppler and cone for this source only, starting from its Sound's.", false))
+				{
+					ApplyToSelection<AudioSourceComponent>(m_Context, selectedEntities, [overrideSpatial](AudioSourceComponent& audioComponent, Entity)
+					{
+						if (overrideSpatial)
+							audioComponent.Spatial = AudioSourcePlayback::GetSpatial(audioComponent);
+						audioComponent.OverrideSpatial = overrideSpatial;
+					});
+				}
+				if (component.OverrideSpatial)
+				{
+					SoundSpatialSettings spatial = component.Spatial;
+					if (ImGuiEx::SoundSpatialProperties(spatial))
+					{
+						ApplyToSelection<AudioSourceComponent>(m_Context, selectedEntities, [&spatial](AudioSourceComponent& audioComponent, Entity)
+						{
+							audioComponent.OverrideSpatial = true;
+							audioComponent.Spatial = spatial;
+						});
+					}
+				}
 				ImGuiEx::EndPropertyGrid();
 
 				DrawAudioParameterOverrides(component);
@@ -4753,7 +4798,12 @@ namespace Lux {
 				else if (!component.Event.IsValid() && component.Event.HasReference())
 					ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Colors::Theme::textWarning), "This source names an FMOD event (%s) but no Sound, so it is silent. Create a Sound and assign it above.",
 						component.Event.Path.empty() ? component.Event.Guid.c_str() : component.Event.Path.c_str());
-				ImGui::TextDisabled("Looping and spatialization are set on the Sound.");
+				if (component.OverrideSpatial)
+					ImGui::TextDisabled("Looping is set on the Sound.");
+				else if (const SoundSpatialSettings spatial = AudioSourcePlayback::GetSpatial(component); component.Event.IsValid() && spatial.Enabled)
+					ImGui::TextDisabled("3D from the Sound: full volume to %.4g m, range %.4g m.", spatial.MinDistance, spatial.MaxDistance);
+				else if (component.Event.IsValid())
+					ImGui::TextDisabled("2D from the Sound: the same volume everywhere.");
 
 				if (isMultiEdit)
 					ImGui::TextDisabled("Parameter overrides apply to the first selected entity.");

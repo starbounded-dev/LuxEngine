@@ -312,6 +312,11 @@ namespace Lux {
 			out << Yaml::Key << "Drag" << Yaml::Value << s.Drag;
 			out << Yaml::Key << "Collision" << Yaml::Value << s.Collision;
 			out << Yaml::Key << "Bounce" << Yaml::Value << s.Bounce;
+			out << Yaml::Key << "Friction" << Yaml::Value << s.Friction;
+			out << Yaml::Key << "Mass" << Yaml::Value << s.Mass;
+			out << Yaml::Key << "Wind" << Yaml::Value << s.Wind;
+			out << Yaml::Key << "Attraction" << Yaml::Value << s.Attraction;
+			out << Yaml::Key << "AttractorOffset" << Yaml::Value << s.AttractorOffset;
 			out << Yaml::Key << "WorldSpace" << Yaml::Value << s.WorldSpace;
 			out << Yaml::Key << "StartColor" << Yaml::Value << s.StartColor;
 			out << Yaml::Key << "ColorOverLife" << Yaml::Value << Yaml::BeginSeq;
@@ -337,6 +342,8 @@ namespace Lux {
 			out << Yaml::Key << "Blend" << Yaml::Value << (int)s.BlendMode;
 			out << Yaml::Key << "SoftDistance" << Yaml::Value << s.SoftDistance;
 			out << Yaml::Key << "RenderMode" << Yaml::Value << (int)s.Mode;
+			out << Yaml::Key << "MeshRoughness" << Yaml::Value << s.MeshRoughness;
+			out << Yaml::Key << "MeshMetalness" << Yaml::Value << s.MeshMetalness;
 		}
 
 		static void ReadParticleSettings(const Yaml::Node& node, Particles::Settings& s)
@@ -383,6 +390,11 @@ namespace Lux {
 			s.Drag = node["Drag"].as<float>(0.0f);
 			s.Collision = node["Collision"].as<bool>(false);
 			s.Bounce = node["Bounce"].as<float>(0.4f);
+			s.Friction = node["Friction"].as<float>(0.0f);
+			s.Mass = node["Mass"].as<float>(1.0f);
+			s.Wind = node["Wind"].as<glm::vec3>(glm::vec3(0.0f));
+			s.Attraction = node["Attraction"].as<float>(0.0f);
+			s.AttractorOffset = node["AttractorOffset"].as<glm::vec3>(glm::vec3(0.0f));
 			s.WorldSpace = node["WorldSpace"].as<bool>(true);
 			s.StartColor = node["StartColor"].as<glm::vec4>(glm::vec4(1.0f));
 			if (const auto n = node["ColorOverLife"]; n && n.IsSequence())
@@ -429,6 +441,8 @@ namespace Lux {
 			s.BlendMode = (Blend)node["Blend"].as<int>((int)Blend::Alpha);
 			s.SoftDistance = node["SoftDistance"].as<float>(0.5f);
 			s.Mode = (RenderMode)node["RenderMode"].as<int>((int)RenderMode::Billboard3D);
+			s.MeshRoughness = node["MeshRoughness"].as<float>(0.6f);
+			s.MeshMetalness = node["MeshMetalness"].as<float>(0.0f);
 		}
 
 		static void SerializeEntity(Yaml::Writer& out, Entity entity)
@@ -826,6 +840,16 @@ namespace Lux {
 					out << Yaml::Key << "Enabled" << Yaml::Value << false;
 				out << Yaml::Key << "Texture" << Yaml::Value;
 				AssetReference::WriteValue(out, particles.Texture);
+				if (particles.Graph)
+				{
+					out << Yaml::Key << "Graph" << Yaml::Value;
+					AssetReference::WriteValue(out, particles.Graph);
+				}
+				if (particles.Mesh)
+				{
+					out << Yaml::Key << "Mesh" << Yaml::Value;
+					AssetReference::WriteValue(out, particles.Mesh);
+				}
 				out << Yaml::Key << "Seed" << Yaml::Value << particles.Seed;
 				if (!particles.PlayOnAwake)
 					out << Yaml::Key << "PlayOnAwake" << Yaml::Value << false;
@@ -1368,6 +1392,11 @@ namespace Lux {
 				out << Yaml::Key << "PlayOnAwake" << Yaml::Value << config.PlayOnAwake;
 				out << Yaml::Key << "Priority" << Yaml::Value << audioSource.Priority;
 				out << Yaml::Key << "DistanceCulling" << Yaml::Value << audioSource.DistanceCulling;
+				if (audioSource.OverrideSpatial)
+				{
+					out << Yaml::Key << "Spatial" << Yaml::Value;
+					audioSource.Spatial.SerializeYAML(out);
+				}
 
 				AudioEventRefSerializer::WriteFlat(out, "Event", audioSource.Event);
 				out << Yaml::Key << "ParameterOverrides" << Yaml::Value << Yaml::BeginSeq;
@@ -1713,6 +1742,8 @@ namespace Lux {
 					auto& component = deserializedEntity.AddComponent<ParticleSystemComponent>();
 					component.Enabled = particlesNode["Enabled"].as<bool>(true);
 					component.Texture = AssetReference::ReadValue(particlesNode["Texture"]);
+					component.Mesh = AssetReference::ReadValue(particlesNode["Mesh"]);
+					component.Graph = AssetReference::ReadValue(particlesNode["Graph"]);
 					component.Seed = particlesNode["Seed"].as<uint32_t>(1);
 					component.PlayOnAwake = particlesNode["PlayOnAwake"].as<bool>(true);
 					component.PreviewInEditor = particlesNode["PreviewInEditor"].as<bool>(false);
@@ -2131,11 +2162,17 @@ namespace Lux {
 					config.PlayOnAwake = audioSource["PlayOnAwake"].as<bool>(true);
 					component.LegacyLooping = audioSource["Looping"].as<bool>(false);
 
-					// Spatialization, AttenuationModel, RollOff, Min/MaxGain, Min/MaxDistance, the
-					// cone angles and DopplerFactor were removed: the Sound authors all
-					// of them. Scenes saved before that still carry the keys, and they are ignored
-					// here deliberately rather than by accident - reading them would resurrect
-					// settings that no longer reach the mixer.
+					// The Sound authors the 3D settings; a "Spatial" map replaces them for this source.
+					// The flat keys older scenes still carry (Spatialization, AttenuationModel, RollOff,
+					// Min/MaxGain, Min/MaxDistance, the cone angles, DopplerFactor) are ignored on
+					// purpose: they were never heard, and reading them would change those scenes.
+					if (const auto spatial = audioSource["Spatial"])
+					{
+						component.OverrideSpatial = true;
+						component.Spatial.DeserializeYAML(spatial);
+						if (const char* problem = component.Spatial.Validate())
+							throw std::runtime_error(std::string("Audio Source 3D settings: ") + problem);
+					}
 
 					if (const auto overrides = audioSource["ParameterOverrides"])
 					{
@@ -2661,6 +2698,8 @@ namespace Lux {
 		audio.Config.PlayOnAwake = false;
 		audio.Priority = 12;
 		audio.DistanceCulling = true;
+		audio.OverrideSpatial = true;
+		audio.Spatial = { true, SoundAttenuation::Linear, 2.0f, 30.0f, 0.5f, 1.5f, 60.0f, 120.0f, 0.25f };
 		audio.LegacyAudio = 456;
 		audio.LegacyLooping = true;
 		audio.ScriptPaused = true;
@@ -2729,6 +2768,8 @@ namespace Lux {
 			const auto& copiedAudio = entity.GetComponent<AudioSourceComponent>();
 			if (copiedAudio.Priority != expectedAudio.Priority || copiedAudio.DistanceCulling != expectedAudio.DistanceCulling)
 				fail(std::format("{} lost audio priority/culling", operation));
+			if (!copiedAudio.OverrideSpatial || copiedAudio.Spatial != expectedAudio.Spatial)
+				fail(std::format("{} lost the audio source's 3D settings", operation));
 			if (!entity.HasComponent<MeshColliderComponent>() || !entity.HasComponent<AudioSurfaceComponent>()
 				|| entity.GetComponent<MeshColliderComponent>().Acoustic != AcousticMaterial::Wood
 				|| entity.GetComponent<MeshColliderComponent>().AcousticMotion != AcousticGeometryMode::Dynamic

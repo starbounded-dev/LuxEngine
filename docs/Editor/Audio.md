@@ -125,8 +125,8 @@ scene: edits go on the scene's undo stack and are saved with the scene. Disabled
 ## Sound Editor
 
 Saving a Sound reaches the instances playing now, in Play and in previews: volume, pitch, curves,
-parameters, attenuation and the bus change in place; a change to the node tree, its clips or loops,
-streaming or 3D on/off restarts them. The **Music** section draws the first clip's waveform under its
+parameters, 3D settings and the bus change in place; a change to the node tree, its clips or loops,
+or streaming restarts them. The **Music** section draws the first clip's waveform under its
 bar and beat lines and markers; drag a marker to move it (one undo step).
 
 ## Sound Banks
@@ -220,7 +220,7 @@ instead of loading into memory.
 | **Audio Portal** | A rectangular acoustic shutter that opens between two zones |
 | **Audio Zone** | A region contributing to listener zone weights |
 | **Audio Surface** | Overrides the acoustic material tag from the mesh collider |
-| **Audio Listener** | The listening position (index 0–7, weighted) |
+| **Audio Listener** | The listening position (index 0–7, weighted). A scene without one uses the primary camera |
 
 ### Audio Source
 
@@ -231,8 +231,10 @@ Sound Bank for predictable loading; the Audio Debugger shows loaded banks and cl
 **Parameter Overrides** set parameters authored on the Sound when its instance is created. They
 are serialized with the component; a missing parameter is reported in the Audio log.
 
-Play On Awake, volume and pitch are on the same component. Looping and spatialization are authored
-on the Sound.
+Play On Awake, volume and pitch are on the same component. Looping is authored on the Sound, and so
+are the 3D settings (3D on/off, attenuation, distances, rolloff, doppler, cone) unless **Override 3D
+Settings** is ticked, which starts from the Sound's and then belongs to this source. Selecting a 3D
+source draws its minimum and maximum distance and its cone in the Scene View.
 
 ### Audio Surface, Zone, Portal
 

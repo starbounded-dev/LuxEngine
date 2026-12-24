@@ -108,6 +108,63 @@ namespace Lux
 			if (auto* source = Source(id))
 				source->DistanceCulling = value;
 		}
+		// Fields numbered as AudioSourceComponent's properties in Components.cs.
+		float Audio_SourceGetSpatial(uint64_t id, int32_t field)
+		{
+			const auto* source = Source(id);
+			if (!source)
+				return 0.0f;
+			const SoundSpatialSettings spatial = AudioSourcePlayback::GetSpatial(*source);
+			switch (field)
+			{
+				case 0: return source->OverrideSpatial ? 1.0f : 0.0f;
+				case 1: return spatial.Enabled ? 1.0f : 0.0f;
+				case 2: return static_cast<float>(spatial.Attenuation);
+				case 3: return spatial.MinDistance;
+				case 4: return spatial.MaxDistance;
+				case 5: return spatial.Rolloff;
+				case 6: return spatial.Doppler;
+				case 7: return spatial.ConeInnerAngle;
+				case 8: return spatial.ConeOuterAngle;
+				case 9: return spatial.ConeOuterVolume;
+				default: return 0.0f;
+			}
+		}
+		// Changing any setting overrides the Sound's for this source, starting from what it had.
+		Coral::Bool32 Audio_SourceSetSpatial(uint64_t id, int32_t field, float value)
+		{
+			auto* source = Source(id);
+			if (!source || !std::isfinite(value))
+				return false;
+			SoundSpatialSettings spatial = AudioSourcePlayback::GetSpatial(*source);
+			switch (field)
+			{
+				case 0:
+					if (value != 0.0f)
+						source->Spatial = spatial;
+					source->OverrideSpatial = value != 0.0f;
+					return true;
+				case 1: spatial.Enabled = value != 0.0f; break;
+				case 2:
+					if (value != 0.0f && value != 1.0f && value != 2.0f)
+						return false;
+					spatial.Attenuation = static_cast<SoundAttenuation>(static_cast<uint8_t>(value));
+					break;
+				case 3: spatial.MinDistance = value; break;
+				case 4: spatial.MaxDistance = value; break;
+				case 5: spatial.Rolloff = value; break;
+				case 6: spatial.Doppler = value; break;
+				case 7: spatial.ConeInnerAngle = value; break;
+				case 8: spatial.ConeOuterAngle = value; break;
+				case 9: spatial.ConeOuterVolume = value; break;
+				default: return false;
+			}
+			if (spatial.Validate())
+				return false;
+			source->Spatial = spatial;
+			source->OverrideSpatial = true;
+			return true;
+		}
 		float Audio_SourceGetOcclusion(uint64_t id)
 		{
 			return Source(id) ? AudioScene()->GetAudioSourceOcclusion(id) : 1.0f;
@@ -626,13 +683,14 @@ namespace Lux
 			case 10: return p.DurationMultiplier;
 			case 11: return static_cast<float>(p.MaxLines);
 			case 12: return p.DialogueBoost;
+			case 19: return p.Headphones;
 			default: return option >= 13 && option < 19 ? p.Volumes[option - 13] : 0;
 			}
 		}
 		Coral::Bool32 Accessibility_SetOption(int32_t option, float value)
 		{
-			if (!AudioScene() || !std::isfinite(value) || option < 0 || option >= 19 ||
-				(option <= 6 && value != 0 && value != 1) || ((option == 7 || option == 11) && std::trunc(value) != value))
+			if (!AudioScene() || !std::isfinite(value) || option < 0 || option > 19 ||
+				((option <= 6 || option == 19) && value != 0 && value != 1) || ((option == 7 || option == 11) && std::trunc(value) != value))
 				return false;
 			auto p = AudioAccessibility::GetPreferences();
 			switch (option)
@@ -656,6 +714,7 @@ namespace Lux
 					return false;
 				p.MaxLines = static_cast<uint32_t>(value); break;
 			case 12: p.DialogueBoost = value; break;
+			case 19: p.Headphones = value != 0; break;
 			default: p.Volumes[option - 13] = value; break;
 			}
 			return AudioAccessibility::ApplyPreferences(p);
@@ -1004,6 +1063,8 @@ namespace Lux
 		assembly.AddInternalCall("Lux.InternalCalls", "Audio_SourceSetPriority", reinterpret_cast<void*>(&Audio_SourceSetPriority));
 		assembly.AddInternalCall("Lux.InternalCalls", "Audio_SourceGetCulling", reinterpret_cast<void*>(&Audio_SourceGetCulling));
 		assembly.AddInternalCall("Lux.InternalCalls", "Audio_SourceSetCulling", reinterpret_cast<void*>(&Audio_SourceSetCulling));
+		assembly.AddInternalCall("Lux.InternalCalls", "Audio_SourceGetSpatial", reinterpret_cast<void*>(&Audio_SourceGetSpatial));
+		assembly.AddInternalCall("Lux.InternalCalls", "Audio_SourceSetSpatial", reinterpret_cast<void*>(&Audio_SourceSetSpatial));
 		assembly.AddInternalCall("Lux.InternalCalls", "Audio_SourceIsCulled", reinterpret_cast<void*>(&Audio_SourceIsCulled));
 		assembly.AddInternalCall("Lux.InternalCalls", "Audio_SourceGetOcclusion", reinterpret_cast<void*>(&Audio_SourceGetOcclusion));
 		assembly.AddInternalCall("Lux.InternalCalls", "Audio_SourcePlay", reinterpret_cast<void*>(&Audio_SourcePlay));

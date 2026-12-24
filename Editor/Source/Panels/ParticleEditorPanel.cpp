@@ -8,6 +8,7 @@
 #include "Lux/ImGui/ImGuiEx.h"
 #include "Lux/ImGui/PanelControls.h"
 #include "Lux/Particles/ParticleSystem.h"
+#include "Lux/ImGui/ImGuiEx.h"
 #include "Lux/Scene/Components.h"
 #include "Lux/Scene/Scene.h"
 
@@ -99,6 +100,24 @@ namespace Lux
 				ImGui::SameLine();
 				ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Colors::Theme::textWarning), "   %u dropped: raise Max Particles", state->Dropped);
 			}
+		}
+
+		ImGui::SeparatorText("Particle Graph");
+		ImGuiEx::BeginPropertyGrid();
+		AssetHandle graph = system->Graph;
+		if (ImGuiEx::PropertyAssetReference<Particles::Graph>("Graph", graph, "Math and noise nodes that drive spawning, motion, size and color. Optional."))
+			system->Graph = graph;
+		ImGuiEx::EndPropertyGrid();
+		if (system->Graph)
+		{
+			if (ImGui::Button("Open Graph") && m_OpenGraph)
+				m_OpenGraph(system->Graph);
+		}
+		else if (ImGui::Button("New Graph") && m_CreateGraph && m_OpenGraph)
+		{
+			system->Graph = m_CreateGraph();
+			if (system->Graph)
+				m_OpenGraph(system->Graph);
 		}
 
 		ImGui::Separator();

@@ -760,6 +760,18 @@ namespace Lux {
 				LUX_CORE_WARN_TAG("Audio", "Listener on entity {0}: {1}", static_cast<uint64_t>(entity), message);
 			warnings |= flag;
 		};
+		const auto trackVelocity = [&](int index, AudioListenerState& state)
+		{
+			const auto& previous = m_RuntimeAudioListeners[index];
+			if (previous.EntityID != state.EntityID || !std::isfinite(timestep) || timestep <= 0.0f)
+				return;
+			const glm::dvec3 velocity = (glm::dvec3(state.Position) - glm::dvec3(previous.Position)) / static_cast<double>(timestep);
+			const double maxVelocity = std::numeric_limits<float>::max();
+			if (glm::all(glm::lessThanEqual(glm::abs(velocity), glm::dvec3(maxVelocity))))
+				state.Velocity = glm::vec3(velocity);
+			else
+				report(ListenerInvalidVelocity, state.EntityID, "Movement exceeds the supported velocity range; using zero velocity.");
+		};
 		for (auto handle : m_Registry.view<TransformComponent, AudioListenerComponent>())
 		{
 			Entity entity{ handle, this };
@@ -808,20 +820,25 @@ namespace Lux {
 				if (static_cast<uint64_t>(slot.EntityID) < static_cast<uint64_t>(id))
 					continue;
 			}
-			const auto& previous = m_RuntimeAudioListeners[component.ListenerIndex];
-			if (previous.EntityID == id && std::isfinite(timestep) && timestep > 0.0f)
-			{
-				const glm::dvec3 velocity = (glm::dvec3(state.Position) - glm::dvec3(previous.Position)) / static_cast<double>(timestep);
-				const double maxVelocity = std::numeric_limits<float>::max();
-				if (glm::all(glm::lessThanEqual(glm::abs(velocity), glm::dvec3(maxVelocity))))
-					state.Velocity = glm::vec3(velocity);
-				else
-					report(ListenerInvalidVelocity, id, "Movement exceeds the supported velocity range; using zero velocity.");
-			}
+			trackVelocity(component.ListenerIndex, state);
 			slot = state;
 		}
+		// A scene without an Audio Listener is heard from its camera, moving with it. One that has a
+		// listener and switches it off means it.
+		if (m_Registry.view<AudioListenerComponent>().empty())
+		{
+			AudioListenerState state;
+			const auto camera = GetPrimaryCameraEntity();
+			if (camera && AudioListener::SetTransform(state, GetWorldSpaceTransformMatrix(camera)))
+			{
+				state.EntityID = camera.GetUUID();
+				state.Weight = 1.0f;
+				trackVelocity(0, state);
+				listeners[0] = state;
+			}
+		}
 		if (AudioListener::GetPrimaryIndex(listeners) < 0)
-			report(ListenerMissing, UUID(0), "No active weighted listener; using the world origin until a listener is enabled.");
+			report(ListenerMissing, UUID(0), "No active weighted listener or camera; using the world origin until there is one.");
 		m_AudioListenerWarnings = warnings;
 		m_RuntimeAudioListeners = listeners;
 		AudioListener::Apply(listeners);
@@ -1410,6 +1427,16 @@ namespace Lux {
 
 		const Ref<Project> project = Project::GetActive();
 		const bool gpu2D = project && project->GetConfig().SceneRenderer.EnableGPU2DParticles;
+		bool collide = false;
+		for (auto e : view)
+			collide = collide || view.get<ParticleSystemComponent>(e).Settings.Collision;
+		if (collide)
+			GatherParticleColliders();
+		else
+		{
+			m_ParticleColliders.reset();
+			m_ParticleColliders3D = 0;
+		}
 		for (auto e : view)
 		{
 			const auto& component = view.get<ParticleSystemComponent>(e);
@@ -1423,8 +1450,14 @@ namespace Lux {
 			}
 
 			Particles::State* state = GetOrCreateParticleState(entity, component.PlayOnAwake || editorPreview);
-			const bool gpu = gpu2D || component.Settings.Mode == Particles::RenderMode::Billboard3D;
-			Particles::Step(*state, component.Settings, GetWorldSpaceTransformMatrix(entity), static_cast<float>(ts), gpu);
+			const bool gpu = gpu2D || component.Settings.Mode != Particles::RenderMode::Sprite2D;
+			std::span<const Particles::Collider> colliders;
+			if (m_ParticleColliders)
+			{
+				const std::span<const Particles::Collider> all = *m_ParticleColliders;
+				colliders = component.Settings.Mode == Particles::RenderMode::Sprite2D ? all.subspan(m_ParticleColliders3D) : all.first(m_ParticleColliders3D);
+			}
+			Particles::Step(*state, component.Settings, GetWorldSpaceTransformMatrix(entity), static_cast<float>(ts), gpu, colliders);
 		}
 
 		// A system that lost its component or its entity leaves nothing behind.
@@ -1438,6 +1471,86 @@ namespace Lux {
 		}
 	}
 
+	void Scene::GatherParticleColliders()
+	{
+		// shortcut: the first 128 of each kind, box/sphere/capsule only (mesh colliders are left to the GPU's screen collision);
+		// cull by distance to the systems if a level needs more.
+		constexpr size_t kMax = 128;
+		auto colliders = std::make_shared<std::vector<Particles::Collider>>();
+		const auto solid = [this](entt::entity e)
+		{
+			if (IsInactive(e))
+				return false;
+			const auto* body = m_Registry.try_get<RigidBodyComponent>(e);
+			return !body || !body->IsTrigger;
+		};
+		const auto add = [&](entt::entity e, Particles::Collider collider, size_t limit)
+		{
+			if (colliders->size() >= limit)
+				return;
+			// A moving body carries its particles along.
+			if (m_PhysicsScene && m_Registry.try_get<RigidBodyComponent>(e))
+			{
+				if (const Ref<PhysicsBody> body = m_PhysicsScene->GetBody(Entity{ e, this }))
+					collider.VelocityBound = glm::vec4(body->GetLinearVelocity(), collider.VelocityBound.w);
+			}
+			colliders->push_back(collider);
+		};
+		const auto world = [this](entt::entity e) { return GetWorldSpaceTransformMatrix(Entity{ e, this }); };
+
+		for (auto e : m_Registry.view<BoxColliderComponent>())
+			if (solid(e))
+			{
+				const auto& box = m_Registry.get<BoxColliderComponent>(e);
+				add(e, Particles::Collider::Box(world(e), box.Offset, box.HalfSize), kMax);
+			}
+		for (auto e : m_Registry.view<SphereColliderComponent>())
+			if (solid(e))
+			{
+				const auto& sphere = m_Registry.get<SphereColliderComponent>(e);
+				const glm::mat4 transform = world(e);
+				const float scale = std::max({ glm::length(glm::vec3(transform[0])), glm::length(glm::vec3(transform[1])), glm::length(glm::vec3(transform[2])) });
+				Particles::Collider collider = Particles::Collider::Capsule(transform, sphere.Offset, sphere.Radius, 0.0f);
+				collider.AxisX.w = collider.VelocityBound.w = sphere.Radius * scale;
+				add(e, collider, kMax);
+			}
+		for (auto e : m_Registry.view<CapsuleColliderComponent>())
+			if (solid(e))
+			{
+				const auto& capsule = m_Registry.get<CapsuleColliderComponent>(e);
+				add(e, Particles::Collider::Capsule(world(e), capsule.Offset, capsule.Radius, capsule.HalfHeight), kMax);
+			}
+		m_ParticleColliders3D = static_cast<uint32_t>(colliders->size());
+
+		// 2D colliders, deep along Z, for 2D systems. Their offset is not scaled, as in the physics world.
+		const size_t limit2D = colliders->size() + kMax;
+		for (auto e : m_Registry.view<BoxCollider2DComponent>())
+		{
+			const auto& box = m_Registry.get<BoxCollider2DComponent>(e);
+			if (IsInactive(e) || box.IsTrigger || colliders->size() >= limit2D)
+				continue;
+			const glm::mat4 transform = world(e);
+			Particles::Collider collider = Particles::Collider::Box(transform, glm::vec3(0.0f), glm::vec3(box.Size, 1.0f));
+			collider.Center += glm::vec4(glm::vec3(collider.AxisX) * box.Offset.x + glm::vec3(collider.AxisY) * box.Offset.y, 0.0f);
+			collider.AxisZ.w = collider.VelocityBound.w = 10000.0f;
+			colliders->push_back(collider);
+		}
+		for (auto e : m_Registry.view<CircleCollider2DComponent>())
+		{
+			const auto& circle = m_Registry.get<CircleCollider2DComponent>(e);
+			if (IsInactive(e) || circle.IsTrigger || colliders->size() >= limit2D)
+				continue;
+			const glm::mat4 transform = world(e);
+			Particles::Collider collider = Particles::Collider::Capsule(transform, glm::vec3(0.0f), 1.0f, 0.0f);
+			collider.Center += glm::vec4(glm::vec3(collider.AxisX) * circle.Offset.x + glm::vec3(collider.AxisY) * circle.Offset.y, 0.0f);
+			collider.AxisY = glm::vec4(0.0f, 0.0f, 1.0f, 10000.0f); // a cylinder along Z
+			collider.AxisX.w = circle.Radius * glm::length(glm::vec3(transform[0]));
+			collider.VelocityBound.w = 10000.0f;
+			colliders->push_back(collider);
+		}
+		m_ParticleColliders = std::move(colliders);
+	}
+
 	Particles::State* Scene::GetOrCreateParticleState(Entity entity, bool emitting)
 	{
 		if (!entity || !entity.HasComponent<ParticleSystemComponent>())
@@ -1448,6 +1561,10 @@ namespace Lux {
 			found = m_ParticleStates.emplace(entity.GetUUID(), Particles::MakeState(entity.GetComponent<ParticleSystemComponent>().Seed)).first;
 			found->second.Emitting = emitting;
 		}
+		// Every time, so an edited or swapped graph applies at once.
+		const AssetHandle graph = entity.GetComponent<ParticleSystemComponent>().Graph;
+		const Ref<Particles::Graph> asset = graph && AssetManager::IsAssetHandleValid(graph) ? AssetManager::GetAsset<Particles::Graph>(graph) : nullptr;
+		found->second.Program = asset ? asset->GetCompiled() : nullptr;
 		return &found->second;
 	}
 
@@ -3823,6 +3940,16 @@ namespace Lux {
 		UIScriptBindings::Dispatch(*this);
 	}
 
+	// The part of the collider list a system reads: none without Collision, the 2D ones for a 2D system.
+	static void SetParticleColliderRange(Particles::GPUHeader& header, const Particles::Settings& settings, const std::shared_ptr<const std::vector<Particles::Collider>>& colliders, uint32_t count3D)
+	{
+		if (!settings.Collision || !colliders)
+			return;
+		const bool planar = settings.Mode == Particles::RenderMode::Sprite2D;
+		header[34].y = static_cast<float>(planar ? count3D : 0u);
+		header[34].z = static_cast<float>(planar ? static_cast<uint32_t>(colliders->size()) - count3D : count3D);
+	}
+
 	void Scene::CaptureDraw2D(FrameRenderPacket& packet)
 	{
 		using Draw2DItem = FrameRenderPacket::Draw2DItem;
@@ -3990,16 +4117,25 @@ namespace Lux {
 				item.Type = Draw2DItem::Kind::Particles;
 				item.Transform = GetWorldSpaceTransformMatrix(owner);
 				item.Texture = AssetManager::GetAsset<Texture2D>(particles.Texture);
-				if (found->second.GPU)
+				const bool gpu = found->second.GPU != nullptr;
+				packet.ParticleColliders = m_ParticleColliders;
+				// Renderer2D only blends with alpha: GPU systems and the other blend modes are drawn by the particle shader.
+				if (gpu || particles.Settings.BlendMode != Particles::Blend::Alpha)
 				{
-					// Drawn like the quads below: alpha blended whatever the blend mode, solid without a texture.
 					auto batch = std::make_shared<SceneRendererParticleBatch>();
-					batch->GPU = found->second.GPU;
-					batch->Header = Particles::MakeGPUHeader(*found->second.GPU, particles.Settings, item.Transform);
-					batch->Texture = item.Texture ? item.Texture : Renderer::GetWhiteTexture();
+					if (gpu)
+					{
+						batch->GPU = found->second.GPU;
+						batch->Header = Particles::MakeGPUHeader(*found->second.GPU, particles.Settings, item.Transform, found->second.Program.get());
+						SetParticleColliderRange(batch->Header, particles.Settings, m_ParticleColliders, m_ParticleColliders3D);
+						[[maybe_unused]] static const bool s_Logged = (LUX_CORE_INFO_TAG("Renderer", "GPU 2D particles: drawing from the GPU ring"), true);
+					}
+					else
+						Particles::Fill(found->second, particles.Settings, item.Transform, glm::vec3(0.0f), batch->Instances);
+					batch->BlendMode = particles.Settings.BlendMode;
+					batch->Texture = item.Texture;
 					batch->SoftDistance = -1.0f; // the 2D pass tests depth itself
 					item.GPUParticles = std::move(batch);
-					[[maybe_unused]] static const bool s_Logged = (LUX_CORE_INFO_TAG("Renderer", "GPU 2D particles: drawing from the GPU ring"), true);
 				}
 				else
 					Particles::Fill(found->second, particles.Settings, item.Transform, glm::vec3(0.0f), item.ParticleInstances);
@@ -4066,6 +4202,7 @@ namespace Lux {
 
 	void Scene::CaptureParticles(FrameRenderPacket& packet)
 	{
+		packet.ParticleColliders = m_ParticleColliders;
 		auto view = m_Registry.view<TransformComponent, ParticleSystemComponent>();
 		if (view.empty())
 			return;
@@ -4080,7 +4217,7 @@ namespace Lux {
 		for (auto entity : view)
 		{
 			const auto& particles = view.get<ParticleSystemComponent>(entity);
-			if (!particles.Enabled || IsInactive(entity) || particles.Settings.Mode != Particles::RenderMode::Billboard3D)
+			if (!particles.Enabled || IsInactive(entity) || particles.Settings.Mode == Particles::RenderMode::Sprite2D)
 				continue;
 			const Entity owner{ entity, this };
 			const auto found = m_ParticleStates.find(owner.GetUUID());
@@ -4095,7 +4232,19 @@ namespace Lux {
 			if (found->second.GPU)
 			{
 				batch.GPU = found->second.GPU;
-				batch.Header = Particles::MakeGPUHeader(*found->second.GPU, particles.Settings, world);
+				batch.Header = Particles::MakeGPUHeader(*found->second.GPU, particles.Settings, world, found->second.Program.get());
+				SetParticleColliderRange(batch.Header, particles.Settings, m_ParticleColliders, m_ParticleColliders3D);
+				// Mesh particles need the GPU ring; without it (or a mesh) they draw as billboards.
+				if (particles.Settings.Mode == Particles::RenderMode::Mesh && particles.Mesh)
+				{
+					if (const Ref<StaticMesh> mesh = StaticMesh::GetOrCreateRuntime(particles.Mesh))
+					{
+						batch.MeshSource = AssetManager::GetAsset<MeshSource>(mesh->GetMeshSource());
+						batch.Submeshes = mesh->GetSubmeshes();
+						batch.Roughness = particles.Settings.MeshRoughness;
+						batch.Metalness = particles.Settings.MeshMetalness;
+					}
+				}
 			}
 			Particles::Fill(found->second, particles.Settings, world, viewPosition, batch.Instances);
 			batches.push_back({ glm::length(glm::vec3(world[3]) - viewPosition), std::move(batch) });
@@ -4158,6 +4307,7 @@ namespace Lux {
 				renderer->SubmitPhysicsStaticDebugMesh(collider.Mesh, collider.Source, collider.Transform, collider.SimpleCollider, collider.DebugCategory);
 		}
 
+		renderer->SetParticleColliders(packet.ParticleColliders);
 		for (const SceneRendererParticleBatch& batch : packet.ParticleBatches)
 			renderer->SubmitParticles(batch);
 
@@ -4313,6 +4463,11 @@ namespace Lux {
 			cameraTransform[3].y = std::round(cameraTransform[3].y / snapUnit) * snapUnit;
 		}
 		sceneCamera.ViewMatrix = glm::inverse(cameraTransform);
+		// The sun's shadow cascades and the light clusters are built from these, so they must be the projection's.
+		const bool orthographic = cameraComp.Camera.GetProjectionType() == SceneCamera::ProjectionType::Orthographic;
+		sceneCamera.Near = orthographic ? cameraComp.Camera.GetOrthographicNearClip() : cameraComp.Camera.GetPerspectiveNearClip();
+		sceneCamera.Far = orthographic ? cameraComp.Camera.GetOrthographicFarClip() : cameraComp.Camera.GetPerspectiveFarClip();
+		sceneCamera.FOV = cameraComp.Camera.GetDegPerspectiveVerticalFOV();
 
 		packet.Overlay2DView = sceneCamera.ViewMatrix;
 		packet.Overlay2DViewProjection = cameraComp.Camera.GetProjectionMatrix() * sceneCamera.ViewMatrix;
@@ -4675,6 +4830,14 @@ namespace Lux {
 		auto meshView = m_Registry.view<MeshComponent>();
 		for (auto entity : meshView)
 			addMeshDependencies(meshView.get<MeshComponent>(entity).Mesh);
+
+		for (auto entity : m_Registry.view<ParticleSystemComponent>())
+		{
+			const auto& particles = m_Registry.get<ParticleSystemComponent>(entity);
+			addIfValid(particles.Texture);
+			addMeshDependencies(particles.Mesh);
+			addIfValid(particles.Graph);
+		}
 
 		auto submeshView = m_Registry.view<SubmeshComponent>();
 		for (auto entity : submeshView)

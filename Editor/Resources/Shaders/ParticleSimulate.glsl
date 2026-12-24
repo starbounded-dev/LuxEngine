@@ -8,6 +8,7 @@
 #include <Buffers.glslh>
 #include <Samplers.glslh>
 #include <ParticleRecords.glslh>
+#include <ParticleGraph.glslh>
 
 layout(local_size_x = 64) in;
 
@@ -25,6 +26,21 @@ layout(std430, set = 1, binding = 233) buffer ParticleHistogram
 {
 	uint Counts[];
 } b_Histogram;
+
+// Particles::Collider, 3D ones first; a system's header says which part it reads.
+struct Collider
+{
+	vec4 Center;        // w 0 box, 1 capsule
+	vec4 AxisX;         // w half extent (capsule: radius)
+	vec4 AxisY;         // w half extent (capsule: half height)
+	vec4 AxisZ;
+	vec4 VelocityBound; // w bounding radius
+};
+
+layout(std430, set = 1, binding = 239) readonly buffer ParticleColliders
+{
+	Collider Data[];
+} u_Colliders;
 
 layout(set = 1, binding = 17) uniform texture2D u_DepthTexture;
 
@@ -106,6 +122,64 @@ void Collide(inout vec3 position, inout vec3 velocity, vec3 previous, float boun
 	position = previous;
 }
 
+// Particles::Collide: edit both together.
+void CollideWith(uint index, float radius, float bounce, float friction, inout vec3 position, inout vec3 velocity)
+{
+	vec4 center = u_Colliders.Data[index].Center;
+	vec3 d = position - center.xyz;
+	vec4 bound = u_Colliders.Data[index].VelocityBound;
+	float reach = bound.w + radius;
+	if (dot(d, d) > reach * reach)
+		return;
+	vec4 ax = u_Colliders.Data[index].AxisX, ay = u_Colliders.Data[index].AxisY, az = u_Colliders.Data[index].AxisZ;
+	vec3 normal;
+	float depth;
+	if (center.w < 0.5)
+	{
+		vec3 half_ = vec3(ax.w, ay.w, az.w);
+		vec3 local = vec3(dot(d, ax.xyz), dot(d, ay.xyz), dot(d, az.xyz));
+		vec3 outside = local - clamp(local, -half_, half_);
+		float distance_ = length(outside);
+		vec3 n = vec3(0.0);
+		if (distance_ > 1e-6)
+		{
+			if (distance_ >= radius)
+				return;
+			n = outside / distance_;
+			depth = radius - distance_;
+		}
+		else
+		{
+			vec3 face = half_ - abs(local);
+			int axis = face.x < face.y ? (face.x < face.z ? 0 : 2) : (face.y < face.z ? 1 : 2);
+			n[axis] = local[axis] < 0.0 ? -1.0 : 1.0;
+			depth = face[axis] + radius;
+		}
+		normal = ax.xyz * n.x + ay.xyz * n.y + az.xyz * n.z;
+	}
+	else
+	{
+		vec3 away = d - ay.xyz * clamp(dot(d, ay.xyz), -ay.w, ay.w);
+		float distance_ = length(away);
+		float surface = ax.w + radius;
+		if (distance_ >= surface)
+			return;
+		normal = distance_ > 1e-6 ? away / distance_ : ay.xyz;
+		depth = surface - distance_;
+	}
+
+	position += normal * depth;
+	vec3 relative = velocity - bound.xyz;
+	float into = dot(relative, normal);
+	if (into >= 0.0)
+		return;
+	vec3 slide = relative - normal * into;
+	float speed = length(slide);
+	if (speed > 1e-6)
+		slide *= max(0.0, 1.0 - friction * (1.0 + bounce) * -into / speed);
+	velocity = slide - normal * (into * bounce) + bound.xyz;
+}
+
 void main()
 {
 	uint base = u_Batch.Base;
@@ -154,19 +228,47 @@ void main()
 		// The same order as the CPU's fixed step: age, retire, then move.
 		vec3 position = positionRotation.xyz;
 		vec3 velocity = velocityStep.xyz;
-		float drag = max(0.0, 1.0 - misc.x * dt);
+		vec4 air = u_Records.Data[base + 32u];    // wind, mass
+		vec4 pull = u_Records.Data[base + 33u];   // attractor (world), strength
+		vec4 contact = u_Records.Data[base + 34u]; // friction, first collider, count
+		float drag = max(0.0, 1.0 - misc.x / air.w * dt);
 		bool collide = extra.y > 0.5 && u_Batch.Collide != 0u;
+		uint firstCollider = uint(contact.y);
+		uint colliderCount = extra.y > 0.5 ? uint(contact.z) : 0u;
 		bool local = u_Records.Data[base + 23u].x > 0.5;
 		mat4 inverseEmitter = mat4(u_Records.Data[base + 28u], u_Records.Data[base + 29u], u_Records.Data[base + 30u], u_Records.Data[base + 31u]);
+		// Wind and the attractor are in world space; a local system moves in the emitter's.
+		vec3 wind = local ? mat3(inverseEmitter) * air.xyz : air.xyz;
+		vec3 attractor = local ? (inverseEmitter * vec4(pull.xyz, 1.0)).xyz : pull.xyz;
 		for (uint s = uint(velocityStep.w) + 1u; s <= step; s++)
 		{
 			float age = float(s - uint(origin.w)) * dt;
 			if (age >= lifetime - 1e-5)
 				break;
 			vec3 previous = position;
-			velocity = velocity * drag + gravity.xyz * dt;
+			velocity = wind + (velocity - wind) * drag + gravity.xyz * dt;
+			vec3 to = attractor - position;
+			if (pull.w != 0.0 && dot(to, to) > 1e-8)
+				velocity += normalize(to) * (pull.w / air.w * dt);
+			int accelerationAt = int(u_Records.Data[base + 35u].x);
+			if (accelerationAt >= 0)
+			{
+				vec4 r[GRAPH_REGISTERS];
+				RunParticleGraph(base + PARTICLE_GRAPH_MOTION, uint(u_Records.Data[base + 23u].y),
+					ParticleGraphContext(age, lifetime, position, velocity, floatBitsToUint(launch.w), float(s) * dt), r);
+				velocity += r[accelerationAt].xyz * dt;
+			}
 			position += velocity * (SpeedAt(uint(counts.w), clamp(age / lifetime, 0.0, 1.0)) * dt);
 			positionRotation.w += launch.y * dt;
+			if (colliderCount > 0u)
+			{
+				vec3 p = local ? (emitter * vec4(position, 1.0)).xyz : position;
+				vec3 v = local ? mat3(emitter) * velocity : velocity;
+				for (uint c = firstCollider; c < firstCollider + colliderCount; c++)
+					CollideWith(c, launch.z * 0.5, extra.z, contact.x, p, v);
+				position = local ? (inverseEmitter * vec4(p, 1.0)).xyz : p;
+				velocity = local ? mat3(inverseEmitter) * v : v;
+			}
 			// The depth buffer is this frame's: a prewarm's old steps must not all bounce off it.
 			if (collide && step - s < 8u)
 			{

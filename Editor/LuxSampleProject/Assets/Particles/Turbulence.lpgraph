@@ -1,0 +1,90 @@
+ParticleGraph:
+  NextID: 27
+  Nodes:
+    - ID: 1
+      Type: Output
+      Position: [900, 0]
+      Inputs:
+        - [1, 1, 1, 1]
+        - [0, 0, 0, 0]
+        - [0, 0, 0, 0]
+        - [0.5, 0.5, 0.5, 0.5]
+        - [1, 1, 1, 1]
+        - [0, 0, 0, 0]
+        - [1, 1, 1, 1]
+        - [1, 1, 1, 1]
+    - ID: 2
+      Type: Noise
+      Position: [200, -120]
+      Inputs:
+        - [0, 0, 0, 0]
+        - [1.6, 1.6, 1.6, 1.6]
+    - ID: 3
+      Type: Number
+      Position: [200, 20]
+      Value: [7, 7, 7, 7]
+    - ID: 4
+      Type: Multiply
+      Position: [500, -80]
+      Inputs:
+        - [1, 1, 1, 1]
+        - [1, 1, 1, 1]
+    - ID: 8
+      Type: LifeFraction
+      Position: [-100, 260]
+    - ID: 9
+      Type: Color
+      Position: [200, 160]
+      Value: [4, 1.2, 0.2, 1]
+    - ID: 10
+      Type: Color
+      Position: [200, 300]
+      Value: [0.2, 0.8, 4, 1]
+    - ID: 11
+      Type: Lerp
+      Position: [500, 220]
+      Inputs:
+        - [0, 0, 0, 0]
+        - [1, 1, 1, 1]
+        - [0.5, 0.5, 0.5, 0.5]
+    - ID: 16
+      Type: Lerp
+      Position: [500, 420]
+      Inputs:
+        - [1.6, 1.6, 1.6, 1.6]
+        - [0.3, 0.3, 0.3, 0.3]
+        - [0.5, 0.5, 0.5, 0.5]
+    - ID: 19
+      Type: Time
+      Position: [-100, -360]
+    - ID: 20
+      Type: Multiply
+      Position: [100, -360]
+      Inputs:
+        - [1, 1, 1, 1]
+        - [3, 3, 3, 3]
+    - ID: 22
+      Type: Sine
+      Position: [350, -360]
+      Inputs:
+        - [0, 0, 0, 0]
+    - ID: 24
+      Type: Add
+      Position: [600, -360]
+      Inputs:
+        - [0, 0, 0, 0]
+        - [1, 1, 1, 1]
+  Links:
+    - [5, 2, 4, 0]
+    - [6, 3, 4, 1]
+    - [7, 4, 1, 5]
+    - [12, 9, 11, 0]
+    - [13, 10, 11, 1]
+    - [14, 8, 11, 2]
+    - [15, 11, 1, 7]
+    - [17, 8, 16, 2]
+    - [18, 16, 1, 6]
+    - [21, 19, 20, 0]
+    - [23, 20, 22, 0]
+    - [25, 22, 24, 0]
+    - [26, 24, 1, 0]

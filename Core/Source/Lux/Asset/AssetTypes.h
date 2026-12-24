@@ -48,7 +48,9 @@ namespace Lux {
 		// A list of Sounds that load and unload together (.lbank).
 		SoundBank,
 		// A texture cut into sprites with animation clips and tile flags (.lsheet).
-		SpriteSheet
+		SpriteSheet,
+		// Math and noise nodes that drive particles (.lpgraph).
+		ParticleGraph
 	};
 
 	namespace Utils {
@@ -83,6 +85,7 @@ namespace Lux {
 			if (assetType == "Sound")               return AssetType::Sound;
 			if (assetType == "SoundBank")           return AssetType::SoundBank;
 			if (assetType == "SpriteSheet")         return AssetType::SpriteSheet;
+			if (assetType == "ParticleGraph")       return AssetType::ParticleGraph;
 
 			return AssetType::None;
 		}
@@ -111,6 +114,7 @@ namespace Lux {
 			case AssetType::Skeleton:            return "Skeleton";
 			case AssetType::Animation:           return "Animation";
 			case AssetType::AnimationGraph:      return "AnimationGraph";
+			case AssetType::ParticleGraph:       return "ParticleGraph";
 			case AssetType::AudioProject:        return "AudioProject";
 			case AssetType::DialogueTable:      return "DialogueTable";
 			case AssetType::AudioSurfaceTable: return "AudioSurfaceTable";

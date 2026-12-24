@@ -15,7 +15,7 @@ The panel is laid out top-to-bottom:
 ```
 ┌───────────────────────────────────────────────── top bar (58px) ──┐
 │  breadcrumb (Assets / Meshes / …)          [＋ New] [view] [sort] [⚙] │
-│  [All] [Meshes] [Materials] [Textures] [Scripts] [Scenes] [Prefabs]  │  ← filter chips
+│  [All] [Meshes] [Materials] [Textures] [Scripts] [Scenes] [Prefabs] [Audio] │  ← filter chips
 ├──────────────┬────────────────────────────────────────────────────┤
 │  ★ FAVORITES │                                                     │
 │  folder tree │   items (grid of cards, or list of rows)            │
@@ -44,7 +44,7 @@ The panel is laid out top-to-bottom:
 | Go back / forward | the breadcrumb, or `OnBrowseBack` / `OnBrowseForward` |
 | Switch grid ⇄ list | the view-toggle button (icon `LUX_ICON_LIST` ⇄ `LUX_ICON_TH_LARGE`) |
 | Sort | the sort button → Name / Type / Modified, Ascending / Descending |
-| Filter by type | click a filter chip (All, Meshes, Materials, Textures, Scripts, Scenes, Prefabs) |
+| Filter by type | click a filter chip (All, Meshes, Materials, Textures, Scripts, Scenes, Prefabs, Audio) |
 | Pin a favourite | right-click a folder → **Add to Favorites** (an accent ★ appears in the FAVORITES list) |
 | Create an asset | **＋ New** → Folder / Scene / Material / Import |
 | Rename | select + F2 |

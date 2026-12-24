@@ -58,7 +58,9 @@ namespace Lux::NativeInternal {
 	// master), and mono fold and compression on the master output. Reset clears all three.
 	bool HasMixerBus(const std::string& path);
 	void SetAccessibilityGain(const std::string& path, float gain);
-	void SetAccessibilityProcessing(bool mono, AudioDynamicRange range);
+	void SetAccessibilityProcessing(bool mono, bool headphones, AudioDynamicRange range);
+	// Whether 3D voices are placed by HeadModel instead of panned: asked for, on stereo output, not mono.
+	bool UsesHeadModel();
 	void ResetAccessibility();
 
 	// Resolves a playback reference: a Sound asset handle in decimal (AudioEventRef::GetReference) or
@@ -103,6 +105,7 @@ namespace Lux::NativeInternal {
 		uint32_t Index = 0;                 // the engine slot, which is also the miniaudio listener index
 		float Weight = 1.0f;
 		glm::vec3 AttenuationPoint{ 0.0f }; // the listener position, or its attenuation target
+		glm::vec3 Position{ 0.0f }, Velocity{ 0.0f }, Forward{ 0.0f, 0.0f, -1.0f }, Up{ 0.0f, 1.0f, 0.0f };
 	};
 	struct ListenerSet
 	{
@@ -137,6 +140,11 @@ namespace Lux::NativeInternal {
 
 	// Distance gain for one listener, as documented on SoundAttenuation.
 	float Attenuate(const SoundSpatialSettings& spatial, float distance);
+	// The cone's gain for a listener at toListener from a source facing forward (a unit vector).
+	float ConeGain(const SoundSpatialSettings& spatial, const glm::vec3& forward, const glm::vec3& toListener);
+	// The pitch that movement along the line between them causes, scaled by doppler: 0.5 to 2. A speed
+	// at or above that of sound is taken for a teleport and counts as standing still.
+	float DopplerPitch(float doppler, const glm::vec3& source, const glm::vec3& sourceVelocity, const glm::vec3& listener, const glm::vec3& listenerVelocity);
 	// The occlusion low-pass cutoff for a low-band gain: 20 kHz at gain 1 (bypassed), falling one
 	// octave per 6 dB of loss, floored at 125 Hz.
 	float OcclusionCutoffHz(float occlusionGainLF);

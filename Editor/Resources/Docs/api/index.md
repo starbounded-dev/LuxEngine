@@ -115,6 +115,7 @@ Everything a script can use from the `Lux` namespace, generated from the scripti
 - [RaycastHit](RaycastHit) — What a [`Physics`](Physics) ray or shape cast hit.
 - [RaycastHit2D](RaycastHit2D) — What a [`Physics2D`](Physics2D) ray hit.
 - [Sound](Sound) — A Sound asset (.lsound), played by the native audio backend.
+- [SoundAttenuation](SoundAttenuation) — How a 3D Sound gets quieter with distance.
 - [SoundBank](SoundBank) — A Sound Bank asset (.lbank): Sounds that load and unload together.
 - [SoundCue](SoundCue) — A sound playing near the listener, for drawing visual sound cues.
 - [Subtitle](Subtitle) — A subtitle, caption or description line, for drawing your own subtitle UI.

@@ -49,6 +49,10 @@ an FMOD channel-mix DSP on final output; Reduced and Night use compressor preset
 -12 dB/3:1 and -24 dB/6:1). Zero volume is an exact mute. DSPs are created at scene setup or bank
 changes, retained across frames, and detached before bank/system teardown.
 
+**3D sound for headphones** (off by default) places 3D sounds with a model of an average head: the
+delay and shadow between the ears, and the outer ear's echoes, so above, below and behind can be told
+apart. It applies to stereo output only, and Mono turns it off. Leave it off on speakers.
+
 Visual cues use listener-relative direction: X right, Y up, Z forward. Nonspatial sounds have zero
 direction. Intensity combines authored importance, instance volume and linear falloff over the cue
 range. It is an accessibility hint, not measured loudness or a substitute for Asterwave occlusion. Player
@@ -64,6 +68,7 @@ Call these APIs on the main thread in a running scene:
 Accessibility.Captions = true;
 Accessibility.VisualCues = true;
 Accessibility.Mono = true;
+Accessibility.Headphones = false; // 3D placement for headphones; Mono turns it off
 Accessibility.DynamicRange = AudioDynamicRange.Night;
 if (Accessibility.HasBus(AudioCategory.Music))
     Accessibility.SetVolume(AudioCategory.Music, 0.6f);

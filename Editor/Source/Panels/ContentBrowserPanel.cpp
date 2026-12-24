@@ -3,6 +3,7 @@
 
 #include "lpch.h"
 #include "Lux/Animation/AnimationGraph.h"
+#include "Lux/Particles/ParticleGraph.h"
 #include "Lux/Audio/AudioSurfaceTable.h"
 #include "Lux/Audio/DialogueTable.h"
 #include "Lux/Audio/AudioEngine.h"
@@ -174,7 +175,7 @@ namespace Lux {
 	}
 
 	// Toolbar type-filter chips: index 0 is "All"; see AssetMatchesFilter for the type mapping.
-	static const char* s_FilterLabels[] = { "All", "Meshes", "Materials", "Textures", "Scripts", "Scenes", "Prefabs" };
+	static const char* s_FilterLabels[] = { "All", "Meshes", "Materials", "Textures", "Scripts", "Scenes", "Prefabs", "Audio" };
 
 	void ContentBrowserPanel::OnImGuiRender(bool& isOpen)
 	{
@@ -1384,6 +1385,8 @@ namespace Lux {
 			case 4: return t == AssetType::Script || t == AssetType::ScriptFile;
 			case 5: return t == AssetType::Scene;
 			case 6: return t == AssetType::Prefab;
+			case 7: return t == AssetType::Audio || t == AssetType::Sound || t == AssetType::SoundBank
+				|| t == AssetType::AudioSurfaceTable || t == AssetType::DialogueTable;
 			default: return true;
 		}
 	}
@@ -1735,6 +1738,32 @@ namespace Lux {
 		if (!file)
 		{
 			LUX_CORE_ERROR("Could not create animation graph '{}'", path.string());
+			return 0;
+		}
+		const AssetHandle handle = AssetManager::ImportAsset(std::filesystem::relative(path, Project::GetActiveAssetDirectory()));
+		Refresh();
+		if (handle)
+		{
+			ClearSelections();
+			SelectItem(handle);
+			StartRenamingItem(handle);
+		}
+		return handle;
+	}
+
+	AssetHandle ContentBrowserPanel::CreateParticleGraph()
+	{
+		if (!m_CurrentDirectory)
+			return 0;
+		const auto path = FileSystem::GetUniqueFileName(Project::GetActiveAssetDirectory() / m_CurrentDirectory->FilePath / "New Particle Graph.lpgraph");
+		Particles::Graph graph;
+		graph.MakeDefault();
+		std::ofstream file(path);
+		file << graph.ToYAML();
+		file.close();
+		if (!file)
+		{
+			LUX_CORE_ERROR("Could not create particle graph '{}'", path.string());
 			return 0;
 		}
 		const AssetHandle handle = AssetManager::ImportAsset(std::filesystem::relative(path, Project::GetActiveAssetDirectory()));
@@ -2105,8 +2134,8 @@ namespace Lux {
 		case AssetType::Font: return EditorResources::FontFileIcon;
 		case AssetType::Animation: return EditorResources::AnimationFileIcon;
 		case AssetType::AnimationGraph: return EditorResources::AnimationGraphFileIcon;
+		case AssetType::ParticleGraph: return EditorResources::AnimationGraphFileIcon;
 		case AssetType::MeshCollider: return EditorResources::MeshColliderFileIcon;
-		case AssetType::SoundGraphSound: return EditorResources::SoundGraphFileIcon;
 		default: return EditorResources::FileIcon;
 		}
 	}

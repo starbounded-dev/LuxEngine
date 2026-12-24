@@ -237,7 +237,16 @@ void main()
 
 	// Clearcoat, sheen, subsurface and anisotropy, from this pixel's material row. The anisotropic
 	// tangent comes back from the base colour's alpha (EncodeGBufferTangent).
-	GPUMaterial lobeMaterial = r_GPUMaterials.Materials[gbuffer.MaterialID];
+	// Mesh particles have no material row (ParticleMesh.glsl writes all ones).
+	const bool noMaterial = gbuffer.MaterialID == 0xffffffffu;
+	GPUMaterial lobeMaterial = r_GPUMaterials.Materials[noMaterial ? 0u : gbuffer.MaterialID];
+	if (noMaterial)
+	{
+		lobeMaterial.Metadata.x = 0u;
+		lobeMaterial.Lobes = vec4(0.0);
+		lobeMaterial.Sheen = vec4(0.0);
+		lobeMaterial.Subsurface = vec4(0.0);
+	}
 	vec3 lobeTangent = vec3(0.0);
 	if (HasGPUMaterialFlag(lobeMaterial.Metadata.x, GPU_MATERIAL_FLAG_HAS_ANISOTROPY))
 		lobeTangent = mat3(u_Camera.InverseViewMatrix) * DecodeGBufferTangent(gbuffer.ViewNormal, gbuffer.Opacity);

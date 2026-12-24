@@ -48,7 +48,10 @@ namespace PixelHop
 			Vector2 velocity = m_Body.LinearVelocity;
 			velocity.X = direction * Speed;
 			if (jump && Grounded(p))
+			{
 				velocity.Y = JumpSpeed;
+				GameManager.Jumped();
+			}
 			m_Body.LinearVelocity = velocity;
 
 			string clip = direction != 0.0f ? "run" : "idle";
@@ -89,6 +92,7 @@ namespace PixelHop
 				Entity.Destroy(other);
 				Vector2 velocity = m_Body.LinearVelocity;
 				velocity.Y = 8.0f;
+				GameManager.Jumped();
 				m_Body.LinearVelocity = velocity;
 			}
 			else

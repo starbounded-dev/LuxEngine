@@ -39,7 +39,10 @@ namespace CoinRun
 
 			m_Controller.Move(move * (Speed * dt));
 			if (jump && m_Controller.IsGrounded)
+			{
 				m_Controller.Jump(JumpPower);
+				GameManager.Jumped();
+			}
 
 			if (move.LengthSquared() > 0.01f)
 			{

@@ -186,7 +186,7 @@ def main():
         entities.append(lux.entity(level_text, "LevelText", parent=canvas, body=lux.ui_text(f"Level {number} of {len(order)}", 48, (1, 1, 1, 1), (1, 1), (1, 1), (-600, -110), (-40, -30), 2, 1)))
         entities.append(lux.entity(message, "MessageText", parent=canvas, body=lux.ui_text("", 96, (1, 1, 1, 1), (0, 0), (1, 1), (0, 0), (0, 0), 1, 1)))
         entities.append(lux.entity(help_text, "HelpText", parent=canvas, body=lux.ui_text("A / D move   Space jump (stomp the pink blobs)   R restart", 34, (1, 1, 1, 0.9), (0, 0), (1, 0), (0, 24), (0, 80), 1, 1)))
-        entities.append(lux.entity(ids(), "GameManager", script="GameManager", namespace=NAMESPACE))
+        entities.append(lux.entity(ids(), "GameManager", script="GameManager", namespace=NAMESPACE, fields=project.game_sounds()))
         scenes.append(project.scene(name, entities))
 
     project.script_project(SCRIPTS)

@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
@@ -2179,6 +2179,31 @@ namespace Lux {
 			gbufferSpec.DebugName = "GBuffer";
 			m_GeometryPassFramebuffer = Framebuffer::Create(gbufferSpec);
 
+			// Mesh particles: the G-buffer's images, loaded; they write the depth the prepass left.
+			{
+				FramebufferSpecification particleSpec = gbufferSpec;
+				// 4 (scene color) and 5 (depth) are borrowed already.
+				for (uint32_t i = 0; i < 4; i++)
+					particleSpec.ExistingImages[i] = m_GeometryPassFramebuffer->GetImage(i);
+				particleSpec.ClearColorOnLoad = false;
+				for (auto& attachment : particleSpec.Attachments.Attachments)
+					attachment.LoadOp = AttachmentLoadOp::Load;
+				particleSpec.DebugName = "ParticleMeshes";
+
+				PipelineSpecification meshParticleSpec;
+				meshParticleSpec.DebugName = "ParticleMeshes";
+				meshParticleSpec.Shader = Renderer::GetShaderLibrary()->Get("ParticleMesh");
+				meshParticleSpec.TargetFramebuffer = Framebuffer::Create(particleSpec);
+				meshParticleSpec.Layout = vertexLayout;
+				meshParticleSpec.DepthOperator = DepthCompareOperator::GreaterOrEqual;
+				meshParticleSpec.DepthWrite = true;
+				RenderPassSpecification meshPassSpec;
+				meshPassSpec.DebugName = "ParticleMeshPass";
+				meshPassSpec.Pipeline = Pipeline::Create(meshParticleSpec);
+				m_ParticleMeshPass = RenderPass::Create(meshPassSpec);
+				m_ParticleMeshMaterial = Material::Create(meshParticleSpec.Shader, "ParticleMeshes");
+			}
+
 			PipelineSpecification pipelineSpec;
 			pipelineSpec.DebugName = "GBuffer-Static";
 			const auto shaders = Renderer::GetShaderLibrary();
@@ -2464,6 +2489,8 @@ namespace Lux {
 				m_ParticleSorted = StorageBuffer::Create(c_ParticleRecordVec4s / 3 * sizeof(uint32_t), recordSpec);
 				recordSpec.DebugName = "ParticleHistogram";
 				m_ParticleHistogram = StorageBuffer::Create(c_MaxSortedParticleSystems * c_ParticleSortBuckets * sizeof(uint32_t), recordSpec);
+				recordSpec.DebugName = "ParticleColliders";
+				m_ParticleColliderBuffer = StorageBuffer::Create(c_MaxParticleColliders * sizeof(Particles::Collider), recordSpec);
 
 				ComputePassSpecification simulateSpec;
 				simulateSpec.DebugName = "ParticleSimulate";
@@ -2474,10 +2501,33 @@ namespace Lux {
 				m_ParticleSimulatePass->SetInput("ParticleState", m_ParticleState);
 				m_ParticleSimulatePass->SetInput("ParticleSorted", m_ParticleSorted);
 				m_ParticleSimulatePass->SetInput("ParticleHistogram", m_ParticleHistogram);
+				m_ParticleSimulatePass->SetInput("ParticleColliders", m_ParticleColliderBuffer);
 				m_ParticleSimulatePass->SetInput("u_DepthTexture", m_PreDepthPass->GetDepthOutput());
 				m_ParticleSimulatePass->SetInput("r_PointSampler", Renderer::GetPointSampler());
 				LUX_CORE_VERIFY(m_ParticleSimulatePass->Validate());
 				m_ParticleSimulatePass->Bake();
+				BindSceneRenderPassInputs(m_ParticleMeshPass, PassInputCamera | PassInputSamplers);
+				m_ParticleMeshPass->SetInput("ParticleRecords", m_ParticleRecords);
+				m_ParticleMeshPass->SetInput("ParticleState", m_ParticleState);
+				LUX_CORE_VERIFY(m_ParticleMeshPass->Validate());
+				m_ParticleMeshPass->Bake();
+
+				const Ref<Shader> shadowShader = Renderer::GetShaderLibrary()->Get("ParticleShadow");
+				for (uint32_t cascade = 0; cascade < ShadowCascadeCount; cascade++)
+				{
+					PipelineSpecification spec = m_ShadowMapDynamicPasses[cascade]->GetPipeline()->GetSpecification();
+					spec.DebugName = "ParticleShadows";
+					spec.Shader = shadowShader;
+					RenderPassSpecification passSpec;
+					passSpec.DebugName = "ParticleShadowPass";
+					passSpec.Pipeline = Pipeline::Create(spec);
+					m_ParticleShadowPasses[cascade] = RenderPass::Create(passSpec);
+					m_ParticleShadowPasses[cascade]->SetInput("ShadowData", m_UBSShadow);
+					m_ParticleShadowPasses[cascade]->SetInput("ParticleRecords", m_ParticleRecords);
+					m_ParticleShadowPasses[cascade]->SetInput("ParticleState", m_ParticleState);
+					LUX_CORE_VERIFY(m_ParticleShadowPasses[cascade]->Validate());
+					m_ParticleShadowPasses[cascade]->Bake();
+				}
 
 				VertexBufferLayout instanceLayout = {
 					{ ShaderDataType::Float3, "a_Position" },
@@ -2523,7 +2573,7 @@ namespace Lux {
 					m_ParticlePasses[i]->SetInput("ParticleRecords", m_ParticleRecords);
 					m_ParticlePasses[i]->SetInput("ParticleState", m_ParticleState);
 					m_ParticlePasses[i]->SetInput("ParticleSorted", m_ParticleSorted);
-					m_ParticlePasses[i]->SetInput("u_GlassMask", Renderer::GetBlackTexture()); // only the 2D pass sees one
+					m_ParticlePasses[i]->SetInput("u_GlassMask", Renderer::GetBlackTexture()); // set each frame
 					LUX_CORE_VERIFY(m_ParticlePasses[i]->Validate());
 					m_ParticlePasses[i]->Bake();
 				}
@@ -3040,7 +3090,13 @@ namespace Lux {
 				m_UBSOverlayCamera = UniformBufferSet::Create(sizeof(UBCamera));
 				PipelineSpecification overlaySpec = m_ParticlePasses[0]->GetPipeline()->GetSpecification();
 				overlaySpec.DebugName = "Particles-2D";
-				overlaySpec.TargetFramebuffer = m_CompositingFramebuffer;
+				// The composite images with premultiplied blending: the shader writes each blend mode in that form.
+				FramebufferSpecification overlayTarget = fbSpec;
+				overlayTarget.ExistingImages[0] = m_CompositingFramebuffer->GetImage(0);
+				overlayTarget.Attachments.Attachments[0].BlendMode = FramebufferBlendMode::PremultipliedAlpha;
+				overlayTarget.Blend = true;
+				overlayTarget.DebugName = "Particles-2D";
+				overlaySpec.TargetFramebuffer = Framebuffer::Create(overlayTarget);
 				overlaySpec.DepthTest = true;
 				RenderPassSpecification overlayPassSpec;
 				overlayPassSpec.DebugName = "Particles-2D";
@@ -3494,6 +3550,8 @@ namespace Lux {
 		resizePass(m_AreaLightPass, viewportSize);
 		for (const Ref<RenderPass>& particlePass : m_ParticlePasses)
 			resizePass(particlePass, viewportSize);
+		resizePass(m_OverlayParticlePass, viewportSize);
+		resizePass(m_ParticleMeshPass, viewportSize);
 		resizePass(m_GBufferDebugPass, viewportSize);
 		resizePass(m_JumpFloodInitPass, viewportSize);
 		resizePass(m_JumpFloodPasses[0], viewportSize);
@@ -4347,6 +4405,7 @@ namespace Lux {
 		addRenderPass(m_AreaLightPass);
 		for (const Ref<RenderPass>& particlePass : m_ParticlePasses)
 			addRenderPass(particlePass);
+		addRenderPass(m_ParticleMeshPass);
 		addRenderPass(m_GBufferDebugPass);
 		addRenderPass(m_SelectedGeometryPass);
 		addRenderPass(m_GeometryWireframePass);
@@ -4770,6 +4829,16 @@ namespace Lux {
 				});
 		}
 
+		// GPU particles move against the prepass depth, before the G-buffer (mesh particles) and the billboards.
+		const bool particlesActive = m_ParticleSimulatePass && (executable ? !m_ParticleDraws.empty() : true);
+		if (particlesActive)
+			addPass("Particle Simulate", preDepthOutputs, {}, static_cast<RenderGraph::PassFlags>(static_cast<uint32_t>(RenderGraph::PassFlags::Compute)
+				| static_cast<uint32_t>(RenderGraph::PassFlags::UntrackedResources) | static_cast<uint32_t>(RenderGraph::PassFlags::NeverCull)), makeExecute(&SceneRenderer::ParticleSimulatePass));
+
+		if (particlesActive && m_ParticleShadowPasses[0] && !directionalShadowOutputs.empty()
+			&& (!executable || std::any_of(m_ParticleDraws.begin(), m_ParticleDraws.end(), [](const ParticleDraw& draw) { return draw.MeshSource != nullptr; })))
+			addPass("Particle Shadows", directionalShadowOutputs, directionalShadowOutputs, RenderGraph::PassFlags::Graphics, makeExecute(&SceneRenderer::ParticleShadowPass));
+
 		// Scene color first so the image the G-buffer borrows for emission keeps its own name.
 		std::vector<RenderGraph::ResourceHandle> sceneColorOutputs = addFramebufferResources("SceneColor", m_SceneColorFramebuffer);
 		std::vector<RenderGraph::ResourceHandle> gbufferOutputs = addFramebufferResources("GBuffer", m_GeometryPassFramebuffer);
@@ -4805,6 +4874,16 @@ namespace Lux {
 				{ { visibleObjectIndexes, AccessKind::StorageRead }, { indirectArgs, AccessKind::IndirectArgs },
 					{ lightmapRects, AccessKind::StorageReadWrite }, { lightmapAtlas, AccessKind::StorageRead },
 					{ giProbes, m_ClearGIProbes || (m_GIProbesActive && !m_Options.EnableRealtimeGI) ? AccessKind::StorageReadWrite : AccessKind::StorageRead } });
+
+			const bool meshParticles = particlesActive && (!executable || std::any_of(m_ParticleDraws.begin(), m_ParticleDraws.end(), [](const ParticleDraw& draw) { return draw.MeshSource != nullptr; }));
+			if (meshParticles && m_ParticleMeshPass)
+			{
+				std::vector<RenderGraph::ResourceHandle> meshWrites = gbufferOutputs;
+				appendResources(meshWrites, sceneColorOutputs);
+				std::vector<RenderGraph::ResourceHandle> meshReads = meshWrites;
+				appendResources(meshReads, preDepthOutputs);
+				addPass("Particle Meshes", meshReads, meshWrites, RenderGraph::PassFlags::Graphics, makeExecute(&SceneRenderer::ParticleMeshPass));
+			}
 		}
 
 		// GTAO runs on GBuffer depth/normals, before deferred lighting: the AO composite resolves it to a
@@ -4970,15 +5049,21 @@ namespace Lux {
 		}
 
 		// Particles draw over the transparent meshes, in scene color, and read PreDepth for the depth test and the soft edge.
-		if (m_ParticlePasses[0] && (executable ? !m_ParticleDraws.empty() : true))
+		// With the path tracer on they are added after it, since it replaces scene color.
+		const bool pathTraced = m_Options.EnablePathTracer && RHIDevice::SupportsRayQuery();
+		const auto addParticles = [&]()
 		{
+			if (!m_ParticlePasses[0] || (executable && m_ParticleDraws.empty()))
+				return;
 			std::vector<RenderGraph::ResourceHandle> particleReads;
 			appendResources(particleReads, preDepthOutputs);
 			appendResources(particleReads, sceneColorCurrent);
 			std::vector<RenderGraph::ResourceHandle> particleOutputs = addRenderPassResources("Particles", m_ParticlePasses[0]);
 			addPass("Particles", particleReads, particleOutputs, RenderGraph::PassFlags::Graphics, makeExecute(&SceneRenderer::ParticlesPass));
 			sceneColorCurrent = particleOutputs;
-		}
+		};
+		if (!pathTraced)
+			addParticles();
 
 		// Ray-traced reflections: smooth surfaces add the reflected ray-traced scene to scene colour (after the GI, before the path tracer).
 		if (m_Options.EnableRTReflections && RHIDevice::SupportsRayQuery())
@@ -4996,8 +5081,10 @@ namespace Lux {
 
 		// Opt-in path tracer (RayTracing/PathTracePass.cpp): replaces the raster result in scene colour, before
 		// the wireframe overlays and post-processing. Absent from the graph (zero cost) while off.
-		if (m_Options.EnablePathTracer && RHIDevice::SupportsRayQuery())
+		if (pathTraced)
 			addPass("Path Trace", sceneColorCurrent, sceneColorCurrent, static_cast<RenderGraph::PassFlags>(static_cast<uint32_t>(RenderGraph::PassFlags::Compute) | static_cast<uint32_t>(RenderGraph::PassFlags::UntrackedResources) | static_cast<uint32_t>(RenderGraph::PassFlags::NeverCull)), makeExecute(&SceneRenderer::PathTracePass));
+		if (pathTraced)
+			addParticles();
 
 		// Realtime GI: the probe volume update, read by the G-buffer pass (a frame late is fine: the probes blend over time).
 		if (m_Options.EnableRealtimeGI && RHIDevice::SupportsRayQuery())
@@ -5569,6 +5656,8 @@ namespace Lux {
 		recreatePassFramebuffer(m_AreaLightPass);
 		for (const Ref<RenderPass>& particlePass : m_ParticlePasses)
 			recreatePassFramebuffer(particlePass);
+		recreatePassFramebuffer(m_OverlayParticlePass);
+		recreatePassFramebuffer(m_ParticleMeshPass);
 		recreatePassFramebuffer(m_GBufferDebugPass);
 		recreatePassFramebuffer(m_SkyboxPass);
 		recreatePassFramebuffer(m_SelectedGeometryPass);
@@ -5795,6 +5884,10 @@ namespace Lux {
 			if (m_DebugCategoryFillPass)
 				m_DebugCategoryFillPass->GetTargetFramebuffer()->Resize(m_ViewportWidth, m_ViewportHeight);
 			m_CompositingFramebuffer->Resize(m_ViewportWidth, m_ViewportHeight);
+			if (m_ParticleMeshPass)
+				m_ParticleMeshPass->GetTargetFramebuffer()->Resize(m_ViewportWidth, m_ViewportHeight);
+			if (m_OverlayParticlePass)
+				m_OverlayParticlePass->GetTargetFramebuffer()->Resize(m_ViewportWidth, m_ViewportHeight);
 			m_CompositePass->GetTargetFramebuffer()->Resize(m_ViewportWidth, m_ViewportHeight);
 			m_GridRenderPass->GetTargetFramebuffer()->Resize(m_ViewportWidth, m_ViewportHeight);
 			ResizeScreenSpaceEffectResources();
@@ -5840,6 +5933,10 @@ namespace Lux {
 			repairPassIfStale(m_AreaLightPass, "AreaLights");
 			for (const Ref<RenderPass>& particlePass : m_ParticlePasses)
 				repairPassIfStale(particlePass, "Particles");
+			repairPassIfStale(m_OverlayParticlePass, "Particles-2D");
+			repairPassIfStale(m_ParticleMeshPass, "ParticleMeshes");
+		for (auto& pass : m_ParticleShadowPasses)
+			repairPassIfStale(pass, "ParticleShadows");
 			repairPassIfStale(m_AOCompositePass, "AO-Composite");
 			repairPassIfStale(m_SSRCompositePass, "SSR-Composite");
 			repairPassIfStale(m_SkyboxPass, "Skybox");
@@ -9353,6 +9450,11 @@ namespace Lux {
 			return;
 		}
 
+		// Mesh particles are drawn over the cascades later (ParticleShadowPass): each frame needs the map without them.
+		const bool particleCasters = ParticlesCastShadows();
+		if (particleCasters || std::exchange(m_ParticleShadowsDrawn, false))
+			m_DirectionalShadowMapNeedsRender = true;
+
 		if (m_DirectionalShadowMapCacheValid && !m_DirectionalShadowMapNeedsRender)
 			return;
 
@@ -9473,7 +9575,7 @@ namespace Lux {
 		// Only the cascades that were refitted, or lost their casters, are rendered again.
 		const uint32_t activeCascades = GetActiveShadowCascadeMask();
 		const uint32_t invalidCascades = activeCascades & ~m_StaticShadowValidCascades;
-		const bool hasDynamicCasters = hasShadowCasters(false);
+		const bool hasDynamicCasters = hasShadowCasters(false) || particleCasters;
 		auto renderClearedCascades = [&](const std::array<Ref<RenderPass>, ShadowCascadeCount>& passes, uint32_t cascades)
 		{
 			for (uint32_t cascade = 0; cascade < activeShadowCascadeCount; cascade++)
@@ -10996,7 +11098,7 @@ namespace Lux {
 			draw.RegionBase = m_ParticleRecordCursor;
 			m_ParticleRecordCursor += size;
 			// Blended particles are drawn far to near; additive ones need no order.
-			if (!overlay && batch.BlendMode != Particles::Blend::Additive && m_ParticleSortedSystems < c_MaxSortedParticleSystems)
+			if (!overlay && !batch.MeshSource && batch.BlendMode != Particles::Blend::Additive && m_ParticleSortedSystems < c_MaxSortedParticleSystems)
 			{
 				draw.SortBase = m_ParticleSortedCursor;
 				draw.Histogram = m_ParticleSortedSystems++ * c_ParticleSortBuckets;
@@ -11004,18 +11106,27 @@ namespace Lux {
 			}
 		}
 		draw.BlendMode = batch.BlendMode;
+		if (batch.GPU && batch.MeshSource)
+		{
+			draw.MeshSource = batch.MeshSource;
+			draw.Submeshes = batch.Submeshes;
+			draw.Roughness = batch.Roughness;
+			draw.Metalness = batch.Metalness;
+		}
 		draw.SoftDistance = batch.SoftDistance;
 		draw.FirstInstance = batch.GPU ? 0u : static_cast<uint32_t>(m_ParticleInstances.size());
 		draw.InstanceCount = batch.GPU ? batch.GPU->InWindow : static_cast<uint32_t>(count);
-		if (batch.Texture)
+		// A 2D system without a texture draws solid quads, like Renderer2D's; a 3D one draws soft dots.
+		const Ref<Texture2D> batchTexture = batch.Texture || !overlay ? batch.Texture : Renderer::GetWhiteTexture();
+		if (batchTexture)
 		{
-			const auto found = std::find_if(m_ParticleTextures.begin(), m_ParticleTextures.end(), [&](const Ref<Texture2D>& texture) { return texture.Raw() == batch.Texture.Raw(); });
+			const auto found = std::find_if(m_ParticleTextures.begin(), m_ParticleTextures.end(), [&](const Ref<Texture2D>& texture) { return texture.Raw() == batchTexture.Raw(); });
 			if (found != m_ParticleTextures.end())
 				draw.TextureSlot = static_cast<int32_t>(found - m_ParticleTextures.begin());
 			else if (m_ParticleTextures.size() < c_MaxParticleTextures)
 			{
 				draw.TextureSlot = static_cast<int32_t>(m_ParticleTextures.size());
-				m_ParticleTextures.push_back(batch.Texture);
+				m_ParticleTextures.push_back(batchTexture);
 			}
 			// A frame with more textures than slots draws the rest as dots.
 		}
@@ -11043,16 +11154,12 @@ namespace Lux {
 			});
 	}
 
-	void SceneRenderer::ParticlesPass()
+	// Uploads the frame's GPU particles and moves them, before anything draws them.
+	void SceneRenderer::ParticleSimulatePass()
 	{
-		ScopedCPUProfile cpuProfile(*this, "ParticlesPass");
-		if (m_ParticleDraws.empty() || !m_ParticleMaterial || m_ParticleInstanceBuffers.empty())
+		ScopedCPUProfile cpuProfile(*this, "ParticleSimulatePass");
+		if (m_ParticleDraws.empty() || !m_ParticleMaterial)
 			return;
-
-		const uint32_t frameIndex = Renderer::GetCurrentFrameIndex() % static_cast<uint32_t>(m_ParticleInstanceBuffers.size());
-		Ref<VertexBuffer> instanceBuffer = m_ParticleInstanceBuffers[frameIndex];
-		if (!m_ParticleInstances.empty())
-			instanceBuffer->SetData(m_ParticleInstances.data(), m_ParticleInstances.size() * sizeof(Particles::Instance));
 
 		// GPU-driven systems: the header each frame, and only the records spawned since this renderer's last pass.
 		std::unordered_map<uint64_t, ParticleUpload> uploads;
@@ -11085,17 +11192,142 @@ namespace Lux {
 		std::array<Ref<Texture2D>, c_MaxParticleTextures> textures;
 		for (uint32_t slot = 0; slot < c_MaxParticleTextures; slot++)
 			textures[slot] = slot < m_ParticleTextures.size() ? m_ParticleTextures[slot] : Renderer::GetWhiteTexture();
-		Renderer::Submit([material = m_ParticleMaterial, textures]() mutable
+		Renderer::Submit([material = m_ParticleMaterial, meshMaterial = m_ParticleMeshMaterial, textures]() mutable
 			{
 				for (uint32_t slot = 0; slot < textures.size(); slot++)
+				{
 					material->Set("u_ParticleTextures", textures[slot], slot);
+					meshMaterial->Set("u_ParticleTextures", textures[slot], slot);
+				}
+			});
+	}
+
+	bool SceneRenderer::ParticlesCastShadows() const
+	{
+		const auto& dirLight = m_SceneData.SceneLightEnvironment.DirectionalLights[0];
+		return m_ParticleShadowPasses[0] && dirLight.Intensity > 0.0f && dirLight.CastShadows
+			&& std::ranges::any_of(m_ParticleDraws, [](const ParticleDraw& draw) { return draw.MeshSource && draw.GPU; });
+	}
+
+	void SceneRenderer::ParticleShadowPass()
+	{
+		ScopedCPUProfile cpuProfile(*this, "ParticleShadowPass");
+		if (!ParticlesCastShadows())
+			return;
+		BeginProfiledGPU("ParticleShadowPass");
+		const uint32_t cascades = SanitizeActiveShadowCascadeCount(m_Options.ActiveShadowCascadeCount);
+		for (uint32_t cascade = 0; cascade < cascades; cascade++)
+		{
+			Renderer::BeginRenderPass(m_CommandBuffer, m_ParticleShadowPasses[cascade], /*explicitClear=*/false);
+			for (const ParticleDraw& draw : m_ParticleDraws)
+			{
+				if (!draw.MeshSource || !draw.GPU)
+					continue;
+				const auto& submeshes = draw.MeshSource->GetSubmeshes();
+				for (uint32_t index : draw.Submeshes)
+				{
+					if (index >= submeshes.size())
+						continue;
+					const Submesh& submesh = submeshes[index];
+					std::array<glm::vec4, 4> constants{};
+					constants[0] = { static_cast<float>(draw.RegionBase), static_cast<float>((draw.GPU->Written - draw.GPU->InWindow) % draw.GPU->Records.size()), static_cast<float>(draw.GPU->Records.size()), static_cast<float>(cascade) };
+					const glm::mat4 rows = glm::transpose(submesh.Transform);
+					for (int i = 0; i < 3; i++)
+						constants[1 + i] = rows[i];
+					Renderer::Submit([commandBuffer = m_CommandBuffer, source = draw.MeshSource, constants,
+						indexCount = submesh.IndexCount, firstIndex = submesh.BaseIndex, vertexOffset = submesh.BaseVertex, instances = draw.InstanceCount]() mutable
+						{
+							Renderer::IndexedDraw mesh;
+							mesh.Vertices = source->GetVertexBuffer().Raw();
+							mesh.Indices = source->GetIndexBuffer().Raw();
+							mesh.Constants = constants.data();
+							mesh.ConstantsSize = sizeof(constants);
+							mesh.IndexCount = indexCount;
+							mesh.FirstIndex = firstIndex;
+							mesh.VertexOffset = static_cast<int32_t>(vertexOffset);
+							mesh.InstanceCount = instances;
+							Renderer::RT_DrawIndexed(*commandBuffer, mesh);
+						});
+				}
+			}
+			Renderer::EndRenderPass(m_CommandBuffer);
+			m_ShadowMapStaticOnlyCascades &= ~(1u << cascade);
+		}
+		EndProfiledGPU();
+		m_ParticleShadowsDrawn = true;
+	}
+
+	void SceneRenderer::ParticleMeshPass()
+	{
+		ScopedCPUProfile cpuProfile(*this, "ParticleMeshPass");
+		BeginProfiledGPU("ParticleMeshPass");
+		Renderer::BeginRenderPass(m_CommandBuffer, m_ParticleMeshPass);
+		for (const ParticleDraw& draw : m_ParticleDraws)
+		{
+			if (!draw.MeshSource || !draw.GPU)
+				continue;
+			const auto& submeshes = draw.MeshSource->GetSubmeshes();
+			for (uint32_t index : draw.Submeshes)
+			{
+				if (index >= submeshes.size())
+					continue;
+				const Submesh& submesh = submeshes[index];
+				// Ring: region, first slot, size. Surface: roughness, metalness, texture slot. Then the submesh's transform, by rows.
+				std::array<glm::vec4, 5> constants{};
+				constants[0] = { static_cast<float>(draw.RegionBase), static_cast<float>((draw.GPU->Written - draw.GPU->InWindow) % draw.GPU->Records.size()), static_cast<float>(draw.GPU->Records.size()), 0.0f };
+				constants[1] = { draw.Roughness, draw.Metalness, static_cast<float>(draw.TextureSlot), 0.0f };
+				const glm::mat4 rows = glm::transpose(submesh.Transform);
+				for (int i = 0; i < 3; i++)
+					constants[2 + i] = rows[i];
+				Renderer::Submit([commandBuffer = m_CommandBuffer, pipeline = m_ParticleMeshPass->GetPipeline(), material = m_ParticleMeshMaterial, source = draw.MeshSource, constants,
+					indexCount = submesh.IndexCount, firstIndex = submesh.BaseIndex, vertexOffset = submesh.BaseVertex, instances = draw.InstanceCount]() mutable
+					{
+						Renderer::IndexedDraw mesh;
+						mesh.MaterialSet = Renderer::RT_GetMaterialDescriptorSet(pipeline->GetShader(), material.Raw());
+						mesh.Vertices = source->GetVertexBuffer().Raw();
+						mesh.Indices = source->GetIndexBuffer().Raw();
+						mesh.Constants = constants.data();
+						mesh.ConstantsSize = sizeof(constants);
+						mesh.IndexCount = indexCount;
+						mesh.FirstIndex = firstIndex;
+						mesh.VertexOffset = static_cast<int32_t>(vertexOffset);
+						mesh.InstanceCount = instances;
+						Renderer::RT_DrawIndexed(*commandBuffer, mesh);
+					});
+			}
+		}
+		Renderer::EndRenderPass(m_CommandBuffer);
+		Renderer::EndGPUPerfMarker(m_CommandBuffer);
+	}
+
+	void SceneRenderer::ParticlesPass()
+	{
+		ScopedCPUProfile cpuProfile(*this, "ParticlesPass");
+		if (m_ParticleDraws.empty() || !m_ParticleMaterial || m_ParticleInstanceBuffers.empty())
+			return;
+
+		const uint32_t frameIndex = Renderer::GetCurrentFrameIndex() % static_cast<uint32_t>(m_ParticleInstanceBuffers.size());
+		Ref<VertexBuffer> instanceBuffer = m_ParticleInstanceBuffers[frameIndex];
+		if (!m_ParticleInstances.empty())
+			instanceBuffer->SetData(m_ParticleInstances.data(), m_ParticleInstances.size() * sizeof(Particles::Instance));
+
+		Ref<Image2D> glassMask = GetGlassMask();
+		Renderer::Submit([passes = m_ParticlePasses, glassMask]() mutable
+			{
+				for (Ref<RenderPass>& pass : passes)
+				{
+					if (glassMask)
+						pass->SetInput("u_GlassMask", glassMask);
+					else
+						pass->SetInput("u_GlassMask", Renderer::GetBlackTexture());
+				}
 			});
 
 		BeginProfiledGPU("ParticlesPass");
 		int openBlend = -1;
 		for (const ParticleDraw& draw : m_ParticleDraws)
 		{
-			if (draw.Overlay)
+			if (draw.Overlay || draw.MeshSource)
 				continue;
 			const int blend = static_cast<int>(draw.BlendMode);
 			if (blend != openBlend)
@@ -11165,6 +11397,12 @@ namespace Lux {
 		{
 			const std::vector<uint32_t> zeros(m_ParticleSortedSystems * c_ParticleSortBuckets, 0u);
 			m_ParticleHistogram->SetData(m_CommandBuffer, zeros.data(), static_cast<uint32_t>(zeros.size() * sizeof(uint32_t)));
+		}
+
+		if (m_ParticleColliders && !m_ParticleColliders->empty())
+		{
+			const uint32_t count = static_cast<uint32_t>(std::min<size_t>(m_ParticleColliders->size(), c_MaxParticleColliders));
+			m_ParticleColliderBuffer->SetData(m_CommandBuffer, m_ParticleColliders->data(), count * sizeof(Particles::Collider));
 		}
 
 		Renderer::BeginComputePass(m_CommandBuffer, m_ParticleSimulatePass);

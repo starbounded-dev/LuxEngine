@@ -666,6 +666,7 @@ namespace Lux {
 		});
 
 		m_ParticleEditorPanel = m_PanelManager->AddPanel<ParticleEditorPanel>(PanelCategory::View, PARTICLE_EDITOR_PANEL_ID, "Particle Editor", false);
+		m_ParticleEditorPanel->SetGraphCallbacks([contentBrowserPanel]() mutable { return contentBrowserPanel->CreateParticleGraph(); }, openGraph);
 		m_SceneHierarchyPanel->SetOpenParticleEditorCallback([this]()
 		{
 			if (PanelData* panelData = m_PanelManager->GetPanelData(Hash::GenerateFNVHash(PARTICLE_EDITOR_PANEL_ID)))
@@ -3934,6 +3935,128 @@ namespace Lux {
 		if (selectedEntity)
 		{
 			const glm::mat4 worldTransform = m_ActiveScene->GetWorldSpaceTransformMatrix(selectedEntity);
+
+			// Where the selected particle system releases from, as Particles::Spawn reads the shape.
+			if (m_SceneState == SceneState::Edit && selectedEntity.HasComponent<ParticleSystemComponent>())
+			{
+				const Particles::Settings& s = selectedEntity.GetComponent<ParticleSystemComponent>().Settings;
+				const bool planar = s.Mode == Particles::RenderMode::Sprite2D;
+				const glm::vec4 color(0.4f, 0.75f, 1.0f, 1.0f);
+				const glm::vec3 x(1.0f, 0.0f, 0.0f), y(0.0f, 1.0f, 0.0f), z(0.0f, 0.0f, 1.0f);
+				const auto line = [&](const glm::vec3& a, const glm::vec3& b)
+					{
+						m_Renderer2D->DrawLine(glm::vec3(worldTransform * glm::vec4(a, 1.0f)), glm::vec3(worldTransform * glm::vec4(b, 1.0f)), color, true);
+					};
+				const auto circle = [&](const glm::vec3& centre, const glm::vec3& a, const glm::vec3& b, float radius)
+					{
+						constexpr int kSegments = 32;
+						glm::vec3 previous = centre + a * radius;
+						for (int i = 1; i <= kSegments; i++)
+						{
+							const float angle = glm::two_pi<float>() * static_cast<float>(i) / kSegments;
+							const glm::vec3 next = centre + (a * std::cos(angle) + b * std::sin(angle)) * radius;
+							line(previous, next);
+							previous = next;
+						}
+					};
+				switch (s.EmitShape)
+				{
+					case Particles::Shape::Cone:
+					{
+						// One unit of each direction a particle can leave in.
+						const float angle = glm::radians(std::clamp(s.ConeAngle, 0.0f, 180.0f));
+						const float out = std::sin(angle), up = std::cos(angle);
+						if (planar)
+						{
+							line(-x * s.Radius, x * s.Radius);
+							line(-x * s.Radius, -x * s.Radius + glm::vec3(-out, up, 0.0f));
+							line(x * s.Radius, x * s.Radius + glm::vec3(out, up, 0.0f));
+							line(glm::vec3(0.0f), y);
+						}
+						else
+						{
+							circle(glm::vec3(0.0f), x, z, s.Radius);
+							circle(y * up, x, z, s.Radius + out);
+							for (const glm::vec3& side : { x, -x, z, -z })
+								line(side * s.Radius, side * (s.Radius + out) + y * up);
+						}
+						break;
+					}
+					case Particles::Shape::Sphere:
+					{
+						circle(glm::vec3(0.0f), x, y, s.Radius);
+						if (!planar)
+						{
+							circle(glm::vec3(0.0f), x, z, s.Radius);
+							circle(glm::vec3(0.0f), y, z, s.Radius);
+						}
+						break;
+					}
+					case Particles::Shape::Box:
+					{
+						const glm::vec3 half = s.BoxSize * 0.5f;
+						const float depth = planar ? 0.0f : half.z;
+						for (const float side : { -depth, depth })
+						{
+							line({ -half.x, -half.y, side }, { half.x, -half.y, side });
+							line({ half.x, -half.y, side }, { half.x, half.y, side });
+							line({ half.x, half.y, side }, { -half.x, half.y, side });
+							line({ -half.x, half.y, side }, { -half.x, -half.y, side });
+						}
+						for (const float cx : { -half.x, half.x })
+							for (const float cy : { -half.y, half.y })
+								line({ cx, cy, -depth }, { cx, cy, depth });
+						break;
+					}
+				}
+			}
+
+			// How far the selected 3D sound carries: full volume inside the inner sphere, its range the
+			// outer one, and the cone it speaks into.
+			if (const auto* source = selectedEntity.TryGetComponent<AudioSourceComponent>())
+			{
+				if (const SoundSpatialSettings spatial = AudioSourcePlayback::GetSpatial(*source); spatial.Enabled && (source->OverrideSpatial || source->Event.IsValid()))
+				{
+					constexpr glm::vec4 kFullColor{ 1.0f, 0.6f, 0.2f, 1.0f }, kRangeColor{ 1.0f, 0.6f, 0.2f, 0.45f };
+					const glm::vec3 position(worldTransform[3]);
+					const auto sphere = [&](float radius, const glm::vec4& color)
+						{
+							m_Renderer2D->DrawCircle(position, glm::vec3(0.0f), radius, color);
+							m_Renderer2D->DrawCircle(position, glm::vec3(glm::half_pi<float>(), 0.0f, 0.0f), radius, color);
+							m_Renderer2D->DrawCircle(position, glm::vec3(0.0f, glm::half_pi<float>(), 0.0f), radius, color);
+						};
+					if (spatial.Attenuation != SoundAttenuation::None)
+					{
+						sphere(spatial.MinDistance, kFullColor);
+						sphere(spatial.MaxDistance, kRangeColor);
+					}
+					// The frame a listener would have here: orthonormal whatever the entity's scale.
+					AudioListenerState frame;
+					if (spatial.ConeInnerAngle < 360.0f && AudioListener::SetTransform(frame, worldTransform))
+					{
+						const glm::vec3 right = glm::cross(frame.Forward, frame.Up);
+						const auto cone = [&](float angle, const glm::vec4& color)
+							{
+								constexpr int kSegments = 32;
+								const float half = glm::radians(angle * 0.5f), length = spatial.MaxDistance;
+								glm::vec3 previous(0.0f);
+								for (int i = 0; i <= kSegments; i++)
+								{
+									const float turn = glm::two_pi<float>() * static_cast<float>(i) / kSegments;
+									const glm::vec3 rim = position + length * (frame.Forward * std::cos(half) + (right * std::cos(turn) + frame.Up * std::sin(turn)) * std::sin(half));
+									if (i > 0)
+										m_Renderer2D->DrawLine(previous, rim, color, true);
+									if (i % 8 == 0)
+										m_Renderer2D->DrawLine(position, rim, color, true);
+									previous = rim;
+								}
+							};
+						cone(spatial.ConeInnerAngle, kFullColor);
+						if (spatial.ConeOuterAngle < 360.0f)
+							cone(spatial.ConeOuterAngle, kRangeColor);
+					}
+				}
+			}
 
 			if (m_ShowBoundingBoxes && selectedEntity.HasComponent<StaticMeshComponent>())
 			{

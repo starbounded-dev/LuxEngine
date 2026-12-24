@@ -689,6 +689,10 @@ namespace Lux {
 
 		// Live particles per ParticleSystemComponent entity: runtime state, never serialized or copied.
 		std::unordered_map<UUID, Particles::State> m_ParticleStates;
+		// What particles bounce off this step: the 3D colliders first, then the 2D ones. Shared with the frame packet.
+		std::shared_ptr<const std::vector<Particles::Collider>> m_ParticleColliders;
+		uint32_t m_ParticleColliders3D = 0;
+		void GatherParticleColliders();
 		UUID m_ParticlePreviewEntity = 0;
 
 	public:

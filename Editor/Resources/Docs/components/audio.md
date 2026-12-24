@@ -10,11 +10,27 @@ Plays one Sound from an entity.
 - **Play On Awake** — start when the game starts.
 - **Volume** and **Pitch** multipliers, and **Parameter Overrides** that set the Sound's own parameters for this source, so two entities can share one Sound and still sound different.
 - **Priority** and **Distance Culling** keep busy scenes within the voice budget.
+- **Override 3D Settings** gives this source its own 3D settings instead of its Sound's.
 - Switching the component off stops the sound.
+
+## 3D sound
+
+A 3D sound is heard from its entity: left or right, near or far. Set it in the **3D Sound** section of the [Sound Editor](../editor/audio-authoring), or on one source with **Override 3D Settings**.
+
+- **3D** — off plays the sound in 2D, the same everywhere (music, menus).
+- **Attenuation**, **Min Distance**, **Max Distance**, **Rolloff** — how it fades. It is at full volume up to the minimum. Linear is silent at the maximum; Inverse fades like a real source and stops fading there.
+- **Doppler** — how much movement bends the pitch, like a passing car. 1 is natural, 0 is off (the default).
+- **Cone Inner Angle**, **Cone Outer Angle**, **Cone Outer Volume** — for a sound that points somewhere, like a loudspeaker. It points along the entity's forward (-Z).
+
+Select the entity to see its range in the Scene View: the inner sphere is the minimum distance, the outer one the maximum, plus the cone if there is one.
+
+Speakers can only place a sound left or right. With headphones, the player can turn on **3D sound for headphones** in the **F10** menu to also tell above, below and behind apart. It uses one average head shape, so it works better for some people than others.
+
+The **Sound Tour** [sample](../getting-started/sample-games) lets you hear each of these.
 
 ## Audio Listener
 
-The ears of the scene. Put it on the camera or on the player.
+The ears of the scene. Put it on the camera or on the player. A scene without one is heard from its primary camera.
 
 ## Acoustics
 
@@ -27,4 +43,12 @@ AudioSourceComponent source = GetComponent<AudioSourceComponent>();
 source.SetParameter("Speed", 3.0f);
 if (!source.IsPlaying)
 	source.Play();
+
+// 3D settings of this source only; they start from its Sound's.
+source.Is3D = true;
+source.MaxDistance = 40.0f;
+source.Doppler = 1.0f;
+
+// For players on headphones.
+Accessibility.Headphones = true;
 ```

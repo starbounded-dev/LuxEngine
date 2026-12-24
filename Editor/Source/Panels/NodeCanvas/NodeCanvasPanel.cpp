@@ -4,6 +4,7 @@
 #include "lpch.h"
 #include "NodeCanvasPanel.h"
 #include "AnimationGraphDocument.h"
+#include "ParticleGraphDocument.h"
 
 #include "Panels/ContentBrowserPanel.h"
 #include "Panels/MaterialEditor/MaterialGraphDocument.h"
@@ -29,6 +30,7 @@ namespace Lux
 		constexpr DocumentType k_DocumentTypes[] = {
 			{ AssetType::Material, MaterialGraphDocument::MakeFactory },
 			{ AssetType::AnimationGraph, AnimationGraphDocument::MakeFactory },
+			{ AssetType::ParticleGraph, ParticleGraphDocument::MakeFactory },
 		};
 	}
 

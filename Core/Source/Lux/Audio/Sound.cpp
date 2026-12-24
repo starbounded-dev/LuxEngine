@@ -286,6 +286,52 @@ namespace Lux
 		}
 	}
 
+	const char* SoundSpatialSettings::Validate() const
+	{
+		if (!Finite(MinDistance) || !Finite(MaxDistance) || MinDistance <= 0.0f || MaxDistance < MinDistance)
+			return "distances must be finite, with 0 < minimum <= maximum";
+		if (!Finite(Rolloff) || Rolloff < 0.0f)
+			return "rolloff must be finite and not negative";
+		if (!Finite(Doppler) || Doppler < 0.0f || Doppler > 5.0f)
+			return "doppler must be between 0 and 5";
+		if (!Finite(ConeInnerAngle) || !Finite(ConeOuterAngle) || ConeInnerAngle < 0.0f || ConeOuterAngle < ConeInnerAngle || ConeOuterAngle > 360.0f)
+			return "cone angles must satisfy 0 <= inner <= outer <= 360";
+		if (!Finite(ConeOuterVolume) || ConeOuterVolume < 0.0f || ConeOuterVolume > 1.0f)
+			return "the cone's outer volume must be between 0 and 1";
+		return nullptr;
+	}
+
+	void SoundSpatialSettings::SerializeYAML(Yaml::Writer& out) const
+	{
+		out << Yaml::BeginMap;
+		out << Yaml::Key << "Enabled" << Yaml::Value << Enabled;
+		out << Yaml::Key << "Attenuation" << Yaml::Value << SoundAttenuationName(Attenuation);
+		out << Yaml::Key << "MinDistance" << Yaml::Value << MinDistance;
+		out << Yaml::Key << "MaxDistance" << Yaml::Value << MaxDistance;
+		out << Yaml::Key << "Rolloff" << Yaml::Value << Rolloff;
+		out << Yaml::Key << "Doppler" << Yaml::Value << Doppler;
+		out << Yaml::Key << "ConeInnerAngle" << Yaml::Value << ConeInnerAngle;
+		out << Yaml::Key << "ConeOuterAngle" << Yaml::Value << ConeOuterAngle;
+		out << Yaml::Key << "ConeOuterVolume" << Yaml::Value << ConeOuterVolume;
+		out << Yaml::EndMap;
+	}
+
+	void SoundSpatialSettings::DeserializeYAML(const Yaml::Node& node)
+	{
+		if (!node.IsMap())
+			throw std::runtime_error("Spatial must be a map");
+		Enabled = node["Enabled"].as<bool>(Enabled);
+		if (const auto attenuation = node["Attenuation"]; attenuation && !ParseSoundAttenuation(attenuation.as<std::string>(""), Attenuation))
+			throw std::runtime_error("unknown attenuation model");
+		MinDistance = node["MinDistance"].as<float>(MinDistance);
+		MaxDistance = node["MaxDistance"].as<float>(MaxDistance);
+		Rolloff = node["Rolloff"].as<float>(Rolloff);
+		Doppler = node["Doppler"].as<float>(Doppler);
+		ConeInnerAngle = node["ConeInnerAngle"].as<float>(ConeInnerAngle);
+		ConeOuterAngle = node["ConeOuterAngle"].as<float>(ConeOuterAngle);
+		ConeOuterVolume = node["ConeOuterVolume"].as<float>(ConeOuterVolume);
+	}
+
 	bool Sound::Validate(std::string* error) const
 	{
 		if (Bus.empty() || Bus.size() > kMaxBusBytes || !Bus.starts_with("bus:/") || Bus.find('\0') != std::string::npos)
@@ -294,10 +340,8 @@ namespace Lux
 			return Fail(error, "volume must be finite and between 0 and 4");
 		if (!Finite(Pitch) || Pitch <= 0.0f || Pitch > kMaxPitch)
 			return Fail(error, "pitch must be finite, above 0 and at most 4");
-		if (!Finite(Spatial.MinDistance) || !Finite(Spatial.MaxDistance) || Spatial.MinDistance <= 0.0f || Spatial.MaxDistance < Spatial.MinDistance)
-			return Fail(error, "distances must be finite, with 0 < minimum <= maximum");
-		if (!Finite(Spatial.Rolloff) || Spatial.Rolloff < 0.0f)
-			return Fail(error, "rolloff must be finite and not negative");
+		if (const char* problem = Spatial.Validate())
+			return Fail(error, problem);
 		if (InstanceLimit > MaxInstanceLimit)
 			return Fail(error, "the instance limit must be at most 256 (0 is unlimited)");
 		if (!Finite(Cooldown) || Cooldown < 0.0f || Cooldown > kMaxCooldown)
@@ -442,13 +486,8 @@ namespace Lux
 			}
 			out << Yaml::EndSeq;
 		}
-		out << Yaml::Key << "Spatial" << Yaml::BeginMap;
-		out << Yaml::Key << "Enabled" << Yaml::Value << Spatial.Enabled;
-		out << Yaml::Key << "Attenuation" << Yaml::Value << SoundAttenuationName(Spatial.Attenuation);
-		out << Yaml::Key << "MinDistance" << Yaml::Value << Spatial.MinDistance;
-		out << Yaml::Key << "MaxDistance" << Yaml::Value << Spatial.MaxDistance;
-		out << Yaml::Key << "Rolloff" << Yaml::Value << Spatial.Rolloff;
-		out << Yaml::EndMap;
+		out << Yaml::Key << "Spatial" << Yaml::Value;
+		Spatial.SerializeYAML(out);
 		out << Yaml::Key << "Parameters" << Yaml::BeginSeq;
 		for (const auto& parameter : Parameters)
 		{
@@ -548,17 +587,7 @@ namespace Lux
 					parsed.Markers.push_back({ marker["Name"].as<std::string>(""), marker["Seconds"].as<float>(0.0f) });
 			}
 			if (const auto spatial = node["Spatial"])
-			{
-				if (!spatial.IsMap())
-					throw std::runtime_error("Spatial must be a map");
-				parsed.Spatial.Enabled = spatial["Enabled"].as<bool>(parsed.Spatial.Enabled);
-				if (const auto attenuation = spatial["Attenuation"];
-					attenuation && !ParseSoundAttenuation(attenuation.as<std::string>(""), parsed.Spatial.Attenuation))
-					throw std::runtime_error("unknown attenuation model");
-				parsed.Spatial.MinDistance = spatial["MinDistance"].as<float>(parsed.Spatial.MinDistance);
-				parsed.Spatial.MaxDistance = spatial["MaxDistance"].as<float>(parsed.Spatial.MaxDistance);
-				parsed.Spatial.Rolloff = spatial["Rolloff"].as<float>(parsed.Spatial.Rolloff);
-			}
+				parsed.Spatial.DeserializeYAML(spatial);
 
 			if (version == 1)
 			{

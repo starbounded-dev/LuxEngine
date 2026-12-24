@@ -2506,6 +2506,14 @@ namespace {
 		s.FrameCycles = 2.0f;
 		s.BlendMode = Blend::Additive;
 		s.SoftDistance = 1.25f;
+		s.MeshRoughness = 0.25f;
+		s.MeshMetalness = 0.75f;
+		s.Collision = true;
+		s.Friction = 0.3f;
+		s.Mass = 2.0f;
+		s.Wind = { 1.0f, 0.0f, -2.0f };
+		s.Attraction = -3.0f;
+		s.AttractorOffset = { 0.0f, 2.0f, 0.0f };
 
 		// Every setting survives a save, a copy and a duplicate.
 		const Settings expected = s;
@@ -2570,8 +2578,122 @@ namespace {
 			else
 				spriteIndex = i;
 		}
-		Check(particleItem && particleItem->ParticleInstances.size() == state->Count(), "particles: the frame packet carries one item with every live particle");
+		// The system is additive, which Renderer2D cannot blend: it goes to the particle shader as a batch.
+		Check(particleItem && particleItem->GPUParticles && particleItem->GPUParticles->BlendMode == Blend::Additive && particleItem->GPUParticles->Instances.size() == state->Count(),
+			"particles: the frame packet carries one item with every live particle and its blend mode");
 		Check(particleItem && particleIndex > spriteIndex, "particles: a system in a higher sorting layer draws after the sprite");
+
+		// An export packs a system's texture.
+		Ref<Scene> textured = Ref<Scene>::Create();
+		const AssetHandle particleTexture;
+		textured->CreateEntity("Textured").AddComponent<ParticleSystemComponent>().Texture = particleTexture;
+		const AssetHandle particleMesh;
+		textured->CreateEntity("Meshed").AddComponent<ParticleSystemComponent>().Mesh = particleMesh;
+		Check(textured->GetAssetList().contains(particleMesh), "Scene::GetAssetList lists a particle system's mesh, so an export packs it");
+		Check(textured->GetAssetList().contains(particleTexture), "Scene::GetAssetList lists a particle system's texture, so an export packs it");
+
+		// Lifetimes far apart keep a small system on the GPU ring; a huge one falls back to the CPU.
+		{
+			Settings spread;
+			spread.Lifetime = { 0.1f, 2.0f };
+			spread.MaxParticles = 1000;
+			State small = MakeState(1);
+			Step(small, spread, glm::mat4(1.0f), 1.0f / 60.0f, true);
+			spread.MaxParticles = Settings::HardMaxParticles;
+			State large = MakeState(1);
+			Step(large, spread, glm::mat4(1.0f), 1.0f / 60.0f, true);
+			Check(small.GPU && !large.GPU, "particles: a wide lifetime spread uses the GPU ring unless the ring would be too large");
+		}
+
+		// Physics: colliders, friction, wind, attraction, and the scene's gathering of them.
+		{
+			const Collider floor = Collider::Box(glm::mat4(1.0f), { 0.0f, -0.5f, 0.0f }, { 5.0f, 0.5f, 5.0f }); // top at y 0
+			glm::vec3 p(0.0f, 0.05f, 0.0f), v(2.0f, -4.0f, 0.0f);
+			Collide(floor, 0.1f, 0.5f, 0.0f, p, v);
+			Check(Near(p.y, 0.1f) && Near(v.y, 2.0f) && Near(v.x, 2.0f), "particles: a floor pushes a particle out and bounces it");
+			v = { 2.0f, -4.0f, 0.0f };
+			p = { 0.0f, -0.4f, 0.0f };
+			Collide(floor, 0.1f, 0.0f, 0.25f, p, v);
+			Check(Near(p.y, 0.1f) && Near(v.y, 0.0f) && Near(v.x, 1.0f), "particles: friction slows the slide, a center inside leaves by the nearest face");
+			Collider ball = Collider::Capsule(glm::mat4(1.0f), glm::vec3(0.0f), 1.0f, 0.0f);
+			ball.VelocityBound = { 0.0f, 3.0f, 0.0f, 1.0f };
+			p = { 0.0f, 1.05f, 0.0f };
+			v = glm::vec3(0.0f);
+			Collide(ball, 0.1f, 0.0f, 0.0f, p, v);
+			Check(Near(p.y, 1.1f) && Near(v.y, 3.0f), "particles: a rising body carries the particle with it");
+
+			Settings falling;
+			falling.Rate = 0.0f;
+			falling.Speed = { 0.0f, 0.0f };
+			falling.Size = { 0.2f, 0.2f };
+			falling.Lifetime = { 10.0f, 10.0f };
+			falling.Collision = true;
+			falling.Bounce = 0.0f;
+			State state = MakeState(1);
+			Emit(state, falling, glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 2.0f, 0.0f)), 1);
+			for (int i = 0; i < 180; i++)
+				Step(state, falling, glm::mat4(1.0f), FixedStep, false, { &floor, 1 });
+			Check(state.Count() == 1 && std::abs(state.Position[0].y - 0.1f) < 0.02f, std::format("particles: a falling particle rests on a floor collider (y {:.3f})", state.Count() ? state.Position[0].y : 0.0f));
+
+			falling.Collision = false;
+			falling.Gravity = glm::vec3(0.0f);
+			falling.Drag = 4.0f;
+			falling.Wind = { 3.0f, 0.0f, 0.0f };
+			State blown = MakeState(1);
+			Emit(blown, falling, glm::mat4(1.0f), 1);
+			for (int i = 0; i < 180; i++)
+				Step(blown, falling, glm::mat4(1.0f), FixedStep);
+			Check(Near(blown.Velocity[0].x, 3.0f, 0.01f), "particles: drag brings a particle to the wind's speed");
+
+			falling.Drag = 0.0f;
+			falling.Wind = glm::vec3(0.0f);
+			falling.Attraction = 2.0f;
+			falling.AttractorOffset = { 0.0f, 5.0f, 0.0f };
+			falling.Mass = 2.0f;
+			State pulled = MakeState(1);
+			Emit(pulled, falling, glm::mat4(1.0f), 1);
+			for (int i = 0; i < 60; i++)
+				Step(pulled, falling, glm::mat4(1.0f), FixedStep);
+			Check(Near(pulled.Velocity[0].y, 1.0f, 0.01f), "particles: attraction pulls, halved by twice the mass");
+		}
+
+		// The particle graph: nodes compile to programs that drive spawning, motion and look.
+		{
+			Ref<Graph> graph = Ref<Graph>::Create();
+			graph->MakeDefault();
+			const uint32_t output = graph->Nodes[0].ID;
+			const auto node = [&](const char* type, float value) { GraphNode* n = graph->AddNode(type, {}); n->Value = glm::vec4(value); return n->ID; };
+			const uint32_t two = node("Number", 2.0f);
+			const uint32_t three = node("Number", 3.0f);
+			const uint32_t sum = node("Add", 0.0f);
+			Check(graph->Connect(two, sum, 0) && graph->Connect(three, sum, 1) && graph->Connect(sum, output, static_cast<uint32_t>(GraphOutput::Size))
+				&& graph->Connect(two, output, static_cast<uint32_t>(GraphOutput::Acceleration)) && graph->Connect(three, output, static_cast<uint32_t>(GraphOutput::SpawnRate))
+				&& graph->Connect(two, output, static_cast<uint32_t>(GraphOutput::SpawnSize)), "particle graph: nodes connect");
+			Check(!graph->Connect(sum, sum, 0) && graph->Compile(), "particle graph: a loop is refused and the graph compiles");
+			Ref<Graph> loaded = Ref<Graph>::Create();
+			Check(loaded->FromYAML(graph->ToYAML()) && loaded->ToYAML() == graph->ToYAML(), "particle graph: survives its file");
+
+			Settings driven;
+			driven.Rate = 10.0f;
+			driven.Speed = { 0.0f, 0.0f };
+			driven.Size = { 0.5f, 0.5f };
+			driven.Lifetime = { 10.0f, 10.0f };
+			driven.Gravity = glm::vec3(0.0f);
+			State state = MakeState(1);
+			state.Program = loaded->GetCompiled();
+			for (int i = 0; i < 60; i++)
+				Step(state, driven, glm::mat4(1.0f), FixedStep);
+			Check(state.Count() >= 29 && state.Count() <= 30, std::format("particle graph: the spawn rate is multiplied ({} particles)", state.Count()));
+			Check(state.Count() > 0 && Near(state.StartSize[0], 1.0f) && state.Velocity[0].x > 1.5f, "particle graph: spawn size and acceleration apply");
+			std::vector<Instance> instances;
+			Fill(state, driven, glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, 10.0f), instances);
+			Check(!instances.empty() && Near(instances[0].Size.x, 5.0f), "particle graph: size over life applies");
+
+			const CompiledGraph& compiled = *loaded->GetCompiled();
+			GraphRegisters r;
+			Run(compiled.Look, {}, r);
+			Check(Near(Output(compiled.Look, r, 0, glm::vec4(1.0f)).x, 5.0f) && compiled.Spawn.Code.size() == 1, "particle graph: each stage holds only what it needs");
+		}
 
 		// The editor steps only systems that ask for a preview, and forgets one that stops asking.
 		Ref<Scene> editing = Ref<Scene>::Create();

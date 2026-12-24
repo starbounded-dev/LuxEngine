@@ -20,13 +20,14 @@ namespace Lux::Particles
 		uint32_t LifetimeSteps(float lifetime) { return static_cast<uint32_t>(std::ceil(std::max(0.01f, lifetime) / FixedStep)); }
 
 		// Ring slots for a system: at most MaxParticles are born within its shortest lifetime, so this many spawns
-		// cover its longest. 0: not worth a ring (lifetimes too far apart).
+		// cover its longest. 0: the ring would be too large (the system runs on the CPU).
 		uint32_t RingCapacity(const Settings& s)
 		{
 			const uint32_t shortest = LifetimeSteps(s.Lifetime.Min);
 			const uint32_t longest = std::max(LifetimeSteps(s.Lifetime.Max), shortest);
 			const uint32_t spans = (longest + shortest - 1) / shortest;
-			return spans > 4 ? 0u : std::min(s.MaxParticles, Settings::HardMaxParticles) * spans;
+			const uint64_t slots = static_cast<uint64_t>(std::min(s.MaxParticles, Settings::HardMaxParticles)) * spans;
+			return slots > 4 * Settings::HardMaxParticles ? 0u : static_cast<uint32_t>(slots);
 		}
 
 		uint32_t RingWindow(const Settings& s) { return std::max(LifetimeSteps(s.Lifetime.Max), LifetimeSteps(s.Lifetime.Min)) + 2; }
@@ -161,13 +162,34 @@ namespace Lux::Particles
 				const float spin = glm::radians(Between(state, s.AngularVelocity));
 				const float size = std::max(0.0f, Between(state, s.Size));
 				const uint32_t seed = static_cast<uint32_t>(NextBits(state) >> 32);
+				float spawnSize = size, spawnLifetime = lifetime;
+				if (const CompiledGraph* graph = state.Program.get(); graph && !graph->Spawn.Code.empty())
+				{
+					GraphRegisters r;
+					Run(graph->Spawn, { 0.0f, lifetime, position, velocity, seed, state.Elapsed }, r);
+					glm::vec3 offset(Output(graph->Spawn, r, 0, glm::vec4(0.0f)));
+					glm::vec3 push(Output(graph->Spawn, r, 1, glm::vec4(0.0f)));
+					if (s.WorldSpace)
+					{
+						offset = rotation * offset;
+						push = rotation * push;
+					}
+					position += offset;
+					velocity += push;
+					// Lifetime stays inside the settings' range, which the GPU ring is sized from.
+					if (graph->Spawn.Outputs[2] >= 0)
+						spawnLifetime = std::max(0.01f, glm::mix(s.Lifetime.Min, s.Lifetime.Max, std::clamp(Output(graph->Spawn, r, 2, glm::vec4(0.0f)).x, 0.0f, 1.0f)));
+					spawnSize *= std::max(0.0f, Output(graph->Spawn, r, 3, glm::vec4(1.0f)).x);
+					if (planar)
+						position.z = s.WorldSpace ? emitter[3].z : 0.0f;
+				}
 				if (Ring* ring = state.GPU.get())
 				{
 					const uint32_t window = static_cast<uint32_t>(ring->Births.size());
-					ring->Records[ring->Written % ring->Records.size()] = { { position, static_cast<float>(ring->Step) }, { velocity, lifetime },
-						{ turn, spin, size, std::bit_cast<float>(seed) } };
+					ring->Records[ring->Written % ring->Records.size()] = { { position, static_cast<float>(ring->Step) }, { velocity, spawnLifetime },
+						{ turn, spin, spawnSize, std::bit_cast<float>(seed) } };
 					ring->Births[ring->Step % window]++;
-					ring->Deaths[(ring->Step + std::min(LifetimeSteps(lifetime), window - 1)) % window]++;
+					ring->Deaths[(ring->Step + std::min(LifetimeSteps(spawnLifetime), window - 1)) % window]++;
 					ring->Written++;
 					ring->InWindow++;
 					ring->Alive++;
@@ -176,17 +198,19 @@ namespace Lux::Particles
 				state.Position.push_back(position);
 				state.Velocity.push_back(velocity);
 				state.Age.push_back(0.0f);
-				state.Lifetime.push_back(lifetime);
+				state.Lifetime.push_back(spawnLifetime);
 				state.Rotation.push_back(turn);
 				state.AngularVelocity.push_back(spin);
-				state.StartSize.push_back(size);
+				state.StartSize.push_back(spawnSize);
 				state.FrameSeed.push_back(seed);
 			}
 		}
 
-		void StepOnce(State& state, const Settings& s, const glm::mat4& emitter)
+		void StepOnce(State& state, const Settings& s, const glm::mat4& emitter, std::span<const Collider> colliders)
 		{
 			constexpr float dt = FixedStep;
+			state.Elapsed += dt;
+			const CompiledGraph* graph = state.Program.get();
 
 			if (Ring* ring = state.GPU.get())
 			{
@@ -207,13 +231,43 @@ namespace Lux::Particles
 			}
 
 			// Move.
-			const float dragScale = std::max(0.0f, 1.0f - s.Drag * dt);
+			// Forces are in world space; a local system moves in the emitter's. Gravity stays in the system's own space.
+			const float mass = std::max(s.Mass, 0.001f);
+			const float dragScale = std::max(0.0f, 1.0f - s.Drag / mass * dt);
+			const glm::mat4 toSim = s.WorldSpace ? glm::mat4(1.0f) : glm::inverse(emitter);
+			const glm::vec3 wind = glm::mat3(toSim) * s.Wind;
+			const glm::vec3 attractor = glm::vec3(toSim * glm::vec4(glm::vec3(emitter[3]) + s.AttractorOffset, 1.0f));
 			for (size_t i = 0; i < state.Age.size(); i++)
 			{
 				const float t = SafeRatio(state.Age[i], state.Lifetime[i]);
-				state.Velocity[i] = state.Velocity[i] * dragScale + s.Gravity * dt;
-				state.Position[i] += state.Velocity[i] * (s.SpeedOverLife.Evaluate(t) * dt);
+				glm::vec3& velocity = state.Velocity[i];
+				glm::vec3& position = state.Position[i];
+				velocity = wind + (velocity - wind) * dragScale + s.Gravity * dt;
+				if (s.Attraction != 0.0f)
+				{
+					const glm::vec3 to = attractor - position;
+					const float distance = glm::length(to);
+					if (distance > 1e-4f)
+						velocity += to / distance * (s.Attraction / mass * dt);
+				}
+				if (graph && graph->Motion.Outputs[0] >= 0)
+				{
+					GraphRegisters r;
+					Run(graph->Motion, { state.Age[i], state.Lifetime[i], position, velocity, state.FrameSeed[i], state.Elapsed }, r);
+					velocity += glm::vec3(Output(graph->Motion, r, 0, glm::vec4(0.0f))) * dt;
+				}
+				position += velocity * (s.SpeedOverLife.Evaluate(t) * dt);
 				state.Rotation[i] += state.AngularVelocity[i] * dt;
+
+				if (!s.Collision || colliders.empty())
+					continue;
+				glm::vec3 p = s.WorldSpace ? position : glm::vec3(emitter * glm::vec4(position, 1.0f));
+				glm::vec3 v = s.WorldSpace ? velocity : glm::mat3(emitter) * velocity;
+				const float radius = state.StartSize[i] * 0.5f;
+				for (const Collider& collider : colliders)
+					Collide(collider, radius, s.Bounce, s.Friction, p, v);
+				position = s.WorldSpace ? p : glm::vec3(toSim * glm::vec4(p, 1.0f));
+				velocity = s.WorldSpace ? v : glm::mat3(toSim) * v;
 			}
 
 			// Release.
@@ -222,7 +276,14 @@ namespace Lux::Particles
 			const bool emitting = state.Emitting && (s.Looping || before < s.Duration);
 			if (emitting)
 			{
-				state.EmitAccumulator += std::max(0.0f, s.Rate) * dt;
+				float rate = s.Rate;
+				if (graph && graph->Rate.Outputs[0] >= 0)
+				{
+					GraphRegisters r;
+					Run(graph->Rate, { 0.0f, 1.0f, glm::vec3(emitter[3]), glm::vec3(0.0f), 0u, state.Elapsed }, r);
+					rate *= std::min(Output(graph->Rate, r, 0, glm::vec4(1.0f)).x, 1000.0f);
+				}
+				state.EmitAccumulator += std::max(0.0f, rate) * dt;
 				const uint32_t whole = static_cast<uint32_t>(state.EmitAccumulator);
 				state.EmitAccumulator -= static_cast<float>(whole);
 				Spawn(state, s, emitter, whole);
@@ -380,9 +441,11 @@ namespace Lux::Particles
 		return Looping == o.Looping && Duration == o.Duration && Prewarm == o.Prewarm && Rate == o.Rate && MaxParticles == o.MaxParticles
 			&& Lifetime == o.Lifetime && Speed == o.Speed && Size == o.Size && Rotation == o.Rotation && AngularVelocity == o.AngularVelocity
 			&& EmitShape == o.EmitShape && ConeAngle == o.ConeAngle && Radius == o.Radius && BoxSize == o.BoxSize && Gravity == o.Gravity
-			&& Drag == o.Drag && Collision == o.Collision && Bounce == o.Bounce && WorldSpace == o.WorldSpace && StartColor == o.StartColor && ColorOverLife == o.ColorOverLife
+			&& Drag == o.Drag && Collision == o.Collision && Bounce == o.Bounce && Friction == o.Friction && Mass == o.Mass
+			&& Wind == o.Wind && Attraction == o.Attraction && AttractorOffset == o.AttractorOffset && WorldSpace == o.WorldSpace && StartColor == o.StartColor && ColorOverLife == o.ColorOverLife
 			&& SizeOverLife == o.SizeOverLife && SpeedOverLife == o.SpeedOverLife && TilesX == o.TilesX && TilesY == o.TilesY && Frames == o.Frames
-			&& FrameCycles == o.FrameCycles && BlendMode == o.BlendMode && SoftDistance == o.SoftDistance && Mode == o.Mode;
+			&& FrameCycles == o.FrameCycles && BlendMode == o.BlendMode && SoftDistance == o.SoftDistance && Mode == o.Mode
+			&& MeshRoughness == o.MeshRoughness && MeshMetalness == o.MeshMetalness;
 	}
 
 	// ---- Instance -----------------------------------------------------------------------------------------------------
@@ -396,6 +459,106 @@ namespace Lux::Particles
 	{
 		ColorRG = glm::packHalf2x16({ color.r, color.g });
 		ColorBA = glm::packHalf2x16({ color.b, color.a });
+	}
+
+	// ---- Colliders ----------------------------------------------------------------------------------------------------
+
+	namespace
+	{
+		Collider Oriented(const glm::mat4& world, const glm::vec3& offset, glm::vec3& outScale)
+		{
+			const glm::mat3 rotation = RotationOf(world);
+			outScale = { glm::length(glm::vec3(world[0])), glm::length(glm::vec3(world[1])), glm::length(glm::vec3(world[2])) };
+			Collider collider;
+			collider.Center = glm::vec4(glm::vec3(world[3]) + rotation * (offset * outScale), 0.0f);
+			collider.AxisX = glm::vec4(rotation[0], 0.0f);
+			collider.AxisY = glm::vec4(rotation[1], 0.0f);
+			collider.AxisZ = glm::vec4(rotation[2], 0.0f);
+			return collider;
+		}
+	}
+
+	Collider Collider::Box(const glm::mat4& world, const glm::vec3& offset, const glm::vec3& halfSize)
+	{
+		glm::vec3 scale;
+		Collider collider = Oriented(world, offset, scale);
+		const glm::vec3 half = halfSize * scale;
+		collider.AxisX.w = half.x;
+		collider.AxisY.w = half.y;
+		collider.AxisZ.w = half.z;
+		collider.VelocityBound.w = glm::length(half);
+		return collider;
+	}
+
+	Collider Collider::Capsule(const glm::mat4& world, const glm::vec3& offset, float radius, float halfHeight)
+	{
+		glm::vec3 scale;
+		Collider collider = Oriented(world, offset, scale);
+		collider.Center.w = 1.0f;
+		collider.AxisX.w = radius * std::max(scale.x, scale.z);
+		collider.AxisY.w = halfHeight * scale.y;
+		collider.VelocityBound.w = collider.AxisX.w + collider.AxisY.w;
+		return collider;
+	}
+
+	// ParticleSimulate.glsl has the same function: edit both together.
+	// shortcut: discrete contacts, so a particle crossing more than a thin wall in one 1/60 s step goes through it; sweep if that shows.
+	void Collide(const Collider& c, float radius, float bounce, float friction, glm::vec3& position, glm::vec3& velocity)
+	{
+		const glm::vec3 d = position - glm::vec3(c.Center);
+		const float reach = c.VelocityBound.w + radius;
+		if (glm::dot(d, d) > reach * reach)
+			return;
+
+		glm::vec3 normal;
+		float depth;
+		if (c.Center.w < 0.5f)
+		{
+			const glm::vec3 half(c.AxisX.w, c.AxisY.w, c.AxisZ.w);
+			const glm::vec3 local(glm::dot(d, glm::vec3(c.AxisX)), glm::dot(d, glm::vec3(c.AxisY)), glm::dot(d, glm::vec3(c.AxisZ)));
+			const glm::vec3 outside = local - glm::clamp(local, -half, half);
+			const float distance = glm::length(outside);
+			glm::vec3 n(0.0f);
+			if (distance > 1e-6f)
+			{
+				if (distance >= radius)
+					return;
+				n = outside / distance;
+				depth = radius - distance;
+			}
+			else
+			{
+				// The center is inside: leave by the nearest face.
+				const glm::vec3 face = half - glm::abs(local);
+				const int axis = face.x < face.y ? (face.x < face.z ? 0 : 2) : (face.y < face.z ? 1 : 2);
+				n[axis] = local[axis] < 0.0f ? -1.0f : 1.0f;
+				depth = face[axis] + radius;
+			}
+			normal = glm::vec3(c.AxisX) * n.x + glm::vec3(c.AxisY) * n.y + glm::vec3(c.AxisZ) * n.z;
+		}
+		else
+		{
+			const glm::vec3 axis(c.AxisY);
+			const glm::vec3 away = d - axis * glm::clamp(glm::dot(d, axis), -c.AxisY.w, c.AxisY.w);
+			const float distance = glm::length(away);
+			const float surface = c.AxisX.w + radius;
+			if (distance >= surface)
+				return;
+			normal = distance > 1e-6f ? away / distance : axis;
+			depth = surface - distance;
+		}
+
+		position += normal * depth;
+		const glm::vec3 body(c.VelocityBound);
+		glm::vec3 relative = velocity - body;
+		const float into = glm::dot(relative, normal);
+		if (into >= 0.0f)
+			return;
+		glm::vec3 slide = relative - normal * into;
+		const float speed = glm::length(slide);
+		if (speed > 1e-6f)
+			slide *= std::max(0.0f, 1.0f - friction * (1.0f + bounce) * -into / speed);
+		velocity = slide - normal * (into * bounce) + body;
 	}
 
 	// ---- Simulation ---------------------------------------------------------------------------------------------------
@@ -423,21 +586,22 @@ namespace Lux::Particles
 		state.Time = 0.0f;
 		state.StepRemainder = 0.0f;
 		state.EmitAccumulator = 0.0f;
+		state.Elapsed = 0.0f;
 		state.BurstCyclesDone.fill(0);
 		state.Dropped = 0;
 		state.Started = false;
 	}
 
-	void Prewarm(State& state, const Settings& settings, const glm::mat4& emitter)
+	void Prewarm(State& state, const Settings& settings, const glm::mat4& emitter, std::span<const Collider> colliders)
 	{
 		if (!settings.Looping || settings.Duration <= 0.0f)
 			return;
 		const uint32_t steps = std::min<uint32_t>(static_cast<uint32_t>(std::ceil(settings.Duration / FixedStep)), 1800);
 		for (uint32_t i = 0; i < steps; i++)
-			StepOnce(state, settings, emitter);
+			StepOnce(state, settings, emitter, colliders);
 	}
 
-	void Step(State& state, const Settings& settings, const glm::mat4& emitter, float dt, bool gpu)
+	void Step(State& state, const Settings& settings, const glm::mat4& emitter, float dt, bool gpu, std::span<const Collider> colliders)
 	{
 		const uint32_t capacity = gpu ? RingCapacity(settings) : 0u;
 		// Another ring size cannot keep the live particles (their positions are on the GPU): the system starts over.
@@ -451,6 +615,7 @@ namespace Lux::Particles
 			static std::atomic<uint64_t> s_NextRing{ 1 };
 			state.GPU = std::make_shared<Ring>();
 			state.GPU->Id = s_NextRing++;
+			state.Elapsed = 0.0f; // the shaders count the ring's steps
 			state.GPU->Records.resize(capacity);
 			state.GPU->Births.resize(RingWindow(settings));
 			state.GPU->Deaths.resize(RingWindow(settings));
@@ -459,7 +624,7 @@ namespace Lux::Particles
 		{
 			state.Started = true;
 			if (settings.Prewarm)
-				Prewarm(state, settings, emitter);
+				Prewarm(state, settings, emitter, colliders);
 		}
 		if (!state.Playing)
 			return;
@@ -468,7 +633,7 @@ namespace Lux::Particles
 		while (state.StepRemainder >= FixedStep)
 		{
 			state.StepRemainder -= FixedStep;
-			StepOnce(state, settings, emitter);
+			StepOnce(state, settings, emitter, colliders);
 		}
 	}
 
@@ -494,7 +659,7 @@ namespace Lux::Particles
 		Spawn(state, settings, emitter, count);
 	}
 
-	GPUHeader MakeGPUHeader(const Ring& ring, const Settings& s, const glm::mat4& emitter)
+	GPUHeader MakeGPUHeader(const Ring& ring, const Settings& s, const glm::mat4& emitter, const CompiledGraph* graph)
 	{
 		GPUHeader header{};
 		header[0] = { s.Gravity, FixedStep };
@@ -518,6 +683,28 @@ namespace Lux::Particles
 		{
 			header[24 + i] = transform[i];
 			header[28 + i] = inverse[i];
+		}
+		header[32] = { s.Wind, std::max(s.Mass, 0.001f) };
+		header[33] = { glm::vec3(emitter[3]) + s.AttractorOffset, s.Attraction };
+		header[34] = { s.Friction, 0.0f, 0.0f, 0.0f }; // y, z: the colliders' first and count, set by the scene
+
+		header[35] = { -1.0f, -1.0f, -1.0f, 0.0f }; // the graph's acceleration, size and color registers
+		if (graph)
+		{
+			const auto write = [&header](const GraphProgram& program, uint32_t at)
+			{
+				const uint32_t count = static_cast<uint32_t>(std::min<size_t>(program.Code.size(), GraphProgram::MaxInstructions));
+				for (uint32_t i = 0; i < count; i++)
+				{
+					const GraphInstruction& in = program.Code[i];
+					header[at + i * 2] = { static_cast<float>(in.Op), in.A, in.B, in.C };
+					header[at + i * 2 + 1] = in.Value;
+				}
+				return static_cast<float>(count);
+			};
+			header[23].y = write(graph->Motion, 36);
+			header[23].z = write(graph->Look, 36 + 2 * GraphProgram::MaxInstructions);
+			header[35] = { static_cast<float>(graph->Motion.Outputs[0]), static_cast<float>(graph->Look.Outputs[0]), static_cast<float>(graph->Look.Outputs[1]), 0.0f };
 		}
 		return header;
 	}
@@ -564,9 +751,17 @@ namespace Lux::Particles
 			Instance instance;
 			instance.Position = worldPosition(i);
 			instance.Rotation = state.Rotation[i];
-			const float size = state.StartSize[i] * std::max(0.0f, s.SizeOverLife.Evaluate(t));
+			float size = state.StartSize[i] * std::max(0.0f, s.SizeOverLife.Evaluate(t));
+			glm::vec4 color = s.StartColor * s.ColorOverLife.Evaluate(t);
+			if (const CompiledGraph* graph = state.Program.get(); graph && !graph->Look.Code.empty())
+			{
+				GraphRegisters r;
+				Run(graph->Look, { state.Age[i], state.Lifetime[i], state.Position[i], state.Velocity[i], state.FrameSeed[i], state.Elapsed }, r);
+				size *= std::max(0.0f, Output(graph->Look, r, 0, glm::vec4(1.0f)).x);
+				color *= glm::max(Output(graph->Look, r, 1, glm::vec4(1.0f)), glm::vec4(0.0f));
+			}
 			instance.Size = { size, size };
-			instance.SetColor(s.StartColor * s.ColorOverLife.Evaluate(t));
+			instance.SetColor(color);
 			if (frames > 1)
 			{
 				const uint32_t frame = s.Frames == FrameMode::Random ? state.FrameSeed[i] % frames

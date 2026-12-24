@@ -222,6 +222,32 @@ namespace Lux
 		internal static delegate*<ulong, Bool32, void> ParticleSystemComponent_SetLooping;
 		internal static delegate*<ulong, float> ParticleSystemComponent_GetEmissionRate;
 		internal static delegate*<ulong, float, void> ParticleSystemComponent_SetEmissionRate;
+		internal static delegate*<ulong, Vector2*, void> ParticleSystemComponent_GetLifetime;
+		internal static delegate*<ulong, Vector2*, void> ParticleSystemComponent_SetLifetime;
+		internal static delegate*<ulong, Vector2*, void> ParticleSystemComponent_GetSpeed;
+		internal static delegate*<ulong, Vector2*, void> ParticleSystemComponent_SetSpeed;
+		internal static delegate*<ulong, Vector2*, void> ParticleSystemComponent_GetSize;
+		internal static delegate*<ulong, Vector2*, void> ParticleSystemComponent_SetSize;
+		internal static delegate*<ulong, Vector4*, void> ParticleSystemComponent_GetStartColor;
+		internal static delegate*<ulong, Vector4*, void> ParticleSystemComponent_SetStartColor;
+		internal static delegate*<ulong, Vector3*, void> ParticleSystemComponent_GetGravity;
+		internal static delegate*<ulong, Vector3*, void> ParticleSystemComponent_SetGravity;
+		internal static delegate*<ulong, float> ParticleSystemComponent_GetBounce;
+		internal static delegate*<ulong, float, void> ParticleSystemComponent_SetBounce;
+		internal static delegate*<ulong, float> ParticleSystemComponent_GetFriction;
+		internal static delegate*<ulong, float, void> ParticleSystemComponent_SetFriction;
+		internal static delegate*<ulong, float> ParticleSystemComponent_GetMass;
+		internal static delegate*<ulong, float, void> ParticleSystemComponent_SetMass;
+		internal static delegate*<ulong, float> ParticleSystemComponent_GetAttraction;
+		internal static delegate*<ulong, float, void> ParticleSystemComponent_SetAttraction;
+		internal static delegate*<ulong, Vector3*, void> ParticleSystemComponent_GetWind;
+		internal static delegate*<ulong, Vector3*, void> ParticleSystemComponent_SetWind;
+		internal static delegate*<ulong, Vector3*, void> ParticleSystemComponent_GetAttractorOffset;
+		internal static delegate*<ulong, Vector3*, void> ParticleSystemComponent_SetAttractorOffset;
+		internal static delegate*<ulong, Bool32> ParticleSystemComponent_GetCollision;
+		internal static delegate*<ulong, Bool32, void> ParticleSystemComponent_SetCollision;
+		internal static delegate*<ulong, int> ParticleSystemComponent_GetMaxParticles;
+		internal static delegate*<ulong, int, void> ParticleSystemComponent_SetMaxParticles;
 		#endregion
 
 		#region SpriteAnimatorComponent
@@ -411,6 +437,8 @@ namespace Lux
 		internal static delegate*<ulong, int, Bool32> Audio_SourceSetPriority;
 		internal static delegate*<ulong, Bool32> Audio_SourceGetCulling;
 		internal static delegate*<ulong, Bool32, void> Audio_SourceSetCulling;
+		internal static delegate*<ulong, int, float> Audio_SourceGetSpatial;
+		internal static delegate*<ulong, int, float, Bool32> Audio_SourceSetSpatial;
 		internal static delegate*<ulong, Bool32> Audio_SourceIsCulled;
 		internal static delegate*<ulong, float> Audio_SourceGetOcclusion;
 		internal static delegate*<ulong, void> Audio_SourcePlay;

@@ -707,3 +707,16 @@ Entities:
       Enabled: true
       ClassName: PixelHop.GameManager
       ScriptID: 1594219335
+      StoredFields:
+        - ID: 4131888013
+          Name: CoinSound
+          Type: Sound
+          Data: 2744621928096384145
+        - ID: 1371009512
+          Name: JumpSound
+          Type: Sound
+          Data: 377058839788567540
+        - ID: 1826573436
+          Name: WinSound
+          Type: Sound
+          Data: 1959675105756566644

@@ -767,3 +767,16 @@ Entities:
       Enabled: true
       ClassName: CoinRun.GameManager
       ScriptID: 1209223114
+      StoredFields:
+        - ID: 597669668
+          Name: CoinSound
+          Type: Sound
+          Data: 2744621928096384145
+        - ID: 2702429449
+          Name: JumpSound
+          Type: Sound
+          Data: 377058839788567540
+        - ID: 1608460823
+          Name: WinSound
+          Type: Sound
+          Data: 1959675105756566644

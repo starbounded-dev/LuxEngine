@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The sample games, from the release zip's layout with no source tree (docs/SAMPLE_GAMES_PLAN.md, M10).
 
-For Coin Run (3D) and Pixel Hop (2D): stage the zip layout (the Dist editor, Resources, DotNet, the Dist player), copy the sample to Samples/<name> as the zip
+For Coin Run (3D), Pixel Hop (2D) and Sound Tour (3D sound): stage the zip layout (the Dist editor, Resources, DotNet, the Dist player), copy the sample to Samples/<name> as the zip
 ships it, build its scripts there (the project's own csproj finds ScriptCore and Coral in the install), open it and export it with the staged editor, then
 run the exported game with LUX_SAMPLE_AUTOPLAY=1: the game plays itself (its character walks and jumps through the same code a player uses) and logs
 `SAMPLE COMPLETE <name>` when it reaches its end. Windows and Linux. Needs a built Dist editor and Dist Lux-Runtime, the .NET SDK and a GPU with a desktop session.
@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / "tests/runtime"))
 sys.path.insert(0, str(ROOT / "tests/editor"))
 import run_standalone_export as rse  # noqa: E402
 
-SAMPLES = {"CoinRun": "Scenes/Level.luxscene", "PixelHop": "Scenes/Level1.luxscene"}
+SAMPLES = {"CoinRun": "Scenes/Level.luxscene", "PixelHop": "Scenes/Level1.luxscene", "SoundTour": "Scenes/Tour.luxscene"}
 
 
 def export(install, project_file, scene, name, root, timeout):
@@ -70,7 +70,7 @@ def play(package, executable, root, name, seconds):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--only", default="", help="one sample: CoinRun or PixelHop")
+    parser.add_argument("--only", default="", help="one sample: CoinRun, PixelHop or SoundTour")
     parser.add_argument("--timeout", type=int, default=600)
     parser.add_argument("--keep", action="store_true")
     args = parser.parse_args()

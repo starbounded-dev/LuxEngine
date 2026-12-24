@@ -28,6 +28,7 @@ namespace PixelHop
 				return;
 			m_Taken = true;
 			Game.Coins++;
+			GameManager.CoinTaken();
 			Entity.Destroy(this);
 		}
 	}

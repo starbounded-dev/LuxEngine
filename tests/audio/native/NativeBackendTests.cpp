@@ -737,6 +737,203 @@ namespace
 		std::puts("PASS: 3D panning from position and listener, inverse and linear distance attenuation");
 	}
 
+	// Doppler, cones, an Audio Source's override and headphone placement, on top of the panning above.
+	void Test3DSettings()
+	{
+		SoundSpatialSettings spatial;
+		spatial.Doppler = 1.5f;
+		spatial.ConeInnerAngle = 60.0f;
+		spatial.ConeOuterAngle = 120.0f;
+		spatial.ConeOuterVolume = 0.25f;
+		Sound authored;
+		authored.Spatial = spatial;
+		Sound restored;
+		CHECK(restored.FromYAML(authored.ToYAML()) && restored.Spatial == spatial);
+		for (const char* bad : { "Doppler: -1", "Doppler: 6", "ConeOuterAngle: 400", "{ ConeInnerAngle: 90, ConeOuterAngle: 30 }", "ConeOuterVolume: 2" })
+		{
+			const std::string map = bad[0] == '{' ? bad : "{ " + std::string(bad) + " }";
+			CHECK(!restored.FromYAML("Sound: { Spatial: " + map + " }") && restored.Spatial == spatial);
+		}
+
+		Start();
+		const auto tone = WriteTone("spatial.wav", 500.0, 1.0);
+		const auto flat = [](Sound& s) { s.Nodes[0].Loop = true; s.Spatial.Attenuation = SoundAttenuation::None; };
+		const auto facing = [](const glm::vec3& forward) { return [forward](AudioEventInstance& instance)
+			{ instance.Set3DAttributes({ 0.0f, 0.0f, -2.0f }, glm::vec3(0.0f), forward, { 0.0f, 1.0f, 0.0f }); }; };
+
+		// The listener is at +Z of the source. Whole-cone angles: 45 degrees off the axis is 90, half-way out.
+		const auto cone = AddSound(tone, [&](Sound& s) { flat(s); s.Spatial.ConeInnerAngle = 60.0f; s.Spatial.ConeOuterAngle = 120.0f; s.Spatial.ConeOuterVolume = 0.2f; });
+		const double towards = PlayAt(cone, { 0.0f, 0.0f, -2.0f }, facing({ 0.0f, 0.0f, 1.0f })).Left;
+		CHECK(towards > 0.05);
+		CHECK_NEAR(PlayAt(cone, { 0.0f, 0.0f, -2.0f }, facing({ 0.0f, 0.0f, -1.0f })).Left / towards, 0.2, 0.002);
+		CHECK_NEAR(PlayAt(cone, { 0.0f, 0.0f, -2.0f }, facing({ 1.0f, 0.0f, 1.0f })).Left / towards, 0.6, 0.002);
+
+		// Doppler, from the rendered frequency: rising zero crossings per second over one second.
+		const auto frequency = [&](const std::string& sound, const glm::vec3& velocity, const glm::vec3& listenerVelocity)
+		{
+			auto listeners = OneListener();
+			listeners[0].Velocity = listenerVelocity;
+			AudioListener::Apply(listeners);
+			auto instance = AudioEventInstance::Create(sound);
+			CHECK(instance);
+			instance->Set3DAttributes({ 0.0f, 0.0f, -10.0f }, velocity, { 0.0f, 0.0f, -1.0f }, { 0.0f, 1.0f, 0.0f });
+			CHECK(instance->Start());
+			Render(kSettle);
+			const auto pcm = Render(kRate);
+			instance->Stop(false);
+			AudioListener::Apply(OneListener());
+			int crossings = 0;
+			for (size_t frame = 1; frame < pcm.size() / 2; ++frame)
+				crossings += pcm[(frame - 1) * 2] < 0.0f && pcm[frame * 2] >= 0.0f;
+			return static_cast<double>(crossings);
+		};
+		const auto moving = AddSound(tone, [&](Sound& s) { flat(s); s.Spatial.Doppler = 1.0f; });
+		const auto still = AddSound(tone, flat);
+		CHECK_NEAR(frequency(moving, {}, {}), 500.0, 2.0);
+		CHECK_NEAR(frequency(moving, { 0.0f, 0.0f, 34.3f }, {}), 500.0 / 0.9, 3.0);     // coming closer
+		CHECK_NEAR(frequency(moving, { 0.0f, 0.0f, -34.3f }, {}), 500.0 / 1.1, 3.0);    // going away
+		CHECK_NEAR(frequency(moving, { 34.3f, 0.0f, 0.0f }, {}), 500.0, 2.0);           // passing by
+		CHECK_NEAR(frequency(moving, {}, { 0.0f, 0.0f, -34.3f }), 550.0, 3.0);          // the listener comes closer
+		CHECK_NEAR(frequency(moving, { 0.0f, 0.0f, 5000.0f }, {}), 500.0, 2.0);         // a teleport
+		CHECK_NEAR(frequency(still, { 0.0f, 0.0f, 34.3f }, {}), 500.0, 2.0);            // off
+
+		// An override makes a 2D Sound 3D while it plays, and null hands it back.
+		const auto plain = AddSound(tone, [](Sound& s) { s.Nodes[0].Loop = true; s.Spatial.Enabled = false; });
+		auto source = Play(plain, { 3.0f, 0.0f, 0.0f });
+		const Level centred = Measure();
+		CHECK_NEAR(centred.Left, centred.Right, 1e-4);
+		SoundSpatialSettings override3D;
+		override3D.Attenuation = SoundAttenuation::None;
+		source->SetSpatialOverride(&override3D);
+		CHECK(source->Is3D());
+		const Level right = Measure();
+		CHECK(right.Right > 0.05 && right.Right > 2.0 * right.Left);
+		// A saved Sound edit keeps the override.
+		s_Sounds.at(std::stoull(plain))->Volume = 0.5f;
+		AudioEngine::ApplySoundEdit(*s_Sounds.at(std::stoull(plain)));
+		CHECK_NEAR(Measure().Right / right.Right, 0.5, 0.01);
+		source->SetSpatialOverride(nullptr);
+		CHECK(!source->Is3D());
+		const Level back = Measure();
+		CHECK_NEAR(back.Left, centred.Left * 0.5, 1e-3);
+		CHECK_NEAR(back.Left, back.Right, 1e-4);
+		source->Stop(false);
+		AudioEngine::Shutdown();
+		std::puts("PASS: 3D settings: cone gain, doppler pitch, live overrides, validation and round trip");
+	}
+
+	void TestHeadphones()
+	{
+		Start();
+		AudioAccessibilityMixer mixer;
+		CHECK(mixer.Configure({}));
+		AudioAccessibilityPreferences preferences;
+		const auto apply = [&](bool headphones, bool mono = false)
+		{
+			preferences.Headphones = headphones;
+			preferences.Mono = mono;
+			CHECK(mixer.Apply(preferences, false));
+		};
+		const auto flat = [](Sound& s) { s.Nodes[0].Loop = true; s.Spatial.Attenuation = SoundAttenuation::None; };
+		const auto low = AddSound(WriteTone("head-low.wav", 200.0, 1.0), flat);
+		const auto high = AddSound(WriteTone("head-high.wav", 6000.0, 1.0), flat);
+		const Level panned = PlayAt(low, { 2.0f, 0.0f, 0.0f });
+		apply(true);
+
+		// Ahead: both ears alike, as loud as on speakers. Low notes bend around the head, so a sound at the
+		// side stays at both ears; high ones fall in its shadow. Left mirrors right.
+		const Level front = PlayAt(low, { 0.0f, 0.0f, -2.0f });
+		CHECK_NEAR(front.Left, front.Right, 1e-4);
+		CHECK_NEAR(front.Left / panned.Right, 0.5, 0.05);
+		const Level lowRight = PlayAt(low, { 2.0f, 0.0f, 0.0f }), highRight = PlayAt(high, { 2.0f, 0.0f, 0.0f }), highLeft = PlayAt(high, { -2.0f, 0.0f, 0.0f });
+		CHECK(lowRight.Left > 0.6 * lowRight.Right);
+		CHECK(highRight.Right > 2.0 * highRight.Left);
+		CHECK_NEAR(highRight.Right, highLeft.Left, 1e-3);
+		CHECK_NEAR(highRight.Left, highLeft.Right, 1e-3);
+
+		// The near ear hears it first: the lag that lines the channels up best, against the sphere's
+		// (1 + pi / 2) a / c = 0.66 ms, 31 frames. The 200 Hz period is far longer, so there is one peak.
+		{
+			auto instance = Play(low, { 2.0f, 0.0f, 0.0f });
+			Render(kSettle);
+			const auto pcm = Render(kMeasure);
+			instance->Stop(false);
+			int best = 0;
+			double strongest = -1.0;
+			for (int lag = -80; lag <= 80; ++lag)
+			{
+				double sum = 0.0;
+				for (int frame = 80; frame < static_cast<int>(kMeasure) - 80; ++frame)
+					sum += static_cast<double>(pcm[frame * 2 + 1]) * pcm[(frame + lag) * 2];
+				if (sum > strongest)
+				{
+					strongest = sum;
+					best = lag;
+				}
+			}
+			CHECK(best >= 28 && best <= 60); // the shadow filter's phase adds to it at 200 Hz
+		}
+
+		// Above, below and behind differ from ahead, which panning cannot do: behind is duller over the
+		// treble, and the elevation moves the outer ear's notches from one band to another.
+		std::vector<std::string> bands;
+		for (const int hz : { 3000, 5000, 7000, 9000, 11000 })
+			bands.push_back(AddSound(WriteTone("head-" + std::to_string(hz) + ".wav", hz, 1.0), flat));
+		const auto spectrum = [&](const glm::vec3& position)
+		{
+			std::vector<double> levels;
+			for (const auto& band : bands)
+				levels.push_back(PlayAt(band, position).Left);
+			return levels;
+		};
+		const auto energy = [](const std::vector<double>& levels) { double sum = 0.0; for (const double level : levels) sum += level * level; return sum; };
+		const auto ahead = spectrum({ 0.0f, 0.0f, -2.0f }), behind = spectrum({ 0.0f, 0.0f, 2.0f });
+		const auto above = spectrum({ 0.0f, 1.4f, -1.4f }), below = spectrum({ 0.0f, -1.4f, -1.4f });
+		std::printf("  treble energy ahead %.4f, behind %.4f\n", energy(ahead), energy(behind));
+		CHECK(energy(behind) < 0.6 * energy(ahead));
+		double difference = 0.0;
+		for (size_t i = 0; i < bands.size(); ++i)
+		{
+			std::printf("  band %zu: ahead %.4f above %.4f below %.4f\n", i, ahead[i], above[i], below[i]);
+			difference = std::max(difference, std::abs(20.0 * std::log10(above[i] / below[i])));
+		}
+		CHECK(difference > 3.0);
+
+		// A 2D Sound is untouched; mono wins over headphones; switching off brings the panning back.
+		const auto plain = AddSound(WriteTone("head-2d.wav", 500.0, 1.0), [](Sound& s) { s.Nodes[0].Loop = true; s.Spatial.Enabled = false; });
+		const double with = PlayAt(plain, { 2.0f, 0.0f, 0.0f }).Left;
+		CHECK(NativeInternal::UsesHeadModel());
+		apply(true, true);
+		CHECK(!NativeInternal::UsesHeadModel());
+		apply(false);
+		CHECK_NEAR(PlayAt(plain, { 2.0f, 0.0f, 0.0f }).Left, with, 1e-6);
+		CHECK_NEAR(PlayAt(low, { 2.0f, 0.0f, 0.0f }).Right, panned.Right, 1e-6);
+
+		// Switched on, and circled fast, while playing: no click larger than the tone's own steps.
+		auto instance = Play(low, { 2.0f, 0.0f, 0.0f });
+		apply(true);
+		Render(kSettle);
+		float previous = 0.0f, step = 0.0f;
+		for (int i = 0; i < 200; ++i)
+		{
+			const float angle = static_cast<float>(i) * 0.1f;
+			instance->Set3DAttributes({ 2.0f * std::cos(angle), 0.0f, 2.0f * std::sin(angle) }, glm::vec3(0.0f), { 0.0f, 0.0f, -1.0f }, { 0.0f, 1.0f, 0.0f });
+			const auto pcm = Render(kBlock);
+			for (size_t frame = 0; frame < pcm.size() / 2; ++frame)
+			{
+				if (i || frame)
+					step = std::max(step, std::abs(pcm[frame * 2] - previous));
+				previous = pcm[frame * 2];
+			}
+		}
+		CHECK(step < 0.03f); // 200 Hz at 0.5 moves at most 0.013 a frame
+		instance->Stop(false);
+		mixer.Reset();
+		CHECK(!NativeInternal::UsesHeadModel());
+		AudioEngine::Shutdown();
+		std::puts("PASS: headphones: ear level and delay, above/below/behind, mono and 2D, no clicks while circling");
+	}
+
 	void TestListeners()
 	{
 		Start();
@@ -2403,6 +2600,8 @@ int main(int argc, char** argv)
 	TestCurves();
 	TestEngine();
 	TestPanAndAttenuation();
+	Test3DSettings();
+	TestHeadphones();
 	TestListeners();
 	TestOcclusion();
 	TestVolumeAndBuses();

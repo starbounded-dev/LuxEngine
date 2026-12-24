@@ -7,6 +7,7 @@
 #include "Lux/Audio/AudioAccessibility.h"
 #include "Lux/Audio/AudioEngine.h"
 #include "Lux/Audio/AudioFileUtils.h"
+#include "HeadModel.h"
 #include "NativeInternal.h"
 #include "Miniaudio.h"
 #include "Lux/Utilities/StringUtils.h"
@@ -19,6 +20,7 @@
 #include <cmath>
 #include <map>
 #include <numbers>
+#include <optional>
 #include <random>
 #include <set>
 #include <type_traits>
@@ -34,6 +36,8 @@ namespace Lux {
 		constexpr float kMinPitch = 0.01f, kMaxPitch = 16.0f;
 		constexpr size_t kNotificationCapacity = 4096;
 		constexpr float kDenormal = 1.0e-20f;
+		constexpr float kSpeedOfSound = 343.0f;
+		constexpr float kDopplerSmoothingSeconds = 0.08f; // frame-to-frame jitter in a velocity must not warble
 		constexpr uint32_t kMaxLeaves = 256;        // clips one start may play (Layers multiply)
 
 		// The last stage of every clip a voice plays, after miniaudio's spatializer: the clip's gain,
@@ -49,6 +53,10 @@ namespace Lux {
 			std::atomic<float> TargetSend{ 0.0f };
 			std::atomic<float> LowPassHz{ kOpenCutoffHz };
 			std::atomic<float> HighPassHz{ 0.0f };
+			// Headphones: placed by the head model from this direction (in the listener's frame). The
+			// spatializer's own panning is off then, so its output carries the clip unpanned.
+			std::atomic<bool> UseHead{ false };
+			std::atomic<float> HeadX{ 0.0f }, HeadY{ 0.0f }, HeadZ{ -1.0f };
 			// Audio thread only.
 			float Gain = 1.0f, Send = 0.0f;
 			bool Primed = false;
@@ -57,6 +65,7 @@ namespace Lux {
 			float LowState[MA_MAX_CHANNELS] = {};
 			float HighInput[MA_MAX_CHANNELS] = {};
 			float HighState[MA_MAX_CHANNELS] = {};
+			NativeInternal::HeadModel Head;
 
 			static constexpr ma_uint32 FLAGS = 0;
 			void Process(JPL::ProcessCallbackData& data);
@@ -85,13 +94,22 @@ namespace Lux {
 			const bool highPass = highCutoff > 0.0f;
 			const float lowPole = lowPass ? std::exp(-2.0f * std::numbers::pi_v<float> * lowCutoff / voice.SampleRate) : 0.0f;
 			const float highPole = highPass ? std::exp(-2.0f * std::numbers::pi_v<float> * highCutoff / voice.SampleRate) : 0.0f;
+			const bool head = voice.UseHead.load(std::memory_order_relaxed) && channels == 2;
+			if (head)
+				voice.Head.Begin({ voice.HeadX.load(std::memory_order_relaxed), voice.HeadY.load(std::memory_order_relaxed),
+					voice.HeadZ.load(std::memory_order_relaxed) }, voice.SampleRate, frames);
+			else
+				voice.Head.Reset();
 			for (ma_uint32 frame = 0; frame < frames; ++frame)
 			{
+				float ears[2] = {};
+				if (head)
+					voice.Head.Process((input[frame * 2] + input[frame * 2 + 1]) * 0.5f, ears[0], ears[1]);
 				const float gain = start + step * static_cast<float>(frame + 1);
 				const float send = gain * (sendStart + sendStep * static_cast<float>(frame + 1));
 				for (uint32_t channel = 0; channel < channels; ++channel)
 				{
-					float sample = input[frame * channels + channel];
+					float sample = head ? ears[channel] : input[frame * channels + channel];
 					float& low = voice.LowState[channel];
 					if (lowPass)
 					{
@@ -173,6 +191,13 @@ namespace Lux {
 			std::vector<float> ParameterValues;  // indexed like Definition->Parameters
 			std::vector<Scope<Leaf>> Leaves;     // what the last start resolved to
 			bool Ready = false;                  // created against a live engine and not yet released
+
+			// SetSpatialOverride: what replaces Definition->Spatial, and what the Sound itself says.
+			std::optional<SoundSpatialSettings> SpatialOverride;
+			SoundSpatialSettings AuthoredSpatial;
+			float Doppler = 1.0f;                // smoothed pitch
+			ma_uint64 DopplerTime = 0;           // engine time (frames) Doppler was last brought up to date
+			bool DopplerPrimed = false;
 
 			float InstanceVolume = 1.0f, InstancePitch = 1.0f;
 			float OcclusionGain = 1.0f, ReverbSend = 0.0f, CurveSend = 0.0f;
@@ -271,7 +296,17 @@ namespace Lux {
 			return voice.ParameterValues[static_cast<size_t>(parameter - voice.Definition->Parameters.data())];
 		}
 
-		void RefreshLeaf(NativeVoice& voice, Leaf& leaf, float distanceGain, uint32_t panning)
+		// Where a voice is from the listener it pans to; the same for all its clips.
+		struct Placement
+		{
+			float Gain = 1.0f;       // distance and cone, over every listener
+			float Pitch = 1.0f;      // doppler
+			uint32_t Listener = 0;
+			bool Head = false;       // placed by the head model instead of panned
+			glm::vec3 Direction{ 0.0f, 0.0f, -1.0f }; // to the source: x right, y up, z behind
+		};
+
+		void RefreshLeaf(NativeVoice& voice, Leaf& leaf, const Placement& placement)
 		{
 			const Sound& sound = *voice.Definition;
 			float gain = sound.Volume * leaf.VariationGain;
@@ -298,49 +333,79 @@ namespace Lux {
 			voice.CurveSend = std::max(voice.CurveSend, send);
 			// Occlusion is positional, so a 2D voice is never muffled.
 			const float occlusion = sound.Spatial.Enabled ? voice.OcclusionGain : 1.0f;
+			ma_sound_set_spatialization_enabled(leaf.Sound.get(), sound.Spatial.Enabled ? MA_TRUE : MA_FALSE);
 			if (sound.Spatial.Enabled)
 			{
 				lowPass = std::min(lowPass, NativeInternal::OcclusionCutoffHz(occlusion));
-				ma_sound_set_pinned_listener_index(leaf.Sound.get(), panning);
+				ma_sound_set_pinned_listener_index(leaf.Sound.get(), placement.Listener);
+				ma_sound_set_directional_attenuation_factor(leaf.Sound.get(), placement.Head ? 0.0f : 1.0f);
+				leaf.Output->HeadX.store(placement.Direction.x, std::memory_order_relaxed);
+				leaf.Output->HeadY.store(placement.Direction.y, std::memory_order_relaxed);
+				leaf.Output->HeadZ.store(placement.Direction.z, std::memory_order_relaxed);
 			}
-			leaf.CurrentGain = gain * voice.InstanceVolume * distanceGain * occlusion;
+			leaf.Output->UseHead.store(sound.Spatial.Enabled && placement.Head, std::memory_order_relaxed);
+			leaf.CurrentGain = gain * voice.InstanceVolume * placement.Gain * occlusion;
 			leaf.Output->TargetGain.store(leaf.CurrentGain, std::memory_order_relaxed);
 			leaf.Output->LowPassHz.store(lowPass, std::memory_order_relaxed);
 			leaf.Output->HighPassHz.store(highPass, std::memory_order_relaxed);
 			leaf.Output->TargetSend.store(std::clamp(voice.ReverbSend + send, 0.0f, 1.0f), std::memory_order_relaxed);
-			ma_sound_set_pitch(leaf.Sound.get(), std::clamp(pitch * voice.InstancePitch, kMinPitch, kMaxPitch));
+			ma_sound_set_pitch(leaf.Sound.get(), std::clamp(pitch * voice.InstancePitch * placement.Pitch, kMinPitch, kMaxPitch));
 		}
 
 		void RefreshVoice(NativeVoice& voice)
 		{
 			if (!voice.Live() || voice.Leaves.empty())
 				return;
-			float distanceGain = 1.0f;
-			uint32_t panning = 0;
+			Placement placement;
 			if (voice.Definition->Spatial.Enabled)
 			{
 				// Weights are normalized, so the closest listeners count up to 100%
 				// with every active listener counted in full. Panning follows the listener that
 				// contributes most, since miniaudio pans a sound to one listener.
 				const auto& listeners = NativeInternal::GetListeners();
-				distanceGain = 0.0f;
+				const SoundSpatialSettings& spatial = voice.Definition->Spatial;
+				placement.Gain = 0.0f;
 				float strongest = -1.0f;
-				panning = listeners.Listeners[0].Index;
+				const NativeInternal::Listener* heard = &listeners.Listeners[0];
 				for (uint32_t i = 0; i < listeners.Count; ++i)
 				{
 					const auto& listener = listeners.Listeners[i];
-					const float contribution = listener.Weight * NativeInternal::Attenuate(voice.Definition->Spatial, glm::distance(voice.Position, listener.AttenuationPoint));
-					distanceGain += contribution;
+					const float contribution = listener.Weight * NativeInternal::Attenuate(spatial, glm::distance(voice.Position, listener.AttenuationPoint))
+						* NativeInternal::ConeGain(spatial, voice.Direction, listener.AttenuationPoint - voice.Position);
+					placement.Gain += contribution;
 					if (contribution > strongest)
 					{
 						strongest = contribution;
-						panning = listener.Index;
+						heard = &listener;
 					}
 				}
+				placement.Listener = heard->Index;
+				placement.Head = NativeInternal::UsesHeadModel();
+				const glm::vec3 offset = voice.Position - heard->Position;
+				if (const float length = glm::length(offset); length > 1.0e-4f)
+				{
+					const glm::vec3 direction = offset / length;
+					placement.Direction = { glm::dot(direction, glm::cross(heard->Forward, heard->Up)), glm::dot(direction, heard->Up),
+						-glm::dot(direction, heard->Forward) };
+				}
+
+				const float target = NativeInternal::DopplerPitch(spatial.Doppler, voice.Position, voice.Velocity, heard->Position, heard->Velocity);
+				ma_engine* engine = NativeInternal::GetEngine();
+				const ma_uint64 now = ma_engine_get_time_in_pcm_frames(engine);
+				if (voice.DopplerPrimed)
+				{
+					const float elapsed = static_cast<float>(now - voice.DopplerTime) / static_cast<float>(ma_engine_get_sample_rate(engine));
+					voice.Doppler += (target - voice.Doppler) * (1.0f - std::exp(-elapsed / kDopplerSmoothingSeconds));
+				}
+				else
+					voice.Doppler = target;
+				voice.DopplerPrimed = true;
+				voice.DopplerTime = now;
+				placement.Pitch = voice.Doppler;
 			}
 			voice.CurveSend = 0.0f;
 			for (auto& leaf : voice.Leaves)
-				RefreshLeaf(voice, *leaf, distanceGain, panning);
+				RefreshLeaf(voice, *leaf, placement);
 		}
 
 		void PlaceLeaf(const NativeVoice& voice, Leaf& leaf)
@@ -669,17 +734,14 @@ namespace Lux {
 				return result;
 			}
 			ma_sound_set_looping(leaf.Sound.get(), clip.Loop ? MA_TRUE : MA_FALSE);
-			if (sound.Spatial.Enabled)
-			{
-				// The engine computes distance gain itself (attenuation targets, weighted listeners);
-				// miniaudio only pans. Its model must not be "none", which skips panning too: with equal
-				// minimum and maximum distances its inverse model returns exactly 1. No doppler until
-				// Sounds author it.
-				ma_sound_set_attenuation_model(leaf.Sound.get(), ma_attenuation_model_inverse);
-				ma_sound_set_min_distance(leaf.Sound.get(), 1.0f);
-				ma_sound_set_max_distance(leaf.Sound.get(), 1.0f);
-				ma_sound_set_doppler_factor(leaf.Sound.get(), 0.0f);
-			}
+			// The engine computes distance and cone gain and doppler itself (attenuation targets, weighted
+			// listeners); miniaudio only pans. Its model must not be "none", which skips panning too: with
+			// equal minimum and maximum distances its inverse model returns exactly 1. Set for 2D Sounds
+			// too, which an Audio Source may make 3D while they play.
+			ma_sound_set_attenuation_model(leaf.Sound.get(), ma_attenuation_model_inverse);
+			ma_sound_set_min_distance(leaf.Sound.get(), 1.0f);
+			ma_sound_set_max_distance(leaf.Sound.get(), 1.0f);
+			ma_sound_set_doppler_factor(leaf.Sound.get(), 0.0f);
 			return MA_SUCCESS;
 		}
 
@@ -736,6 +798,34 @@ namespace Lux {
 				return maximum > minimum ? std::clamp(1.0f - spatial.Rolloff * (clamped - minimum) / (maximum - minimum), 0.0f, 1.0f) : 1.0f;
 		}
 		return 1.0f;
+	}
+
+	float NativeInternal::ConeGain(const SoundSpatialSettings& spatial, const glm::vec3& forward, const glm::vec3& toListener)
+	{
+		const float length = glm::length(toListener);
+		if (spatial.ConeInnerAngle >= 360.0f || length < 1.0e-4f)
+			return 1.0f;
+		const float angle = 2.0f * glm::degrees(std::acos(std::clamp(glm::dot(forward, toListener) / length, -1.0f, 1.0f)));
+		if (angle <= spatial.ConeInnerAngle)
+			return 1.0f;
+		if (angle >= spatial.ConeOuterAngle)
+			return spatial.ConeOuterVolume;
+		return glm::mix(1.0f, spatial.ConeOuterVolume, (angle - spatial.ConeInnerAngle) / (spatial.ConeOuterAngle - spatial.ConeInnerAngle));
+	}
+
+	float NativeInternal::DopplerPitch(float doppler, const glm::vec3& source, const glm::vec3& sourceVelocity, const glm::vec3& listener, const glm::vec3& listenerVelocity)
+	{
+		const glm::vec3 toListener = listener - source;
+		const float length = glm::length(toListener);
+		if (doppler <= 0.0f || length < 1.0e-4f)
+			return 1.0f;
+		// Metres per second from the source towards the listener.
+		const auto along = [&](const glm::vec3& velocity)
+		{
+			return glm::length(velocity) < kSpeedOfSound ? glm::dot(velocity, toListener) / length * doppler : 0.0f;
+		};
+		const float numerator = kSpeedOfSound - along(listenerVelocity), denominator = kSpeedOfSound - along(sourceVelocity);
+		return denominator > 0.0f ? std::clamp(numerator / denominator, 0.5f, 2.0f) : 2.0f;
 	}
 
 	float NativeInternal::OcclusionCutoffHz(float occlusionGainLF)
@@ -912,7 +1002,7 @@ namespace Lux {
 		// What CreateLeaf fixes when a voice starts; anything else RefreshVoice reads again.
 		const auto keepsVoices = [](const Sound& a, const Sound& b)
 		{
-			if (a.Stream != b.Stream || a.Spatial.Enabled != b.Spatial.Enabled || a.Nodes.size() != b.Nodes.size())
+			if (a.Stream != b.Stream || a.Nodes.size() != b.Nodes.size())
 				return false;
 			for (size_t i = 0; i < a.Nodes.size(); ++i)
 			{
@@ -945,6 +1035,9 @@ namespace Lux {
 			const bool keep = keepsVoices(old, sound);
 			const bool busChanged = old.Bus != sound.Bus;
 			voice->Definition = Ref<Sound>::Create(sound);
+			voice->AuthoredSpatial = sound.Spatial;
+			if (voice->SpatialOverride)
+				voice->Definition->Spatial = *voice->SpatialOverride;
 			voice->ParameterValues = std::move(values);
 			voice->CachedLength = -1;
 			if (!voice->Started || voice->Leaves.empty())
@@ -1450,6 +1543,7 @@ namespace Lux {
 					SeekLeaf(*leaf, voice.PendingTimeline);
 			}
 			voice.PendingTimeline = -1;
+			voice.DopplerPrimed = false;
 			RefreshVoice(voice);
 			for (auto& leaf : voice.Leaves)
 			{
@@ -1553,11 +1647,29 @@ namespace Lux {
 		NativeVoice& voice = *m_Impl;
 		voice.Position = position;
 		voice.Velocity = velocity;
-		// Only cones read the direction, and Sounds author none yet; keep it valid regardless.
 		voice.Direction = glm::dot(forward, forward) > 1.0e-8f ? glm::normalize(forward) : glm::vec3(0.0f, 0.0f, -1.0f);
 		for (auto& leaf : voice.Leaves)
 			PlaceLeaf(voice, *leaf);
 		m_Position = position;
+		RefreshVoice(voice);
+	}
+
+	void AudioEventInstance::SetSpatialOverride(const SoundSpatialSettings* spatial)
+	{
+		if (!IsValid() || m_Impl->SnapshotId)
+			return;
+		NativeVoice& voice = *m_Impl;
+		if (spatial ? voice.SpatialOverride == *spatial : !voice.SpatialOverride)
+			return;
+		if (spatial && spatial->Validate())
+		{
+			CheckResult(MA_INVALID_ARGS, "override 3D settings");
+			return;
+		}
+		if (!voice.SpatialOverride)
+			voice.AuthoredSpatial = voice.Definition->Spatial;
+		voice.SpatialOverride = spatial ? std::optional(*spatial) : std::nullopt;
+		voice.Definition->Spatial = spatial ? *spatial : voice.AuthoredSpatial;
 		RefreshVoice(voice);
 	}
 

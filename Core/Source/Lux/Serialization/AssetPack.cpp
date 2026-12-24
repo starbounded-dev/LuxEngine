@@ -65,6 +65,7 @@ namespace Lux
 				case AssetType::Skeleton:
 				case AssetType::Animation:
 				case AssetType::AnimationGraph:
+				case AssetType::ParticleGraph:
 					return true;
 				default:
 					return false;

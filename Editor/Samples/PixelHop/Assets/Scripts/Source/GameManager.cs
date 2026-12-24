@@ -6,6 +6,8 @@ namespace PixelHop
 	// The interface of a level, R to restart, and the end of the game.
 	public class GameManager : Entity
 	{
+		public Sound CoinSound, JumpSound, WinSound;
+
 		static GameManager s_Instance;
 
 		UITextComponent m_CoinsText, m_MessageText;
@@ -69,6 +71,25 @@ namespace PixelHop
 			s_Instance.m_MessageText.Text = hasNext ? "Level complete!" : $"You won with {Game.Coins} coins!\nPress R to play again";
 			if (!hasNext)
 				s_Instance.m_Ended = true;
+			Play(s_Instance.WinSound);
+		}
+
+		public static void CoinTaken()
+		{
+			if (s_Instance != null)
+				Play(s_Instance.CoinSound);
+		}
+
+		public static void Jumped()
+		{
+			if (s_Instance != null)
+				Play(s_Instance.JumpSound);
+		}
+
+		static void Play(Sound sound)
+		{
+			if (sound != null && sound.Handle != 0)
+				Audio.PlayOneShot(sound);
 		}
 	}
 }

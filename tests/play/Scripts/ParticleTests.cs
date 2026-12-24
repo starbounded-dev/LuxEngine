@@ -45,6 +45,9 @@ namespace PlayTest
 					// Twenty a second for a second: about twenty more than the burst's ten.
 					int count = particles.ParticleCount;
 					Report.Result("ParticlePlay", count >= 24 && particles.IsPlaying, $"Play() releases at the rate: {count} particles after a second (expected 24 or more with the burst of 10)");
+					var graphed = FindEntityByName("Graphed")?.GetComponent<ParticleSystemComponent>();
+					Report.Result("ParticleGraph", graphed != null && graphed.ParticleCount == 0,
+						$"a graph that multiplies the rate by 0 releases nothing: {graphed?.ParticleCount} particles (expected 0)");
 					particles.Stop();
 					m_CountAtStop = particles.ParticleCount;
 					m_Phase = 2;
@@ -72,6 +75,18 @@ namespace PlayTest
 					particles.EmissionRate = 5.0f;
 					particles.Looping = false;
 					cleared &= particles.EmissionRate == 5.0f && !particles.Looping;
+					particles.Lifetime = new Vector2(2.0f, 1.0f); // max below min: raised to min
+					particles.Speed = new Vector2(1.0f, 3.0f);
+					particles.Size = new Vector2(0.5f, 0.5f);
+					particles.StartColor = new Vector4(1.0f, 0.0f, 0.0f, 1.0f);
+					particles.Gravity = new Vector3(0.0f, -1.0f, 0.0f);
+					particles.MaxParticles = 100000;
+					cleared &= particles.Lifetime.Y == 2.0f && particles.Speed.Y == 3.0f && particles.Size.X == 0.5f
+						&& particles.StartColor.X == 1.0f && particles.Gravity.Y == -1.0f && particles.MaxParticles == 20000;
+					particles.Collision = true;
+					particles.Friction = 2.0f; // clamped to 1
+					particles.Wind = new Vector3(1.0f, 0.0f, 0.0f);
+					cleared &= particles.Collision && particles.Friction == 1.0f && particles.Wind.X == 1.0f;
 					Report.Result("ParticleClear", cleared, $"Pause() holds {m_CountAtPause} particles, Clear() leaves {particles.ParticleCount} (expected 0), settings {particles.EmissionRate} / {particles.Looping}");
 					m_Phase = 4;
 					break;

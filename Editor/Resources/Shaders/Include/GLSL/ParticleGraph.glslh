@@ -1,0 +1,116 @@
+// The particle graph's programs (Particles::GraphProgram), interpreted: the same operations, hash and noise as
+// Particles::Run in ParticleGraph.cpp. Edit both together. Include after ParticleRecords.glslh.
+#ifndef PARTICLE_GRAPH_GLSLH
+#define PARTICLE_GRAPH_GLSLH
+
+#define GRAPH_REGISTERS 32
+const uint PARTICLE_GRAPH_MOTION = 36u;
+const uint PARTICLE_GRAPH_LOOK = 36u + 2u * uint(GRAPH_REGISTERS);
+
+struct ParticleGraphContext
+{
+	float Age;
+	float Lifetime;
+	vec3 Position;
+	vec3 Velocity;
+	uint Seed;
+	float Time;
+};
+
+uint GraphHash(uint x)
+{
+	x = x * 747796405u + 2891336453u;
+	x = ((x >> ((x >> 28u) + 4u)) ^ x) * 277803737u;
+	return (x >> 22u) ^ x;
+}
+
+float GraphUnit(uint x) { return float(GraphHash(x) >> 8u) * (1.0 / 16777216.0); }
+
+vec3 GraphLattice(ivec3 cell)
+{
+	uint h = GraphHash(uint(cell.x) ^ GraphHash(uint(cell.y) ^ GraphHash(uint(cell.z))));
+	return vec3(GraphUnit(h), GraphUnit(h + 1u), GraphUnit(h + 2u)) * 2.0 - 1.0;
+}
+
+vec3 GraphNoise(vec3 p)
+{
+	vec3 floored = floor(p);
+	ivec3 i = ivec3(floored);
+	vec3 f = p - floored;
+	vec3 u = f * f * (3.0 - 2.0 * f);
+	vec3 row[4];
+	for (int k = 0; k < 4; k++)
+		row[k] = mix(GraphLattice(i + ivec3(0, k & 1, k >> 1)), GraphLattice(i + ivec3(1, k & 1, k >> 1)), u.x);
+	return mix(mix(row[0], row[1], u.y), mix(row[2], row[3], u.y), u.z);
+}
+
+void RunParticleGraph(uint at, uint count, ParticleGraphContext c, out vec4 r[GRAPH_REGISTERS])
+{
+	for (uint i = 0u; i < min(count, uint(GRAPH_REGISTERS)); i++)
+	{
+		vec4 code = u_Records.Data[at + i * 2u];
+		vec4 value = u_Records.Data[at + i * 2u + 1u];
+		vec4 a = uint(code.y) < i ? r[uint(code.y)] : vec4(0.0);
+		vec4 b = uint(code.z) < i ? r[uint(code.z)] : vec4(0.0);
+		vec4 d = uint(code.w) < i ? r[uint(code.w)] : vec4(0.0);
+		vec4 v = vec4(0.0);
+		switch (int(code.x))
+		{
+		case 0: v = value; break;
+		case 1: v = vec4(c.Age); break;
+		case 2: v = vec4(clamp(c.Age / max(c.Lifetime, 1e-4), 0.0, 1.0)); break;
+		case 3: v = vec4(c.Lifetime); break;
+		case 4: v = vec4(c.Position, 0.0); break;
+		case 5: v = vec4(c.Velocity, 0.0); break;
+		case 6: v = vec4(GraphUnit(c.Seed ^ GraphHash(uint(max(value.x, 0.0))))); break;
+		case 7: v = vec4(c.Time); break;
+		case 8: v = a + b; break;
+		case 9: v = a - b; break;
+		case 10: v = a * b; break;
+		case 11: v = mix(vec4(0.0), a / b, greaterThan(abs(b), vec4(1e-6))); break;
+		case 12: v = min(a, b); break;
+		case 13: v = max(a, b); break;
+		case 14: v = pow(max(a, vec4(0.0)), b); break;
+		case 15: v = sin(a); break;
+		case 16: v = cos(a); break;
+		case 17: v = abs(a); break;
+		case 18: v = fract(a); break;
+		case 19: v = 1.0 - a; break;
+		case 20: v = vec4(length(a.xyz)); break;
+		case 21: v = length(a.xyz) > 1e-6 ? vec4(normalize(a.xyz), 0.0) : vec4(0.0); break;
+		case 22: v = vec4(dot(a.xyz, b.xyz)); break;
+		case 23: v = vec4(cross(a.xyz, b.xyz), 0.0); break;
+		case 24: v = a + (b - a) * d; break;
+		case 25: v = min(max(a, b), d); break;
+		case 26:
+		{
+			vec4 t = clamp((d - a) / max(b - a, vec4(1e-6)), 0.0, 1.0);
+			v = t * t * (3.0 - 2.0 * t);
+			break;
+		}
+		case 27: v = vec4(a.x, b.x, d.x, 0.0); break;
+		case 28: v = vec4(a.x); break;
+		case 29: v = vec4(a.y); break;
+		case 30: v = vec4(a.z); break;
+		case 31: v = vec4(GraphNoise(a.xyz * b.x), 0.0); break;
+		}
+		r[i] = mix(v, vec4(0.0), bvec4(uvec4(isnan(v)) | uvec4(isinf(v))));
+	}
+}
+
+// Size and color over life from the look program; `vec4(1)` and `1.0` when the graph leaves them alone.
+void ParticleGraphLook(uint base, ParticleGraphContext c, inout float size, inout vec4 color)
+{
+	int sizeAt = int(u_Records.Data[base + 35u].y);
+	int colorAt = int(u_Records.Data[base + 35u].z);
+	if (sizeAt < 0 && colorAt < 0)
+		return;
+	vec4 r[GRAPH_REGISTERS];
+	RunParticleGraph(base + PARTICLE_GRAPH_LOOK, uint(u_Records.Data[base + 23u].z), c, r);
+	if (sizeAt >= 0)
+		size *= max(0.0, r[sizeAt].x);
+	if (colorAt >= 0)
+		color *= max(r[colorAt], vec4(0.0));
+}
+
+#endif
