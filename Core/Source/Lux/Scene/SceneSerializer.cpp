@@ -520,6 +520,15 @@ namespace Lux {
 				out << Yaml::EndMap;
 			}
 
+			if (entity.HasComponent<NativeScriptComponent>())
+			{
+				const auto& script = entity.GetComponent<NativeScriptComponent>();
+				out << Yaml::Key << "NativeScriptComponent" << Yaml::BeginMap;
+				out << Yaml::Key << "ScriptName" << Yaml::Value << script.ScriptName;
+				out << Yaml::Key << "Enabled" << Yaml::Value << script.Enabled;
+				out << Yaml::EndMap;
+			}
+
 			if (entity.HasComponent<ScriptComponent>())
 			{
 				const auto& script = entity.GetComponent<ScriptComponent>();
@@ -1553,6 +1562,13 @@ namespace Lux {
 					component.Translation = transform["Position"].as<glm::vec3>();
 					component.SetRotationEuler(transform["Rotation"].as<glm::vec3>());
 					component.Scale = transform["Scale"].as<glm::vec3>();
+				}
+
+				if (const auto native = entity["NativeScriptComponent"])
+				{
+					auto& component = deserializedEntity.AddComponent<NativeScriptComponent>();
+					component.ScriptName = native["ScriptName"].as<std::string>("");
+					component.Enabled = native["Enabled"].as<bool>(true);
 				}
 
 				if (const auto script = entity["ScriptComponent"])

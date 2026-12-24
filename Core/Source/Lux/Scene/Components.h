@@ -311,10 +311,27 @@ namespace Lux {
 
 	struct NativeScriptComponent
 	{
-		ScriptableEntity* Instance = nullptr;
+		std::string ScriptName; // a key of GetNativeScripts()
+		bool Enabled = true;
+		ScriptableEntity* Instance = nullptr; // alive during Play only
 
-		ScriptableEntity* (*InstantiateScript)() = nullptr;
+		ScriptableEntity* (*InstantiateScript)() = nullptr; // set by Bind<T>(); otherwise ScriptName picks the class
 		void (*DestroyScript)(NativeScriptComponent*) = nullptr;
+
+		NativeScriptComponent() = default;
+		// A copy names the same class but never shares the live instance. Moves keep it: the registry relocates components.
+		NativeScriptComponent(const NativeScriptComponent& other)
+			: ScriptName(other.ScriptName), Enabled(other.Enabled), InstantiateScript(other.InstantiateScript), DestroyScript(other.DestroyScript) {}
+		NativeScriptComponent& operator=(const NativeScriptComponent& other)
+		{
+			ScriptName = other.ScriptName;
+			Enabled = other.Enabled;
+			InstantiateScript = other.InstantiateScript;
+			DestroyScript = other.DestroyScript;
+			return *this;
+		}
+		NativeScriptComponent(NativeScriptComponent&&) = default;
+		NativeScriptComponent& operator=(NativeScriptComponent&&) = default;
 
 		template<typename T>
 		void Bind()

@@ -5,6 +5,7 @@
 #include "Lux/ImGui/AudioWidgets.h"
 
 #include "SceneHierarchyPanel.h"
+#include "Lux/Scene/NativeScripts.h"
 #include "ParticleWidgets.h"
 
 #include "Lux/Audio/AudioEngine.h"
@@ -773,6 +774,7 @@ namespace Lux {
 			bool pasteValues = false;
 			// Prefab links and script fields belong to one entity, so their values are not copied.
 			constexpr bool copyable = !std::is_same_v<TComponent, PrefabComponent> && !std::is_same_v<TComponent, ScriptComponent>
+				&& !std::is_same_v<TComponent, NativeScriptComponent>
 				&& !std::is_same_v<TComponent, SkeletonComponent>;
 
 			// The component's manual page, left of the settings gear.
@@ -2265,6 +2267,7 @@ namespace Lux {
 
 				const bool canAddCamera = canAddComponent.template operator()<CameraComponent>();
 				const bool canAddScript = canAddComponent.template operator()<ScriptComponent>();
+				const bool canAddNativeScript = canAddComponent.template operator()<NativeScriptComponent>();
 				const bool canAddParticles = canAddComponent.template operator()<ParticleSystemComponent>();
 				const bool canAddUICanvas = canAddComponent.template operator()<UICanvasComponent>();
 				const bool canAddUIElement = canAddComponent.template operator()<UIElementComponent>();
@@ -2304,7 +2307,7 @@ namespace Lux {
 				const bool canAddAreaLight = canAddComponent.template operator()<AreaLightComponent>();
 				const bool canAddSkyLight = canAddComponent.template operator()<SkyLightComponent>();
 
-				if (canAddCamera || canAddScript)
+				if (canAddCamera || canAddScript || canAddNativeScript)
 					addCategoryHeader("General");
 
 				if (canAddCamera)
@@ -2329,6 +2332,19 @@ namespace Lux {
 							Entity entity = m_Context->GetEntityByUUID(entityID);
 							if (entity && !entity.HasComponent<ScriptComponent>())
 								entity.AddComponent<ScriptComponent>();
+						}
+					});
+				}
+
+				if (canAddNativeScript)
+				{
+					addComponentRow("Native Script (C++)", EditorResources::ScriptIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<NativeScriptComponent>())
+								entity.AddComponent<NativeScriptComponent>();
 						}
 					});
 				}
@@ -3259,6 +3275,26 @@ namespace Lux {
 				}
 
 				ImGuiEx::EndPropertyGrid();
+			});
+
+		DrawComponentSection<NativeScriptComponent>(m_Context, entityIDs, "Native Script (C++)", EditorResources::ScriptIcon,
+			[this](NativeScriptComponent& firstComponent, const std::vector<UUID>& selectedEntities, bool)
+			{
+				const char* preview = firstComponent.ScriptName.empty() ? "(none)" : firstComponent.ScriptName.c_str();
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				if (ImGui::BeginCombo("##NativeScriptClass", preview))
+				{
+					for (const auto& [name, factory] : GetNativeScripts())
+					{
+						if (ImGui::Selectable(name.c_str(), name == firstComponent.ScriptName))
+						{
+							ApplyToSelection<NativeScriptComponent>(m_Context, selectedEntities, [&name](NativeScriptComponent& component, Entity) { component.ScriptName = name; });
+							EditorStack::Get().MarkEntitiesEdited(selectedEntities, "Set Native Script");
+						}
+					}
+					ImGui::EndCombo();
+				}
+				ImGui::SetItemTooltip("C++ classes compiled into the engine (Scene/NativeScripts.h). They run during Play.");
 			});
 
 		DrawComponentSection<ScriptComponent>(m_Context, entityIDs, "Script", EditorResources::ScriptIcon,

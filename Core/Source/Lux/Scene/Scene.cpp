@@ -25,6 +25,7 @@
 #include "Lux/Scene/Prefab.h"
 #include "Lux/Scene/SceneSerializer.h"
 #include "Lux/Scene/ScriptableEntity.h"
+#include "Lux/Scene/NativeScripts.h"
 #include "Lux/Renderer/Renderer.h"
 #include "Lux/Scripting/ScriptEngine.h"
 #include "Lux/Scripting/AudioScriptBindings.h"
@@ -604,6 +605,14 @@ namespace Lux {
 			}
 		}
 
+		if (auto* native = m_Registry.try_get<NativeScriptComponent>(entity); native && native->Instance)
+		{
+			// shortcut: the instance is freed when Play stops or now; a script destroying itself must not touch members afterwards.
+			native->Instance->OnDestroy();
+			delete native->Instance;
+			native->Instance = nullptr;
+		}
+
 		m_Dialogue.RemoveSpeaker(entity.GetUUID());
 		if (m_MusicOwner == entity.GetUUID())
 		{
@@ -1085,6 +1094,7 @@ namespace Lux {
 			{
 				if (nsc.Instance)
 				{
+					nsc.Instance->OnDestroy();
 					if (nsc.DestroyScript)
 						nsc.DestroyScript(&nsc);
 					else
@@ -1350,12 +1360,17 @@ namespace Lux {
 
 				m_Registry.view<NativeScriptComponent>().each([=](auto entity, auto& nsc)
 					{
+						if (!nsc.Enabled || IsInactive(entity))
+							return;
 						if (!nsc.Instance)
 						{
-							if (!nsc.InstantiateScript)
+							const auto named = GetNativeScripts().find(nsc.ScriptName);
+							const auto instantiate = nsc.InstantiateScript ? nsc.InstantiateScript
+								: named != GetNativeScripts().end() ? named->second : nullptr;
+							if (!instantiate)
 								return;
 
-							nsc.Instance = nsc.InstantiateScript();
+							nsc.Instance = instantiate();
 							if (!nsc.Instance)
 								return;
 
@@ -3036,6 +3051,14 @@ namespace Lux {
 	// Same rules as OnUpdate.
 	void Scene::InvokeCollisionHook(UUID entityID, UUID other, const char* method)
 	{
+		if (Entity native = TryGetEntityWithUUID(entityID); native && native.HasComponent<NativeScriptComponent>() && !IsInactive(native))
+		{
+			const auto& nsc = native.GetComponent<NativeScriptComponent>();
+			if (nsc.Enabled && nsc.Instance)
+				nsc.Instance->Invoke(std::string_view(method) == "OnCollisionBeginInternal" ? "OnCollisionBegin"
+					: std::string_view(method) == "OnCollisionEndInternal" ? "OnCollisionEnd" : method);
+		}
+
 		const auto instance = m_ScriptInstances.find(entityID);
 		Entity entity = instance != m_ScriptInstances.end() ? TryGetEntityWithUUID(entityID) : Entity{};
 		if (!entity || !entity.HasComponent<ScriptComponent>() || m_PendingScriptCreates.contains(entityID))
