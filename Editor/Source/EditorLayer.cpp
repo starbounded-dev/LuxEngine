@@ -779,7 +779,7 @@ namespace Lux {
 		m_PanelManager->AddPanel<ProjectSettingsWindow>(PanelCategory::View, PROJECT_SETTINGS_PANEL_ID, "Project Settings", false, m_RuntimeBuildJob)
 			->SetQualityTierCallback([this](uint32_t tier)
 			{
-				const auto project = Project::GetActive();
+				Ref<Project> project = Project::GetActive();
 				if (!project || !m_SceneRenderer)
 					return;
 				m_SceneRenderer->SetQualityPreset(static_cast<QualityPreset>(tier));
