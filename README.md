@@ -267,7 +267,7 @@ The next release is **2027.1**. The main work before it:
 - Finish the C# scripting API, with input actions and save games
 - Rebuild skeletal animation and finish audio
 - A new terrain system and a real 2D toolset
-- Exported games: configurable splash screen and start scene, icon and splash on Linux, better protection
+- Exported games: icon and splash screen on Linux, better protection
 - Windows packaging, asset streaming, and testing on AMD and Intel GPUs
 
 See the [project board](https://github.com/orgs/starbounded-dev/projects/3) and the [issues](https://github.com/starbounded-dev/LuxEngine/issues).
