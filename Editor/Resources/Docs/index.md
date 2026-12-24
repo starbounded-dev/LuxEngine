@@ -19,7 +19,7 @@ Welcome. This manual ships with the editor, so it works offline and always match
 - [Game View](editor/game-view) — the game as the player sees it.
 - [Content Browser and Assets](editor/content-browser) — importing meshes and textures, creating materials and scenes.
 - [Materials](editor/materials) — surfaces, textures and transparency.
-- [Node Canvas](editor/material-editor) — editing materials with a live preview.
+- [Node Canvas](editor/material-editor) — the node editor: materials and animation graphs today.
 - [Material Graphs](editor/material-graphs) — procedural materials from nodes.
 - [Inspecting CPU and GPU Timings](editor/diagnostics) — live charts, paused history and GPU passes.
 - [GPU Options](editor/gpu-options) — mesh shaders, async compute, GPU particles, picking and culling.

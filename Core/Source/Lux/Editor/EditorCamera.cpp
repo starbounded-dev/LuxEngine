@@ -121,15 +121,15 @@ namespace Lux {
 
 		if (cameraMouseCapture && !m_CameraMouseCaptured)
 		{
-			m_InitialMousePosition = mouse;
-			m_CameraMouseCaptured = true;
+			BeginMouseCapture(mouse);
 		}
 		else if (!cameraMouseCapture)
 		{
 			m_CameraMouseCaptured = false;
 		}
 
-		const glm::vec2 delta = (mouse - m_InitialMousePosition) * 0.002f;
+		const glm::vec2 pixels = LoopDelta(mouse - m_InitialMousePosition, m_CaptureScreenMin, m_CaptureScreenMax);
+		const glm::vec2 delta = pixels * 0.002f;
 
 		//LUX_CORE_WARN("EditorCamera=m_IsActive{}", m_IsActive);
 		if (!m_IsActive)
@@ -153,7 +153,6 @@ namespace Lux {
 				DisableMouse();
 				const float panelHeight = m_PanelHeight > 1.0f ? m_PanelHeight : float(m_ViewportBottom - m_ViewportTop);
 				const float worldPerPixel = m_OrthoHeight / glm::max(panelHeight, 1.0f);
-				const glm::vec2 pixels = mouse - m_InitialMousePosition;
 				m_FocalPoint.x -= pixels.x * worldPerPixel;
 				m_FocalPoint.y += pixels.y * worldPerPixel;
 				WrapMousePosition(mouse);
@@ -253,33 +252,93 @@ namespace Lux {
 		return glm::clamp(speed, MIN_SPEED, MAX_SPEED);
 	}
 
-	bool EditorCamera::WrapMousePosition(glm::vec2& mouse) const
+	void EditorCamera::BeginMouseCapture(const glm::vec2& mouse)
 	{
-		const auto [windowWidth, windowHeight] = Application::Get().GetWindow().GetSize();
-		constexpr float margin = 2.0f;
-		const float maxX = (float)windowWidth - margin;
-		const float maxY = (float)windowHeight - margin;
+		m_InitialMousePosition = mouse;
+		m_CameraMouseCaptured = true;
+		m_CaptureScreenMin = m_CaptureScreenMax = {};
 
-		if (maxX <= margin || maxY <= margin)
-			return false;
+		int windowX = 0, windowY = 0;
+		glfwGetWindowPos(static_cast<GLFWwindow*>(Application::Get().GetWindow().GetNativeWindow()), &windowX, &windowY);
+		int count = 0;
+		GLFWmonitor** monitors = glfwGetMonitors(&count);
+		for (int i = 0; i < count; i++)
+		{
+			const GLFWvidmode* mode = glfwGetVideoMode(monitors[i]);
+			if (!mode)
+				continue;
+			int x = 0, y = 0;
+			glfwGetMonitorPos(monitors[i], &x, &y);
+			const glm::vec2 min{ float(x - windowX), float(y - windowY) };
+			const glm::vec2 max = min + glm::vec2{ float(mode->width), float(mode->height) };
+			if (mouse.x >= min.x && mouse.y >= min.y && mouse.x < max.x && mouse.y < max.y)
+			{
+				m_CaptureScreenMin = min;
+				m_CaptureScreenMax = max;
+				return;
+			}
+		}
+	}
 
-		glm::vec2 wrappedMouse = mouse;
-		if (mouse.x <= margin)
-			wrappedMouse.x = maxX;
-		else if (mouse.x >= maxX)
-			wrappedMouse.x = margin;
+	namespace
+	{
+		// The loop comes back in clear of the edge, or it would loop straight back.
+		constexpr float k_LoopInset = 8.0f;
 
-		if (mouse.y <= margin)
-			wrappedMouse.y = maxY;
-		else if (mouse.y >= maxY)
-			wrappedMouse.y = margin;
+		// How far a loop moves the cursor along each axis of a screen; zero when there is no screen to loop in.
+		glm::vec2 LoopSpan(const glm::vec2& min, const glm::vec2& max)
+		{
+			const glm::vec2 span = max - min - 1.0f - k_LoopInset;
+			return { span.x > k_LoopInset * 4.0f ? span.x : 0.0f, span.y > k_LoopInset * 4.0f ? span.y : 0.0f };
+		}
+	}
 
-		if (wrappedMouse == mouse)
-			return false;
+	glm::vec2 EditorCamera::LoopInside(const glm::vec2& position, const glm::vec2& min, const glm::vec2& max)
+	{
+		const glm::vec2 span = LoopSpan(min, max);
+		glm::vec2 result = position;
+		for (int axis = 0; axis < 2; axis++)
+		{
+			if (position[axis] <= min[axis])
+				result[axis] += span[axis];
+			else if (position[axis] >= max[axis] - 1.0f)
+				result[axis] -= span[axis];
+		}
+		return result;
+	}
 
-		Input::SetMousePosition(wrappedMouse.x, wrappedMouse.y);
-		mouse = wrappedMouse;
-		return true;
+	glm::vec2 EditorCamera::LoopDelta(const glm::vec2& delta, const glm::vec2& min, const glm::vec2& max)
+	{
+		const glm::vec2 span = LoopSpan(min, max);
+		glm::vec2 result = delta;
+		for (int axis = 0; axis < 2; axis++)
+		{
+			if (span[axis] > 0.0f && glm::abs(delta[axis]) > span[axis] * 0.5f)
+				result[axis] -= glm::sign(delta[axis]) * span[axis];
+		}
+		return result;
+	}
+
+	void EditorCamera::WrapMousePosition(glm::vec2& mouse) const
+	{
+		// A locked cursor (Linux) already moves without limits.
+		if (Input::GetCursorMode() == CursorMode::Locked)
+			return;
+		const glm::vec2 target = LoopInside(mouse, m_CaptureScreenMin, m_CaptureScreenMax);
+		if (target == mouse)
+			return;
+
+		// Windows can miss the target when the cursor crosses between screens of different scale, and a
+		// second call from the right screen corrects it. The next frame measures from where the cursor
+		// really is, and LoopDelta removes the loop when mouse input in flight undoes the move.
+		for (int attempt = 0; attempt < 2; attempt++)
+		{
+			Input::SetMousePosition(target.x, target.y);
+			const auto [x, y] = Input::GetMousePosition();
+			mouse = { x, y };
+			if (glm::all(glm::lessThan(glm::abs(mouse - target), glm::vec2(2.0f))))
+				break;
+		}
 	}
 
 	void EditorCamera::UpdateCameraView()

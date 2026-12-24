@@ -81,6 +81,11 @@ namespace Lux {
 		[[nodiscard]] float GetPitch() const { return m_Pitch; }
 		[[nodiscard]] float GetYaw() const { return m_Yaw; }
 		[[nodiscard]] float GetCameraSpeed() const;
+
+		// Where a cursor that reached or crossed an edge of the screen comes back in, on the opposite side.
+		static glm::vec2 LoopInside(const glm::vec2& position, const glm::vec2& min, const glm::vec2& max);
+		// The movement without the loop, for a step longer than half the screen.
+		static glm::vec2 LoopDelta(const glm::vec2& delta, const glm::vec2& min, const glm::vec2& max);
 	private:
 		void UpdateCameraView();
 		// Perspective or the 2D orthographic projection for the current viewport size.
@@ -91,7 +96,8 @@ namespace Lux {
 		void MousePan(const glm::vec2& delta);
 		void MouseRotate(const glm::vec2& delta);
 		void MouseZoom(float delta);
-		bool WrapMousePosition(glm::vec2& mouse) const;
+		void BeginMouseCapture(const glm::vec2& mouse);
+		void WrapMousePosition(glm::vec2& mouse) const;
 
 		glm::vec3 CalculatePosition() const;
 
@@ -109,6 +115,8 @@ namespace Lux {
 		bool m_Panning, m_Rotating;
 		bool m_CameraMouseCaptured = false;
 		glm::vec2 m_InitialMousePosition{};
+		// The screen a drag began on, relative to the main window like the mouse: the cursor loops inside it.
+		glm::vec2 m_CaptureScreenMin{}, m_CaptureScreenMax{};
 		glm::vec3 m_InitialFocalPoint, m_InitialRotation;
 
 		float m_Distance;

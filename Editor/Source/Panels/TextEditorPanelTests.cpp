@@ -13,7 +13,9 @@
 #include "Lux/Audio/AudioEngine.h"
 #include "Lux/Audio/Sound.h"
 #include "Lux/Core/Events/KeyEvent.h"
+#include "Lux/Editor/EditorCamera.h"
 #include "Lux/Editor/PanelManager.h"
+#include "Lux/ImGui/ImGuiCore.h"
 #include "Lux/ImGui/PanelControls.h"
 #include "Lux/Project/Project.h"
 #include "Lux/Renderer/MaterialGraph/MaterialGraph.h"
@@ -513,6 +515,35 @@ namespace Lux
 				{13, "Find", "F", "Ctrl+F"},
 				{14, "Graph", "G", nullptr, true, true},
 				{15, "Revert", nullptr, nullptr, true, false, false, true}};
+			{
+				// Two property grids in a row in one window, and the same ones a frame later.
+				ImGuiID ids[2][2]{};
+				for (auto& frame : ids)
+				{
+					ImGui::NewFrame();
+					ImGui::Begin("Property grid IDs");
+					for (ImGuiID& id : frame)
+					{
+						ImGuiEx::BeginPropertyGrid();
+						id = ImGui::GetCurrentWindow()->DC.CurrentColumns->ID;
+						ImGuiEx::EndPropertyGrid();
+					}
+					ImGui::End();
+					ImGui::Render();
+				}
+				Require(ids[0][0] != ids[0][1], "Two property grids shared their divider's ID");
+				Require(ids[0][0] == ids[1][0] && ids[0][1] == ids[1][1], "Property grid IDs changed between frames");
+			}
+			{
+				// A camera drag over the left edge of a screen left of the window, and input that undoes the loop.
+				const glm::vec2 min{-3840.0f, 0.0f}, max{0.0f, 2160.0f}, over{-3850.0f, 500.0f};
+				const glm::vec2 back = EditorCamera::LoopInside(over, min, max);
+				Require(back.x > -100.0f && back.x < -1.0f && back.y == over.y, "The camera drag did not loop to the other side");
+				Require(EditorCamera::LoopInside(back, min, max) == back, "The camera drag looped straight back");
+				Require(glm::length(EditorCamera::LoopDelta(over - back, min, max)) < 0.5f, "An undone loop turned the camera");
+				Require(EditorCamera::LoopDelta({300.0f, -200.0f}, min, max) == glm::vec2(300.0f, -200.0f), "A fast drag was cut short");
+				Require(EditorCamera::LoopInside(over, {}, {}) == over, "The cursor looped without a screen");
+			}
 			ImGuiWindow* toolbar = nullptr;
 			auto controlsFrame = [&](float width)
 			{

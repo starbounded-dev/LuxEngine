@@ -1,6 +1,11 @@
 # Materials in Node Canvas
 
-Open a [material](materials) by double-clicking it in the Content Browser or choosing **Edit** next to a material slot in Properties. Open **View â†’ Node Canvas 2** and focus it before opening a second graph to compare two documents side by side.
+The Node Canvas is the editor's shared place for node graphs, not only for materials. Today it opens materials (including
+[material graphs](material-graphs), with maths, noise and texture nodes) and [animation graphs](../components/animation-graph).
+Block scripting, more animation tools, and procedural 3D models and textures built from maths alone are planned and not
+built yet. The rest of this page is about materials.
+
+Open a [material](materials) by double-clicking it in the Content Browser or choosing **Edit** next to a material slot in Properties. Open **View → Node Canvas 2** and focus it before opening a second graph to compare two documents side by side.
 
 ## The window
 
