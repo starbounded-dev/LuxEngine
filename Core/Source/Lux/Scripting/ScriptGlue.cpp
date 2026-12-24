@@ -109,6 +109,18 @@ namespace Lux {
 		return (b2Body*)entity.GetComponent<RigidBody2DComponent>().RuntimeBody;
 	}
 
+	// A collider changed while the scene runs: its live shape is made again.
+	static void RefreshShape(uint64_t entityID)
+	{
+		if (Ref<PhysicsScene> physics = GetScene()->GetPhysicsScene())
+			physics->RefreshShape(GetEntity(entityID));
+	}
+	static void RefreshColliders2D(uint64_t entityID)
+	{
+		if (PhysicsScene2D* physics = GetScene()->GetPhysicsScene2D())
+			physics->RebuildColliders(GetEntity(entityID));
+	}
+
 	#pragma region Log
 
 	static void NativeLog(Coral::String message, int32_t level)
@@ -896,13 +908,13 @@ namespace Lux {
 	#pragma region BoxCollider2DComponent
 
 	static void BoxCollider2DComponent_GetOffset(uint64_t entityID, glm::vec2* out) { *out = GetEntity(entityID).GetComponent<BoxCollider2DComponent>().Offset; }
-	static void BoxCollider2DComponent_SetOffset(uint64_t entityID, glm::vec2* in)  { GetEntity(entityID).GetComponent<BoxCollider2DComponent>().Offset = *in; }
+	static void BoxCollider2DComponent_SetOffset(uint64_t entityID, glm::vec2* in)  { GetEntity(entityID).GetComponent<BoxCollider2DComponent>().Offset = *in; RefreshColliders2D(entityID); }
 	static void BoxCollider2DComponent_GetSize(uint64_t entityID, glm::vec2* out)   { *out = GetEntity(entityID).GetComponent<BoxCollider2DComponent>().Size; }
-	static void BoxCollider2DComponent_SetSize(uint64_t entityID, glm::vec2* in)    { GetEntity(entityID).GetComponent<BoxCollider2DComponent>().Size = *in; }
+	static void BoxCollider2DComponent_SetSize(uint64_t entityID, glm::vec2* in)    { GetEntity(entityID).GetComponent<BoxCollider2DComponent>().Size = *in; RefreshColliders2D(entityID); }
 	static float BoxCollider2DComponent_GetDensity(uint64_t entityID)              { return GetEntity(entityID).GetComponent<BoxCollider2DComponent>().Density; }
-	static void BoxCollider2DComponent_SetDensity(uint64_t entityID, float v)      { GetEntity(entityID).GetComponent<BoxCollider2DComponent>().Density = v; }
+	static void BoxCollider2DComponent_SetDensity(uint64_t entityID, float v)      { GetEntity(entityID).GetComponent<BoxCollider2DComponent>().Density = v; RefreshColliders2D(entityID); }
 	static float BoxCollider2DComponent_GetFriction(uint64_t entityID)             { return GetEntity(entityID).GetComponent<BoxCollider2DComponent>().Friction; }
-	static void BoxCollider2DComponent_SetFriction(uint64_t entityID, float v)     { GetEntity(entityID).GetComponent<BoxCollider2DComponent>().Friction = v; }
+	static void BoxCollider2DComponent_SetFriction(uint64_t entityID, float v)     { GetEntity(entityID).GetComponent<BoxCollider2DComponent>().Friction = v; RefreshColliders2D(entityID); }
 	static float BoxCollider2DComponent_GetRestitution(uint64_t entityID)          { return GetEntity(entityID).GetComponent<BoxCollider2DComponent>().Restitution; }
 	static Coral::Bool32 BoxCollider2DComponent_GetIsTrigger(uint64_t entityID)    { return GetEntity(entityID).GetComponent<BoxCollider2DComponent>().IsTrigger; }
 	static void BoxCollider2DComponent_SetIsTrigger(uint64_t entityID, Coral::Bool32 v)
@@ -912,20 +924,20 @@ namespace Lux {
 		if (collider.RuntimeFixture) // while playing, the fixture follows at once
 			static_cast<b2Fixture*>(collider.RuntimeFixture)->SetSensor(v);
 	}
-	static void BoxCollider2DComponent_SetRestitution(uint64_t entityID, float v)  { GetEntity(entityID).GetComponent<BoxCollider2DComponent>().Restitution = v; }
+	static void BoxCollider2DComponent_SetRestitution(uint64_t entityID, float v)  { GetEntity(entityID).GetComponent<BoxCollider2DComponent>().Restitution = v; RefreshColliders2D(entityID); }
 
 	#pragma endregion
 
 	#pragma region CircleCollider2DComponent
 
 	static void CircleCollider2DComponent_GetOffset(uint64_t entityID, glm::vec2* out) { *out = GetEntity(entityID).GetComponent<CircleCollider2DComponent>().Offset; }
-	static void CircleCollider2DComponent_SetOffset(uint64_t entityID, glm::vec2* in)  { GetEntity(entityID).GetComponent<CircleCollider2DComponent>().Offset = *in; }
+	static void CircleCollider2DComponent_SetOffset(uint64_t entityID, glm::vec2* in)  { GetEntity(entityID).GetComponent<CircleCollider2DComponent>().Offset = *in; RefreshColliders2D(entityID); }
 	static float CircleCollider2DComponent_GetRadius(uint64_t entityID)               { return GetEntity(entityID).GetComponent<CircleCollider2DComponent>().Radius; }
-	static void CircleCollider2DComponent_SetRadius(uint64_t entityID, float v)       { GetEntity(entityID).GetComponent<CircleCollider2DComponent>().Radius = v; }
+	static void CircleCollider2DComponent_SetRadius(uint64_t entityID, float v)       { GetEntity(entityID).GetComponent<CircleCollider2DComponent>().Radius = v; RefreshColliders2D(entityID); }
 	static float CircleCollider2DComponent_GetDensity(uint64_t entityID)              { return GetEntity(entityID).GetComponent<CircleCollider2DComponent>().Density; }
-	static void CircleCollider2DComponent_SetDensity(uint64_t entityID, float v)      { GetEntity(entityID).GetComponent<CircleCollider2DComponent>().Density = v; }
+	static void CircleCollider2DComponent_SetDensity(uint64_t entityID, float v)      { GetEntity(entityID).GetComponent<CircleCollider2DComponent>().Density = v; RefreshColliders2D(entityID); }
 	static float CircleCollider2DComponent_GetFriction(uint64_t entityID)             { return GetEntity(entityID).GetComponent<CircleCollider2DComponent>().Friction; }
-	static void CircleCollider2DComponent_SetFriction(uint64_t entityID, float v)     { GetEntity(entityID).GetComponent<CircleCollider2DComponent>().Friction = v; }
+	static void CircleCollider2DComponent_SetFriction(uint64_t entityID, float v)     { GetEntity(entityID).GetComponent<CircleCollider2DComponent>().Friction = v; RefreshColliders2D(entityID); }
 	static float CircleCollider2DComponent_GetRestitution(uint64_t entityID)          { return GetEntity(entityID).GetComponent<CircleCollider2DComponent>().Restitution; }
 	static Coral::Bool32 CircleCollider2DComponent_GetIsTrigger(uint64_t entityID)    { return GetEntity(entityID).GetComponent<CircleCollider2DComponent>().IsTrigger; }
 	static void CircleCollider2DComponent_SetIsTrigger(uint64_t entityID, Coral::Bool32 v)
@@ -935,7 +947,7 @@ namespace Lux {
 		if (collider.RuntimeFixture)
 			static_cast<b2Fixture*>(collider.RuntimeFixture)->SetSensor(v);
 	}
-	static void CircleCollider2DComponent_SetRestitution(uint64_t entityID, float v)  { GetEntity(entityID).GetComponent<CircleCollider2DComponent>().Restitution = v; }
+	static void CircleCollider2DComponent_SetRestitution(uint64_t entityID, float v)  { GetEntity(entityID).GetComponent<CircleCollider2DComponent>().Restitution = v; RefreshColliders2D(entityID); }
 
 	#pragma endregion
 
@@ -1355,21 +1367,21 @@ namespace Lux {
 	#pragma region 3D Colliders
 
 	static void BoxColliderComponent_GetHalfSize(uint64_t entityID, glm::vec3* out) { *out = GetEntity(entityID).GetComponent<BoxColliderComponent>().HalfSize; }
-	static void BoxColliderComponent_SetHalfSize(uint64_t entityID, glm::vec3* in)  { GetEntity(entityID).GetComponent<BoxColliderComponent>().HalfSize = *in; }
+	static void BoxColliderComponent_SetHalfSize(uint64_t entityID, glm::vec3* in)  { GetEntity(entityID).GetComponent<BoxColliderComponent>().HalfSize = *in; RefreshShape(entityID); }
 	static void BoxColliderComponent_GetOffset(uint64_t entityID, glm::vec3* out)   { *out = GetEntity(entityID).GetComponent<BoxColliderComponent>().Offset; }
-	static void BoxColliderComponent_SetOffset(uint64_t entityID, glm::vec3* in)    { GetEntity(entityID).GetComponent<BoxColliderComponent>().Offset = *in; }
+	static void BoxColliderComponent_SetOffset(uint64_t entityID, glm::vec3* in)    { GetEntity(entityID).GetComponent<BoxColliderComponent>().Offset = *in; RefreshShape(entityID); }
 
 	static float SphereColliderComponent_GetRadius(uint64_t entityID)          { return GetEntity(entityID).GetComponent<SphereColliderComponent>().Radius; }
-	static void SphereColliderComponent_SetRadius(uint64_t entityID, float v)  { GetEntity(entityID).GetComponent<SphereColliderComponent>().Radius = v; }
+	static void SphereColliderComponent_SetRadius(uint64_t entityID, float v)  { GetEntity(entityID).GetComponent<SphereColliderComponent>().Radius = v; RefreshShape(entityID); }
 	static void SphereColliderComponent_GetOffset(uint64_t entityID, glm::vec3* out) { *out = GetEntity(entityID).GetComponent<SphereColliderComponent>().Offset; }
-	static void SphereColliderComponent_SetOffset(uint64_t entityID, glm::vec3* in)  { GetEntity(entityID).GetComponent<SphereColliderComponent>().Offset = *in; }
+	static void SphereColliderComponent_SetOffset(uint64_t entityID, glm::vec3* in)  { GetEntity(entityID).GetComponent<SphereColliderComponent>().Offset = *in; RefreshShape(entityID); }
 
 	static float CapsuleColliderComponent_GetRadius(uint64_t entityID)             { return GetEntity(entityID).GetComponent<CapsuleColliderComponent>().Radius; }
-	static void CapsuleColliderComponent_SetRadius(uint64_t entityID, float v)     { GetEntity(entityID).GetComponent<CapsuleColliderComponent>().Radius = v; }
+	static void CapsuleColliderComponent_SetRadius(uint64_t entityID, float v)     { GetEntity(entityID).GetComponent<CapsuleColliderComponent>().Radius = v; RefreshShape(entityID); }
 	static float CapsuleColliderComponent_GetHalfHeight(uint64_t entityID)         { return GetEntity(entityID).GetComponent<CapsuleColliderComponent>().HalfHeight; }
-	static void CapsuleColliderComponent_SetHalfHeight(uint64_t entityID, float v) { GetEntity(entityID).GetComponent<CapsuleColliderComponent>().HalfHeight = v; }
+	static void CapsuleColliderComponent_SetHalfHeight(uint64_t entityID, float v) { GetEntity(entityID).GetComponent<CapsuleColliderComponent>().HalfHeight = v; RefreshShape(entityID); }
 	static void CapsuleColliderComponent_GetOffset(uint64_t entityID, glm::vec3* out) { *out = GetEntity(entityID).GetComponent<CapsuleColliderComponent>().Offset; }
-	static void CapsuleColliderComponent_SetOffset(uint64_t entityID, glm::vec3* in)  { GetEntity(entityID).GetComponent<CapsuleColliderComponent>().Offset = *in; }
+	static void CapsuleColliderComponent_SetOffset(uint64_t entityID, glm::vec3* in)  { GetEntity(entityID).GetComponent<CapsuleColliderComponent>().Offset = *in; RefreshShape(entityID); }
 
 	#pragma endregion
 
