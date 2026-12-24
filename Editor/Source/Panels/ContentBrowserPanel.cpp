@@ -174,7 +174,7 @@ namespace Lux {
 	}
 
 	// Toolbar type-filter chips: index 0 is "All"; see AssetMatchesFilter for the type mapping.
-	static const char* s_FilterLabels[] = { "All", "Meshes", "Materials", "Textures", "Scripts", "Scenes", "Prefabs" };
+	static const char* s_FilterLabels[] = { "All", "Meshes", "Materials", "Textures", "Scripts", "Scenes", "Prefabs", "Audio" };
 
 	void ContentBrowserPanel::OnImGuiRender(bool& isOpen)
 	{
@@ -1384,6 +1384,8 @@ namespace Lux {
 			case 4: return t == AssetType::Script || t == AssetType::ScriptFile;
 			case 5: return t == AssetType::Scene;
 			case 6: return t == AssetType::Prefab;
+			case 7: return t == AssetType::Audio || t == AssetType::Sound || t == AssetType::SoundBank
+				|| t == AssetType::AudioSurfaceTable || t == AssetType::DialogueTable;
 			default: return true;
 		}
 	}
@@ -2106,7 +2108,6 @@ namespace Lux {
 		case AssetType::Animation: return EditorResources::AnimationFileIcon;
 		case AssetType::AnimationGraph: return EditorResources::AnimationGraphFileIcon;
 		case AssetType::MeshCollider: return EditorResources::MeshColliderFileIcon;
-		case AssetType::SoundGraphSound: return EditorResources::SoundGraphFileIcon;
 		default: return EditorResources::FileIcon;
 		}
 	}

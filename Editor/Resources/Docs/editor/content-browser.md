@@ -3,7 +3,8 @@
 The Content Browser shows the project's `Assets` folder. Everything a scene uses is an **asset**: meshes, textures, materials, scenes, prefabs, fonts and audio settings. Assets are tracked by an ID, so renaming or moving a file in the Content Browser does not break the scenes that use it. Move files inside the editor rather than in your file explorer.
 
 **New** stays at the front of the toolbar. Navigation, filters, grid/list view, sorting and view
-options move into the **…** menu when space is limited. **Ctrl+F** focuses the search, which filters as
+options move into the **…** menu when space is limited. The type filter can show only meshes,
+materials, textures, scripts, scenes, prefabs or audio. **Ctrl+F** focuses the search, which filters as
 you type. The location button shows the current path; hover for the full path or click to choose
 a parent folder. **Alt+Left/Right** goes back to a parent folder and forward again.
 

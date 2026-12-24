@@ -29,7 +29,6 @@ namespace Lux::AssetExtensions
 			{ ".flac", AssetType::Audio },
 			{ ".lsurfaces", AssetType::AudioSurfaceTable },
 		{ ".ldialogue", AssetType::DialogueTable },
-			{ ".lsoundc", AssetType::SoundConfig },
 			{ ".lsound", AssetType::Sound },
 			{ ".lbank", AssetType::SoundBank },
 			{ ".lsheet", AssetType::SpriteSheet },
@@ -48,7 +47,6 @@ namespace Lux::AssetExtensions
 			{ ".ttc", AssetType::Font },
 			{ ".otf", AssetType::Font },
 			{ ".lmc", AssetType::MeshCollider },
-			{ ".lsoundgraph", AssetType::SoundGraphSound },
 			{ ".cs", AssetType::ScriptFile }
 		};
 
