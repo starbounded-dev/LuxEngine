@@ -165,6 +165,8 @@ namespace Lux {
 		ContentBrowserItemList& GetCurrentItems() { return m_CurrentItems; }
 		Ref<DirectoryInfo> GetDirectory(const std::filesystem::path& filepath) const;
 		Ref<ThumbnailCache> GetThumbnailCache() const { return m_ThumbnailCache; }
+		// Imports one dropped file per frame behind a progress window with Cancel. Call once per frame, outside any window.
+		void DrawImportProgress();
 		void SetTextureLibraryDropCallback(std::function<void()> callback) { m_TextureLibraryDropCallback = std::move(callback); }
 		void RevealImportedAsset(AssetHandle handle);
 
@@ -248,6 +250,7 @@ namespace Lux {
 		bool OnKeyPressedEvent(KeyPressedEvent& e);
 		bool OnMouseButtonPressed(MouseButtonPressedEvent& e);
 		bool OnFilesDropped(WindowDropEvent& e);
+		bool ImportDroppedFile(const std::filesystem::path& source);
 
 		void PasteCopiedAssets();
 		void RenderDeleteDialogue();
@@ -340,6 +343,9 @@ namespace Lux {
 		float m_ThumbnailSize = 80.0f;
 		bool m_ShowAssetType = true;
 		std::function<void()> m_TextureLibraryDropCallback;
+		std::vector<std::filesystem::path> m_ImportQueue;
+		std::filesystem::path m_ImportDirectory; // fixed at drop time, so browsing meanwhile changes nothing
+		size_t m_ImportNext = 0, m_ImportedCount = 0;
 
 		// Remake: view mode, sort, type-filter and favourites — persisted via LoadSettings/SaveSettings.
 		ViewMode m_ViewMode = ViewMode::Grid;

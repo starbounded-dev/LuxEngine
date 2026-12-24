@@ -1,5 +1,5 @@
 -- Lux-Watchdog: a small, dependency-free process that watches the editor from outside and writes a
--- crash report (dump, logs, report.txt) when it crashes, hangs or ends unexpectedly. Windows only.
+-- crash report (logs, report.txt, and a dump on Windows) when it crashes, hangs or ends unexpectedly.
 -- Built into the editor's output folder, which is where CrashWatchdog::Start looks for it.
 project "Lux-Watchdog"
 	kind "WindowedApp"
@@ -13,12 +13,15 @@ project "Lux-Watchdog"
 	files { "Source/**.cpp", "../Core/Source/Lux/Debug/CrashWatchdogProtocol.h" }
 	includedirs { "../Core/Source" }
 
-	links { "dbghelp", "psapi", "shell32", "user32" }
-	defines { "UNICODE", "_UNICODE" }
-	entrypoint "wWinMainCRTStartup"
-
 	filter "system:windows"
 		systemversion "latest"
+		removefiles { "Source/MainLinux.cpp" }
+		links { "dbghelp", "psapi", "shell32", "user32" }
+		defines { "UNICODE", "_UNICODE" }
+		entrypoint "wWinMainCRTStartup"
+
+	filter "system:linux"
+		removefiles { "Source/Main.cpp" }
 
 	filter "configurations:Debug or configurations:Debug-AS"
 		runtime "Debug"

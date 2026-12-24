@@ -35,6 +35,8 @@ namespace Lux
 	}
 }
 #define LUX_ENTRY_PREPARE() ::Lux::UseExportFolderAsWorkingDirectory()
+// Crash reports are named after the game: the exported executable carries its name.
+#define LUX_CRASH_WATCHDOG ::Lux::FileSystem::GetExecutablePath().stem().wstring()
 
 #include "Lux/EntryPoint.h"
 #include "Lux/Renderer/Mesh.h"

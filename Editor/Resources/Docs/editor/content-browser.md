@@ -53,3 +53,5 @@ Property asset pickers show each asset's name and project-relative path, so asse
 name can be distinguished. Search matches the path as well as the name. **Enter** chooses the
 first matching result while the search field is active; **Escape** cancels. Clear selection is
 available when the property permits it. An open picker refreshes when registry metadata changes.
+
+Files dropped from the desktop are imported one at a time behind a progress window. **Cancel** (or Escape) stops before the next file; files already imported stay. A lightmap bake shows its progress in **View › Scene Renderer**, with **Cancel Bake**.

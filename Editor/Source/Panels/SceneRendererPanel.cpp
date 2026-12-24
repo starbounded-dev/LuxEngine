@@ -989,7 +989,11 @@ namespace Lux {
 						m_Context->StartLightmapBake();
 					ImGui::EndDisabled();
 					if (baking)
+					{
 						ImGui::ProgressBar(m_Context->GetLightmapBakeProgress(), ImVec2(-FLT_MIN, 0.0f));
+						if (ImGui::Button("Cancel Bake", ImVec2(-FLT_MIN, 0.0f)))
+							m_Context->CancelLightmapBake();
+					}
 					else
 						ImGui::TextWrapped("%s", m_Context && m_Context->HasLightmap() ? "Lightmap loaded" : "No lightmap for this scene");
 				}

@@ -1502,6 +1502,8 @@ namespace Lux {
 
 			RenderRuntimeExportWindow();
 			UI_RuntimeExportProgress();
+			if (auto browser = m_PanelManager->GetPanel<ContentBrowserPanel>(CONTENT_BROWSER_PANEL_ID))
+				browser->DrawImportProgress();
 
 			if (m_ShowImGuiMetrics)
 				ImGui::ShowMetricsWindow(&m_ShowImGuiMetrics);
@@ -5801,6 +5803,16 @@ namespace Lux {
 			const std::filesystem::path runtimeDirectory = runtimeExe.parent_path();
 			if (!runtimeDirectory.empty() && std::filesystem::exists(runtimeDirectory, ec))
 			{
+#ifdef LUX_PLATFORM_WINDOWS
+				const char* watchdog = "Lux-Watchdog.exe";
+#else
+				const char* watchdog = "Lux-Watchdog";
+#endif
+				// Crash reports for players. A runtime built before the watchdog shipped with it still exports.
+				if (!RuntimeExport::FileExists(runtimeDirectory / watchdog))
+					LUX_CONSOLE_LOG_WARN("{} is missing beside Lux-Runtime: this export writes no crash reports.", watchdog);
+				else if (!CopyFileIfExists(runtimeDirectory / watchdog, exportRoot / watchdog, true))
+					return false;
 				if (targetConfig != RuntimeExportTarget::Dist)
 				{
 					for (const auto* filename : { "NRD-LICENSE.txt", "DLSS-LICENSE.txt" })
