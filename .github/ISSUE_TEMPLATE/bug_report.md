@@ -32,5 +32,12 @@ If applicable, add screenshots or a video to help explain your problem.
  - GPU: [e.g. 4070ti]
  - GPU Drivers: [e.g. 566.36]
 
+**Crash report folder** (if the editor or a game crashed or froze)
+The watchdog saves one folder per crash. Zip the newest one and attach it:
+- Windows: `%APPDATA%\LuxEngine\CrashReports\`
+- Linux: `~/.local/share/LuxEngine/CrashReports/`
+
+It holds a memory dump and the session log, which can contain file paths from your machine.
+
 **Additional context**
 Add any other context about the problem here.
