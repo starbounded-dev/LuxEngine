@@ -1597,6 +1597,8 @@ namespace Lux {
 		void AreaLightPass();
 		void ParticleSimulatePass();
 		void ParticleMeshPass();
+		void ParticleShadowPass();
+		bool ParticlesCastShadows() const;
 		void ParticlesPass();
 		void TransparentForwardPass();
 		void GeometryWireframePass();
@@ -2536,6 +2538,8 @@ namespace Lux {
 		void DrawParticles(const Ref<RenderCommandBuffer>& commandBuffer, const Ref<RenderPass>& pass, const ParticleDraw& draw);
 		std::array<Ref<RenderPass>, 3> m_ParticlePasses; // Alpha, Additive, Premultiplied
 		Ref<RenderPass> m_ParticleMeshPass;              // mesh particles, into the G-buffer with depth
+		std::array<Ref<RenderPass>, ShadowCascadeCount> m_ParticleShadowPasses; // mesh particles, over the sun's cascades
+		bool m_ParticleShadowsDrawn = false;             // the cascades hold particles to be cleared next frame
 		Ref<Material> m_ParticleMeshMaterial;
 		Ref<RenderPass> m_OverlayParticlePass;           // 2D systems, onto the composite target
 		Ref<UniformBufferSet> m_UBSOverlayCamera;

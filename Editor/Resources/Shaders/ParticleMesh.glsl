@@ -1,6 +1,7 @@
 // Mesh particles: the GPU ring's particles drawn as a mesh each, into the G-buffer, so deferred lighting, shadows on
 // them, GI and ambient occlusion apply as to any opaque mesh. The state comes from ParticleSimulate.glsl.
-// shortcut: they cast no shadow and the path tracer does not see them.
+// shortcut: they cast only the sun's shadow (ParticleShadow.glsl) and the path tracer does not see them: their places
+// are known on the GPU only, and its acceleration structure is built from the CPU.
 
 #version 450 core
 #pragma stage : vert
@@ -31,54 +32,21 @@ layout(location = 0) out vec3 v_ViewNormal;
 layout(location = 1) out vec2 v_TexCoord;
 layout(location = 2) out vec4 v_Color;
 
-#include <ParticleCurves.glslh>
-
-vec3 Turn(vec3 v, vec3 axis, float s, float c)
-{
-	return v * c + cross(axis, v) * s + axis * dot(axis, v) * (1.0 - c);
-}
+#include <ParticleMeshVertex.glslh>
 
 void main()
 {
-	uint base = uint(u_Batch.Ring.x);
-	uint slot = (uint(u_Batch.Ring.y) + uint(gl_InstanceIndex)) % uint(u_Batch.Ring.z);
-	uint record = base + PARTICLE_HEADER + slot * 3u;
-	vec4 origin = u_Records.Data[record];
-	float lifetime = u_Records.Data[record + 1u].w;
-	vec4 launch = u_Records.Data[record + 2u];
-	vec4 counts = u_Records.Data[base + 2u];
-	float age = (counts.z - origin.w) * u_Records.Data[base].w;
-	if (age >= lifetime - 1e-5)
+	ParticleMeshVertex v;
+	if (!PlaceParticleMesh(uint(u_Batch.Ring.x), uint(u_Batch.Ring.y), uint(u_Batch.Ring.z), u_Batch.Transform, a_Position, v))
 	{
 		gl_Position = vec4(0.0);
 		return;
 	}
-	float t = clamp(age / lifetime, 0.0, 1.0);
-	vec4 positionRotation = b_State.Data[record];
-	mat4 emitter = mat4(u_Records.Data[base + 24u], u_Records.Data[base + 25u], u_Records.Data[base + 26u], u_Records.Data[base + 27u]);
-	vec3 position = (emitter * vec4(positionRotation.xyz, 1.0)).xyz;
-	float size = launch.z * max(0.0, SizeAt(base, uint(counts.y), t));
-	vec4 color = u_Records.Data[base + 1u] * ColorAt(base, uint(counts.x), t);
-	ParticleGraphLook(base, ParticleGraphContext(age, lifetime, positionRotation.xyz, b_State.Data[record + 1u].xyz,
-		floatBitsToUint(launch.w), counts.z * u_Records.Data[base].w), size, color);
-
-	// Each particle tumbles about its own axis, taken from its seed.
-	uint seed = floatBitsToUint(launch.w);
-	vec3 axis = vec3(float(seed & 1023u), float((seed >> 10) & 1023u), float((seed >> 20) & 1023u)) / 511.5 - 1.0;
-	axis = dot(axis, axis) > 1e-4 ? normalize(axis) : vec3(0.0, 1.0, 0.0);
-	float s = sin(positionRotation.w), c = cos(positionRotation.w);
-
-	mat4 mesh = transpose(mat4(u_Batch.Transform[0], u_Batch.Transform[1], u_Batch.Transform[2], vec4(0.0, 0.0, 0.0, 1.0)));
-	vec3 local = (mesh * vec4(a_Position, 1.0)).xyz * size;
-	vec3 normal = normalize(mat3(mesh) * QTangent_ToTBN(a_QTangent)[2]);
-	// A local-space system's particles turn with the emitter.
-	mat3 frame = mat3(normalize(emitter[0].xyz), normalize(emitter[1].xyz), normalize(emitter[2].xyz));
-	vec3 world = position + frame * Turn(local, axis, s, c);
-
-	v_ViewNormal = mat3(u_Camera.ViewMatrix) * (frame * Turn(normal, axis, s, c));
+	vec3 normal = normalize(mat3(v.Mesh) * QTangent_ToTBN(a_QTangent)[2]);
+	v_ViewNormal = mat3(u_Camera.ViewMatrix) * (v.Frame * Turn(normal, v.Axis, v.Sine, v.Cosine));
 	v_TexCoord = a_TexCoord;
-	v_Color = color;
-	gl_Position = u_Camera.ViewProjectionMatrix * vec4(world, 1.0);
+	v_Color = v.Color;
+	gl_Position = u_Camera.ViewProjectionMatrix * vec4(v.World, 1.0);
 }
 
 #version 450 core

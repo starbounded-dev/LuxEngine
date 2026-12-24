@@ -9,14 +9,20 @@ Entities:
       []
     TransformComponent:
       Position: [0, 0, 0]
-      Rotation: [-0.6, 0.4, 0]
+      Rotation: [-0.8, 1.3, 0]
       Scale: [1, 1, 1]
     DirectionalLightComponent:
-      Intensity: 2
-      Radiance: [1, 1, 1]
+      Intensity: 6
+      Radiance: [1, 0.92, 0.8]
       Unit: 0
+      ColorTemperature: 6500
       UseColorTemperature: false
-      CastShadows: false
+      CastShadows: true
+      SoftShadows: true
+      LightSize: 0.5
+      ShadowAmount: 1
+      ShadowDistance: 0
+      ShadowResolutionTier: 2
   - Entity: 990002
     TagComponent:
       Tag: Cam
@@ -24,8 +30,8 @@ Entities:
     Children:
       []
     TransformComponent:
-      Position: [0, 1.3, 6]
-      Rotation: [0, 0, 0]
+      Position: [0, 4, 6]
+      Rotation: [-0.45, 0, 0]
       Scale: [1, 1, 1]
     CameraComponent:
       Camera:

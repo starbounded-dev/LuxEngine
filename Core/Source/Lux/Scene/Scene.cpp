@@ -4463,6 +4463,11 @@ namespace Lux {
 			cameraTransform[3].y = std::round(cameraTransform[3].y / snapUnit) * snapUnit;
 		}
 		sceneCamera.ViewMatrix = glm::inverse(cameraTransform);
+		// The sun's shadow cascades and the light clusters are built from these, so they must be the projection's.
+		const bool orthographic = cameraComp.Camera.GetProjectionType() == SceneCamera::ProjectionType::Orthographic;
+		sceneCamera.Near = orthographic ? cameraComp.Camera.GetOrthographicNearClip() : cameraComp.Camera.GetPerspectiveNearClip();
+		sceneCamera.Far = orthographic ? cameraComp.Camera.GetOrthographicFarClip() : cameraComp.Camera.GetPerspectiveFarClip();
+		sceneCamera.FOV = cameraComp.Camera.GetDegPerspectiveVerticalFOV();
 
 		packet.Overlay2DView = sceneCamera.ViewMatrix;
 		packet.Overlay2DViewProjection = cameraComp.Camera.GetProjectionMatrix() * sceneCamera.ViewMatrix;
