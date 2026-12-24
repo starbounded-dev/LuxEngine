@@ -2478,8 +2478,13 @@ namespace Lux {
 		// depth test and the soft edge), one shared quad, and one instance buffer per frame in flight.
 		static constexpr uint32_t c_MaxParticlesPerFrame = 50000;
 		static constexpr uint32_t c_MaxParticleTextures = 16;
-		// GPU-driven systems: a region each (header, then ring records), written only where new.
+		// GPU-driven systems: a region each (header, then ring records), written only where new. The buffers start
+		// at this size and grow to the frame's need, 3 vec4 a slot, up to a million slots (about 100 MB).
 		static constexpr uint32_t c_ParticleRecordVec4s = 4 * c_MaxParticlesPerFrame * 3;
+		static constexpr uint32_t c_MaxParticleRecordVec4s = 3 * 1'000'000;
+		uint32_t m_ParticleRecordCapacity = c_ParticleRecordVec4s;
+		uint32_t m_ParticleRecordsNeeded = 0; // this frame, including the systems that did not fit
+		void GrowParticleBuffers();
 		struct ParticleUpload
 		{
 			uint32_t Base = 0;

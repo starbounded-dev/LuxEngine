@@ -5743,6 +5743,7 @@ namespace Lux {
 				snapshot->Clear();
 		}
 		m_ParticleDraws.clear();
+		GrowParticleBuffers();
 		m_ParticleRecordCursor = 0;
 		m_ParticleSortedCursor = 0;
 		m_ParticleSortedSystems = 0;
@@ -10982,10 +10983,12 @@ namespace Lux {
 		if (batch.GPU)
 		{
 			const uint32_t size = Particles::GPUHeaderSize + static_cast<uint32_t>(batch.GPU->Records.size()) * 3;
-			if (m_ParticleRecordCursor + size > c_ParticleRecordVec4s)
+			m_ParticleRecordsNeeded += size;
+			if (m_ParticleRecordCursor + size > m_ParticleRecordCapacity)
 			{
-				if (m_ParticlesDropped++ == 0)
-					LUX_CORE_WARN_TAG("Renderer", "Particles: the GPU record buffer is full; some systems are not drawn");
+				// Drawn from the next frame on, once the buffers have grown; past the maximum, never.
+				if (m_ParticlesDropped++ == 0 && m_ParticleRecordCapacity == c_MaxParticleRecordVec4s)
+					LUX_CORE_WARN_TAG("Renderer", "Particles: more than {} GPU particle slots; some systems are not drawn", c_MaxParticleRecordVec4s / 3);
 				return -1;
 			}
 			draw.GPU = batch.GPU;
@@ -11020,6 +11023,24 @@ namespace Lux {
 			m_ParticleInstances.insert(m_ParticleInstances.end(), batch.Instances.begin(), batch.Instances.begin() + count);
 		m_ParticleDraws.push_back(draw);
 		return static_cast<int32_t>(m_ParticleDraws.size()) - 1;
+	}
+
+	void SceneRenderer::GrowParticleBuffers()
+	{
+		const uint32_t needed = std::exchange(m_ParticleRecordsNeeded, 0);
+		if (needed <= m_ParticleRecordCapacity || m_ParticleRecordCapacity == c_MaxParticleRecordVec4s || !m_ParticleRecords)
+			return;
+
+		m_ParticleRecordCapacity = std::min(std::max(needed, m_ParticleRecordCapacity * 2), c_MaxParticleRecordVec4s);
+		// The new buffers hold nothing: every record is uploaded again and the simulation starts each slot over.
+		m_ParticleUploads.clear();
+		LUX_CORE_INFO_TAG("Renderer", "Particles: GPU buffers grown to {} slots", m_ParticleRecordCapacity / 3);
+		Renderer::Submit([records = m_ParticleRecords, state = m_ParticleState, sorted = m_ParticleSorted, capacity = m_ParticleRecordCapacity]() mutable
+			{
+				records->Resize(capacity * sizeof(glm::vec4));
+				state->Resize(capacity * sizeof(glm::vec4));
+				sorted->Resize(capacity / 3 * sizeof(uint32_t));
+			});
 	}
 
 	void SceneRenderer::ParticlesPass()

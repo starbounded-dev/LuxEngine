@@ -65,6 +65,15 @@ def write_fixtures():
     pick += cube(16300000000000000003, "Right", 3, 0, 2)
     (SCENES / "_GPUTestPick.luxscene").write_text(pick, encoding="utf-8")
 
+    # 64 systems of 6000: more slots than the particle buffers start with, so they have to grow.
+    system = stress[stress.index("  - Entity: 16200000000004100000"):stress.index("  - Entity: 16200000000004100001")]
+    system = system.replace("RenderMode: 0", "RenderMode: 1").replace("Speed: [3, 5.5]", "Speed: [1.5, 2.5]")
+    many = "FormatVersion: 1\nScene: _GPUTestBudget\nEntities:\n" + camera
+    for i in range(64):
+        many += (system.replace("16200000000004100000", str(16400000000000000000 + i)).replace("Seed: 1", f"Seed: {i + 1}")
+                 .replace("Position: [-3.5, 0.1, -2]", f"Position: [{-7 + 2 * (i % 8)}, {-4.5 + 1.2 * (i // 8)}, 0]"))
+    (SCENES / "_GPUTestBudget.luxscene").write_text(many, encoding="utf-8")
+
 
 def remove_fixtures():
     for path in [TEMP_PROJECT, TEMP_PROJECT_2D, *SCENES.glob("_GPUTest*.luxscene")]:
@@ -111,8 +120,16 @@ def pick_case(config, env):
     return "" if hit == {"Left", "Middle", "Right"} else f"expected to hit the three cubes, hit {sorted(hit)}"
 
 
+def budget_case(config, env):
+    out = capture("gpuopt-particlebudget", "_GPUTestBudget", "FreezeAfter=90", TEMP_PROJECT_2D, config, env)
+    log = (out / "_GPUTestBudget.log").read_text(encoding="utf-8", errors="replace")
+    if "Particles: GPU buffers grown to" not in log:
+        return "the particle buffers did not grow"
+    return "some systems were never drawn" if "some systems are not drawn" in log else ""
+
+
 def main():
-    names = [*CASES, "picking"]
+    names = [*CASES, "particlebudget", "picking"]
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--config", default="release", choices=["debug", "release"])
     parser.add_argument("--only", nargs="+", choices=names, default=names)
@@ -124,7 +141,10 @@ def main():
     try:
         write_fixtures()
         for name in args.only:
-            error = pick_case(args.config, env) if name == "picking" else image_case(name, args.config, env)
+            if name in CASES:
+                error = image_case(name, args.config, env)
+            else:
+                error = {"picking": pick_case, "particlebudget": budget_case}[name](args.config, env)
             print(f"{'FAIL' if error else 'PASS'}  {name}  {error}", flush=True)
             if error:
                 failures.append(name)
