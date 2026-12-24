@@ -58,7 +58,11 @@ The **Particle Output** node has two kinds of pins. Only connected ones change a
 
 Inputs are the particle's **Age**, **Life 0-1**, **Lifetime**, **Position**, **Velocity** and **Random** (a fixed number per particle), and the emitter's **Time**. **Noise** gives smooth noise from -1 to 1 on x, y and z at a point; connect it to Acceleration for turbulence. Right-click or press Space to add a node. Each stage (spawn rate, birth, motion, look) holds at most 32 values.
 
-The sample scene **ParticlesPhysicsGraph** has mesh particles bouncing on colliders and a graph of swirling sparks.
+The sample scene **ParticlesPhysicsGraph** has mesh particles bouncing on colliders, a graph of swirling sparks and sparks with trails.
+
+## Trails
+
+Set **Trail Length** above 0 to draw the path each particle has taken over that many seconds, up to 10, behind it. The trail takes the particle's size, color and texture, and narrows and fades to its tail. It follows the real path, including bounces, wind and graph motion, and it ends when its particle dies. Billboard and Sprite systems draw trails; Mesh systems do not. A very large 3D system that runs on the CPU (see above) draws none. A trail costs up to 16 quads a particle, and a CPU system's segments count against the 50 000 particles a frame.
 
 ## Texture sheet
 
@@ -66,7 +70,7 @@ A texture with **Tiles X** by **Tiles Y** frames (frame 0 is the top left) plays
 
 ## Renderer
 
-- **Render Mode**: **Mesh (3D)** draws a static mesh for each particle (**Mesh**, **Roughness**, **Metalness**), lit and shadowed like the scene, with ambient occlusion; particles tumble with Rotation and Angular Velocity, Size scales the mesh and color above 1 glows. Mesh particles are opaque and cast the sun's shadow; they cast no shadow from spot or point lights, and the path tracer does not show them. **Billboard (3D)** draws camera-facing quads in the 3D scene; **Sprite (2D)** draws sprites in the 2D draw order, so **Sorting Layer** and **Order In Layer** apply.
+- **Render Mode**: **Mesh (3D)** draws a static mesh for each particle (**Mesh**, **Roughness**, **Metalness**), lit and shadowed like the scene, with ambient occlusion; particles tumble with Rotation and Angular Velocity, Size scales the mesh and color above 1 glows. Mesh particles are opaque and cast shadows from the sun, spot lights, point lights and area lights. The path tracer does not show them: their positions only exist on the GPU, so they are not part of the ray tracing scene. **Billboard (3D)** draws camera-facing quads in the 3D scene; **Sprite (2D)** draws sprites in the 2D draw order, so **Sorting Layer** and **Order In Layer** apply.
 - **Blend**: Alpha, Additive or Premultiplied, in 3D and in 2D.
 - **Soft Distance** (3D): particles fade out over this distance where they meet geometry, so there is no hard line.
 - **Seed**: the same seed gives the same particles every time.
@@ -89,6 +93,7 @@ sparks.Speed = new Vector2(2, 5);   // (min, max), like Size and Lifetime
 sparks.Gravity = new Vector3(0, -3, 0);
 sparks.Collision = true;
 sparks.Wind = new Vector3(2, 0, 0);
+sparks.TrailLength = 0.25f;
 ```
 
 `IsPlaying` is true while the system releases particles or has some in the air, and is not paused. `ParticleCount` is how many are alive. With **Play On Awake** off, nothing is released until `Play()`, but `Emit` works at once. A one-shot system that has ended starts again with `Play()`. See the API reference for [ParticleSystemComponent](../api/ParticleSystemComponent).
