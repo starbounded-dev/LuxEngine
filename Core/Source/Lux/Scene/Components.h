@@ -350,6 +350,7 @@ namespace Lux {
 
 	struct BoxCollider2DComponent
 	{
+		bool Enabled = true;
 		glm::vec2 Offset = { 0.0f, 0.0f };
 		glm::vec2 Size = { 0.5f, 0.5f };
 
@@ -370,6 +371,7 @@ namespace Lux {
 
 	struct CircleCollider2DComponent
 	{
+		bool Enabled = true;
 		glm::vec2 Offset = { 0.0f, 0.0f };
 		float Radius = 0.5f;
 
@@ -392,6 +394,7 @@ namespace Lux {
 	// convex are replaced by their convex hull when the body is made.
 	struct PolygonCollider2DComponent
 	{
+		bool Enabled = true;
 		static constexpr size_t MaxPoints = 8; // b2_maxPolygonVertices
 
 		std::vector<glm::vec2> Points = { { -0.5f, -0.5f }, { 0.5f, -0.5f }, { 0.5f, 0.5f }, { -0.5f, 0.5f } };
@@ -414,6 +417,7 @@ namespace Lux {
 	// is built from a box and two circles on the body.
 	struct CapsuleCollider2DComponent
 	{
+		bool Enabled = true;
 		enum class Direction { Vertical = 0, Horizontal };
 
 		glm::vec2 Offset = { 0.0f, 0.0f };
@@ -438,6 +442,7 @@ namespace Lux {
 	// no mass: it belongs on a static or kinematic body. Points are in local space, scaled by the entity's X/Y scale.
 	struct EdgeCollider2DComponent
 	{
+		bool Enabled = true;
 		std::vector<glm::vec2> Points = { { -1.0f, 0.0f }, { 1.0f, 0.0f } };
 		bool Loop = false; // joins the last point to the first (needs three or more)
 		glm::vec2 Offset = { 0.0f, 0.0f };
@@ -541,6 +546,7 @@ namespace Lux {
 
 	struct BoxColliderComponent
 	{
+		bool Enabled = true;
 		glm::vec3 HalfSize = { 0.5f, 0.5f, 0.5f };
 		glm::vec3 Offset = { 0.0f, 0.0f, 0.0f };
 		ColliderMaterial Material;
@@ -551,6 +557,7 @@ namespace Lux {
 
 	struct SphereColliderComponent
 	{
+		bool Enabled = true;
 		float Radius = 0.5f;
 		glm::vec3 Offset = { 0.0f, 0.0f, 0.0f };
 		ColliderMaterial Material;
@@ -561,6 +568,7 @@ namespace Lux {
 
 	struct CapsuleColliderComponent
 	{
+		bool Enabled = true;
 		float Radius = 0.5f;
 		float HalfHeight = 0.5f;
 		glm::vec3 Offset = { 0.0f, 0.0f, 0.0f };
@@ -572,6 +580,7 @@ namespace Lux {
 
 	struct MeshColliderComponent
 	{
+		bool Enabled = true;
 		static constexpr uint32_t AllSubmeshes = UINT32_MAX;
 
 		AssetHandle ColliderAsset = 0;

@@ -1546,12 +1546,15 @@ namespace Lux {
 			if (solid(e))
 			{
 				const auto& box = m_Registry.get<BoxColliderComponent>(e);
-				add(e, Particles::Collider::Box(world(e), box.Offset, box.HalfSize), kMax);
+				if (box.Enabled)
+					add(e, Particles::Collider::Box(world(e), box.Offset, box.HalfSize), kMax);
 			}
 		for (auto e : m_Registry.view<SphereColliderComponent>())
 			if (solid(e))
 			{
 				const auto& sphere = m_Registry.get<SphereColliderComponent>(e);
+				if (!sphere.Enabled)
+					continue;
 				const glm::mat4 transform = world(e);
 				const float scale = std::max({ glm::length(glm::vec3(transform[0])), glm::length(glm::vec3(transform[1])), glm::length(glm::vec3(transform[2])) });
 				Particles::Collider collider = Particles::Collider::Capsule(transform, sphere.Offset, sphere.Radius, 0.0f);
@@ -1562,7 +1565,8 @@ namespace Lux {
 			if (solid(e))
 			{
 				const auto& capsule = m_Registry.get<CapsuleColliderComponent>(e);
-				add(e, Particles::Collider::Capsule(world(e), capsule.Offset, capsule.Radius, capsule.HalfHeight), kMax);
+				if (capsule.Enabled)
+					add(e, Particles::Collider::Capsule(world(e), capsule.Offset, capsule.Radius, capsule.HalfHeight), kMax);
 			}
 		m_ParticleColliders3D = static_cast<uint32_t>(colliders->size());
 
@@ -1571,7 +1575,7 @@ namespace Lux {
 		for (auto e : m_Registry.view<BoxCollider2DComponent>())
 		{
 			const auto& box = m_Registry.get<BoxCollider2DComponent>(e);
-			if (IsInactive(e) || box.IsTrigger || colliders->size() >= limit2D)
+			if (IsInactive(e) || !box.Enabled || box.IsTrigger || colliders->size() >= limit2D)
 				continue;
 			const glm::mat4 transform = world(e);
 			Particles::Collider collider = Particles::Collider::Box(transform, glm::vec3(0.0f), glm::vec3(box.Size, 1.0f));
@@ -1582,7 +1586,7 @@ namespace Lux {
 		for (auto e : m_Registry.view<CircleCollider2DComponent>())
 		{
 			const auto& circle = m_Registry.get<CircleCollider2DComponent>(e);
-			if (IsInactive(e) || circle.IsTrigger || colliders->size() >= limit2D)
+			if (IsInactive(e) || !circle.Enabled || circle.IsTrigger || colliders->size() >= limit2D)
 				continue;
 			const glm::mat4 transform = world(e);
 			Particles::Collider collider = Particles::Collider::Capsule(transform, glm::vec3(0.0f), 1.0f, 0.0f);
@@ -2812,6 +2816,8 @@ namespace Lux {
 		{
 			Entity entity{ handle, this };
 			const auto& collider = entity.GetComponent<MeshColliderComponent>();
+			if (!collider.Enabled)
+				continue;
 			if (collider.AcousticMotion == AcousticGeometryMode::Disabled)
 				continue;
 			AudioGeometryInput input;
