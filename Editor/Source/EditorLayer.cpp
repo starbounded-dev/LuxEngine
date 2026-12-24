@@ -1884,6 +1884,8 @@ namespace Lux {
 		add("Play", "Scene", "", [this] { OnScenePlay(); }, [this] { return m_SceneState == SceneState::Edit; });
 		add("Simulate Physics", "Scene", "", [this] { OnSceneSimulate(); }, [this] { return m_SceneState == SceneState::Edit; });
 		add("Stop", "Scene", "", [this] { OnSceneStop(); }, [this] { return m_SceneState != SceneState::Edit; });
+		add("Pause / Resume", "Scene", "F9", [this] { OnScenePause(); }, [this] { return m_SceneState != SceneState::Edit; });
+		add("Step One Frame", "Scene", "F10", [this] { OnSceneStepFrame(); }, [this] { return m_SceneState != SceneState::Edit && m_ActiveScene->IsPaused(); });
 
 		// View
 		add("Reset Window Layout", "View", "", [this] { m_Workspaces->RequestReset(); });
@@ -2458,7 +2460,7 @@ namespace Lux {
 
 	namespace
 	{
-		enum class ToolGlyph { Play, Simulate, Stop };
+		enum class ToolGlyph { Play, Simulate, Stop, Pause, Step };
 
 		void DrawToolGlyph(ImDrawList* dl, const ImVec2& mn, const ImVec2& mx, ToolGlyph glyph, ImU32 col)
 		{
@@ -2485,6 +2487,20 @@ namespace Lux {
 				dl->AddRectFilled(ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r), col, 1.0f);
 				break;
 			}
+			case ToolGlyph::Pause:
+			{
+				const float hh = s * 0.25f, w = s * 0.12f, gap = s * 0.07f;
+				dl->AddRectFilled(ImVec2(c.x - gap - w, c.y - hh), ImVec2(c.x - gap, c.y + hh), col, 1.0f);
+				dl->AddRectFilled(ImVec2(c.x + gap, c.y - hh), ImVec2(c.x + gap + w, c.y + hh), col, 1.0f);
+				break;
+			}
+			case ToolGlyph::Step:
+			{
+				const float hh = s * 0.25f, hw = s * 0.18f;
+				dl->AddTriangleFilled(ImVec2(c.x - hw, c.y - hh), ImVec2(c.x - hw, c.y + hh), ImVec2(c.x + hw * 0.8f, c.y), col);
+				dl->AddRectFilled(ImVec2(c.x + hw * 0.8f, c.y - hh), ImVec2(c.x + hw * 1.4f, c.y + hh), col);
+				break;
+			}
 			}
 		}
 	}
@@ -2498,7 +2514,8 @@ namespace Lux {
 		const float transportSpacing = 2.0f * scale;
 		const float hitPadding = 4.0f * scale;
 		const float availableWidth = maximumX - minimumX - hitPadding * 2.0f;
-		const float totalWidth = buttonSize.x * 3.0f + transportSpacing * 2.0f;
+		const float buttons = m_SceneState == SceneState::Edit ? 3.0f : 5.0f; // Pause and Step only while running
+		const float totalWidth = buttonSize.x * buttons + transportSpacing * (buttons - 1.0f);
 		if (availableWidth < totalWidth)
 			return;
 
@@ -2555,6 +2572,20 @@ namespace Lux {
 			editing ? Colors::Theme::textDarker : Colors::Theme::text,
 			editing ? Colors::Theme::textDarker : Colors::Theme::textBrighter,
 			false, [this]() { if (m_SceneState != SceneState::Edit) OnSceneStop(); });
+		if (!editing)
+		{
+			const bool paused = m_ActiveScene->IsPaused();
+			ImGui::SameLine();
+			controlButton("##tb_pause", paused ? "Resume (F9)" : "Pause (F9)", ToolGlyph::Pause,
+				paused ? Colors::Theme::signal : Colors::Theme::text,
+				paused ? Colors::Theme::signal : Colors::Theme::textBrighter,
+				paused, [this]() { OnScenePause(); });
+			ImGui::SameLine();
+			controlButton("##tb_step", "Step one frame (F10)", ToolGlyph::Step,
+				paused ? Colors::Theme::text : Colors::Theme::textDarker,
+				paused ? Colors::Theme::textBrighter : Colors::Theme::textDarker,
+				false, [this]() { OnSceneStepFrame(); });
+		}
 		ImGui::PopStyleVar();
 	}
 
@@ -3327,6 +3358,8 @@ namespace Lux {
 			break;
 		case Key::D: if (control) OnDuplicateEntity(); break;
 		case Key::F1: OpenHelpTopic(HelpPanel::HomeTopic); break;
+		case Key::F9: OnScenePause(); break;
+		case Key::F10: OnSceneStepFrame(); break;
 		case Key::B: if (control) ToggleEntityBookmark(); break;
 
 		// Undo/redo. Skipped while a text field is active so ImGui's own in-field undo keeps Ctrl+Z.
@@ -7228,10 +7261,14 @@ namespace Lux {
 
 	void EditorLayer::OnScenePause()
 	{
-		if (m_SceneState == SceneState::Edit)
-			return;
+		if (m_SceneState != SceneState::Edit)
+			m_ActiveScene->SetPaused(!m_ActiveScene->IsPaused());
+	}
 
-		m_ActiveScene->SetPaused(true);
+	void EditorLayer::OnSceneStepFrame()
+	{
+		if (m_SceneState != SceneState::Edit && m_ActiveScene->IsPaused())
+			m_ActiveScene->Step(1);
 	}
 
 	void EditorLayer::OnDuplicateEntity()

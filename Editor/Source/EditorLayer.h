@@ -236,7 +236,8 @@ namespace Lux
 		void OnScenePlay();
 		void OnSceneSimulate();
 		void OnSceneStop();
-		void OnScenePause();
+		void OnScenePause();   // toggles
+		void OnSceneStepFrame();
 		void ResetRendererDebugViews();
 		void SyncEditorDebugViewsFromRenderer();
 		void SuspendRendererDebugViewsForPlay();
