@@ -180,3 +180,9 @@ This is how double-clicking a `.luxscene` opens it and a `.cs` opens Beam (`Edit
 Type icons come from `EditorResources` textures (`FolderIcon`, `FileIcon`, `FBXFileIcon`, …, see
 [Theme, Fonts & Icons](Theme-Fonts-Icons.md#editorresources-textures)); live thumbnails come from the
 `ThumbnailCache` (`Editor/Source/Panels/ThumbnailCache.{h,cpp}`), fetched via `GetItemThumbnail`.
+
+## Prefabs
+
+- **Make one:** select entities in the scene, then **Edit > Create Prefab from Selection**.
+- **Edit one on its own (prefab edit mode):** double-click the prefab asset, right-click it and choose **Open Prefab**, or select an instance and press **Open Prefab** in its Prefab section in Properties.
+- A banner at the top names the prefab. **Save & Return** writes it and updates the instances; **Discard & Return** goes back unchanged.

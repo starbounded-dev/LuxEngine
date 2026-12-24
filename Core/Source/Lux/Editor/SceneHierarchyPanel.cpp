@@ -2818,6 +2818,13 @@ namespace Lux {
 				}
 				ImGui::SameLine();
 				ImGui::TextUnformatted(prefabName.c_str());
+				if (validPrefab && m_OpenPrefabCallback && m_SelectionContext == SelectionContext::Scene)
+				{
+					ImGui::SameLine();
+					if (ImGui::SmallButton("Open Prefab"))
+						m_OpenPrefabCallback(firstComponent.PrefabID);
+					ImGui::SetItemTooltip("Edit the prefab on its own. Save & Return updates every instance.");
+				}
 
 				Ref<Prefab> prefab = validPrefab ? AssetManager::GetAsset<Prefab>(firstComponent.PrefabID) : nullptr;
 				Entity sourceEntity = prefab ? prefab->GetScene()->TryGetEntityWithUUID(firstComponent.EntityID) : Entity{};

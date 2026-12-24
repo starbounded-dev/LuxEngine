@@ -125,7 +125,8 @@ The transform gizmo is **ImGuizmo**, driven by `EditorLayer::m_GizmoType`:
 
 **Snapping:** `m_UseGizmoSnap` with `m_TranslationSnapValue` (0.5) and `m_RotationSnapValue` (45°);
 hold **Ctrl** while dragging to snap (`EditorLayer.cpp:773`). The gizmo operates on the selected
-entity's transform and is rendered inside the viewport image rect.
+entity's transform and is rendered inside the viewport image rect. With several entities
+selected, the gizmo sits on the first one and the others follow it.
 
 ---
 

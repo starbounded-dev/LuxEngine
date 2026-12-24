@@ -395,6 +395,10 @@ namespace Lux {
 			actionResult.Set(ContentBrowserAction::Duplicate, true);
 
 		if (m_Type == ItemType::Asset && AssetManager::GetAssetType(m_ID) == AssetType::Prefab
+			&& ImGui::MenuItem("Open Prefab", "Double-click"))
+			actionResult.Set(ContentBrowserAction::Activated, true);
+
+		if (m_Type == ItemType::Asset && AssetManager::GetAssetType(m_ID) == AssetType::Prefab
 			&& ImGui::MenuItem("Create Variant"))
 			actionResult.Set(ContentBrowserAction::CreateVariant, true);
 

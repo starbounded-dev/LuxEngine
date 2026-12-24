@@ -1,5 +1,8 @@
 # The Editor at a Glance
 
+The **start screen** creates or opens a project, lists recent ones, opens a sample game (Coin Run,
+Pixel Hop or Sound Tour) and opens this manual. **Help → Splash Screen** brings it back.
+
 The editor is made of dockable panels. Use **View → Workspaces** or **Ctrl+1–9** to switch between
 **Layout**, **Shading**, **Audio**, **Scripting**, **Debugging** and your personal layouts, in menu order.
 There is no workspace bar above the panels. The first five shortcuts select the default layouts
