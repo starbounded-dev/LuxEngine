@@ -255,6 +255,55 @@ namespace Lux
 			set { InternalCalls.ParticleSystemComponent_SetStartColor(Entity.ID, &value); }
 		}
 
+		/// <summary>Part of the speed kept by a bounce, 0 to 1.</summary>
+		public float Bounce
+		{
+			get => InternalCalls.ParticleSystemComponent_GetBounce(Entity.ID);
+			set => InternalCalls.ParticleSystemComponent_SetBounce(Entity.ID, value);
+		}
+
+		/// <summary>How much a surface slows a sliding particle, 0 to 1.</summary>
+		public float Friction
+		{
+			get => InternalCalls.ParticleSystemComponent_GetFriction(Entity.ID);
+			set => InternalCalls.ParticleSystemComponent_SetFriction(Entity.ID, value);
+		}
+
+		/// <summary>A heavier particle is moved less by drag, wind and attraction.</summary>
+		public float Mass
+		{
+			get => InternalCalls.ParticleSystemComponent_GetMass(Entity.ID);
+			set => InternalCalls.ParticleSystemComponent_SetMass(Entity.ID, value);
+		}
+
+		/// <summary>Force towards the attractor; negative pushes away.</summary>
+		public float Attraction
+		{
+			get => InternalCalls.ParticleSystemComponent_GetAttraction(Entity.ID);
+			set => InternalCalls.ParticleSystemComponent_SetAttraction(Entity.ID, value);
+		}
+
+		/// <summary>The air's velocity in world space, felt through drag.</summary>
+		public Vector3 Wind
+		{
+			get { Vector3 v; InternalCalls.ParticleSystemComponent_GetWind(Entity.ID, &v); return v; }
+			set { InternalCalls.ParticleSystemComponent_SetWind(Entity.ID, &value); }
+		}
+
+		/// <summary>Where the attractor is, from the emitter, in world axes.</summary>
+		public Vector3 AttractorOffset
+		{
+			get { Vector3 v; InternalCalls.ParticleSystemComponent_GetAttractorOffset(Entity.ID, &v); return v; }
+			set { InternalCalls.ParticleSystemComponent_SetAttractorOffset(Entity.ID, &value); }
+		}
+
+		/// <summary>Whether particles bounce off colliders (and, for 3D particles, off what the camera sees).</summary>
+		public bool Collision
+		{
+			get => InternalCalls.ParticleSystemComponent_GetCollision(Entity.ID);
+			set => InternalCalls.ParticleSystemComponent_SetCollision(Entity.ID, value);
+		}
+
 		/// <summary>The most particles alive at once; releases past it are dropped. Changing it starts a 3D system over.</summary>
 		public int MaxParticles
 		{

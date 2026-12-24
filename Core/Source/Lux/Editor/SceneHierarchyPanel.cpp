@@ -4398,8 +4398,13 @@ namespace Lux {
 				ImGuiEx::BeginPropertyGrid();
 				changed |= ImGuiEx::Property("Gravity", s.Gravity, 0.05f, -1000.0f, 1000.0f, "Units per second squared. A negative Y falls; a positive one rises, like smoke.");
 				changed |= ImGuiEx::Property("Drag", s.Drag, 0.01f, 0.0f, 60.0f);
-				changed |= ImGuiEx::Property("Collision", s.Collision, "3D particles bounce off the surfaces the camera sees. Surfaces out of view do not collide.");
+				changed |= ImGuiEx::Property("Wind", s.Wind, 0.05f, -1000.0f, 1000.0f, "The air's velocity in world space. Particles feel it through Drag.");
+				changed |= ImGuiEx::Property("Attraction", s.Attraction, 0.1f, -1000.0f, 1000.0f, "Force towards the attractor. Negative pushes away.");
+				changed |= ImGuiEx::Property("Attractor Offset", s.AttractorOffset, 0.05f, -1000.0f, 1000.0f, "Where the attractor is, from the emitter, in world axes.");
+				changed |= ImGuiEx::Property("Mass", s.Mass, 0.05f, 0.01f, 1000.0f, "A heavier particle is moved less by drag, wind and attraction. Gravity is the same for all.");
+				changed |= ImGuiEx::Property("Collision", s.Collision, "Particles bounce off box, sphere and capsule colliders (2D systems off 2D colliders). 3D particles also bounce off what the camera sees.");
 				changed |= ImGuiEx::Property("Bounce", s.Bounce, 0.01f, 0.0f, 1.0f, "Part of the speed a particle keeps when it bounces.");
+				changed |= ImGuiEx::Property("Friction", s.Friction, 0.01f, 0.0f, 1.0f, "How much a surface slows a particle sliding on it.");
 				changed |= ImGuiEx::Property("World Space", s.WorldSpace, "On: particles stay where they were released when the entity moves. Off: they follow it.");
 				ImGuiEx::EndPropertyGrid();
 

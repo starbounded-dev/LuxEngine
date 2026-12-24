@@ -185,7 +185,7 @@ namespace Lux::Particles
 			}
 		}
 
-		void StepOnce(State& state, const Settings& s, const glm::mat4& emitter)
+		void StepOnce(State& state, const Settings& s, const glm::mat4& emitter, std::span<const Collider> colliders)
 		{
 			constexpr float dt = FixedStep;
 
@@ -208,13 +208,37 @@ namespace Lux::Particles
 			}
 
 			// Move.
-			const float dragScale = std::max(0.0f, 1.0f - s.Drag * dt);
+			// Forces are in world space; a local system moves in the emitter's. Gravity stays in the system's own space.
+			const float mass = std::max(s.Mass, 0.001f);
+			const float dragScale = std::max(0.0f, 1.0f - s.Drag / mass * dt);
+			const glm::mat4 toSim = s.WorldSpace ? glm::mat4(1.0f) : glm::inverse(emitter);
+			const glm::vec3 wind = glm::mat3(toSim) * s.Wind;
+			const glm::vec3 attractor = glm::vec3(toSim * glm::vec4(glm::vec3(emitter[3]) + s.AttractorOffset, 1.0f));
 			for (size_t i = 0; i < state.Age.size(); i++)
 			{
 				const float t = SafeRatio(state.Age[i], state.Lifetime[i]);
-				state.Velocity[i] = state.Velocity[i] * dragScale + s.Gravity * dt;
-				state.Position[i] += state.Velocity[i] * (s.SpeedOverLife.Evaluate(t) * dt);
+				glm::vec3& velocity = state.Velocity[i];
+				glm::vec3& position = state.Position[i];
+				velocity = wind + (velocity - wind) * dragScale + s.Gravity * dt;
+				if (s.Attraction != 0.0f)
+				{
+					const glm::vec3 to = attractor - position;
+					const float distance = glm::length(to);
+					if (distance > 1e-4f)
+						velocity += to / distance * (s.Attraction / mass * dt);
+				}
+				position += velocity * (s.SpeedOverLife.Evaluate(t) * dt);
 				state.Rotation[i] += state.AngularVelocity[i] * dt;
+
+				if (!s.Collision || colliders.empty())
+					continue;
+				glm::vec3 p = s.WorldSpace ? position : glm::vec3(emitter * glm::vec4(position, 1.0f));
+				glm::vec3 v = s.WorldSpace ? velocity : glm::mat3(emitter) * velocity;
+				const float radius = state.StartSize[i] * 0.5f;
+				for (const Collider& collider : colliders)
+					Collide(collider, radius, s.Bounce, s.Friction, p, v);
+				position = s.WorldSpace ? p : glm::vec3(toSim * glm::vec4(p, 1.0f));
+				velocity = s.WorldSpace ? v : glm::mat3(toSim) * v;
 			}
 
 			// Release.
@@ -381,7 +405,8 @@ namespace Lux::Particles
 		return Looping == o.Looping && Duration == o.Duration && Prewarm == o.Prewarm && Rate == o.Rate && MaxParticles == o.MaxParticles
 			&& Lifetime == o.Lifetime && Speed == o.Speed && Size == o.Size && Rotation == o.Rotation && AngularVelocity == o.AngularVelocity
 			&& EmitShape == o.EmitShape && ConeAngle == o.ConeAngle && Radius == o.Radius && BoxSize == o.BoxSize && Gravity == o.Gravity
-			&& Drag == o.Drag && Collision == o.Collision && Bounce == o.Bounce && WorldSpace == o.WorldSpace && StartColor == o.StartColor && ColorOverLife == o.ColorOverLife
+			&& Drag == o.Drag && Collision == o.Collision && Bounce == o.Bounce && Friction == o.Friction && Mass == o.Mass
+			&& Wind == o.Wind && Attraction == o.Attraction && AttractorOffset == o.AttractorOffset && WorldSpace == o.WorldSpace && StartColor == o.StartColor && ColorOverLife == o.ColorOverLife
 			&& SizeOverLife == o.SizeOverLife && SpeedOverLife == o.SpeedOverLife && TilesX == o.TilesX && TilesY == o.TilesY && Frames == o.Frames
 			&& FrameCycles == o.FrameCycles && BlendMode == o.BlendMode && SoftDistance == o.SoftDistance && Mode == o.Mode;
 	}
@@ -397,6 +422,106 @@ namespace Lux::Particles
 	{
 		ColorRG = glm::packHalf2x16({ color.r, color.g });
 		ColorBA = glm::packHalf2x16({ color.b, color.a });
+	}
+
+	// ---- Colliders ----------------------------------------------------------------------------------------------------
+
+	namespace
+	{
+		Collider Oriented(const glm::mat4& world, const glm::vec3& offset, glm::vec3& outScale)
+		{
+			const glm::mat3 rotation = RotationOf(world);
+			outScale = { glm::length(glm::vec3(world[0])), glm::length(glm::vec3(world[1])), glm::length(glm::vec3(world[2])) };
+			Collider collider;
+			collider.Center = glm::vec4(glm::vec3(world[3]) + rotation * (offset * outScale), 0.0f);
+			collider.AxisX = glm::vec4(rotation[0], 0.0f);
+			collider.AxisY = glm::vec4(rotation[1], 0.0f);
+			collider.AxisZ = glm::vec4(rotation[2], 0.0f);
+			return collider;
+		}
+	}
+
+	Collider Collider::Box(const glm::mat4& world, const glm::vec3& offset, const glm::vec3& halfSize)
+	{
+		glm::vec3 scale;
+		Collider collider = Oriented(world, offset, scale);
+		const glm::vec3 half = halfSize * scale;
+		collider.AxisX.w = half.x;
+		collider.AxisY.w = half.y;
+		collider.AxisZ.w = half.z;
+		collider.VelocityBound.w = glm::length(half);
+		return collider;
+	}
+
+	Collider Collider::Capsule(const glm::mat4& world, const glm::vec3& offset, float radius, float halfHeight)
+	{
+		glm::vec3 scale;
+		Collider collider = Oriented(world, offset, scale);
+		collider.Center.w = 1.0f;
+		collider.AxisX.w = radius * std::max(scale.x, scale.z);
+		collider.AxisY.w = halfHeight * scale.y;
+		collider.VelocityBound.w = collider.AxisX.w + collider.AxisY.w;
+		return collider;
+	}
+
+	// ParticleSimulate.glsl has the same function: edit both together.
+	// shortcut: discrete contacts, so a particle crossing more than a thin wall in one 1/60 s step goes through it; sweep if that shows.
+	void Collide(const Collider& c, float radius, float bounce, float friction, glm::vec3& position, glm::vec3& velocity)
+	{
+		const glm::vec3 d = position - glm::vec3(c.Center);
+		const float reach = c.VelocityBound.w + radius;
+		if (glm::dot(d, d) > reach * reach)
+			return;
+
+		glm::vec3 normal;
+		float depth;
+		if (c.Center.w < 0.5f)
+		{
+			const glm::vec3 half(c.AxisX.w, c.AxisY.w, c.AxisZ.w);
+			const glm::vec3 local(glm::dot(d, glm::vec3(c.AxisX)), glm::dot(d, glm::vec3(c.AxisY)), glm::dot(d, glm::vec3(c.AxisZ)));
+			const glm::vec3 outside = local - glm::clamp(local, -half, half);
+			const float distance = glm::length(outside);
+			glm::vec3 n(0.0f);
+			if (distance > 1e-6f)
+			{
+				if (distance >= radius)
+					return;
+				n = outside / distance;
+				depth = radius - distance;
+			}
+			else
+			{
+				// The center is inside: leave by the nearest face.
+				const glm::vec3 face = half - glm::abs(local);
+				const int axis = face.x < face.y ? (face.x < face.z ? 0 : 2) : (face.y < face.z ? 1 : 2);
+				n[axis] = local[axis] < 0.0f ? -1.0f : 1.0f;
+				depth = face[axis] + radius;
+			}
+			normal = glm::vec3(c.AxisX) * n.x + glm::vec3(c.AxisY) * n.y + glm::vec3(c.AxisZ) * n.z;
+		}
+		else
+		{
+			const glm::vec3 axis(c.AxisY);
+			const glm::vec3 away = d - axis * glm::clamp(glm::dot(d, axis), -c.AxisY.w, c.AxisY.w);
+			const float distance = glm::length(away);
+			const float surface = c.AxisX.w + radius;
+			if (distance >= surface)
+				return;
+			normal = distance > 1e-6f ? away / distance : axis;
+			depth = surface - distance;
+		}
+
+		position += normal * depth;
+		const glm::vec3 body(c.VelocityBound);
+		glm::vec3 relative = velocity - body;
+		const float into = glm::dot(relative, normal);
+		if (into >= 0.0f)
+			return;
+		glm::vec3 slide = relative - normal * into;
+		const float speed = glm::length(slide);
+		if (speed > 1e-6f)
+			slide *= std::max(0.0f, 1.0f - friction * (1.0f + bounce) * -into / speed);
+		velocity = slide - normal * (into * bounce) + body;
 	}
 
 	// ---- Simulation ---------------------------------------------------------------------------------------------------
@@ -429,16 +554,16 @@ namespace Lux::Particles
 		state.Started = false;
 	}
 
-	void Prewarm(State& state, const Settings& settings, const glm::mat4& emitter)
+	void Prewarm(State& state, const Settings& settings, const glm::mat4& emitter, std::span<const Collider> colliders)
 	{
 		if (!settings.Looping || settings.Duration <= 0.0f)
 			return;
 		const uint32_t steps = std::min<uint32_t>(static_cast<uint32_t>(std::ceil(settings.Duration / FixedStep)), 1800);
 		for (uint32_t i = 0; i < steps; i++)
-			StepOnce(state, settings, emitter);
+			StepOnce(state, settings, emitter, colliders);
 	}
 
-	void Step(State& state, const Settings& settings, const glm::mat4& emitter, float dt, bool gpu)
+	void Step(State& state, const Settings& settings, const glm::mat4& emitter, float dt, bool gpu, std::span<const Collider> colliders)
 	{
 		const uint32_t capacity = gpu ? RingCapacity(settings) : 0u;
 		// Another ring size cannot keep the live particles (their positions are on the GPU): the system starts over.
@@ -460,7 +585,7 @@ namespace Lux::Particles
 		{
 			state.Started = true;
 			if (settings.Prewarm)
-				Prewarm(state, settings, emitter);
+				Prewarm(state, settings, emitter, colliders);
 		}
 		if (!state.Playing)
 			return;
@@ -469,7 +594,7 @@ namespace Lux::Particles
 		while (state.StepRemainder >= FixedStep)
 		{
 			state.StepRemainder -= FixedStep;
-			StepOnce(state, settings, emitter);
+			StepOnce(state, settings, emitter, colliders);
 		}
 	}
 
@@ -520,6 +645,9 @@ namespace Lux::Particles
 			header[24 + i] = transform[i];
 			header[28 + i] = inverse[i];
 		}
+		header[32] = { s.Wind, std::max(s.Mass, 0.001f) };
+		header[33] = { glm::vec3(emitter[3]) + s.AttractorOffset, s.Attraction };
+		header[34] = { s.Friction, 0.0f, 0.0f, 0.0f }; // y, z: the colliders' first and count, set by the scene
 		return header;
 	}
 

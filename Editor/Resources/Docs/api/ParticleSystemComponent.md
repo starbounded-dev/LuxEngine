@@ -8,16 +8,23 @@ Releases many small quads (smoke, sparks, dust) from this entity: play it, stop 
 
 | Name | Type | Access | Description |
 |---|---|---|---|
+| `Attraction` | `float` | get, set | Force towards the attractor; negative pushes away. |
+| `AttractorOffset` | `Vector3` | get, set | Where the attractor is, from the emitter, in world axes. |
+| `Bounce` | `float` | get, set | Part of the speed kept by a bounce, 0 to 1. |
+| `Collision` | `bool` | get, set | Whether particles bounce off colliders (and, for 3D particles, off what the camera sees). |
 | `EmissionRate` | `float` | get, set | Particles released per second. |
+| `Friction` | `float` | get, set | How much a surface slows a sliding particle, 0 to 1. |
 | `Gravity` | `Vector3` | get, set | Acceleration in units per second squared. |
 | `IsPlaying` | `bool` | get | True while the system is releasing particles or has some in the air, and is not paused. |
 | `Lifetime` | `Vector2` | get, set | Seconds a particle lives, as (min, max); each takes a random value in between. Changing it starts a 3D system over. |
 | `Looping` | `bool` | get, set | Whether the system starts over when its duration ends. |
+| `Mass` | `float` | get, set | A heavier particle is moved less by drag, wind and attraction. |
 | `MaxParticles` | `int` | get, set | The most particles alive at once; releases past it are dropped. Changing it starts a 3D system over. |
 | `ParticleCount` | `int` | get | How many particles are alive. |
 | `Size` | `Vector2` | get, set | Start size in units, as (min, max). |
 | `Speed` | `Vector2` | get, set | Start speed in units per second, as (min, max). |
 | `StartColor` | `Vector4` | get, set | Color (RGBA) multiplied by the color over life; above 1 glows with Bloom. |
+| `Wind` | `Vector3` | get, set | The air's velocity in world space, felt through drag. |
 
 ## Methods
 

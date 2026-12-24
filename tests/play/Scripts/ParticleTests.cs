@@ -80,6 +80,10 @@ namespace PlayTest
 					particles.MaxParticles = 100000;
 					cleared &= particles.Lifetime.Y == 2.0f && particles.Speed.Y == 3.0f && particles.Size.X == 0.5f
 						&& particles.StartColor.X == 1.0f && particles.Gravity.Y == -1.0f && particles.MaxParticles == 20000;
+					particles.Collision = true;
+					particles.Friction = 2.0f; // clamped to 1
+					particles.Wind = new Vector3(1.0f, 0.0f, 0.0f);
+					cleared &= particles.Collision && particles.Friction == 1.0f && particles.Wind.X == 1.0f;
 					Report.Result("ParticleClear", cleared, $"Pause() holds {m_CountAtPause} particles, Clear() leaves {particles.ParticleCount} (expected 0), settings {particles.EmissionRate} / {particles.Looping}");
 					m_Phase = 4;
 					break;

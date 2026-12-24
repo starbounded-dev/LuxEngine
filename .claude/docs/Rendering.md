@@ -1305,7 +1305,7 @@ otherwise; the graph's structure hash follows the node. Things that are easy to 
 ---
 - **GPU simulation (every 3D system).** The CPU only spawns and counts (`Particles::Ring`): new launch records are
   uploaded, then `ParticleSimulate.glsl` advances each live slot by the fixed steps it lacks (gravity, drag, speed
-  curve, optional collision against this frame's depth buffer) and counting-sorts non-additive systems far to near.
+  curve, wind, attraction, collision against the scene's colliders (`Particles::Collider`, (set 1, binding 239), filled from `Scene::GatherParticleColliders`; `Particles::Collide` and `CollideWith` are the same function) and against this frame's depth buffer) and counting-sorts non-additive systems far to near.
   State, records and the sorted list are per renderer. Changing MaxParticles or
   lifetimes restarts the system; a ring over 80 000 slots (Max Particles x longest / shortest lifetime) falls back to the CPU. Collision only sees what is on screen.
 - **2D systems use the CPU arrays unless the project turns on "GPU 2D Particles".** Non-alpha CPU systems also draw in the "Particles-2D" pass (premultiplied blending, so one pipeline covers all three modes; its framebuffer is on the resize, recreate and repair lists). GPU systems use the same ring and

@@ -1,9 +1,9 @@
-// A GPU particle system's region: a 32-vec4 header (Particles::MakeGPUHeader), then 3 vec4 per ring slot.
+// A GPU particle system's region: a 36-vec4 header (Particles::MakeGPUHeader), then 3 vec4 per ring slot.
 // Records holds what the CPU writes; ParticleSimulate.glsl keeps each slot's moving state at the same index.
 #ifndef PARTICLE_RECORDS_GLSLH
 #define PARTICLE_RECORDS_GLSLH
 
-const uint PARTICLE_HEADER = 32u;
+const uint PARTICLE_HEADER = 36u;
 
 layout(std430, set = 1, binding = 230) readonly buffer ParticleRecords
 {

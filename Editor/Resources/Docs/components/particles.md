@@ -22,13 +22,16 @@ A very large 3D system whose lifetimes are far apart (Max Particles times longes
 
 ## Motion
 
-**Gravity** is in units per second squared (a positive Y rises, like smoke). **Drag** slows particles down. With **World Space** on, particles stay where they were released when the entity moves; off, they travel with it.
+**Gravity** is in units per second squared (a positive Y rises, like smoke). **Drag** slows particles down, towards the **Wind** when there is one. **Attraction** pulls particles towards a point set by **Attractor Offset** (negative pushes them away). **Mass** makes drag, wind and attraction move a particle less. With **World Space** on, particles stay where they were released when the entity moves; off, they travel with it.
 
 ## Collision
 
-Turn on **Collision** to make 3D particles bounce off surfaces. **Bounce** is how much speed they keep: 0 stops them dead against the surface, 1 keeps it all.
+Turn on **Collision** to make particles bounce. **Bounce** is how much speed they keep (0 stops them against the surface, 1 keeps it all) and **Friction** slows the ones sliding on it.
 
-The GPU collides particles against the picture on screen, so only surfaces the camera sees stop them. A particle falls through what is off screen or hidden behind something else. 2D particles do not collide.
+- **Colliders**: box, sphere and capsule colliders stop particles everywhere, on screen or not, and a moving rigid body pushes them. 2D systems use 2D box and circle colliders. Up to 128 colliders.
+- **What the camera sees**: 3D particles also bounce off visible surfaces, which covers mesh colliders and scenery without a collider.
+
+Particles do not push objects back. A very fast particle can cross a very thin wall.
 
 ## Over life
 
@@ -65,6 +68,8 @@ sparks.EmissionRate = 80; // particles per second
 sparks.StartColor = new Vector4(4, 2, 0.5f, 1);
 sparks.Speed = new Vector2(2, 5);   // (min, max), like Size and Lifetime
 sparks.Gravity = new Vector3(0, -3, 0);
+sparks.Collision = true;
+sparks.Wind = new Vector3(2, 0, 0);
 ```
 
 `IsPlaying` is true while the system releases particles or has some in the air, and is not paused. `ParticleCount` is how many are alive. With **Play On Awake** off, nothing is released until `Play()`, but `Emit` works at once. A one-shot system that has ended starts again with `Play()`. See the API reference for [ParticleSystemComponent](../api/ParticleSystemComponent).

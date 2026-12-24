@@ -715,6 +715,20 @@ namespace Lux {
 	static void ParticleSystemComponent_GetGravity(uint64_t entityID, glm::vec3* out)  { *out = ParticleSettingsOf(entityID).Gravity; }
 	static void ParticleSystemComponent_SetGravity(uint64_t entityID, glm::vec3* in)   { if (std::isfinite(in->x) && std::isfinite(in->y) && std::isfinite(in->z)) ParticleSettingsOf(entityID).Gravity = *in; }
 	static int32_t ParticleSystemComponent_GetMaxParticles(uint64_t entityID)          { return static_cast<int32_t>(ParticleSettingsOf(entityID).MaxParticles); }
+	static float ParticleSystemComponent_GetBounce(uint64_t entityID)            { return ParticleSettingsOf(entityID).Bounce; }
+	static void ParticleSystemComponent_SetBounce(uint64_t entityID, float value) { if (std::isfinite(value)) ParticleSettingsOf(entityID).Bounce = std::clamp(value, 0.0f, 1.0f); }
+	static float ParticleSystemComponent_GetFriction(uint64_t entityID)            { return ParticleSettingsOf(entityID).Friction; }
+	static void ParticleSystemComponent_SetFriction(uint64_t entityID, float value) { if (std::isfinite(value)) ParticleSettingsOf(entityID).Friction = std::clamp(value, 0.0f, 1.0f); }
+	static float ParticleSystemComponent_GetMass(uint64_t entityID)            { return ParticleSettingsOf(entityID).Mass; }
+	static void ParticleSystemComponent_SetMass(uint64_t entityID, float value) { if (std::isfinite(value)) ParticleSettingsOf(entityID).Mass = std::clamp(value, 0.01f, 1000.0f); }
+	static float ParticleSystemComponent_GetAttraction(uint64_t entityID)            { return ParticleSettingsOf(entityID).Attraction; }
+	static void ParticleSystemComponent_SetAttraction(uint64_t entityID, float value) { if (std::isfinite(value)) ParticleSettingsOf(entityID).Attraction = std::clamp(value, -1000.0f, 1000.0f); }
+	static void ParticleSystemComponent_GetWind(uint64_t entityID, glm::vec3* out) { *out = ParticleSettingsOf(entityID).Wind; }
+	static void ParticleSystemComponent_SetWind(uint64_t entityID, glm::vec3* in)  { if (std::isfinite(in->x) && std::isfinite(in->y) && std::isfinite(in->z)) ParticleSettingsOf(entityID).Wind = *in; }
+	static void ParticleSystemComponent_GetAttractorOffset(uint64_t entityID, glm::vec3* out) { *out = ParticleSettingsOf(entityID).AttractorOffset; }
+	static void ParticleSystemComponent_SetAttractorOffset(uint64_t entityID, glm::vec3* in)  { if (std::isfinite(in->x) && std::isfinite(in->y) && std::isfinite(in->z)) ParticleSettingsOf(entityID).AttractorOffset = *in; }
+	static Coral::Bool32 ParticleSystemComponent_GetCollision(uint64_t entityID)    { return ParticleSettingsOf(entityID).Collision; }
+	static void ParticleSystemComponent_SetCollision(uint64_t entityID, Coral::Bool32 value) { ParticleSettingsOf(entityID).Collision = value; }
 	static void ParticleSystemComponent_SetMaxParticles(uint64_t entityID, int32_t count)
 	{
 		ParticleSettingsOf(entityID).MaxParticles = static_cast<uint32_t>(std::clamp(count, 1, static_cast<int32_t>(Particles::Settings::HardMaxParticles)));
@@ -1605,6 +1619,20 @@ namespace Lux {
 		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_SetStartColor);
 		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_GetGravity);
 		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_SetGravity);
+		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_GetBounce);
+		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_SetBounce);
+		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_GetFriction);
+		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_SetFriction);
+		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_GetMass);
+		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_SetMass);
+		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_GetAttraction);
+		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_SetAttraction);
+		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_GetWind);
+		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_SetWind);
+		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_GetAttractorOffset);
+		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_SetAttractorOffset);
+		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_GetCollision);
+		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_SetCollision);
 		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_GetMaxParticles);
 		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_SetMaxParticles);
 		LUX_ADD_ENTITY_CALL(SpriteAnimatorComponent_Play);

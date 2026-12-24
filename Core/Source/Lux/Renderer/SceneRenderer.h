@@ -898,6 +898,7 @@ namespace Lux {
 		// Overlay: a 2D system, drawn by DrawOverlayParticles inside the 2D pass instead of with the 3D ones.
 		// Returns the draw's index, or -1 when it was not accepted.
 		int32_t SubmitParticles(const SceneRendererParticleBatch& batch, bool overlay = false);
+		void SetParticleColliders(std::shared_ptr<const std::vector<Particles::Collider>> colliders) { m_ParticleColliders = std::move(colliders); }
 		// Records one overlay draw into the 2D renderer's command buffer, over the composite target.
 		void DrawOverlayParticles(const Ref<RenderCommandBuffer>& commandBuffer, int32_t draw, const glm::mat4& viewProjection, const glm::mat4& view);
 
@@ -2497,6 +2498,10 @@ namespace Lux {
 		Ref<StorageBuffer> m_ParticleState;
 		Ref<StorageBuffer> m_ParticleSorted;
 		Ref<StorageBuffer> m_ParticleHistogram;
+		// A count, then the frame's Particles::Collider list (3D then 2D).
+		static constexpr uint32_t c_MaxParticleColliders = 256;
+		Ref<StorageBuffer> m_ParticleColliderBuffer;
+		std::shared_ptr<const std::vector<Particles::Collider>> m_ParticleColliders;
 		Ref<ComputePass> m_ParticleSimulatePass;
 		uint32_t m_ParticleSortedCursor = 0;
 		uint32_t m_ParticleSortedSystems = 0;

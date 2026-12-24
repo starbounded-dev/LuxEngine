@@ -2506,6 +2506,12 @@ namespace {
 		s.FrameCycles = 2.0f;
 		s.BlendMode = Blend::Additive;
 		s.SoftDistance = 1.25f;
+		s.Collision = true;
+		s.Friction = 0.3f;
+		s.Mass = 2.0f;
+		s.Wind = { 1.0f, 0.0f, -2.0f };
+		s.Attraction = -3.0f;
+		s.AttractorOffset = { 0.0f, 2.0f, 0.0f };
 
 		// Every setting survives a save, a copy and a duplicate.
 		const Settings expected = s;
@@ -2592,6 +2598,58 @@ namespace {
 			State large = MakeState(1);
 			Step(large, spread, glm::mat4(1.0f), 1.0f / 60.0f, true);
 			Check(small.GPU && !large.GPU, "particles: a wide lifetime spread uses the GPU ring unless the ring would be too large");
+		}
+
+		// Physics: colliders, friction, wind, attraction, and the scene's gathering of them.
+		{
+			const Collider floor = Collider::Box(glm::mat4(1.0f), { 0.0f, -0.5f, 0.0f }, { 5.0f, 0.5f, 5.0f }); // top at y 0
+			glm::vec3 p(0.0f, 0.05f, 0.0f), v(2.0f, -4.0f, 0.0f);
+			Collide(floor, 0.1f, 0.5f, 0.0f, p, v);
+			Check(Near(p.y, 0.1f) && Near(v.y, 2.0f) && Near(v.x, 2.0f), "particles: a floor pushes a particle out and bounces it");
+			v = { 2.0f, -4.0f, 0.0f };
+			p = { 0.0f, -0.4f, 0.0f };
+			Collide(floor, 0.1f, 0.0f, 0.25f, p, v);
+			Check(Near(p.y, 0.1f) && Near(v.y, 0.0f) && Near(v.x, 1.0f), "particles: friction slows the slide, a center inside leaves by the nearest face");
+			Collider ball = Collider::Capsule(glm::mat4(1.0f), glm::vec3(0.0f), 1.0f, 0.0f);
+			ball.VelocityBound = { 0.0f, 3.0f, 0.0f, 1.0f };
+			p = { 0.0f, 1.05f, 0.0f };
+			v = glm::vec3(0.0f);
+			Collide(ball, 0.1f, 0.0f, 0.0f, p, v);
+			Check(Near(p.y, 1.1f) && Near(v.y, 3.0f), "particles: a rising body carries the particle with it");
+
+			Settings falling;
+			falling.Rate = 0.0f;
+			falling.Speed = { 0.0f, 0.0f };
+			falling.Size = { 0.2f, 0.2f };
+			falling.Lifetime = { 10.0f, 10.0f };
+			falling.Collision = true;
+			falling.Bounce = 0.0f;
+			State state = MakeState(1);
+			Emit(state, falling, glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 2.0f, 0.0f)), 1);
+			for (int i = 0; i < 180; i++)
+				Step(state, falling, glm::mat4(1.0f), FixedStep, false, { &floor, 1 });
+			Check(state.Count() == 1 && std::abs(state.Position[0].y - 0.1f) < 0.02f, std::format("particles: a falling particle rests on a floor collider (y {:.3f})", state.Count() ? state.Position[0].y : 0.0f));
+
+			falling.Collision = false;
+			falling.Gravity = glm::vec3(0.0f);
+			falling.Drag = 4.0f;
+			falling.Wind = { 3.0f, 0.0f, 0.0f };
+			State blown = MakeState(1);
+			Emit(blown, falling, glm::mat4(1.0f), 1);
+			for (int i = 0; i < 180; i++)
+				Step(blown, falling, glm::mat4(1.0f), FixedStep);
+			Check(Near(blown.Velocity[0].x, 3.0f, 0.01f), "particles: drag brings a particle to the wind's speed");
+
+			falling.Drag = 0.0f;
+			falling.Wind = glm::vec3(0.0f);
+			falling.Attraction = 2.0f;
+			falling.AttractorOffset = { 0.0f, 5.0f, 0.0f };
+			falling.Mass = 2.0f;
+			State pulled = MakeState(1);
+			Emit(pulled, falling, glm::mat4(1.0f), 1);
+			for (int i = 0; i < 60; i++)
+				Step(pulled, falling, glm::mat4(1.0f), FixedStep);
+			Check(Near(pulled.Velocity[0].y, 1.0f, 0.01f), "particles: attraction pulls, halved by twice the mass");
 		}
 
 		// The editor steps only systems that ask for a preview, and forgets one that stops asking.

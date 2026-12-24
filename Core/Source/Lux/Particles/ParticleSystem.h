@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <vector>
 
 // Particles (docs/PARTICLES_PLAN.md). The simulation is pure code over plain data: no registry, no GPU, any thread, so it is
@@ -104,8 +105,13 @@ namespace Lux::Particles
 
 		glm::vec3 Gravity{ 0.0f, -9.81f, 0.0f };
 		float Drag = 0.0f;              // 1/s
-		bool Collision = false;         // 3D: bounces off what the camera sees
+		bool Collision = false;         // bounces off colliders; a 3D GPU system also off what the camera sees
 		float Bounce = 0.4f;            // part of the speed kept by a bounce
+		float Friction = 0.0f;          // Coulomb friction of a contact, 0 slides freely
+		float Mass = 1.0f;              // drag, wind and attraction move a heavy particle less; gravity does not care
+		glm::vec3 Wind{ 0.0f };         // the air's velocity in world space, felt through Drag
+		float Attraction = 0.0f;        // force towards the attractor, negative pushes away
+		glm::vec3 AttractorOffset{ 0.0f }; // the attractor, from the emitter, in world axes
 		bool WorldSpace = true;         // particles stay where they were released when the emitter moves
 
 		glm::vec4 StartColor{ 1.0f };
@@ -141,6 +147,23 @@ namespace Lux::Particles
 	};
 	static_assert(sizeof(Instance) == 48, "Instance is a vertex stream: keep it 48 bytes");
 
+	// A collider the particles bounce off, as ParticleSimulate.glsl reads it (5 vec4). A sphere is a capsule of half height 0.
+	struct Collider
+	{
+		glm::vec4 Center{ 0.0f }; // xyz world; w 0 box, 1 capsule
+		glm::vec4 AxisX{ 1.0f, 0.0f, 0.0f, 0.5f }; // unit axis; w half extent along it (capsule: radius)
+		glm::vec4 AxisY{ 0.0f, 1.0f, 0.0f, 0.5f }; // w half extent (capsule: half height of the segment, along this axis)
+		glm::vec4 AxisZ{ 0.0f, 0.0f, 1.0f, 0.5f };
+		glm::vec4 VelocityBound{ 0.0f, 0.0f, 0.0f, 1.0f }; // xyz the body's velocity; w bounding radius
+
+		static Collider Box(const glm::mat4& world, const glm::vec3& offset, const glm::vec3& halfSize);
+		static Collider Capsule(const glm::mat4& world, const glm::vec3& offset, float radius, float halfHeight);
+	};
+	static_assert(sizeof(Collider) == 80);
+
+	// Pushes a particle of `radius` out of the collider and reflects its velocity relative to the body.
+	void Collide(const Collider& collider, float radius, float bounce, float friction, glm::vec3& position, glm::vec3& velocity);
+
 	// GPU particles (3D billboards, and 2D systems when the project asks): each one's launch data in a ring, written
 	// once. ParticleSimulate.glsl moves it, Particles.glsl draws it, so the CPU does nothing per live particle.
 	struct GPURecord
@@ -163,7 +186,7 @@ namespace Lux::Particles
 		uint32_t InWindow = 0;           // newest spawns that can still be alive: what is drawn
 	};
 
-	constexpr uint32_t GPUHeaderSize = 32; // vec4s: what the shaders need besides the records (ParticleRecords.glslh)
+	constexpr uint32_t GPUHeaderSize = 36; // vec4s: what the shaders need besides the records (ParticleRecords.glslh)
 	using GPUHeader = std::array<glm::vec4, GPUHeaderSize>;
 
 	struct State
@@ -203,7 +226,8 @@ namespace Lux::Particles
 
 	// Advances by dt seconds in fixed steps (a long frame is cut to 0.25 s). `emitter` is the emitter's world matrix.
 	// `gpu` keeps them in a GPU ring (State::GPU) instead of State's arrays; a change starts the system over.
-	void Step(State& state, const Settings& settings, const glm::mat4& emitter, float dt, bool gpu = false);
+	// `colliders` are what a system with Collision bounces off (the GPU reads its own copy of them).
+	void Step(State& state, const Settings& settings, const glm::mat4& emitter, float dt, bool gpu = false, std::span<const Collider> colliders = {});
 
 	// Starts releasing again, from the start of the emitter's duration when it had stopped or a one-shot had ended, and
 	// resumes a paused system.
@@ -216,7 +240,7 @@ namespace Lux::Particles
 	void Emit(State& state, const Settings& settings, const glm::mat4& emitter, uint32_t count);
 
 	// Runs a looping system through one duration so it starts full. Called once, from the first step.
-	void Prewarm(State& state, const Settings& settings, const glm::mat4& emitter);
+	void Prewarm(State& state, const Settings& settings, const glm::mat4& emitter, std::span<const Collider> colliders = {});
 
 	// The particles to draw. A 3D alpha system sorts back to front from viewPosition; a 2D system draws older particles
 	// first; an additive system is not sorted. Appends to `out`.

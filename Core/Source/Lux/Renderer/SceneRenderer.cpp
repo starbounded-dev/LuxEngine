@@ -2464,6 +2464,8 @@ namespace Lux {
 				m_ParticleSorted = StorageBuffer::Create(c_ParticleRecordVec4s / 3 * sizeof(uint32_t), recordSpec);
 				recordSpec.DebugName = "ParticleHistogram";
 				m_ParticleHistogram = StorageBuffer::Create(c_MaxSortedParticleSystems * c_ParticleSortBuckets * sizeof(uint32_t), recordSpec);
+				recordSpec.DebugName = "ParticleColliders";
+				m_ParticleColliderBuffer = StorageBuffer::Create(c_MaxParticleColliders * sizeof(Particles::Collider), recordSpec);
 
 				ComputePassSpecification simulateSpec;
 				simulateSpec.DebugName = "ParticleSimulate";
@@ -2474,6 +2476,7 @@ namespace Lux {
 				m_ParticleSimulatePass->SetInput("ParticleState", m_ParticleState);
 				m_ParticleSimulatePass->SetInput("ParticleSorted", m_ParticleSorted);
 				m_ParticleSimulatePass->SetInput("ParticleHistogram", m_ParticleHistogram);
+				m_ParticleSimulatePass->SetInput("ParticleColliders", m_ParticleColliderBuffer);
 				m_ParticleSimulatePass->SetInput("u_DepthTexture", m_PreDepthPass->GetDepthOutput());
 				m_ParticleSimulatePass->SetInput("r_PointSampler", Renderer::GetPointSampler());
 				LUX_CORE_VERIFY(m_ParticleSimulatePass->Validate());
@@ -11194,6 +11197,12 @@ namespace Lux {
 		{
 			const std::vector<uint32_t> zeros(m_ParticleSortedSystems * c_ParticleSortBuckets, 0u);
 			m_ParticleHistogram->SetData(m_CommandBuffer, zeros.data(), static_cast<uint32_t>(zeros.size() * sizeof(uint32_t)));
+		}
+
+		if (m_ParticleColliders && !m_ParticleColliders->empty())
+		{
+			const uint32_t count = static_cast<uint32_t>(std::min<size_t>(m_ParticleColliders->size(), c_MaxParticleColliders));
+			m_ParticleColliderBuffer->SetData(m_CommandBuffer, m_ParticleColliders->data(), count * sizeof(Particles::Collider));
 		}
 
 		Renderer::BeginComputePass(m_CommandBuffer, m_ParticleSimulatePass);

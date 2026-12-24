@@ -312,6 +312,11 @@ namespace Lux {
 			out << Yaml::Key << "Drag" << Yaml::Value << s.Drag;
 			out << Yaml::Key << "Collision" << Yaml::Value << s.Collision;
 			out << Yaml::Key << "Bounce" << Yaml::Value << s.Bounce;
+			out << Yaml::Key << "Friction" << Yaml::Value << s.Friction;
+			out << Yaml::Key << "Mass" << Yaml::Value << s.Mass;
+			out << Yaml::Key << "Wind" << Yaml::Value << s.Wind;
+			out << Yaml::Key << "Attraction" << Yaml::Value << s.Attraction;
+			out << Yaml::Key << "AttractorOffset" << Yaml::Value << s.AttractorOffset;
 			out << Yaml::Key << "WorldSpace" << Yaml::Value << s.WorldSpace;
 			out << Yaml::Key << "StartColor" << Yaml::Value << s.StartColor;
 			out << Yaml::Key << "ColorOverLife" << Yaml::Value << Yaml::BeginSeq;
@@ -383,6 +388,11 @@ namespace Lux {
 			s.Drag = node["Drag"].as<float>(0.0f);
 			s.Collision = node["Collision"].as<bool>(false);
 			s.Bounce = node["Bounce"].as<float>(0.4f);
+			s.Friction = node["Friction"].as<float>(0.0f);
+			s.Mass = node["Mass"].as<float>(1.0f);
+			s.Wind = node["Wind"].as<glm::vec3>(glm::vec3(0.0f));
+			s.Attraction = node["Attraction"].as<float>(0.0f);
+			s.AttractorOffset = node["AttractorOffset"].as<glm::vec3>(glm::vec3(0.0f));
 			s.WorldSpace = node["WorldSpace"].as<bool>(true);
 			s.StartColor = node["StartColor"].as<glm::vec4>(glm::vec4(1.0f));
 			if (const auto n = node["ColorOverLife"]; n && n.IsSequence())
