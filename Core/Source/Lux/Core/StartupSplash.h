@@ -15,8 +15,9 @@ namespace Lux {
 	//
 	// On Windows the card is the StartupWindow the application opened before it had a renderer. That
 	// window paints itself on its own thread, so it stays alive between reports, and this class only
-	// tells it the step and decides when to close it. Without one (Linux) the card is drawn with ImGui,
-	// as described below.
+	// tells it the step and decides when to close it. On Linux that window only covers the start, and the
+	// first Report() closes it. From then on, and without one, the card is drawn with ImGui, as
+	// described below.
 	//
 	// Create one at the start of a layer's OnAttach, Report() between its steps, and Finish() at its
 	// end. Each Report() draws one frame through Application::RenderStartupFrame, so the splash
