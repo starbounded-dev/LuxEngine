@@ -42,7 +42,9 @@ git worktree add -b feature/<slug> ../luxengine-<slug> origin/dev
 ## Step 3 — Draft PR with the checklist
 
 Open the PR as a **draft** against `dev` as soon as the branch has one commit (the first commit may
-be the checklist/plan note). The body is the checklist, one line per sub-issue, in dependency order:
+be the checklist/plan note). The body is `.github/pull_request_template.md` with the block below added
+at the top, one line per sub-issue, in dependency order. Keep the template's `## Required` section: the
+"PR checklist" job fails without it.
 
 ```markdown
 Part of #<parent>
@@ -67,8 +69,8 @@ For each sub-issue, in order:
 1. Run `/dev` once per session first; read the sub-issue body and the code it touches. Cite only
    what you read; mark anything that doesn't exist yet as NEW.
 2. Implement only that sub-issue. Respect `.claude/docs/` (Conventions, Threading, Rendering,
-   Building, Architecture) and the standing rules: ray tracing, terrain and
-   DDGI start from scratch; DX11/DX12 scaffolding stays; no new installs for game makers.
+   Building, Architecture) and the standing rules: terrain starts from
+   scratch; ray tracing and GI build on `Renderer/RayTracing/`, never on the older deleted branches; DX11/DX12 scaffolding stays; no new installs for game makers.
 3. Add or edit source files -> run `scripts\Win-GenProjects.bat`, then build.
 4. **Done means:** it builds; the editor/runtime runs it; one concrete check proves it works (name
    the check and its result); the architecture doc is updated if an interface changed; `/cr` is

@@ -39,8 +39,9 @@ one into bullet points that hide the decisions.
    `.claude/docs/Conventions.md`, `Threading.md`, `Rendering.md`, `Building.md`, and
    `Architecture-LuxEngine.md`. A step that violates one is a defect in the plan.
 6. **Standing product rules:**
-   - **Ray tracing, terrain, and DDGI/GI start from scratch.** Earlier attempts were deleted and
-     never worked as intended. Do not plan to resume, port, or mine them.
+   - **Terrain starts from scratch. Ray tracing and GI build on `Renderer/RayTracing/`**
+     (`Rendering.md § Ray tracing and the path tracer`). The older deleted terrain, ray tracing, and
+     DDGI branches never worked as intended. Do not plan to resume, port, or mine them.
    - **The `LUX_HAS_DX11` / `LUX_HAS_DX12` scaffolding is intentional**, reserved for a future
      backend. Do not plan to remove it.
    - **Self-contained, small, refined** (`CLAUDE.md § Product Principle`). No phase may make a game
@@ -275,7 +276,8 @@ Go through this list and fix the plan, not the list:
 - [ ] Every phase with ImGui code has a verification step for closed scopes, unique IDs, and every
       new UI state exercised in the editor.
 - [ ] Doc updates are scheduled in the phase that makes them stale.
-- [ ] No resumption of the deleted ray tracing, terrain, or GI work.
+- [ ] No resumption of the older deleted ray tracing, terrain, or DDGI branches; ray tracing and GI
+      work builds on `Renderer/RayTracing/`.
 - [ ] No phase adds a mandatory install for game makers; every new dependency states its license
       and size.
 - [ ] Nothing outside the stated goal crept in. Anything worth doing but out of scope is listed as
