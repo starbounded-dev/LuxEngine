@@ -12,6 +12,7 @@
 #include "Lux/Asset/SkeletalImporter.h"
 #include "Lux/Project/Project.h"
 #include "Lux/Serialization/FileStream.h"
+#include "Lux/Utilities/FileSystem.h"
 
 #include <fstream>
 #include <set>
@@ -130,9 +131,7 @@ namespace Lux
 			const AssetReference::PathModeScope paths;
 			if (!SetClipEvents(yaml, clip->GetName(), events))
 				return false;
-			std::ofstream file(eventsPath, std::ios::binary | std::ios::trunc);
-			file << yaml;
-			if (!file)
+			if (!FileSystem::WriteFileAtomically(eventsPath, yaml, true))
 			{
 				LUX_CORE_ERROR("SaveClipEvents: could not write '{}'", eventsPath.string());
 				return false;

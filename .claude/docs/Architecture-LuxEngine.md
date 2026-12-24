@@ -1178,7 +1178,7 @@ Rules:
   used when no clip is set, and the **authored playback settings**: `Clip`, `StartTime`, `Speed`,
   `Loop`, `PlayOnStart`, `FadeSeconds`, `RootMotion`, `RootBone` (all serialized only when not default).
   What playback changes lives in `SkeletonComponent::State` (`Animation/Animator.h`, `AnimatorState`):
-  the current time, the fade, the **cached model pose** and the root-motion bookkeeping. It is runtime
+  the current time, the fade, the per-layer playback and the **cached model pose**. It is runtime
   only: never serialized, rebuilt when a scene starts (`PlayMode` differs from the mode it last advanced
   in), so editing and playing never write each other's state. It is wired like any component: `AllComponents`, the
   duplicate / prefab-instantiate / prefab-sync lists, `Prefab.cpp`, `SceneSerializer` both ways, the

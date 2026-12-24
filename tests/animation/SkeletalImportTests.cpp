@@ -371,6 +371,29 @@ static void CheckBlending()
 		CHECK(Near(moved, 3.0f, 1e-3f)); // two loops of the mean travel, 1.5
 		CHECK(Near(x(s), 0.0f)); // the root motion is out of the pose
 	}
+	{ // jumping from one end of a blend space to the other keeps the phase: no loop, no teleport
+		Ref<Animation> walk = make(1.0f, 0.0f, 1.0f), run = make(0.5f, 0.0f, 2.0f);
+		AnimatorState s; ResetAnimator(s, 0.8f, true);
+		AnimatorSettings root; root.RootBone = 0;
+		AdvanceAnimator(s, root, *skeleton, One(walk), 0.0f);
+		const float moved = AdvanceAnimator(s, root, *skeleton, One(run), 0.01f).x;
+		CHECK(!s.Wrapped && moved > 0.0f && moved < 0.1f);
+	}
+	{ // a fade that interrupts another keeps the root moving
+		Ref<Animation> walk = make(1.0f, 0.0f, 1.0f);
+		AnimatorState s; ResetAnimator(s, 0.0f, true);
+		AnimatorSettings root; root.RootBone = 0;
+		AdvanceAnimator(s, root, *skeleton, One(walk), 0.01f);
+		StartCrossFade(s, 1.0f);
+		AdvanceAnimator(s, root, *skeleton, One(walk), 0.1f);
+		StartCrossFade(s, 1.0f);
+		CHECK(Near(AdvanceAnimator(s, root, *skeleton, One(walk), 0.01f).x, 0.01f, 2e-3f));
+	}
+	{ // a mask naming only bones the rig does not have moves nothing
+		const std::vector<float> mask = MakeBoneMask(*skeleton, { "Nope" });
+		CHECK(mask.size() == 2 && mask[0] == 0.0f && mask[1] == 0.0f);
+		CHECK(MakeBoneMask(*skeleton, {}).empty());
+	}
 	{ // a masked layer replaces only its bones; an additive one adds its change from its first frame
 		Ref<Animation> wave = make(1.0f, 7.0f, 7.0f, 1.0f, 3.0f);
 		AnimatorState s; ResetAnimator(s, 0.5f, false);

@@ -74,6 +74,8 @@ namespace Lux
 		float FadeDuration = 0.0f;
 		LocalPose FrozenPose, FrozenReference;
 		float FrozenPresence = 0.0f;
+		glm::vec3 FrozenTravelRate = glm::vec3(0.0f); // root motion keeps its speed through a frozen fade
+		glm::vec3 TravelRate = glm::vec3(0.0f);       // root travel per second at the last playing advance
 
 		// The layer's own result of the last advance, what an interrupting fade freezes.
 		LocalPose LastPose, LastReference;
