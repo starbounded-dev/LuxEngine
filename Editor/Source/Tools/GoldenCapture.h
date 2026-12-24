@@ -5,7 +5,7 @@
 
 #include "Lux/Core/Base.h"
 #include "Lux/Core/Ref.h"
-#include "Lux/Core/TimeStep.h"
+#include "Lux/Core/Timestep.h"
 #include "Lux/Core/UUID.h"
 #include "Lux/Renderer/SceneRenderer.h"
 
