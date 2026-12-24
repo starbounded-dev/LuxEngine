@@ -596,6 +596,7 @@ namespace Lux {
 		bool Enabled = true;
 		Particles::Settings Settings;
 		AssetHandle Mesh = 0;        // Mesh mode: the static mesh each particle is
+		AssetHandle Graph = 0;       // optional particle graph (.lpgraph)
 		AssetHandle Texture = 0;     // none draws plain colored quads
 		uint32_t Seed = 1;           // the same seed gives the same particles
 		bool PlayOnAwake = true;     // false: nothing is released until a script plays it

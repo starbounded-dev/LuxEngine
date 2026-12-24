@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "ParticleGraph.h"
+
 #include <glm/glm.hpp>
 
 #include <array>
@@ -188,7 +190,9 @@ namespace Lux::Particles
 		uint32_t InWindow = 0;           // newest spawns that can still be alive: what is drawn
 	};
 
-	constexpr uint32_t GPUHeaderSize = 36; // vec4s: what the shaders need besides the records (ParticleRecords.glslh)
+	// vec4s: what the shaders need besides the records (ParticleRecords.glslh): 36 of settings, then the graph's motion and
+	// look programs at 2 vec4 an instruction.
+	constexpr uint32_t GPUHeaderSize = 36 + 4 * GraphProgram::MaxInstructions;
 	using GPUHeader = std::array<glm::vec4, GPUHeaderSize>;
 
 	struct State
@@ -204,6 +208,9 @@ namespace Lux::Particles
 		std::vector<uint32_t> FrameSeed;    // picks the frame in Random mode
 
 		std::shared_ptr<Ring> GPU; // set while this system is GPU-driven; the arrays above are then empty
+
+		std::shared_ptr<const CompiledGraph> Program; // the component's particle graph, set by the owner; null without one
+		float Elapsed = 0.0f;        // seconds simulated since the last Clear (the graph's Time)
 
 		uint64_t Rng = 0;
 		float Time = 0.0f;           // seconds into the emitter's duration
@@ -249,7 +256,7 @@ namespace Lux::Particles
 	void Fill(const State& state, const Settings& settings, const glm::mat4& emitter, const glm::vec3& viewPosition, std::vector<Instance>& out);
 
 	// The header of a GPU-driven system's region, as Particles.glsl reads it.
-	GPUHeader MakeGPUHeader(const Ring& ring, const Settings& settings, const glm::mat4& emitter);
+	GPUHeader MakeGPUHeader(const Ring& ring, const Settings& settings, const glm::mat4& emitter, const CompiledGraph* graph = nullptr);
 
 	// The texture rectangle of frame `frame` of a TilesX by TilesY sheet, frame 0 at the top left, v up.
 	glm::vec4 FrameUV(uint32_t tilesX, uint32_t tilesY, uint32_t frame);

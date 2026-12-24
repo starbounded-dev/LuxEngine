@@ -666,6 +666,7 @@ namespace Lux {
 		});
 
 		m_ParticleEditorPanel = m_PanelManager->AddPanel<ParticleEditorPanel>(PanelCategory::View, PARTICLE_EDITOR_PANEL_ID, "Particle Editor", false);
+		m_ParticleEditorPanel->SetGraphCallbacks([contentBrowserPanel]() mutable { return contentBrowserPanel->CreateParticleGraph(); }, openGraph);
 		m_SceneHierarchyPanel->SetOpenParticleEditorCallback([this]()
 		{
 			if (PanelData* panelData = m_PanelManager->GetPanelData(Hash::GenerateFNVHash(PARTICLE_EDITOR_PANEL_ID)))

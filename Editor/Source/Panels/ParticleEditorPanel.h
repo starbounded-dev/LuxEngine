@@ -6,6 +6,7 @@
 #include "Lux/Editor/EditorPanel.h"
 #include "Lux/Scene/Entity.h"
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -24,6 +25,13 @@ namespace Lux
 		// The entity to show (or none): the selection in the Edit state. Called every frame.
 		void SetTarget(Entity entity) { m_Target = entity; }
 
+		// create returns a new graph asset (0 on failure); open shows one in the Node Canvas.
+		void SetGraphCallbacks(std::function<AssetHandle()> create, std::function<void(AssetHandle)> open)
+		{
+			m_CreateGraph = std::move(create);
+			m_OpenGraph = std::move(open);
+		}
+
 		// The system the scene should play as a preview: the target's, while the panel is open and Preview is on; 0 for none.
 		UUID GetPreviewEntity() const;
 
@@ -36,6 +44,8 @@ namespace Lux
 
 		Ref<Scene> m_Scene;
 		Entity m_Target;
+		std::function<AssetHandle()> m_CreateGraph;
+		std::function<void(AssetHandle)> m_OpenGraph;
 		bool m_PanelOpen = false;
 		bool m_Preview = true;
 	};

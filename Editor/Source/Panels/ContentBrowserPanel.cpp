@@ -3,6 +3,7 @@
 
 #include "lpch.h"
 #include "Lux/Animation/AnimationGraph.h"
+#include "Lux/Particles/ParticleGraph.h"
 #include "Lux/Audio/AudioSurfaceTable.h"
 #include "Lux/Audio/DialogueTable.h"
 #include "Lux/Audio/AudioEngine.h"
@@ -1750,6 +1751,32 @@ namespace Lux {
 		return handle;
 	}
 
+	AssetHandle ContentBrowserPanel::CreateParticleGraph()
+	{
+		if (!m_CurrentDirectory)
+			return 0;
+		const auto path = FileSystem::GetUniqueFileName(Project::GetActiveAssetDirectory() / m_CurrentDirectory->FilePath / "New Particle Graph.lpgraph");
+		Particles::Graph graph;
+		graph.MakeDefault();
+		std::ofstream file(path);
+		file << graph.ToYAML();
+		file.close();
+		if (!file)
+		{
+			LUX_CORE_ERROR("Could not create particle graph '{}'", path.string());
+			return 0;
+		}
+		const AssetHandle handle = AssetManager::ImportAsset(std::filesystem::relative(path, Project::GetActiveAssetDirectory()));
+		Refresh();
+		if (handle)
+		{
+			ClearSelections();
+			SelectItem(handle);
+			StartRenamingItem(handle);
+		}
+		return handle;
+	}
+
 	AssetHandle ContentBrowserPanel::CreateDialogueTable()
 	{
 		if (!m_CurrentDirectory)
@@ -2107,6 +2134,7 @@ namespace Lux {
 		case AssetType::Font: return EditorResources::FontFileIcon;
 		case AssetType::Animation: return EditorResources::AnimationFileIcon;
 		case AssetType::AnimationGraph: return EditorResources::AnimationGraphFileIcon;
+		case AssetType::ParticleGraph: return EditorResources::AnimationGraphFileIcon;
 		case AssetType::MeshCollider: return EditorResources::MeshColliderFileIcon;
 		default: return EditorResources::FileIcon;
 		}

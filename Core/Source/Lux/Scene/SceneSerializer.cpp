@@ -840,6 +840,11 @@ namespace Lux {
 					out << Yaml::Key << "Enabled" << Yaml::Value << false;
 				out << Yaml::Key << "Texture" << Yaml::Value;
 				AssetReference::WriteValue(out, particles.Texture);
+				if (particles.Graph)
+				{
+					out << Yaml::Key << "Graph" << Yaml::Value;
+					AssetReference::WriteValue(out, particles.Graph);
+				}
 				if (particles.Mesh)
 				{
 					out << Yaml::Key << "Mesh" << Yaml::Value;
@@ -1738,6 +1743,7 @@ namespace Lux {
 					component.Enabled = particlesNode["Enabled"].as<bool>(true);
 					component.Texture = AssetReference::ReadValue(particlesNode["Texture"]);
 					component.Mesh = AssetReference::ReadValue(particlesNode["Mesh"]);
+					component.Graph = AssetReference::ReadValue(particlesNode["Graph"]);
 					component.Seed = particlesNode["Seed"].as<uint32_t>(1);
 					component.PlayOnAwake = particlesNode["PlayOnAwake"].as<bool>(true);
 					component.PreviewInEditor = particlesNode["PreviewInEditor"].as<bool>(false);

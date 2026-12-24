@@ -3,7 +3,7 @@
 #ifndef PARTICLE_RECORDS_GLSLH
 #define PARTICLE_RECORDS_GLSLH
 
-const uint PARTICLE_HEADER = 36u;
+const uint PARTICLE_HEADER = 164u;
 
 layout(std430, set = 1, binding = 230) readonly buffer ParticleRecords
 {

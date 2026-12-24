@@ -1561,6 +1561,10 @@ namespace Lux {
 			found = m_ParticleStates.emplace(entity.GetUUID(), Particles::MakeState(entity.GetComponent<ParticleSystemComponent>().Seed)).first;
 			found->second.Emitting = emitting;
 		}
+		// Every time, so an edited or swapped graph applies at once.
+		const AssetHandle graph = entity.GetComponent<ParticleSystemComponent>().Graph;
+		const Ref<Particles::Graph> asset = graph && AssetManager::IsAssetHandleValid(graph) ? AssetManager::GetAsset<Particles::Graph>(graph) : nullptr;
+		found->second.Program = asset ? asset->GetCompiled() : nullptr;
 		return &found->second;
 	}
 
@@ -4122,7 +4126,7 @@ namespace Lux {
 					if (gpu)
 					{
 						batch->GPU = found->second.GPU;
-						batch->Header = Particles::MakeGPUHeader(*found->second.GPU, particles.Settings, item.Transform);
+						batch->Header = Particles::MakeGPUHeader(*found->second.GPU, particles.Settings, item.Transform, found->second.Program.get());
 						SetParticleColliderRange(batch->Header, particles.Settings, m_ParticleColliders, m_ParticleColliders3D);
 						[[maybe_unused]] static const bool s_Logged = (LUX_CORE_INFO_TAG("Renderer", "GPU 2D particles: drawing from the GPU ring"), true);
 					}
@@ -4228,7 +4232,7 @@ namespace Lux {
 			if (found->second.GPU)
 			{
 				batch.GPU = found->second.GPU;
-				batch.Header = Particles::MakeGPUHeader(*found->second.GPU, particles.Settings, world);
+				batch.Header = Particles::MakeGPUHeader(*found->second.GPU, particles.Settings, world, found->second.Program.get());
 				SetParticleColliderRange(batch.Header, particles.Settings, m_ParticleColliders, m_ParticleColliders3D);
 				// Mesh particles need the GPU ring; without it (or a mesh) they draw as billboards.
 				if (particles.Settings.Mode == Particles::RenderMode::Mesh && particles.Mesh)
@@ -4827,6 +4831,7 @@ namespace Lux {
 			const auto& particles = m_Registry.get<ParticleSystemComponent>(entity);
 			addIfValid(particles.Texture);
 			addMeshDependencies(particles.Mesh);
+			addIfValid(particles.Graph);
 		}
 
 		auto submeshView = m_Registry.view<SubmeshComponent>();

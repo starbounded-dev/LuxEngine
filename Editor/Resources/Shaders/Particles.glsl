@@ -26,6 +26,7 @@ layout(push_constant) uniform Batch
 } u_Batch;
 
 #include <ParticleRecords.glslh>
+#include <ParticleGraph.glslh>
 
 layout(std430, set = 1, binding = 231) readonly buffer ParticleState
 {
@@ -75,6 +76,10 @@ void main()
 		angle = positionRotation.w;
 		size = vec2(launch.z * max(0.0, SizeAt(base, uint(counts.y), t)));
 		tint = u_Records.Data[base + 1u] * ColorAt(base, uint(counts.x), t);
+		float graphSize = 1.0;
+		ParticleGraphLook(base, ParticleGraphContext(age, lifetime, positionRotation.xyz, b_State.Data[record + 1u].xyz,
+			floatBitsToUint(launch.w), counts.z * u_Records.Data[base].w), graphSize, tint);
+		size *= graphSize;
 
 		// Particles::FrameUV.
 		vec4 misc = u_Records.Data[base + 21u];

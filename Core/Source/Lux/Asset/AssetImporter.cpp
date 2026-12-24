@@ -50,6 +50,7 @@ namespace Lux
 			s_Serializers[AssetType::Skeleton] = CreateScope<SkeletonSerializer>();
 			s_Serializers[AssetType::Animation] = CreateScope<AnimationSerializer>();
 			s_Serializers[AssetType::AnimationGraph] = CreateScope<AnimationGraphSerializer>();
+		s_Serializers[AssetType::ParticleGraph] = CreateScope<ParticleGraphSerializer>();
 		}
 
 		void EnsureInitialized()

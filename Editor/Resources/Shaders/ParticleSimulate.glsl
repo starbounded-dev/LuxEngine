@@ -8,6 +8,7 @@
 #include <Buffers.glslh>
 #include <Samplers.glslh>
 #include <ParticleRecords.glslh>
+#include <ParticleGraph.glslh>
 
 layout(local_size_x = 64) in;
 
@@ -249,6 +250,14 @@ void main()
 			vec3 to = attractor - position;
 			if (pull.w != 0.0 && dot(to, to) > 1e-8)
 				velocity += normalize(to) * (pull.w / air.w * dt);
+			int accelerationAt = int(u_Records.Data[base + 35u].x);
+			if (accelerationAt >= 0)
+			{
+				vec4 r[GRAPH_REGISTERS];
+				RunParticleGraph(base + PARTICLE_GRAPH_MOTION, uint(u_Records.Data[base + 23u].y),
+					ParticleGraphContext(age, lifetime, position, velocity, floatBitsToUint(launch.w), float(s) * dt), r);
+				velocity += r[accelerationAt].xyz * dt;
+			}
 			position += velocity * (SpeedAt(uint(counts.w), clamp(age / lifetime, 0.0, 1.0)) * dt);
 			positionRotation.w += launch.y * dt;
 			if (colliderCount > 0u)

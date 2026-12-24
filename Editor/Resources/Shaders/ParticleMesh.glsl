@@ -6,6 +6,7 @@
 #pragma stage : vert
 #include <Buffers.glslh>
 #include <ParticleRecords.glslh>
+#include <ParticleGraph.glslh>
 
 // PackedVertex.
 layout(location = 0) in vec3 a_Position;
@@ -57,6 +58,9 @@ void main()
 	mat4 emitter = mat4(u_Records.Data[base + 24u], u_Records.Data[base + 25u], u_Records.Data[base + 26u], u_Records.Data[base + 27u]);
 	vec3 position = (emitter * vec4(positionRotation.xyz, 1.0)).xyz;
 	float size = launch.z * max(0.0, SizeAt(base, uint(counts.y), t));
+	vec4 color = u_Records.Data[base + 1u] * ColorAt(base, uint(counts.x), t);
+	ParticleGraphLook(base, ParticleGraphContext(age, lifetime, positionRotation.xyz, b_State.Data[record + 1u].xyz,
+		floatBitsToUint(launch.w), counts.z * u_Records.Data[base].w), size, color);
 
 	// Each particle tumbles about its own axis, taken from its seed.
 	uint seed = floatBitsToUint(launch.w);
@@ -73,7 +77,7 @@ void main()
 
 	v_ViewNormal = mat3(u_Camera.ViewMatrix) * (frame * Turn(normal, axis, s, c));
 	v_TexCoord = a_TexCoord;
-	v_Color = u_Records.Data[base + 1u] * ColorAt(base, uint(counts.x), t);
+	v_Color = color;
 	gl_Position = u_Camera.ViewProjectionMatrix * vec4(world, 1.0);
 }
 

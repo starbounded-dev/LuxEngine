@@ -4443,6 +4443,12 @@ namespace Lux {
 					changed |= ImGuiEx::Property("Roughness", s.MeshRoughness, 0.01f, 0.05f, 1.0f);
 					changed |= ImGuiEx::Property("Metalness", s.MeshMetalness, 0.01f, 0.0f, 1.0f);
 				}
+				AssetHandle graph = first.Graph;
+				if (ImGuiEx::PropertyAssetReference<Particles::Graph>("Graph", graph, "A particle graph (math and noise nodes). Open it from the Particle Editor."))
+				{
+					first.Graph = graph;
+					changed = true;
+				}
 				static const char* blends[] = { "Alpha", "Additive", "Premultiplied" };
 				changed |= ImGuiEx::PropertyDropdown("Blend", blends, 3, s.BlendMode, "2D sprites always blend with alpha.");
 				if (s.Mode == RenderMode::Billboard3D)

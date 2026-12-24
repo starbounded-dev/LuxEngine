@@ -2657,6 +2657,44 @@ namespace {
 			Check(Near(pulled.Velocity[0].y, 1.0f, 0.01f), "particles: attraction pulls, halved by twice the mass");
 		}
 
+		// The particle graph: nodes compile to programs that drive spawning, motion and look.
+		{
+			Ref<Graph> graph = Ref<Graph>::Create();
+			graph->MakeDefault();
+			const uint32_t output = graph->Nodes[0].ID;
+			const auto node = [&](const char* type, float value) { GraphNode* n = graph->AddNode(type, {}); n->Value = glm::vec4(value); return n->ID; };
+			const uint32_t two = node("Number", 2.0f);
+			const uint32_t three = node("Number", 3.0f);
+			const uint32_t sum = node("Add", 0.0f);
+			Check(graph->Connect(two, sum, 0) && graph->Connect(three, sum, 1) && graph->Connect(sum, output, static_cast<uint32_t>(GraphOutput::Size))
+				&& graph->Connect(two, output, static_cast<uint32_t>(GraphOutput::Acceleration)) && graph->Connect(three, output, static_cast<uint32_t>(GraphOutput::SpawnRate))
+				&& graph->Connect(two, output, static_cast<uint32_t>(GraphOutput::SpawnSize)), "particle graph: nodes connect");
+			Check(!graph->Connect(sum, sum, 0) && graph->Compile(), "particle graph: a loop is refused and the graph compiles");
+			Ref<Graph> loaded = Ref<Graph>::Create();
+			Check(loaded->FromYAML(graph->ToYAML()) && loaded->ToYAML() == graph->ToYAML(), "particle graph: survives its file");
+
+			Settings driven;
+			driven.Rate = 10.0f;
+			driven.Speed = { 0.0f, 0.0f };
+			driven.Size = { 0.5f, 0.5f };
+			driven.Lifetime = { 10.0f, 10.0f };
+			driven.Gravity = glm::vec3(0.0f);
+			State state = MakeState(1);
+			state.Program = loaded->GetCompiled();
+			for (int i = 0; i < 60; i++)
+				Step(state, driven, glm::mat4(1.0f), FixedStep);
+			Check(state.Count() >= 29 && state.Count() <= 30, std::format("particle graph: the spawn rate is multiplied ({} particles)", state.Count()));
+			Check(state.Count() > 0 && Near(state.StartSize[0], 1.0f) && state.Velocity[0].x > 1.5f, "particle graph: spawn size and acceleration apply");
+			std::vector<Instance> instances;
+			Fill(state, driven, glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, 10.0f), instances);
+			Check(!instances.empty() && Near(instances[0].Size.x, 5.0f), "particle graph: size over life applies");
+
+			const CompiledGraph& compiled = *loaded->GetCompiled();
+			GraphRegisters r;
+			Run(compiled.Look, {}, r);
+			Check(Near(Output(compiled.Look, r, 0, glm::vec4(1.0f)).x, 5.0f) && compiled.Spawn.Code.size() == 1, "particle graph: each stage holds only what it needs");
+		}
+
 		// The editor steps only systems that ask for a preview, and forgets one that stops asking.
 		Ref<Scene> editing = Ref<Scene>::Create();
 		Entity previewed = editing->CreateEntity("Previewed");

@@ -274,6 +274,9 @@ namespace Lux {
 		AssetHandle CreateMaterialAsset();
 		AssetHandle CreateAudioSurfaceTable();
 		AssetHandle CreateAnimationGraph();
+	public:
+		AssetHandle CreateParticleGraph(); // also the Particle Editor's New Graph
+	private:
 		AssetHandle CreateDialogueTable();
 		// A Sound playing clip (an Audio asset), or an empty one when clip is 0. Named after the clip.
 		// One clip makes a Sound playing it; several make a Random container of them.

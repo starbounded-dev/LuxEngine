@@ -3,6 +3,7 @@
 
 #include "lpch.h"
 #include "Panels/NodeCanvas/NodeCanvasPanel.h"
+#include "Panels/NodeCanvas/ParticleGraphDocument.h"
 #include "Panels/NodeCanvas/AnimationGraphDocument.h"
 #include "MaterialGraphDocument.h"
 
@@ -437,6 +438,41 @@ namespace Lux
 			}
 			Require(animationCanvas.HasDocument(animationHandle) && panel.HasDocument(handle),
 				"The two canvas instances did not retain their separate documents");
+
+			// A particle graph: open it, draw it, edit, undo, save.
+			{
+				Particles::Graph fresh;
+				fresh.MakeDefault();
+				std::ofstream(directory / "Assets/Selftest.lpgraph", std::ios::binary) << fresh.ToYAML();
+				const AssetHandle graphHandle = AssetManager::ImportAsset("Selftest.lpgraph");
+				NodeCanvasPanel particleCanvas(SecondaryName);
+				Require(particleCanvas.OpenAsset(graphHandle), "Cannot open a particle graph in a canvas");
+				const auto draw = [&]
+				{
+					ImGui::NewFrame();
+					particleCanvas.OnImGuiRender(open);
+					ImGui::Render();
+				};
+				draw();
+				draw();
+				auto* particle = static_cast<ParticleGraphDocument*>(particleCanvas.GetActiveDocument());
+				Require(!particle->IsDirty(), "Drawing an untouched particle graph marked it changed");
+				Ref<Particles::Graph> loaded = AssetManager::GetAsset<Particles::Graph>(graphHandle);
+				const uint32_t output = loaded->Nodes[0].ID;
+				const uint32_t number = loaded->AddNode("Number", { 0.0f, 0.0f })->ID;
+				loaded->Connect(number, output, static_cast<uint32_t>(Particles::GraphOutput::Size));
+				draw();
+				draw();
+				Require(particle->IsDirty() && particle->CanUndo() && loaded->GetCompiled()->Look.Outputs[0] >= 0,
+					"Editing a particle graph did not recompile it with an undo step");
+				particle->Undo();
+				draw();
+				Require(!particle->IsDirty() && loaded->Nodes.size() == 1, "Particle graph undo did not restore it");
+				particle->Redo();
+				draw();
+				Require(particle->Save() && !particle->IsDirty(), "Saving a particle graph failed");
+				particleCanvas.OnClose();
+			}
 
 			const auto drawTransitionCanvas = [&]
 			{
