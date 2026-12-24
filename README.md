@@ -28,6 +28,13 @@ A C++20, Vulkan-only 3D game engine and editor for **Windows and Linux**. It sta
 
 The [editor manual](docs/Editor/README.md) has the details.
 
+### Node Canvas
+
+The Node Canvas is the shared node editor for everything built from graphs, not only materials.
+
+- **Today:** material graphs, with math, noise and texture nodes (a material can be fully procedural, with no texture file), and animation state machines.
+- **Planned:** scripting with blocks, more animation tools, and procedural 3D models and textures made from math alone, with math nodes like Blender's. None of this is built yet.
+
 ***
 
 ## Platforms
