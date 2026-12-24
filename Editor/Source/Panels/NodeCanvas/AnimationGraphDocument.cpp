@@ -807,18 +807,17 @@ namespace Lux
 			state.Playing = !state.Playing;
 			state.PreviewOverride = true;
 		}
-		const auto clip = state.GraphClip ? AssetManager::GetAsset<Animation>(state.GraphClip) : nullptr;
-		if (clip && clip->GetDuration() > 0.0f)
+		if (state.Duration > 0.0f)
 		{
-			float time = std::clamp(state.Time, 0.0f, clip->GetDuration());
+			float time = std::clamp(state.Time, 0.0f, state.Duration);
 			ImGui::SameLine();
 			ImGui::SetNextItemWidth(-1.0f);
-			if (ImGui::SliderFloat("##preview_time", &time, 0.0f, clip->GetDuration(), "%.2f s", ImGuiSliderFlags_AlwaysClamp))
+			if (ImGui::SliderFloat("##preview_time", &time, 0.0f, state.Duration, "%.2f s", ImGuiSliderFlags_AlwaysClamp))
 			{
 				state.Time = time;
 				state.Playing = false;
 				state.PreviewOverride = true;
-				state.FadeFromClip = 0;
+				state.FadeDuration = 0.0f;
 			}
 		}
 		for (uint32_t i = 0; i < graph->Parameters.size(); ++i)
