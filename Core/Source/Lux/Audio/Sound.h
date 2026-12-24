@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+namespace Lux::Yaml { class Node; class Writer; }
 namespace Lux
 {
 	// How a 3D Sound gets quieter with distance d, clamped to [MinDistance, MaxDistance]:
@@ -28,7 +29,18 @@ namespace Lux
 		float MinDistance = 1.0f;    // metres; full volume up to here
 		float MaxDistance = 50.0f;   // metres; attenuation stops here, and distance culling uses it
 		float Rolloff = 1.0f;
+		float Doppler = 0.0f;        // 0 to 5: how much movement bends the pitch; 1 is physical, 0 is off
+		// A cone along the source's forward (-Z), in whole-cone degrees: full volume inside the inner
+		// angle, ConeOuterVolume beyond the outer one. 360 is no cone.
+		float ConeInnerAngle = 360.0f, ConeOuterAngle = 360.0f;
+		float ConeOuterVolume = 0.0f; // 0 to 1
 
+		// The first problem, or null.
+		const char* Validate() const;
+		// A "Spatial" map, in a .lsound and in an Audio Source's override. Reading keeps the value of a
+		// missing key, and throws on an unknown attenuation.
+		void SerializeYAML(Yaml::Writer& out) const;
+		void DeserializeYAML(const Yaml::Node& node);
 		bool operator==(const SoundSpatialSettings&) const = default;
 	};
 

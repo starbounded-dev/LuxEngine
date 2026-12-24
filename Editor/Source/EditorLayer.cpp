@@ -4010,6 +4010,53 @@ namespace Lux {
 				}
 			}
 
+			// How far the selected 3D sound carries: full volume inside the inner sphere, its range the
+			// outer one, and the cone it speaks into.
+			if (const auto* source = selectedEntity.TryGetComponent<AudioSourceComponent>())
+			{
+				if (const SoundSpatialSettings spatial = AudioSourcePlayback::GetSpatial(*source); spatial.Enabled && (source->OverrideSpatial || source->Event.IsValid()))
+				{
+					constexpr glm::vec4 kFullColor{ 1.0f, 0.6f, 0.2f, 1.0f }, kRangeColor{ 1.0f, 0.6f, 0.2f, 0.45f };
+					const glm::vec3 position(worldTransform[3]);
+					const auto sphere = [&](float radius, const glm::vec4& color)
+						{
+							m_Renderer2D->DrawCircle(position, glm::vec3(0.0f), radius, color);
+							m_Renderer2D->DrawCircle(position, glm::vec3(glm::half_pi<float>(), 0.0f, 0.0f), radius, color);
+							m_Renderer2D->DrawCircle(position, glm::vec3(0.0f, glm::half_pi<float>(), 0.0f), radius, color);
+						};
+					if (spatial.Attenuation != SoundAttenuation::None)
+					{
+						sphere(spatial.MinDistance, kFullColor);
+						sphere(spatial.MaxDistance, kRangeColor);
+					}
+					// The frame a listener would have here: orthonormal whatever the entity's scale.
+					AudioListenerState frame;
+					if (spatial.ConeInnerAngle < 360.0f && AudioListener::SetTransform(frame, worldTransform))
+					{
+						const glm::vec3 right = glm::cross(frame.Forward, frame.Up);
+						const auto cone = [&](float angle, const glm::vec4& color)
+							{
+								constexpr int kSegments = 32;
+								const float half = glm::radians(angle * 0.5f), length = spatial.MaxDistance;
+								glm::vec3 previous(0.0f);
+								for (int i = 0; i <= kSegments; i++)
+								{
+									const float turn = glm::two_pi<float>() * static_cast<float>(i) / kSegments;
+									const glm::vec3 rim = position + length * (frame.Forward * std::cos(half) + (right * std::cos(turn) + frame.Up * std::sin(turn)) * std::sin(half));
+									if (i > 0)
+										m_Renderer2D->DrawLine(previous, rim, color, true);
+									if (i % 8 == 0)
+										m_Renderer2D->DrawLine(position, rim, color, true);
+									previous = rim;
+								}
+							};
+						cone(spatial.ConeInnerAngle, kFullColor);
+						if (spatial.ConeOuterAngle < 360.0f)
+							cone(spatial.ConeOuterAngle, kRangeColor);
+					}
+				}
+			}
+
 			if (m_ShowBoundingBoxes && selectedEntity.HasComponent<StaticMeshComponent>())
 			{
 				const auto& smc = selectedEntity.GetComponent<StaticMeshComponent>();

@@ -23,6 +23,7 @@ namespace Lux
 	{
 		bool Subtitles = true, Captions = false, VisualCues = false, SpeakerNames = true, DirectionIndicators = true;
 		bool Mono = false, AudioDescriptions = false;
+		bool Headphones = false; // places 3D sounds around the head (above, below and behind too) instead of panning them
 		AudioDynamicRange DynamicRange = AudioDynamicRange::Full;
 		float TextSize = 24.0f, BackgroundOpacity = 0.75f, DurationMultiplier = 1.0f;
 		uint32_t MaxLines = 3;

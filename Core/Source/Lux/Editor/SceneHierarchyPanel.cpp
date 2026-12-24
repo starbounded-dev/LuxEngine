@@ -4759,6 +4759,29 @@ namespace Lux {
 						audioComponent.Config.PlayOnAwake = config.PlayOnAwake;
 					});
 				}
+
+				bool overrideSpatial = component.OverrideSpatial;
+				if (ImGuiEx::Property("Override 3D Settings", overrideSpatial, "3D, distances, doppler and cone for this source only, starting from its Sound's.", false))
+				{
+					ApplyToSelection<AudioSourceComponent>(m_Context, selectedEntities, [overrideSpatial](AudioSourceComponent& audioComponent, Entity)
+					{
+						if (overrideSpatial)
+							audioComponent.Spatial = AudioSourcePlayback::GetSpatial(audioComponent);
+						audioComponent.OverrideSpatial = overrideSpatial;
+					});
+				}
+				if (component.OverrideSpatial)
+				{
+					SoundSpatialSettings spatial = component.Spatial;
+					if (ImGuiEx::SoundSpatialProperties(spatial))
+					{
+						ApplyToSelection<AudioSourceComponent>(m_Context, selectedEntities, [&spatial](AudioSourceComponent& audioComponent, Entity)
+						{
+							audioComponent.OverrideSpatial = true;
+							audioComponent.Spatial = spatial;
+						});
+					}
+				}
 				ImGuiEx::EndPropertyGrid();
 
 				DrawAudioParameterOverrides(component);
@@ -4769,7 +4792,12 @@ namespace Lux {
 				else if (!component.Event.IsValid() && component.Event.HasReference())
 					ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Colors::Theme::textWarning), "This source names an FMOD event (%s) but no Sound, so it is silent. Create a Sound and assign it above.",
 						component.Event.Path.empty() ? component.Event.Guid.c_str() : component.Event.Path.c_str());
-				ImGui::TextDisabled("Looping and spatialization are set on the Sound.");
+				if (component.OverrideSpatial)
+					ImGui::TextDisabled("Looping is set on the Sound.");
+				else if (const SoundSpatialSettings spatial = AudioSourcePlayback::GetSpatial(component); component.Event.IsValid() && spatial.Enabled)
+					ImGui::TextDisabled("3D from the Sound: full volume to %.4g m, range %.4g m.", spatial.MinDistance, spatial.MaxDistance);
+				else if (component.Event.IsValid())
+					ImGui::TextDisabled("2D from the Sound: the same volume everywhere.");
 
 				if (isMultiEdit)
 					ImGui::TextDisabled("Parameter overrides apply to the first selected entity.");

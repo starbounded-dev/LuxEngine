@@ -5,6 +5,7 @@
 #include "Lux/Audio/AudioGeometrySettings.h"
 
 #include "Lux/Audio/AudioEventRef.h"
+#include "Lux/Audio/Sound.h"
 
 #define GLM_ENABLE_EXPERIMENTAL
 
@@ -797,9 +798,11 @@ namespace Lux {
 		int Priority = 128; // voice priority: 0 is highest, 256 is lowest.
 		bool DistanceCulling = false; // Opt in: distant loops suspend; one-shots are discarded.
 
-		// The Sound this source plays: spatialization, attenuation, randomization and the bus come from
-		// the Sound as authored.
+		// The Sound this source plays: randomization, the bus and, unless overridden here, the 3D
+		// settings come from the Sound as authored.
 		AudioEventRef Event;
+		bool OverrideSpatial = false;
+		SoundSpatialSettings Spatial; // read only with OverrideSpatial; AudioSourcePlayback::GetSpatial resolves both
 
 		// Parameters applied when the instance is created, so two entities can share one Sound and
 		// still sound different - a large and a small door, one alarm that is more urgent than another.

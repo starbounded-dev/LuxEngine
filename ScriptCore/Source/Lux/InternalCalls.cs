@@ -437,6 +437,8 @@ namespace Lux
 		internal static delegate*<ulong, int, Bool32> Audio_SourceSetPriority;
 		internal static delegate*<ulong, Bool32> Audio_SourceGetCulling;
 		internal static delegate*<ulong, Bool32, void> Audio_SourceSetCulling;
+		internal static delegate*<ulong, int, float> Audio_SourceGetSpatial;
+		internal static delegate*<ulong, int, float, Bool32> Audio_SourceSetSpatial;
 		internal static delegate*<ulong, Bool32> Audio_SourceIsCulled;
 		internal static delegate*<ulong, float> Audio_SourceGetOcclusion;
 		internal static delegate*<ulong, void> Audio_SourcePlay;

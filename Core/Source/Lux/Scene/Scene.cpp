@@ -760,6 +760,18 @@ namespace Lux {
 				LUX_CORE_WARN_TAG("Audio", "Listener on entity {0}: {1}", static_cast<uint64_t>(entity), message);
 			warnings |= flag;
 		};
+		const auto trackVelocity = [&](int index, AudioListenerState& state)
+		{
+			const auto& previous = m_RuntimeAudioListeners[index];
+			if (previous.EntityID != state.EntityID || !std::isfinite(timestep) || timestep <= 0.0f)
+				return;
+			const glm::dvec3 velocity = (glm::dvec3(state.Position) - glm::dvec3(previous.Position)) / static_cast<double>(timestep);
+			const double maxVelocity = std::numeric_limits<float>::max();
+			if (glm::all(glm::lessThanEqual(glm::abs(velocity), glm::dvec3(maxVelocity))))
+				state.Velocity = glm::vec3(velocity);
+			else
+				report(ListenerInvalidVelocity, state.EntityID, "Movement exceeds the supported velocity range; using zero velocity.");
+		};
 		for (auto handle : m_Registry.view<TransformComponent, AudioListenerComponent>())
 		{
 			Entity entity{ handle, this };
@@ -808,20 +820,25 @@ namespace Lux {
 				if (static_cast<uint64_t>(slot.EntityID) < static_cast<uint64_t>(id))
 					continue;
 			}
-			const auto& previous = m_RuntimeAudioListeners[component.ListenerIndex];
-			if (previous.EntityID == id && std::isfinite(timestep) && timestep > 0.0f)
-			{
-				const glm::dvec3 velocity = (glm::dvec3(state.Position) - glm::dvec3(previous.Position)) / static_cast<double>(timestep);
-				const double maxVelocity = std::numeric_limits<float>::max();
-				if (glm::all(glm::lessThanEqual(glm::abs(velocity), glm::dvec3(maxVelocity))))
-					state.Velocity = glm::vec3(velocity);
-				else
-					report(ListenerInvalidVelocity, id, "Movement exceeds the supported velocity range; using zero velocity.");
-			}
+			trackVelocity(component.ListenerIndex, state);
 			slot = state;
 		}
+		// A scene without an Audio Listener is heard from its camera, moving with it. One that has a
+		// listener and switches it off means it.
+		if (m_Registry.view<AudioListenerComponent>().empty())
+		{
+			AudioListenerState state;
+			const auto camera = GetPrimaryCameraEntity();
+			if (camera && AudioListener::SetTransform(state, GetWorldSpaceTransformMatrix(camera)))
+			{
+				state.EntityID = camera.GetUUID();
+				state.Weight = 1.0f;
+				trackVelocity(0, state);
+				listeners[0] = state;
+			}
+		}
 		if (AudioListener::GetPrimaryIndex(listeners) < 0)
-			report(ListenerMissing, UUID(0), "No active weighted listener; using the world origin until a listener is enabled.");
+			report(ListenerMissing, UUID(0), "No active weighted listener or camera; using the world origin until there is one.");
 		m_AudioListenerWarnings = warnings;
 		m_RuntimeAudioListeners = listeners;
 		AudioListener::Apply(listeners);

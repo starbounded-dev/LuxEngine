@@ -3,6 +3,7 @@
 
 #include "lpch.h"
 #include "AudioWidgets.h"
+#include "ImGuiEx.h"
 #include "ImGuiUtilities.h"
 #include "Lux/Asset/AssetManager.h"
 #include "Lux/Audio/AudioEngine.h"
@@ -71,6 +72,29 @@ namespace Lux::ImGuiEx
 					: "Assigned sound is unavailable or does not loop.");
 			return changed;
 		}
+	}
+
+	bool SoundSpatialProperties(SoundSpatialSettings& spatial)
+	{
+		static const char* s_AttenuationNames[] = { "None", "Inverse", "Linear" };
+		const SoundSpatialSettings defaults;
+		bool edited = Property("3D", spatial.Enabled, "Heard from its position: left or right, near or far. Off plays it in 2D, the same everywhere.", false);
+		if (!spatial.Enabled)
+			return edited;
+		edited |= PropertyDropdown("Attenuation", s_AttenuationNames, static_cast<int32_t>(std::size(s_AttenuationNames)), spatial.Attenuation,
+			"Inverse falls off like a real source; Linear reaches silence at the maximum distance.", false);
+		edited |= Property("Min Distance", spatial.MinDistance, 0.1f, 0.01f, std::max(0.01f, spatial.MaxDistance), "Metres; full volume up to here. The inner sphere in the Scene View.", false, defaults.MinDistance);
+		edited |= Property("Max Distance", spatial.MaxDistance, 0.1f, std::max(0.01f, spatial.MinDistance), 10000.0f, "Metres; attenuation stops here, and distance culling uses it. The outer sphere in the Scene View.", false, defaults.MaxDistance);
+		edited |= Property("Rolloff", spatial.Rolloff, 0.01f, 0.0f, 10.0f, "How quickly it falls off; 1 is natural.", false, defaults.Rolloff);
+		edited |= Property("Doppler", spatial.Doppler, 0.01f, 0.0f, 5.0f, "How much movement bends the pitch: higher coming closer, lower going away. 1 is natural, 0 is off.", false, defaults.Doppler);
+		edited |= Property("Cone Inner Angle", spatial.ConeInnerAngle, 1.0f, 0.0f, 360.0f, "Degrees across, along the entity's forward (-Z): full volume inside. 360 sounds the same all around.", false, defaults.ConeInnerAngle);
+		spatial.ConeOuterAngle = std::max(spatial.ConeOuterAngle, spatial.ConeInnerAngle);
+		if (spatial.ConeInnerAngle < 360.0f)
+		{
+			edited |= Property("Cone Outer Angle", spatial.ConeOuterAngle, 1.0f, spatial.ConeInnerAngle, 360.0f, "Degrees across; the outer volume beyond it, a blend in between.", false, defaults.ConeOuterAngle);
+			edited |= Property("Cone Outer Volume", spatial.ConeOuterVolume, 0.01f, 0.0f, 1.0f, "Volume behind and beside the cone.", false, defaults.ConeOuterVolume);
+		}
+		return edited;
 	}
 
 	bool SurfaceEventPicker(const char* label, AudioEventRef& reference, bool oneShot, bool mixed, bool require2D)

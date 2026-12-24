@@ -83,6 +83,9 @@ namespace Lux
 		public static bool DirectionIndicators { get => Get(4) != 0; set => Set(4, value ? 1 : 0); }
 		/// <summary>Mix everything down to mono.</summary>
 		public static bool Mono { get => Get(5) != 0; set => Set(5, value ? 1 : 0); }
+		/// <summary>Place 3D sounds around the head, so above, below and behind can be told apart. For players
+		/// on headphones; leave it off on speakers. <see cref="Mono"/> turns it off.</summary>
+		public static bool Headphones { get => Get(19) != 0; set => Set(19, value ? 1 : 0); }
 		/// <summary>Play audio-description lines.</summary>
 		public static bool AudioDescriptions { get => Get(6) != 0; set => Set(6, value ? 1 : 0); }
 		/// <summary>How much the mix is compressed.</summary>

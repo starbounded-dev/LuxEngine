@@ -45,6 +45,7 @@ namespace Lux
 		WRITE_PREFERENCE(SpeakerNames);
 		WRITE_PREFERENCE(DirectionIndicators);
 		WRITE_PREFERENCE(Mono);
+		WRITE_PREFERENCE(Headphones);
 		WRITE_PREFERENCE(AudioDescriptions);
 		WRITE_PREFERENCE(TextSize);
 		WRITE_PREFERENCE(BackgroundOpacity);
@@ -75,6 +76,7 @@ namespace Lux
 				READ_PREFERENCE(SpeakerNames);
 				READ_PREFERENCE(DirectionIndicators);
 				READ_PREFERENCE(Mono);
+				READ_PREFERENCE(Headphones);
 				READ_PREFERENCE(AudioDescriptions);
 				READ_PREFERENCE(TextSize);
 				READ_PREFERENCE(BackgroundOpacity);

@@ -1387,6 +1387,11 @@ namespace Lux {
 				out << Yaml::Key << "PlayOnAwake" << Yaml::Value << config.PlayOnAwake;
 				out << Yaml::Key << "Priority" << Yaml::Value << audioSource.Priority;
 				out << Yaml::Key << "DistanceCulling" << Yaml::Value << audioSource.DistanceCulling;
+				if (audioSource.OverrideSpatial)
+				{
+					out << Yaml::Key << "Spatial" << Yaml::Value;
+					audioSource.Spatial.SerializeYAML(out);
+				}
 
 				AudioEventRefSerializer::WriteFlat(out, "Event", audioSource.Event);
 				out << Yaml::Key << "ParameterOverrides" << Yaml::Value << Yaml::BeginSeq;
@@ -2151,11 +2156,17 @@ namespace Lux {
 					config.PlayOnAwake = audioSource["PlayOnAwake"].as<bool>(true);
 					component.LegacyLooping = audioSource["Looping"].as<bool>(false);
 
-					// Spatialization, AttenuationModel, RollOff, Min/MaxGain, Min/MaxDistance, the
-					// cone angles and DopplerFactor were removed: the Sound authors all
-					// of them. Scenes saved before that still carry the keys, and they are ignored
-					// here deliberately rather than by accident - reading them would resurrect
-					// settings that no longer reach the mixer.
+					// The Sound authors the 3D settings; a "Spatial" map replaces them for this source.
+					// The flat keys older scenes still carry (Spatialization, AttenuationModel, RollOff,
+					// Min/MaxGain, Min/MaxDistance, the cone angles, DopplerFactor) are ignored on
+					// purpose: they were never heard, and reading them would change those scenes.
+					if (const auto spatial = audioSource["Spatial"])
+					{
+						component.OverrideSpatial = true;
+						component.Spatial.DeserializeYAML(spatial);
+						if (const char* problem = component.Spatial.Validate())
+							throw std::runtime_error(std::string("Audio Source 3D settings: ") + problem);
+					}
 
 					if (const auto overrides = audioSource["ParameterOverrides"])
 					{
@@ -2681,6 +2692,8 @@ namespace Lux {
 		audio.Config.PlayOnAwake = false;
 		audio.Priority = 12;
 		audio.DistanceCulling = true;
+		audio.OverrideSpatial = true;
+		audio.Spatial = { true, SoundAttenuation::Linear, 2.0f, 30.0f, 0.5f, 1.5f, 60.0f, 120.0f, 0.25f };
 		audio.LegacyAudio = 456;
 		audio.LegacyLooping = true;
 		audio.ScriptPaused = true;
@@ -2749,6 +2762,8 @@ namespace Lux {
 			const auto& copiedAudio = entity.GetComponent<AudioSourceComponent>();
 			if (copiedAudio.Priority != expectedAudio.Priority || copiedAudio.DistanceCulling != expectedAudio.DistanceCulling)
 				fail(std::format("{} lost audio priority/culling", operation));
+			if (!copiedAudio.OverrideSpatial || copiedAudio.Spatial != expectedAudio.Spatial)
+				fail(std::format("{} lost the audio source's 3D settings", operation));
 			if (!entity.HasComponent<MeshColliderComponent>() || !entity.HasComponent<AudioSurfaceComponent>()
 				|| entity.GetComponent<MeshColliderComponent>().Acoustic != AcousticMaterial::Wood
 				|| entity.GetComponent<MeshColliderComponent>().AcousticMotion != AcousticGeometryMode::Dynamic

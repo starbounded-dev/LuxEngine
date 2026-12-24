@@ -4,6 +4,7 @@
 #include "lpch.h"
 #include "AudioSourcePlayback.h"
 #include "AudioEngine.h"
+#include "Lux/Asset/AssetManager.h"
 #include "Lux/Scene/Components.h"
 #include <cmath>
 namespace Lux
@@ -42,11 +43,22 @@ namespace Lux
 		}
 		return active;
 	}
-	void AudioSourcePlayback::Apply()
+	SoundSpatialSettings AudioSourcePlayback::GetSpatial(const AudioSourceComponent& source)
+	{
+		if (source.OverrideSpatial)
+			return source.Spatial;
+		const AssetHandle handle = source.Event.Sound;
+		if (handle && AssetManager::IsAssetHandleValid(handle) && AssetManager::GetAssetType(handle) == AssetType::Sound)
+			if (const auto sound = AssetManager::GetAsset<Sound>(handle))
+				return sound->Spatial;
+		return {};
+	}
+	void AudioSourcePlayback::Apply(const AudioSourceComponent& source)
 	{
 		if (!m_Instance)
 			return;
-		m_Instance->Set3DAttributes(glm::vec3(m_Transform[3]), glm::vec3(0), -glm::vec3(m_Transform[2]), glm::vec3(m_Transform[1]));
+		m_Instance->SetSpatialOverride(source.OverrideSpatial ? &source.Spatial : nullptr);
+		m_Instance->Set3DAttributes(glm::vec3(m_Transform[3]), m_Velocity, -glm::vec3(m_Transform[2]), glm::vec3(m_Transform[1]));
 		m_Instance->SetVolume(m_Volume);
 		m_Instance->SetPitch(m_Pitch);
 
@@ -78,6 +90,14 @@ namespace Lux
 			m_Revision = revision;
 		}
 		m_Transform = transform;
+		if (std::isfinite(timestep) && timestep > 0.0f)
+		{
+			const glm::vec3 position(transform[3]);
+			const glm::vec3 velocity = m_HasLastPosition ? (position - m_LastPosition) / timestep : glm::vec3(0.0f);
+			m_Velocity = std::isfinite(glm::dot(velocity, velocity)) ? velocity : glm::vec3(0.0f);
+			m_LastPosition = position;
+			m_HasLastPosition = true;
+		}
 		m_Volume = source.Config.VolumeMultiplier;
 		m_Pitch = source.Config.PitchMultiplier;
 		const bool priorityChanged = m_Priority != source.Priority;
@@ -117,14 +137,16 @@ namespace Lux
 				created = true;
 			}
 		}
-		m_Culled = source.DistanceCulling && m_Metadata && m_Spatial && OutOfRange(glm::vec3(transform[3]), m_Maximum, listeners, m_Culled);
+		const bool spatial = source.OverrideSpatial ? source.Spatial.Enabled : m_Spatial;
+		const float maximum = source.OverrideSpatial ? source.Spatial.MaxDistance : m_Maximum;
+		m_Culled = source.DistanceCulling && m_Metadata && spatial && OutOfRange(glm::vec3(transform[3]), maximum, listeners, m_Culled);
 		if (m_Culled)
 		{
 			// A started one-shot ends on its own, so keep it (the voice budget virtualizes it); releasing it would
 			// silence the rest of it when the listener comes back before it finishes.
 			if (m_Instance && m_Started && m_OneShot)
 			{
-				Apply();
+				Apply(source);
 				return;
 			}
 			if (m_Instance)
@@ -156,7 +178,7 @@ namespace Lux
 		}
 		if (!m_Instance)
 			return;
-		Apply();
+		Apply(source);
 		if (created || priorityChanged)
 			m_Instance->SetPriority(m_Priority);
 		if (created)

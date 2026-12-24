@@ -210,6 +210,7 @@ namespace Lux {
 			}
 		};
 		JPL::TBaseNode<MasterNode> s_Master;
+		bool s_HeadModel = false; // SetAccessibilityProcessing
 		std::map<std::string, float> s_AccessibilityGains; // by bus path; "bus:/" is the master
 
 		float AccessibilityGain(const std::string& path)
@@ -633,8 +634,16 @@ namespace Lux {
 			ApplyBusVolume(path, bus->second);
 	}
 
-	void NativeInternal::SetAccessibilityProcessing(bool mono, AudioDynamicRange range)
+	bool NativeInternal::UsesHeadModel()
 	{
+		return s_HeadModel;
+	}
+
+	void NativeInternal::SetAccessibilityProcessing(bool mono, bool headphones, AudioDynamicRange range)
+	{
+		const bool headModel = headphones && !mono && s_EngineReady && ma_engine_get_channels(s_Engine.get()) == 2;
+		if (std::exchange(s_HeadModel, headModel) != headModel)
+			RefreshVoices();
 		if (!s_Master)
 			return;
 		const bool night = range == AudioDynamicRange::Night;
@@ -649,7 +658,7 @@ namespace Lux {
 		s_AccessibilityGains.clear();
 		ApplyEndpointVolume();
 		ApplyBusVolumes();
-		SetAccessibilityProcessing(false, AudioDynamicRange::Full);
+		SetAccessibilityProcessing(false, false, AudioDynamicRange::Full);
 	}
 
 	ma_node* NativeInternal::GetReverbReturn()
@@ -998,6 +1007,10 @@ namespace Lux {
 			// Normalized, so weights sum to 1 and a lone listener counts in full.
 			listener.Weight = std::clamp(state.Weight, 0.0f, 1.0f) / totalWeight;
 			listener.AttenuationPoint = state.UseAttenuationPosition ? state.AttenuationPosition : state.Position;
+			listener.Position = state.Position;
+			listener.Velocity = state.Velocity;
+			listener.Forward = state.Forward;
+			listener.Up = state.Up;
 		}
 
 		// No active listener: a neutral listener at the origin, so a deleted camera cannot leave a

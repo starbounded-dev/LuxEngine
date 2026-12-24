@@ -805,6 +805,17 @@ namespace Lux
 		/// <summary>Authored surface tag used by acoustic geometry.</summary>
 		public AcousticMaterial Material => (AcousticMaterial)InternalCalls.Audio_GetSurfaceMaterial(Entity.ID);
 	}
+	/// <summary>How a 3D Sound gets quieter with distance.</summary>
+	public enum SoundAttenuation
+	{
+		/// <summary>The same volume at any distance.</summary>
+		None,
+		/// <summary>Falls off like a real source, and holds its last value past the maximum distance.</summary>
+		Inverse,
+		/// <summary>Falls evenly to silence at the maximum distance.</summary>
+		Linear
+	}
+
 	/// <summary>Plays a Sound from the entity.</summary>
 	public unsafe class AudioSourceComponent : Component
 	{
@@ -819,6 +830,40 @@ namespace Lux
 					throw new ArgumentOutOfRangeException(nameof(value));
 			}
 		}
+		private float GetSpatial(int field)
+		{
+			Audio.RequireMainThread();
+			return InternalCalls.Audio_SourceGetSpatial(Entity.ID, field);
+		}
+		private void SetSpatial(int field, float value)
+		{
+			Audio.RequireMainThread();
+			Audio.Finite(value);
+			if (!InternalCalls.Audio_SourceSetSpatial(Entity.ID, field, value))
+				throw new ArgumentOutOfRangeException(nameof(value), "Invalid 3D sound setting or unavailable component.");
+		}
+		/// <summary>Whether this source uses its own 3D settings instead of its Sound's. Setting any of the
+		/// properties below turns it on, starting from the Sound's; false goes back to the Sound's.</summary>
+		public bool OverrideSpatial { get => GetSpatial(0) != 0; set => SetSpatial(0, value ? 1 : 0); }
+		/// <summary>True: heard from the entity's position. False: 2D, the same everywhere.</summary>
+		public bool Is3D { get => GetSpatial(1) != 0; set => SetSpatial(1, value ? 1 : 0); }
+		/// <summary>How it gets quieter with distance.</summary>
+		public SoundAttenuation Attenuation { get => (SoundAttenuation)(int)GetSpatial(2); set => SetSpatial(2, (int)value); }
+		/// <summary>Full volume up to this many meters. Above 0 and at most <see cref="MaxDistance"/>.</summary>
+		public float MinDistance { get => GetSpatial(3); set => SetSpatial(3, value); }
+		/// <summary>Attenuation stops at this many meters. At least <see cref="MinDistance"/>.</summary>
+		public float MaxDistance { get => GetSpatial(4); set => SetSpatial(4, value); }
+		/// <summary>How quickly it falls off; 1 is natural.</summary>
+		public float Rolloff { get => GetSpatial(5); set => SetSpatial(5, value); }
+		/// <summary>How much movement bends the pitch, 0 to 5: 1 is natural, 0 is off.</summary>
+		public float Doppler { get => GetSpatial(6); set => SetSpatial(6, value); }
+		/// <summary>Full volume inside this many degrees along the entity's forward (-Z); 360 is no cone. At
+		/// most <see cref="ConeOuterAngle"/>.</summary>
+		public float ConeInnerAngle { get => GetSpatial(7); set => SetSpatial(7, value); }
+		/// <summary><see cref="ConeOuterVolume"/> beyond this many degrees, a blend in between.</summary>
+		public float ConeOuterAngle { get => GetSpatial(8); set => SetSpatial(8, value); }
+		/// <summary>Volume outside the cone, 0 to 1.</summary>
+		public float ConeOuterVolume { get => GetSpatial(9); set => SetSpatial(9, value); }
 		/// <summary>Release instances beyond every listener's authored event range.
 		/// Loops suspend and resume; inaudible one-shots are discarded. Default false.</summary>
 		public bool DistanceCulling

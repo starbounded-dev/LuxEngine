@@ -12,6 +12,7 @@
 #include "Lux/Audio/AudioFileUtils.h"
 #include "Lux/Audio/SoundBank.h"
 #include "Lux/Editor/FontAwesome.h"
+#include "Lux/ImGui/AudioWidgets.h"
 #include "Lux/ImGui/Colors.h"
 #include "Lux/ImGui/ImGuiEx.h"
 #include "Lux/ImGui/ImGuiUtilities.h"
@@ -42,7 +43,6 @@ namespace Lux
 		// Not constexpr: PropertyDropdown takes a mutable const char** list. Ordered as the enums.
 		const char* s_NodeTypeNames[] = { "Clip", "Random", "Sequence", "Layer", "Switch" };
 		const char* s_TargetNames[] = { "Volume", "Pitch", "Low-pass", "High-pass", "Reverb Send" };
-		const char* s_AttenuationNames[] = { "None", "Inverse", "Linear" };
 		const char* s_StealNames[] = { "Oldest", "Quietest", "None" };
 
 		void BeginSoundPropertyGrid()
@@ -1005,18 +1005,10 @@ namespace Lux
 			ImGuiEx::EndPropertyGrid();
 		}
 
-		if (ImGuiEx::BoundedCollapsingHeader("Spatial", ImGuiTreeNodeFlags_DefaultOpen))
+		if (ImGuiEx::BoundedCollapsingHeader("3D Sound", ImGuiTreeNodeFlags_DefaultOpen))
 		{
 			BeginSoundPropertyGrid();
-			edited |= ImGuiEx::Property("3D", sound.Spatial.Enabled, "Panned and attenuated from its position. Off plays it in 2D.", false);
-			if (sound.Spatial.Enabled)
-			{
-				edited |= ImGuiEx::PropertyDropdown("Attenuation", s_AttenuationNames, static_cast<int32_t>(std::size(s_AttenuationNames)), sound.Spatial.Attenuation,
-					"Inverse falls off like a real source; Linear reaches silence at the maximum distance.", false);
-				edited |= ImGuiEx::Property("Min Distance", sound.Spatial.MinDistance, 0.1f, 0.01f, std::max(0.01f, sound.Spatial.MaxDistance), "Metres; full volume up to here.", false, SoundSpatialSettings{}.MinDistance);
-				edited |= ImGuiEx::Property("Max Distance", sound.Spatial.MaxDistance, 0.1f, std::max(0.01f, sound.Spatial.MinDistance), 10000.0f, "Metres; attenuation stops here, and the source is culled beyond it.", false, SoundSpatialSettings{}.MaxDistance);
-				edited |= ImGuiEx::Property("Rolloff", sound.Spatial.Rolloff, 0.01f, 0.0f, 10.0f, "How quickly it falls off; 1 is natural.", false, SoundSpatialSettings{}.Rolloff);
-			}
+			edited |= ImGuiEx::SoundSpatialProperties(sound.Spatial);
 			ImGuiEx::EndPropertyGrid();
 		}
 

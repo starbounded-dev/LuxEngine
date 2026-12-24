@@ -15,6 +15,7 @@
 namespace Lux {
 
 	class Sound;
+	struct SoundSpatialSettings;
 
 	// Ray-traced measurements consumed by authored Studio parameters.
 	struct AudioEventAcoustics
@@ -120,6 +121,9 @@ namespace Lux {
 		// Position and orientation of the emitter in world space. Studio takes all four together.
 		void Set3DAttributes(const glm::vec3& position, const glm::vec3& velocity,
 			const glm::vec3& forward, const glm::vec3& up);
+
+		// Plays with these 3D settings instead of the Sound's own, also while playing; null goes back.
+		void SetSpatialOverride(const SoundSpatialSettings* spatial);
 
 		void SetVolume(float volume);
 		void SetPitch(float pitch);

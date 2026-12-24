@@ -9,7 +9,7 @@
 
 // The accessibility controls: a category gain on each mapped bus, independent of the
 // mix and of gameplay bus volumes; dialogue boost; ducking for audio descriptions; mono fold and
-// compression on the master output.
+// compression on the master output; headphone placement of 3D voices.
 namespace Lux
 {
 	struct AudioAccessibilityMixer::Impl
@@ -55,7 +55,7 @@ namespace Lux
 	{
 		if (!preferences.Validate() || !m_Impl->Configured || !NativeInternal::GetEngine())
 			return false;
-		NativeInternal::SetAccessibilityProcessing(preferences.Mono, preferences.DynamicRange);
+		NativeInternal::SetAccessibilityProcessing(preferences.Mono, preferences.Headphones, preferences.DynamicRange);
 		for (size_t i = 0; i < AudioCategoryCount; ++i)
 		{
 			if (m_Impl->Buses[i].empty())
