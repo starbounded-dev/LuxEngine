@@ -1,0 +1,31 @@
+Assets:
+  - Handle: 1780554089693807827
+    FilePath: Audio/Bell.lsound
+    Type: Sound
+  - Handle: 7468555533108523385
+    FilePath: Audio/Bell.wav
+    Type: Audio
+  - Handle: 5800014861703596191
+    FilePath: Audio/Car.lsound
+    Type: Sound
+  - Handle: 3784661431249884946
+    FilePath: Audio/Car.wav
+    Type: Audio
+  - Handle: 2315332275394931228
+    FilePath: Materials/Gold.lmat
+    Type: Material
+  - Handle: 4384095023118096404
+    FilePath: Materials/Ground.lmat
+    Type: Material
+  - Handle: 4234555454576493519
+    FilePath: Materials/Red.lmat
+    Type: Material
+  - Handle: 8140550182181809606
+    FilePath: Meshes/Source/Default/Cube.gltf
+    Type: MeshSource
+  - Handle: 2306177324595579112
+    FilePath: Meshes/Source/Default/Sphere.gltf
+    Type: MeshSource
+  - Handle: 5764168748994649544
+    FilePath: Scenes/Tour.luxscene
+    Type: Scene

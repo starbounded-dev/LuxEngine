@@ -414,7 +414,7 @@ jobs:
         if: matrix.configuration == 'Dist'
         working-directory: ${{env.GITHUB_WORKSPACE}}
         run: |
-          foreach ($sample in 'CoinRun', 'PixelHop') { dotnet build "Editor/Samples/$sample/Assets/Scripts/$sample.csproj" -c Dist --nologo -v:q; if ($LASTEXITCODE -ne 0) { throw "$sample scripts did not build" } }
+          foreach ($sample in 'CoinRun', 'PixelHop', 'SoundTour') { dotnet build "Editor/Samples/$sample/Assets/Scripts/$sample.csproj" -c Dist --nologo -v:q; if ($LASTEXITCODE -ne 0) { throw "$sample scripts did not build" } }
 
       - name: 'Package: editor artifact'
         if: matrix.configuration == 'Dist'
@@ -821,7 +821,7 @@ jobs:
           cp -a "$out/." "$root/"
 
           # The sample games ship with their scripts built.
-          for sample in CoinRun PixelHop; do
+          for sample in CoinRun PixelHop SoundTour; do
             dotnet build "Editor/Samples/$sample/Assets/Scripts/$sample.csproj" -c Dist --nologo -v:q
           done
 

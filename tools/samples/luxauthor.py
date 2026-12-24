@@ -15,6 +15,7 @@ import zlib
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 EDITOR = ROOT / "Editor"
 DEFAULT_MESHES = EDITOR / "Resources" / "Meshes" / "Default"
+SOUND_RATE = 22050
 SCRIPT_PROPS = EDITOR / "LuxSampleProject" / "Assets" / "Scripts" / "Directory.Build.props"
 
 
@@ -116,6 +117,21 @@ def sky(intensity=0.5):
             "      TurbidityAzimuthInclination: [2, 0, 0.4]\n")
 
 
+def spatial_settings(spatial, indent):
+    """The body of a Sound's (or an Audio Source's) Spatial map; None is 2D."""
+    settings = dict(Enabled="true" if spatial is not None else "false", Attenuation="Inverse", MinDistance=1, MaxDistance=30, Rolloff=1, Doppler=0,
+                    ConeInnerAngle=360, ConeOuterAngle=360, ConeOuterVolume=0)
+    settings.update(spatial or {})
+    return "".join(f"{' ' * indent}{key}: {value}\n" for key, value in settings.items())
+
+
+def audio_source(sound, play=True, spatial=None):
+    """spatial: this source's own 3D settings, over its Sound's."""
+    return (f"    AudioSourceComponent:\n      VolumeMultiplier: 1\n      PitchMultiplier: 1\n      PlayOnAwake: {'true' if play else 'false'}\n      Priority: 128\n"
+            "      DistanceCulling: false\n" + ("      Spatial:\n" + spatial_settings(spatial, 8) if spatial is not None else "")
+            + f"      EventSound: {sound}\n      ParameterOverrides: []\n")
+
+
 def canvas(reference=(1920, 1080)):
     return f"    UICanvasComponent:\n      ScaleMode: 1\n      ReferenceResolution: {vec(reference)}\n"
 
@@ -184,9 +200,25 @@ class Project:
         self.write_asset(relative, text, "Material")
         return relative
 
+    def sound(self, name, samples, loop=False, spatial=None, instance_limit=0, cooldown=0):
+        """A mono clip (samples from -1 to 1) and the Sound that plays it. spatial: 3D settings by name; None plays it in 2D."""
+        clip, sound = f"Audio/{name}.wav", f"Audio/{name}.lsound"
+        (self.assets_dir / "Audio").mkdir(parents=True, exist_ok=True)
+        with wave.open(str(self.assets_dir / clip), "wb") as out:
+            out.setnchannels(1)
+            out.setsampwidth(2)
+            out.setframerate(SOUND_RATE)
+            out.writeframes(struct.pack(f"<{len(samples)}h", *(int(32500 * sample) for sample in samples)))
+        self.add_binary_asset(clip, "Audio")
+        self.write_asset(sound, f"Sound:\n  Version: 2\n  Bus: bus:/SFX\n  Volume: 0.6\n  Pitch: 1\n  InstanceLimit: {instance_limit}\n  Steal: Oldest\n  Cooldown: {cooldown:g}\n"
+                         "  Stream: false\n  Spatial:\n" + spatial_settings(spatial, 4) + "  Parameters: []\n  Nodes:\n"
+                         f"    - Type: Clip\n      Name: {name}\n      Clip: {clip}\n      StartOffset: 0\n      Loop: {'true' if loop else 'false'}\n      Weight: 1\n      Volume: 1\n"
+                         "      Pitch: 1\n      VolumeVariation: 0\n      PitchVariation: 0\n", "Sound")
+        return sound
+
     def game_sounds(self):
         """The three sounds of a sample game, synthesised so the repository holds no third-party audio. Returns the GameManager's stored fields."""
-        rate = 22050
+        rate = SOUND_RATE
         # Name: (notes in Hz, seconds per note). A rising pair for a coin, a sweep for a jump, an arpeggio for a win.
         sounds = {"Coin": ((988, 1319), 0.07), "Jump": ((330, 392, 494), 0.035), "Win": ((523, 659, 784, 1047), 0.13)}
         fields = []
@@ -195,21 +227,9 @@ class Project:
             for frequency in notes:
                 count = int(rate * seconds)
                 # Quiet (a fifth of full scale), faded in and out so that no note clicks.
-                samples += [int(6500 * min(1.0, i / 100, (count - i) / (count * 0.5)) * math.sin(2 * math.pi * frequency * i / rate)) for i in range(count)]
-            clip = f"Audio/{name}.wav"
-            (self.assets_dir / "Audio").mkdir(parents=True, exist_ok=True)
-            with wave.open(str(self.assets_dir / clip), "wb") as out:
-                out.setnchannels(1)
-                out.setsampwidth(2)
-                out.setframerate(rate)
-                out.writeframes(struct.pack(f"<{len(samples)}h", *samples))
-            self.add_binary_asset(clip, "Audio")
-            sound = f"Audio/{name}.lsound"
+                samples += [0.2 * min(1.0, i / 100, (count - i) / (count * 0.5)) * math.sin(2 * math.pi * frequency * i / rate) for i in range(count)]
             # The cooldown keeps a jump held over several fixed steps from stacking.
-            self.write_asset(sound, "Sound:\n  Version: 2\n  Bus: bus:/SFX\n  Volume: 0.6\n  Pitch: 1\n  InstanceLimit: 4\n  Steal: Oldest\n  Cooldown: 0.1\n  Stream: false\n"
-                             "  Spatial:\n    Enabled: false\n    Attenuation: Inverse\n    MinDistance: 1\n    MaxDistance: 30\n    Rolloff: 1\n  Parameters: []\n  Nodes:\n"
-                             f"    - Type: Clip\n      Name: {name}\n      Clip: {clip}\n      StartOffset: 0\n      Loop: false\n      Weight: 1\n      Volume: 1\n"
-                             "      Pitch: 1\n      VolumeVariation: 0\n      PitchVariation: 0\n", "Sound")
+            sound = self.sound(name, samples, instance_limit=4, cooldown=0.1)
             fields.append(f"        - ID: {fnv1a(f'{self.namespace}.GameManager.{name}Sound')}\n          Name: {name}Sound\n          Type: Sound\n          Data: {handle_for(sound)}\n")
         return "      StoredFields:\n" + "".join(fields)
 

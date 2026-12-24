@@ -1,0 +1,17 @@
+FormatVersion: 1
+Project:
+  Name: SoundTour
+  AssetDirectory: Assets
+  AssetRegistry: Assets/AssetRegistry.lzr
+  ScriptModulePath: Scripts/Binaries/SoundTour.dll
+  DefaultNamespace: SoundTour
+  StartScene: Scenes/Tour.luxscene
+  AutomaticallyReloadAssembly: true
+  AutoSave: false
+  RuntimeExport:
+    GameName: SoundTour
+    WindowWidth: 1280
+    WindowHeight: 720
+    Fullscreen: false
+    VSync: true
+    TargetConfig: Dist

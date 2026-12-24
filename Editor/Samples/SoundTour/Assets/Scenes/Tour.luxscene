@@ -1,0 +1,243 @@
+FormatVersion: 1
+Scene: Tour
+Entities:
+  - Entity: 5300000000000000001
+    TagComponent:
+      Tag: Sun
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0, 0]
+      Rotation: [-0.9, 0.5, 0]
+      Scale: [1, 1, 1]
+    DirectionalLightComponent:
+      Intensity: 5
+      Radiance: [1, 0.95, 0.85]
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: true
+      SoftShadows: true
+      LightSize: 0.5
+      ShadowAmount: 1
+      ShadowDistance: 0
+      ShadowResolutionTier: 2
+  - Entity: 5300000000000000002
+    TagComponent:
+      Tag: Sky
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    SkyLightComponent:
+      EnvironmentMap: 0
+      Intensity: 0.5
+      Lod: 0
+      DynamicSky: true
+      TurbidityAzimuthInclination: [2, 0, 0.4]
+  - Entity: 5300000000000000003
+    TagComponent:
+      Tag: Ground
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, -4.5, 0]
+      Rotation: [0, 0, 0]
+      Scale: [140, 1, 140]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/Ground.lmat
+      Visible: true
+  - Entity: 5300000000000000004
+    TagComponent:
+      Tag: Camera
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 1.6, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    CameraComponent:
+      Camera:
+        ProjectionType: 0
+        PerspectiveFOV: 75
+        PerspectiveNear: 0.1
+        PerspectiveFar: 300
+        OrthographicSize: 10
+        OrthographicNear: -1
+        OrthographicFar: 1
+      Primary: true
+      FixedAspectRatio: false
+  - Entity: 5300000000000000005
+    TagComponent:
+      Tag: Bell
+    Parent: 0
+    Children:
+      - Handle: 5300000000000000006
+    TransformComponent:
+      Position: [0, 1.6, -3]
+      Rotation: [0, 0, 0]
+      Scale: [0.5, 0.5, 0.5]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Sphere.gltf
+      MaterialTable:
+        0: Materials/Gold.lmat
+      Visible: true
+    AudioSourceComponent:
+      VolumeMultiplier: 1
+      PitchMultiplier: 1
+      PlayOnAwake: true
+      Priority: 128
+      DistanceCulling: false
+      EventSound: Audio/Bell.lsound
+      ParameterOverrides: []
+  - Entity: 5300000000000000006
+    TagComponent:
+      Tag: BellNose
+    Parent: 5300000000000000005
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0, -0.7]
+      Rotation: [0, 0, 0]
+      Scale: [0.25, 0.25, 0.8]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/Red.lmat
+      Visible: true
+  - Entity: 5300000000000000007
+    TagComponent:
+      Tag: Car
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [-50, 0.6, -5]
+      Rotation: [0, 0, 0]
+      Scale: [3.6, 1.2, 1.6]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/Red.lmat
+      Visible: true
+    AudioSourceComponent:
+      VolumeMultiplier: 1
+      PitchMultiplier: 1
+      PlayOnAwake: false
+      Priority: 128
+      DistanceCulling: false
+      Spatial:
+        Enabled: true
+        Attenuation: Inverse
+        MinDistance: 5
+        MaxDistance: 60
+        Rolloff: 1
+        Doppler: 1
+        ConeInnerAngle: 360
+        ConeOuterAngle: 360
+        ConeOuterVolume: 0
+      EventSound: Audio/Car.lsound
+      ParameterOverrides: []
+  - Entity: 5300000000000000008
+    TagComponent:
+      Tag: HUD
+    Parent: 0
+    Children:
+      - Handle: 5300000000000000009
+      - Handle: 5300000000000000010
+      - Handle: 5300000000000000011
+    TransformComponent:
+      Position: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    UICanvasComponent:
+      ScaleMode: 1
+      ReferenceResolution: [1920, 1080]
+  - Entity: 5300000000000000009
+    TagComponent:
+      Tag: TitleText
+    Parent: 5300000000000000008
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    UIElementComponent:
+      AnchorMin: [0, 1]
+      AnchorMax: [1, 1]
+      OffsetMin: [40, -190]
+      OffsetMax: [-40, -30]
+    UITextComponent:
+      Text: ""
+      Font: 0
+      Color: [1, 1, 1, 1]
+      Size: 48
+      AlignH: 1
+      AlignV: 1
+  - Entity: 5300000000000000010
+    TagComponent:
+      Tag: WhereText
+    Parent: 5300000000000000008
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    UIElementComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [1, 0]
+      OffsetMin: [40, 100]
+      OffsetMax: [-40, 230]
+    UITextComponent:
+      Text: ""
+      Font: 0
+      Color: [1, 0.85, 0.3, 1]
+      Size: 44
+      AlignH: 1
+      AlignV: 1
+  - Entity: 5300000000000000011
+    TagComponent:
+      Tag: HelpText
+    Parent: 5300000000000000008
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    UIElementComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [1, 0]
+      OffsetMin: [0, 24]
+      OffsetMax: [0, 80]
+    UITextComponent:
+      Text: "1 to 5 pick a stop   Space next   Q / E turn   H headphones"
+      Font: 0
+      Color: [1, 1, 1, 0.8]
+      Size: 34
+      AlignH: 1
+      AlignV: 1
+  - Entity: 5300000000000000012
+    TagComponent:
+      Tag: Tour
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    ScriptComponent:
+      Enabled: true
+      ClassName: SoundTour.Tour
+      ScriptID: 2166489670
