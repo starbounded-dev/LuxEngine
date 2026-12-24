@@ -128,3 +128,5 @@ while neither view is in front:
 History provides **Undo**, **Redo** and **Current state** actions. Selecting an applied edit
 undoes back to just before that edit; selecting a future edit redoes through it. Long labels have
 complete hover text. History is available in Edit mode.
+
+**Project Settings › Renderer › Quality Tier** sets the tier the project starts with (Low to Cinematic), in the editor and in exported games. It shows Custom once single values were changed; tune those in **View › Scene Renderer**. Save project settings to keep it.

@@ -744,7 +744,15 @@ namespace Lux {
 
 		m_PanelManager->AddPanel<ApplicationSettingsPanel>(PanelCategory::View, APPLICATION_SETTINGS_PANEL_ID, "Application Settings", false, contentBrowserPanel, editorPreferencesBindings, m_UserPreferences);
 		m_PanelManager->AddPanel<AssetManagerPanel>(PanelCategory::View, ASSET_MANAGER_PANEL_ID, "Asset Manager", false);
-		m_PanelManager->AddPanel<ProjectSettingsWindow>(PanelCategory::View, PROJECT_SETTINGS_PANEL_ID, "Project Settings", false, m_RuntimeBuildJob);
+		m_PanelManager->AddPanel<ProjectSettingsWindow>(PanelCategory::View, PROJECT_SETTINGS_PANEL_ID, "Project Settings", false, m_RuntimeBuildJob)
+			->SetQualityTierCallback([this](uint32_t tier)
+			{
+				const auto project = Project::GetActive();
+				if (!project || !m_SceneRenderer)
+					return;
+				m_SceneRenderer->SetQualityPreset(static_cast<QualityPreset>(tier));
+				m_SceneRenderer->WriteProjectSettings(project->GetConfig().SceneRenderer);
+			});
 
 		// Light Settings panel
 		m_PanelManager->AddPanel<LightSettingsPanel>(PanelCategory::View, "LightSettingsPanel", "Light Settings", false);
