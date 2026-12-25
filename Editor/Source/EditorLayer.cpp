@@ -3718,7 +3718,7 @@ namespace Lux {
 
 		if (pressed && !m_TerrainStroke)
 		{
-			m_TerrainStroke.emplace();
+			m_TerrainStroke.emplace(TerrainStroke{}); // clang: the nested struct has no default constructor inside optional
 			m_TerrainStroke->Terrain = handle;
 			m_TerrainStroke->Before = terrain->CopyPatch(terrain->GetFullRect());
 			m_TerrainStroke->FlattenHeight = hit.y;
