@@ -33,6 +33,7 @@ Everything a script can use from the `Lux` namespace, generated from the scripti
 - [DirectionalLightComponent](DirectionalLightComponent) — A light like the sun: parallel rays from the direction the entity faces.
 - [EdgeCollider2DComponent](EdgeCollider2DComponent) — A 2D collider made of a line through points, for ground and walls.
 - [Joint2DComponent](Joint2DComponent) — Joins this entity's 2D body to another one, or to a fixed point of the world.
+- [JointComponent](JointComponent) — Joins this entity's 3D body to another body, or to the world.
 - [LightComponent](LightComponent) — The base of the lights that shine from an entity: [`DirectionalLightComponent`](DirectionalLightComponent), [`PointLightComponent`](PointLightComponent), [`SpotLightComponent`](SpotLightComponent) and [`AreaLightComponent`](AreaLightComponent).
 - [MeshColliderComponent](MeshColliderComponent) — A collider shaped like a mesh; also acoustic geometry.
 - [MusicDirectorComponent](MusicDirectorComponent) — The scene's music director as authored in the inspector: what plays when the game starts.
@@ -112,22 +113,29 @@ Everything a script can use from the `Lux` namespace, generated from the scripti
 - [ExposureMode](ExposureMode) — How the scene's exposure is decided.
 - [Fog](Fog) — The running scene's height fog.
 - [ForceMode](ForceMode) — How [`RigidBodyComponent.AddForce`](RigidBodyComponent) treats its vector.
+- [GameSettings](GameSettings) — What the player chooses in an options menu: fullscreen, resolution, VSync, frame rate limit and graphics quality.
 - [GamepadTrigger](GamepadTrigger) — The left or right trigger, for adaptive trigger effects.
 - [GamepadType](GamepadType) — Which family a gamepad belongs to, to pick its button prompts.
 - [HorizontalAlignment](HorizontalAlignment) — Where UI text sits across its element.
+- [InputActions](InputActions) — The game's named inputs, edited in Project Settings > Input, such as "Jump" or "MoveX".
 - [Joint2DType](Joint2DType) — How a 2D joint holds two bodies.
+- [JointType](JointType) — How a [`JointComponent`](JointComponent) holds its two bodies.
+- [Localization](Localization) — The game's language and the text of its string tables (.lstrings).
 - [LockedAxes](LockedAxes) — The movements a 3D body is not allowed to make.
 - [MaterialValue](MaterialValue) — The scalar values of a material that [`StaticMeshComponent.GetMaterialValue`](StaticMeshComponent) reads and writes.
 - [Mathf](Mathf) — Single-precision maths helpers for gameplay: clamping, interpolation, angles and smoothing.
 - [Physics](Physics) — Questions about the physics world: what a ray or a moving shape would hit, and what overlaps a shape.
 - [Physics2D](Physics2D) — Questions about the 2D physics world: what a ray hits and which colliders overlap a shape.
 - [PostProcess](PostProcess) — The running scene's exposure and color grading.
+- [QualityCategory](QualityCategory) — A part of the graphics a player can set a tier for.
+- [QualityLevel](QualityLevel) — A graphics quality tier.
 - [Quaternion](Quaternion) — A rotation in 3D.
 - [Random](Random) — Random numbers for gameplay.
 - [Ray](Ray) — A line starting at a point, as [`CameraComponent.ScreenPointToRay`](CameraComponent) returns it.
 - [RaycastHit](RaycastHit) — What a [`Physics`](Physics) ray or shape cast hit.
 - [RaycastHit2D](RaycastHit2D) — What a [`Physics2D`](Physics2D) ray hit.
 - [RigidBodyType](RigidBodyType) — Which motion a 3D body has.
+- [SaveGame](SaveGame) — One save slot: named values of any plain type (numbers, text, [`Vector3`](Vector3), your own classes, lists, `byte[]` blobs), kept in the player's user folder.
 - [Sound](Sound) — A Sound asset (.lsound), played by the native audio backend.
 - [SoundAttenuation](SoundAttenuation) — How a 3D Sound gets quieter with distance.
 - [SoundBank](SoundBank) — A Sound Bank asset (.lbank): Sounds that load and unload together.
