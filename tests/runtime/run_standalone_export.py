@@ -25,6 +25,7 @@ import argparse
 import ctypes
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -301,7 +302,12 @@ def check_brand(executable):
 def run_player(package, executable, root, bundled_runtime):
     """Starts the player from another working directory, samples its modules, and waits for the checks."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("LUX_GOLDEN_")}
-    env.update(LUX_THREADING_POLICY="Multi", LUX_NO_WATCHDOG="1")
+    # A player file from an earlier launch: the game must start with these choices, not the exported ones.
+    user = root / "player-user"
+    settings = user / "PlayerSettings" / (re.sub(r"[^A-Za-z0-9-]", "_", GAME_NAME) + ".yaml")
+    settings.parent.mkdir(parents=True)
+    settings.write_text("Width: 704\nHeight: 396\nFrameRateLimit: 240\nShadowQuality: 99\n", encoding="utf-8")
+    env.update(LUX_THREADING_POLICY="Multi", LUX_NO_WATCHDOG="1", LUX_USER_DATA_DIR=str(user))
     elsewhere = root / "elsewhere"
     elsewhere.mkdir()
     started = time.time()
@@ -331,7 +337,15 @@ def run_player(package, executable, root, bundled_runtime):
         require(name in runtime_modules, f"the player never loaded {name} (did scripts start?)")
         require(Path(os.path.normcase(runtime_modules[name])).is_relative_to(os.path.normcase(package / "Data/DotNet/Runtime")),
                 f"the player loaded {name} from {runtime_modules[name]}, not from its own DotNet/Runtime")
-    return finish_player(package, root, started)
+    passed = finish_player(package, root, started)
+    log = (root / "player.log").read_text(encoding="utf-8")
+    require("Game settings: 704x396 fullscreen=false" in log and "frameLimit=240" in log,
+            "the player did not start with the player's saved settings")
+    require("fullscreen=true" in log, "the player never switched to fullscreen")
+    saved = settings.read_text(encoding="utf-8")
+    require("Width: 704" in saved and "FrameRateLimit: 240" in saved and "ShadowQuality: 0" in saved,
+            f"the game did not save the player's settings: {saved}")
+    return passed
 
 
 def check_splash(process):

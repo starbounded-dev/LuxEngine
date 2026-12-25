@@ -37,6 +37,23 @@ Choose **File → Export Runtime…**, check the settings, and click **Export...
 
 The game is written to a folder named `<Game>-<Platform>`: the executable (named after the game), the libraries it loads, and one `Data` folder holding the game's assets, engine resources, scripts and logs. The editor only replaces a folder it exported before; it never overwrites another folder with that name. Copy the folder anywhere and run the executable inside it. It finds its files whichever folder it is started from, so a shortcut or a launcher works.
 
+## Player options
+
+The export settings are what the game starts with the first time. To let players change them, build an options menu and use `GameSettings` from C#:
+
+```csharp
+GameSettings.Fullscreen = true;
+GameSettings.Resolution = new Resolution(2560, 1440); // GameSettings.Resolutions lists the choices
+GameSettings.VSync = false;
+GameSettings.FrameRateLimit = 144;                    // 0 for no limit
+GameSettings.Quality = QualityLevel.High;             // or SetQuality(QualityCategory.Shadows, ...)
+GameSettings.Save();                                  // kept for the next launch
+```
+
+Changes apply right away. Only what the player changed is saved, so everything else keeps following your export and project settings. The file is `PlayerSettings/<Game>.yaml` in the player's user folder (`%APPDATA%\LuxEngine` on Windows, `~/.local/share/LuxEngine` on Linux); deleting it restores your settings.
+
+In the editor the values are kept until Play stops and change nothing on screen. Volumes and subtitles are set and saved with `Accessibility` (`Accessibility.SetVolume`, `Accessibility.Save`). Key rebinding is not available yet. In a **Dist** export some quality tiers cannot switch shader variants and keep the one the game was exported with; the log says so.
+
 ## Include baked lighting
 
 Bake each scene in the editor before exporting. The [lightmap baking guide](diagnostics) walks

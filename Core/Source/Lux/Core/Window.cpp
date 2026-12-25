@@ -635,6 +635,23 @@ namespace Lux {
 		m_Data.Height = height;
 	}
 
+	void Window::SetMode(bool fullscreen, uint32_t width, uint32_t height)
+	{
+		m_Specification.Fullscreen = fullscreen;
+		if (fullscreen)
+		{
+			glfwSetWindowMonitor(m_WindowHandle, glfwGetPrimaryMonitor(), 0, 0,
+				static_cast<int>(width), static_cast<int>(height), GLFW_DONT_CARE);
+			return;
+		}
+
+		// The position is a placeholder below the screen's top, so the title bar is reachable where centring cannot run.
+		glfwSetWindowMonitor(m_WindowHandle, nullptr, 0, 40, static_cast<int>(width), static_cast<int>(height), GLFW_DONT_CARE);
+		m_Data.Width = width;
+		m_Data.Height = height;
+		CenterWindow();
+	}
+
 	void Window::SetTitle(const std::string& title)
 	{
 		m_Data.Title = title;

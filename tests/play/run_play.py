@@ -34,7 +34,7 @@ from native_checks import require_clean_graphics_log  # noqa: E402
 
 CHECKS = ["FixedStep", "FixedBeforeStep", "FallAndLand", "Character", "SlopeClimb", "SlopeBlock",
           "Contacts", "Triggers", "Spawn", "Destroy", "Gizmos", "PrefabSync",
-          "Clock", "Transform", "ActiveEnabled", "Find", "Queries", "Components", "Timers", "Application", "Quitting", "SceneLoading",
+          "Clock", "Transform", "ActiveEnabled", "Find", "Queries", "Components", "Timers", "Application", "GameSettings", "Quitting", "SceneLoading",
           "Physics2DFixed", "Physics2DLanding", "Contacts2D", "Queries2D", "Triggers2D", "Joint2D", "SpriteAnimator", "SpriteAnimatorScript", "UIComponents", "UIEvents", "UIDisabled", "ParticleEmit", "ParticlePlay", "ParticleStop", "ParticleClear", "ParticleGraph"]
 NAMESPACE = "PlayTest"
 SCENE_HANDLE = 7300000000000000001
@@ -291,6 +291,8 @@ def write_project(project, keep=None, runtime_config="dist"):
     e.append(entity(next(ids), "TimerCheck", (0, 1, -86), script="TimerCheck"))
     # Application events: pauses the game and unpauses it from a real-time timer; also watches Quitting.
     e.append(entity(next(ids), "ApplicationCheck", (0, 1, -88), script="ApplicationCheck"))
+    # Player options: changes them, reads them back, saves, and switches to fullscreen and back.
+    e.append(entity(next(ids), "GameSettingsCheck", (0, 1, -89), script="GameSettingsCheck"))
     # Scene loading: runs last. The Witness counts OnDestroy when the main scene ends; the check keeps going in the second scene.
     e.append(entity(next(ids), "Witness", (0, 1, -90), script="SceneWitness"))
     scene_fields = "      StoredFields:\n" + "".join(

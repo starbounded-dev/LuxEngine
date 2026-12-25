@@ -81,6 +81,12 @@ namespace Lux
 		internal static delegate*<Bool32, void> Application_SetPaused;
 		internal static delegate*<int> Application_GetWidth;
 		internal static delegate*<int> Application_GetHeight;
+
+		internal static delegate*<int, int> GameSettings_Get;
+		internal static delegate*<int, int, Bool32> GameSettings_Set;
+		internal static delegate*<Bool32> GameSettings_Save;
+		internal static delegate*<int> GameSettings_GetResolutionCount;
+		internal static delegate*<int, Vector2*, void> GameSettings_GetResolution;
 		#endregion
 
 		#region Time

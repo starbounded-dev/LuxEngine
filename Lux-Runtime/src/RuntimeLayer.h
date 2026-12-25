@@ -40,6 +40,8 @@ namespace Lux
 
 		void OnScenePlay();
 		void OnSceneStop();
+		// Applies what a script or the player's file chose (C# GameSettings). Render thread idle only.
+		void ApplyPlayerSettings();
 		void CreateSwapChainResources();
 		void RecreateSwapChainResources(uint32_t width, uint32_t height);
 		void SubmitFinalImageToSwapChain();
@@ -85,6 +87,7 @@ namespace Lux
 
 		glm::mat4 m_Renderer2DProjection{ 1.0f };
 
+		uint32_t m_PlayerSettingsRevision = 0;
 		uint32_t m_Width = 0;
 		uint32_t m_Height = 0;
 		uint32_t m_FramesPerSecond = 0;

@@ -14,6 +14,8 @@
 #include "Lux/Core/UUID.h"
 #include "Lux/Core/KeyCodes.h"
 #include "Lux/Core/Input.h"
+#include "Lux/Core/PlayerSettings.h"
+#include "Lux/Core/Window.h"
 
 #include "Lux/Scene/Scene.h"
 #include "Lux/Scene/Entity.h"
@@ -175,6 +177,48 @@ namespace Lux {
 	static void Application_SetPaused(Coral::Bool32 paused) { GetScene()->SetPaused(paused); }
 	static int32_t Application_GetWidth() { return static_cast<int32_t>(GetScene()->GetViewportWidth()); }
 	static int32_t Application_GetHeight() { return static_cast<int32_t>(GetScene()->GetViewportHeight()); }
+
+	// The player's choice, else what the game is running with (in the editor, what an export would start with).
+	static int32_t GameSettings_Get(int32_t option)
+	{
+		if (const std::optional<uint32_t> choice = PlayerSettings::Get(option))
+			return static_cast<int32_t>(*choice);
+
+		const Ref<Project> project = Project::GetActive();
+		if (!project || option < 0 || option >= PlayerSettings::Count)
+			return 0;
+		if (option >= PlayerSettings::FirstQuality)
+			return static_cast<int32_t>(project->GetConfig().SceneRenderer.QualityCategories[option - PlayerSettings::FirstQuality]);
+
+		const ProjectRuntimeExportSettings& exported = project->GetConfig().RuntimeExport;
+		const Window& window = Application::Get().GetWindow();
+		const bool runtime = Application::IsRuntime();
+		switch (option)
+		{
+			case PlayerSettings::Fullscreen: return runtime ? window.IsFullscreen() : exported.Fullscreen;
+			case PlayerSettings::Width:      return static_cast<int32_t>(runtime ? window.GetWidth() : exported.WindowWidth);
+			case PlayerSettings::Height:     return static_cast<int32_t>(runtime ? window.GetHeight() : exported.WindowHeight);
+			case PlayerSettings::VSync:      return runtime ? window.IsVSync() : exported.VSync;
+			default:                         return runtime ? static_cast<int32_t>(Application::Get().GetTargetFrameRate()) : 0;
+		}
+	}
+	static Coral::Bool32 GameSettings_Set(int32_t option, int32_t value)
+	{
+		return value >= 0 && PlayerSettings::Set(option, static_cast<uint32_t>(value));
+	}
+	static Coral::Bool32 GameSettings_Save() { return PlayerSettings::Save(); }
+	static int32_t GameSettings_GetResolutionCount()
+	{
+		int count = 0;
+		glfwGetVideoModes(glfwGetPrimaryMonitor(), &count);
+		return count;
+	}
+	static void GameSettings_GetResolution(int32_t index, glm::vec2* outSize)
+	{
+		int count = 0;
+		const GLFWvidmode* modes = glfwGetVideoModes(glfwGetPrimaryMonitor(), &count);
+		*outSize = index >= 0 && index < count ? glm::vec2(modes[index].width, modes[index].height) : glm::vec2(0.0f);
+	}
 
 	static Coral::Bool32 Input_IsKeyDown(KeyCode keycode)        { return Input::IsKeyDown(keycode); }
 	static Coral::Bool32 Input_IsKeyPressed(KeyCode keycode)     { return Input::IsKeyPressed(keycode); }
@@ -1488,6 +1532,12 @@ namespace Lux {
 		LUX_ADD_INTERNAL_CALL(Application_SetPaused);
 		LUX_ADD_INTERNAL_CALL(Application_GetWidth);
 		LUX_ADD_INTERNAL_CALL(Application_GetHeight);
+
+		LUX_ADD_INTERNAL_CALL(GameSettings_Get);
+		LUX_ADD_INTERNAL_CALL(GameSettings_Set);
+		LUX_ADD_INTERNAL_CALL(GameSettings_Save);
+		LUX_ADD_INTERNAL_CALL(GameSettings_GetResolutionCount);
+		LUX_ADD_INTERNAL_CALL(GameSettings_GetResolution);
 
 		LUX_ADD_INTERNAL_CALL(Time_Get);
 		LUX_ADD_INTERNAL_CALL(Time_SetScale);
