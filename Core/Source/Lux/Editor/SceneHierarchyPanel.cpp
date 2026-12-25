@@ -1398,7 +1398,7 @@ namespace Lux {
 		}
 		ImGuiEx::EndPropertyGrid();
 
-		const Ref<Terrain> terrain = handle && AssetManager::GetAssetType(handle) == AssetType::Terrain ? AssetManager::GetAsset<Terrain>(handle) : nullptr;
+		Ref<Terrain> terrain = handle && AssetManager::GetAssetType(handle) == AssetType::Terrain ? AssetManager::GetAsset<Terrain>(handle) : nullptr;
 		if (!terrain)
 		{
 			if (ImGui::Button("New Terrain"))

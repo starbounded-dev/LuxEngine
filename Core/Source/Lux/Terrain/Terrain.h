@@ -5,6 +5,8 @@
 
 #include "Lux/Asset/Asset.h"
 #include "Lux/Core/Ref.h"
+#include "Lux/Renderer/MaterialAsset.h"
+#include "Lux/Renderer/Texture.h"
 
 #include <glm/glm.hpp>
 
@@ -13,9 +15,6 @@
 
 namespace Lux {
 
-	class MaterialTable;
-	class MaterialAsset;
-	class Texture2D;
 	class StreamReader;
 	class StreamWriter;
 

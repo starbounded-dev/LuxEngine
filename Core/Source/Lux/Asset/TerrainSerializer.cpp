@@ -62,7 +62,7 @@ namespace Lux
 
 	bool TerrainSerializer::TrySerialize(const AssetMetadata& metadata, const Ref<Asset>& asset) const
 	{
-		const auto terrain = asset.As<Terrain>();
+		Ref<Terrain> terrain = asset.As<Terrain>();
 		if (!terrain)
 			return false;
 
