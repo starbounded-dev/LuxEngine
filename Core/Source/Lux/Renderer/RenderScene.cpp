@@ -418,6 +418,19 @@ namespace Lux {
 		return proxy.PrimitiveID;
 	}
 
+	void RenderScene::SetDecals(std::vector<SceneDecal> decals)
+	{
+		std::stable_sort(decals.begin(), decals.end(), [](const SceneDecal& a, const SceneDecal& b) { return a.SortOrder < b.SortOrder; });
+		if (decals.size() > MaxDecals)
+			decals.resize(MaxDecals);
+		// Acquire before releasing, so a row that stays in use is never freed and rebuilt.
+		for (SceneDecal& decal : decals)
+			decal.Data.Material.x = m_MaterialScene.AcquireMaterial(decal.Material);
+		for (const SceneDecal& previous : m_Decals)
+			m_MaterialScene.ReleaseMaterial(previous.Data.Material.x);
+		m_Decals = std::move(decals);
+	}
+
 	void RenderScene::EndSync()
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
@@ -471,6 +484,8 @@ namespace Lux {
 		m_StaticMeshProxies.clear();
 		m_ChangedPrimitives.clear();
 		m_RemovedPrimitives.clear();
+		m_ReflectionProbes.clear();
+		m_Decals.clear(); // m_MaterialScene is cleared below
 		m_SyncOrder.clear();
 		m_PreviousSyncOrder.clear();
 		m_SyncCursor = 0;

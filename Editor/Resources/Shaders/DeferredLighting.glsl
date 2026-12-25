@@ -27,6 +27,7 @@ void main()
 #include <ShadowMapping.glslh>
 #include <LuxGBuffer.glslh>
 #include <MaterialLobes.glslh>
+#include <ReflectionProbeLighting.glslh>
 
 layout(location = 0) in vec2 v_TexCoord;
 layout(location = 1) in vec2 v_ClipPosition;
@@ -289,6 +290,9 @@ void main()
 		vec3 backIrradiance = SampleLinear(u_EnvIrradianceTex, RotateVectorAboutY(u_Scene.EnvironmentMapRotation, -m_Params.Normal)).rgb;
 		iblLighting += g_DiffuseTransmission * backIrradiance * ambientOcclusion * u_Scene.EnvironmentMapIntensity;
 	}
+	iblLighting = LuxApplyReflectionProbes(iblLighting, u_BRDFLUTTexture, worldPosition, m_Params.Normal, m_Params.View, Lr,
+		(u_RendererData.RTShadows & 8u) != 0u ? vec3(0.0) : m_Params.Albedo, m_Params.Roughness, m_Params.Metalness,
+		m_Params.NdotV, F0, ambientOcclusion, diffuseTransmission > 0.0 ? g_DiffuseTransmission : vec3(0.0));
 	// Emission is already in scene color (the G-buffer pass writes it); this pass blends additively
 	// on top of it, so it outputs lighting only.
 	vec3 color = directLighting + iblLighting;

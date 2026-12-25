@@ -244,7 +244,7 @@ namespace Lux {
 		void SetInput(std::string_view name, Ref<StorageBufferSet> storageBufferSet);
 		void SetInput(std::string_view name, Ref<StorageBuffer> storageBuffer);
 		void SetInput(std::string_view name, Ref<Texture2D> texture, uint32_t arrayIndex = 0);
-		void SetInput(std::string_view name, Ref<TextureCube> textureCube);
+		void SetInput(std::string_view name, Ref<TextureCube> textureCube, uint32_t arrayIndex = 0);
 		void SetInput(std::string_view name, Ref<Image2D> image, uint32_t arrayIndex = 0);
 		void SetInput(std::string_view name, Ref<ImageView> image, uint32_t arrayIndex = 0);
 		void SetInput(std::string_view name, Ref<Sampler> sampler);

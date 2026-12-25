@@ -40,6 +40,7 @@ Welcome. This manual ships with the editor, so it works offline and always match
 - [Animation Events](components/animation-events)
 - [Camera](components/camera)
 - [Lights](components/lights)
+- [Reflection Probes and Decals](components/probes-and-decals)
 - [Physics](components/physics)
 - [Physics Layers](components/physics-layers)
 - [Audio](components/audio)

@@ -278,6 +278,8 @@ namespace Lux {
 			    entity.HasComponent<SpotLightComponent>() ||
 			    entity.HasComponent<AreaLightComponent>())        return { LUX_ICON_LIGHTBULB_O, warm };
 			if (entity.HasComponent<SkyLightComponent>())         return { LUX_ICON_SUN_O, warm };
+			if (entity.HasComponent<ReflectionProbeComponent>())  return { LUX_ICON_CUBE, cool };
+			if (entity.HasComponent<DecalComponent>())            return { LUX_ICON_PICTURE_O, cool };
 			if (entity.HasComponent<StaticMeshComponent>() ||
 			    entity.HasComponent<MeshComponent>())             return { LUX_ICON_CUBE, neutral };
 			if (entity.HasComponent<TextComponent>())             return { LUX_ICON_FONT, neutral };
@@ -1477,6 +1479,20 @@ namespace Lux {
 					entity.AddComponent<AreaLightComponent>();
 				}
 
+				if (ImGui::MenuItem("Reflection Probe"))
+				{
+					Entity entity = createEntity("Reflection Probe");
+					entity.AddComponent<ReflectionProbeComponent>();
+				}
+
+				if (ImGui::MenuItem("Decal"))
+				{
+					Entity entity = createEntity("Decal");
+					entity.AddComponent<DecalComponent>();
+					// Facing down, onto a floor.
+					entity.GetComponent<TransformComponent>().SetRotationEuler({ -glm::half_pi<float>(), 0.0f, 0.0f });
+				}
+
 				if (ImGui::MenuItem("Sky Light"))
 				{
 					Entity entity = createEntity("Sky Light");
@@ -2401,6 +2417,8 @@ namespace Lux {
 				const bool canAddSpotLight = canAddComponent.template operator()<SpotLightComponent>();
 				const bool canAddAreaLight = canAddComponent.template operator()<AreaLightComponent>();
 				const bool canAddSkyLight = canAddComponent.template operator()<SkyLightComponent>();
+				const bool canAddReflectionProbe = canAddComponent.template operator()<ReflectionProbeComponent>();
+				const bool canAddDecal = canAddComponent.template operator()<DecalComponent>();
 
 				if (canAddCamera || canAddScript || canAddNativeScript)
 					addCategoryHeader("General");
@@ -2899,7 +2917,7 @@ namespace Lux {
 					});
 				}
 
-				if (canAddDirectionalLight || canAddPointLight || canAddSpotLight || canAddAreaLight || canAddSkyLight)
+				if (canAddDirectionalLight || canAddPointLight || canAddSpotLight || canAddAreaLight || canAddSkyLight || canAddReflectionProbe || canAddDecal)
 					addCategoryHeader("Lighting");
 
 				if (canAddDirectionalLight)
@@ -2950,6 +2968,32 @@ namespace Lux {
 							Entity entity = m_Context->GetEntityByUUID(entityID);
 							if (entity && !entity.HasComponent<AreaLightComponent>())
 								entity.AddComponent<AreaLightComponent>();
+						}
+					});
+				}
+
+				if (canAddReflectionProbe)
+				{
+					addComponentRow("Reflection Probe", EditorResources::SkyLightIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<ReflectionProbeComponent>())
+								entity.AddComponent<ReflectionProbeComponent>();
+						}
+					});
+				}
+
+				if (canAddDecal)
+				{
+					addComponentRow("Decal", EditorResources::SpriteIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<DecalComponent>())
+								entity.AddComponent<DecalComponent>();
 						}
 					});
 				}
@@ -3121,6 +3165,8 @@ namespace Lux {
 						row.operator()<SpotLightComponent>("SpotLightComponent", "Spot Light");
 						row.operator()<AreaLightComponent>("AreaLightComponent", "Area Light");
 						row.operator()<SkyLightComponent>("SkyLightComponent", "Sky Light");
+						row.operator()<ReflectionProbeComponent>("ReflectionProbeComponent", "Reflection Probe");
+						row.operator()<DecalComponent>("DecalComponent", "Decal");
 						row.operator()<RigidBodyComponent>("RigidBodyComponent", "Rigid Body");
 						row.operator()<CharacterControllerComponent>("CharacterControllerComponent", "Character Controller");
 						row.operator()<CompoundColliderComponent>("CompoundColliderComponent", "Compound Collider");
@@ -6011,6 +6057,69 @@ namespace Lux {
 					}
 				}
 
+				ImGuiEx::EndPropertyGrid();
+			});
+
+		DrawComponentSection<ReflectionProbeComponent>(m_Context, entityIDs, "Reflection Probe", EditorResources::SkyLightIcon,
+			[this](ReflectionProbeComponent& first, const std::vector<UUID>& selectedEntities, bool)
+			{
+				const auto apply = [&](auto member)
+				{
+					ApplyToSelection<ReflectionProbeComponent>(m_Context, selectedEntities, [&first, member](ReflectionProbeComponent& component, Entity)
+					{
+						component.*member = first.*member;
+					});
+				};
+
+				ImGuiEx::BeginPropertyGrid();
+				if (ImGuiEx::Property("Size", first.Size, 0.1f, 0.1f, 10000.0f, "The box, in metres: it reflects what is inside it. The capture is taken at its centre."))
+					apply(&ReflectionProbeComponent::Size);
+				if (ImGuiEx::Property("Blend Distance", first.BlendDistance, 0.05f, 0.0f, 100.0f, "Metres inside the box over which the probe fades in"))
+					apply(&ReflectionProbeComponent::BlendDistance);
+				if (ImGuiEx::Property("Intensity", first.Intensity, 0.01f, 0.0f, 10.0f))
+					apply(&ReflectionProbeComponent::Intensity);
+				ImGuiEx::EndPropertyGrid();
+
+				const bool baking = m_IsBakingProbesCallback && m_IsBakingProbesCallback();
+				if (baking)
+					ImGuiEx::BeginDisabled();
+				if (ImGui::Button(baking ? "Baking..." : "Bake") && m_BakeProbesCallback)
+					m_BakeProbesCallback(selectedEntities);
+				if (baking)
+					ImGuiEx::EndDisabled();
+				if (!first.BakedEnvironment)
+				{
+					ImGui::SameLine();
+					ImGui::TextDisabled("Not baked yet");
+				}
+			});
+
+		DrawComponentSection<DecalComponent>(m_Context, entityIDs, "Decal", EditorResources::SpriteIcon,
+			[this](DecalComponent& first, const std::vector<UUID>& selectedEntities, bool)
+			{
+				const auto apply = [&](auto member)
+				{
+					ApplyToSelection<DecalComponent>(m_Context, selectedEntities, [&first, member](DecalComponent& component, Entity)
+					{
+						component.*member = first.*member;
+					});
+				};
+
+				ImGuiEx::BeginPropertyGrid();
+				if (ImGuiEx::PropertyAssetReference<MaterialAsset>("Material", first.Material, "Its colour, alpha, normal, roughness, metalness and emission are projected"))
+					apply(&DecalComponent::Material);
+				if (ImGuiEx::Property("Size", first.Size, 0.05f, 0.01f, 1000.0f, "Width, height and projection depth in metres. It projects along the entity's -Z."))
+					apply(&DecalComponent::Size);
+				if (ImGuiEx::Property("Opacity", first.Opacity, 0.01f, 0.0f, 1.0f))
+					apply(&DecalComponent::Opacity);
+				if (ImGuiEx::Property("Normal Strength", first.NormalStrength, 0.01f, 0.0f, 2.0f, "0 keeps the surface's normal"))
+					apply(&DecalComponent::NormalStrength);
+				if (ImGuiEx::Property("Affect Surface", first.AffectSurface, "Also replace roughness and metalness"))
+					apply(&DecalComponent::AffectSurface);
+				if (ImGuiEx::Property("Angle Limit", first.AngleLimit, 0.5f, 0.0f, 90.0f, "Degrees: surfaces turned further from the projector are left alone"))
+					apply(&DecalComponent::AngleLimit);
+				if (ImGuiEx::Property("Sort Order", first.SortOrder, -1000, 1000, "Higher draws on top"))
+					apply(&DecalComponent::SortOrder);
 				ImGuiEx::EndPropertyGrid();
 			});
 

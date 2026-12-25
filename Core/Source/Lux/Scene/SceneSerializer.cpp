@@ -779,6 +779,37 @@ namespace Lux {
 				out << Yaml::EndMap;
 			}
 
+			if (entity.HasComponent<ReflectionProbeComponent>())
+			{
+				const auto& probe = entity.GetComponent<ReflectionProbeComponent>();
+				out << Yaml::Key << "ReflectionProbeComponent";
+				out << Yaml::BeginMap;
+				out << Yaml::Key << "Enabled" << Yaml::Value << probe.Enabled;
+				out << Yaml::Key << "Size" << Yaml::Value << probe.Size;
+				out << Yaml::Key << "BlendDistance" << Yaml::Value << probe.BlendDistance;
+				out << Yaml::Key << "Intensity" << Yaml::Value << probe.Intensity;
+				out << Yaml::Key << "BakedEnvironment" << Yaml::Value;
+				AssetReference::WriteValue(out, probe.BakedEnvironment);
+				out << Yaml::EndMap;
+			}
+
+			if (entity.HasComponent<DecalComponent>())
+			{
+				const auto& decal = entity.GetComponent<DecalComponent>();
+				out << Yaml::Key << "DecalComponent";
+				out << Yaml::BeginMap;
+				out << Yaml::Key << "Enabled" << Yaml::Value << decal.Enabled;
+				out << Yaml::Key << "Material" << Yaml::Value;
+				AssetReference::WriteValue(out, decal.Material);
+				out << Yaml::Key << "Size" << Yaml::Value << decal.Size;
+				out << Yaml::Key << "Opacity" << Yaml::Value << decal.Opacity;
+				out << Yaml::Key << "NormalStrength" << Yaml::Value << decal.NormalStrength;
+				out << Yaml::Key << "AffectSurface" << Yaml::Value << decal.AffectSurface;
+				out << Yaml::Key << "AngleLimit" << Yaml::Value << decal.AngleLimit;
+				out << Yaml::Key << "SortOrder" << Yaml::Value << decal.SortOrder;
+				out << Yaml::EndMap;
+			}
+
 			if (entity.HasComponent<SkyLightComponent>())
 			{
 				const auto& skyLight = entity.GetComponent<SkyLightComponent>();
@@ -1739,6 +1770,31 @@ namespace Lux {
 					component.Range = light["Range"].as<float>(10.0f);
 					component.CastsShadows = light["CastsShadows"].as<bool>(false);
 					component.SoftShadows = light["SoftShadows"].as<bool>(true);
+				}
+
+				if (const auto probe = entity["ReflectionProbeComponent"])
+				{
+					auto& component = deserializedEntity.AddComponent<ReflectionProbeComponent>();
+					component.Enabled = probe["Enabled"].as<bool>(true);
+					component.Size = glm::max(probe["Size"].as<glm::vec3>(component.Size), glm::vec3(0.01f));
+					component.BlendDistance = probe["BlendDistance"].as<float>(component.BlendDistance);
+					component.Intensity = probe["Intensity"].as<float>(1.0f);
+					if (const auto baked = probe["BakedEnvironment"])
+						component.BakedEnvironment = AssetReference::ReadValue(baked);
+				}
+
+				if (const auto decal = entity["DecalComponent"])
+				{
+					auto& component = deserializedEntity.AddComponent<DecalComponent>();
+					component.Enabled = decal["Enabled"].as<bool>(true);
+					if (const auto material = decal["Material"])
+						component.Material = AssetReference::ReadValue(material);
+					component.Size = glm::max(decal["Size"].as<glm::vec3>(component.Size), glm::vec3(0.01f));
+					component.Opacity = decal["Opacity"].as<float>(1.0f);
+					component.NormalStrength = decal["NormalStrength"].as<float>(1.0f);
+					component.AffectSurface = decal["AffectSurface"].as<bool>(true);
+					component.AngleLimit = decal["AngleLimit"].as<float>(70.0f);
+					component.SortOrder = decal["SortOrder"].as<int32_t>(0);
 				}
 
 				if (const auto skyLight = entity["SkyLightComponent"])

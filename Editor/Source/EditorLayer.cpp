@@ -4,6 +4,7 @@
 #include "EditorLayer.h"
 #include "ProcessUsage.h"
 #include "EditorChrome.h"
+#include "Lux/Renderer/SceneProbes.h"
 #include "Lux/ImGui/ImGuiScaling.h"
 #include "Panels/PropertiesPanel.h"
 #include "Panels/SceneViewPanel.h"
@@ -679,6 +680,13 @@ namespace Lux {
 		};
 		m_SceneHierarchyPanel->SetOpenSoundCallback(openSoundEditor);
 		m_SceneHierarchyPanel->SetOpenPrefabCallback([this](AssetHandle prefabHandle) { EnterPrefabEditMode(prefabHandle); });
+		m_SceneHierarchyPanel->SetBakeProbesCallback(
+			[this](const std::vector<UUID>& probes)
+			{
+				if (m_SceneState == SceneState::Edit)
+					m_ProbeBaker.Bake(m_ActiveScene, probes);
+			},
+			[this]() { return m_ProbeBaker.IsBaking(); });
 
 		Ref<SoundBankEditorPanel> soundBankEditorPanel = m_PanelManager->AddPanel<SoundBankEditorPanel>(PanelCategory::View, SOUND_BANK_EDITOR_PANEL_ID, "Sound Bank Editor", false);
 		soundBankEditorPanel->SetUndoCallback([this](const std::string& label, std::function<void()> undo, std::function<void()> redo)
@@ -1183,6 +1191,15 @@ namespace Lux {
 		GoldenCapture::Hooks goldenHooks;
 		goldenHooks.StartPlay = [this]() { OnScenePlay(); return m_SceneState == SceneState::Play; };
 		goldenHooks.StopPlay = [this]() { OnSceneStop(); };
+		goldenHooks.BakeProbes = [this]()
+		{
+			std::vector<UUID> probes;
+			for (auto entity : m_ActiveScene->GetAllEntitiesWith<ReflectionProbeComponent>())
+				probes.push_back(Entity{ entity, m_ActiveScene.Raw() }.GetUUID());
+			m_ProbeBaker.Bake(m_ActiveScene, probes);
+		};
+		goldenHooks.IsBakingProbes = [this]() { return m_ProbeBaker.IsBaking(); };
+		goldenHooks.SaveScene = [this]() { SaveScene(); };
 		goldenHooks.OpenProject = [this](const std::filesystem::path& path) { OpenProject(path); };
 		goldenHooks.OpenScene = [this](const std::filesystem::path& path)
 		{
@@ -1394,6 +1411,7 @@ namespace Lux {
 				m_ActiveScene->SetParticlePreviewEntity(m_ParticleEditorPanel->GetPreviewEntity());
 			}
 			m_ActiveScene->UpdateParticles(m_GoldenCapture ? m_GoldenCapture->ParticleTimestep(ts) : ts, true);
+			m_ProbeBaker.Update(m_ActiveScene);
 
 			// When SceneRenderer is ready, let it own the full visible frame and
 			// composite the 2D pass on top of the 3D result. Falling back to the
@@ -1406,6 +1424,7 @@ namespace Lux {
 		}
 		case SceneState::Simulate:
 		{
+			m_ProbeBaker.Cancel();
 			viewportCamera.OnUpdate(ts);
 
 			// Update simulation first so the rendered frame matches the latest
@@ -1419,6 +1438,7 @@ namespace Lux {
 		}
 		case SceneState::Play:
 		{
+			m_ProbeBaker.Cancel();
 			viewportCamera.OnUpdate(ts);
 
 			// Runtime has to update before rendering so sprites, circles and text appear in their
@@ -4512,6 +4532,45 @@ namespace Lux {
 			drawIconForView(m_ActiveScene->GetAllEntitiesWith<TransformComponent, PointLightComponent>(), EditorResources::PointLightIcon);
 			drawIconForView(m_ActiveScene->GetAllEntitiesWith<TransformComponent, SpotLightComponent>(), EditorResources::SpotLightIcon);
 			drawIconForView(m_ActiveScene->GetAllEntitiesWith<TransformComponent, AreaLightComponent>(), EditorResources::PointLightIcon);
+			drawIconForView(m_ActiveScene->GetAllEntitiesWith<TransformComponent, ReflectionProbeComponent>(), EditorResources::SkyLightIcon);
+			drawIconForView(m_ActiveScene->GetAllEntitiesWith<TransformComponent, DecalComponent>(), EditorResources::SpriteIcon);
+
+			// The boxes of selected probes and decals (their size; a decal also shows where it projects).
+			{
+				const auto drawBox = [this](const glm::mat4& transform, const glm::vec3& size, const glm::vec4& color)
+				{
+					glm::vec3 corners[8];
+					for (uint32_t i = 0; i < 8; i++)
+						corners[i] = glm::vec3(transform * glm::vec4(size * glm::vec3(i & 1 ? 0.5f : -0.5f, i & 2 ? 0.5f : -0.5f, i & 4 ? 0.5f : -0.5f), 1.0f));
+					for (uint32_t i = 0; i < 8; i++)
+					{
+						for (uint32_t bit = 1; bit < 8; bit <<= 1)
+						{
+							if (!(i & bit))
+								m_Renderer2D->DrawLine(corners[i], corners[i | bit], color);
+						}
+					}
+				};
+				for (const UUID id : SelectionManager::GetSelections(SelectionContext::Scene))
+				{
+					Entity entity = m_ActiveScene->TryGetEntityWithUUID(id);
+					if (!entity)
+						continue;
+					const glm::mat4 transform = m_ActiveScene->GetWorldSpaceTransformMatrix(entity);
+					if (entity.HasComponent<ReflectionProbeComponent>())
+					{
+						glm::vec3 scale;
+						drawBox(RigidTransform(transform, scale), entity.GetComponent<ReflectionProbeComponent>().Size, { 0.4f, 0.8f, 1.0f, 1.0f });
+					}
+					if (entity.HasComponent<DecalComponent>())
+					{
+						const glm::vec3 size = entity.GetComponent<DecalComponent>().Size;
+						drawBox(transform, size, { 1.0f, 0.5f, 0.9f, 1.0f });
+						const glm::vec3 center = glm::vec3(transform[3]);
+						m_Renderer2D->DrawLine(center, glm::vec3(transform * glm::vec4(0.0f, 0.0f, -0.5f * size.z, 1.0f)), { 1.0f, 0.5f, 0.9f, 1.0f });
+					}
+				}
+			}
 
 			// Area lights also show their emitting shape; flat ones a short line along the direction they face.
 			constexpr glm::vec4 k_AreaLightOutlineColor = { 1.0f, 0.85f, 0.4f, 1.0f };

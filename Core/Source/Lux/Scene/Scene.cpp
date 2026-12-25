@@ -1804,7 +1804,7 @@ namespace Lux {
 			NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 			RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 			MeshComponent, MeshTagComponent, PrefabComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent,
+			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent,
 			AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent,
 			FolderComponent>;
 
@@ -1894,7 +1894,7 @@ namespace Lux {
 		NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 		RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 		MeshComponent, MeshTagComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent,
+		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent,
 		AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent, FolderComponent>;
 
 	Entity Scene::ClonePrefabEntity(Entity source, UUID uuid)
@@ -2079,7 +2079,7 @@ namespace Lux {
 			NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 			RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 			MeshComponent, MeshTagComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent,
+			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent,
 			AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent, FolderComponent>;
 
 		ReconcileComponents(PrefabSyncComponents{}, destination, source);
@@ -3688,6 +3688,7 @@ namespace Lux {
 				renderScene->SyncStaticMesh(chunkID, inputs);
 			}
 		}
+		SyncProbesAndDecals(*renderScene);
 
 		renderScene->EndSync();
 		return renderScene;
@@ -3827,6 +3828,51 @@ namespace Lux {
 				renderer->SubmitPhysicsStaticDebugMesh(staticMesh, meshSource, transform, false);
 			}
 		}
+	}
+
+	void Scene::SyncProbesAndDecals(::Lux::RenderScene& renderScene) const
+	{
+		std::vector<SceneReflectionProbe> probes;
+		for (auto entity : m_Registry.view<const TransformComponent, const ReflectionProbeComponent>())
+		{
+			const auto& probe = m_Registry.get<ReflectionProbeComponent>(entity);
+			if (!probe.Enabled || !probe.BakedEnvironment || IsInactive(entity))
+				continue;
+			Ref<Environment> environment = AssetManager::GetAsset<Environment>(probe.BakedEnvironment);
+			if (!environment)
+				continue;
+
+			const glm::mat4 world = GetWorldSpaceTransformMatrix(Entity{ entity, const_cast<Scene*>(this) });
+			probes.push_back(MakeReflectionProbe(world, probe.Size, probe.BlendDistance, probe.Intensity, environment));
+		}
+		renderScene.SetReflectionProbes(std::move(probes));
+
+		std::vector<SceneDecal> decals;
+		for (auto entity : m_Registry.view<const TransformComponent, const DecalComponent>())
+		{
+			const auto& decal = m_Registry.get<DecalComponent>(entity);
+			if (!decal.Enabled || !decal.Material || decal.Opacity <= 0.0f || IsInactive(entity))
+				continue;
+			const glm::mat4 world = GetWorldSpaceTransformMatrix(Entity{ entity, const_cast<Scene*>(this) });
+			decals.push_back(MakeDecal(world, decal.Size, decal.Opacity, decal.NormalStrength, decal.AffectSurface, decal.AngleLimit, decal.SortOrder, decal.Material));
+		}
+		renderScene.SetDecals(std::move(decals));
+	}
+
+	void Scene::RenderProbeView(Ref<SceneRenderer> renderer, const SceneRendererCamera& camera)
+	{
+		if (!renderer || !renderer->IsReady())
+			return;
+
+		FrameRenderPacket packet;
+		packet.Camera = camera;
+		RefreshInactiveEntities();
+		packet.Lights = CollectLightEnvironment();
+		packet.SkyEnvironment = CollectEnvironment(packet.EnvironmentIntensity, packet.EnvironmentLod, packet.EnvironmentRotation);
+		packet.PostProcess = m_PostProcessSettings;
+		packet.Meshes = SyncRenderSceneMirror(m_ProbeRenderScene, nullptr);
+		packet.Valid = true;
+		SubmitRenderPacket(renderer, packet);
 	}
 
 	void Scene::Render3D(const EditorCamera& camera, Ref<SceneRenderer> renderer,
@@ -5094,6 +5140,14 @@ namespace Lux {
 		for (auto entity : skyLightView)
 			addIfValid(skyLightView.get<SkyLightComponent>(entity).SceneEnvironment);
 
+		auto probeView = m_Registry.view<ReflectionProbeComponent>();
+		for (auto entity : probeView)
+			addIfValid(probeView.get<ReflectionProbeComponent>(entity).BakedEnvironment);
+
+		auto decalView = m_Registry.view<DecalComponent>();
+		for (auto entity : decalView)
+			addMaterialDependencies(decalView.get<DecalComponent>(entity).Material);
+
 		// Assets script fields hold (a Prefab to spawn, a Material to swap), arrays included. A Scene field
 		// names a level to load, which ships as a scene of its own.
 		auto addScriptField = [&](DataType type, const Buffer& value)
@@ -5415,6 +5469,16 @@ namespace Lux {
 
 	template<>
 	void Scene::OnComponentAdded<AreaLightComponent>(Entity entity, AreaLightComponent& component)
+	{
+	}
+
+	template<>
+	void Scene::OnComponentAdded<ReflectionProbeComponent>(Entity entity, ReflectionProbeComponent& component)
+	{
+	}
+
+	template<>
+	void Scene::OnComponentAdded<DecalComponent>(Entity entity, DecalComponent& component)
 	{
 	}
 

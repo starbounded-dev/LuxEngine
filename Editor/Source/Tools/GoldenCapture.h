@@ -67,6 +67,10 @@ namespace Lux {
 			std::function<bool()> StartPlay;
 			std::function<Entity(glm::vec2)> CpuPick;
 			std::function<void()> StopPlay;
+			// BakeProbes=1: bakes every reflection probe in the scene; =save also saves the scene afterwards.
+			std::function<void()> BakeProbes;
+			std::function<bool()> IsBakingProbes;
+			std::function<void()> SaveScene;
 			std::function<void(const std::filesystem::path&)> OpenProject;
 			std::function<bool(const std::filesystem::path&)> OpenScene;   // absolute scene file path
 			std::function<bool(const std::filesystem::path&, std::string&)> StartRuntimeExport;
@@ -146,6 +150,7 @@ namespace Lux {
 
 	private:
 		Hooks m_Hooks;
+		bool m_SaveAfterProbeBake = false;
 
 		std::filesystem::path m_OutputDirectory;
 		std::filesystem::path m_ProjectPath;
