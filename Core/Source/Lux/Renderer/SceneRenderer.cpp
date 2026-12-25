@@ -10097,6 +10097,9 @@ namespace Lux {
 		const glm::uvec2 depthSize = m_PreDepthPass->GetDepthOutput()->GetSize();
 		for (const bool farPyramid : { false, true })
 		{
+		// Only GTAO and SSR read the near pyramid, and both skip a frame the path tracer replaces. Culling needs the far one.
+		if (!farPyramid && PathTracerCoversRaster())
+			continue;
 		const std::vector<Ref<Material>>& materials = farPyramid ? m_HZBFarMaterials : m_HZBMaterials;
 		if (depthSize.x > 0 && depthSize.y > 0)
 		{
