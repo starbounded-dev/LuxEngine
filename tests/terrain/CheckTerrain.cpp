@@ -58,6 +58,63 @@ namespace {
 			s_Failures++;
 	}
 
+	// `CheckTerrain <dir> --sample <brick textures>`: a project with a sculpted, painted terrain, a sun, a sky
+	// and a camera, for looking at in the editor (tests/rendering/golden_run.py --project).
+	int WriteSample(const std::filesystem::path& out, const std::filesystem::path& bricks)
+	{
+		std::filesystem::create_directories(out / "Assets" / "Scenes");
+		std::filesystem::copy_file(bricks / "Bricks097_1K-JPG_Color.jpg", out / "Assets" / "Color.jpg", std::filesystem::copy_options::overwrite_existing);
+		std::filesystem::copy_file(bricks / "Bricks097_1K-JPG_NormalGL.jpg", out / "Assets" / "Normal.jpg", std::filesystem::copy_options::overwrite_existing);
+		std::ofstream(out / "Terrain.luxproj", std::ios::binary) << "Project:\n  Name: Terrain\n  AssetDirectory: Assets\n  AssetRegistry: Assets/AssetRegistry.lzr\n  AutoSave: false\n  StartScene: Scenes/T.luxscene\n";
+		Ref<Project> project = Project::Load(out / "Terrain.luxproj");
+		if (!project)
+			return 1;
+
+		Ref<Terrain> terrain = Ref<Terrain>::Create(513, 512.0f, 120.0f);
+		const auto dab = [&](TerrainBrushMode mode, float x, float z, float radius, uint32_t layer, float seconds)
+		{
+			TerrainBrush brush;
+			brush.Mode = mode;
+			brush.Radius = radius;
+			brush.Strength = 1.0f;
+			brush.Layer = layer;
+			for (float t = 0.0f; t < seconds; t += 1.0f / 30.0f)
+				terrain->ApplyBrush(brush, x, z, 1.0f / 30.0f);
+		};
+		dab(TerrainBrushMode::Raise, -60.0f, -90.0f, 80.0f, 0, 2.5f);
+		dab(TerrainBrushMode::Raise, 70.0f, -110.0f, 60.0f, 0, 1.5f);
+		dab(TerrainBrushMode::Lower, 30.0f, -20.0f, 35.0f, 0, 0.5f);
+		dab(TerrainBrushMode::Paint, -60.0f, -90.0f, 40.0f, 1, 2.0f);  // rock on the big hill
+		dab(TerrainBrushMode::Paint, -60.0f, -90.0f, 14.0f, 3, 2.0f);  // snow on its top
+		dab(TerrainBrushMode::Paint, 12.0f, 5.0f, 25.0f, 2, 2.0f);     // the textured layer, near the camera
+
+		const AssetHandle color = AssetManager::ImportAsset("Color.jpg");
+		const AssetHandle normal = AssetManager::ImportAsset("Normal.jpg");
+		TerrainLayer layer = terrain->GetLayers()[2];
+		layer.Albedo = color;
+		layer.Normal = normal;
+		layer.Tint = glm::vec3(1.0f);
+		terrain->SetLayer(2, layer);
+		{
+			FileStreamWriter writer(out / "Assets" / "Ground.lterrain");
+			terrain->Serialize(writer);
+		}
+		const AssetHandle handle = AssetManager::ImportAsset("Ground.lterrain");
+
+		Ref<Scene> scene = Ref<Scene>::Create();
+		scene->CreateEntity("Ground").AddComponent<TerrainComponent>().Terrain = handle;
+		Entity sun = scene->CreateEntity("Sun");
+		sun.Transform().SetRotationEuler({ glm::radians(-35.0f), glm::radians(40.0f), 0.0f });
+		auto& light = sun.AddComponent<DirectionalLightComponent>();
+		light.Intensity = 2.0f;
+		scene->CreateEntity("Sky").AddComponent<SkyLightComponent>();
+		Entity camera = scene->CreateEntity("Camera");
+		camera.Transform().Translation = { 20.0f, 35.0f, 90.0f };
+		camera.Transform().SetRotationEuler({ glm::radians(-16.0f), 0.0f, 0.0f });
+		camera.AddComponent<CameraComponent>().Primary = true;
+		return SceneSerializer(scene).Serialize(out / "Assets" / "Scenes" / "T.luxscene") ? 0 : 1;
+	}
+
 	float Height(const Terrain& terrain, float x, float z)
 	{
 		float height = -1000.0f;
@@ -74,6 +131,8 @@ int main(int argc, char** argv)
 	const std::filesystem::path out = std::filesystem::absolute(argv[1]);
 	std::filesystem::create_directories(out / "Assets");
 	InitializeCore(out / "logs");
+	if (argc > 3 && std::string(argv[2]) == "--sample")
+		std::_Exit(WriteSample(out, std::filesystem::absolute(argv[3])));
 
 	Ref<Terrain> terrain = Ref<Terrain>::Create(129, 128.0f, 100.0f);
 	Check(terrain->GetResolution() == 129 && terrain->GetChunksPerSide() == 2, "resolution is 64 n + 1");

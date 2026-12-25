@@ -549,6 +549,8 @@ namespace Lux
 			m_BoundingBox.Max.z = glm::max(vertex.Position.z, m_BoundingBox.Max.z);
 		}
 
+		m_Submeshes.front().BoundingBox = m_BoundingBox; // culling and LOD read the submesh's
+
 		BuildRenderGeometry();
 		CompactCPUGeometry();
 	}

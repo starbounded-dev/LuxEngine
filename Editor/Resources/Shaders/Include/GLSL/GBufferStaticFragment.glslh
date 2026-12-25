@@ -265,9 +265,9 @@ void main()
 	uint weightIndex = floatBitsToUint(gpuMaterial.GraphParameters[7].x);
 	if (HasGPUMaterialFlag(materialFlags, GPU_MATERIAL_FLAG_TERRAIN) && IsGPUTextureIndexValid(weightIndex))
 	{
-		// Texel i of the weight map is heightmap sample i.
+		// Texel i of the weight map is heightmap sample i (the vertex shader flipped V).
 		vec2 weightSize = vec2(textureSize(sampler2D(u_GPUMaterialTextures[nonuniformEXT(weightIndex)], r_LinearSampler), 0));
-		vec4 weights = SampleMaterialSceneTexture(weightIndex, (Input.TexCoord * (weightSize - 1.0) + 0.5) / weightSize, 0.0);
+		vec4 weights = SampleMaterialSceneTexture(weightIndex, (vec2(Input.TexCoord.x, 1.0 - Input.TexCoord.y) * (weightSize - 1.0) + 0.5) / weightSize, 0.0);
 		weights /= max(weights.x + weights.y + weights.z + weights.w, 1e-4);
 
 		vec3 terrainColor = vec3(0.0);
