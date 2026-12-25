@@ -626,6 +626,8 @@ namespace Lux {
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/LuminanceAverage.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/SMAA-EdgeDetection.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/SMAA-WeightAndBlend.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/Upscale-EASU.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/Upscale-RCAS.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/DOF.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/SceneComposite.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/HeightFog.glsl");

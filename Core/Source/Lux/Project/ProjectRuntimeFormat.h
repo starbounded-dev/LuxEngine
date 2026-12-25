@@ -34,7 +34,8 @@ namespace Lux
 			// 17: explicit AudioBankManifest follows the unchanged fixed ProjectInfo block
 			// 16: GTAO slice/step sample counts
 			// 15: removed all temporal settings (TAA, SMAA T2x, GTAO/SSR accumulation)
-			uint32_t Version = 35;
+			// 38: custom render scale and upscale sharpness close the scene-renderer block (36 and 37 are other branches)
+			uint32_t Version = 38;
 		};
 
 		struct Audio

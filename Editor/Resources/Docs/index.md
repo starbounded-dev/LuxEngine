@@ -22,6 +22,7 @@ Welcome. This manual ships with the editor, so it works offline and always match
 - [Node Canvas](editor/material-editor) — the node editor: materials and animation graphs today.
 - [Material Graphs](editor/material-graphs) — procedural materials from nodes.
 - [Inspecting CPU and GPU Timings](editor/diagnostics) — live charts, paused history and GPU passes.
+- [Render Scale](editor/render-scale) — supersampling, upscaling and sharpening.
 - [GPU Options](editor/gpu-options) — mesh shaders, async compute, GPU particles, picking and culling.
 - [Prefabs](editor/prefabs) — reusable entity hierarchies, overrides, Apply and Revert.
 - [Authoring Audio](editor/audio-authoring) — Sounds, Sound Banks, the mixer and the parameters the engine drives.

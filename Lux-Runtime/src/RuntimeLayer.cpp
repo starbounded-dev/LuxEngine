@@ -420,6 +420,8 @@ namespace Lux
 		}
 
 		DrawRuntimeOverlay();
+		if (!m_VRSession)
+			m_SceneRenderer->ResolveToOutput();
 		SubmitFinalImageToSwapChain();
 		UpdateAudioVerification();
 		UpdateCapture();

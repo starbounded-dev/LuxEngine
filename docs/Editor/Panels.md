@@ -170,7 +170,7 @@ a `std::vector<Scope<Document>>` with `m_ActiveDocument` as the current index. T
 ### What it is
 
 The control surface for **every renderer setting** of the active scene's `SceneRenderer` — quality
-presets, culling, LODs, mesh shaders/VRS, render-scale modes, GTAO, SSR, SMAA, shadows, bloom, DOF,
+presets, culling, LODs, mesh shaders/VRS, render-scale modes (with a custom scale up to 2 and upscale sharpness), GTAO, SSR, SMAA, shadows, bloom, DOF,
 and the **scene post-processing** (exposure, tonemap, colour grading). It also owns the **Save
 Renderer Settings** button (project-level) and the "Unsaved renderer settings" dirty indicator.
 
