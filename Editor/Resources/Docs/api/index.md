@@ -104,12 +104,15 @@ Everything a script can use from the `Lux` namespace, generated from the scripti
 - [CursorMode](CursorMode) — How the mouse cursor behaves over the game window, for [`Input.SetCursorMode`](Input).
 - [EventInstance](EventInstance) — An owned Sound instance.
 - [ForceMode](ForceMode) — How [`RigidBodyComponent.AddForce`](RigidBodyComponent) treats its vector.
+- [GameSettings](GameSettings) — What the player chooses in an options menu: fullscreen, resolution, VSync, frame rate limit and graphics quality.
 - [GamepadTrigger](GamepadTrigger) — The left or right trigger, for adaptive trigger effects.
 - [GamepadType](GamepadType) — Which family a gamepad belongs to, to pick its button prompts.
 - [MaterialValue](MaterialValue) — The scalar values of a material that [`StaticMeshComponent.GetMaterialValue`](StaticMeshComponent) reads and writes.
 - [Mathf](Mathf) — Single-precision maths helpers for gameplay: clamping, interpolation, angles and smoothing.
 - [Physics](Physics) — Questions about the physics world: what a ray or a moving shape would hit, and what overlaps a shape.
 - [Physics2D](Physics2D) — Questions about the 2D physics world: what a ray hits and which colliders overlap a shape.
+- [QualityCategory](QualityCategory) — A part of the graphics a player can set a tier for.
+- [QualityLevel](QualityLevel) — A graphics quality tier.
 - [Quaternion](Quaternion) — A rotation in 3D.
 - [Random](Random) — Random numbers for gameplay.
 - [RaycastHit](RaycastHit) — What a [`Physics`](Physics) ray or shape cast hit.

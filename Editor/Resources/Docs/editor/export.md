@@ -43,7 +43,7 @@ The export settings are what the game starts with the first time. To let players
 
 ```csharp
 GameSettings.Fullscreen = true;
-GameSettings.Resolution = new Resolution(2560, 1440); // GameSettings.Resolutions lists the choices
+GameSettings.Resolution = (2560, 1440);        // GameSettings.Resolutions lists the choices
 GameSettings.VSync = false;
 GameSettings.FrameRateLimit = 144;                    // 0 for no limit
 GameSettings.Quality = QualityLevel.High;             // or SetQuality(QualityCategory.Shadows, ...)

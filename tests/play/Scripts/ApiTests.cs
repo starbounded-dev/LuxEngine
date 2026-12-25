@@ -699,7 +699,7 @@ namespace PlayTest
 	{
 		string m_Problem;
 		bool m_Changed, m_Reported, m_Fullscreen, m_VSync;
-		Resolution m_Resolution;
+		(int Width, int Height) m_Resolution;
 		int m_FrameRateLimit;
 		double m_Start;
 
@@ -725,7 +725,7 @@ namespace PlayTest
 				m_FrameRateLimit = GameSettings.FrameRateLimit;
 				Expect(m_Resolution.Width >= 320 && m_Resolution.Height >= 240, $"the resolution is {m_Resolution}");
 				Expect(GameSettings.Resolutions.Count > 0, "there are no display resolutions");
-				Rejects(() => GameSettings.Resolution = new Resolution(800, 10), "a height of 10");
+				Rejects(() => GameSettings.Resolution = (800, 10), "a height of 10");
 				Rejects(() => GameSettings.FrameRateLimit = 5, "a limit of 5 fps");
 				Rejects(() => GameSettings.Quality = QualityLevel.Custom, "Custom quality");
 				Expect(GameSettings.Resolution == m_Resolution, "a rejected resolution changed the size");
@@ -744,8 +744,8 @@ namespace PlayTest
 			// Back to a window at the size it had, then saved: the export test reads the file.
 			GameSettings.Fullscreen = m_Fullscreen;
 			GameSettings.VSync = m_VSync;
-			GameSettings.Resolution = new Resolution(720, 405);
-			Expect(GameSettings.Resolution == new Resolution(720, 405), "the resolution did not read back");
+			GameSettings.Resolution = (720, 405);
+			Expect(GameSettings.Resolution == (720, 405), "the resolution did not read back");
 			GameSettings.Resolution = m_Resolution;
 			GameSettings.FrameRateLimit = m_FrameRateLimit;
 			Expect(GameSettings.Save(), "Save failed");

@@ -42,11 +42,6 @@ namespace Lux
 		PostProcessing
 	}
 
-	/// <summary>A window size in pixels.</summary>
-	/// <param name="Width">The width.</param>
-	/// <param name="Height">The height.</param>
-	public readonly record struct Resolution(int Width, int Height);
-
 	/// <summary>
 	/// What the player chooses in an options menu: fullscreen, resolution, VSync, frame rate limit and graphics quality.
 	/// A change applies after the current frame. <see cref="Save"/> keeps it for the next launch, in the player's user
@@ -71,9 +66,9 @@ namespace Lux
 		public static bool Fullscreen { get => Get(FullscreenOption) != 0; set => Set(FullscreenOption, value ? 1 : 0); }
 
 		/// <summary>The window size, or the display mode when <see cref="Fullscreen"/>. At least 320 x 240.</summary>
-		public static Resolution Resolution
+		public static (int Width, int Height) Resolution
 		{
-			get => new(Get(WidthOption), Get(HeightOption));
+			get => (Get(WidthOption), Get(HeightOption));
 			set
 			{
 				// Both are checked before either is kept, so a bad size changes nothing.
@@ -85,17 +80,17 @@ namespace Lux
 		}
 
 		/// <summary>The sizes the main display supports, smallest first: the choices for a resolution list.</summary>
-		public static IReadOnlyList<Resolution> Resolutions
+		public static IReadOnlyList<(int Width, int Height)> Resolutions
 		{
 			get
 			{
-				var resolutions = new List<Resolution>();
+				var resolutions = new List<(int Width, int Height)>();
 				int count = InternalCalls.GameSettings_GetResolutionCount();
 				for (int i = 0; i < count; i++)
 				{
 					Vector2 size;
 					InternalCalls.GameSettings_GetResolution(i, &size);
-					var resolution = new Resolution((int)size.X, (int)size.Y);
+					var resolution = ((int)size.X, (int)size.Y);
 					// Each size comes once per refresh rate, next to each other.
 					if (resolutions.Count == 0 || resolutions[^1] != resolution)
 						resolutions.Add(resolution);
