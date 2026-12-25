@@ -128,7 +128,8 @@ workspace "Lux"
 			"TRACY_ENABLE",
 			"TRACY_ON_DEMAND",
 			-- Listen on localhost only and do not announce on the network, or Windows Firewall
-			-- asks for an administrator the first time each newly built program runs.
+			-- asks for an administrator the first time each newly built program runs. Remove both
+			-- to profile from another machine.
 			"TRACY_ONLY_LOCALHOST",
 			"TRACY_NO_BROADCAST",
 			"TRACY_CALLSTACK=10",
