@@ -25,7 +25,7 @@ Localization.Language = "fr";
 string line = Localization.Get("shop.coins", coins); // "{0} coins"
 ```
 
-The choice is not saved. Save it with your game's data and set it again at start.
+A **Preview language** picked in the editor is also the one Play starts in; Stop goes back to the project's. The choice is not saved. Save it with your game's data and set it again at start.
 
 ## Spreadsheets
 

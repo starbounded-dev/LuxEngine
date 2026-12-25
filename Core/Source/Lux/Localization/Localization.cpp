@@ -179,6 +179,12 @@ namespace Lux
 				continue; // blank lines, which spreadsheets like to leave
 			const std::string key = std::move(row.front());
 			row.erase(row.begin());
+			// A comma that was not quoted splits a text: refuse rather than drop it at the next save.
+			if (row.size() > languages.size() && std::any_of(row.begin() + languages.size(), row.end(), [](const std::string& cell) { return !cell.empty(); }))
+			{
+				error = "the row '" + key + "' has more cells than the header; put text that holds a comma in quotes";
+				return false;
+			}
 			row.resize(languages.size());
 			if (!parsed.emplace(key, std::move(row)).second)
 			{

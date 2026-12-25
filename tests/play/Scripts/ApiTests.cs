@@ -536,6 +536,7 @@ namespace PlayTest
 						m_Phase = 99;
 						return;
 					}
+					Localization.Language = "fr";   // a script's choice has to outlive the scene change
 					Second.Load();
 					Second.Load();   // the last request of a frame wins, and a repeat changes nothing
 					m_Phase = 1;
@@ -571,6 +572,9 @@ namespace PlayTest
 						Fail("the entity should still be persistent in the new scene");
 					if (Time.TimeScale != 0.5f || Time.ElapsedTime < m_ElapsedBefore)
 						Fail($"the game clock did not carry over (scale {Time.TimeScale}, elapsed {Time.ElapsedTime} against {m_ElapsedBefore})");
+					if (Localization.Language != "fr" || Localization.Get("test.untranslated") != "English only")
+						Fail($"the language did not carry over to the second scene ({Localization.Language})");
+					Localization.Language = "en";
 					Time.TimeScale = 1.0f;
 					if (Extra == null || Extra.Handle == 0)
 					{
