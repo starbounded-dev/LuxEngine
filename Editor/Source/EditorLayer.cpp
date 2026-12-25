@@ -1514,6 +1514,8 @@ namespace Lux {
 			LUX_PROFILE_SCOPE("EditorLayer::OnOverlayRender");
 			OnOverlayRender();
 		}
+		if (m_SceneRenderer)
+			m_SceneRenderer->ResolveToOutput();
 		{
 			LUX_PROFILE_SCOPE("SceneRenderer::WaitForThreads");
 			SceneRenderer::WaitForThreads();

@@ -324,7 +324,7 @@ namespace Lux {
 
 		SceneRendererOptions::RenderResolutionScaleMode SanitizeRenderResolutionScaleMode(uint32_t mode)
 		{
-			if (mode > static_cast<uint32_t>(SceneRendererOptions::RenderResolutionScaleMode::FixedResolution))
+			if (mode > static_cast<uint32_t>(SceneRendererOptions::RenderResolutionScaleMode::Custom))
 				return SceneRendererOptions::RenderResolutionScaleMode::Native;
 
 			return static_cast<SceneRendererOptions::RenderResolutionScaleMode>(mode);
@@ -1309,6 +1309,8 @@ namespace Lux {
 		m_Options.SMAALocalContrastAdaptationFactor = std::clamp(settings.SMAALocalContrastAdaptationFactor, 1.0f, 8.0f);
 		m_Options.EnableJumpFlood = settings.EnableJumpFlood;
 		m_Options.ResolutionScaleMode = SanitizeRenderResolutionScaleMode(settings.RenderScaleMode);
+		m_Options.CustomRenderScale = std::clamp(settings.CustomRenderScale, 0.5f, 2.0f);
+		m_Options.UpscaleSharpness = std::clamp(settings.UpscaleSharpness, 0.0f, 1.0f);
 		m_Options.FixedRenderWidth = std::clamp(settings.FixedRenderWidth, 64u, 16384u);
 		m_Options.FixedRenderHeight = std::clamp(settings.FixedRenderHeight, 64u, 16384u);
 		m_Options.DynamicResolutionMinScale = std::clamp(settings.DynamicResolutionMinScale, 0.25f, 1.0f);
@@ -1422,6 +1424,8 @@ namespace Lux {
 		settings.SMAALocalContrastAdaptationFactor = m_Options.SMAALocalContrastAdaptationFactor;
 		settings.EnableJumpFlood = m_Options.EnableJumpFlood;
 		settings.RenderScaleMode = static_cast<uint32_t>(m_Options.ResolutionScaleMode);
+		settings.CustomRenderScale = m_Options.CustomRenderScale;
+		settings.UpscaleSharpness = m_Options.UpscaleSharpness;
 		settings.FixedRenderWidth = m_Options.FixedRenderWidth;
 		settings.FixedRenderHeight = m_Options.FixedRenderHeight;
 		settings.DynamicResolutionMinScale = m_Options.DynamicResolutionMinScale;
@@ -3332,8 +3336,9 @@ namespace Lux {
 		else
 		{
 			const float renderScale = ResolveRenderResolutionScale();
-			width = glm::max(1u, (uint32_t)std::round((float)width * renderScale));
-			height = glm::max(1u, (uint32_t)std::round((float)height * renderScale));
+			// 16384 is the largest image side; only supersampling a huge output gets near it.
+			width = glm::clamp((uint32_t)std::round((float)width * renderScale), 1u, 16384u);
+			height = glm::clamp((uint32_t)std::round((float)height * renderScale), 1u, 16384u);
 		}
 
 		if (m_ViewportWidth != width || m_ViewportHeight != height)
@@ -3464,6 +3469,8 @@ namespace Lux {
 				return 0.75f;
 			case SceneRendererOptions::RenderResolutionScaleMode::Scale50:
 				return 0.50f;
+			case SceneRendererOptions::RenderResolutionScaleMode::Custom:
+				return std::clamp(m_Options.CustomRenderScale, 0.5f, 2.0f);
 			case SceneRendererOptions::RenderResolutionScaleMode::Dynamic:
 				return std::clamp(m_Options.DynamicResolutionScale, m_Options.DynamicResolutionMinScale, m_Options.DynamicResolutionMaxScale);
 			case SceneRendererOptions::RenderResolutionScaleMode::FixedResolution:
@@ -5869,6 +5876,7 @@ namespace Lux {
 		if (m_ResourcesCreatedGPU)
 			m_ResourcesCreated = true;
 
+		m_UpscaledThisFrame = false;
 		if (!m_ResourcesCreated)
 			return; // GPU resources not yet available
 
@@ -12588,6 +12596,9 @@ namespace Lux {
 #endif
 
 		m_Statistics.TotalGPUTime = m_CommandBuffer->GetExecutionGPUTime();
+		// The upscale runs after the frame in its own command buffer; dynamic resolution and the HUD need its cost too.
+		if (m_UpscaleCommandBuffer && (m_ViewportWidth < m_OutputViewportWidth || m_ViewportHeight < m_OutputViewportHeight))
+			m_Statistics.TotalGPUTime += m_UpscaleCommandBuffer->GetExecutionGPUTime();
 		m_Statistics.PipelineStats = m_CommandBuffer->GetPipelineStatistics();
 		UpdateGPUProfileTimes();
 		UpdateShadowDrawTrial();
@@ -12799,10 +12810,112 @@ namespace Lux {
 
 	Ref<Image2D> SceneRenderer::GetFinalPassImage()
 	{
+		// Only set while the debug view is Final.
+		if (m_UpscaledThisFrame)
+			return m_UpscaleImage;
+
 		if (Ref<Image2D> debugImage = GetDebugViewImage(m_DebugViewMode))
 			return debugImage;
 
 		return GetDebugViewImage(DebugViewMode::Final);
+	}
+
+	bool SceneRenderer::CreateUpscaleResources()
+	{
+		if (m_UpscaleImage)
+			return true;
+		if (m_UpscaleUnavailable)
+			return false;
+
+		// ShaderLibrary::Get throws on an unknown name, so check a stripped or old shader pack up front.
+		const auto& shaders = Renderer::GetShaderLibrary()->GetShaders();
+		if (shaders.find("Upscale-EASU") == shaders.end() || shaders.find("Upscale-RCAS") == shaders.end())
+		{
+			LUX_CORE_WARN_TAG("Renderer", "Upscaling disabled: the Upscale shaders are not registered.");
+			m_UpscaleUnavailable = true;
+			return false;
+		}
+
+		auto createImage = [](const char* debugName) -> Ref<Image2D>
+		{
+			ImageSpecification imageSpec;
+			imageSpec.Format = ImageFormat::RGBA;
+			imageSpec.Usage = ImageUsage::Storage;
+			imageSpec.Width = 1;
+			imageSpec.Height = 1;
+			imageSpec.DebugName = debugName;
+			Ref<Image2D> image = Image2D::Create(imageSpec);
+			image->Invalidate();
+			return image;
+		};
+		m_UpscaleEASUImage = createImage("Upscale-EASU");
+		m_UpscaleImage = createImage("Upscale-Output");
+
+		auto createPass = [](const char* name) -> Ref<ComputePass>
+		{
+			ComputePassSpecification passSpec;
+			passSpec.DebugName = name;
+			passSpec.Pipeline = PipelineCompute::Create(Renderer::GetShaderLibrary()->Get(name));
+			return ComputePass::Create(passSpec);
+		};
+		m_UpscaleEASUPass = createPass("Upscale-EASU");
+		m_UpscaleEASUPass->SetInput("o_Output", m_UpscaleEASUImage);
+		m_UpscaleEASUPass->SetInput("u_InputTex", GetDebugViewImage(DebugViewMode::Final));
+		LUX_CORE_VERIFY(m_UpscaleEASUPass->Validate());
+		m_UpscaleEASUPass->Bake();
+
+		m_UpscaleRCASPass = createPass("Upscale-RCAS");
+		m_UpscaleRCASPass->SetInput("o_Output", m_UpscaleImage);
+		m_UpscaleRCASPass->SetInput("u_InputTex", m_UpscaleEASUImage);
+		LUX_CORE_VERIFY(m_UpscaleRCASPass->Validate());
+		m_UpscaleRCASPass->Bake();
+
+		m_UpscaleCommandBuffer = RenderCommandBuffer::Create(0, "SceneRenderer-Upscale", /*queries=*/true);
+		return true;
+	}
+
+	void SceneRenderer::ResolveToOutput()
+	{
+		m_UpscaledThisFrame = false;
+		if (!m_ResourcesCreated || m_DebugViewMode != DebugViewMode::Final || m_ViewportWidth == 0 || m_ViewportHeight == 0)
+			return;
+
+		// A fixed render size may have another aspect than the output: keep it, the presenter letterboxes.
+		const float fit = glm::min((float)m_OutputViewportWidth / (float)m_ViewportWidth, (float)m_OutputViewportHeight / (float)m_ViewportHeight);
+		// Supersampling needs no pass: the presenter's linear sampler averages the larger image.
+		if (fit <= 1.0f)
+			return;
+
+		Ref<Image2D> input = GetDebugViewImage(DebugViewMode::Final);
+		if (!input || !CreateUpscaleResources())
+			return;
+
+		const uint32_t width = glm::max(1u, (uint32_t)std::round((float)m_ViewportWidth * fit));
+		const uint32_t height = glm::max(1u, (uint32_t)std::round((float)m_ViewportHeight * fit));
+		if (m_UpscaleImage->GetWidth() != width || m_UpscaleImage->GetHeight() != height)
+		{
+			m_UpscaleEASUImage->Resize(width, height);
+			m_UpscaleImage->Resize(width, height);
+		}
+		// The final image switches between Composite and DOF.
+		m_UpscaleEASUPass->SetInput("u_InputTex", input);
+
+		const glm::uvec3 workGroups{ (width + 7) / 8, (height + 7) / 8, 1 };
+		const glm::vec4 sizes(m_ViewportWidth, m_ViewportHeight, width, height);
+		const glm::vec4 sharpness(std::clamp(m_Options.UpscaleSharpness, 0.0f, 1.0f), 0.0f, 0.0f, 0.0f);
+
+		m_UpscaleCommandBuffer->Begin();
+		Renderer::BeginGPUPerfMarker(m_UpscaleCommandBuffer, "Upscale");
+		Renderer::BeginComputePass(m_UpscaleCommandBuffer, m_UpscaleEASUPass);
+		Renderer::DispatchCompute(m_UpscaleCommandBuffer, m_UpscaleEASUPass, nullptr, workGroups, Buffer(&sizes, sizeof(sizes)));
+		Renderer::EndComputePass(m_UpscaleCommandBuffer, m_UpscaleEASUPass);
+		Renderer::BeginComputePass(m_UpscaleCommandBuffer, m_UpscaleRCASPass);
+		Renderer::DispatchCompute(m_UpscaleCommandBuffer, m_UpscaleRCASPass, nullptr, workGroups, Buffer(&sharpness, sizeof(sharpness)));
+		Renderer::EndComputePass(m_UpscaleCommandBuffer, m_UpscaleRCASPass);
+		Renderer::EndGPUPerfMarker(m_UpscaleCommandBuffer);
+		m_UpscaleCommandBuffer->End();
+		m_UpscaleCommandBuffer->Submit();
+		m_UpscaledThisFrame = true;
 	}
 
 	Ref<Image2D> SceneRenderer::GetDebugViewImage(DebugViewMode mode)

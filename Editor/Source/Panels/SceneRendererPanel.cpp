@@ -433,7 +433,7 @@ namespace Lux {
 		}
 
 		// ---- Quality & Performance -----------------------------------------------------------
-		if (CardHasMatch(query, "Quality Performance", { "Frustum Culling", "Occlusion Culling", "Occlusion Depth Bias", "Occlusion Bounds Scale", "GPU Driven Indirect", "Mesh LODs", "LOD Distance Scale", "Mesh Shaders", "Merged Draws", "GPU Animated Culling", "GPU Picking", "GPU 2D Particles", "Variable Rate Shading", "Render Scale", "Fixed Render Width", "Fixed Render Height", "Dynamic Min Scale", "Dynamic Max Scale", "Target GPU ms", "Texture Mip Bias", "Distance Mip Bias", "Mip Bias Start", "Mip Bias End", "Mip Bias Max" }))
+		if (CardHasMatch(query, "Quality Performance", { "Frustum Culling", "Occlusion Culling", "Occlusion Depth Bias", "Occlusion Bounds Scale", "GPU Driven Indirect", "Mesh LODs", "LOD Distance Scale", "Mesh Shaders", "Merged Draws", "GPU Animated Culling", "GPU Picking", "GPU 2D Particles", "Variable Rate Shading", "Render Scale", "Scale", "Upscale Sharpness", "Fixed Render Width", "Fixed Render Height", "Dynamic Min Scale", "Dynamic Max Scale", "Target GPU ms", "Texture Mip Bias", "Distance Mip Bias", "Mip Bias Start", "Mip Bias End", "Mip Bias Max" }))
 		{
 			if (BeginSettingsCard("card_quality", LUX_ICON_TACHOMETER, "Quality & Performance", m_CardQuality, searching))
 			{
@@ -483,13 +483,29 @@ namespace Lux {
 					ToggleRow("Variable Rate Shading (Unsupported)", unsupported);
 					ImGui::EndDisabled();
 				}
-				const char* renderScaleLabels[] = { "100%", "75%", "50%", "Dynamic", "Fixed Resolution" };
+				const char* renderScaleLabels[] = { "100%", "75%", "50%", "Dynamic", "Fixed Resolution", "Custom" };
 				int renderScaleMode = static_cast<int>(options.ResolutionScaleMode);
 				if (match("Render Scale") && DrawComboProperty("Render Scale", renderScaleMode, renderScaleLabels, IM_ARRAYSIZE(renderScaleLabels)))
 				{
 					options.ResolutionScaleMode = static_cast<SceneRendererOptions::RenderResolutionScaleMode>(renderScaleMode);
 					owned(QualityCategory::ResolutionScale, true);
 					m_Context->RefreshRenderResolutionScale();
+					projectSettingsChanged = true;
+				}
+				if (options.ResolutionScaleMode == SceneRendererOptions::RenderResolutionScaleMode::Custom)
+				{
+					// Above 1 is supersampling.
+					if (match("Scale") && ImGuiEx::Property("Scale", options.CustomRenderScale, 0.01f, 0.5f, 2.0f))
+					{
+						options.CustomRenderScale = std::clamp(options.CustomRenderScale, 0.5f, 2.0f);
+						owned(QualityCategory::ResolutionScale, true);
+						m_Context->RefreshRenderResolutionScale();
+						projectSettingsChanged = true;
+					}
+				}
+				if (match("Upscale Sharpness") && ImGuiEx::Property("Upscale Sharpness", options.UpscaleSharpness, 0.01f, 0.0f, 1.0f))
+				{
+					options.UpscaleSharpness = std::clamp(options.UpscaleSharpness, 0.0f, 1.0f);
 					projectSettingsChanged = true;
 				}
 				if (options.ResolutionScaleMode == SceneRendererOptions::RenderResolutionScaleMode::FixedResolution)

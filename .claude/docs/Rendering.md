@@ -274,6 +274,11 @@ temporal) → AO composite → deferred lighting → pre-convolution → SSR (+ 
 volumetric clouds (+ temporal, composite) → atmospheric fog → transparent forward → particles → wireframe →
 jump flood → TAA → auto exposure → bloom → composite → SMAA → DOF.
 
+**Upscaling runs outside the graph.** `SceneRenderer::ResolveToOutput` (`Upscale-EASU` + `Upscale-RCAS`, FSR 1) is called
+by the host *after* its 2D overlays, which draw into the render-size composite framebuffer, and before presenting.
+`GetFinalPassImage` returns the upscaled image only until the next `BeginScene`; a host that never calls it gets the
+render-size image. Supersampling (scale above 1) needs no pass: the presenter's linear sampler averages the image.
+
 **Bloom is an FFT convolution with a lens-glare kernel.** One compute pass, "Bloom"
 (`SceneRenderer::BloomCompute`, `PostProcessing/BloomFFT.glsl`, one shader with a mode per dispatch),
 replaces the old mip chain: the bright pass area-averages and soft-thresholds the scene into half of a

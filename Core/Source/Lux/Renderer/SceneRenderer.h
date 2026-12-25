@@ -273,7 +273,9 @@ namespace Lux {
 			// display show the exact pixel count - and therefore the cost - of a 1080p target.
 			// Unlike the modes above this is not a fraction of the output, so the render aspect can
 			// differ from the viewport's; the presenter is expected to letterbox rather than stretch.
-			FixedResolution = 4
+			FixedResolution = 4,
+			// CustomRenderScale of the output on each axis. Above 1 is supersampling.
+			Custom = 5
 		};
 
 		enum class EffectResolutionScale : uint32_t
@@ -449,6 +451,10 @@ namespace Lux {
 		bool  EnableGPUPicking = false;
 		bool  EnableGPU2DParticles = false;
 		RenderResolutionScaleMode ResolutionScaleMode = RenderResolutionScaleMode::Native;
+		// Only meaningful for RenderResolutionScaleMode::Custom, 0.5 to 2.
+		float CustomRenderScale = 1.0f;
+		// Sharpening applied after the upscale (render size below output size), 0 to 1.
+		float UpscaleSharpness = 0.5f;
 		// Only meaningful for RenderResolutionScaleMode::FixedResolution.
 		uint32_t FixedRenderWidth = 1920;
 		uint32_t FixedRenderHeight = 1080;
@@ -964,8 +970,11 @@ namespace Lux {
 
 		Ref<Image2D>     GetFinalPassImage();
 		Ref<Image2D>     GetDebugViewImage(DebugViewMode mode);
+		// Call after the overlays are drawn and before presenting. When the render size is smaller than the output
+		// size, upscales and sharpens the final image; GetFinalPassImage then returns that until the next BeginScene.
+		void             ResolveToOutput();
 		DebugViewMode    GetDebugViewMode() const { return m_DebugViewMode; }
-		void             SetDebugViewMode(DebugViewMode mode) { m_DebugViewMode = mode; }
+		void             SetDebugViewMode(DebugViewMode mode) { m_DebugViewMode = mode; m_UpscaledThisFrame = false; }
 		Ref<Pipeline>    GetFinalPipeline();
 		Ref<RenderPass>  GetFinalRenderPass();
 		Ref<RenderPass>  GetCompositeRenderPass() { return m_CompositePass; }
@@ -2478,6 +2487,16 @@ namespace Lux {
 		Ref<Texture2D>   m_SMAAAreaTexture;
 		Ref<Texture2D>   m_SMAASearchTexture;
 		glm::uvec3       m_SMAAWorkGroups{ 1 };
+
+		// Spatial upscale (ResolveToOutput). Created on first use, so native resolution costs nothing.
+		bool CreateUpscaleResources();
+		Ref<RenderCommandBuffer> m_UpscaleCommandBuffer;
+		Ref<ComputePass> m_UpscaleEASUPass;
+		Ref<ComputePass> m_UpscaleRCASPass;
+		Ref<Image2D>     m_UpscaleEASUImage;
+		Ref<Image2D>     m_UpscaleImage;
+		bool             m_UpscaleUnavailable = false;
+		bool             m_UpscaledThisFrame = false;
 
 		// ── Jump flood selected outline ──────────────────────────────────────
 		Ref<RenderPass> m_JumpFloodInitPass;

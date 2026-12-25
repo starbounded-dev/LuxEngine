@@ -91,6 +91,7 @@ namespace Lux
 				case 2: return "Scale50";
 				case 3: return "Dynamic";
 				case 4: return "FixedResolution";
+				case 5: return "Custom";
 				case 0:
 				default:
 					return "Scale100";
@@ -107,6 +108,8 @@ namespace Lux
 				return 3;
 			if (value == "FixedResolution" || value == "Fixed" || value == "4")
 				return 4;
+			if (value == "Custom" || value == "5")
+				return 5;
 			return 0;
 		}
 
@@ -252,6 +255,8 @@ namespace Lux
 			out << Yaml::Key << "SSR" << Yaml::Value << settings.EnableSSR;
 			out << Yaml::Key << "JumpFloodOutline" << Yaml::Value << settings.EnableJumpFlood;
 			out << Yaml::Key << "RenderScaleMode" << Yaml::Value << RenderScaleModeToString(settings.RenderScaleMode);
+			out << Yaml::Key << "CustomRenderScale" << Yaml::Value << settings.CustomRenderScale;
+			out << Yaml::Key << "UpscaleSharpness" << Yaml::Value << settings.UpscaleSharpness;
 			out << Yaml::Key << "FixedRenderWidth" << Yaml::Value << settings.FixedRenderWidth;
 			out << Yaml::Key << "FixedRenderHeight" << Yaml::Value << settings.FixedRenderHeight;
 			out << Yaml::Key << "DynamicResolutionMinScale" << Yaml::Value << settings.DynamicResolutionMinScale;
@@ -369,6 +374,8 @@ namespace Lux
 				settings.EnableSSR = rendering["SSR"].as<bool>(settings.EnableSSR);
 				settings.EnableJumpFlood = rendering["JumpFloodOutline"].as<bool>(settings.EnableJumpFlood);
 				settings.RenderScaleMode = RenderScaleModeFromString(rendering["RenderScaleMode"].as<std::string>(RenderScaleModeToString(settings.RenderScaleMode)));
+				settings.CustomRenderScale = rendering["CustomRenderScale"].as<float>(settings.CustomRenderScale);
+				settings.UpscaleSharpness = rendering["UpscaleSharpness"].as<float>(settings.UpscaleSharpness);
 				settings.FixedRenderWidth = rendering["FixedRenderWidth"].as<uint32_t>(settings.FixedRenderWidth);
 				settings.FixedRenderHeight = rendering["FixedRenderHeight"].as<uint32_t>(settings.FixedRenderHeight);
 				settings.DynamicResolutionMinScale = rendering["DynamicResolutionMinScale"].as<float>(settings.DynamicResolutionMinScale);
@@ -538,6 +545,8 @@ namespace Lux
 			serializer.WriteRaw(settings.EnableGPUAnimatedCulling);
 			serializer.WriteRaw(settings.EnableGPUPicking);
 			serializer.WriteRaw(settings.EnableGPU2DParticles);
+			serializer.WriteRaw(settings.CustomRenderScale);
+			serializer.WriteRaw(settings.UpscaleSharpness);
 		}
 
 		void ReadSceneRendererRuntimeSettings(FileStreamReader& stream, ProjectSceneRendererSettings& settings, uint32_t version)
@@ -712,6 +721,11 @@ namespace Lux
 			}
 			if (version >= 35)
 				stream.ReadRaw(settings.EnableGPU2DParticles);
+			if (version >= 38)
+			{
+				stream.ReadRaw(settings.CustomRenderScale);
+				stream.ReadRaw(settings.UpscaleSharpness);
+			}
 
 			if (version >= 7)
 				settings.SSRResolutionScale = SSRResolutionScaleFromQuality(settings.SSRQuality);
