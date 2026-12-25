@@ -6,6 +6,7 @@
 #include "Lux/Renderer/RHI/RHITypes.h"
 
 #include <cstdint>
+#include <memory_resource>
 #include <unordered_map>
 #include <vector>
 
@@ -105,8 +106,10 @@ namespace Lux {
 	private:
 		IBarrierEmitter* m_Emitter = nullptr;
 		std::vector<const void*>* m_RequirementLog = nullptr;
-		std::unordered_map<const void*, TextureEntry> m_Textures;
-		std::unordered_map<const void*, BufferEntry> m_Buffers;
+		// The maps are emptied after every command buffer; the pool keeps their nodes off the heap. Declared first: it must outlive them.
+		std::pmr::unsynchronized_pool_resource m_Nodes;
+		std::pmr::unordered_map<const void*, TextureEntry> m_Textures{ &m_Nodes };
+		std::pmr::unordered_map<const void*, BufferEntry> m_Buffers{ &m_Nodes };
 		Stats m_Stats;
 		bool m_PendingBarriers = false;
 	};

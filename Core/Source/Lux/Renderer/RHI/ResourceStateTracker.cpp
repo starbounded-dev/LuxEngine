@@ -55,21 +55,11 @@ namespace Lux {
 	void ResourceStateTracker::End()
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
-		// Copy out first: Require below updates the maps being walked.
-		std::vector<TrackedTexture> textures;
-		textures.reserve(m_Textures.size());
+		// Require only updates entries that already exist here, so it never invalidates this walk.
 		for (const auto& [handle, entry] : m_Textures)
-			textures.push_back(entry.Info);
-
-		std::vector<TrackedBuffer> buffers;
-		buffers.reserve(m_Buffers.size());
+			Require(entry.Info, AllSubresources, entry.Info.RestingState);
 		for (const auto& [handle, entry] : m_Buffers)
-			buffers.push_back(entry.Info);
-
-		for (const TrackedTexture& texture : textures)
-			Require(texture, AllSubresources, texture.RestingState);
-		for (const TrackedBuffer& buffer : buffers)
-			Require(buffer, buffer.RestingState);
+			Require(entry.Info, entry.Info.RestingState);
 
 		Commit();
 

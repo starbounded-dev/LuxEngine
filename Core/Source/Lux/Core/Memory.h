@@ -8,6 +8,7 @@
 #include <limits>
 #include <map>
 #include <mutex>
+#include <unordered_map>
 #include <utility>
 
 namespace Lux {
@@ -63,7 +64,8 @@ namespace Lux {
 
 		using AllocationStatsMap = std::map<const char*, AllocationStats, std::less<const char*>, StatsMapAlloc>;
 
-		std::map<const void*, Allocation, std::less<const void*>, MapAlloc> m_AllocationMap;
+		// Hashed, not ordered: every new and delete looks a pointer up here, and nothing walks it.
+		std::unordered_map<const void*, Allocation, std::hash<const void*>, std::equal_to<const void*>, MapAlloc> m_AllocationMap;
 		AllocationStatsMap m_AllocationStatsMap;
 
 		std::recursive_mutex m_Mutex, m_StatsMutex;
