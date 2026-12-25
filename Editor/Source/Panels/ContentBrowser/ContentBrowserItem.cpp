@@ -140,8 +140,6 @@ namespace Lux {
 					drawList->AddText({itemRect.Max.x - typeWidth, textY}, Colors::Theme::textDarker, type);
 			}
 
-			ImGui::SetCursorScreenPos(itemRect.Max);
-			ImGui::Dummy({0.0f, 0.0f});
 		}
 		else
 		{
@@ -235,8 +233,6 @@ namespace Lux {
 			}
 
 			ImGui::PopTextWrapPos();
-			ImGui::SetCursorScreenPos(itemRect.Max);
-			ImGui::Dummy({0.0f, 0.0f});
 		}
 
 		if (!m_IsRenaming && context->IsFocused() && isSelected && Input::IsKeyDown(KeyCode::F2))
@@ -305,8 +301,7 @@ namespace Lux {
 			}
 		}
 
-		// The last item is a zero-size Dummy by now, so BeginPopupContextItem would never see a hover.
-		// Open from the item's own hover instead.
+		// Opened from the item's own hover: the drag source and drop target above took the item-context slot.
 		if (hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Right))
 			ImGui::OpenPopup("CBItemContextMenu");
 		if (ImGui::BeginPopup("CBItemContextMenu"))
@@ -320,6 +315,10 @@ namespace Lux {
 			OnContextMenuOpen(result, context);
 			ImGui::EndPopup();
 		}
+
+		// Ends the item's bounds. Last on purpose: the drag source and drop target need the button as the last item.
+		ImGui::SetCursorScreenPos(itemRect.Max);
+		ImGui::Dummy({0.0f, 0.0f});
 
 		return result;
 	}
