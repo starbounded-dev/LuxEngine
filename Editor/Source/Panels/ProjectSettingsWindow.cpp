@@ -382,7 +382,7 @@ namespace Lux {
 				ImGui::TextWrapped("Unsaved project changes");
 			}
 			ImGui::SetNextItemWidth(-FLT_MIN);
-			if (ImGui::BeginCombo("##project_settings_page", s_ProjectPages[m_CurrentPage]))
+			if (ImGui::BeginCombo("##project_settings_page", s_ProjectPages[m_CurrentPage], ImGuiComboFlags_HeightLarge))
 			{
 				for (uint32_t page = 0; page < std::size(s_ProjectPages); ++page)
 				{
