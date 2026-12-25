@@ -34,7 +34,7 @@ namespace Lux {
 			owned.push_back(m_WeightTexture->Handle);
 		if (owned.empty())
 			return;
-		Application::Get().SubmitToMainThread([owned]()
+		Application::Get().QueueEvent([owned]()
 		{
 			for (AssetHandle handle : owned)
 				RemoveMemoryAsset(handle);
