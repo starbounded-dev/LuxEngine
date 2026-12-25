@@ -341,6 +341,7 @@ namespace Lux {
 			out << Yaml::Key << "FrameCycles" << Yaml::Value << s.FrameCycles;
 			out << Yaml::Key << "Blend" << Yaml::Value << (int)s.BlendMode;
 			out << Yaml::Key << "SoftDistance" << Yaml::Value << s.SoftDistance;
+		out << Yaml::Key << "TrailLength" << Yaml::Value << s.TrailLength;
 			out << Yaml::Key << "RenderMode" << Yaml::Value << (int)s.Mode;
 			out << Yaml::Key << "MeshRoughness" << Yaml::Value << s.MeshRoughness;
 			out << Yaml::Key << "MeshMetalness" << Yaml::Value << s.MeshMetalness;
@@ -440,6 +441,7 @@ namespace Lux {
 			s.FrameCycles = node["FrameCycles"].as<float>(1.0f);
 			s.BlendMode = (Blend)node["Blend"].as<int>((int)Blend::Alpha);
 			s.SoftDistance = node["SoftDistance"].as<float>(0.5f);
+		s.TrailLength = node["TrailLength"].as<float>(0.0f);
 			s.Mode = (RenderMode)node["RenderMode"].as<int>((int)RenderMode::Billboard3D);
 			s.MeshRoughness = node["MeshRoughness"].as<float>(0.6f);
 			s.MeshMetalness = node["MeshMetalness"].as<float>(0.0f);

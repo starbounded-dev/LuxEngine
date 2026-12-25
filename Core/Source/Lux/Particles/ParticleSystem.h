@@ -80,6 +80,9 @@ namespace Lux::Particles
 		bool operator==(const Burst&) const = default;
 	};
 
+	// Points of a particle's path kept for its trail (ParticleRecords.glslh TRAIL_POINTS).
+	constexpr uint32_t TrailPoints = 16;
+
 	struct Settings
 	{
 		static constexpr uint32_t MaxBursts = 4;
@@ -107,6 +110,7 @@ namespace Lux::Particles
 
 		glm::vec3 Gravity{ 0.0f, -9.81f, 0.0f };
 		float Drag = 0.0f;              // 1/s
+		float TrailLength = 0.0f;       // seconds of its path drawn behind each particle, 0: none (billboards and sprites)
 		bool Collision = false;         // bounces off colliders; a 3D GPU system also off what the camera sees
 		float Bounce = 0.4f;            // part of the speed kept by a bounce
 		float Friction = 0.0f;          // Coulomb friction of a contact, 0 slides freely
@@ -206,6 +210,7 @@ namespace Lux::Particles
 		std::vector<float> AngularVelocity; // radians per second
 		std::vector<float> StartSize;
 		std::vector<uint32_t> FrameSeed;    // picks the frame in Random mode
+		std::vector<std::array<glm::vec3, TrailPoints>> Trail; // empty without trails: a ring of past positions
 
 		std::shared_ptr<Ring> GPU; // set while this system is GPU-driven; the arrays above are then empty
 
@@ -226,6 +231,14 @@ namespace Lux::Particles
 	};
 
 	constexpr float FixedStep = 1.0f / 60.0f;
+
+	// How a trail is sampled: a point every Interval fixed steps, drawn as Segments pieces. Both 0 without a trail.
+	struct TrailShape
+	{
+		uint32_t Interval = 0;
+		uint32_t Segments = 0;
+	};
+	TrailShape GetTrailShape(const Settings& settings);
 
 	// A new state whose random generator starts from the seed.
 	State MakeState(uint32_t seed);

@@ -32,6 +32,10 @@ The **Sound Tour** [sample](../getting-started/sample-games) lets you hear each 
 
 The ears of the scene. Put it on the camera or on the player. A scene without one is heard from its primary camera.
 
+## Music Director
+
+The scene's music, set up in one place. Add a **Music Director** component to any entity and give it a music Sound. **Play On Awake** starts it with the game, **Initial State** picks the State label it starts in and **Intensity** (0 to 1) its starting intensity. During the game, scripts change the music with [`Music`](../api/Music). See [Authoring Audio](../editor/audio-authoring).
+
 ## Acoustics
 
 The engine can trace how sound travels through the level: walls muffle, rooms reverberate and doorways let sound through. **Audio Zone**, **Audio Portal** and **Audio Surface** components describe rooms, openings and what surfaces are made of. The **Audio Debugger** panel shows what the listener hears and why. A detailed prop up to 4 m across is traced as its bounding box; add a **Mesh Collider** to have its exact shape traced.

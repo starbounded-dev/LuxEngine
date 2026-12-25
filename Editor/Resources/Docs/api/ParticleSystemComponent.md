@@ -24,6 +24,7 @@ Releases many small quads (smoke, sparks, dust) from this entity: play it, stop 
 | `Size` | `Vector2` | get, set | Start size in units, as (min, max). |
 | `Speed` | `Vector2` | get, set | Start speed in units per second, as (min, max). |
 | `StartColor` | `Vector4` | get, set | Color (RGBA) multiplied by the color over life; above 1 glows with Bloom. |
+| `TrailLength` | `float` | get, set | Seconds of its path drawn behind each particle, narrowing to the tail; 0 is no trail, 10 the most. Billboard and sprite systems. |
 | `Wind` | `Vector3` | get, set | The air's velocity in world space, felt through drag. |
 
 ## Methods

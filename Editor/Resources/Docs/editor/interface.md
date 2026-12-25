@@ -110,6 +110,9 @@ clip long property headings; hover to read them in full. Search opens matching c
 A failed save keeps your settings in memory and displays an error; repair the destination and
 choose **Save Renderer Settings** again.
 
+**View → Panels → View → Light Settings** lists every light in the scene (directional, point, spot and sky)
+so their color, intensity and shadows can be changed in one place.
+
 **F1** opens the offline manual. **Topics** shows or hides the topic list; narrow panels switch
 between the full-width list and page. Search covers page titles and text, and **Ctrl+F** focuses
 it while Help has focus. Selecting a result returns to its page. Back, Forward and Start page

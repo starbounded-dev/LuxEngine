@@ -244,6 +244,8 @@ namespace Lux
 		internal static delegate*<ulong, Vector3*, void> ParticleSystemComponent_SetGravity;
 		internal static delegate*<ulong, float> ParticleSystemComponent_GetBounce;
 		internal static delegate*<ulong, float, void> ParticleSystemComponent_SetBounce;
+		internal static delegate*<ulong, float> ParticleSystemComponent_GetTrailLength;
+		internal static delegate*<ulong, float, void> ParticleSystemComponent_SetTrailLength;
 		internal static delegate*<ulong, float> ParticleSystemComponent_GetFriction;
 		internal static delegate*<ulong, float, void> ParticleSystemComponent_SetFriction;
 		internal static delegate*<ulong, float> ParticleSystemComponent_GetMass;

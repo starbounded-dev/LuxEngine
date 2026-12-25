@@ -778,6 +778,8 @@ namespace Lux {
 	static int32_t ParticleSystemComponent_GetMaxParticles(uint64_t entityID)          { return static_cast<int32_t>(ParticleSettingsOf(entityID).MaxParticles); }
 	static float ParticleSystemComponent_GetBounce(uint64_t entityID)            { return ParticleSettingsOf(entityID).Bounce; }
 	static void ParticleSystemComponent_SetBounce(uint64_t entityID, float value) { if (std::isfinite(value)) ParticleSettingsOf(entityID).Bounce = std::clamp(value, 0.0f, 1.0f); }
+	static float ParticleSystemComponent_GetTrailLength(uint64_t entityID)            { return ParticleSettingsOf(entityID).TrailLength; }
+	static void ParticleSystemComponent_SetTrailLength(uint64_t entityID, float value) { if (std::isfinite(value)) ParticleSettingsOf(entityID).TrailLength = std::clamp(value, 0.0f, 10.0f); }
 	static float ParticleSystemComponent_GetFriction(uint64_t entityID)            { return ParticleSettingsOf(entityID).Friction; }
 	static void ParticleSystemComponent_SetFriction(uint64_t entityID, float value) { if (std::isfinite(value)) ParticleSettingsOf(entityID).Friction = std::clamp(value, 0.0f, 1.0f); }
 	static float ParticleSystemComponent_GetMass(uint64_t entityID)            { return ParticleSettingsOf(entityID).Mass; }
@@ -1696,6 +1698,8 @@ namespace Lux {
 		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_SetGravity);
 		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_GetBounce);
 		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_SetBounce);
+		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_GetTrailLength);
+		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_SetTrailLength);
 		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_GetFriction);
 		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_SetFriction);
 		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_GetMass);

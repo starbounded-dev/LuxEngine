@@ -269,6 +269,13 @@ namespace Lux
 			set { InternalCalls.ParticleSystemComponent_SetStartColor(Entity.ID, &value); }
 		}
 
+		/// <summary>Seconds of its path drawn behind each particle, narrowing to the tail; 0 is no trail, 10 the most. Billboard and sprite systems.</summary>
+		public float TrailLength
+		{
+			get => InternalCalls.ParticleSystemComponent_GetTrailLength(Entity.ID);
+			set => InternalCalls.ParticleSystemComponent_SetTrailLength(Entity.ID, value);
+		}
+
 		/// <summary>Part of the speed kept by a bounce, 0 to 1.</summary>
 		public float Bounce
 		{

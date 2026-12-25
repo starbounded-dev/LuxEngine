@@ -1,4 +1,4 @@
-// Mesh particles into one cascade of the sun's shadow map, after ParticleSimulate.glsl has moved them.
+// Mesh particles into one cascade of the sun's shadow map, or one tile of the spot and point light atlas, after ParticleSimulate.glsl has moved them.
 
 #version 450 core
 #pragma stage : vert
@@ -13,7 +13,7 @@ layout(location = 2) in vec2 a_TexCoord;
 
 layout(push_constant) uniform Batch
 {
-	vec4 Ring;          // x region base, y first ring slot, z ring size, w cascade
+	vec4 Ring;          // x region base, y first ring slot, z ring size, w cascade, or -1 - atlas tile
 	vec4 Transform[3];  // the submesh's transform, by rows
 } u_Batch;
 
@@ -33,7 +33,9 @@ void main()
 		gl_Position = vec4(0.0);
 		return;
 	}
-	gl_Position = u_DirShadow.DirLightMatrices[uint(u_Batch.Ring.w)] * vec4(v.World, 1.0);
+	int target = int(u_Batch.Ring.w);
+	mat4 light = target >= 0 ? u_DirShadow.DirLightMatrices[target] : u_SpotLightMatrices.Mats[-1 - target];
+	gl_Position = light * vec4(v.World, 1.0);
 }
 
 #version 450 core
