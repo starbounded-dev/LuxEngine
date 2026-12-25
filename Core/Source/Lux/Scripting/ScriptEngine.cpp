@@ -3,6 +3,7 @@
 
 #include "lpch.h"
 #include "ScriptEngine.h"
+#include "Lux/Serialization/Obfuscation.h"
 #include "ScriptGlue.h"
 #include "AudioScriptBindings.h"
 #include "ScriptAsset.h"
@@ -274,20 +275,20 @@ namespace Lux {
 		m_AppAssemblyData.reset();
 		m_AppAssemblyData = CreateScope<AssemblyData>();
 
-		// An assembly loaded from a byte[] has an empty Assembly.Location, and Coral enumerates
-		// local types by location - so LoadAssemblyFromMemory yields zero types, BuildAssemblyCache
-		// caches nothing, and every script silently fails to register. Stage the packed binary on
-		// disk and use the same path-based load the editor uses (which does report its types).
+		// A protected export (Obfuscation) loads from memory, so the game's DLL is never written to disk in
+		// plain form. Otherwise it is staged and loaded by path, as in the editor.
+		const bool fromMemory = Obfuscation::GetActiveKey().has_value();
 		std::error_code ec;
 		if (m_ShadowDirRoot.empty())
 			m_ShadowDirRoot = std::filesystem::temp_directory_path() / "LuxScriptShadow";
 
 		const std::filesystem::path stagedDir = m_ShadowDirRoot / std::to_string(m_ShadowCounter++);
-		std::filesystem::create_directories(stagedDir, ec);
+		if (!fromMemory)
+			std::filesystem::create_directories(stagedDir, ec);
 
 		bool staged = false;
 		const std::filesystem::path stagedAssembly = stagedDir / "App.dll";
-		if (!ec)
+		if (!fromMemory && !ec)
 		{
 			std::ofstream out(stagedAssembly, std::ios::binary | std::ios::trunc);
 			if (out.is_open())
@@ -303,7 +304,8 @@ namespace Lux {
 		}
 		else
 		{
-			LUX_CORE_WARN("[Scripting] Could not stage the packed app assembly to disk; falling back to an in-memory load, "
+			if (!fromMemory)
+				LUX_CORE_WARN("[Scripting] Could not stage the packed app assembly to disk; falling back to an in-memory load, "
 				"which may not expose any script types.");
 			m_AppAssemblyData->Assembly = &m_LoadContext->LoadAssemblyFromMemory(reinterpret_cast<const std::byte*>(data.Data), (int64_t)data.Size);
 		}

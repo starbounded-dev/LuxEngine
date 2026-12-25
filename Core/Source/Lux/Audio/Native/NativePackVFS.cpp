@@ -83,6 +83,11 @@ namespace Lux
 			{
 				// A scrambled pack streams through the key in use, which must be the one it was written with.
 				file->Key = Obfuscation::GetActiveKey();
+				Obfuscation::Header header;
+				if (file->Key && Obfuscation::Peek(entry.Pack, header))
+					file->Key = Obfuscation::FileKey(*file->Key, header);
+				else
+					file->Key.reset();
 				if (!file->Key)
 				{
 					fclose(pack);

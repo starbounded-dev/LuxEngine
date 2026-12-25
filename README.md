@@ -57,7 +57,7 @@ Vulkan is the only graphics backend. You need a driver that supports Vulkan 1.3 
 
 ## Download
 
-Every push to `dev` publishes an alpha build for Windows and Linux on the [Releases page](https://github.com/starbounded-dev/LuxEngine/releases). Each zip holds the editor, its resources, the .NET runtime host and the sample project. Building your own C# scripts needs the .NET 10 SDK.
+Every push to `dev` publishes an alpha build for Windows and Linux on the [Releases page](https://github.com/starbounded-dev/LuxEngine/releases). Each zip holds the editor, its resources, the .NET runtime host and the sample project. Windows also has `LuxEngine-Setup-<version>.exe`, a per-user installer with a Start menu entry, an uninstaller and `.luxproj` double-click; it is not signed yet, so SmartScreen warns. Building your own C# scripts needs the .NET 10 SDK.
 
 **Versions**
 
@@ -241,7 +241,7 @@ On Linux, AppImages are built with:
 ./packaging/linux/build-appimage.sh release runtime   # LuxRuntime.AppImage
 ```
 
-On Windows there is no installer yet; use the release zip.
+On Windows, use the installer or the zip from the Releases page.
 
 ***
 

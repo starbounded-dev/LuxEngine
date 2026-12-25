@@ -105,6 +105,31 @@ namespace Lux::Obfuscation
 		return key;
 	}
 
+	Key FileKey(const Key& key, const Header& header)
+	{
+		if (header.Version < 2)
+			return key;
+		uint64_t nonce[2];
+		std::memcpy(nonce, header.Nonce, sizeof(nonce));
+		Key fileKey;
+		for (size_t i = 0; i < 4; ++i)
+		{
+			uint64_t state = Word(key, i) ^ nonce[i % 2];
+			const uint64_t word = SplitMix(state);
+			std::memcpy(fileKey.Bytes.data() + i * 8, &word, 8);
+		}
+		return fileKey;
+	}
+
+	Header NewHeader(const Key& key)
+	{
+		Header header;
+		header.KeyFingerprint = key.Fingerprint();
+		const Key random = Key::Generate();
+		std::memcpy(header.Nonce, random.Bytes.data(), sizeof(header.Nonce));
+		return header;
+	}
+
 	void Apply(const Key& key, uint64_t position, void* data, size_t size)
 	{
 		auto* bytes = static_cast<uint8_t*>(data);

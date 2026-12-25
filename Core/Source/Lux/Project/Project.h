@@ -282,6 +282,9 @@ namespace Lux
 		ProjectSceneRendererSettings SceneRenderer;
 		ProjectRuntimeExportSettings RuntimeExport;
 		ProjectObfuscationSettings Obfuscation;
+
+		// Exported games: unused meshes and textures are unloaded past this many MB and reloaded on demand. 0: off.
+		uint32_t AssetStreamingBudgetMB = 0;
 	};
 
 	class Project : public RefCounted

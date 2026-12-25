@@ -37,7 +37,8 @@ namespace Lux
 			// 16: GTAO slice/step sample counts
 			// 15: removed all temporal settings (TAA, SMAA T2x, GTAO/SSR accumulation)
 			// 38: custom render scale and upscale sharpness close the scene-renderer block (36: simulation thread, 37: input actions)
-			uint32_t Version = 38;
+			// 39: the asset streaming budget closes the file
+			uint32_t Version = 39;
 		};
 
 		struct Audio

@@ -510,8 +510,8 @@ namespace Lux {
 		}
 	}
 
-	EditorLayer::EditorLayer()
-		: Layer("EditorLayer"), m_SquareColor({ 0.2f, 0.3f, 0.8f, 1.0f })
+	EditorLayer::EditorLayer(std::filesystem::path requestedProject)
+		: Layer("EditorLayer"), m_SquareColor({ 0.2f, 0.3f, 0.8f, 1.0f }), m_RequestedProject(std::move(requestedProject))
 	{
 	}
 
@@ -1008,7 +1008,7 @@ namespace Lux {
 		if (m_SceneRenderer)
 			m_SceneRenderer->GetOptions().ShowPhysicsColliders = m_ShowPhysicsColliders;
 
-		if (std::filesystem::path startupProject = GetStartupProjectPath(); !startupProject.empty())
+		if (std::filesystem::path startupProject = m_RequestedProject.empty() ? GetStartupProjectPath() : m_RequestedProject; !startupProject.empty())
 			OpenProject(startupProject);
 
 #ifndef LUX_DIST

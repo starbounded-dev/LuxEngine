@@ -1029,6 +1029,54 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  installer-windows:
+    name: 'Package: Windows installer'
+    needs: [version, package-windows]
+    if: ${{ !cancelled() && needs.package-windows.result == 'success' }}
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/installer
+
+      - name: Download the release zip
+        uses: actions/download-artifact@v4
+        with:
+          name: release-windows
+          path: zip
+
+      - name: Build and check the installer
+        shell: pwsh
+        env:
+          LUX_BUILD_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Get-ChildItem zip/*.zip | Expand-Archive -DestinationPath unzipped
+          $source = (Get-ChildItem unzipped -Directory)[0].FullName
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DSourceDir=$source" "/DAppVersion=$env:LUX_BUILD_VERSION" "/O$PWD\setup" scripts\installer\LuxEngine.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+
+          # A silent install and uninstall: the files, the .luxproj association and a clean removal.
+          $setup = (Get-ChildItem setup/*.exe)[0].FullName
+          $dir = "$PWD\installed"
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', "/DIR=$dir" -Wait -PassThru
+          if ($p.ExitCode -ne 0 -or !(Test-Path "$dir\Editor.exe")) { throw "Install failed ($($p.ExitCode))" }
+          if (!(Test-Path 'HKCU:\Software\Classes\LuxEngine.Project\shell\open\command')) { throw "No .luxproj association" }
+          Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+          Start-Sleep 5 # the uninstaller finishes from a temporary copy of itself
+          if (Test-Path "$dir\Editor.exe") { throw "Uninstall left Editor.exe" }
+
+      - name: 'Package: upload installer'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-setup
+          path: setup/*.exe
+          if-no-files-found: error
+          compression-level: 0
+
   package-linux:
     name: 'Package: Linux zip'
     needs: [version, build-linux]
@@ -1071,7 +1119,7 @@ jobs:
   # for pull requests or other branches.
   release:
     name: 'Ship: dev pre-release'
-    needs: [version, test, test-linux, build, build-linux, package-windows, package-linux]
+    needs: [version, test, test-linux, build, build-linux, package-windows, installer-windows, package-linux]
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
     runs-on: ubuntu-latest
     permissions:
@@ -1099,17 +1147,17 @@ jobs:
         run: |
           set -euo pipefail
           ls -l release
-          if [ "$(find release -name '*.zip' | wc -l)" -ne 2 ]; then
+          if [ "$(find release -name '*.zip' | wc -l)" -ne 2 ] || [ "$(find release -name '*.exe' | wc -l)" -ne 1 ]; then
             echo "::error::Expected the Windows and Linux packages in release/"
             exit 1
           fi
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             # A re-run for the same commit: replace its packages.
-            gh release upload "$TAG" release/*.zip --clobber
+            gh release upload "$TAG" release/*.zip release/*.exe --clobber
           else
             # --notes is prepended to the generated notes.
-            gh release create "$TAG" release/*.zip \
+            gh release create "$TAG" release/*.zip release/*.exe \
               --target "$GITHUB_SHA" \
               --prerelease \
               --generate-notes \

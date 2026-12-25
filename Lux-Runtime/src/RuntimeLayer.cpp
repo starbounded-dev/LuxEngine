@@ -414,6 +414,8 @@ namespace Lux
 			return;
 
 		AssetManager::SyncWithAssetThread();
+		if (auto assets = Project::GetRuntimeAssetManager(); assets && Project::GetActive())
+			assets->EvictUnused(static_cast<uint64_t>(Project::GetActive()->GetConfig().AssetStreamingBudgetMB) << 20);
 
 		m_UpdateFPSTimer -= ts;
 		if (m_UpdateFPSTimer <= 0.0f)
