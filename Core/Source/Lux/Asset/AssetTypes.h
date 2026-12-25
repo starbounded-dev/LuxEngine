@@ -50,7 +50,9 @@ namespace Lux {
 		// A texture cut into sprites with animation clips and tile flags (.lsheet).
 		SpriteSheet,
 		// Math and noise nodes that drive particles (.lpgraph).
-		ParticleGraph
+		ParticleGraph,
+		// The text of a game in several languages (.lstrings).
+		StringTable
 	};
 
 	namespace Utils {
@@ -58,6 +60,7 @@ namespace Lux {
 		inline AssetType AssetTypeFromString(std::string_view assetType)
 		{
 			if (assetType == "None")                return AssetType::None;
+			if (assetType == "StringTable")         return AssetType::StringTable;
 			if (assetType == "Scene")               return AssetType::Scene;
 			if (assetType == "Prefab")              return AssetType::Prefab;
 			if (assetType == "Mesh")                return AssetType::Mesh;
@@ -122,6 +125,7 @@ namespace Lux {
 			case AssetType::Sound:               return "Sound";
 			case AssetType::SoundBank:           return "SoundBank";
 			case AssetType::SpriteSheet:         return "SpriteSheet";
+			case AssetType::StringTable:         return "StringTable";
 			}
 
 			LUX_CORE_ASSERT(false, "Unknown Asset Type");

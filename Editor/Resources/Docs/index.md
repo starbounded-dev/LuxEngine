@@ -26,6 +26,7 @@ Welcome. This manual ships with the editor, so it works offline and always match
 - [Prefabs](editor/prefabs) — reusable entity hierarchies, overrides, Apply and Revert.
 - [Authoring Audio](editor/audio-authoring) — Sounds, Sound Banks, the mixer and the parameters the engine drives.
 - [Project Versions and Upgrades](editor/project-versions) — what happens when you open a project made by another Lux.
+- [Localization](editor/localization) — the game's text in several languages.
 - [Exporting a Game](editor/export) — building a standalone player, and its settings.
 - [Keyboard Shortcuts](editor/shortcuts)
 

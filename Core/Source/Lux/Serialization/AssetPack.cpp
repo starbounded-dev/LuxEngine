@@ -4,6 +4,7 @@
 #include "lpch.h"
 #include "AssetPack.h"
 
+#include "Lux/Localization/Localization.h"
 #include "Lux/Asset/AssetImporter.h"
 #include "Lux/Asset/AssetManager.h"
 #include "Lux/Audio/Sound.h"
@@ -61,6 +62,7 @@ namespace Lux
 				case AssetType::Sound:
 				case AssetType::SoundBank:
 				case AssetType::SpriteSheet:
+				case AssetType::StringTable:
 				case AssetType::Prefab:
 				case AssetType::Skeleton:
 				case AssetType::Animation:
@@ -243,6 +245,8 @@ namespace Lux
 		const std::unordered_set<AssetHandle> banks = AssetManager::GetAllAssetsWithType<SoundBank>();
 		audioFiles.insert(banks.begin(), banks.end());
 		fullAssetList.insert(audioFiles.begin(), audioFiles.end());
+		// Any text may name a key, so every string table ships.
+		const std::unordered_set<AssetHandle> stringTables = AssetManager::GetAllAssetsWithType<StringTable>();
 
 		for (AssetHandle sceneHandle : sceneHandles)
 		{
@@ -260,6 +264,7 @@ namespace Lux
 
 			std::unordered_set<AssetHandle> sceneAssetList = CollectSceneAssetList(scene);
 			sceneAssetList.insert(audioFiles.begin(), audioFiles.end());
+			sceneAssetList.insert(stringTables.begin(), stringTables.end());
 			if (surfaceTable)
 				sceneAssetList.insert(surfaceTable);
 			if (dialogueTable)

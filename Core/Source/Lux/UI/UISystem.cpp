@@ -4,6 +4,7 @@
 #include "lpch.h"
 #include "UISystem.h"
 
+#include "Lux/Localization/Localization.h"
 #include "Lux/Asset/AssetManager.h"
 #include "Lux/Core/Input.h"
 #include "Lux/Renderer/FrameRenderPacket.h"
@@ -423,7 +424,9 @@ namespace Lux::UI
 					if (showPlaceholder)
 						color.a *= 0.5f;
 
-					const TextBlock block = emitText(resolved, text, showPlaceholder ? widget->Placeholder : text.Text, color, canvas.Scale);
+					// What a player typed is theirs: only authored text and placeholders are looked up.
+					const std::string& content = showPlaceholder ? Localization::Translate(widget->Placeholder) : input ? text.Text : Localization::Translate(text.Text);
+					const TextBlock block = emitText(resolved, text, content, color, canvas.Scale);
 
 					if (input && widget->Focused && block.Valid)
 					{

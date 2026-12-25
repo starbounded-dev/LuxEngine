@@ -978,7 +978,7 @@ namespace Lux {
 			"Localized speech and subtitles. Create a Dialogue Table in Content Browser > New; included in runtime exports."))
 			m_Dirty = true;
 		std::string language = audioSettings.Dialogue.Language;
-		if (ImGuiEx::Property("Dialogue Language", language, "Language code, e.g. en or fr-CA. Missing translations use the table default.", false))
+		if (ImGuiEx::Property("Game Language", language, "Language code, e.g. en or fr-CA, for string tables and dialogue. A missing translation uses the table's first or default language.", false))
 		{
 			if (DialogueTable::ValidLanguage(language))
 			{

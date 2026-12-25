@@ -32,6 +32,7 @@ namespace Lux::AssetExtensions
 			{ ".lsound", AssetType::Sound },
 			{ ".lbank", AssetType::SoundBank },
 			{ ".lsheet", AssetType::SpriteSheet },
+			{ ".lstrings", AssetType::StringTable },
 			{ ".fbx", AssetType::MeshSource },
 			{ ".gltf", AssetType::MeshSource },
 			{ ".glb", AssetType::MeshSource },
@@ -89,6 +90,7 @@ namespace Lux::AssetExtensions
 			case AssetType::Sound:           return ".lsound";
 			case AssetType::SoundBank:       return ".lbank";
 			case AssetType::SpriteSheet:     return ".lsheet";
+			case AssetType::StringTable:     return ".lstrings";
 			case AssetType::Skeleton:        return ".lskel";
 			case AssetType::Animation:       return ".lanim";
 			case AssetType::AnimationGraph:  return ".lanimgraph";

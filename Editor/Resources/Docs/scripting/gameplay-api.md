@@ -26,6 +26,10 @@ void OnUpdate(float ts)
 
 `Entity.Active = false` switches an entity and all its children off: renderers, lights, audio sources and scripts skip it, at once. `ActiveInHierarchy` says whether it is on in effect. `Component.Enabled` switches one component off and keeps its settings (`GetComponent<PointLightComponent>().Enabled = false`); a component with no switch, such as a collider, always reads as enabled. `Entity.ScriptEnabled = false` stops this entity's script from getting `OnUpdate`.
 
+## Languages
+
+`Localization.Language` is the game's language and `Localization.Get("key")` the text of a string table key in it. UI and world text that is a key is translated by itself. See [Localization](../editor/localization).
+
 ## Finding entities
 
 Give an entity a **Tag** in the Properties panel (the field under its name), or set `Entity.Tag` in code, then find groups of entities by it. Results come in the order the entities were created, and skip switched-off entities unless you pass `includeInactive: true`.

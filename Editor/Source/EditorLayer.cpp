@@ -80,6 +80,8 @@
 #include "Panels/AudioMixerPanel.h"
 #include "Panels/SoundBankEditorPanel.h"
 #include "Panels/SpriteSheetEditorPanel.h"
+#include "Panels/StringTableEditorPanel.h"
+#include "Lux/Localization/Localization.h"
 #include "Panels/TilePalettePanel.h"
 #include "Panels/ParticleEditorPanel.h"
 
@@ -129,6 +131,7 @@ namespace Lux {
 #define AUDIO_MIXER_PANEL_ID "AudioMixerPanel"
 #define SOUND_BANK_EDITOR_PANEL_ID "SoundBankEditorPanel"
 #define SPRITE_SHEET_EDITOR_PANEL_ID "SpriteSheetEditorPanel"
+#define STRING_TABLE_EDITOR_PANEL_ID "StringTableEditorPanel"
 #define TILE_PALETTE_PANEL_ID "TilePalettePanel"
 #define PARTICLE_EDITOR_PANEL_ID "ParticleEditorPanel"
 #define HELP_PANEL_ID "HelpPanel"
@@ -658,6 +661,14 @@ namespace Lux {
 				panelData->IsOpen = true;
 		};
 
+		Ref<StringTableEditorPanel> stringTableEditorPanel = m_PanelManager->AddPanel<StringTableEditorPanel>(PanelCategory::View, STRING_TABLE_EDITOR_PANEL_ID, "String Table Editor", false);
+		auto openStringTableEditor = [this, stringTableEditorPanel](AssetHandle tableHandle) mutable
+		{
+			stringTableEditorPanel->OpenTable(tableHandle);
+			if (PanelData* panelData = m_PanelManager->GetPanelData(Hash::GenerateFNVHash(STRING_TABLE_EDITOR_PANEL_ID)))
+				panelData->IsOpen = true;
+		};
+
 		m_TilePalettePanel = m_PanelManager->AddPanel<TilePalettePanel>(PanelCategory::View, TILE_PALETTE_PANEL_ID, "Tile Palette", false);
 		m_SceneHierarchyPanel->SetOpenTilePaletteCallback([this]()
 		{
@@ -869,6 +880,11 @@ namespace Lux {
 			contentBrowserPanel->RegisterItemActivateCallbackForType(AssetType::SpriteSheet, [openSpriteSheetEditor](const AssetMetadata& metadata) mutable
 			{
 				openSpriteSheetEditor(metadata.Handle);
+			});
+
+			contentBrowserPanel->RegisterItemActivateCallbackForType(AssetType::StringTable, [openStringTableEditor](const AssetMetadata& metadata) mutable
+			{
+				openStringTableEditor(metadata.Handle);
 			});
 
 			contentBrowserPanel->RegisterItemActivateCallbackForType(AssetType::Prefab, [this](const AssetMetadata& metadata)
@@ -7153,6 +7169,7 @@ namespace Lux {
 		LUX_CORE_ASSERT(m_SceneState == SceneState::Play || m_SceneState == SceneState::Simulate);
 
 		const bool restoreDebugViews = m_SceneState == SceneState::Play;
+		Localization::ResetLanguage(); // what a script picked while playing
 		if (m_SceneState == SceneState::Play)
 			m_ActiveScene->OnRuntimeStop();
 		else if (m_SceneState == SceneState::Simulate)

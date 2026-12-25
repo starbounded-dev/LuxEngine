@@ -6,6 +6,7 @@
 #include "Lux/Particles/ParticleGraph.h"
 #include "Lux/Audio/AudioSurfaceTable.h"
 #include "Lux/Audio/DialogueTable.h"
+#include "Lux/Localization/Localization.h"
 #include "Lux/Audio/AudioEngine.h"
 #include "Lux/Audio/Sound.h"
 #include "Lux/Audio/SoundBank.h"
@@ -253,6 +254,8 @@ namespace Lux {
 								CreateAnimationGraph();
 							if (ImGui::MenuItem("Dialogue Table"))
 								CreateDialogueTable();
+							if (ImGui::MenuItem("String Table"))
+								CreateStringTable();
 							if (ImGui::MenuItem("Sound"))
 								CreateSoundAsset();
 							if (ImGui::MenuItem("Sound Bank"))
@@ -815,6 +818,8 @@ namespace Lux {
 				CreateAudioSurfaceTable();
 			if (ImGui::MenuItem("Dialogue Table"))
 				CreateDialogueTable();
+			if (ImGui::MenuItem("String Table"))
+				CreateStringTable();
 			if (ImGui::MenuItem("Sound"))
 				CreateSoundAsset();
 			if (ImGui::MenuItem("Sound Bank"))
@@ -1802,6 +1807,30 @@ namespace Lux {
 		return handle;
 	}
 
+	AssetHandle ContentBrowserPanel::CreateStringTable()
+	{
+		if (!m_CurrentDirectory)
+			return 0;
+		const auto path = FileSystem::GetUniqueFileName(Project::GetActiveAssetDirectory() / m_CurrentDirectory->FilePath / "New String Table.lstrings");
+		std::ofstream file(path, std::ios::binary);
+		file << StringTable().ToCSV();
+		file.close();
+		if (!file)
+		{
+			LUX_CORE_ERROR_TAG("Localization", "Could not create string table '{}'", path.string());
+			return 0;
+		}
+		const AssetHandle handle = AssetManager::ImportAsset(std::filesystem::relative(path, Project::GetActiveAssetDirectory()));
+		Refresh();
+		if (handle)
+		{
+			ClearSelections();
+			SelectItem(handle);
+			StartRenamingItem(handle);
+		}
+		return handle;
+	}
+
 	std::vector<AssetHandle> ContentBrowserPanel::GetSoundClips(AssetHandle item) const
 	{
 		std::vector<AssetHandle> clips;
@@ -2128,6 +2157,7 @@ namespace Lux {
 		case AssetType::Audio: return EditorResources::AudioIcon;
 		case AssetType::DialogueTable:
 		case AssetType::AudioSurfaceTable: return EditorResources::AudioIcon;
+		case AssetType::StringTable: return EditorResources::FileIcon;
 		case AssetType::Sound: return EditorResources::SoundConfigFileIcon;
 		case AssetType::SoundBank: return EditorResources::SoundGraphFileIcon;
 		case AssetType::ScriptFile: return EditorResources::CSFileIcon;

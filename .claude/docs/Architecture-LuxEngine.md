@@ -2903,6 +2903,16 @@ names the system to preview through `GetPreviewEntity`, which `EditorLayer` hand
 (`LUX_PARTICLE_SELFTEST`, `tests/editor/run_particles.py`) drives the widgets with real mouse events in a private ImGui context and renders the
 panel in each state.
 
+### 2.11c Localization (G3)
+
+`Core/Source/Lux/Localization/` holds the `StringTable` asset (`.lstrings`, CSV `key,en,fr`, serializer in
+`Asset/StringTableSerializer`) and the `Localization` namespace (main thread). There is no project setting for
+the tables: every `StringTable` asset is searched, and the asset pack ships all of them in every scene. The
+language is `Audio.Dialogue.Language` until `Localization::SetLanguage` overrides it (C# `Localization.Language`
+or `Dialogue.SetLanguage`); the editor drops the override on Stop. `Localization::Translate` is applied where
+text is captured for drawing (`UI/UISystem.cpp`, world `TextComponent` in `Scene.cpp`), never to what a player
+typed; components keep the authored key.
+
 ### 2.12 Project
 
 `Project` (`Project/Project.h`) is `Ref`-counted with a static active-project slot. Path accessors:

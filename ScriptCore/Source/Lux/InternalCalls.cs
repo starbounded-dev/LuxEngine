@@ -67,6 +67,9 @@ namespace Lux
 		internal static delegate*<int> Dialogue_GetQueueLength;
 		internal static delegate*<NativeString, Bool32> Dialogue_SetLanguage;
 		internal static delegate*<int, Bool32> Dialogue_SetQueueMode;
+		internal static delegate*<NativeString> Localization_GetLanguage;
+		internal static delegate*<NativeString> Localization_GetLanguages;
+		internal static delegate*<NativeString, NativeString> Localization_Get;
 
 		#endregion
 

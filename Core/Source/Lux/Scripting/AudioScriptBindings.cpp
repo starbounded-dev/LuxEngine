@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Localization/Localization.h"
 #include "Lux/Audio/AudioAccessibility.h"
 #include "AudioScriptBindings.h"
 #include "ScriptEngine.h"
@@ -793,8 +794,23 @@ namespace Lux
 		}
 		Coral::Bool32 Dialogue_SetLanguage(Coral::String language)
 		{
+			// One game language: text follows the dialogue.
 			auto scene = AudioScene();
-			return scene && scene->GetDialogueDirector().SetLanguage(language);
+			const std::string code = language;
+			return Localization::SetLanguage(code) && (!scene || scene->GetDialogueDirector().SetLanguage(code));
+		}
+		Coral::String Localization_GetLanguage() { return Coral::String::New(Localization::GetLanguage()); }
+		Coral::String Localization_GetLanguages()
+		{
+			std::string joined;
+			for (const std::string& language : Localization::GetLanguages())
+				joined += (joined.empty() ? "" : ",") + language;
+			return Coral::String::New(joined);
+		}
+		Coral::String Localization_Get(Coral::String key)
+		{
+			const std::string text = key;
+			return Coral::String::New(Localization::Translate(text));
 		}
 		Coral::Bool32 Dialogue_SetQueueMode(int32_t mode)
 		{
@@ -1014,6 +1030,9 @@ namespace Lux
 		assembly.AddInternalCall("Lux.InternalCalls", "Dialogue_Query", reinterpret_cast<void*>(&Dialogue_Query));
 		assembly.AddInternalCall("Lux.InternalCalls", "Dialogue_GetQueueLength", reinterpret_cast<void*>(&Dialogue_GetQueueLength));
 		assembly.AddInternalCall("Lux.InternalCalls", "Dialogue_SetLanguage", reinterpret_cast<void*>(&Dialogue_SetLanguage));
+		assembly.AddInternalCall("Lux.InternalCalls", "Localization_GetLanguage", reinterpret_cast<void*>(&Localization_GetLanguage));
+		assembly.AddInternalCall("Lux.InternalCalls", "Localization_GetLanguages", reinterpret_cast<void*>(&Localization_GetLanguages));
+		assembly.AddInternalCall("Lux.InternalCalls", "Localization_Get", reinterpret_cast<void*>(&Localization_Get));
 		assembly.AddInternalCall("Lux.InternalCalls", "Dialogue_SetQueueMode", reinterpret_cast<void*>(&Dialogue_SetQueueMode));
 
 		assembly.AddInternalCall("Lux.InternalCalls", "Music_Play", reinterpret_cast<void*>(&Music_Play));

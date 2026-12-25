@@ -7,6 +7,7 @@
 #include "DialogueTableSerializer.h"
 #include "SoundSerializer.h"
 #include "SpriteSheetSerializer.h"
+#include "StringTableSerializer.h"
 
 #include "AnimationAssetSerializer.h"
 #include "AudioAssetSerializer.h"
@@ -40,6 +41,7 @@ namespace Lux
 			s_Serializers[AssetType::Sound] = CreateScope<SoundSerializer>();
 			s_Serializers[AssetType::SoundBank] = CreateScope<SoundBankSerializer>();
 			s_Serializers[AssetType::SpriteSheet] = CreateScope<SpriteSheetSerializer>();
+		s_Serializers[AssetType::StringTable] = CreateScope<StringTableSerializer>();
 			s_Serializers[AssetType::Audio] = std::make_unique<AudioAssetSerializer>();
 			s_Serializers[AssetType::MeshSource] = std::make_unique<MeshSourceSerializer>();
 			s_Serializers[AssetType::Mesh] = std::make_unique<MeshSerializer>();
