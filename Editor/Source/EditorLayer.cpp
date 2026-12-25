@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "EditorLayer.h"
+#include "Tools/ImportSettingsSelfTest.h"
 #include "ProcessUsage.h"
 #include "EditorChrome.h"
 #include "Lux/ImGui/ImGuiScaling.h"
@@ -1071,6 +1072,18 @@ namespace Lux {
 				LUX_CORE_ERROR_TAG("Editor", "Cannot publish workspace-document self-test report");
 			Application::Get().QueueEvent([]()
 										  { Application::Get().DispatchEvent<WindowCloseEvent, true>(); });
+		}
+		if (FileSystem::HasEnvironmentVariable("LUX_IMPORT_SETTINGS_SELFTEST"))
+		{
+			const std::filesystem::path directory = FileSystem::GetEnvironmentVariable("LUX_IMPORT_SETTINGS_SELFTEST");
+			std::vector<std::string> failures;
+			const bool passed = RunImportSettingsSelfTest(directory, failures);
+			std::string report = passed ? "PASS\n" : "FAIL\n";
+			for (const auto& failure : failures)
+				report += failure + '\n';
+			if (!FileSystem::WriteFileAtomically(directory.string() + ".status", report))
+				LUX_CORE_ERROR_TAG("Editor", "Cannot publish import-settings self-test report");
+			Application::Get().QueueEvent([]() { Application::Get().DispatchEvent<WindowCloseEvent, true>(); });
 		}
 		if (FileSystem::HasEnvironmentVariable("LUX_MATERIAL_PANELS_SELFTEST"))
 		{
