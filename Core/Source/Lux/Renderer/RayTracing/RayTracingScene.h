@@ -190,7 +190,6 @@ namespace Lux {
 
 		bool IsValid() const { return m_TLASBuilt && m_TLASDescriptor && m_InstanceCount + m_ParticleCount > 0; }
 		uint32_t GetInstanceCount() const { return m_InstanceCount; }
-		uint32_t GetParticleInstanceCount() const { return m_ParticleCount; }
 		uint32_t GetBLASCount() const { return static_cast<uint32_t>(m_BLASes.size()); }
 		uint64_t GetTriangleCount() const { return m_TriangleCount; }
 		// Render-thread counters (logged by the checks): how many BLAS refits / TLAS updates / TLAS rebuilds / compactions ran.

@@ -142,7 +142,8 @@ namespace Lux {
 		constexpr uint32_t TransientGPUTextureFlag = 0x80000000u;
 		constexpr uint32_t TransientGPUTextureMask = ~TransientGPUTextureFlag;
 		// The bindless texture table's size: MaterialScene.glslh's cap, clamped to the device.
-		uint32_t MaxGPUTextureSceneTextures() { return BindlessTextureTable::GetCapacity(); }
+		// The last 16 slots of the table are the traced mesh particles' textures (c_MaxParticleTextures).
+		uint32_t MaxGPUTextureSceneTextures() { return BindlessTextureTable::GetCapacity() - 16; }
 
 		uint32_t EncodeTransientGPUSceneInstanceIndex(uint32_t index)
 		{
@@ -11084,6 +11085,9 @@ namespace Lux {
 	{
 		if ((batch.Instances.empty() && !batch.GPU) || !m_ParticleMaterial)
 			return -1;
+		// An empty mesh system is submitted only for the path tracer (it keeps the mesh's BLAS); raster has nothing to do.
+		if (batch.GPU && batch.MeshSource && batch.GPU->Alive == 0 && !m_Options.EnablePathTracer)
+			return -1;
 
 		const size_t room = c_MaxParticlesPerFrame - std::min<size_t>(m_ParticleInstances.size(), c_MaxParticlesPerFrame);
 		const size_t count = std::min(room, batch.Instances.size());
@@ -11147,7 +11151,6 @@ namespace Lux {
 			// A frame with more textures than slots draws the rest as dots.
 		}
 		// A traced mesh particle samples its texture from the material table, in slots at its far end.
-		// shortcut: a scene using all but the last 16 of the table's slots would lose those; reserve them if one gets near.
 		if (draw.MeshSource && draw.TextureSlot >= 0 && m_Options.EnablePathTracer && m_BindlessTextures)
 			m_BindlessTextures->SetSlot(BindlessTextureTable::GetCapacity() - c_MaxParticleTextures + draw.TextureSlot, m_ParticleTextures[draw.TextureSlot]);
 		if (!batch.GPU)
@@ -11474,11 +11477,12 @@ namespace Lux {
 
 	void SceneRenderer::SubmitRayTracingParticles()
 	{
-		if (!m_Options.EnablePathTracer || !m_RayTracingScene || !m_ParticleRTInstancePass)
+		// A lightmap bake traces the same scene: particles must not be baked into it.
+		if (!m_Options.EnablePathTracer || !m_RayTracingScene || !m_ParticleRTInstancePass || IsLightmapBaking())
 			return;
 
 		// Every instance costs TLAS build time, dead or alive: the ring sizes of all submeshes together are capped.
-		constexpr uint32_t c_MaxTracedParticles = 65536;
+		constexpr uint32_t c_MaxTracedParticles = 131072;
 		std::vector<ParticleRTInstancePushConstants> dispatches;
 		RayTracingScene::ParticleSet set;
 		WordHasher64 signature;
@@ -11490,18 +11494,19 @@ namespace Lux {
 			const Particles::Ring& ring = *draw.GPU;
 			const uint32_t capacity = static_cast<uint32_t>(ring.Records.size());
 			const auto& submeshes = draw.MeshSource->GetSubmeshes();
+			// A system is traced whole or not at all: never a mesh with parts missing.
+			if (total + static_cast<uint64_t>(capacity) * draw.Submeshes.size() > c_MaxTracedParticles)
+			{
+				static bool warned = false;
+				if (!std::exchange(warned, true))
+					LUX_CORE_WARN_TAG("Renderer", "Particles: the path tracer takes {} mesh particle slots (ring size times submeshes); the systems over that are not traced", c_MaxTracedParticles);
+				continue;
+			}
+			total += capacity * static_cast<uint32_t>(draw.Submeshes.size());
 			for (uint32_t index : draw.Submeshes)
 			{
 				if (index >= submeshes.size() || submeshes[index].IndexCount == 0 || submeshes[index].VertexCount == 0)
 					continue;
-				if (total + capacity > c_MaxTracedParticles)
-				{
-					static bool warned = false;
-					if (!std::exchange(warned, true))
-						LUX_CORE_WARN_TAG("Renderer", "Particles: the path tracer takes {} mesh particles (ring size times submeshes); the rest are not traced", c_MaxTracedParticles);
-					continue;
-				}
-				total += capacity;
 
 				const int32_t texture = draw.TextureSlot >= 0 ? static_cast<int32_t>(BindlessTextureTable::GetCapacity() - c_MaxParticleTextures) + draw.TextureSlot : -1;
 				RayTracingScene::ParticleInput& input = set.Inputs.emplace_back();
