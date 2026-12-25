@@ -1573,6 +1573,10 @@ namespace Lux {
 						{
 							OpenScene(handle);
 						}
+						else if ((assetType == AssetType::Texture || assetType == AssetType::SpriteSheet) && m_SceneState == SceneState::Edit && m_ActiveScene)
+						{
+							CreateDroppedSprite(handle, assetType);
+						}
 						else if ((assetType == AssetType::MeshSource || assetType == AssetType::StaticMesh) && m_ActiveScene)
 						{
 							std::string entityName = "Static Mesh";
@@ -1598,6 +1602,12 @@ namespace Lux {
 				}
 
 				const bool paintingTiles = UpdateTilePainting();
+				if (m_ActiveScene)
+				{
+					const Entity selected = m_SceneHierarchyPanel && m_SceneState == SceneState::Edit && !paintingTiles
+						? m_SceneHierarchyPanel->GetSelectedEntity() : Entity{};
+					m_Collider2DTool.OnViewport(selected, m_EditorViewport->GetCamera(), m_EditorViewport->GetImageBounds(), m_EditorViewport->IsHovered());
+				}
 
 				UI_ViewportPerformanceHUD();
 				UI_AcousticMaterialLegend();
@@ -1608,7 +1618,7 @@ namespace Lux {
 				if (m_SceneHierarchyPanel)
 					selectedEntity = m_SceneHierarchyPanel->GetSelectedEntity();
 				// Folders have no user-editable transform, so they get no gizmo.
-				if (selectedEntity && m_GizmoType != -1 && !paintingTiles && !selectedEntity.HasComponent<FolderComponent>())
+				if (selectedEntity && m_GizmoType != -1 && !paintingTiles && !m_Collider2DTool.IsEditing() && !selectedEntity.HasComponent<FolderComponent>())
 				{
 					const bool view2D = m_EditorViewport->GetCamera().Is2DMode();
 					ImGuizmo::SetOrthographic(view2D);
@@ -3339,7 +3349,8 @@ namespace Lux {
 		if (e.GetMouseButton() == MouseButton::Left)
 		{
 			const bool paintingTiles = m_TilePalettePanel && m_SceneState == SceneState::Edit && m_TilePalettePanel->IsPainting();
-			if (m_EditorViewport && m_EditorViewport->IsHovered() && !paintingTiles && !ImGuizmo::IsOver() && !Input::IsKeyPressed(Key::LeftAlt))
+			if (m_EditorViewport && m_EditorViewport->IsHovered() && !paintingTiles && !m_Collider2DTool.IsHot()
+				&& (m_Collider2DTool.IsEditing() || !ImGuizmo::IsOver()) && !Input::IsKeyPressed(Key::LeftAlt))
 			{
 				if (m_SceneHierarchyPanel && !RequestGPUPick())
 					m_SceneHierarchyPanel->SetSelectedEntity(CastMousePick());
@@ -3409,6 +3420,43 @@ namespace Lux {
 			visible = { cell.x - 64, cell.y - 64, 129, 129 };
 		m_TilePalettePanel->OnSceneMouse(onPlane, cell, visible, down);
 		return true;
+	}
+
+	void EditorLayer::CreateDroppedSprite(AssetHandle handle, AssetType type)
+	{
+		std::string name = "Sprite";
+		if (Ref<EditorAssetManager> editorAssetManager = Project::GetEditorAssetManager())
+		{
+			const AssetMetadata metadata = editorAssetManager->GetMetadata(handle);
+			if (metadata.IsValid() && !metadata.FilePath.empty())
+				name = metadata.FilePath.stem().string();
+		}
+		Entity entity = m_ActiveScene->CreateEntity(name);
+		auto& transform = entity.GetComponent<TransformComponent>();
+		auto& sprite = entity.AddComponent<SpriteRendererComponent>();
+		if (type == AssetType::SpriteSheet)
+			sprite.Sheet = handle; // sized by its frame
+		else
+		{
+			sprite.Texture = handle;
+			// The image's shape at 100 pixels per unit, the sprite sheet's default.
+			if (const Ref<Texture2D> texture = AssetManager::GetAsset<Texture2D>(handle))
+				transform.Scale = glm::vec3(glm::vec2(texture->GetSize()) / 100.0f, 1.0f);
+		}
+
+		// Where the mouse ray meets the z = 0 plane, where 2D lives; straight ahead when it does not.
+		const glm::vec2* bounds = m_EditorViewport->GetImageBounds();
+		const glm::vec2 uv = (glm::vec2(Input::GetMouseX(), Input::GetMouseY()) - bounds[0]) / (bounds[1] - bounds[0]);
+		glm::vec3 origin, direction;
+		if (GetPickRay(uv, origin, direction))
+		{
+			const float t = std::abs(direction.z) > 1e-6f ? -origin.z / direction.z : -1.0f;
+			transform.Translation = origin + direction * (t > 0.0f ? t : 5.0f);
+		}
+
+		if (m_SceneHierarchyPanel)
+			m_SceneHierarchyPanel->SetSelectedEntity(entity);
+		EditorStack::Get().MarkSceneEdited("Create Sprite");
 	}
 
 	void EditorLayer::AcceptTextureLibraryMaterial(Entity entity, std::optional<uint32_t> slot)
@@ -3557,7 +3605,8 @@ namespace Lux {
 
 		const auto is2DRenderer = [](Entity entity)
 		{
-			return entity.HasComponent<SpriteRendererComponent>() || entity.HasComponent<CircleRendererComponent>() || entity.HasComponent<TextComponent>();
+			return entity.HasComponent<SpriteRendererComponent>() || entity.HasComponent<CircleRendererComponent>() || entity.HasComponent<TextComponent>()
+				|| entity.HasComponent<TilemapComponent>();
 		};
 
 		auto view = m_ActiveScene->GetAllEntitiesWith<TransformComponent>();
@@ -3683,7 +3732,8 @@ namespace Lux {
 		const bool isSprite = entity.HasComponent<SpriteRendererComponent>();
 		if (isSprite || entity.HasComponent<CircleRendererComponent>())
 		{
-			const glm::mat4 inverseTransform = glm::inverse(worldTransform);
+			const glm::mat4 quad = isSprite ? Scene::GetSpriteQuadTransform(worldTransform, entity.GetComponent<SpriteRendererComponent>()) : worldTransform;
+			const glm::mat4 inverseTransform = glm::inverse(quad);
 			const glm::vec3 localOrigin = glm::vec3(inverseTransform * glm::vec4(rayOrigin, 1.0f));
 			const glm::vec3 localDirection = glm::vec3(inverseTransform * glm::vec4(rayDirection, 0.0f));
 			if (std::abs(localDirection.z) > std::numeric_limits<float>::epsilon())
@@ -3691,9 +3741,30 @@ namespace Lux {
 				const glm::vec3 local = localOrigin + localDirection * (-localOrigin.z / localDirection.z);
 				const bool inside = isSprite ? (std::abs(local.x) <= 0.5f && std::abs(local.y) <= 0.5f)
 					: glm::length(glm::vec2(local)) <= 0.5f;
-				const glm::vec3 worldHit = glm::vec3(worldTransform * glm::vec4(local, 1.0f));
+				const glm::vec3 worldHit = glm::vec3(quad * glm::vec4(local, 1.0f));
 				const float worldDistance = glm::dot(worldHit - rayOrigin, rayDirection);
 				if (inside && worldDistance >= 0.0f && worldDistance < outDistance)
+				{
+					outDistance = worldDistance;
+					hit = true;
+				}
+			}
+		}
+
+		if (entity.HasComponent<TilemapComponent>())
+		{
+			const auto& tilemap = entity.GetComponent<TilemapComponent>();
+			const glm::mat4 inverseTransform = glm::inverse(worldTransform);
+			const glm::vec3 localOrigin = glm::vec3(inverseTransform * glm::vec4(rayOrigin, 1.0f));
+			const glm::vec3 localDirection = glm::vec3(inverseTransform * glm::vec4(rayDirection, 0.0f));
+			if (tilemap.Enabled && tilemap.CellSize.x > 0.0f && tilemap.CellSize.y > 0.0f && std::abs(localDirection.z) > std::numeric_limits<float>::epsilon())
+			{
+				const glm::vec3 local = localOrigin + localDirection * (-localOrigin.z / localDirection.z);
+				const glm::ivec2 cell = glm::ivec2(glm::floor(glm::vec2(local) / tilemap.CellSize));
+				const bool painted = std::any_of(tilemap.Layers.begin(), tilemap.Layers.end(),
+					[&cell](const TilemapLayer& layer) { return layer.Visible && Tilemap::GetTile(layer, cell.x, cell.y) >= 0; });
+				const float worldDistance = glm::dot(glm::vec3(worldTransform * glm::vec4(local, 1.0f)) - rayOrigin, rayDirection);
+				if (painted && worldDistance >= 0.0f && worldDistance < outDistance)
 				{
 					outDistance = worldDistance;
 					hit = true;
@@ -3775,14 +3846,14 @@ namespace Lux {
 			}
 		}
 
-		if (m_ShowPhysicsColliders)
+		if (m_ShowPhysicsColliders || m_Collider2DTool.IsEditing())
 		{
 			const auto& colliderOptions = m_SceneRenderer->GetOptions();
 			const bool onTop = colliderOptions.ShowPhysicsCollidersOnTop;
 			const glm::vec4 color = colliderOptions.SimplePhysicsCollidersColor;
 			auto shouldDrawCollider = [&](entt::entity entityID)
 			{
-				return colliderOptions.PhysicsColliderMode == SceneRendererOptions::PhysicsColliderView::All
+				return (m_ShowPhysicsColliders && colliderOptions.PhysicsColliderMode == SceneRendererOptions::PhysicsColliderView::All)
 					|| (m_SceneHierarchyPanel && m_SceneHierarchyPanel->GetSelectedEntity() == Entity(entityID, m_ActiveScene.Raw()));
 			};
 			// Box Colliders

@@ -27,6 +27,7 @@
 #include "Lux/Renderer/SpriteAtlas.h"
 #include "Lux/Renderer/SpriteSheet.h"
 #include "Lux/Serialization/FileStream.h"
+#include "Lux/Scene/Collider2DHandles.h"
 #include "Lux/Scene/Components.h"
 #include "Lux/Scene/Entity.h"
 #include "Lux/Scene/Scene.h"
@@ -739,6 +740,55 @@ namespace {
 		// after one second at g = 4 the body has dropped about 2 m (semi-implicit Euler: 2.04)
 		Check(Near(YOf(body), 100.0f - 2.0f, 0.15f), std::format("one second of 4 m/s^2 gravity drops it about 2 m (y = {:.3f})", YOf(body)));
 		Project::SetActive(nullptr);
+	}
+
+	void CheckColliderHandles()
+	{
+		namespace Handles = Collider2DHandles;
+		Ref<Scene> scene = Ref<Scene>::Create();
+		const auto find = [](Entity entity, Handles::Kind kind)
+		{
+			for (const Handles::Handle& handle : Handles::Get(entity))
+				if (handle.Type == kind)
+					return handle;
+			return Handles::Handle{};
+		};
+		const auto near2 = [](const glm::vec2& a, const glm::vec2& b) { return glm::distance(a, b) < 0.001f; };
+
+		Entity box = scene->CreateEntity("Box");
+		box.GetComponent<TransformComponent>().Scale = { -2.0f, 1.0f, 1.0f };
+		box.AddComponent<BoxCollider2DComponent>(); // half size 0.5, so 1 wide each way at scale 2
+		Handles::Handle right = find(box, Handles::Kind::Right);
+		Check(near2(right.Position, { 1.0f, 0.0f }), "box handle follows the absolute scale");
+		Handles::Drag(box, right, { 3.0f, 9.0f });
+		const auto& shape = box.GetComponent<BoxCollider2DComponent>();
+		Check(near2(shape.Offset, { 1.0f, 0.0f }) && near2(shape.Size, { 1.0f, 0.5f }), "dragging a box side keeps the other side");
+		Handles::Drag(box, right, { -5.0f, 0.0f });
+		Check(box.GetComponent<BoxCollider2DComponent>().Size.x > 0.0f, "a box side cannot cross the other one");
+
+		Entity circle = scene->CreateEntity("Circle");
+		circle.GetComponent<TransformComponent>().Scale = { 2.0f, 2.0f, 1.0f };
+		circle.AddComponent<CircleCollider2DComponent>();
+		Handles::Handle radius = find(circle, Handles::Kind::Radius);
+		Handles::Drag(circle, radius, { 0.0f, 3.0f });
+		Check(std::abs(circle.GetComponent<CircleCollider2DComponent>().Radius - 1.5f) < 0.001f, "circle radius is stored unscaled");
+
+		Entity polygon = scene->CreateEntity("Polygon");
+		polygon.AddComponent<PolygonCollider2DComponent>().Points = { { -1.0f, 0.0f }, { 1.0f, 0.0f }, { 0.0f, 2.0f } };
+		Handles::Handle mid = find(polygon, Handles::Kind::Midpoint);
+		Handles::Drag(polygon, mid, { 0.0f, -1.0f });
+		const auto& points = polygon.GetComponent<PolygonCollider2DComponent>().Points;
+		Check(points.size() == 4 && near2(points[1], { 0.0f, -1.0f }) && mid.Type == Handles::Kind::Point, "a midpoint drag inserts a point");
+		Check(Handles::Remove(polygon, mid) && !Handles::Remove(polygon, find(polygon, Handles::Kind::Point)), "a polygon keeps three points");
+
+		Entity flat = scene->CreateEntity("Flat");
+		flat.GetComponent<TransformComponent>().Scale = { 0.0f, 1.0f, 1.0f };
+		flat.AddComponent<BoxCollider2DComponent>();
+		Check(Handles::Get(flat).empty(), "a zero scale has no handles");
+
+		SpriteRendererComponent sprite;
+		sprite.FlipX = true;
+		Check(Scene::GetSpriteQuadTransform(glm::mat4(1.0f), sprite)[0][0] < 0.0f, "Flip X mirrors the sprite's quad");
 	}
 
 	void CheckColliderShapes()
@@ -2915,6 +2965,7 @@ int main(int argc, char** argv)
 	CheckSpriteSheetFiles(outDir);
 	CheckSpriteAtlas(outDir);
 	CheckFixedClock();
+	CheckColliderHandles();
 	CheckColliderShapes();
 	CheckEdgeBlocksBothSides();
 	CheckContactsAndTriggers();

@@ -181,6 +181,9 @@ namespace Lux {
 		bool ScreenSpace = false;
 		// Nearest-neighbour sampling instead of linear: pixel art stays sharp when magnified.
 		bool PointFilter = false;
+		// Mirrors the image about the entity's origin; colliders are not affected.
+		bool FlipX = false;
+		bool FlipY = false;
 		// A frame of a sprite sheet instead of Texture: the sheet's texture, the frame's rectangle,
 		// sized from the frame (texels / the sheet's pixels per unit) and anchored at its pivot.
 		AssetHandle Sheet = 0;

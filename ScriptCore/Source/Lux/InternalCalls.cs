@@ -196,6 +196,10 @@ namespace Lux
 		internal static delegate*<ulong, ulong, void> SpriteRendererComponent_SetTexture;
 		internal static delegate*<ulong, int> SpriteRendererComponent_GetSpriteIndex;
 		internal static delegate*<ulong, int, void> SpriteRendererComponent_SetSpriteIndex;
+		internal static delegate*<ulong, Bool32> SpriteRendererComponent_GetFlipX;
+		internal static delegate*<ulong, Bool32, void> SpriteRendererComponent_SetFlipX;
+		internal static delegate*<ulong, Bool32> SpriteRendererComponent_GetFlipY;
+		internal static delegate*<ulong, Bool32, void> SpriteRendererComponent_SetFlipY;
 		internal static delegate*<ulong, int> SpriteRendererComponent_GetOrderInLayer;
 		internal static delegate*<ulong, int, void> SpriteRendererComponent_SetOrderInLayer;
 		internal static delegate*<ulong, NativeString> SpriteRendererComponent_GetSortingLayer;
