@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Verify that BC7 and BC5 textures render like their sources, in the editor and in an exported game.
 
-Three runs of one project (a textured, normal-mapped panel): no compression, automatic (compressed only
+Runs of one project (a textured, normal-mapped panel): no normal map, no compression, automatic (compressed only
 in the export) and BC7 + BC5 chosen in the import settings (compressed in both).
 """
 
@@ -36,13 +36,13 @@ def compression_project(root, mode):
 
     # A normal map of round bumps, so a wrong Z or a swapped channel changes the shading.
     size = 512
-    cell = (np.arange(size) % 64 - 31.5) / 32.0
+    cell = (np.arange(size) % 16 - 7.5) / 8.0
     x, y = np.meshgrid(cell, cell)
     normal = np.dstack((-x * 0.6, -y * 0.6, np.sqrt(1.0 - 0.36 * np.minimum(x * x + y * y, 2.0))))
     normal /= np.linalg.norm(normal, axis=2, keepdims=True)
     write_png(assets / "Textures/Bumps.png", np.round((normal * 0.5 + 0.5) * 255).astype(np.uint8))
 
-    for suffix in ("A", "B"):
+    for suffix in ("A", "B") if mode != "flat" else ():
         material = assets / f"Materials/GI/Stream{suffix}.lmat"
         text = material.read_text(encoding="utf-8").replace("UseNormalMap: false", "UseNormalMap: true")
         material.write_text(text.replace("NormalMap: 0", "NormalMap: Textures/Bumps.png"), encoding="utf-8")
@@ -50,7 +50,7 @@ def compression_project(root, mode):
     registry = assets / "AssetRegistry.lzr"
     text = registry.read_text(encoding="utf-8")
     text += f"  - Handle: {NORMAL_HANDLE}\n    FilePath: Textures/Bumps.png\n    Type: Texture\n"
-    if mode != "auto":
+    if mode not in ("auto", "flat"):
         albedo, bumps = (1, 1) if mode == "none" else (2, 3)
         text = re.sub(r"(Textures/Stream[AB]\.png\n    Type: Texture\n)", rf"\1    TextureCompression: {albedo}\n", text)
         text = text.replace("Textures/Bumps.png\n    Type: Texture\n", f"Textures/Bumps.png\n    Type: Texture\n    TextureCompression: {bumps}\n")
@@ -87,7 +87,11 @@ def main():
         player_auto, _, pack_auto = capture(root / "auto", "auto", args.config)
         player_bc, editor_bc, _ = capture(root / "bc", "bc", args.config)
 
+        player_flat, _, _ = capture(root / "flat", "flat", args.config)
+
         crop = (slice(170, 370), slice(340, 620))
+        bumps = rmse(player_none[crop], player_flat[crop])
+        check(bumps > 0.015, f"the normal map visibly changes the surface ({bumps:.4f} RMSE)")
         check(pack_auto < pack_none * 0.6, f"the automatic export is smaller ({pack_auto} against {pack_none} bytes)")
         for name, image, reference in (("automatic export", player_auto, player_none), ("BC export", player_bc, player_none),
                                        ("BC in the editor", editor_bc, editor_none)):
