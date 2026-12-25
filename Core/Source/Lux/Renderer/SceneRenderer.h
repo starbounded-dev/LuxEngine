@@ -22,6 +22,7 @@
 #include "Lux/Renderer/StorageBufferSet.h"
 #include "Lux/Renderer/StorageImageClear.h"
 #include "Lux/Renderer/SceneEnvironment.h"
+#include "Lux/Renderer/Renderer.h"
 #include "Lux/Renderer/Renderer2D.h"
 #include "Lux/Renderer/DebugRenderer.h"
 #include "Lux/Renderer/RHI/RHIResources.h"
