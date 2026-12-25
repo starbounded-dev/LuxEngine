@@ -3,6 +3,7 @@
 
 #include "lpch.h"
 #include "Lux/Renderer/RayTracing/PathTraceQuality.h"
+#include "Lux/Core/Hash.h"
 #include "SceneRenderer.h"
 #include "Lux/Renderer/RayTracing/PathTraceLights.h"
 
@@ -141,7 +142,8 @@ namespace Lux {
 		constexpr uint32_t TransientGPUTextureFlag = 0x80000000u;
 		constexpr uint32_t TransientGPUTextureMask = ~TransientGPUTextureFlag;
 		// The bindless texture table's size: MaterialScene.glslh's cap, clamped to the device.
-		uint32_t MaxGPUTextureSceneTextures() { return BindlessTextureTable::GetCapacity(); }
+		// The last 16 slots of the table are the traced mesh particles' textures (c_MaxParticleTextures).
+		uint32_t MaxGPUTextureSceneTextures() { return BindlessTextureTable::GetCapacity() - 16; }
 
 		uint32_t EncodeTransientGPUSceneInstanceIndex(uint32_t index)
 		{
@@ -2515,6 +2517,20 @@ namespace Lux {
 				m_ParticleSimulatePass->SetInput("r_PointSampler", Renderer::GetPointSampler());
 				LUX_CORE_VERIFY(m_ParticleSimulatePass->Validate());
 				m_ParticleSimulatePass->Bake();
+				if (RHIDevice::SupportsRayQuery())
+				{
+					ComputePassSpecification instanceSpec;
+					instanceSpec.DebugName = "ParticleRTInstances";
+					instanceSpec.Pipeline = PipelineCompute::Create(Renderer::GetShaderLibrary()->Get("ParticleRTInstances"));
+					m_ParticleRTInstancePass = ComputePass::Create(instanceSpec);
+					m_ParticleRTInstancePass->SetInput("ParticleRecords", m_ParticleRecords);
+					m_ParticleRTInstancePass->SetInput("ParticleState", m_ParticleState);
+					// The outputs are the ray tracing scene's (SubmitRayTracingParticles); any buffer stands in until then.
+					m_ParticleRTInstancePass->SetInput("RTInstances", m_ParticleSorted);
+					m_ParticleRTInstancePass->SetInput("ParticleTLASRows", m_ParticleSorted);
+					LUX_CORE_VERIFY(m_ParticleRTInstancePass->Validate());
+					m_ParticleRTInstancePass->Bake();
+				}
 				BindSceneRenderPassInputs(m_ParticleMeshPass, PassInputCamera | PassInputSamplers);
 				m_ParticleMeshPass->SetInput("ParticleRecords", m_ParticleRecords);
 				m_ParticleMeshPass->SetInput("ParticleState", m_ParticleState);
@@ -5865,6 +5881,7 @@ namespace Lux {
 				snapshot->Clear();
 		}
 		m_ParticleDraws.clear();
+		m_ParticlesNeedCutout = false;
 		GrowParticleBuffers();
 		m_ParticleRecordCursor = 0;
 		m_ParticleSortedCursor = 0;
@@ -11109,6 +11126,9 @@ namespace Lux {
 	{
 		if ((batch.Instances.empty() && !batch.GPU) || !m_ParticleMaterial)
 			return -1;
+		// An empty mesh system is submitted only for the path tracer (it keeps the mesh's BLAS); raster has nothing to do.
+		if (batch.GPU && batch.MeshSource && batch.GPU->Alive == 0 && !m_Options.EnablePathTracer)
+			return -1;
 
 		const size_t room = c_MaxParticlesPerFrame - std::min<size_t>(m_ParticleInstances.size(), c_MaxParticlesPerFrame);
 		const size_t count = std::min(room, batch.Instances.size());
@@ -11175,6 +11195,9 @@ namespace Lux {
 			}
 			// A frame with more textures than slots draws the rest as dots.
 		}
+		// A traced mesh particle samples its texture from the material table, in slots at its far end.
+		if (draw.MeshSource && draw.TextureSlot >= 0 && m_Options.EnablePathTracer && m_BindlessTextures)
+			m_BindlessTextures->SetSlot(BindlessTextureTable::GetCapacity() - c_MaxParticleTextures + draw.TextureSlot, m_ParticleTextures[draw.TextureSlot]);
 		if (!batch.GPU)
 			m_ParticleInstances.insert(m_ParticleInstances.end(), batch.Instances.begin(), batch.Instances.begin() + count);
 		m_ParticleDraws.push_back(draw);
@@ -11231,6 +11254,7 @@ namespace Lux {
 		}
 		m_ParticleUploads = std::move(uploads);
 		SimulateParticles();
+		SubmitRayTracingParticles();
 
 		// The textures of every system this frame, set once: a descriptor set changed between draws would change the
 		// earlier draws of the same frame too.
@@ -11514,12 +11538,110 @@ namespace Lux {
 			barrier(m_ParticleState);
 			barrier(m_ParticleHistogram);
 		}
+		barrier(m_ParticleState); // ParticleRTInstances.glsl reads it too
 		for (const Ref<StorageBuffer>& buffer : { m_ParticleState, m_ParticleSorted })
 		{
 			m_ParticleSimulatePass->GetPipeline()->BufferMemoryBarrier(m_CommandBuffer, buffer, PipelineStage::ComputeShader, ResourceAccessFlags::ShaderWrite,
 				PipelineStage::VertexShader, ResourceAccessFlags::ShaderRead);
 		}
 		Renderer::EndComputePass(m_CommandBuffer, m_ParticleSimulatePass);
+	}
+
+	struct ParticleRTInstancePushConstants
+	{
+		glm::uvec4 Ring{};       // region base, first ring slot, slots alive, ring size
+		glm::vec4 Transform[3]{}; // the submesh's transform, by rows
+		glm::uvec4 Out{};        // first TLAS row, first instance id, TopLevelInstance words 12 and 13
+		glm::uvec4 Geometry{};   // BLAS address (low, high), first vertex, first index
+		glm::vec4 Surface{};     // roughness, metalness, bindless texture (negative: none)
+	};
+
+	void SceneRenderer::SubmitRayTracingParticles()
+	{
+		// A lightmap bake traces the same scene: particles must not be baked into it.
+		if (!m_Options.EnablePathTracer || !m_RayTracingScene || !m_ParticleRTInstancePass || IsLightmapBaking())
+			return;
+
+		// Every instance costs TLAS build time, dead or alive: the ring sizes of all submeshes together are capped.
+		constexpr uint32_t c_MaxTracedParticles = 131072;
+		std::vector<ParticleRTInstancePushConstants> dispatches;
+		RayTracingScene::ParticleSet set;
+		WordHasher64 signature;
+		uint32_t total = 0;
+		for (const ParticleDraw& draw : m_ParticleDraws)
+		{
+			if (!draw.MeshSource || !draw.GPU)
+				continue;
+			const Particles::Ring& ring = *draw.GPU;
+			const uint32_t capacity = static_cast<uint32_t>(ring.Records.size());
+			const auto& submeshes = draw.MeshSource->GetSubmeshes();
+			// A system is traced whole or not at all: never a mesh with parts missing.
+			if (total + static_cast<uint64_t>(capacity) * draw.Submeshes.size() > c_MaxTracedParticles)
+			{
+				static bool warned = false;
+				if (!std::exchange(warned, true))
+					LUX_CORE_WARN_TAG("Renderer", "Particles: the path tracer takes {} mesh particle slots (ring size times submeshes); the systems over that are not traced", c_MaxTracedParticles);
+				continue;
+			}
+			total += capacity * static_cast<uint32_t>(draw.Submeshes.size());
+			for (uint32_t index : draw.Submeshes)
+			{
+				if (index >= submeshes.size() || submeshes[index].IndexCount == 0 || submeshes[index].VertexCount == 0)
+					continue;
+
+				const int32_t texture = draw.TextureSlot >= 0 ? static_cast<int32_t>(BindlessTextureTable::GetCapacity() - c_MaxParticleTextures) + draw.TextureSlot : -1;
+				RayTracingScene::ParticleInput& input = set.Inputs.emplace_back();
+				input.Geometry.Source = draw.MeshSource;
+				input.Geometry.Submesh = index;
+				input.Geometry.AlphaTested = texture >= 0;
+				input.Count = ring.InWindow;
+				input.Capacity = capacity;
+				m_ParticlesNeedCutout |= texture >= 0;
+
+				ParticleRTInstancePushConstants& push = dispatches.emplace_back();
+				push.Ring = { draw.RegionBase, static_cast<uint32_t>((ring.Written - ring.InWindow) % capacity), ring.InWindow, capacity };
+				const glm::mat4 rows = glm::transpose(submeshes[index].Transform);
+				for (int i = 0; i < 3; i++)
+					push.Transform[i] = rows[i];
+				push.Surface = { draw.Roughness, draw.Metalness, static_cast<float>(texture), 0.0f };
+
+				// The header holds the emitter, the step and the look: a paused system hashes the same and the image converges.
+				signature.AddValue(draw.Header);
+				signature.AddValue(push);
+				signature.AddValue(ring.Id);
+				signature.AddValue(ring.Written);
+				signature.AddValue(draw.MeshSource.Raw());
+				signature.AddValue(index);
+				signature.AddValue(texture >= 0 ? m_ParticleTextures[draw.TextureSlot]->GetHash() : uint64_t(0));
+			}
+		}
+		if (set.Inputs.empty())
+			return;
+
+		set.Signature = signature.Get();
+		set.Write = [pass = m_ParticleRTInstancePass, cb = m_CommandBuffer, dispatches = std::move(dispatches)](
+			std::span<const RayTracingScene::ParticleGeometry> geometry, uint32_t firstInstance, const Ref<StorageBuffer>& instances,
+			const Ref<StorageBuffer>& tlasRows) mutable
+		{
+			pass->SetInput("RTInstances", instances);
+			pass->SetInput("ParticleTLASRows", tlasRows);
+			pass->Prepare();
+			uint32_t first = 0;
+			for (size_t i = 0; i < dispatches.size(); i++)
+			{
+				ParticleRTInstancePushConstants push = dispatches[i];
+				const RayTracingScene::ParticleGeometry& blas = geometry[i];
+				push.Out = { first, firstInstance + first, blas.InstanceWord, blas.FlagsWord };
+				push.Geometry = { static_cast<uint32_t>(blas.BLASAddress), static_cast<uint32_t>(blas.BLASAddress >> 32), blas.VertexBase, blas.IndexBase };
+				if (push.Ring.z > 0)
+					Renderer::RT_DispatchCompute(*cb, *pass, { (push.Ring.z + 63) / 64, 1, 1 }, Buffer(&push, sizeof(push)));
+				first += push.Ring.z;
+			}
+		};
+		Renderer::Submit([scene = m_RayTracingScene, set = std::move(set)]() mutable
+			{
+				scene->RT_SetParticles(std::move(set));
+			});
 	}
 
 	void SceneRenderer::TransparentForwardPass()

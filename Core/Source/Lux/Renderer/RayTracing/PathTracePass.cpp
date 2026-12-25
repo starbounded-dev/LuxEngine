@@ -870,7 +870,7 @@ namespace Lux {
 		WordHasher64 textureSignature;
 		for (const Ref<Texture2D>& texture : m_GPUMaterialTextures)
 			textureSignature.AddValue(texture ? texture->GetHash() : uint64_t(0));
-		const bool hasCutouts = instanceSnapshot->GetPathTraceLists().HasCutouts;
+		const bool hasCutouts = instanceSnapshot->GetPathTraceLists().HasCutouts || m_ParticlesNeedCutout;
 		if (hasCutouts && !EnsurePathTraceCutout())
 			return;
 		GetOrCreatePassProfile("RTPathTrace").GPUActive = true;
