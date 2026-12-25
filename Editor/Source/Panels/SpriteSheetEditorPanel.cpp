@@ -132,7 +132,7 @@ namespace Lux
 		}
 
 		const Ref<Texture2D> texture = sheet->Texture ? AssetManager::GetAsset<Texture2D>(sheet->Texture) : nullptr;
-		const glm::ivec2 textureSize = texture ? glm::ivec2(texture->GetSize()) : glm::ivec2(0);
+		const glm::ivec2 textureSize = texture ? glm::ivec2(texture->GetSourceSize()) : glm::ivec2(0);
 		bool changed = false;
 		const int32_t frameCount = static_cast<int32_t>(sheet->Frames.size());
 		m_SelectedFrame = std::min(m_SelectedFrame, frameCount - 1);

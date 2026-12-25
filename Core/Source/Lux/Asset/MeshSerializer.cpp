@@ -175,7 +175,7 @@ namespace Lux
 			return false;
 		}
 
-		Ref<MeshSource> meshSource = s_SourceImporter(Project::GetEditorAssetManager()->GetFileSystemPath(metadata), metadata.GenerateLightmapUVs);
+		Ref<MeshSource> meshSource = s_SourceImporter(Project::GetEditorAssetManager()->GetFileSystemPath(metadata), metadata.GenerateLightmapUVs, metadata.MeshImport);
 		if (!meshSource)
 			return false;
 

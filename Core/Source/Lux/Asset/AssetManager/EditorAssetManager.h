@@ -64,6 +64,11 @@ namespace Lux
 		// Persists the mesh import option and schedules a reload. Main thread only.
 		bool SetGenerateLightmapUVs(AssetHandle handle, bool enabled);
 		bool SetTextureResidency(AssetHandle handle, TextureResidency residency);
+		bool SetImportOptions(AssetHandle handle, const TextureImportOptions& options);
+		bool SetImportOptions(AssetHandle handle, const MeshImportOptions& options);
+		// Reloads textures, environment maps and mesh sources whose file changed on disk. Call each frame from the
+		// main thread; it looks at the files once a second.
+		void PollSourceFiles();
 
 		AssetHandle ImportAsset(const std::filesystem::path& filepath);
 		AssetHandle ImportScriptAsset(const std::filesystem::path& filepath, uint64_t uuid);
@@ -128,6 +133,16 @@ namespace Lux
 		std::atomic<uint32_t> m_DeferredRealizeCount{ 0 };
 		uint64_t m_RealizeFrame = ~0ull;
 		uint64_t m_RealizePixelsUsed = 0;
+
+		// PollSourceFiles: the write time each watched source was last loaded at, and one seen but not yet stable
+		// (an exporter may still be writing the file).
+		struct SourceFileTime
+		{
+			uint64_t Loaded = 0;
+			uint64_t Pending = 0;
+		};
+		std::unordered_map<AssetHandle, SourceFileTime> m_SourceFileTimes;
+		std::chrono::steady_clock::time_point m_NextSourceFilePoll{};
 
 		AssetRegistry m_AssetRegistry;
 		mutable std::shared_mutex m_AssetRegistryMutex;

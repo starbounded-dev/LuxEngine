@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "Lux/Asset/AssetMetadata.h"
 #include "Lux/Core/Base.h"
 #include "Lux/Renderer/Mesh.h"
 
@@ -20,7 +21,7 @@ namespace Lux
 		explicit AssimpMeshImporter(const std::filesystem::path& path);
 
 		// Load the mesh source.  Returns nullptr on failure.
-		Ref<MeshSource> ImportToMeshSource(bool generateLightmapUVs);
+		Ref<MeshSource> ImportToMeshSource(bool generateLightmapUVs, const MeshImportOptions& options = {});
 
 		static std::vector<std::filesystem::path> GetReferencedTexturePaths(const std::filesystem::path& path);
 

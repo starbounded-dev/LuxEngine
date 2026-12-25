@@ -155,7 +155,7 @@ namespace Lux
 		ImGui::SliderFloat("Zoom##tile_zoom", &m_Zoom, kMinZoom, kMaxZoom, "%.2fx", ImGuiSliderFlags_Logarithmic);
 		if (ImGui::BeginChild("##tile_image", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar))
 		{
-			const glm::ivec2 textureSize(texture->GetSize());
+			const glm::ivec2 textureSize(texture->GetSourceSize());
 			const ImVec2 size(textureSize.x * m_Zoom, textureSize.y * m_Zoom);
 			const ImVec2 origin = ImGui::GetCursorScreenPos();
 			// The texture is uploaded with its bottom row first, so it is drawn with v flipped.

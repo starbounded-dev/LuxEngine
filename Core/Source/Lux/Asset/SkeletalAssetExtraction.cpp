@@ -49,7 +49,7 @@ namespace Lux
 		const std::filesystem::path source = manager->GetFileSystemPath(metadata);
 		Ref<Skeleton> skeleton;
 		std::vector<Ref<Animation>> clips;
-		if (!ImportSkeletonAndAnimations(source, skeleton, clips))
+		if (!ImportSkeletonAndAnimations(source, skeleton, clips, metadata.MeshImport))
 			return false;
 		if (!skeleton)
 		{

@@ -107,6 +107,25 @@ namespace Lux {
 		return writtenSize;
 	}
 
+	uint64_t TextureRuntimeSerializer::SerializeDecodedTexture2DToFile(const Ref<Texture2D>& texture, FileStreamWriter& stream)
+	{
+		const TextureSpecification& spec = texture->GetSpecification();
+		Buffer data = texture->GetDecodedData();
+		if (!data)
+			return 0;
+
+		Texture2DMetadata metadata;
+		metadata.Width = spec.Width;
+		metadata.Height = spec.Height;
+		metadata.Format = static_cast<uint16_t>(spec.Format);
+		metadata.Mips = static_cast<uint8_t>(spec.StoredMips & k_MipCountMask);
+		if (spec.SamplerFilter == TextureFilter::Nearest)
+			metadata.Mips |= k_PointFilter;
+		if (spec.ForceLinear)
+			metadata.Mips |= k_ForceLinear;
+		return SerializeTexture2DToFile(data, metadata, stream);
+	}
+
 	uint64_t TextureRuntimeSerializer::SerializeTexture2DToFile(Buffer imageBuffer, const Texture2DMetadata& metadata, FileStreamWriter& stream)
 	{
 		uint64_t startPosition = stream.GetStreamPosition();
@@ -133,8 +152,11 @@ namespace Lux {
 		const ImageFormat format = (ImageFormat)metadata.Format;
 		constexpr uint32_t k_MaxDimension = 16384;
 		const bool validFormat = format >= ImageFormat::RED8UN && format <= ImageFormat::BC7_SRGB;
+		const bool streamedSource = (metadata.Mips & k_Streamed) != 0;
+		const uint32_t storedMips = streamedSource ? 1u : metadata.Mips & k_MipCountMask;
 		if (!validFormat || metadata.Width == 0 || metadata.Height == 0 || metadata.Width > k_MaxDimension || metadata.Height > k_MaxDimension
-			|| buffer.Size != Utils::GetImageMemorySize(format, metadata.Width, metadata.Height, 1, 1))
+			|| storedMips == 0 || storedMips > Utils::CalculateMipCount(metadata.Width, metadata.Height)
+			|| buffer.Size != Utils::GetImageMemorySize(format, metadata.Width, metadata.Height, storedMips, 1))
 		{
 			LUX_CORE_ERROR_TAG("Asset Pack", "Packed texture is damaged ({}x{}, format {}, {} bytes)", metadata.Width, metadata.Height, metadata.Format, buffer.Size);
 			buffer.Release();
@@ -145,10 +167,13 @@ namespace Lux {
 		spec.Width = metadata.Width;
 		spec.Height = metadata.Height;
 		spec.Format = (ImageFormat)metadata.Format;
-		spec.GenerateMips = true;
+		spec.GenerateMips = storedMips == 1;
+		spec.StoredMips = storedMips;
+		spec.SamplerFilter = metadata.Mips & k_PointFilter ? TextureFilter::Nearest : TextureFilter::Linear;
+		spec.ForceLinear = (metadata.Mips & k_ForceLinear) != 0;
 
-		const uint8_t mode = metadata.Mips & 0x7fu;
-		const bool streamed = (metadata.Mips & 0x80u) && (mode == static_cast<uint8_t>(TextureResidency::StreamedMips) ||
+		const uint8_t mode = metadata.Mips & k_MipCountMask;
+		const bool streamed = streamedSource && (mode == static_cast<uint8_t>(TextureResidency::StreamedMips) ||
 			mode == static_cast<uint8_t>(TextureResidency::VirtualPages));
 		Ref<Texture2D> texture = streamed ? Texture2D::CreateStreamed(static_cast<TextureResidency>(mode), spec, buffer) : Texture2D::Create(spec, buffer);
 		buffer.Release();

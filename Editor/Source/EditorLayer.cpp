@@ -1204,6 +1204,11 @@ namespace Lux {
 
 		// Before the early-out below: presence should still reflect "no project open".
 		UpdateDiscordPresence();
+		if (Project::GetActive())
+		{
+			if (auto assetManager = Project::GetEditorAssetManager())
+				assetManager->PollSourceFiles(); // re-import what changed on disk
+		}
 		ApplyGPUPick();
 		if (auto textureLibrary = m_PanelManager->GetPanel<TextureLibraryPanel>("TextureLibraryPanel"))
 			textureLibrary->Update();

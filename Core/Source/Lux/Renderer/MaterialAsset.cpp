@@ -68,7 +68,7 @@ namespace Lux {
 
 		// Only 8-bit RGBA holds sRGB-encoded bytes that can be reinterpreted. sRGB textures need no copy,
 		// float textures are already linear, and block-compressed ones keep their authored format.
-		if (texture->GetFormat() != ImageFormat::RGBA)
+		if ((texture->GetFormat() != ImageFormat::RGBA && texture->GetFormat() != ImageFormat::BC7) || texture->GetSpecification().ForceLinear)
 			return texture;
 
 #ifndef LUX_HEADLESS
@@ -92,7 +92,7 @@ namespace Lux {
 		if (!texture)
 			return nullptr;
 
-		if (!alphaCoverageCutoff)
+		if (!alphaCoverageCutoff || texture->GetSpecification().ForceLinear)
 			return GetSRGBTexture(textureHandle, texture);
 
 		// The chain is rescaled from 8-bit RGBA bytes, the bytes the sRGB copy reinterprets.
