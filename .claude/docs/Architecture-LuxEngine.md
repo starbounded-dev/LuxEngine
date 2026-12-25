@@ -1302,6 +1302,10 @@ Rules:
   unchanged write. `MaterialSerializer` ignores a missing final newline, so legacy `.lmat` files
   are not rewritten.
 
+**Asset usage** (`Asset/AssetUsage.h`): finds which project files use an asset and rewrites saved paths
+after a rename or move. The Content Browser calls it, then tells `EditorLayer` through
+`SetAssetsMovedCallback` so the open scene path follows the file.
+
 ### 2.9 Editor
 
 Split between engine-owned framework (`Core/Source/Lux/Editor/`) and the editor application

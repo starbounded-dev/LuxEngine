@@ -849,6 +849,31 @@ namespace Lux {
 				PushUndoCommand(label, std::move(undo), std::move(redo));
 			});
 
+			contentBrowserPanel->SetAssetsMovedCallback([this](const std::vector<AssetUsage::Move>& moves)
+			{
+				// Saving after a rename of the open scene must not recreate the old file.
+				const std::filesystem::path assets = Project::GetActiveAssetDirectory();
+				for (const auto& [from, to] : moves)
+				{
+					// m_PreFocusScenePath is the scene parked while a prefab is edited.
+					for (std::filesystem::path* path : { &m_EditorScenePath, &m_PreFocusScenePath })
+					{
+						if (path->lexically_normal() == std::filesystem::path(from).lexically_normal())
+							*path = to;
+						else if (path->lexically_normal() == (assets / from).lexically_normal())
+							*path = assets / to;
+					}
+				}
+			});
+
+			contentBrowserPanel->SetOpenSceneText([this]()
+			{
+				std::string text = m_EditorScene ? SceneSerializer(m_EditorScene).SerializeToString() : std::string();
+				if (m_PreFocusScene)
+					text += SceneSerializer(m_PreFocusScene).SerializeToString();
+				return text;
+			});
+
 			contentBrowserPanel->RegisterItemActivateCallbackForType(AssetType::Scene, [this](const AssetMetadata& metadata)
 			{
 				OpenScene(metadata.Handle);

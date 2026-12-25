@@ -324,6 +324,7 @@ namespace Lux {
 						UpdateInput();
 
 					RenderDeleteDialogue();
+					RenderReferencesPopup();
 				}
 				ImGui::EndChild();
 
@@ -920,6 +921,12 @@ namespace Lux {
 			if (result.IsSet(ContentBrowserAction::OpenDeleteDialogue) && !item->IsRenaming())
 				m_OpenDeletePopup = true;
 
+			if (result.IsSet(ContentBrowserAction::FindReferences))
+			{
+				m_ReferencesAsset = item->GetID();
+				m_OpenReferencesPopup = true;
+			}
+
 			if (result.IsSet(ContentBrowserAction::ShowInExplorer))
 			{
 				if (item->GetType() == ContentBrowserItem::ItemType::Directory)
@@ -1022,6 +1029,11 @@ namespace Lux {
 		{
 			ImGui::OpenPopup("Delete");
 			m_OpenDeletePopup = false;
+		}
+		if (m_OpenReferencesPopup)
+		{
+			ImGui::OpenPopup("References");
+			m_OpenReferencesPopup = false;
 		}
 	}
 
@@ -1314,9 +1326,36 @@ namespace Lux {
 			return;
 		}
 
+		if (ImGui::IsWindowAppearing())
+		{
+			std::vector<AssetHandle> doomed;
+			std::function<void(const Ref<DirectoryInfo>&)> collect = [&](const Ref<DirectoryInfo>& directory)
+			{
+				doomed.insert(doomed.end(), directory->Assets.begin(), directory->Assets.end());
+				for (const auto& [childHandle, child] : directory->SubDirectories)
+					collect(child);
+			};
+			for (size_t i = 0; i < GetSelectionCount(); i++)
+			{
+				if (m_Directories.contains(GetSelection(i)))
+					collect(m_Directories.at(GetSelection(i)));
+				else
+					doomed.push_back(GetSelection(i));
+			}
+			CollectUses(doomed);
+		}
+
 		ImGui::Text("Delete %llu selected item(s)?", static_cast<unsigned long long>(GetSelectionCount()));
 
-		if (ImGui::Button("Yes", ImVec2(60.0f, 0.0f)))
+		const bool used = m_UsedByOpenScene || !m_Uses.empty();
+		if (used)
+		{
+			ImGui::TextUnformatted("Still used by:");
+			if (RenderUses())
+				ImGui::CloseCurrentPopup();
+		}
+
+		if (ImGui::Button(used ? "Delete Anyway" : "Delete"))
 		{
 			std::vector<AssetHandle> selections(m_SelectedItems.begin(), m_SelectedItems.end());
 			for (AssetHandle handle : selections)
@@ -1334,10 +1373,107 @@ namespace Lux {
 
 		ImGui::SameLine();
 
-		if (ImGui::Button("No", ImVec2(60.0f, 0.0f)))
+		if (ImGui::Button("Cancel"))
 			ImGui::CloseCurrentPopup();
 
 		ImGui::EndPopup();
+	}
+
+	void ContentBrowserPanel::CollectUses(const std::vector<AssetHandle>& handles)
+	{
+		std::vector<AssetUsage::Target> targets;
+		for (const AssetHandle handle : handles)
+		{
+			const AssetMetadata metadata = Project::GetEditorAssetManager()->GetMetadata(handle);
+			if (metadata.IsValid())
+				targets.push_back({ handle, metadata.FilePath.generic_string() });
+		}
+
+		m_Uses = AssetUsage::FindReferencingFiles(Project::GetActiveProjectDirectory(), Project::GetActiveAssetDirectory(), targets);
+		const std::string scene = m_OpenSceneText ? m_OpenSceneText() : std::string();
+		m_UsedByOpenScene = std::any_of(targets.begin(), targets.end(),
+			[&](const AssetUsage::Target& target) { return AssetUsage::Uses(scene, target); });
+	}
+
+	bool ContentBrowserPanel::RenderUses()
+	{
+		bool picked = false;
+		const size_t rows = m_Uses.size() + (m_UsedByOpenScene ? 1 : 0);
+		const float height = ImGui::GetTextLineHeightWithSpacing() * static_cast<float>(std::min<size_t>(rows, 8))
+			+ ImGui::GetStyle().WindowPadding.y * 2.0f;
+		ImGui::BeginChild("##asset_uses", { ImGui::GetFontSize() * 28.0f, height }, ImGuiChildFlags_Borders,
+			ImGuiWindowFlags_HorizontalScrollbar);
+		if (m_UsedByOpenScene)
+			ImGui::TextUnformatted("The open scene");
+		for (size_t i = 0; i < m_Uses.size(); i++)
+		{
+			const std::filesystem::path relative = m_Uses[i].lexically_relative(Project::GetActiveAssetDirectory());
+			const bool inAssets = !relative.empty() && *relative.begin() != "..";
+			const std::string label = Utils::PathToUTF8(inAssets ? relative : m_Uses[i].filename());
+			if (!ImGui::Selectable(label.c_str(), false, ImGuiSelectableFlags_NoAutoClosePopups) || !inAssets)
+				continue;
+
+			// Show the file in the browser.
+			const AssetHandle handle = Project::GetEditorAssetManager()->GetAssetHandleFromFilePath(relative);
+			const Ref<DirectoryInfo> directory = relative.has_parent_path() ? GetDirectory(relative.parent_path()) : m_BaseDirectory;
+			if (handle && directory)
+			{
+				m_SearchBuffer[0] = '\0';
+				m_TypeFilter = 0;
+				ChangeDirectory(directory);
+				ClearSelections();
+				SelectItem(handle);
+			}
+			picked = true;
+		}
+		ImGui::EndChild();
+		return picked;
+	}
+
+	void ContentBrowserPanel::RenderReferencesPopup()
+	{
+		if (!ImGui::BeginPopupModal("References", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+			return;
+
+		if (ImGui::IsWindowAppearing())
+			CollectUses({ m_ReferencesAsset });
+
+		const AssetMetadata metadata = Project::GetEditorAssetManager()->GetMetadata(m_ReferencesAsset);
+		const std::string name = Utils::PathToUTF8(metadata.FilePath);
+		ImGui::TextUnformatted(name.c_str());
+		bool close = false;
+		if (m_UsedByOpenScene || !m_Uses.empty())
+			close = RenderUses();
+		else
+			ImGui::TextDisabled("Nothing in the project refers to it.");
+
+		if (ImGui::Button("Close") || ImGui::IsKeyPressed(ImGuiKey_Escape) || close)
+			ImGui::CloseCurrentPopup();
+
+		ImGui::EndPopup();
+	}
+
+	void ContentBrowserPanel::OnAssetsMoved(const std::vector<AssetUsage::Move>& moves)
+	{
+		const size_t files = AssetUsage::RewriteReferencingFiles(Project::GetActiveProjectDirectory(), Project::GetActiveAssetDirectory(), moves);
+		if (files)
+			LUX_CORE_INFO_TAG("AssetManager", "Updated asset references in {} file(s)", files);
+
+		// The project config holds some assets by path; a later project save must not restore the old one.
+		ProjectConfig& config = Project::GetActive()->GetConfig();
+		for (const auto& [from, to] : moves)
+		{
+			if (config.StartScene == from)
+				config.StartScene = to;
+			for (std::filesystem::path* path : { &config.RuntimeExport.IconPath, &config.RuntimeExport.SplashPath })
+			{
+				if (path->generic_string() == from)
+					*path = to;
+			}
+		}
+
+		if (Get().m_AssetsMoved)
+			Get().m_AssetsMoved(moves);
 	}
 
 	void ContentBrowserPanel::RemoveDirectory(Ref<DirectoryInfo> directory, bool removeFromParent)
@@ -2240,22 +2376,53 @@ namespace Lux {
 		if (!directory)
 			return false;
 
-		const std::filesystem::path fullPath = Project::GetActiveAssetDirectory() / directory->FilePath;
-		if (!FileSystem::DeleteFile(fullPath))
+		// Like an asset, a folder is moved to .trash and undo brings it back with the same handles.
+		const std::filesystem::path relative = directory->FilePath.lexically_normal();
+		const std::filesystem::path trash = TrashPathFor(AssetHandle(), relative.filename());
+		std::vector<AssetMetadata> assets;
+		for (const auto& [handle, entry] : Project::GetEditorAssetManager()->GetAssetRegistry())
+		{
+			if (PathStartsWith(entry.FilePath.lexically_normal(), relative))
+				assets.push_back(entry);
+		}
+
+		if (!TrashDirectory(relative, trash, assets))
 			return false;
 
-		std::vector<AssetHandle> assetsToRemove;
-		std::function<void(const Ref<DirectoryInfo>&)> collectAssets = [&](const Ref<DirectoryInfo>& current)
+		if (m_UndoPush)
 		{
-			assetsToRemove.insert(assetsToRemove.end(), current->Assets.begin(), current->Assets.end());
-			for (const auto& [childHandle, childDirectory] : current->SubDirectories)
-				collectAssets(childDirectory);
-		};
-		collectAssets(directory);
+			m_UndoPush("Delete Folder",
+				[relative, trash, assets]() { RestoreDirectory(relative, trash, assets); Get().Refresh(); },
+				[relative, trash, assets]() { TrashDirectory(relative, trash, assets); Get().Refresh(); });
+		}
+		return true;
+	}
 
-		for (AssetHandle handle : assetsToRemove)
-			Project::GetEditorAssetManager()->RemoveAsset(handle);
+	bool ContentBrowserPanel::TrashDirectory(const std::filesystem::path& relative, const std::filesystem::path& trash, const std::vector<AssetMetadata>& assets)
+	{
+		FileSystem::CreateDirectory(trash.parent_path());
+		std::error_code error;
+		std::filesystem::rename(Project::GetActiveAssetDirectory() / relative, trash, error);
+		if (error)
+		{
+			LUX_CORE_ERROR_TAG("AssetManager", "Could not delete the folder '{}': {}", relative.generic_string(), error.message());
+			return false;
+		}
 
+		for (const AssetMetadata& metadata : assets)
+			Project::GetEditorAssetManager()->RemoveAsset(metadata.Handle);
+		return true;
+	}
+
+	bool ContentBrowserPanel::RestoreDirectory(const std::filesystem::path& relative, const std::filesystem::path& trash, const std::vector<AssetMetadata>& assets)
+	{
+		if (!FileSystem::Move(trash, Project::GetActiveAssetDirectory() / relative))
+			return false;
+
+		auto assetManager = Project::GetEditorAssetManager();
+		for (const AssetMetadata& metadata : assets)
+			assetManager->SetMetadata(metadata.Handle, metadata);
+		assetManager->SerializeAssetRegistry();
 		return true;
 	}
 
@@ -2289,14 +2456,17 @@ namespace Lux {
 			updatedMetadata.push_back(metadata);
 		}
 
+		std::vector<AssetUsage::Move> moves;
 		for (const AssetMetadata& metadata : updatedMetadata)
 		{
 			AssetMetadata updated = metadata;
+			moves.emplace_back(Project::GetEditorAssetManager()->GetMetadata(updated.Handle).FilePath.generic_string(), updated.FilePath.generic_string());
 			updated.FileLastWriteTime = FileSystem::GetLastWriteTime(Project::GetEditorAssetManager()->GetFileSystemPath(updated));
 			Project::GetEditorAssetManager()->SetMetadata(updated.Handle, updated);
 		}
 
 		Project::GetEditorAssetManager()->SerializeAssetRegistry();
+		OnAssetsMoved(moves);
 		return true;
 	}
 
@@ -2336,14 +2506,17 @@ namespace Lux {
 			updatedMetadata.push_back(metadata);
 		}
 
+		std::vector<AssetUsage::Move> moves;
 		for (const AssetMetadata& metadata : updatedMetadata)
 		{
 			AssetMetadata updated = metadata;
+			moves.emplace_back(Project::GetEditorAssetManager()->GetMetadata(updated.Handle).FilePath.generic_string(), updated.FilePath.generic_string());
 			updated.FileLastWriteTime = FileSystem::GetLastWriteTime(Project::GetEditorAssetManager()->GetFileSystemPath(updated));
 			Project::GetEditorAssetManager()->SetMetadata(updated.Handle, updated);
 		}
 
 		Project::GetEditorAssetManager()->SerializeAssetRegistry();
+		OnAssetsMoved(moves);
 		return true;
 	}
 
@@ -2401,10 +2574,12 @@ namespace Lux {
 		if (!FileSystem::MoveFile(sourcePath, Project::GetActiveAssetDirectory() / destination))
 			return false;
 
+		const std::string oldRelativePath = metadata.FilePath.generic_string();
 		metadata.FilePath = newRelativePath;
 		metadata.FileLastWriteTime = FileSystem::GetLastWriteTime(Project::GetEditorAssetManager()->GetFileSystemPath(metadata));
 		Project::GetEditorAssetManager()->SetMetadata(handle, metadata);
 		Project::GetEditorAssetManager()->SerializeAssetRegistry();
+		OnAssetsMoved({ { oldRelativePath, metadata.FilePath.generic_string() } });
 		return true;
 	}
 
@@ -2431,10 +2606,12 @@ namespace Lux {
 		if (!FileSystem::Rename(sourcePath, destinationPath))
 			return false;
 
+		const std::string oldRelativePath = metadata.FilePath.generic_string();
 		metadata.FilePath = (metadata.FilePath.parent_path() / destinationPath.filename()).lexically_normal();
 		metadata.FileLastWriteTime = FileSystem::GetLastWriteTime(destinationPath);
 		Project::GetEditorAssetManager()->SetMetadata(handle, metadata);
 		Project::GetEditorAssetManager()->SerializeAssetRegistry();
+		OnAssetsMoved({ { oldRelativePath, metadata.FilePath.generic_string() } });
 		return true;
 	}
 

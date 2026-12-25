@@ -231,6 +231,9 @@ into `BuildDiagnostic`s with `ParseCompilerDiagnostic`. `FindSourceLocation` fin
 or read it with `as<uint64_t>`. Files store Assets-relative paths (see Architecture §2.8). Only a file
 save opens a `PathModeScope`; anything the player or an undo diff reads must stay numeric.
 
+`Core/Source/Lux/Asset/AssetUsage.h` answers who uses an asset (`FindReferencingFiles`) and rewrites
+saved paths after a move (`RewriteReferencingFiles`). Anything that moves an asset file calls the latter.
+
 ### Files and directories — `Lux::FileSystem`
 
 `Core/Source/Lux/Utilities/FileSystem.h`. Do not reach for `std::filesystem` directly until you have

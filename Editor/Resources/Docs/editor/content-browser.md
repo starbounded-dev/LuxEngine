@@ -1,6 +1,6 @@
 # Content Browser and Assets
 
-The Content Browser shows the project's `Assets` folder. Everything a scene uses is an **asset**: meshes, textures, materials, scenes, prefabs, fonts and audio settings. Assets are tracked by an ID, so renaming or moving a file in the Content Browser does not break the scenes that use it. Move files inside the editor rather than in your file explorer.
+The Content Browser shows the project's `Assets` folder. Everything a scene uses is an **asset**: meshes, textures, materials, scenes, prefabs, fonts and audio settings. Renaming or moving a file or folder in the Content Browser updates every scene, prefab, material and project setting that refers to it. Move files inside the editor rather than in your file explorer.
 
 **New** stays at the front of the toolbar. Navigation, filters, grid/list view, sorting and view
 options move into the **…** menu when space is limited. The type filter can show only meshes,
@@ -45,7 +45,15 @@ Right-click empty space and use **New** to create a **Folder**, **Scene** or **M
 - Drag a texture or material onto the matching slot in the Properties panel.
 - Drag a prefab into the Scene Hierarchy to add a copy of it.
 
-Right-click an item for **Rename**, **Duplicate**, **Delete**, **Show In Explorer** and **Reload**.
+Right-click an item for **Rename**, **Duplicate**, **Find References**, **Delete**, **Show In Explorer** and **Reload**.
+
+## References
+
+**Find References** lists what uses an asset: project files and the open scene. Click a file to show it in the browser.
+
+**Delete** shows the same list first, and asks **Delete Anyway** when something still uses the asset. A deleted file or folder can be brought back with undo.
+
+C# scripts and `.gltf` files that name an asset by path are listed too, but a rename does not edit them. Fix those by hand.
 
 ## Choosing an asset for a property
 
