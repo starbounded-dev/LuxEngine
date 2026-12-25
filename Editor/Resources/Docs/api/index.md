@@ -30,6 +30,7 @@ Everything a script can use from the `Lux` namespace, generated from the scripti
 - [CircleRendererComponent](CircleRendererComponent) — Draws a circle or ring (2D).
 - [Component](Component) — The base of the component classes scripts read and change.
 - [DirectionalLightComponent](DirectionalLightComponent) — A light like the sun: parallel rays from the direction the entity faces.
+- [JointComponent](JointComponent) — Joins this entity's 3D body to another body, or to the world.
 - [LightComponent](LightComponent) — The base of the lights that shine from an entity: [`DirectionalLightComponent`](DirectionalLightComponent), [`PointLightComponent`](PointLightComponent), [`SpotLightComponent`](SpotLightComponent) and [`AreaLightComponent`](AreaLightComponent).
 - [MeshColliderComponent](MeshColliderComponent) — A collider shaped like a mesh; also acoustic geometry.
 - [MusicDirectorComponent](MusicDirectorComponent) — The scene's music director as authored in the inspector: what plays when the game starts.
@@ -106,6 +107,7 @@ Everything a script can use from the `Lux` namespace, generated from the scripti
 - [ForceMode](ForceMode) — How [`RigidBodyComponent.AddForce`](RigidBodyComponent) treats its vector.
 - [GamepadTrigger](GamepadTrigger) — The left or right trigger, for adaptive trigger effects.
 - [GamepadType](GamepadType) — Which family a gamepad belongs to, to pick its button prompts.
+- [JointType](JointType) — How a [`JointComponent`](JointComponent) holds its two bodies.
 - [MaterialValue](MaterialValue) — The scalar values of a material that [`StaticMeshComponent.GetMaterialValue`](StaticMeshComponent) reads and writes.
 - [Mathf](Mathf) — Single-precision maths helpers for gameplay: clamping, interpolation, angles and smoothing.
 - [Physics](Physics) — Questions about the physics world: what a ray or a moving shape would hit, and what overlaps a shape.
