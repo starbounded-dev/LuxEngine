@@ -341,7 +341,7 @@ namespace Lux {
 	{
 		if (m_PathTracePass)
 			return true;
-		if (m_PathTracerUnavailable || !RHIDevice::SupportsRayQuery() || !ShaderCompiler::IsAvailable())
+		if (m_PathTracerUnavailable || !RHIDevice::SupportsRayQuery() || !Renderer::GetShaderLibrary()->HasRayTracingShaders())
 			return false;
 
 		// Loaded on first use: the shader needs ray queries, so it must not exist on the raster-only path.
@@ -679,7 +679,8 @@ namespace Lux {
 			return true;
 		if (m_PathTraceSERUnavailable)
 			return false;
-		if (!RHIDevice::SupportsShaderExecutionReordering())
+		// Exported players get no SER shader: its compile can take many minutes, so the export leaves it out.
+		if (!RHIDevice::SupportsShaderExecutionReordering() || !ShaderCompiler::IsAvailable())
 		{
 			LUX_CORE_WARN_TAG("Renderer", "[PathTracer] shader execution reordering is unavailable on this device");
 			m_PathTraceSERUnavailable = true;

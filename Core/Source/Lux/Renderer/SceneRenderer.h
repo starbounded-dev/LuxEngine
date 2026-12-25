@@ -1563,6 +1563,8 @@ namespace Lux {
 		uint32_t GetRealtimeGIUpdateCount() const; // probe updates dispatched so far
 		bool StartLightmapBake(uint32_t samples = 128, float texelsPerMetre = 16.0f);
 		bool IsLightmapBaking() const;
+		// Drops the bake; render work already queued keeps its own reference and finishes harmlessly.
+		void CancelLightmapBake() { m_LightmapBake.reset(); }
 		float GetLightmapBakeProgress() const; // 0..1
 		std::string GetLightmapBakeStatus() const;
 		bool HasLightmap() const { return m_Lightmap != nullptr; }

@@ -96,6 +96,11 @@ namespace Lux {
 		m_Shaders[std::string(name)] = Shader::Create(path);
 	}
 
+	bool ShaderLibrary::HasRayTracingShaders() const
+	{
+		return ShaderCompiler::IsAvailable() || (m_ShaderPack && m_ShaderPack->Contains("Resources/Shaders/PathTracing/PathTrace.glsl"));
+	}
+
 	void ShaderLibrary::LoadShaderPack(const std::filesystem::path& path)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;

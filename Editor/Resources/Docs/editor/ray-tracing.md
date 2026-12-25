@@ -51,3 +51,7 @@ Bake again after you move a light or a static object.
 - Noise that does not go away: raise **Target Samples** and check that **Pause Accumulation** is off.
 - Soft bright patches right after moving: they fade as samples arrive. **Fast Path Tracing** off removes the reconstruction entirely.
 - **Diff vs Raster** shows where the normal renderer differs from the path tracer.
+
+## Exported games
+
+A Dist export packs the ray-traced shaders, so the path tracer and ray-traced effects work there too. Export from a PC whose GPU has ray tracing: otherwise the export warns and ray tracing stays off in the game. Dist games use the built-in denoiser (NRD and DLSS Ray Reconstruction are not included).

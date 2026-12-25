@@ -228,6 +228,7 @@ make -j"$JOBS" config="$CONFIG" Dependencies Dependencies/Renderer "$@"
 
 make -j"$JOBS" -C Core -f Makefile config="$CONFIG"
 make -j"$JOBS" -C Editor -f Makefile config="$CONFIG"
+make -j"$JOBS" -C Watchdog -f Makefile config="$CONFIG"
 make -j"$JOBS" -C Lux-Runtime -f Makefile config="$CONFIG"
 
 # Optional CI verification uses the generated Core flags and the just-built Jolt/ImGui libraries.

@@ -396,6 +396,36 @@ namespace Lux {
 			return true;
 		}
 
+		// The ray-traced shaders load on first use, so the pack would only hold those this session happened to
+		// run. A Dist player cannot compile them: load them all, so ray tracing works in the export.
+		bool LoadRayTracingShadersForExport(ShaderLibrary& library)
+		{
+			if (!RHIDevice::SupportsRayQuery())
+			{
+				LUX_CONSOLE_LOG_WARN("This GPU has no ray tracing, so its shaders cannot be packed: ray tracing will be off in a Dist export. Export from a PC with ray tracing to keep it.");
+				return true;
+			}
+			std::vector<std::string> paths = { "Resources/Shaders/DeferredLighting_AreaRT.glsl" };
+			std::error_code ec;
+			for (const auto& entry : std::filesystem::directory_iterator("Resources/Shaders/PathTracing", ec))
+				// SER is only a speed variant and can take many minutes to compile; players use the compute path.
+				if (entry.path().extension() == ".glsl" && entry.path().stem() != "PathTraceSER")
+					paths.push_back(entry.path().generic_string());
+			for (const std::string& path : paths)
+			{
+				const std::string name = std::filesystem::path(path).stem().string();
+				if (!library.GetShaders().contains(name))
+					library.Load(path);
+				if (!library.GetShaders().contains(name))
+				{
+					// A pack with only some of them would stop the player at the first missing one.
+					LUX_CONSOLE_LOG_ERROR("Runtime export failed: ray tracing shader '{}' did not compile.", path);
+					return false;
+				}
+			}
+			return !ec;
+		}
+
 		bool WriteRuntimeShaderPack(const std::filesystem::path& shaderPackPath)
 		{
 			std::error_code ec;
@@ -412,6 +442,9 @@ namespace Lux {
 				LUX_CONSOLE_LOG_ERROR("Runtime export failed: renderer shader library is not available.");
 				return false;
 			}
+
+			if (!LoadRayTracingShadersForExport(*shaderLibrary))
+				return false;
 
 			// Stamped so the exported runtime can tell a stale pack (Renderer::Init evaluates the sidecar).
 			const std::optional<Obfuscation::Key> packKey = Project::GetActive() ? Project::GetActive()->GetConfig().Obfuscation.ExportKey() : std::nullopt;
@@ -630,6 +663,7 @@ namespace Lux {
 		{
 			PushUndoCommand(label, std::move(undo), std::move(redo));
 		});
+		soundEditorPanel->SetOpenGraphCallback(openGraph);
 		auto openSoundEditor = [this, soundEditorPanel](AssetHandle soundHandle) mutable
 		{
 			soundEditorPanel->OpenSound(soundHandle);
@@ -745,7 +779,15 @@ namespace Lux {
 
 		m_PanelManager->AddPanel<ApplicationSettingsPanel>(PanelCategory::View, APPLICATION_SETTINGS_PANEL_ID, "Application Settings", false, contentBrowserPanel, editorPreferencesBindings, m_UserPreferences);
 		m_PanelManager->AddPanel<AssetManagerPanel>(PanelCategory::View, ASSET_MANAGER_PANEL_ID, "Asset Manager", false);
-		m_PanelManager->AddPanel<ProjectSettingsWindow>(PanelCategory::View, PROJECT_SETTINGS_PANEL_ID, "Project Settings", false, m_RuntimeBuildJob);
+		m_PanelManager->AddPanel<ProjectSettingsWindow>(PanelCategory::View, PROJECT_SETTINGS_PANEL_ID, "Project Settings", false, m_RuntimeBuildJob)
+			->SetQualityTierCallback([this](uint32_t tier)
+			{
+				Ref<Project> project = Project::GetActive();
+				if (!project || !m_SceneRenderer)
+					return;
+				m_SceneRenderer->SetQualityPreset(static_cast<QualityPreset>(tier));
+				m_SceneRenderer->WriteProjectSettings(project->GetConfig().SceneRenderer);
+			});
 
 		// Light Settings panel
 		m_PanelManager->AddPanel<LightSettingsPanel>(PanelCategory::View, "LightSettingsPanel", "Light Settings", false);
@@ -1506,6 +1548,8 @@ namespace Lux {
 
 			RenderRuntimeExportWindow();
 			UI_RuntimeExportProgress();
+			if (auto browser = m_PanelManager->GetPanel<ContentBrowserPanel>(CONTENT_BROWSER_PANEL_ID))
+				browser->DrawImportProgress();
 
 			if (m_ShowImGuiMetrics)
 				ImGui::ShowMetricsWindow(&m_ShowImGuiMetrics);
@@ -5862,6 +5906,19 @@ namespace Lux {
 			const std::filesystem::path runtimeDirectory = runtimeExe.parent_path();
 			if (!runtimeDirectory.empty() && std::filesystem::exists(runtimeDirectory, ec))
 			{
+#ifdef LUX_PLATFORM_WINDOWS
+				const char* watchdog = "Lux-Watchdog.exe";
+#else
+				const char* watchdog = "Lux-Watchdog";
+#endif
+				// Crash reports for players. A player built on its own has none beside it; the editor's own is the same program.
+				std::filesystem::path watchdogSource = runtimeDirectory / watchdog;
+				if (!RuntimeExport::FileExists(watchdogSource))
+					watchdogSource = FileSystem::GetExecutablePath().parent_path() / watchdog;
+				if (!RuntimeExport::FileExists(watchdogSource))
+					LUX_CONSOLE_LOG_WARN("{} was not found: this export writes no crash reports.", watchdog);
+				else if (!CopyFileIfExists(watchdogSource, exportRoot / watchdog, true))
+					return false;
 				if (targetConfig != RuntimeExportTarget::Dist)
 				{
 					for (const auto* filename : { "NRD-LICENSE.txt", "DLSS-LICENSE.txt" })

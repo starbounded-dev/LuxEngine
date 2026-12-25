@@ -16,6 +16,7 @@ project "Lux-Runtime"
 	debugdir "%{cfg.targetdir}"
 
 	links { "Core" }
+	dependson { "Lux-Watchdog" }
 	StageNrdSdk()
 	StageDlssSdk()
 
@@ -63,6 +64,11 @@ project "Lux-Runtime"
 		-- copies every DLL in this folder into the exported game.
 		postbuildcommands {
 			'{COPY} "' .. _G["CORAL_NETHOST_BASE_PATH"] .. 'nethost.dll" "%{cfg.targetdir}"',
+		}
+
+		-- The crash watchdog sits beside the player, where CrashWatchdog::Start looks; export copies it.
+		postbuildcommands {
+			'{COPY} "../bin/' .. outputdir .. '/Editor/Lux-Watchdog.exe" "%{cfg.targetdir}"',
 		}
 
 		-- The shader compiler links shaderc_shared and dxcompiler from the Vulkan SDK, so copy them
@@ -114,6 +120,7 @@ project "Lux-Runtime"
 
 	filter "system:linux"
 		postbuildcommands { '{DELETE} "%{cfg.targetdir}/lib/libvaudionative.so"' }
+		postbuildcommands { '{COPYFILE} "../bin/' .. outputdir .. '/Editor/Lux-Watchdog" "%{cfg.targetdir}/Lux-Watchdog"' }
 		defines { "LUX_PLATFORM_LINUX", "__EMULATE_UUID", "BACKWARD_HAS_DW", "BACKWARD_HAS_LIBUNWIND" }
 		links { "dw", "dl", "unwind", "pthread", "X11" }
 		-- --no-as-needed forces -latomic to stay linked even though, at LTO's initial

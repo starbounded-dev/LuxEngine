@@ -52,3 +52,7 @@ scene change. If the lightmap is missing, check the bake output in the project a
 ## What players need
 
 Nothing else. A game with scripts carries its own copy of the .NET runtime in its `DotNet/Runtime` folder, so players do not install .NET. (The export copies the runtime installed on your machine, so this adds roughly 70 MB for a game that has scripts; a game without scripts is much smaller.) Players do need a graphics driver with Vulkan.
+
+## Crash reports
+
+An exported game ships **Lux-Watchdog** beside its executable. If the game crashes, stops responding or ends unexpectedly, it saves a folder under `CrashReports` in the player's LuxEngine user folder with `report.txt` and the game's logs. On Windows it also saves a memory dump and shows a short dialog; on Linux the report holds the signal and a stack. Ask players for that folder. Delete the watchdog file from the export to ship without it.

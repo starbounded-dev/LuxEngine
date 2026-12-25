@@ -356,40 +356,75 @@ namespace Lux {
 	{
 		if (!m_Project || !m_CurrentDirectory || !Project::GetEditorAssetManager())
 			return false;
-		const std::filesystem::path destinationDirectory = Project::GetActiveAssetDirectory() / m_CurrentDirectory->FilePath;
-		size_t imported = 0;
-		for (const auto& source : e.GetPaths())
+		if (m_ImportQueue.empty())
 		{
-			std::error_code error;
-			if (!std::filesystem::is_regular_file(source, error))
-			{
-				LUX_CORE_WARN_TAG("Editor", "Not imported: '{}' is not a file", source.string());
-				continue;
-			}
-			if (Project::GetEditorAssetManager()->GetAssetTypeFromPath(source) == AssetType::None)
-			{
-				LUX_CORE_WARN_TAG("Editor", "Not imported: '{}' is not a type of file the engine uses", source.filename().string());
-				continue;
-			}
-			const std::filesystem::path destination = MakeUniqueDuplicatePath(destinationDirectory / source.filename());
-			if (!FileSystem::Copy(source, destination))
-			{
-				LUX_CORE_ERROR_TAG("Editor", "Could not copy '{}' into the project", source.string());
-				continue;
-			}
-			CopyImportedMeshDependencies(source, destinationDirectory);
-			if (Project::GetEditorAssetManager()->ImportAsset(destination))
-				++imported;
+			m_ImportDirectory = Project::GetActiveAssetDirectory() / m_CurrentDirectory->FilePath;
+			m_ImportNext = m_ImportedCount = 0;
 		}
-		if (imported == 0)
+		for (const auto& source : e.GetPaths())
+			m_ImportQueue.push_back(source);
+		return !e.GetPaths().empty();
+	}
+
+	bool ContentBrowserPanel::ImportDroppedFile(const std::filesystem::path& source)
+	{
+		std::error_code error;
+		if (!std::filesystem::is_regular_file(source, error))
+		{
+			LUX_CORE_WARN_TAG("Editor", "Not imported: '{}' is not a file", source.string());
 			return false;
-		LUX_CORE_INFO_TAG("Editor", "Imported {} dropped file(s) into '{}'", imported, m_CurrentDirectory->FilePath.generic_string());
-		Refresh();
-		return true;
+		}
+		if (Project::GetEditorAssetManager()->GetAssetTypeFromPath(source) == AssetType::None)
+		{
+			LUX_CORE_WARN_TAG("Editor", "Not imported: '{}' is not a type of file the engine uses", source.filename().string());
+			return false;
+		}
+		const std::filesystem::path destination = MakeUniqueDuplicatePath(m_ImportDirectory / source.filename());
+		if (!FileSystem::Copy(source, destination))
+		{
+			LUX_CORE_ERROR_TAG("Editor", "Could not copy '{}' into the project", source.string());
+			return false;
+		}
+		CopyImportedMeshDependencies(source, m_ImportDirectory);
+		return Project::GetEditorAssetManager()->ImportAsset(destination) != 0;
+	}
+
+	void ContentBrowserPanel::DrawImportProgress()
+	{
+		if (m_ImportQueue.empty())
+			return;
+
+		constexpr const char* title = "Importing files";
+		if (!ImGui::IsPopupOpen(title))
+			ImGui::OpenPopup(title);
+		bool cancel = false;
+		if (ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		{
+			const size_t total = m_ImportQueue.size();
+			ImGui::Text("%zu of %zu: %s", std::min(m_ImportNext + 1, total), total,
+				Utils::PathToUTF8(m_ImportQueue[std::min(m_ImportNext, total - 1)].filename()).c_str());
+			ImGui::ProgressBar(static_cast<float>(m_ImportNext) / total, ImVec2(ImGui::GetFontSize() * 24.0f, 0.0f));
+			cancel = ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape);
+			// The first frame only shows the window; each later one imports a file, so Cancel is read between files.
+			// shortcut: one large file still blocks its frame; thread the copy if that shows up.
+			if (!cancel && !ImGui::IsWindowAppearing() && m_ImportNext < total)
+				m_ImportedCount += ImportDroppedFile(m_ImportQueue[m_ImportNext++]) ? 1 : 0;
+			if (cancel || m_ImportNext >= total)
+				ImGui::CloseCurrentPopup();
+			ImGui::EndPopup();
+		}
+		if (!cancel && m_ImportNext < m_ImportQueue.size())
+			return;
+
+		LUX_CORE_INFO_TAG("Editor", "Imported {} of {} dropped file(s){}", m_ImportedCount, m_ImportQueue.size(), cancel ? " (cancelled)" : "");
+		m_ImportQueue.clear();
+		if (m_ImportedCount > 0)
+			Refresh();
 	}
 
 	void ContentBrowserPanel::OnProjectChanged(const Ref<Project>& project)
 	{
+		m_ImportQueue.clear();
 		m_CopiedAssets.Clear();
 		m_OpenDeletePopup = false;
 		m_FocusSearchWidget = false;

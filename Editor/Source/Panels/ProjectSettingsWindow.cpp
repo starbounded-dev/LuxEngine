@@ -832,6 +832,21 @@ namespace Lux {
 		auto& rendererConfig = Renderer::GetConfig();
 
 		ImGuiEx::BeginPropertyGrid(2, ImGui::GetFontSize() * 14.0f, ImGui::GetFontSize() * 28.0f);
+		// The tier the game starts with; per-category tiers and single values are in View > Scene Renderer.
+		constexpr const char* tiers[] = { "Low", "Medium", "High", "Ultra", "Cinematic", "Custom" };
+		const uint32_t tier = std::min(projectConfig.SceneRenderer.QualityPreset, 5u);
+		if (ImGui::BeginCombo("Quality Tier", tiers[tier]))
+		{
+			for (uint32_t i = 0; i < 5; ++i)
+			{
+				if (ImGui::Selectable(tiers[i], tier == i) && tier != i && m_SetQualityTier)
+				{
+					m_SetQualityTier(i);
+					m_Dirty = true;
+				}
+			}
+			ImGui::EndCombo();
+		}
 		ImGuiEx::Property("Compute HDR Environment Maps", rendererConfig.ComputeEnvironmentMaps);
 
 		int32_t environmentMapSizeIndex = ResolutionToComboIndex(rendererConfig.EnvironmentMapResolution);

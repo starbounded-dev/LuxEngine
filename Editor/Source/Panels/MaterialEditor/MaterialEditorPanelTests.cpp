@@ -12,6 +12,7 @@
 
 #include <imgui-node-editor/imgui_node_editor.h>
 #include "MaterialPreview.h"
+#include "Lux/Audio/Sound.h"
 #include "Lux/Animation/Animation.h"
 #include "Lux/Asset/AssetImporter.h"
 #include "Lux/Asset/AssetManager.h"
@@ -472,6 +473,38 @@ namespace Lux
 				draw();
 				Require(particle->Save() && !particle->IsDirty(), "Saving a particle graph failed");
 				particleCanvas.OnClose();
+			}
+
+			// A Sound as a node graph: open it, draw it, change the tree, discard.
+			{
+				Sound fresh;
+				if (fresh.Nodes.empty())
+					fresh.Nodes.emplace_back();
+				fresh.Nodes[0].Type = SoundNodeType::Sequence;
+				fresh.AddNode(0, SoundNodeType::Clip);
+				fresh.AddNode(0, SoundNodeType::Clip);
+				std::ofstream(directory / "Assets/Selftest.lsound", std::ios::binary) << fresh.ToYAML();
+				const AssetHandle soundHandle = AssetManager::ImportAsset("Selftest.lsound");
+				NodeCanvasPanel soundCanvas(SecondaryName);
+				Require(soundCanvas.OpenAsset(soundHandle), "Cannot open a Sound in a canvas");
+				const auto draw = [&]
+				{
+					ImGui::NewFrame();
+					soundCanvas.OnImGuiRender(open);
+					ImGui::Render();
+				};
+				draw();
+				draw();
+				GraphDocument* document = soundCanvas.GetActiveDocument();
+				Require(!document->IsDirty(), "Drawing an untouched Sound graph marked it changed");
+				Ref<Sound> loaded = AssetManager::GetAsset<Sound>(soundHandle);
+				loaded->AddNode(0, SoundNodeType::Layer);
+				draw();
+				Require(document->IsDirty() && loaded->Nodes.size() == 4, "A new node did not mark the Sound graph changed");
+				loaded->RemoveNode(3);
+				draw();
+				Require(!document->IsDirty(), "Removing the new node did not restore the Sound graph");
+				soundCanvas.OnClose();
 			}
 
 			const auto drawTransitionCanvas = [&]
