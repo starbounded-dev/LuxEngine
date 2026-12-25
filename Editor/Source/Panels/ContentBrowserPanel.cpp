@@ -2420,8 +2420,13 @@ namespace Lux {
 			return false;
 
 		auto assetManager = Project::GetEditorAssetManager();
-		for (const AssetMetadata& metadata : assets)
+		for (AssetMetadata metadata : assets)
+		{
+			// Deleting dropped the loaded data, so the restored entry has to load again.
+			metadata.IsDataLoaded = false;
+			metadata.Status = AssetStatus::None;
 			assetManager->SetMetadata(metadata.Handle, metadata);
+		}
 		assetManager->SerializeAssetRegistry();
 		return true;
 	}
@@ -2555,6 +2560,8 @@ namespace Lux {
 
 		AssetMetadata restored = metadata;
 		restored.FileLastWriteTime = FileSystem::GetLastWriteTime(originalPath);
+		restored.IsDataLoaded = false; // deleting dropped the loaded data
+		restored.Status = AssetStatus::None;
 		assetManager->SetMetadata(handle, restored);   // same handle, so scene references still resolve
 		assetManager->SerializeAssetRegistry();
 		return true;

@@ -55,6 +55,8 @@ Right-click an item for **Rename**, **Duplicate**, **Find References**, **Delete
 
 C# scripts and `.gltf` files that name an asset by path are listed too, but a rename does not edit them. Fix those by hand.
 
+The list does not see textures named inside `.fbx`, `.obj` or `.dae` model files.
+
 ## Choosing an asset for a property
 
 Property asset pickers show each asset's name and project-relative path, so assets with the same
