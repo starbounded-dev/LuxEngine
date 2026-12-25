@@ -3,6 +3,7 @@
 #
 #   .\tools\profiling\run_capture.ps1 -Mode warmup -Label x
 #   .\tools\profiling\run_capture.ps1 -Mode play   -Label base -Run 1
+#   .\tools\profiling\run_capture.ps1 -Mode edit   -Label base -Run 1 [-PathTrace] [-WarmupSeconds 60]
 #   .\tools\profiling\run_capture.ps1 -Mode load   -Label base -Run 1
 #   .\tools\profiling\run_capture.ps1 -Mode cpu    -Label base -Run 1 [-TargetFps 60]
 #
@@ -11,13 +12,14 @@
 # The project is a copy of LuxSampleProject (default scene: Benchmark) under bin\, and the editor
 # runs with its own LUX_USER_DATA_DIR, so no tracked file and no user preference is touched.
 param(
-	[Parameter(Mandatory)][ValidateSet('warmup', 'play', 'load', 'cpu')][string]$Mode,
+	[Parameter(Mandatory)][ValidateSet('warmup', 'play', 'edit', 'load', 'cpu')][string]$Mode,
 	[Parameter(Mandatory)][string]$Label,
 	[int]$Run = 1,
 	[string]$Scene = 'Scenes/Benchmark.luxscene',
 	[int]$WarmupSeconds = 10,
 	[int]$CaptureSeconds = 30,
-	[int]$TargetFps = 0
+	[int]$TargetFps = 0,
+	[switch]$PathTrace
 )
 
 $ErrorActionPreference = 'Stop'
@@ -41,6 +43,12 @@ $luxproj = Join-Path $project 'LuxSample.luxproj'
 $pristine = Get-Content (Join-Path $editorDir 'LuxSampleProject\LuxSample.luxproj') -Raw
 $text = $pristine -replace '(?m)^(\s*StartScene:).*$', "`$1 $Scene"
 [IO.File]::WriteAllText($luxproj, $text)
+
+# TargetSamples is the maximum, so a still camera keeps tracing instead of stopping at 256.
+# The copy's scene is rewritten from the sample every run, so -PathTrace never sticks.
+$sceneText = Get-Content (Join-Path $editorDir "LuxSampleProject\Assets\$Scene") -Raw
+if ($PathTrace) { $sceneText = $sceneText -replace '(?m)^(Scene:.*?)(\r?)$', "`$1`$2`nPathTracing:`n  Enabled: true`n  TargetSamples: 65536`$2" }
+[IO.File]::WriteAllText((Join-Path $project "Assets\$Scene"), $sceneText)
 
 # Fresh user data every run: same layout, VSync off, Immediate present, no frame limit.
 if (Test-Path $userData) { Remove-Item $userData -Recurse -Force }
@@ -189,8 +197,9 @@ if ($Mode -eq 'cpu') {
 	$client = 'n/a'
 	Stop-Process -Id $editor.Id -Force
 	$null = $editor.WaitForExit(30000)
-} elseif ($Mode -eq 'play') {
-	while (-not ((Get-EditorLog) -match '\[PlayTest\] playing')) {
+} elseif ($Mode -in 'play', 'edit') {
+	# edit: nothing to wait for in the log, so -WarmupSeconds has to cover loading (run -Mode warmup first).
+	while ($Mode -eq 'play' -and -not ((Get-EditorLog) -match '\[PlayTest\] playing')) {
 		if ($editor.HasExited) { throw "Editor exited early with code $($editor.ExitCode)" }
 		if ((Get-Date) -gt $deadline) { Stop-Process -Id $editor.Id -Force; throw 'Timed out waiting for Play' }
 		Start-Sleep -Milliseconds 500
