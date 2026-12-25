@@ -8,7 +8,7 @@ namespace Lux
 {
 	/// <summary>The game's language and the text of its string tables (.lstrings). UI and world text that is a key
 	/// is translated by itself; use this for text a script builds. Call only from the main thread.</summary>
-	public static class Localization
+	public static unsafe class Localization
 	{
 		/// <summary>The game's language code, such as <c>en</c> or <c>fr-CA</c>. It starts as the project's and
 		/// also sets the dialogue language. It is not saved: set it again when the game starts.</summary>

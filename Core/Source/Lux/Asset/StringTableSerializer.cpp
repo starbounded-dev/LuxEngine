@@ -59,7 +59,7 @@ namespace Lux
 		file.seekg(0);
 		if (!file.read(text.data(), text.size()))
 			return false;
-		const Ref<StringTable> table = Parse(text, metadata.FilePath.string());
+		Ref<StringTable> table = Parse(text, metadata.FilePath.string());
 		if (!table)
 			return false;
 		table->Handle = metadata.Handle;

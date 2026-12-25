@@ -106,6 +106,7 @@ Everything a script can use from the `Lux` namespace, generated from the scripti
 - [ForceMode](ForceMode) — How [`RigidBodyComponent.AddForce`](RigidBodyComponent) treats its vector.
 - [GamepadTrigger](GamepadTrigger) — The left or right trigger, for adaptive trigger effects.
 - [GamepadType](GamepadType) — Which family a gamepad belongs to, to pick its button prompts.
+- [Localization](Localization) — The game's language and the text of its string tables (.lstrings).
 - [MaterialValue](MaterialValue) — The scalar values of a material that [`StaticMeshComponent.GetMaterialValue`](StaticMeshComponent) reads and writes.
 - [Mathf](Mathf) — Single-precision maths helpers for gameplay: clamping, interpolation, angles and smoothing.
 - [Physics](Physics) — Questions about the physics world: what a ray or a moving shape would hit, and what overlaps a shape.

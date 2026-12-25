@@ -50,7 +50,7 @@ Whether an entity is speaking a line.
 public static void SetLanguage(string language)
 ```
 
-Switches the dialogue language (a language code in the dialogue table, such as `en`).
+Switches the game's language (a code such as `en`), for dialogue and string tables.
 
 ```
 public static void SetQueueMode(DialogueQueueMode mode)

@@ -8,6 +8,7 @@
 #include "Lux/Audio/DialogueTable.h"
 #include "Lux/ImGui/Colors.h"
 #include "Lux/ImGui/ImGuiEx.h"
+#include "Lux/ImGui/PanelControls.h"
 #include "Lux/Localization/Localization.h"
 #include "Lux/Project/Project.h"
 
