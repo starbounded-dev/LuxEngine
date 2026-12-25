@@ -1,7 +1,7 @@
 // Mesh particles: the GPU ring's particles drawn as a mesh each, into the G-buffer, so deferred lighting, shadows on
 // them, GI and ambient occlusion apply as to any opaque mesh. The state comes from ParticleSimulate.glsl.
-// shortcut: they cast only the sun's shadow (ParticleShadow.glsl) and the path tracer does not see them: their places
-// are known on the GPU only, and its acceleration structure is built from the CPU.
+// shortcut: in raster they cast only the sun's shadow (ParticleShadow.glsl). The path tracer sees them
+// (ParticleRTInstances.glsl).
 
 #version 450 core
 #pragma stage : vert

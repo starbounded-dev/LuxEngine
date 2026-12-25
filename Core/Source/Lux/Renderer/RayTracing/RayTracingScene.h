@@ -10,6 +10,8 @@
 #include <glm/glm.hpp>
 
 #include <cstdint>
+#include <functional>
+#include <span>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -137,6 +139,35 @@ namespace Lux {
 			uint64_t m_ContentID = 0;
 		};
 
+		// One submesh of a GPU particle system's mesh. Only the GPU knows where its particles are, so it writes their instances.
+		struct ParticleInput
+		{
+			InstanceInput Geometry; // Source, Submesh and AlphaTested
+			uint32_t Count = 0;     // ring slots alive: instances written this frame
+			uint32_t Capacity = 0;  // ring size: what the TLAS is sized for
+		};
+
+		// What one ParticleInput's instances share, known only once the BLASes are built.
+		struct ParticleGeometry
+		{
+			uint64_t BLASAddress = 0;
+			uint32_t VertexBase = 0, IndexBase = 0;
+			uint32_t InstanceWord = 0, FlagsWord = 0; // words 12 and 13 of nri::TopLevelInstance; OR the instance id into the first
+		};
+
+		struct ParticleSet
+		{
+			std::vector<ParticleInput> Inputs;
+			uint64_t Signature = 0; // of everything that decides where the particles are and how they look
+			// Render thread: writes Inputs[i].Count instances each, in order, from `firstInstance`: a GPUInstance row at that index
+			// of `instances`, and a 64-byte TopLevelInstance from the start of `tlasRows`.
+			std::function<void(std::span<const ParticleGeometry>, uint32_t firstInstance, const Ref<StorageBuffer>& instances,
+				const Ref<StorageBuffer>& tlasRows)> Write;
+		};
+
+		// Render thread, before this frame's RT_Update. A frame without a call has no particles.
+		void RT_SetParticles(ParticleSet&& particles);
+
 		// Acceleration-structure tuning, process-wide (set from SceneRendererOptions; render thread reads it in RT_Update).
 		struct Tuning
 		{
@@ -157,8 +188,9 @@ namespace Lux {
 		// Record builds once per frame and return the image-affecting revision to each consumer.
 		uint64_t RT_Update(Ref<RenderCommandBuffer> cb, const InstanceSnapshot& snapshot);
 
-		bool IsValid() const { return m_TLASBuilt && m_TLASDescriptor && m_InstanceCount > 0; }
+		bool IsValid() const { return m_TLASBuilt && m_TLASDescriptor && m_InstanceCount + m_ParticleCount > 0; }
 		uint32_t GetInstanceCount() const { return m_InstanceCount; }
+		uint32_t GetParticleInstanceCount() const { return m_ParticleCount; }
 		uint32_t GetBLASCount() const { return static_cast<uint32_t>(m_BLASes.size()); }
 		uint64_t GetTriangleCount() const { return m_TriangleCount; }
 		// Render-thread counters (logged by the checks): how many BLAS refits / TLAS updates / TLAS rebuilds / compactions ran.
@@ -231,6 +263,7 @@ namespace Lux {
 		bool BuildGeometry(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances);
 		bool BuildTLAS(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances, bool geometryRebuilt, bool forceRebuild,
 			bool sameGeometryOrder, bool blasRefit, const Tuning& tuning);
+		bool WriteParticleInstances(Ref<RenderCommandBuffer> cb, uint32_t firstInstance);
 		bool RefitSkinned(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances);
 		bool ProcessCompaction(Ref<RenderCommandBuffer> cb); // true when a BLAS was swapped (the TLAS must be rebuilt)
 		void ReleaseGeometry();
@@ -256,6 +289,13 @@ namespace Lux {
 		uint64_t m_TriangleCount = 0;
 		uint32_t m_InstanceCount = 0;
 		uint32_t m_TLASCapacity = 0;
+
+		ParticleSet m_Particles;
+		uint64_t m_ParticleFrame = ~uint64_t{ 0 };
+		uint64_t m_BuiltParticleSignature = 0;
+		uint32_t m_ParticleCount = 0;    // particle instances in the built TLAS, after the m_InstanceCount others
+		std::vector<InstanceInput> m_GeometryInputs; // the snapshot plus one per particle submesh, so their BLASes exist
+		Ref<StorageBuffer> m_ParticleTLASRows;
 
 		Ref<StorageBuffer> m_VertexBuffer;
 		Ref<StorageBuffer> m_IndexBuffer;

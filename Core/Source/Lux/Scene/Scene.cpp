@@ -4221,7 +4221,10 @@ namespace Lux {
 				continue;
 			const Entity owner{ entity, this };
 			const auto found = m_ParticleStates.find(owner.GetUUID());
-			if (found == m_ParticleStates.end() || found->second.Count() == 0)
+			if (found == m_ParticleStates.end())
+				continue;
+			// An empty GPU mesh system stays submitted: dropping its mesh would rebuild the path tracer's BLASes at each burst.
+			if (found->second.Count() == 0 && !(found->second.GPU && particles.Settings.Mode == Particles::RenderMode::Mesh))
 				continue;
 
 			SceneRendererParticleBatch batch;

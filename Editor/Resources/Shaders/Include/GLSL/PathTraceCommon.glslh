@@ -408,6 +408,33 @@ vec3 RTWorldPoint(RTInstance instance, vec3 objectPoint)
 	return vec3(dot(instance.WorldRow0, point), dot(instance.WorldRow1, point), dot(instance.WorldRow2, point));
 }
 
+// A mesh particle's instance (ParticleRTInstances.glsl): Info.w has this bit over its texture's index.
+const uint PT_PARTICLE = 0x80000000u;
+const uint PT_PARTICLE_UNTEXTURED = 0x7ffffffeu; // not 0x7fffffff: with the bit above that is "no emitter"
+
+bool IsParticle(RTInstance instance)
+{
+	return instance.Info.w != 0xffffffffu && (instance.Info.w & PT_PARTICLE) != 0u;
+}
+
+// The color ParticleMesh.glsl draws there: the particle's times its texture.
+// shortcut: the texture's first mip (no ray cone footprint); accumulation averages the aliasing out.
+vec4 ParticleColor(RTInstance instance, uint primitive, vec2 bary)
+{
+	vec4 color = vec4(instance.AlbedoMetal.rgb, instance.EmissionRough.x);
+	const uint index = instance.Info.w & PT_PARTICLE_UNTEXTURED;
+	if (index == PT_PARTICLE_UNTEXTURED)
+		return color;
+	const uint first = instance.Info.y + 3u * primitive;
+	const uvec3 vertices = instance.Info.xxx + uvec3(Indices[first], Indices[first + 1u], Indices[first + 2u]);
+	const vec3 w = vec3(1.0 - bary.x - bary.y, bary);
+	// The vertex w components hold (u, 1 - v); mesh particles sample with the mesh's own uv.
+	const vec2 uv = vec2(Vertices[2u * vertices.x].w, 1.0 - Vertices[2u * vertices.x + 1u].w) * w.x
+		+ vec2(Vertices[2u * vertices.y].w, 1.0 - Vertices[2u * vertices.y + 1u].w) * w.y
+		+ vec2(Vertices[2u * vertices.z].w, 1.0 - Vertices[2u * vertices.z + 1u].w) * w.z;
+	return color * PTSampleMaterialTexture(index, uv, 0.0);
+}
+
 #ifndef LUX_PATH_TRACE_OPAQUE_ONLY
 // Only instances with ordinary cutout coverage reach this test. The alpha rule is the
 // raster rule (sampled albedo alpha times row opacity against Surface.z). A ray cone
@@ -415,6 +442,8 @@ vec3 RTWorldPoint(RTInstance instance, vec3 objectPoint)
 bool AcceptCutoutTriangle(uint instanceIndex, uint primitiveIndex, vec2 bary, vec3 rayDirection, float distance)
 {
 	const RTInstance instance = Instances[instanceIndex];
+	if (IsParticle(instance))
+		return ParticleColor(instance, primitiveIndex, bary).a >= 0.5;
 	if (instance.Info.z >= uint(r_GPUMaterials.Materials.length()))
 		return true;
 	const GPUMaterial material = r_GPUMaterials.Materials[instance.Info.z];
@@ -614,6 +643,12 @@ bool TraceClosest(vec3 o, vec3 d, out Surface s)
 	s.SSS = false;
 	s.SSSThickness = 1.0;
 	s.SSSColor = vec3(0.0);
+	if (IsParticle(inst))
+	{
+		const vec3 color = max(ParticleColor(inst, prim, bary).rgb, vec3(0.0));
+		s.Albedo = min(color, vec3(1.0));
+		s.Emission = max(color - 1.0, vec3(0.0)); // color above 1 glows
+	}
 
 	// The engine's material row, with its textures, when the instance has one (the vertex w components hold uv).
 	const uint materialId = inst.Info.z;

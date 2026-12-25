@@ -5,6 +5,11 @@
 
 #include <ParticleCurves.glslh>
 
+// The particle being placed; a compute shader defines its own.
+#ifndef PARTICLE_MESH_INSTANCE
+#define PARTICLE_MESH_INSTANCE uint(gl_InstanceIndex)
+#endif
+
 struct ParticleMeshVertex
 {
 	vec3 World;
@@ -14,6 +19,8 @@ struct ParticleMeshVertex
 	vec3 Axis;  // each particle tumbles about its own axis, taken from its seed
 	float Sine;
 	float Cosine;
+	float Size;
+	vec3 Position;
 };
 
 vec3 Turn(vec3 v, vec3 axis, float s, float c)
@@ -24,7 +31,7 @@ vec3 Turn(vec3 v, vec3 axis, float s, float c)
 // False for a particle that has died.
 bool PlaceParticleMesh(uint base, uint first, uint capacity, vec4 rows[3], vec3 vertex, out ParticleMeshVertex v)
 {
-	uint slot = (first + uint(gl_InstanceIndex)) % capacity;
+	uint slot = (first + PARTICLE_MESH_INSTANCE) % capacity;
 	uint record = base + PARTICLE_HEADER + slot * 3u;
 	vec4 origin = u_Records.Data[record];
 	float lifetime = u_Records.Data[record + 1u].w;
@@ -49,6 +56,8 @@ bool PlaceParticleMesh(uint base, uint first, uint capacity, vec4 rows[3], vec3 
 	v.Cosine = cos(positionRotation.w);
 	v.Mesh = transpose(mat4(rows[0], rows[1], rows[2], vec4(0.0, 0.0, 0.0, 1.0)));
 	v.Frame = mat3(normalize(emitter[0].xyz), normalize(emitter[1].xyz), normalize(emitter[2].xyz));
+	v.Size = size;
+	v.Position = position;
 	v.World = position + v.Frame * Turn((v.Mesh * vec4(vertex, 1.0)).xyz * size, v.Axis, v.Sine, v.Cosine);
 	return true;
 }

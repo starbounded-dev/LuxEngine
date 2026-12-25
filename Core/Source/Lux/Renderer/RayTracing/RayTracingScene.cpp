@@ -242,6 +242,7 @@ namespace Lux {
 		m_TLASScratch = nullptr;
 		m_TLASCapacity = 0;
 		m_InstanceCount = 0;
+		m_ParticleCount = 0;
 		m_TLASBuilt = false;
 	}
 
@@ -600,6 +601,12 @@ namespace Lux {
 		return true;
 	}
 
+	void RayTracingScene::RT_SetParticles(ParticleSet&& particles)
+	{
+		m_Particles = std::move(particles);
+		m_ParticleFrame = Renderer::RT_GetFrameNumber();
+	}
+
 	uint64_t RayTracingScene::RT_Update(Ref<RenderCommandBuffer> cb, const InstanceSnapshot& snapshot)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
@@ -617,11 +624,25 @@ namespace Lux {
 		// Which meshes are present decides the geometry; transforms and materials only the TLAS; a skin pose only the skinned BLAS.
 		const auto& instances = snapshot.GetInstances();
 		const bool sameSnapshot = snapshot.m_ContentID != 0 && snapshot.m_ContentID == m_BuiltSnapshotID;
-		const bool sameGeometryOrder = sameSnapshot || std::ranges::equal(m_ObservedGeometryKeys, instances,
+		if (m_ParticleFrame != frame)
+			m_Particles = {};
+		const bool hasParticles = !m_Particles.Inputs.empty();
+		const bool particlesChanged = (hasParticles ? m_Particles.Signature : 0) != m_BuiltParticleSignature;
+		if (hasParticles)
+		{
+			m_GeometryInputs.assign(instances.begin(), instances.end());
+			for (const ParticleInput& particle : m_Particles.Inputs)
+				m_GeometryInputs.push_back(particle.Geometry);
+		}
+		else
+			m_GeometryInputs.clear();
+		const auto& geometry = hasParticles ? m_GeometryInputs : instances;
+		// Without particles, now or in the last build, an unchanged snapshot has unchanged keys.
+		const bool sameGeometryOrder = (sameSnapshot && !hasParticles && !particlesChanged) || std::ranges::equal(m_ObservedGeometryKeys, geometry,
 			[](const SubmeshKey& key, const InstanceInput& input) { return key == KeyOf(input); });
 		// Transform, material and pose changes leave the observed submesh keys intact.
 		if (!sameGeometryOrder)
-			RT_ObserveGeometry(instances);
+			RT_ObserveGeometry(geometry);
 		const bool geometryChanged = m_ObservedGeometryRevision != m_BuiltGeometryRevision;
 		const bool poseSequenceChanged = !sameSnapshot && !std::ranges::equal(m_ObservedSkinnedInstances, m_BuiltSkinPoses,
 			[&](size_t index, const SkinnedPoseKey& built)
@@ -636,12 +657,12 @@ namespace Lux {
 				return built == m_BLASes.end() || built->second.PoseHash != instances[index].PoseHash;
 			}));
 		// Geometry and pose changes already require an update and a new scene revision.
-		const bool sceneChanged = geometryChanged || poseChanged ||
+		const bool sceneChanged = geometryChanged || poseChanged || particlesChanged ||
 			(!sameSnapshot && (!sameGeometryOrder || !RT_InstancesMatch(instances)));
 
 		// Compaction swaps BLASes a few frames after their build; the TLAS then points at the new ones.
 		const bool compacted = !geometryChanged && ProcessCompaction(cb);
-		if (!sceneChanged && !compacted && (instances.empty() || IsValid()))
+		if (!sceneChanged && !compacted && (geometry.empty() || IsValid()))
 		{
 			m_BuiltSnapshotID = snapshot.m_ContentID;
 			return m_Revision;
@@ -649,7 +670,8 @@ namespace Lux {
 
 		// A failed BLAS or TLAS update must compare the next submitted snapshot again.
 		m_BuiltSnapshotID = 0;
-		if (instances.empty())
+		m_BuiltParticleSignature = 0;
+		if (geometry.empty())
 		{
 			ReleaseGeometry();
 			ReleaseTLAS();
@@ -663,7 +685,7 @@ namespace Lux {
 
 		const bool rebuiltBLAS = geometryChanged || (poseChanged && !tuning.RefitSkinned);
 		const bool refitBLAS = !rebuiltBLAS && poseChanged;
-		if ((rebuiltBLAS && !BuildGeometry(cb, instances)) ||
+		if ((rebuiltBLAS && !BuildGeometry(cb, geometry)) ||
 			(refitBLAS && !RefitSkinned(cb, instances)))
 		{
 			if (rebuiltBLAS)
@@ -687,6 +709,7 @@ namespace Lux {
 			return wasValid ? ++m_Revision : m_Revision;
 		}
 		m_BuiltSnapshotID = snapshot.m_ContentID;
+		m_BuiltParticleSignature = hasParticles ? m_Particles.Signature : 0;
 		if (sceneChanged || !wasValid)
 			m_Revision++; // A successful compaction of an otherwise unchanged scene preserves the image.
 		return m_Revision;
@@ -1084,11 +1107,21 @@ namespace Lux {
 		const NRIInterface& api = RHIDevice::API();
 		const uint32_t count = static_cast<uint32_t>(instances.size());
 
-		if (!m_TLAS || count > m_TLASCapacity || geometryRebuilt)
+		// Sized for full particle rings, so the TLAS is not recreated while they fill.
+		uint32_t particleCount = 0, particleCapacity = 0;
+		for (const ParticleInput& particle : m_Particles.Inputs)
+		{
+			particleCount += particle.Count;
+			particleCapacity += particle.Capacity;
+		}
+		const uint32_t needed = count + particleCapacity;
+		const bool particlesInvolved = particleCapacity > 0 || m_ParticleCount > 0;
+
+		if (!m_TLAS || needed > m_TLASCapacity || geometryRebuilt)
 		{
 			ReleaseTLAS();
 			uint32_t capacity = 16;
-			while (capacity < count)
+			while (capacity < needed)
 				capacity *= 2;
 
 			nri::AccelerationStructureDesc desc = {};
@@ -1130,7 +1163,7 @@ namespace Lux {
 			gpuInstances.resize(count);
 		// With the same ordered keys, only a BLAS rebuild or compaction changes these fields.
 		const bool reuseInstanceGeometry = sameGeometryOrder && m_TLASBuilt && count == m_InstanceCount
-			&& !geometryRebuilt && !forceRebuild;
+			&& !geometryRebuilt && !forceRebuild && !particlesInvolved;
 		TLASUploadRanges<nri::TopLevelInstance> descriptorUploads(reuseInstanceGeometry ? 0 : count);
 		TLASUploadRanges<GPUInstance> shaderUploads(reuseInstanceGeometry ? 0 : count);
 		uint32_t emitterOrdinal = 0;
@@ -1200,7 +1233,7 @@ namespace Lux {
 			gpu.EmissionRough = emissionRough;
 		}
 		if (!reuseInstanceGeometry)
-			EnsureCapacity(m_InstanceBuffer, count * static_cast<uint32_t>(sizeof(GPUInstance)));
+			EnsureCapacity(m_InstanceBuffer, std::max(needed, 1u) * static_cast<uint32_t>(sizeof(GPUInstance)));
 		const bool descriptorsChanged = !descriptorUploads.Empty();
 		if (!descriptorUploads.Upload(*cb, m_TLASInstanceBuffer, topLevelInstances) ||
 			!shaderUploads.Upload(*cb, m_InstanceBuffer->GetBuffer(), gpuInstances))
@@ -1208,18 +1241,21 @@ namespace Lux {
 			LUX_CORE_ERROR_TAG("Renderer", "[RT] Failed to upload TLAS instances");
 			return false;
 		}
-		if (!descriptorsChanged && !blasRefit)
+		if (!descriptorsChanged && !blasRefit && !particlesInvolved)
 			return true;
+		if (particleCount > 0 && !WriteParticleInstances(cb, count))
+			return false;
 
 		cb->RT_RequireBufferState(m_TLASInstanceBuffer.GetTracked(), ResourceState::AccelStructBuildInput);
 
 		// A refit keeps the tree and only moves its bounds: valid while the instance count and every BLAS stay the same.
-		const bool update = tuning.UpdateTLAS && m_TLASBuilt && !geometryRebuilt && !forceRebuild && count == m_InstanceCount;
+		// Dead particles are inactive instances, which a refit may not revive: with particles the TLAS is always rebuilt.
+		const bool update = tuning.UpdateTLAS && m_TLASBuilt && !geometryRebuilt && !forceRebuild && count == m_InstanceCount && !particlesInvolved;
 
 		nri::BuildTopLevelAccelerationStructureDesc build = {};
 		build.dst = m_TLAS;
 		build.src = update ? m_TLAS : nullptr;
-		build.instanceNum = count;
+		build.instanceNum = count + particleCount;
 		build.instanceBuffer = m_TLASInstanceBuffer.Get();
 		build.instanceOffset = 0;
 		build.scratchBuffer = m_TLASScratch;
@@ -1257,6 +1293,41 @@ namespace Lux {
 			m_TLASRebuilds++;
 		m_TLASBuilt = true;
 		m_InstanceCount = count;
+		m_ParticleCount = particleCount;
+		return true;
+	}
+
+	bool RayTracingScene::WriteParticleInstances(Ref<RenderCommandBuffer> cb, uint32_t firstInstance)
+	{
+		std::vector<ParticleGeometry> geometry;
+		geometry.reserve(m_Particles.Inputs.size());
+		uint32_t count = 0, capacity = 0;
+		for (const ParticleInput& particle : m_Particles.Inputs)
+		{
+			const auto blas = m_BLASes.find(KeyOf(particle.Geometry));
+			if (blas == m_BLASes.end())
+				return false;
+			nri::TopLevelInstance instance = {};
+			instance.mask = GetInstanceMask(false);
+			instance.flags = GetInstanceFlags(particle.Geometry.AlphaTested);
+			static_assert(sizeof(instance) == 64);
+			uint32_t words[16];
+			std::memcpy(words, &instance, sizeof(instance));
+			geometry.push_back({ blas->second.DeviceAddress, blas->second.VertexBase, blas->second.IndexBase, words[12], words[13] });
+			count += particle.Count;
+			capacity += particle.Capacity;
+		}
+		constexpr uint32_t rowBytes = sizeof(nri::TopLevelInstance);
+		if (!m_ParticleTLASRows)
+		{
+			StorageBufferSpecification spec;
+			spec.DebugName = "RT Particle TLAS Rows";
+			m_ParticleTLASRows = StorageBuffer::Create(capacity * rowBytes, spec);
+		}
+		else
+			EnsureCapacity(m_ParticleTLASRows, capacity * rowBytes);
+		m_Particles.Write(geometry, firstInstance, m_InstanceBuffer, m_ParticleTLASRows);
+		cb->RT_CopyBuffer(m_TLASInstanceBuffer, static_cast<uint64_t>(firstInstance) * rowBytes, m_ParticleTLASRows->GetBuffer(), static_cast<uint64_t>(count) * rowBytes);
 		return true;
 	}
 

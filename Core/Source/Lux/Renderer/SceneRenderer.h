@@ -1597,6 +1597,8 @@ namespace Lux {
 		void AreaLightPass();
 		void ParticleSimulatePass();
 		void ParticleMeshPass();
+		// Hands the mesh particles to the ray tracing scene, which has the GPU write their instances.
+		void SubmitRayTracingParticles();
 		void ParticleShadowPass();
 		bool ParticlesCastShadows() const;
 		void ParticlesPass();
@@ -2512,6 +2514,8 @@ namespace Lux {
 		Ref<StorageBuffer> m_ParticleColliderBuffer;
 		std::shared_ptr<const std::vector<Particles::Collider>> m_ParticleColliders;
 		Ref<ComputePass> m_ParticleSimulatePass;
+		Ref<ComputePass> m_ParticleRTInstancePass;
+		bool m_ParticlesNeedCutout = false; // a textured mesh particle is traced: hits test its alpha
 		uint32_t m_ParticleSortedCursor = 0;
 		uint32_t m_ParticleSortedSystems = 0;
 		void SimulateParticles();

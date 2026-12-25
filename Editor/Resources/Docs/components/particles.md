@@ -66,7 +66,7 @@ A texture with **Tiles X** by **Tiles Y** frames (frame 0 is the top left) plays
 
 ## Renderer
 
-- **Render Mode**: **Mesh (3D)** draws a static mesh for each particle (**Mesh**, **Roughness**, **Metalness**), lit and shadowed like the scene, with ambient occlusion; particles tumble with Rotation and Angular Velocity, Size scales the mesh and color above 1 glows. Mesh particles are opaque and cast the sun's shadow; they cast no shadow from spot or point lights, and the path tracer does not show them. **Billboard (3D)** draws camera-facing quads in the 3D scene; **Sprite (2D)** draws sprites in the 2D draw order, so **Sorting Layer** and **Order In Layer** apply.
+- **Render Mode**: **Mesh (3D)** draws a static mesh for each particle (**Mesh**, **Roughness**, **Metalness**), lit and shadowed like the scene, with ambient occlusion; particles tumble with Rotation and Angular Velocity, Size scales the mesh and color above 1 glows. Mesh particles are opaque and cast the sun's shadow; they cast no shadow from spot or point lights. The path tracer shows them with the same colour, texture and surface; it takes up to 65,536 of them (**Max Particles** times submeshes, summed over systems) and a moving system restarts its accumulation. Exported Dist games have no ray tracing. **Billboard (3D)** draws camera-facing quads in the 3D scene; **Sprite (2D)** draws sprites in the 2D draw order, so **Sorting Layer** and **Order In Layer** apply.
 - **Blend**: Alpha, Additive or Premultiplied, in 3D and in 2D.
 - **Soft Distance** (3D): particles fade out over this distance where they meet geometry, so there is no hard line.
 - **Seed**: the same seed gives the same particles every time.
