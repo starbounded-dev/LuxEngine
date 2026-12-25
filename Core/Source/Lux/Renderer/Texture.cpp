@@ -513,7 +513,8 @@ namespace Lux {
 		else
 		{
 			Utils::ValidateSpecification(m_Specification);
-			auto size = (uint32_t)Utils::GetMemorySize(m_Specification.Format, m_Specification.Width, m_Specification.Height);
+			// Every stored level: SetData reads the whole chain.
+			const uint64_t size = Utils::GetImageMemorySize(m_Specification.Format, m_Specification.Width, m_Specification.Height, m_Specification.StoredMips, 1);
 			m_ImageData.Allocate(size);
 			m_ImageData.ZeroInitialize();
 		}
