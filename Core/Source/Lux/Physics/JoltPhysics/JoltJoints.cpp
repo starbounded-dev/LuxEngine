@@ -175,6 +175,8 @@ namespace Lux {
 
 		if (!joint.Constraint)
 			return;
+		// The project's default of 2 velocity steps leaves joints soft and bouncy; 10 is Jolt's own default.
+		joint.Constraint->SetNumVelocityStepsOverride(10);
 		Apply(joint);
 		m_System.AddConstraint(joint.Constraint);
 
@@ -256,10 +258,9 @@ namespace Lux {
 
 	void JoltJoints::RemoveBody(JPH::BodyID body)
 	{
-		// Joints that could not be made are forgotten too, so they are tried again with the new set of bodies.
 		for (auto it = m_Joints.begin(); it != m_Joints.end();)
 		{
-			if (it->second.Constraint && it->second.Body != body && it->second.Connected != body)
+			if (!it->second.Constraint || (it->second.Body != body && it->second.Connected != body))
 			{
 				++it;
 				continue;
@@ -269,9 +270,12 @@ namespace Lux {
 		}
 	}
 
-	void JoltJoints::RetryFailed()
+	void JoltJoints::RetryFailed(UUID entity)
 	{
-		std::erase_if(m_Joints, [](const auto& entry) { return !entry.second.Constraint; });
+		std::erase_if(m_Joints, [entity](const auto& entry)
+		{
+			return !entry.second.Constraint && (entry.first == entity || entry.second.Settings.ConnectedEntity == entity);
+		});
 	}
 
 	void JoltJoints::Clear()

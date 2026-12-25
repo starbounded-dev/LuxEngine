@@ -1152,7 +1152,7 @@ namespace {
 		orphan.AddComponent<JointComponent>().ConnectedEntity = scene->CreateEntity("Bodyless").GetUUID();
 
 		scene->OnSimulationStart();
-		const Ref<PhysicsScene> physics = scene->GetPhysicsScene();
+		Ref<PhysicsScene> physics = scene->GetPhysicsScene();
 		const auto step = [&](int count) { for (int i = 0; i < count; i++) physics->SimulateStep(1.0f / 60.0f); };
 
 		float lowest = 0.0f, rodError = 0.0f;
@@ -1163,7 +1163,9 @@ namespace {
 			rodError = std::max(rodError, std::abs(glm::length(position(bob) - glm::vec3(40.0f, 5.0f, 0.0f)) - 2.0f));
 		}
 		Check(glm::length(position(welded) - glm::vec3(1.5f, 5.0f, 0.0f)) < 0.05f, std::format("a fixed joint holds the box where it was made (y = {:.3f})", position(welded).y));
-		Check(lowest < -15.0f && lowest > -23.0f, std::format("a hinge swings and stops at its limit ({:.1f} degrees)", lowest));
+		const float resting = glm::degrees(door.GetComponent<TransformComponent>().GetRotationEuler().z);
+		// The solver lets the impact overshoot by a few degrees, then settles on the limit.
+		Check(std::abs(resting + 20.0f) < 1.0f && lowest > -26.0f, std::format("a hinge swings and stops at its limit ({:.1f} degrees, {:.1f} at the impact)", resting, lowest));
 		const float turned = glm::degrees(wheel.GetComponent<TransformComponent>().GetRotationEuler().y);
 		Check(turned > 30.0f, std::format("a hinge motor turns the body the positive way about its axis ({:.1f} degrees)", turned));
 		Check(std::abs(position(carriage).x - 31.0f) < 0.05f && std::abs(position(carriage).y - 5.0f) < 0.05f, std::format("a slider motor drives to the limit and stays on the rail ({:.2f}, {:.2f})", position(carriage).x, position(carriage).y));
@@ -1177,7 +1179,7 @@ namespace {
 		const float weldedBefore = position(welded).y;
 		scene->DestroyEntity(base);
 		step(30);
-		Check(position(welded).y < weldedBefore, "after its connected body is destroyed the other falls on");
+		Check(position(welded).y < weldedBefore - 0.5f, std::format("after its connected body is destroyed the joint lets go (y = {:.2f})", position(welded).y));
 		scene->DestroyEntity(door);
 		step(2);
 		Check(true, "destroying the jointed body itself is safe");

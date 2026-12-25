@@ -1027,7 +1027,7 @@ namespace Lux {
 		}
 
 		m_Impl->Bodies[entity.GetUUID()] = runtimeBody;
-		m_Impl->Joints.RetryFailed();
+		m_Impl->Joints.RetryFailed(entity.GetUUID());
 		if (rigidBody)
 			const_cast<RigidBodyComponent*>(rigidBody)->RuntimeBody = (void*)(uintptr_t)bodyID.GetIndexAndSequenceNumber();
 

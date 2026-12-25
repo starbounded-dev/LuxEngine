@@ -28,8 +28,8 @@ namespace Lux {
 		void Sync(Scene& scene, const std::function<JPH::BodyID(UUID)>& bodyOf);
 		// Before a body is destroyed. A joint it was part of is made again if its bodies come back.
 		void RemoveBody(JPH::BodyID body);
-		// After a body is created: joints that could not be made get another try.
-		void RetryFailed();
+		// After an entity's body is created: joints of that entity that could not be made get another try.
+		void RetryFailed(UUID entity);
 		void Clear();
 
 	private:

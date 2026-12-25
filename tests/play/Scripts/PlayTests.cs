@@ -381,7 +381,7 @@ namespace PlayTest
 	// that never reports still ends the run). The editor ignores Application.Quit; its hook stops Play.
 	public class Finisher : Entity
 	{
-		public int ExpectedChecks = 38;
+		public int ExpectedChecks = 39;
 		int m_Steps;
 		bool m_Quit;
 
@@ -392,6 +392,31 @@ namespace PlayTest
 			m_Quit = true;
 			Log.Info($"PLAYTEST END {Report.Count} reported");
 			Application.Quit();
+		}
+	}
+
+	// The hinge motor set from a script turns the box about its axis (Y) without moving it.
+	public class Hinge3D : Entity
+	{
+		int m_Steps;
+
+		void OnCreate()
+		{
+			JointComponent joint = GetComponent<JointComponent>();
+			joint.MotorSpeed = 30.0f;
+			joint.EnableMotor = true;
+		}
+
+		void OnFixedUpdate(float dt)
+		{
+			if (++m_Steps != (int)(1.0f / dt))
+				return;
+			JointComponent joint = GetComponent<JointComponent>();
+			Vector3 p = Translation;
+			float turned = Rotation.Y;
+			Report.Result("Joint3D", joint.Type == JointType.Hinge && joint.MotorSpeed == 30.0f && joint.ConnectedEntity == null
+				&& turned > 0.3f && turned < 0.8f && Math.Abs(p.Y - 5.0f) < 0.05f,
+				$"after a second the hinge turned {turned:F2} rad (expected about 0.52) at y = {p.Y:F2}");
 		}
 	}
 }
