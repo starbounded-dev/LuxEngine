@@ -46,7 +46,9 @@ The Node Canvas is the shared node editor for everything built from graphs, not 
 | macOS | Not supported. No Metal or MoltenVK backend, no plan today |
 | Consoles / mobile | Not planned |
 
-Vulkan is the only graphics backend. You need a driver that supports Vulkan 1.2 or newer.
+Vulkan is the only graphics backend. You need a driver that supports Vulkan 1.3 or newer.
+
+**Minimum spec, for the editor and exported games:** a 64-bit x86 CPU with AVX2, BMI1, LZCNT, POPCNT and F16C (Intel Haswell or AMD Excavator and newer); a GPU with Vulkan 1.3, BC texture compression and anisotropic filtering. Ray tracing is optional and needs a GPU that supports it. An unsupported GPU or driver gets a dialog at start-up. Only tested on NVIDIA; AMD and Intel GPUs are untested.
 
 ***
 

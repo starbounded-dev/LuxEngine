@@ -60,6 +60,15 @@ freely, subject to the following restrictions:
 VULKAN_HPP_DEFAULT_DISPATCH_LOADER_DYNAMIC_STORAGE
 
 namespace Lux {
+	// The engine stops right after this; without a dialog a player only sees the window never appear.
+	static void ShowUnsupportedHardware(const std::string& details)
+	{
+#ifdef LUX_PLATFORM_WINDOWS
+		const std::string message = "This computer's graphics hardware or driver cannot run this program.\n\n" + details + "\n\nUpdating the graphics driver may help.";
+		MessageBoxA(nullptr, message.c_str(), "Graphics not supported", MB_OK | MB_ICONERROR);
+#endif
+	}
+
 
 	static std::vector<const char*> stringSetToVector(const std::unordered_set<std::string>& set)
 	{
@@ -205,6 +214,7 @@ namespace Lux {
 			LUX_CORE_ERROR("The Vulkan API version supported on the system ({}.{}.{}) is too low, at least {}.{}.{} is required.",
 				VK_API_VERSION_MAJOR(applicationInfo.apiVersion), VK_API_VERSION_MINOR(applicationInfo.apiVersion), VK_API_VERSION_PATCH(applicationInfo.apiVersion),
 				VK_API_VERSION_MAJOR(minimumVulkanVersion), VK_API_VERSION_MINOR(minimumVulkanVersion), VK_API_VERSION_PATCH(minimumVulkanVersion));
+			ShowUnsupportedHardware("Vulkan 1.3 or newer is required.");
 			return false;
 		}
 
@@ -352,6 +362,7 @@ namespace Lux {
 		}
 
 		LUX_CORE_ERROR("{}", errorStream.str().c_str());
+		ShowUnsupportedHardware(errorStream.str());
 
 		return false;
 	}

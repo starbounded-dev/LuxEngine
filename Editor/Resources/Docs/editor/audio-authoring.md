@@ -95,3 +95,7 @@ the source through the built-in reverb return and leaves dry occlusion unchanged
 The Acoustics page reports whether source propagation uses the GPU, its most recent GPU
 time, completed batches and fallback warnings. Geometry and candidate preparation remain on
 workers. Sources retain their last valid result while asynchronous work completes.
+
+## Editing a Sound as a node graph
+
+**Node Graph** in the Sound Editor's toolbar opens the Sound as a tab in the Node Canvas: the same tree, root on the left. **Add Node** adds a child or wraps the selection, **Up** and **Down** change the play order, dragging from a node's **Children** pin to another node moves it there, and Delete removes a node with its children. Drop an audio file from the Content Browser on a clip. Waveforms, curves and parameters stay in the Sound Editor. Both edit the same asset; node positions are laid out automatically and not saved.

@@ -218,7 +218,7 @@ def check_package(package, executable, editor_log):
     # The lean layout: the executable, the libraries it loads, and one Data folder.
     entries = sorted(path.name for path in package.iterdir())
     # Linux also has the launcher and desktop entry, and lib/ when the player loads vendored libraries.
-    expected = ["Data", GAME_FILE, "nethost.dll"] if IS_WINDOWS else ["Data", GAME_FILE, "Standalone_Check.desktop", "run-Standalone_Check.sh"] + (["lib"] if (package / "lib").exists() else [])
+    expected = ["Data", GAME_FILE, "Lux-Watchdog.exe", "nethost.dll"] if IS_WINDOWS else ["Data", GAME_FILE, "Lux-Watchdog", "Standalone_Check.desktop", "run-Standalone_Check.sh"] + (["lib"] if (package / "lib").exists() else [])
     require(entries == sorted(expected), f"the package top level is {entries}, expected {sorted(expected)}")
     hostfxr = list((package / "Data/DotNet/Runtime/host/fxr").glob("*/*hostfxr*"))
     corelib = list((package / "Data/DotNet/Runtime/shared/Microsoft.NETCore.App").glob("*/System.Private.CoreLib.dll"))

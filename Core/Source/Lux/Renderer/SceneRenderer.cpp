@@ -6779,7 +6779,7 @@ namespace Lux {
 			m_RendererDataUB.GPUSceneDebugMode = ResolveGPUSceneDebugMode(m_DebugViewMode);
 			m_RendererDataUB.Time = Application::Get().GetTime();
 			m_RendererDataUB.RTShadows = m_RTShadowMask ? GetRTVisibilityFlags() : 0u;
-			if (m_Options.EnableRTGI && RHIDevice::SupportsRayQuery() && ShaderCompiler::IsAvailable() && !m_RTGIBuiltinUnavailable)
+			if (m_Options.EnableRTGI && RHIDevice::SupportsRayQuery() && Renderer::GetShaderLibrary()->HasRayTracingShaders() && !m_RTGIBuiltinUnavailable)
 				m_RendererDataUB.RTShadows |= k_RTGIReplacesAmbient;
 
 			auto rdData = m_RendererDataUB;
@@ -10968,7 +10968,7 @@ namespace Lux {
 
 	bool SceneRenderer::EnsureRTAreaLightPass()
 	{
-		if (m_RTAreaLightUnavailable || !RHIDevice::SupportsRayQuery() || !ShaderCompiler::IsAvailable())
+		if (m_RTAreaLightUnavailable || !RHIDevice::SupportsRayQuery() || !Renderer::GetShaderLibrary()->HasRayTracingShaders())
 			return false;
 		const auto framebuffer = m_AreaLightPass->GetTargetFramebuffer();
 		if (m_RTAreaLightPass && m_RTAreaLightPass->GetTargetFramebuffer() == framebuffer)
@@ -11829,7 +11829,7 @@ namespace Lux {
 	bool SceneRenderer::SSRActive() const
 	{
 		return m_Options.EnableSSR && !(m_Options.EnableRTReflections && RHIDevice::SupportsRayQuery()
-			&& ShaderCompiler::IsAvailable() && !m_RTReflUnavailable);
+			&& Renderer::GetShaderLibrary()->HasRayTracingShaders() && !m_RTReflUnavailable);
 	}
 
 	void SceneRenderer::SSRCompute()

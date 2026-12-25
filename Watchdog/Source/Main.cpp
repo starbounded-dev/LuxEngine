@@ -261,7 +261,8 @@ namespace {
 			return;
 		const std::wstring message = watched.AppName + L" " + what + L".\n\nA report was saved to:\n" + folder.wstring()
 			+ L"\n\nIt holds a crash dump and the session's logs. Open the folder?";
-		const std::wstring title = L"LuxEngine " + watched.AppName;
+		// A game's dialog carries the game's name, not the engine's.
+		const std::wstring title = watched.AppName == L"Editor" ? L"LuxEngine Editor" : watched.AppName;
 		if (MessageBoxW(nullptr, message.c_str(), title.c_str(), MB_YESNO | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND) == IDYES)
 			ShellExecuteW(nullptr, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 	}

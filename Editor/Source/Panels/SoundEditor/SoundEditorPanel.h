@@ -37,6 +37,7 @@ namespace Lux
 
 		void OpenSound(AssetHandle handle);
 		void SetUndoCallback(UndoPushFn callback) { m_PushUndo = std::move(callback); }
+		void SetOpenGraphCallback(std::function<void(AssetHandle)> callback) { m_OpenGraph = std::move(callback); }
 #ifndef LUX_DIST
 		static bool RunPersistenceSelfTests(std::vector<std::string>& failures);
 		static bool RunEditorSelfTests(std::vector<std::string>& failures);
@@ -151,5 +152,6 @@ namespace Lux
 		std::unordered_map<AssetHandle, Waveform> m_Waveforms;
 		uint64_t m_WaveformGeneration = 0;
 		UndoPushFn m_PushUndo;
+		std::function<void(AssetHandle)> m_OpenGraph;
 	};
 }

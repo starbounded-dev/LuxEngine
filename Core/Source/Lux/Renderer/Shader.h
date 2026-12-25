@@ -180,6 +180,9 @@ namespace Lux
 		void Load(std::string_view path, bool forceCompile = false, bool disableOptimization = false);
 		void Load(std::string_view name, const std::string& path);
 		void LoadShaderPack(const std::filesystem::path& path);
+		// Whether the ray-traced features can load their shaders: compiled here, or shipped in the pack.
+		// An export packs all of them or none, so one of them stands for the set.
+		bool HasRayTracingShaders() const;
 
 		const Ref<Shader>& Get(const std::string& name) const;
 		size_t GetSize() const { return m_Shaders.size(); }
