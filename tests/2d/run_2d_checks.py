@@ -38,9 +38,9 @@ def find_msbuild():
     sys.exit("MSBuild not found")
 
 
-def derive_project(config, output):
+def derive_project(config, output, checks=ROOT / "tests/2d/Checks2D.cpp"):
     source = (ROOT / "Editor" / "Editor.vcxproj").read_text(encoding="utf-8")
-    item = '<ItemGroup>\n    <ClCompile Include="' + str(ROOT / "tests/2d/Checks2D.cpp") + '" />\n  </ItemGroup>'
+    item = '<ItemGroup>\n    <ClCompile Include="' + str(checks) + '" />\n  </ItemGroup>'
     # Some entries have child settings (/bigobj). A miss here would build and launch the real editor.
     project, replaced = re.subn(r"<ItemGroup>\s*<ClCompile Include=.*?</ItemGroup>", lambda m: item, source, flags=re.S)
     if replaced != 1:
@@ -55,13 +55,13 @@ def derive_project(config, output):
         sys.exit("Editor.vcxproj has no " + config + " OutDir/IntDir")
     project = project.replace(out_dir, "<OutDir>" + str(output / "bin") + BACKSLASH + "</OutDir>")
     project = project.replace(int_dir, "<IntDir>" + str(output / "obj") + BACKSLASH + "</IntDir>")
-    project = project.replace("<TargetName>Editor</TargetName>", "<TargetName>Checks2D</TargetName>")
+    project = project.replace("<TargetName>Editor</TargetName>", "<TargetName>" + checks.stem + "</TargetName>")
     link = "<AdditionalOptions>/ignore:4099 /DELAYLOAD:vulkan-1.dll"
     if link not in project:
         sys.exit("Editor.vcxproj link options changed; update tests/2d/run_2d_checks.py")
     project = project.replace(link, "<AdditionalOptions>/ignore:4099 /FORCE:MULTIPLE /DELAYLOAD:vulkan-1.dll")
     project = re.sub(r"<ProjectGuid>\{[^}]*\}</ProjectGuid>", lambda m: "<ProjectGuid>{5E2D0C41-7B1A-4D55-9C21-2D4A6F8B1E07}</ProjectGuid>", project)
-    path = ROOT / "Editor" / "Checks2D.vcxproj"
+    path = ROOT / "Editor" / (checks.stem + ".vcxproj")
     path.write_text(project, encoding="utf-8")
     return path
 
