@@ -12523,6 +12523,9 @@ namespace Lux {
 #endif
 
 		m_Statistics.TotalGPUTime = m_CommandBuffer->GetExecutionGPUTime();
+		// The upscale runs after the frame in its own command buffer; dynamic resolution and the HUD need its cost too.
+		if (m_UpscaleCommandBuffer && (m_ViewportWidth < m_OutputViewportWidth || m_ViewportHeight < m_OutputViewportHeight))
+			m_Statistics.TotalGPUTime += m_UpscaleCommandBuffer->GetExecutionGPUTime();
 		m_Statistics.PipelineStats = m_CommandBuffer->GetPipelineStatistics();
 		UpdateGPUProfileTimes();
 		UpdateShadowDrawTrial();
@@ -12794,7 +12797,7 @@ namespace Lux {
 		LUX_CORE_VERIFY(m_UpscaleRCASPass->Validate());
 		m_UpscaleRCASPass->Bake();
 
-		m_UpscaleCommandBuffer = RenderCommandBuffer::Create(0, "SceneRenderer-Upscale", /*queries=*/false);
+		m_UpscaleCommandBuffer = RenderCommandBuffer::Create(0, "SceneRenderer-Upscale", /*queries=*/true);
 		return true;
 	}
 
