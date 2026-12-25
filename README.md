@@ -16,7 +16,7 @@ A C++20, Vulkan-only 3D game engine and editor for **Windows and Linux**. It sta
 | ✅ | **3D rendering** | PBR materials, sun and spot-light shadows, HDR sky, fog, bloom and other effects |
 | ✅ | **Reflection probes and decals** | Box probes baked in the editor, materials projected onto surfaces |
 | ✅ | **Lighting and ray tracing** | Global illumination, lightmaps, path tracer. Ray tracing needs a GPU that supports it |
-| ✅ | **3D physics** | Rigid bodies, colliders and a character controller (no joints yet) |
+| ✅ | **3D physics** | Rigid bodies, colliders, joints and a character controller |
 | ✅ | **Game UI** | Menus and HUDs, keyboard and gamepad. Screen space only |
 | 🟡 | **C# scripting** | Hot reload and most of the common API, with rebindable input actions and save games |
 | 🟡 | **Audio** | 3D sound (distance, direction, Doppler, headphones), sound editor, mixer, acoustics, music and dialogue. Not verified on native Linux |

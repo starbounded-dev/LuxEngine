@@ -8,8 +8,10 @@
 //
 //   Lux-Watchdog <pipe fd> <process id> <app name> <report directory> <log directory>
 //
-// shortcut: no memory dump (the system's core dump covers that) and no dialog; add them if reports from
-// players turn out not to be enough.
+// The dialog is zenity's or kdialog's, whichever the desktop has; with neither, the message only goes to stderr.
+//
+// shortcut: no memory dump (the system's core dump covers that); add one if reports from players turn out not
+// to be enough.
 
 #include <algorithm>
 #include <chrono>
@@ -22,9 +24,13 @@
 #include <vector>
 
 #include <poll.h>
+#include <spawn.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 namespace fs = std::filesystem;
+
+extern char** environ;
 
 namespace {
 
@@ -39,6 +45,28 @@ namespace {
 		char buffer[64];
 		std::strftime(buffer, sizeof(buffer), format, &local);
 		return buffer;
+	}
+
+	// Arguments are passed as they are, never through a shell: the game's name is in them.
+	bool Run(std::vector<std::string> arguments)
+	{
+		std::vector<char*> argv;
+		for (std::string& argument : arguments)
+			argv.push_back(argument.data());
+		argv.push_back(nullptr);
+		pid_t child = 0;
+		int status = 0;
+		if (posix_spawnp(&child, argv[0], nullptr, nullptr, argv.data(), environ) != 0 || waitpid(child, &status, 0) != child)
+			return false;
+		return WIFEXITED(status) && WEXITSTATUS(status) != 127;
+	}
+
+	void ShowDialog(const std::string& app, const std::string& message)
+	{
+		if (std::getenv("LUX_WATCHDOG_QUIET")) // automated runs
+			return;
+		if (!Run({ "zenity", "--error", "--no-markup", "--title=" + app, "--text=" + message }))
+			Run({ "kdialog", "--title", app, "--error", message });
 	}
 
 	void WriteReport(const std::string& app, const std::string& pid, const fs::path& root, const fs::path& logs,
@@ -87,6 +115,9 @@ namespace {
 			fs::remove_all(folders[i], error);
 
 		std::fprintf(stderr, "%s %s. A report was saved to %s\n", app.c_str(), headline.c_str(), folder.c_str());
+		if (!headline.starts_with("hang")) // it may still recover
+			ShowDialog(app, app + " stopped working.\n\nA report was saved to:\n" + folder.string()
+				+ "\n\nSending that folder to the developer helps them fix it.");
 	}
 
 }

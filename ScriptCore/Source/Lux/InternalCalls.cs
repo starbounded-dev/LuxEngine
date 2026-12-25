@@ -363,6 +363,15 @@ namespace Lux
 		internal static delegate*<ulong, float, void> TextComponent_SetMaxWidth;
 		#endregion
 
+		#region JointComponent (3D)
+		internal static delegate*<ulong, int, float> Joint_GetScalar;
+		internal static delegate*<ulong, int, float, void> Joint_SetScalar;
+		internal static delegate*<ulong, int, Vector3*, void> Joint_GetVector;
+		internal static delegate*<ulong, int, Vector3*, void> Joint_SetVector;
+		internal static delegate*<ulong, ulong> Joint_GetConnected;
+		internal static delegate*<ulong, ulong, void> Joint_SetConnected;
+		#endregion
+
 		#region RigidBodyComponent (3D)
 		internal static delegate*<ulong, Vector3*, ForceMode, Bool32, void> RigidBodyComponent_AddForce;
 		internal static delegate*<ulong, Vector3*, Vector3*, ForceMode, Bool32, void> RigidBodyComponent_AddForceAtLocation;

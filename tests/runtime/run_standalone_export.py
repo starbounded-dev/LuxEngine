@@ -14,7 +14,8 @@ Checks:
   * a game with scripts ships its own .NET runtime under DotNet/Runtime, and the running player uses
     it: coreclr.dll and System.Private.CoreLib.dll are loaded from there;
   * the executable carries the game's name, version and icon, and the game shows its splash while it loads (Windows);
-  * the player started from another working directory finds its files and passes every Play check.
+  * the player started from another working directory finds its files and passes every Play check;
+  * a game that is killed leaves a crash report with its log.
 
     python tests/runtime/run_standalone_export.py [--editor-config dist] [--keep]
 
@@ -348,6 +349,32 @@ def run_player(package, executable, root, bundled_runtime):
     return passed
 
 
+def check_crash_report(executable, root):
+    """Kills the running game, as a crash the engine cannot catch would: the watchdog leaves a report with the log."""
+    user = root / "crash-user"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("LUX_GOLDEN_") and k != "LUX_NO_WATCHDOG"}
+    env.update(LUX_USER_DATA_DIR=str(user), LUX_WATCHDOG_QUIET="1")  # quiet: the report, no dialog
+    logs = executable.parent / "Data/logs"
+    shutil.rmtree(logs, ignore_errors=True)
+    process = subprocess.Popen([str(executable)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        deadline = time.time() + 60
+        while time.time() < deadline and not any("Crash watchdog started" in p.read_text(encoding="utf-8", errors="replace") for p in logs.glob("LUX_*.log")):
+            require(process.poll() is None, f"the game ended before its watchdog started ({process.returncode})")
+            time.sleep(0.2)
+    finally:
+        process.kill()
+        process.wait(timeout=30)
+    deadline = time.time() + 30
+    reports = []
+    while time.time() < deadline and not reports:
+        reports = list(user.glob("CrashReports/*/report.txt"))
+        time.sleep(0.5)
+    require(reports, "a killed game left no crash report")
+    time.sleep(1)  # the watchdog is still writing
+    require(any(reports[0].parent.glob("LUX_*.log")), "the crash report holds no engine log")
+
+
 def check_splash(process):
     """The splash window (Project Settings > Splash): up while the game loads, gone once it draws."""
     user32 = ctypes.WinDLL("user32")
@@ -414,6 +441,7 @@ def main():
         if IS_WINDOWS:
             check_brand(executable)
         passed = run_player(package, executable, root, runtime_folder)
+        check_crash_report(executable, root)
         print(f"PASS: exported with no source tree, bundled {runtime_folder.name}, {'branded the executable, ' if IS_WINDOWS else ''}{'scrambled' if args.obfuscate else 'plain'} packs, {passed} Play checks passed", flush=True)
     except Exception:
         print("Evidence kept in", root, flush=True)

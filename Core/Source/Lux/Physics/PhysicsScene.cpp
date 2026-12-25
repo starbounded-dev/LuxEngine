@@ -11,6 +11,7 @@
 #include "Lux/Asset/AssetManager.h"
 #include "Lux/Physics/JoltPhysics/JoltBody.h"
 #include "Lux/Physics/JoltPhysics/JoltCharacterController.h"
+#include "Lux/Physics/JoltPhysics/JoltJoints.h"
 #include "Lux/Physics/JoltPhysics/JoltUtils.h"
 #include "Lux/Physics/PhysicsBody.h"
 #include "Lux/Project/Project.h"
@@ -609,6 +610,7 @@ namespace Lux {
 		LuxObjectLayerPairFilter ObjectLayerPairFilter{ LayerTable };
 		JoltContactListener Contacts; // Outlives the system that invokes it.
 		JPH::PhysicsSystem System;
+		JoltJoints Joints{ System, Contacts.IgnoredPairs };
 		std::unordered_map<UUID, RuntimeBody> Bodies;
 		std::unordered_map<UUID, Ref<CharacterController>> CharacterControllers;
 		std::unordered_map<UUID, uint8_t> ColliderMasks; // what each body was last built from
@@ -896,6 +898,7 @@ namespace Lux {
 			controller.As<JoltCharacterController>()->Destroy();
 		m_Impl->CharacterControllers.clear();
 
+		m_Impl->Joints.Clear();
 		JPH::BodyInterface& bodyInterface = m_Impl->System.GetBodyInterface();
 		for (auto& [entityID, runtimeBody] : m_Impl->Bodies)
 		{
@@ -974,6 +977,12 @@ namespace Lux {
 		for (auto& [entityID, controller] : m_Impl->CharacterControllers)
 			if (isOn(entityID))
 				controller->Simulate(fixedTimestep);
+
+		m_Impl->Joints.Sync(*m_Scene, [this](UUID id)
+		{
+			const auto it = m_Impl->Bodies.find(id);
+			return it == m_Impl->Bodies.end() ? JPH::BodyID() : it->second.BodyID;
+		});
 
 		m_Impl->System.Update(fixedTimestep, 1, PhysicsSystem::GetTempAllocator(), PhysicsSystem::GetJobSystem());
 
@@ -1093,6 +1102,7 @@ namespace Lux {
 		}
 
 		m_Impl->Bodies[entity.GetUUID()] = runtimeBody;
+		m_Impl->Joints.RetryFailed(entity.GetUUID());
 		if (rigidBody)
 			const_cast<RigidBodyComponent*>(rigidBody)->RuntimeBody = (void*)(uintptr_t)bodyID.GetIndexAndSequenceNumber();
 
@@ -1108,6 +1118,7 @@ namespace Lux {
 		if (it == m_Impl->Bodies.end())
 			return;
 
+		m_Impl->Joints.RemoveBody(it->second.BodyID); // Jolt constraints keep raw body pointers
 		DestroyAxisLockConstraint(m_Impl->System, it->second);
 		JPH::BodyInterface& bodyInterface = m_Impl->System.GetBodyInterface();
 		if (!it->second.BodyID.IsInvalid())
@@ -1138,6 +1149,7 @@ namespace Lux {
 		JPH::EActivation activation = bodyType == EBodyType::Static ? JPH::EActivation::DontActivate : JPH::EActivation::Activate;
 		m_Impl->System.GetBodyInterface().SetMotionType(it->second.BodyID, ToJoltMotionType(bodyType), activation);
 		it->second.BodyType = bodyType;
+		m_Impl->Joints.RetryFailed(entity.GetUUID()); // a joint refused for having no dynamic body
 		if (entity.HasComponent<RigidBodyComponent>())
 			entity.GetComponent<RigidBodyComponent>().BodyType = bodyType;
 	}

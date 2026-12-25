@@ -1590,6 +1590,7 @@ namespace Lux {
 		RegisterManagedComponent<CapsuleCollider2DComponent>(coreAssembly);
 		RegisterManagedComponent<EdgeCollider2DComponent>(coreAssembly);
 		RegisterManagedComponent<Joint2DComponent>(coreAssembly);
+		RegisterManagedComponent<JointComponent>(coreAssembly);
 		RegisterManagedComponent<CharacterControllerComponent>(coreAssembly);
 		RegisterManagedComponent<BoxColliderComponent>(coreAssembly);
 		RegisterManagedComponent<SphereColliderComponent>(coreAssembly);

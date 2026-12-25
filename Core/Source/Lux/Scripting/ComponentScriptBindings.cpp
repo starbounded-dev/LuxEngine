@@ -551,6 +551,91 @@ namespace Lux
 		}
 	}
 
+	namespace
+	{
+		// -- Joints (field numbers as in Lux.JointComponent) ------------------------------------------
+
+		float Joint_GetScalar(uint64_t id, int32_t field)
+		{
+			const auto* joint = ComponentOf<JointComponent>(id);
+			if (!joint)
+				return 0.0f;
+			switch (field)
+			{
+				case 0: return static_cast<float>(joint->JointType);
+				case 1: return joint->Enabled;
+				case 2: return joint->CollideConnected;
+				case 3: return joint->EnableLimit;
+				case 4: return joint->LowerLimit;
+				case 5: return joint->UpperLimit;
+				case 6: return joint->EnableMotor;
+				case 7: return joint->MotorSpeed;
+				case 8: return joint->MaxMotorForce;
+				case 9: return joint->AutoLength;
+				case 10: return joint->Length;
+				case 11: return joint->Stiffness;
+				case 12: return joint->Damping;
+			}
+			return 0.0f;
+		}
+
+		void Joint_SetScalar(uint64_t id, int32_t field, float value)
+		{
+			auto* joint = ComponentOf<JointComponent>(id);
+			if (!joint || !IsFinite(value))
+				return;
+			switch (field)
+			{
+				case 0:
+					if (value >= 0.0f && value <= static_cast<float>(JointComponent::Type::Distance))
+						joint->JointType = static_cast<JointComponent::Type>(static_cast<int32_t>(value));
+					break;
+				case 1: joint->Enabled = value != 0.0f; break;
+				case 2: joint->CollideConnected = value != 0.0f; break;
+				case 3: joint->EnableLimit = value != 0.0f; break;
+				case 4: joint->LowerLimit = value; break;
+				case 5: joint->UpperLimit = value; break;
+				case 6: joint->EnableMotor = value != 0.0f; break;
+				case 7: joint->MotorSpeed = value; break;
+				case 8: joint->MaxMotorForce = value; break;
+				case 9: joint->AutoLength = value != 0.0f; break;
+				case 10: joint->Length = value; break;
+				case 11: joint->Stiffness = value; break;
+				case 12: joint->Damping = value; break;
+			}
+		}
+
+		glm::vec3 JointComponent::* JointVector(int32_t field)
+		{
+			return field == 0 ? &JointComponent::Anchor : field == 1 ? &JointComponent::ConnectedAnchor : &JointComponent::Axis;
+		}
+
+		void Joint_GetVector(uint64_t id, int32_t field, glm::vec3* out)
+		{
+			const auto* joint = ComponentOf<JointComponent>(id);
+			*out = joint ? joint->*JointVector(field) : glm::vec3(0.0f);
+		}
+
+		void Joint_SetVector(uint64_t id, int32_t field, glm::vec3* value)
+		{
+			auto* joint = ComponentOf<JointComponent>(id);
+			if (joint && IsFinite(value->x) && IsFinite(value->y) && IsFinite(value->z))
+				joint->*JointVector(field) = *value;
+		}
+
+		uint64_t Joint_GetConnected(uint64_t id)
+		{
+			const auto* joint = ComponentOf<JointComponent>(id);
+			return joint ? static_cast<uint64_t>(joint->ConnectedEntity) : 0;
+		}
+
+		void Joint_SetConnected(uint64_t id, uint64_t other)
+		{
+			if (auto* joint = ComponentOf<JointComponent>(id))
+				joint->ConnectedEntity = other;
+		}
+	}
+
 	void ComponentScriptBindings::Register(Coral::ManagedAssembly& assembly)
 	{
 		s_PrivateMaterials.clear();
@@ -573,6 +658,12 @@ namespace Lux
 		LUX_ADD_COMPONENT_CALL(MusicDirector_SetScalar);
 		LUX_ADD_COMPONENT_CALL(MusicDirector_GetInitialState);
 		LUX_ADD_COMPONENT_CALL(MusicDirector_SetInitialState);
+		LUX_ADD_COMPONENT_CALL(Joint_GetScalar);
+		LUX_ADD_COMPONENT_CALL(Joint_SetScalar);
+		LUX_ADD_COMPONENT_CALL(Joint_GetVector);
+		LUX_ADD_COMPONENT_CALL(Joint_SetVector);
+		LUX_ADD_COMPONENT_CALL(Joint_GetConnected);
+		LUX_ADD_COMPONENT_CALL(Joint_SetConnected);
 #undef LUX_ADD_COMPONENT_CALL
 	}
 }

@@ -17,6 +17,7 @@
 #include "Lux/Editor/EditorCamera.h"
 #include "Lux/Particles/ParticleSystem.h"
 #include "Lux/Physics/ContactPairTracker.h"
+#include "Lux/Physics/PhysicsScene.h"
 #include "Lux/Physics2D/PhysicsScene2D.h"
 #include "Lux/Project/FormatVersion.h"
 #include "Lux/Project/Project.h"
@@ -1163,6 +1164,135 @@ namespace {
 		const std::vector<UUID> copiedChildren = copyOfParent.Children();
 		Check(copiedChildren.size() == 1 && family->TryGetEntityWithUUID(copiedChildren[0]).GetComponent<Joint2DComponent>().ConnectedEntity == copyOfParent.GetUUID(),
 			"duplicating a hierarchy points the joint at the copy of its body");
+	}
+
+	// ---- 3D joints (P4) -----------------------------------------------------------------------------
+
+	Entity AddBox3D(Scene& scene, const char* name, const glm::vec3& position, EBodyType type = EBodyType::Dynamic)
+	{
+		Entity entity = scene.CreateEntity(name);
+		entity.GetComponent<TransformComponent>().Translation = position;
+		entity.AddComponent<BoxColliderComponent>().HalfSize = { 0.2f, 0.2f, 0.2f };
+		entity.AddComponent<RigidBodyComponent>().BodyType = type;
+		return entity;
+	}
+
+	void CheckJoints3D()
+	{
+		using Type = JointComponent::Type;
+		Ref<Scene> scene = Ref<Scene>::Create();
+		const auto position = [](Entity e) { return e.GetComponent<TransformComponent>().Translation; };
+
+		// Fixed: a box held out in the air by a static one.
+		Entity base = AddBox3D(*scene, "Base", { 0.0f, 5.0f, 0.0f }, EBodyType::Static);
+		Entity welded = AddBox3D(*scene, "Welded", { 1.5f, 5.0f, 0.0f });
+		auto& fixed = welded.AddComponent<JointComponent>();
+		fixed.JointType = Type::Fixed;
+		fixed.ConnectedEntity = base.GetUUID();
+		// Hinge to the world around Z at the left end, limited to 20 degrees: gravity swings it down to the limit.
+		Entity door = AddBox3D(*scene, "Door", { 10.0f, 5.0f, 0.0f });
+		auto& hinge = door.AddComponent<JointComponent>();
+		hinge.Anchor = { -1.0f, 0.0f, 0.0f };
+		hinge.Axis = { 0.0f, 0.0f, 1.0f };
+		hinge.EnableLimit = true;
+		hinge.LowerLimit = -20.0f;
+		hinge.UpperLimit = 20.0f;
+		// Hinge motor without gravity: a positive speed turns the body positively about the axis.
+		Entity wheel = AddBox3D(*scene, "Wheel", { 20.0f, 5.0f, 0.0f });
+		wheel.GetComponent<RigidBodyComponent>().DisableGravity = true;
+		auto& motor = wheel.AddComponent<JointComponent>();
+		motor.EnableMotor = true;
+		motor.MotorSpeed = 30.0f;
+		motor.MaxMotorForce = 1000.0f;
+		// Slider along X with a motor, stopped by its limit.
+		Entity carriage = AddBox3D(*scene, "Carriage", { 30.0f, 5.0f, 0.0f });
+		auto& slider = carriage.AddComponent<JointComponent>();
+		slider.JointType = Type::Slider;
+		slider.Axis = { 1.0f, 0.0f, 0.0f };
+		slider.EnableLimit = true;
+		slider.LowerLimit = 0.0f;
+		slider.UpperLimit = 1.0f;
+		slider.EnableMotor = true;
+		slider.MotorSpeed = 2.0f;
+		slider.MaxMotorForce = 1000.0f;
+		// Distance: a pendulum 2 m from a world point. Spring: hangs below its rest length.
+		Entity bob = AddBox3D(*scene, "Bob", { 42.0f, 5.0f, 0.0f });
+		auto& rod = bob.AddComponent<JointComponent>();
+		rod.JointType = Type::Distance;
+		rod.ConnectedAnchor = { 40.0f, 5.0f, 0.0f };
+		Entity weight = AddBox3D(*scene, "Weight", { 50.0f, 3.0f, 0.0f });
+		weight.GetComponent<RigidBodyComponent>().LinearDrag = 1.0f;
+		auto& spring = weight.AddComponent<JointComponent>();
+		spring.JointType = Type::Spring;
+		spring.ConnectedAnchor = { 50.0f, 5.0f, 0.0f };
+		spring.Stiffness = 50.0f;
+		// Nothing to join to: no joint, no crash, and the body falls.
+		Entity orphan = AddBox3D(*scene, "Orphan", { 60.0f, 5.0f, 0.0f });
+		orphan.AddComponent<JointComponent>().ConnectedEntity = scene->CreateEntity("Bodyless").GetUUID();
+
+		// A box above a static one on a vertical slider: they pass through each other unless Collide Connected is on.
+		Entity tops[2];
+		for (int i = 0; i < 2; i++)
+		{
+			Entity under = AddBox3D(*scene, "Under", { 70.0f + 5.0f * i, 5.0f, 0.0f }, EBodyType::Static);
+			tops[i] = AddBox3D(*scene, "Top", { 70.0f + 5.0f * i, 6.0f, 0.0f });
+			auto& rail = tops[i].AddComponent<JointComponent>();
+			rail.JointType = Type::Slider;
+			rail.ConnectedEntity = under.GetUUID();
+			rail.CollideConnected = i == 1;
+		}
+
+		scene->OnSimulationStart();
+		Ref<PhysicsScene> physics = scene->GetPhysicsScene();
+		const auto step = [&](int count) { for (int i = 0; i < count; i++) physics->SimulateStep(1.0f / 60.0f); };
+
+		float lowest = 0.0f, rodError = 0.0f;
+		for (int i = 0; i < 120; i++)
+		{
+			step(1);
+			lowest = std::min(lowest, glm::degrees(door.GetComponent<TransformComponent>().GetRotationEuler().z));
+			rodError = std::max(rodError, std::abs(glm::length(position(bob) - glm::vec3(40.0f, 5.0f, 0.0f)) - 2.0f));
+		}
+		Check(glm::length(position(welded) - glm::vec3(1.5f, 5.0f, 0.0f)) < 0.05f, std::format("a fixed joint holds the box where it was made (y = {:.3f})", position(welded).y));
+		const float resting = glm::degrees(door.GetComponent<TransformComponent>().GetRotationEuler().z);
+		// The solver lets the impact overshoot by a few degrees, then settles on the limit.
+		Check(std::abs(resting + 20.0f) < 1.0f && lowest > -26.0f, std::format("a hinge swings and stops at its limit ({:.1f} degrees, {:.1f} at the impact)", resting, lowest));
+		const float turned = glm::degrees(wheel.GetComponent<TransformComponent>().GetRotationEuler().y);
+		Check(turned > 30.0f, std::format("a hinge motor turns the body the positive way about its axis ({:.1f} degrees)", turned));
+		Check(std::abs(position(carriage).x - 31.0f) < 0.05f && std::abs(position(carriage).y - 5.0f) < 0.05f, std::format("a slider motor drives to the limit and stays on the rail ({:.2f}, {:.2f})", position(carriage).x, position(carriage).y));
+		Check(rodError < 0.05f && position(bob).y < 5.0f, std::format("a distance joint keeps its length (largest error {:.4f} m)", rodError));
+		step(240);
+		// 1 kg on 50 N/m stretches about 0.2 m past its 2 m start.
+		Check(position(weight).y < 2.9f && position(weight).y > 2.6f, std::format("a spring stretches under the weight and holds it (y = {:.3f})", position(weight).y));
+		Check(position(orphan).y < 0.0f, "a joint to an entity with no body does nothing");
+		Check(position(tops[0]).y < 4.0f && std::abs(position(tops[1]).y - 5.4f) < 0.05f,
+			std::format("jointed boxes collide only with Collide Connected on (y = {:.2f} off, {:.2f} on)", position(tops[0]).y, position(tops[1]).y));
+
+		// Destroying a joined body removes the joint and leaves no ghost behind.
+		const float weldedBefore = position(welded).y;
+		scene->DestroyEntity(base);
+		step(30);
+		Check(position(welded).y < weldedBefore - 0.5f, std::format("after its connected body is destroyed the joint lets go (y = {:.2f})", position(welded).y));
+		scene->DestroyEntity(door);
+		step(2);
+		Check(true, "destroying the jointed body itself is safe");
+		scene->OnSimulationStop();
+
+		// Save, load and duplicate.
+		const std::filesystem::path file = std::filesystem::temp_directory_path() / "lux-joints.luxscene";
+		SceneSerializer(scene).Serialize(file);
+		Ref<Scene> loaded = Ref<Scene>::Create();
+		Check(SceneSerializer(loaded).Deserialize(file), "a scene with joints loads back");
+		std::filesystem::remove(file);
+		Check(loaded->FindEntityByName("Carriage").GetComponent<JointComponent>() == carriage.GetComponent<JointComponent>(), "a joint survives a save");
+
+		Ref<Scene> family = Ref<Scene>::Create();
+		Entity parent = AddBox3D(*family, "Parent", { 0.0f, 0.0f, 0.0f }, EBodyType::Static);
+		Entity child = AddBox3D(*family, "Child", { 1.0f, 0.0f, 0.0f });
+		child.AddComponent<JointComponent>().ConnectedEntity = parent.GetUUID();
+		child.SetParent(parent);
+		const Entity copy = family->DuplicateEntity(parent);
+		Check(family->TryGetEntityWithUUID(copy.Children()[0]).GetComponent<JointComponent>().ConnectedEntity == copy.GetUUID(), "duplicating a hierarchy points the joint at the copy");
 	}
 
 	// ---- D3: tilemaps -------------------------------------------------------------------------------
@@ -3030,6 +3160,7 @@ int main(int argc, char** argv)
 	CheckEdgeBlocksBothSides();
 	CheckContactsAndTriggers();
 	CheckJoints();
+	CheckJoints3D();
 	CheckBodiesComeAndGo();
 	CheckPhysics2DSerialization(outDir);
 	CheckTilemapOps();

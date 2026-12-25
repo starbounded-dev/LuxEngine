@@ -663,7 +663,7 @@ Structurally:
 `MeshTagComponent`, `SpriteRendererComponent`, `CircleRendererComponent`, `TextComponent`,
 `CameraComponent`); lighting (`DirectionalLightComponent`, `PointLightComponent`,
 `SpotLightComponent`, `AreaLightComponent`, `SkyLightComponent`, `SkyAtmosphereComponent`,
-`VolumetricCloudComponent`, `ExponentialHeightFogComponent`); physics 3D (`RigidBodyComponent`, `CharacterControllerComponent`,
+`VolumetricCloudComponent`, `ExponentialHeightFogComponent`); physics 3D (`RigidBodyComponent`, `JointComponent`, `CharacterControllerComponent`,
 `Box`/`Sphere`/`Capsule`/`Mesh`/`CompoundColliderComponent`); physics 2D (`RigidBody2DComponent`,
 `BoxCollider2DComponent`, `CircleCollider2DComponent`); scripting (`ScriptComponent`,
 `NativeScriptComponent`); audio (`AudioSourceComponent`, `AudioListenerComponent`);
@@ -831,6 +831,12 @@ Layered so the backend can be swapped:
   bodies count) come through `JoltContactListener` as `PhysicsContactEvent::Trigger` events, skipped by physics
   audio and dispatched through a second tracker to C# `OnTriggerBegin/End`. Same rules as `OnUpdate` for which scripts are called. Before 2026-10-26 no 3D contact reached
   scripts at all; only Box2D's `ContactListener2D` called the hooks.
+- `JoltPhysics/JoltJoints` — the constraints behind `JointComponent` (fixed, hinge, slider, spring,
+  distance), owned by `PhysicsScene`. `SimulateStep` calls `Sync`, which makes missing joints, remakes
+  one whose type, bodies, anchors or axis changed and applies limit, motor and spring changes to the
+  live one, so the editor and C# only write the component. Invariant: whatever destroys a Jolt body
+  calls `RemoveBody` first (constraints hold raw body pointers); `Scene::DestroyEntity` destroys the
+  entity's 3D body for this. Jointed pairs skip collision through `JoltContactListener::IgnoredPairs`.
 - `PhysicsLayer` / `PhysicsLayerManager` — collision filtering.
 - `SceneQueries.h` — raycasts, shape casts, overlaps. Every query struct carries `ExcludedEntities`, a
   `LayerMask` (bit N = the project's physics layer at index N, which is the body's Jolt object layer;

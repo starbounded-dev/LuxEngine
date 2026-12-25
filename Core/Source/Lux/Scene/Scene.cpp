@@ -629,6 +629,11 @@ namespace Lux {
 		m_ParticleStates.erase(entity.GetUUID());
 		if (m_PhysicsScene2D)
 			m_PhysicsScene2D->DestroyBody(entity.GetUUID());
+		if (m_PhysicsScene)
+		{
+			m_PhysicsScene->DestroyBody(entity);
+			m_PhysicsScene->DestroyCharacterController(entity);
+		}
 		m_EntityMap.erase(entity.GetUUID());
 		m_Registry.destroy(entity);
 	}
@@ -1800,7 +1805,7 @@ namespace Lux {
 	Entity Scene::DuplicateEntity(Entity entity)
 	{
 		using DuplicateComponents =
-			ComponentGroup<TransformComponent, SpriteRendererComponent, SpriteAnimatorComponent, PolygonCollider2DComponent, CapsuleCollider2DComponent, EdgeCollider2DComponent, Joint2DComponent, TilemapComponent, TerrainComponent, CircleRendererComponent, CameraComponent, ScriptComponent,
+			ComponentGroup<TransformComponent, SpriteRendererComponent, SpriteAnimatorComponent, PolygonCollider2DComponent, CapsuleCollider2DComponent, EdgeCollider2DComponent, Joint2DComponent, JointComponent, TilemapComponent, TerrainComponent, CircleRendererComponent, CameraComponent, ScriptComponent,
 			NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 			RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 			MeshComponent, MeshTagComponent, PrefabComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
@@ -1890,7 +1895,7 @@ namespace Lux {
 	}
 
 	using PrefabInstantiationComponents =
-		ComponentGroup<TransformComponent, SpriteRendererComponent, SpriteAnimatorComponent, PolygonCollider2DComponent, CapsuleCollider2DComponent, EdgeCollider2DComponent, Joint2DComponent, TilemapComponent, TerrainComponent, CircleRendererComponent, CameraComponent, ScriptComponent,
+		ComponentGroup<TransformComponent, SpriteRendererComponent, SpriteAnimatorComponent, PolygonCollider2DComponent, CapsuleCollider2DComponent, EdgeCollider2DComponent, Joint2DComponent, JointComponent, TilemapComponent, TerrainComponent, CircleRendererComponent, CameraComponent, ScriptComponent,
 		NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 		RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 		MeshComponent, MeshTagComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
@@ -1988,6 +1993,17 @@ namespace Lux {
 					joint.ConnectedEntity = 0;
 				}
 			}
+			if (destination && destination.HasComponent<JointComponent>())
+			{
+				auto& joint = destination.GetComponent<JointComponent>();
+				if (const auto it = entityMap.find(joint.ConnectedEntity); it != entityMap.end())
+					joint.ConnectedEntity = it->second;
+				else if (clearExternal && joint.ConnectedEntity != 0)
+				{
+					LUX_CORE_WARN_TAG("Physics", "Joint on cloned entity {} was connected outside the prefab hierarchy; it is joined to the world now", static_cast<uint64_t>(destinationID));
+					joint.ConnectedEntity = 0;
+				}
+			}
 			if (!destination || !destination.HasComponent<AudioListenerComponent>())
 				continue;
 			auto& listener = destination.GetComponent<AudioListenerComponent>();
@@ -2075,7 +2091,7 @@ namespace Lux {
 		// are deliberately excluded so the link and hierarchy survive a revert/apply). Reconcile,
 		// not copy: destination-only components are removed so it matches source exactly.
 		using PrefabSyncComponents =
-			ComponentGroup<TransformComponent, SpriteRendererComponent, SpriteAnimatorComponent, PolygonCollider2DComponent, CapsuleCollider2DComponent, EdgeCollider2DComponent, Joint2DComponent, TilemapComponent, TerrainComponent, CircleRendererComponent, CameraComponent, ScriptComponent,
+			ComponentGroup<TransformComponent, SpriteRendererComponent, SpriteAnimatorComponent, PolygonCollider2DComponent, CapsuleCollider2DComponent, EdgeCollider2DComponent, Joint2DComponent, JointComponent, TilemapComponent, TerrainComponent, CircleRendererComponent, CameraComponent, ScriptComponent,
 			NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 			RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 			MeshComponent, MeshTagComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
@@ -5285,6 +5301,11 @@ namespace Lux {
 
 	template<>
 	void Scene::OnComponentAdded<EdgeCollider2DComponent>(Entity entity, EdgeCollider2DComponent& component)
+	{
+	}
+
+	template<>
+	void Scene::OnComponentAdded<JointComponent>(Entity entity, JointComponent& component)
 	{
 	}
 

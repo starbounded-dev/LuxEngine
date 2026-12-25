@@ -2400,6 +2400,7 @@ namespace Lux {
 				const bool canAddEdgeCollider2D = canAddComponent.template operator()<EdgeCollider2DComponent>();
 				const bool canAddJoint2D = canAddComponent.template operator()<Joint2DComponent>();
 				const bool canAddRigidBody = canAddComponent.template operator()<RigidBodyComponent>();
+				const bool canAddJoint = canAddComponent.template operator()<JointComponent>();
 				const bool canAddCharacterController = canAddComponent.template operator()<CharacterControllerComponent>();
 				const bool canAddCompoundCollider = canAddComponent.template operator()<CompoundColliderComponent>();
 				const bool canAddBoxCollider = canAddComponent.template operator()<BoxColliderComponent>();
@@ -2745,7 +2746,7 @@ namespace Lux {
 					});
 				}
 
-				if (canAddRigidBody || canAddCharacterController || canAddCompoundCollider || canAddBoxCollider || canAddSphereCollider || canAddCapsuleCollider || canAddMeshCollider)
+				if (canAddRigidBody || canAddJoint || canAddCharacterController || canAddCompoundCollider || canAddBoxCollider || canAddSphereCollider || canAddCapsuleCollider || canAddMeshCollider)
 					addCategoryHeader("Physics");
 
 				if (canAddRigidBody)
@@ -2757,6 +2758,19 @@ namespace Lux {
 							Entity entity = m_Context->GetEntityByUUID(entityID);
 							if (entity && !entity.HasComponent<RigidBodyComponent>())
 								entity.AddComponent<RigidBodyComponent>();
+						}
+					});
+				}
+
+				if (canAddJoint)
+				{
+					addComponentRow("Joint", EditorResources::RigidBodyIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<JointComponent>())
+								entity.AddComponent<JointComponent>();
 						}
 					});
 				}
@@ -3168,6 +3182,7 @@ namespace Lux {
 						row.operator()<ReflectionProbeComponent>("ReflectionProbeComponent", "Reflection Probe");
 						row.operator()<DecalComponent>("DecalComponent", "Decal");
 						row.operator()<RigidBodyComponent>("RigidBodyComponent", "Rigid Body");
+						row.operator()<JointComponent>("JointComponent", "Joint");
 						row.operator()<CharacterControllerComponent>("CharacterControllerComponent", "Character Controller");
 						row.operator()<CompoundColliderComponent>("CompoundColliderComponent", "Compound Collider");
 						row.operator()<BoxColliderComponent>("BoxColliderComponent", "Box Collider");
@@ -4174,6 +4189,147 @@ namespace Lux {
 					{
 						component.RestitutionThreshold = firstComponent.RestitutionThreshold;
 					});
+				}
+
+				ImGuiEx::EndPropertyGrid();
+			});
+
+		DrawComponentSection<JointComponent>(m_Context, entityIDs, "Joint", EditorResources::RigidBodyIcon,
+			[this](JointComponent& firstComponent, const std::vector<UUID>& selectedEntities, bool)
+			{
+				ImGuiEx::BeginPropertyGrid();
+				const char* types[] = { "Fixed", "Hinge", "Slider", "Spring", "Distance" };
+				int32_t type = static_cast<int32_t>(firstComponent.JointType);
+				if (ImGuiEx::PropertyDropdown("Type", types, 5, &type))
+				{
+					firstComponent.JointType = static_cast<JointComponent::Type>(type);
+					ApplyToSelection<JointComponent>(m_Context, selectedEntities, [&firstComponent](JointComponent& component, Entity)
+					{
+						component.JointType = firstComponent.JointType;
+					});
+				}
+
+				if (ImGuiEx::PropertyEntityReference("Connected Body", firstComponent.ConnectedEntity, m_Context, "The entity with a 3D collider this one is joined to. Empty joins this body to the world."))
+				{
+					ApplyToSelection<JointComponent>(m_Context, selectedEntities, [&firstComponent](JointComponent& component, Entity)
+					{
+						component.ConnectedEntity = firstComponent.ConnectedEntity;
+					});
+				}
+
+				const bool isHinge = firstComponent.JointType == JointComponent::Type::Hinge;
+				const bool isSlider = firstComponent.JointType == JointComponent::Type::Slider;
+				const bool isSpring = firstComponent.JointType == JointComponent::Type::Spring;
+				const bool isLength = isSpring || firstComponent.JointType == JointComponent::Type::Distance;
+
+				if (ImGuiEx::Property("Anchor", firstComponent.Anchor, 0.01f, 0.0f, 0.0f, "On this body, in its local space."))
+				{
+					ApplyToSelection<JointComponent>(m_Context, selectedEntities, [&firstComponent](JointComponent& component, Entity)
+					{
+						component.Anchor = firstComponent.Anchor;
+					});
+				}
+				if (isLength && ImGuiEx::Property("Connected Anchor", firstComponent.ConnectedAnchor, 0.01f, 0.0f, 0.0f, "On the connected body (local), or a world point when there is none."))
+				{
+					ApplyToSelection<JointComponent>(m_Context, selectedEntities, [&firstComponent](JointComponent& component, Entity)
+					{
+						component.ConnectedAnchor = firstComponent.ConnectedAnchor;
+					});
+				}
+				if ((isHinge || isSlider) && ImGuiEx::Property("Axis", firstComponent.Axis, 0.01f, 0.0f, 0.0f, "What the hinge turns around or the slider moves along, in this body's local space."))
+				{
+					ApplyToSelection<JointComponent>(m_Context, selectedEntities, [&firstComponent](JointComponent& component, Entity)
+					{
+						component.Axis = firstComponent.Axis;
+					});
+				}
+				if (ImGuiEx::Property("Collide Connected", firstComponent.CollideConnected))
+				{
+					ApplyToSelection<JointComponent>(m_Context, selectedEntities, [&firstComponent](JointComponent& component, Entity)
+					{
+						component.CollideConnected = firstComponent.CollideConnected;
+					});
+				}
+
+				if (isHinge || isSlider)
+				{
+				if (ImGuiEx::Property("Limit", firstComponent.EnableLimit, isHinge ? "Degrees from the starting pose." : "Meters from the starting pose."))
+				{
+					ApplyToSelection<JointComponent>(m_Context, selectedEntities, [&firstComponent](JointComponent& component, Entity)
+					{
+						component.EnableLimit = firstComponent.EnableLimit;
+					});
+				}
+				if (firstComponent.EnableLimit && ImGuiEx::Property("Lower Limit", firstComponent.LowerLimit, 0.5f))
+				{
+					ApplyToSelection<JointComponent>(m_Context, selectedEntities, [&firstComponent](JointComponent& component, Entity)
+					{
+						component.LowerLimit = firstComponent.LowerLimit;
+					});
+				}
+				if (firstComponent.EnableLimit && ImGuiEx::Property("Upper Limit", firstComponent.UpperLimit, 0.5f))
+				{
+					ApplyToSelection<JointComponent>(m_Context, selectedEntities, [&firstComponent](JointComponent& component, Entity)
+					{
+						component.UpperLimit = firstComponent.UpperLimit;
+					});
+				}
+				if (ImGuiEx::Property("Motor", firstComponent.EnableMotor))
+				{
+					ApplyToSelection<JointComponent>(m_Context, selectedEntities, [&firstComponent](JointComponent& component, Entity)
+					{
+						component.EnableMotor = firstComponent.EnableMotor;
+					});
+				}
+				if (firstComponent.EnableMotor && ImGuiEx::Property("Motor Speed", firstComponent.MotorSpeed, 0.5f, 0.0f, 0.0f, isHinge ? "Degrees per second." : "Meters per second."))
+				{
+					ApplyToSelection<JointComponent>(m_Context, selectedEntities, [&firstComponent](JointComponent& component, Entity)
+					{
+						component.MotorSpeed = firstComponent.MotorSpeed;
+					});
+				}
+				if (firstComponent.EnableMotor && ImGuiEx::Property("Motor Force", firstComponent.MaxMotorForce, 1.0f, 0.0f, 1000000.0f, isHinge ? "The most torque the motor uses, in N*m." : "The most force the motor uses, in N."))
+				{
+					ApplyToSelection<JointComponent>(m_Context, selectedEntities, [&firstComponent](JointComponent& component, Entity)
+					{
+						component.MaxMotorForce = firstComponent.MaxMotorForce;
+					});
+				}
+				}
+
+				if (isLength)
+				{
+				if (ImGuiEx::Property("Auto Length", firstComponent.AutoLength, "Use the distance between the anchors at the start."))
+				{
+					ApplyToSelection<JointComponent>(m_Context, selectedEntities, [&firstComponent](JointComponent& component, Entity)
+					{
+						component.AutoLength = firstComponent.AutoLength;
+					});
+				}
+				if (!firstComponent.AutoLength && ImGuiEx::Property("Length", firstComponent.Length, 0.01f, 0.0f, 100000.0f))
+				{
+					ApplyToSelection<JointComponent>(m_Context, selectedEntities, [&firstComponent](JointComponent& component, Entity)
+					{
+						component.Length = firstComponent.Length;
+					});
+				}
+				}
+				if (isSpring)
+				{
+				if (ImGuiEx::Property("Stiffness", firstComponent.Stiffness, 1.0f, 0.0f, 1000000.0f, "N/m."))
+				{
+					ApplyToSelection<JointComponent>(m_Context, selectedEntities, [&firstComponent](JointComponent& component, Entity)
+					{
+						component.Stiffness = firstComponent.Stiffness;
+					});
+				}
+				if (ImGuiEx::Property("Damping", firstComponent.Damping, 0.1f, 0.0f, 100000.0f))
+				{
+					ApplyToSelection<JointComponent>(m_Context, selectedEntities, [&firstComponent](JointComponent& component, Entity)
+					{
+						component.Damping = firstComponent.Damping;
+					});
+				}
 				}
 
 				ImGuiEx::EndPropertyGrid();
