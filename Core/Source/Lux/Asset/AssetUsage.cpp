@@ -83,6 +83,7 @@ namespace Lux::AssetUsage
 				case AssetType::Font:
 				case AssetType::MeshSource:
 				case AssetType::ScriptFile:
+				case AssetType::Terrain: // binary; searched separately, never rewritten
 					return false;
 				default:
 					return true;
@@ -207,7 +208,10 @@ namespace Lux::AssetUsage
 			const bool yaml = IsYamlFile(file);
 			const bool script = file.extension() == ".cs";
 			const bool model = textures && IsModelFile(file);
-			if (!yaml && !script && !model)
+			// A terrain stores its layer textures' paths in a binary file.
+			// shortcut: a rename does not rewrite them, rewrite the terrain's header if that bites.
+			const bool terrain = textures && file.extension() == ".lterrain";
+			if (!yaml && !script && !model && !terrain)
 				return;
 
 			const std::string own = file.lexically_relative(assetDirectory).generic_string();
@@ -222,6 +226,8 @@ namespace Lux::AssetUsage
 					return Uses(text, target);
 				if (target.Path.empty())
 					return false;
+				if (terrain)
+					return text.find(target.Path) != std::string::npos;
 				if (script) // C# names an asset by its Assets-relative path.
 					return text.find('"' + target.Path + '"') != std::string::npos;
 				const AssetType type = AssetExtensions::GetAssetTypeFromPath(target.Path);
