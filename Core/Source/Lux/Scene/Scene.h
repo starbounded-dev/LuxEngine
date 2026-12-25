@@ -93,6 +93,8 @@ namespace Lux {
 		// moves, and a G-buffer guided filter hides the noise until a pixel has enough samples of its own. A still view converges to the
 		// same image as with this off. Perspective cameras; debug, diff and the experimental modes trace every pixel.
 		bool PathTracerFast = true;
+		// The fast mode's first filter pass reads 12 pixels instead of 24: cheaper, a little more noise until a view settles.
+		bool PathTracerFasterFilter = false;
 		// ReSTIR DI: the path tracer takes its first-hit direct light from reservoir-resampled light samples (RayTracing: ReSTIRDI.glsl) instead of one fresh sample. Biased (1/M normalisation); off by default and for reference renders. Traces from pixel centres (no sub-pixel jitter).
 		bool PathTracerReSTIRDI = false;
 		// Pick the light for next-event estimation by its expected irradiance (RayTracing/PathTraceLights.h) instead of uniformly. Unbiased; fewer noisy pixels with many lights of different power.
@@ -176,6 +178,7 @@ namespace Lux {
 		static void ForEachField(F&& f)
 		{
 			f("PathTracerFast", &SceneRayTracingSettings::PathTracerFast, 0.0f, 1.0f);
+			f("PathTracerFasterFilter", &SceneRayTracingSettings::PathTracerFasterFilter, 0.0f, 1.0f);
 			f("PathTracerReSTIRDI", &SceneRayTracingSettings::PathTracerReSTIRDI, 0.0f, 1.0f);
 			f("PathTracerPowerLightSampling", &SceneRayTracingSettings::PathTracerPowerLightSampling, 0.0f, 1.0f);
 			f("PathTracerSampleEmissiveMeshes", &SceneRayTracingSettings::PathTracerSampleEmissiveMeshes, 0.0f, 1.0f);

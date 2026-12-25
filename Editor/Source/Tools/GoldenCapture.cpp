@@ -110,6 +110,7 @@ namespace Lux {
 			{ "PTPaused", &SceneRendererOptions::PathTracerPaused },
 			{ "PTRayReconstruction", &SceneRendererOptions::PathTracerReconstruction },
 			{ "PTFast", &SceneRendererOptions::PathTracerFast },
+			{ "PTFasterFilter", &SceneRendererOptions::PathTracerFasterFilter },
 			{ "PTCache", &SceneRendererOptions::PathTracerRadianceCache },
 			{ "PathTracerFurnace", &SceneRendererOptions::PathTracerUniformEnvironment },
 			{ "PathTracerDiff", &SceneRendererOptions::PathTracerDiffHeatmap },

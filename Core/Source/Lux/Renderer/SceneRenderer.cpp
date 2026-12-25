@@ -4839,10 +4839,10 @@ namespace Lux {
 			{ { objectIndexes, AccessKind::StorageRead }, { visibleObjectIndexes, AccessKind::StorageWrite }, { indirectDrawCommands, AccessKind::StorageReadWrite } });
 
 		// PreIntegration's visibility pyramid is consumed only by SSR — skip the
-		// whole pass (and its per-mip dispatches) when SSR is off. The vector stays
+		// whole pass (and its per-mip dispatches) when SSR is off or the path tracer replaces it. The vector stays
 		// in scope because the SSR node below appends it as a read dependency.
 		std::vector<RenderGraph::ResourceHandle> preIntegrationOutputs;
-		if (SSRActive())
+		if (SSRActive() && !PathTracerCoversRaster())
 		{
 			preIntegrationOutputs.push_back(m_PreIntegrationVisibilityTexture.Texture ? addTexture("PreIntegration Visibility", m_PreIntegrationVisibilityTexture.Texture->GetImage()) : RenderGraph::InvalidResource);
 			addPass("PreIntegration", hzbOutputs, preIntegrationOutputs, RenderGraph::PassFlags::Compute, makeExecute(&SceneRenderer::PreIntegration));
@@ -10097,6 +10097,9 @@ namespace Lux {
 		const glm::uvec2 depthSize = m_PreDepthPass->GetDepthOutput()->GetSize();
 		for (const bool farPyramid : { false, true })
 		{
+		// Only GTAO and SSR read the near pyramid, and both skip a frame the path tracer replaces. Culling needs the far one.
+		if (!farPyramid && PathTracerCoversRaster())
+			continue;
 		const std::vector<Ref<Material>>& materials = farPyramid ? m_HZBFarMaterials : m_HZBMaterials;
 		if (depthSize.x > 0 && depthSize.y > 0)
 		{

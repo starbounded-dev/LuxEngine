@@ -933,6 +933,7 @@ namespace Lux {
 			&& adaptiveThreshold == 0.0f && projection[3][3] != 1.0f;
 		const bool glass = m_Options.PathTracerGlass && instanceSnapshot->HasGlass();
 		const bool radianceCache = m_Options.PathTracerRadianceCache;
+		const uint32_t fasterFilter = m_Options.PathTracerFasterFilter ? 1u : 0u;
 		auto fast = wantsFast ? EnsurePathTraceFast() : Ref<PathTraceFast>{};
 		if (fast)
 		{
@@ -1204,7 +1205,7 @@ namespace Lux {
 					Renderer::RT_DispatchCompute(*cb, *fast->Guides, glm::uvec3((width + 7u) / 8u, (height + 7u) / 8u, 1u), Buffer(&guides, sizeof(guides)));
 					for (uint32_t i = 0; i < PathTraceFast::Iterations; i++)
 					{
-						const glm::uvec4 resolve(PathTraceFast::Steps[i], i == 0u, i + 1u == PathTraceFast::Iterations, 0u);
+						const glm::uvec4 resolve(PathTraceFast::Steps[i], i == 0u, i + 1u == PathTraceFast::Iterations, fasterFilter);
 						fast->Resolve[i]->Prepare();
 						Renderer::RT_DispatchCompute(*cb, *fast->Resolve[i], glm::uvec3((width + 7u) / 8u, (height + 7u) / 8u, 1u), Buffer(&resolve, sizeof(resolve)));
 					}
