@@ -3,6 +3,7 @@
 
 #include "EditorLayer.h"
 #include "Tools/ImportSettingsSelfTest.h"
+#include "Tools/TextureLibrary.h" // HttpGet and the JSON reader
 #include "ProcessUsage.h"
 #include "EditorChrome.h"
 #include "Lux/Renderer/SceneProbes.h"
@@ -564,6 +565,10 @@ namespace Lux {
 		// Startup smoke check, in every config (Dist included): reaching OnAttach means Renderer::Init
 		// accepted its shaders (a refused pack VERIFY-fails before this). The report is written 30 frames
 		// later (OnUpdate), once an open project's material graphs had their update. run_dist_editor_start.py.
+#ifndef LUX_DIST
+		if (FileSystem::HasEnvironmentVariable("LUX_PANELS_SELFTEST"))
+			m_PanelSmokeReport = FileSystem::GetEnvironmentVariable("LUX_PANELS_SELFTEST");
+#endif
 		if (FileSystem::HasEnvironmentVariable("LUX_STARTUP_SELFTEST"))
 		{
 			m_StartupTestReport = FileSystem::GetEnvironmentVariable("LUX_STARTUP_SELFTEST");
@@ -1234,6 +1239,9 @@ namespace Lux {
 
 		// Like Blender: the splash shows over whatever loaded at startup. With no project it shows
 		// regardless of the preference.
+		// An isolated user directory means a test run: no network.
+		if (m_UserPreferences && m_UserPreferences->CheckForUpdates && !FileSystem::HasEnvironmentVariable("LUX_USER_DATA_DIR"))
+			CheckForNewRelease();
 		if (m_SplashScreen && m_UserPreferences && m_UserPreferences->ShowSplashScreen)
 			m_SplashScreen->Open();
 
@@ -1637,6 +1645,10 @@ namespace Lux {
 
 			m_Workspaces->SetEnabled(Project::GetActive() != nullptr);
 			m_Workspaces->DrawPopups();
+			DrawNewRelease();
+#ifndef LUX_DIST
+			DrivePanelSmoke();
+#endif
 			if (io.ConfigFlags & ImGuiConfigFlags_DockingEnable)
 			{
 				const ImGuiID dockspace = ImGui::GetID("MyDockSpace");
@@ -5572,6 +5584,94 @@ namespace Lux {
 		return true;
 	}
 
+	void EditorLayer::CheckForNewRelease()
+	{
+		m_NewRelease = std::make_shared<Release>();
+		std::thread([release = m_NewRelease]()
+		{
+			std::vector<uint8_t> bytes;
+			std::string error;
+			TextureLibrary::Json json;
+			// Offline, no release yet or a private repository: stay silent.
+			if (!TextureLibrary::HttpGet("https://api.github.com/repos/starbounded-dev/LuxEngine/releases/latest", bytes, error))
+				return;
+			const std::string text(bytes.begin(), bytes.end());
+			if (!TextureLibrary::JsonParser(text).Parse(json))
+				return;
+			const auto number = [](const std::string& tag)
+			{
+				int year = 0, release = 0;
+				const size_t digit = tag.find_first_of("0123456789");
+				if (digit != std::string::npos)
+					std::sscanf(tag.c_str() + digit, "%d.%d", &year, &release);
+				return std::pair(year, release);
+			};
+			if (number(json.Text("tag_name")) <= number(LUX_VERSION_SERIES))
+				return;
+			release->Version = json.Text("tag_name");
+			release->Notes = json.Text("body");
+			release->Url = json.Text("html_url");
+			release->Done = true;
+		}).detach();
+	}
+
+	void EditorLayer::DrawNewRelease()
+	{
+		if (!m_NewRelease || !m_NewRelease->Done)
+			return;
+		bool open = true;
+		ImGui::SetNextWindowSize(ImVec2(480.0f, 320.0f), ImGuiCond_Appearing);
+		if (ImGui::Begin("A newer version is available", &open, ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings))
+		{
+			ImGui::Text("%s is out. You have %s.", m_NewRelease->Version.c_str(), LUX_VERSION);
+			if (m_NewRelease->Url.starts_with("https://"))
+				ImGui::TextLinkOpenURL("Open the release page", m_NewRelease->Url.c_str());
+			ImGui::Separator();
+			ImGui::PushTextWrapPos(0.0f);
+			ImGui::TextUnformatted(m_NewRelease->Notes.c_str());
+			ImGui::PopTextWrapPos();
+		}
+		ImGui::End();
+		if (!open)
+			m_NewRelease.reset();
+	}
+
+#ifndef LUX_DIST
+	// "Open every panel": each panel is opened and focused, then every default workspace is shown.
+	// ImGui mistakes print [imgui-error], which tests/editor/run_panel_smoke.py fails on.
+	void EditorLayer::DrivePanelSmoke()
+	{
+		if (m_PanelSmokeReport.empty() || m_StartupSplash || !Project::GetActive())
+			return;
+		ImGui::GetCurrentContext()->DebugLogFlags |= ImGuiDebugLogFlags_OutputToTTY;
+
+		std::vector<PanelData*> panels;
+		for (PanelCategory category : { PanelCategory::Edit, PanelCategory::View })
+			for (auto& [id, panel] : m_PanelManager->GetPanels(category))
+				panels.push_back(&panel);
+
+		const uint32_t frame = m_PanelSmokeFrame++;
+		constexpr uint32_t framesEach = 3;
+		if (frame % framesEach != 0)
+			return;
+		const size_t step = frame / framesEach;
+		if (step < panels.size())
+		{
+			m_PanelManager->SetOpen(Hash::GenerateFNVHash(panels[step]->ID), true);
+			ImGui::SetWindowFocus(panels[step]->GetWindowName());
+		}
+		else if (!m_Workspaces->RequestShortcut(++m_PanelSmokeLayout))
+		{
+			const std::string report = m_PanelSmokeLayout > 1 ? "PASS\n" : "FAIL\nno workspace to switch to\n";
+			LUX_CORE_INFO_TAG("Editor", "Panel smoke: {} panels, {} workspaces", panels.size(), m_PanelSmokeLayout - 1);
+			if (!FileSystem::WriteFileAtomically(m_PanelSmokeReport, report))
+				LUX_CORE_ERROR_TAG("Editor", "Cannot publish the panel smoke report");
+			m_PanelSmokeReport.clear();
+			Application::Get().QueueEvent([]() { Application::Get().DispatchEvent<WindowCloseEvent, true>(); });
+		}
+	}
+#endif
+
 	bool EditorLayer::CreateProject(const std::string& name, const std::filesystem::path& location, const std::string& scriptClass, bool twoD)
 	{
 		std::string templateText, scriptSource, scriptError;
@@ -5627,6 +5727,11 @@ namespace Lux {
 
 		if (!WriteScriptProject(assetDirectory / "Scripts" / (name + ".csproj"), name))
 			return false;
+
+		// What the editor rebuilds. A project made inside an existing folder keeps its own .gitignore.
+		if (const auto ignorePath = projectDirectory / ".gitignore"; !FileSystem::Exists(ignorePath)
+			&& !FileSystem::WriteFileAtomically(ignorePath, std::string("Cache/\nAssets/Cache/\nAssets/Scripts/Binaries/\nAssets/Scripts/obj/\n*-Windows-x86_64/\n*-Linux-x86_64/\n")))
+			LUX_CORE_WARN_TAG("Project", "Could not write '{}'", ignorePath.string());
 
 		ProjectSerializer serializer(project);
 		if (!serializer.Serialize(projectFilePath))

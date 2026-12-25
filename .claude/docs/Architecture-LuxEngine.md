@@ -545,7 +545,7 @@ Structurally:
 - **Material graphs** (`Renderer/MaterialGraph/`). A `MaterialAsset` may own a `MaterialGraph`
   (nodes, links, comments; stored in the `.lmat` under `Graph:`), whose `Compile()` emits the body
   of a GLSL surface function and the parameter layout. All of a project's graphs are compiled
-  into the two surface shaders (`GBuffer_Static`, `HazelPBR_Transparent`), not into per-graph
+  into the two surface shaders (`GBuffer_Static`, `LuxPBR_Transparent`), not into per-graph
   pipelines, so graph materials stay in the single GPU-driven pipeline. `MaterialGraphRegistry`
   (editor only, main thread, `Update` every frame from `EditorLayer::OnUpdate`) collects the
   graph-owning materials (`Register` is called by the serializer and may run on the asset worker),

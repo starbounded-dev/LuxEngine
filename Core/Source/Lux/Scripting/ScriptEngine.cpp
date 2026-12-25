@@ -187,7 +187,8 @@ namespace Lux {
 	{
 		AudioScriptBindings::Shutdown();
 		ScriptGlue::ShutdownInput();
-		m_ManagedObjects.Clear();
+		m_ManagedObjects.clear();
+		m_LiveInstances = 0;
 
 		for (auto& [scriptID, scriptMetadata] : m_ScriptMetadata)
 		{
@@ -326,7 +327,8 @@ namespace Lux {
 		ScriptGlue::ShutdownInput();
 
 		// Drop all live handles + metadata before unloading the context; any survivor pins it.
-		m_ManagedObjects.Clear();
+		m_ManagedObjects.clear();
+		m_LiveInstances = 0;
 
 		for (auto& [scriptID, scriptMetadata] : m_ScriptMetadata)
 		{

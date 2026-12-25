@@ -1138,6 +1138,7 @@ namespace Lux {
 				scriptEngine.DestroyInstance(entityID, m_ScriptStorage);
 			}
 			m_ScriptInstances.clear();
+			scriptEngine.ReleaseInstances();
 			m_PendingScriptCreates.clear();
 			AudioScriptBindings::Reset();
 			ScriptGlue::ResetInput();

@@ -242,6 +242,8 @@ namespace Lux {
 				m_UserPreferences->ShowSplashScreen = showSplashScreen;
 				SaveUserPreferences();
 			}
+			if (ImGuiEx::Property("Check for Updates", m_UserPreferences->CheckForUpdates))
+				SaveUserPreferences();
 		}
 
 			// Simple UX = the minimal default layout; unchecking it switches to the fuller Advanced

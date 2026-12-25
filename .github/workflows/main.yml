@@ -416,6 +416,12 @@ jobs:
         run: |
           foreach ($sample in 'CoinRun', 'PixelHop', 'SoundTour') { dotnet build "Editor/Samples/$sample/Assets/Scripts/$sample.csproj" -c Dist --nologo -v:q; if ($LASTEXITCODE -ne 0) { throw "$sample scripts did not build" } }
 
+      # Every exported game carries these files; raise the budget only on purpose.
+      - name: Check the player size budget
+        if: matrix.configuration == 'Dist'
+        working-directory: ${{env.GITHUB_WORKSPACE}}
+        run: python scripts/ci/check_size.py bin/Dist-windows-x86_64/Lux-Runtime 120
+
       - name: 'Package: editor artifact'
         if: matrix.configuration == 'Dist'
         working-directory: ${{env.GITHUB_WORKSPACE}}
