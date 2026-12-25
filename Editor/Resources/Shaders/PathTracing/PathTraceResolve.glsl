@@ -22,7 +22,7 @@ layout(set = 1, binding = 220) uniform texture2D u_PTFReflectance;
 
 layout(push_constant) uniform PathTraceResolvePush
 {
-	uvec4 StepFirstLast; // x: distance between taps, y: first iteration, z: last iteration
+	uvec4 StepFirstLast; // x: distance between taps, y: first iteration, z: last iteration, w: faster filter
 } u_Push;
 
 // From here on the filter fades out; at the second count a pixel shows only its own samples.
@@ -73,6 +73,8 @@ void main()
 		// The noise left in a mean falls with the square root of its sample count.
 		const float sigma = 6.0 * (ownLum + 0.02) / sqrt(max(centre.a, 1.0));
 		const int radius = first && centre.a < 4.0 ? 3 : (centre.a < PTF_FADE_START ? 2 : 1);
+		// The faster filter reads a diamond of 12 pixels instead of the first pass's 5x5, its most expensive part.
+		const bool sparse = first && radius == 2 && u_Push.StepFirstLast.w != 0u;
 		vec3 sum = vec3(0.0);
 		float weightSum = 0.0;
 		// Limit an isolated bright neighbour before it spreads to an entire block.
@@ -83,7 +85,7 @@ void main()
 		{
 			for (int x = -radius; x <= radius; x++)
 			{
-				if (x == 0 && y == 0)
+				if ((x == 0 && y == 0) || (sparse && abs(x) + abs(y) > 2))
 					continue;
 				const ivec2 q = pixel + ivec2(x, y) * int(u_Push.StepFirstLast.x);
 				if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size)))
