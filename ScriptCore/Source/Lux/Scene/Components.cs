@@ -101,6 +101,20 @@ namespace Lux
 			set => InternalCalls.SpriteRendererComponent_SetSpriteIndex(Entity.ID, value);
 		}
 
+		/// <summary>Mirrors the image left to right about its pivot. Colliders are not affected.</summary>
+		public bool FlipX
+		{
+			get => InternalCalls.SpriteRendererComponent_GetFlipX(Entity.ID);
+			set => InternalCalls.SpriteRendererComponent_SetFlipX(Entity.ID, value);
+		}
+
+		/// <summary>Mirrors the image top to bottom about its pivot. Colliders are not affected.</summary>
+		public bool FlipY
+		{
+			get => InternalCalls.SpriteRendererComponent_GetFlipY(Entity.ID);
+			set => InternalCalls.SpriteRendererComponent_SetFlipY(Entity.ID, value);
+		}
+
 		/// <summary>The sorting layer's name, as listed in Project Settings > 2D. Setting a name the project does not have logs a warning.</summary>
 		public string SortingLayer
 		{

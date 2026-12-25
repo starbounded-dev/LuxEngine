@@ -583,6 +583,10 @@ namespace Lux {
 	static void SpriteRendererComponent_SetTexture(uint64_t entityID, uint64_t h)   { GetEntity(entityID).GetComponent<SpriteRendererComponent>().Texture = h; }
 	static int32_t SpriteRendererComponent_GetSpriteIndex(uint64_t entityID)        { return GetEntity(entityID).GetComponent<SpriteRendererComponent>().SpriteIndex; }
 	static void SpriteRendererComponent_SetSpriteIndex(uint64_t entityID, int32_t v){ GetEntity(entityID).GetComponent<SpriteRendererComponent>().SpriteIndex = v; }
+	static Coral::Bool32 SpriteRendererComponent_GetFlipX(uint64_t entityID)         { return GetEntity(entityID).GetComponent<SpriteRendererComponent>().FlipX; }
+	static void SpriteRendererComponent_SetFlipX(uint64_t entityID, Coral::Bool32 v) { GetEntity(entityID).GetComponent<SpriteRendererComponent>().FlipX = v; }
+	static Coral::Bool32 SpriteRendererComponent_GetFlipY(uint64_t entityID)         { return GetEntity(entityID).GetComponent<SpriteRendererComponent>().FlipY; }
+	static void SpriteRendererComponent_SetFlipY(uint64_t entityID, Coral::Bool32 v) { GetEntity(entityID).GetComponent<SpriteRendererComponent>().FlipY = v; }
 	static int32_t SpriteRendererComponent_GetOrderInLayer(uint64_t entityID)       { return GetEntity(entityID).GetComponent<SpriteRendererComponent>().OrderInLayer; }
 	static void SpriteRendererComponent_SetOrderInLayer(uint64_t entityID, int32_t v){ GetEntity(entityID).GetComponent<SpriteRendererComponent>().OrderInLayer = v; }
 
@@ -1602,6 +1606,10 @@ namespace Lux {
 		LUX_ADD_ENTITY_CALL(SpriteRendererComponent_SetTexture);
 		LUX_ADD_ENTITY_CALL(SpriteRendererComponent_GetSpriteIndex);
 		LUX_ADD_ENTITY_CALL(SpriteRendererComponent_SetSpriteIndex);
+		LUX_ADD_ENTITY_CALL(SpriteRendererComponent_GetFlipX);
+		LUX_ADD_ENTITY_CALL(SpriteRendererComponent_SetFlipX);
+		LUX_ADD_ENTITY_CALL(SpriteRendererComponent_GetFlipY);
+		LUX_ADD_ENTITY_CALL(SpriteRendererComponent_SetFlipY);
 		LUX_ADD_ENTITY_CALL(SpriteRendererComponent_GetOrderInLayer);
 		LUX_ADD_ENTITY_CALL(SpriteRendererComponent_SetOrderInLayer);
 		LUX_ADD_ENTITY_CALL(SpriteRendererComponent_GetSortingLayer);

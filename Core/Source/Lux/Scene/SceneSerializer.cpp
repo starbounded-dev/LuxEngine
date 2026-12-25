@@ -820,6 +820,10 @@ namespace Lux {
 				}
 				if (sprite.PointFilter)
 					out << Yaml::Key << "PointFilter" << Yaml::Value << true;
+				if (sprite.FlipX)
+					out << Yaml::Key << "FlipX" << Yaml::Value << true;
+				if (sprite.FlipY)
+					out << Yaml::Key << "FlipY" << Yaml::Value << true;
 				if (sprite.SortingLayer != 0)
 					out << Yaml::Key << "SortingLayer" << Yaml::Value << sprite.SortingLayer;
 				if (sprite.OrderInLayer != 0)
@@ -1758,6 +1762,8 @@ namespace Lux {
 					component.Sheet = AssetReference::ReadValue(sprite["Sheet"]);
 					component.SpriteIndex = sprite["SpriteIndex"].as<int32_t>(0);
 					component.PointFilter = sprite["PointFilter"].as<bool>(false);
+					component.FlipX = sprite["FlipX"].as<bool>(false);
+					component.FlipY = sprite["FlipY"].as<bool>(false);
 					component.SortingLayer = sprite["SortingLayer"].as<uint32_t>(0);
 					component.OrderInLayer = sprite["OrderInLayer"].as<int32_t>(0);
 				}

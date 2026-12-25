@@ -35,6 +35,7 @@
 #include "Lux/Editor/EditorToolHost.h"
 #include "Lux/Editor/PanelManager.h"
 #include "Lux/Renderer/SceneRenderer.h"
+#include "Tools/Collider2DTool.h"
 #include "Tools/GoldenCapture.h"
 #include "Viewport/Viewport.h"
 #include "Workspace/EditorWorkspaceManager.h"
@@ -122,6 +123,7 @@ namespace Lux
 		glm::vec3 m_PickRayOrigin{ 0.0f }, m_PickRayDirection{ 0.0f };
 		void AcceptTextureLibraryMaterial(Entity entity, std::optional<uint32_t> slot);
 		bool UpdateTilePainting();
+		void CreateDroppedSprite(AssetHandle handle, AssetType type);
 		// View and (unreversed) projection of the camera the viewport is rendering through.
 		void GetViewportCameraMatrices(glm::mat4& outView, glm::mat4& outProjection);
 		bool RayIntersectsEntity(Entity entity, const glm::vec3& rayOrigin, const glm::vec3& rayDirection, float& outDistance) const;
@@ -296,6 +298,7 @@ namespace Lux
 		// the panel and drives everything else about it.
 		Ref<AudioDebugPanel> m_AudioDebugPanel;
 		Ref<TilePalettePanel> m_TilePalettePanel;
+		Collider2DTool m_Collider2DTool;
 		Ref<ParticleEditorPanel> m_ParticleEditorPanel;
 		Ref<EditorConsolePanel> m_ConsolePanel;
 		// OnUpdate drives its per-frame render around the scene update.

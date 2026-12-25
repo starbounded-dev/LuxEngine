@@ -3192,7 +3192,8 @@ namespace Lux {
 				if (!sprite.Enabled || IsInactive(entity))
 					continue;
 				Ref<Texture2D> texture = AssetManager::GetAsset<Texture2D>(sprite.Texture);
-				const glm::mat4 worldTransform = GetWorldSpaceTransformMatrix(Entity{ entity, this });
+				glm::mat4 worldTransform = GetWorldSpaceTransformMatrix(Entity{ entity, this });
+				worldTransform = glm::scale(worldTransform, glm::vec3(sprite.FlipX ? -1.0f : 1.0f, sprite.FlipY ? -1.0f : 1.0f, 1.0f));
 				if (texture)
 					m_Renderer2D->DrawQuad(worldTransform, texture, sprite.TilingFactor, sprite.Color);
 				else
@@ -4117,13 +4118,10 @@ namespace Lux {
 					item.TilingFactor = 1.0f;
 					if (item.Texture)
 						sheet->GetFrameUV(frame, glm::ivec2(item.Texture->GetSize()), item.UV0, item.UV1);
-					const glm::vec2 size = sheet->GetFrameWorldSize(frame);
-					const glm::vec2 pivot = sheet->Frames[frame].Pivot;
-					item.Transform = item.Transform * glm::translate(glm::mat4(1.0f), glm::vec3((0.5f - pivot.x) * size.x, (0.5f - pivot.y) * size.y, 0.0f))
-						* glm::scale(glm::mat4(1.0f), glm::vec3(size, 1.0f));
 				}
 				else
 					item.Texture = AssetManager::GetAsset<Texture2D>(sprite.Texture);
+				item.Transform = GetSpriteQuadTransform(item.Transform, sprite);
 				item.Type = item.Texture ? Draw2DItem::Kind::TexturedQuad : Draw2DItem::Kind::Quad;
 				item.PointFilter = sprite.PointFilter;
 				const float depth = depthOf(item.Transform);
@@ -4377,12 +4375,31 @@ namespace Lux {
 			const auto& text = entity.GetComponent<TextComponent>();
 			return key(text.SortingLayer, text.OrderInLayer);
 		}
+		if (entity.HasComponent<TilemapComponent>())
+		{
+			const auto& tilemap = entity.GetComponent<TilemapComponent>();
+			return key(tilemap.SortingLayer, tilemap.OrderInLayer);
+		}
 		if (entity.HasComponent<ParticleSystemComponent>())
 		{
 			const auto& particles = entity.GetComponent<ParticleSystemComponent>();
 			return key(particles.SortingLayer, particles.OrderInLayer);
 		}
 		return 0;
+	}
+
+	glm::mat4 Scene::GetSpriteQuadTransform(const glm::mat4& world, const SpriteRendererComponent& sprite)
+	{
+		// Mirrored about the entity's origin, which is the frame's pivot.
+		glm::mat4 quad = glm::scale(world, glm::vec3(sprite.FlipX ? -1.0f : 1.0f, sprite.FlipY ? -1.0f : 1.0f, 1.0f));
+		if (const Ref<SpriteSheet> sheet = sprite.Sheet ? AssetManager::GetAsset<SpriteSheet>(sprite.Sheet) : nullptr; sheet && !sheet->Frames.empty())
+		{
+			const uint32_t frame = static_cast<uint32_t>(std::clamp<int32_t>(sprite.SpriteIndex, 0, static_cast<int32_t>(sheet->Frames.size()) - 1));
+			const glm::vec2 size = sheet->GetFrameWorldSize(frame);
+			const glm::vec2 pivot = sheet->Frames[frame].Pivot;
+			quad = glm::scale(glm::translate(quad, glm::vec3((0.5f - pivot.x) * size.x, (0.5f - pivot.y) * size.y, 0.0f)), glm::vec3(size, 1.0f));
+		}
+		return quad;
 	}
 
 	void Scene::SubmitRenderPacket(Ref<SceneRenderer> renderer, const FrameRenderPacket& packet) const

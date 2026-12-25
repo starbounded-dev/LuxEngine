@@ -41,6 +41,8 @@ namespace Lux
 			EndStroke();
 			m_Target = next;
 			m_Layer = 0;
+			// The click that selected the tilemap must not paint on it: a stroke needs a fresh press.
+			m_WasDown = true;
 		}
 	}
 

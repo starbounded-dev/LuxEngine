@@ -3446,6 +3446,22 @@ namespace Lux {
 					});
 				}
 
+				if (ImGuiEx::Property("Flip X", firstComponent.FlipX, "Mirrors the image left to right about its pivot. Colliders are not affected."))
+				{
+					ApplyToSelection<SpriteRendererComponent>(m_Context, selectedEntities, [&firstComponent](SpriteRendererComponent& component, Entity)
+					{
+						component.FlipX = firstComponent.FlipX;
+					});
+				}
+
+				if (ImGuiEx::Property("Flip Y", firstComponent.FlipY, "Mirrors the image top to bottom about its pivot."))
+				{
+					ApplyToSelection<SpriteRendererComponent>(m_Context, selectedEntities, [&firstComponent](SpriteRendererComponent& component, Entity)
+					{
+						component.FlipY = firstComponent.FlipY;
+					});
+				}
+
 				DrawSortingProperties(m_Context, firstComponent, selectedEntities);
 
 				ImGuiEx::EndPropertyGrid();
