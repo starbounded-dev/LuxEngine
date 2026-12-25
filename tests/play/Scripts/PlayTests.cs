@@ -399,6 +399,8 @@ namespace PlayTest
 	public class Hinge3D : Entity
 	{
 		int m_Steps;
+		float m_Turned;
+		bool m_Made;
 
 		void OnCreate()
 		{
@@ -409,14 +411,21 @@ namespace PlayTest
 
 		void OnFixedUpdate(float dt)
 		{
-			if (++m_Steps != (int)(1.0f / dt))
+			++m_Steps;
+			if (m_Steps == (int)(1.0f / dt))
+			{
+				JointComponent hinge = GetComponent<JointComponent>();
+				m_Turned = Rotation.Y;
+				m_Made = hinge.Type == JointType.Hinge && hinge.MotorSpeed == 30.0f && hinge.ConnectedEntity == null
+					&& m_Turned > 0.3f && m_Turned < 0.8f;
+				// Moves the body's centre of mass; the hinge has to keep holding the same point of the body.
+				GetComponent<BoxColliderComponent>().Offset = new Vector3(1.0f, 0.0f, 0.0f);
+			}
+			if (m_Steps != (int)(2.0f / dt))
 				return;
-			JointComponent joint = GetComponent<JointComponent>();
 			Vector3 p = Translation;
-			float turned = Rotation.Y;
-			Report.Result("Joint3D", joint.Type == JointType.Hinge && joint.MotorSpeed == 30.0f && joint.ConnectedEntity == null
-				&& turned > 0.3f && turned < 0.8f && Math.Abs(p.Y - 5.0f) < 0.05f,
-				$"after a second the hinge turned {turned:F2} rad (expected about 0.52) at y = {p.Y:F2}");
+			Report.Result("Joint3D", m_Made && Math.Abs(p.X) < 0.05f && Math.Abs(p.Y - 5.0f) < 0.05f && Math.Abs(p.Z - 140.0f) < 0.05f,
+				$"the hinge turned {m_Turned:F2} rad in a second (expected about 0.52); after its collider moved the body is at {p.X:F2}, {p.Y:F2}, {p.Z:F2}");
 		}
 	}
 }
