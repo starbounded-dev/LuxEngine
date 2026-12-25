@@ -4219,10 +4219,6 @@ namespace Lux {
 					item.TilingFactor = 1.0f;
 					if (item.Texture)
 						sheet->GetFrameUV(frame, glm::ivec2(item.Texture->GetSourceSize()), item.UV0, item.UV1);
-					const glm::vec2 size = sheet->GetFrameWorldSize(frame);
-					const glm::vec2 pivot = sheet->Frames[frame].Pivot;
-					item.Transform = item.Transform * glm::translate(glm::mat4(1.0f), glm::vec3((0.5f - pivot.x) * size.x, (0.5f - pivot.y) * size.y, 0.0f))
-						* glm::scale(glm::mat4(1.0f), glm::vec3(size, 1.0f));
 				}
 				else
 					item.Texture = AssetManager::GetAsset<Texture2D>(sprite.Texture);
