@@ -98,6 +98,12 @@ namespace Lux
 		m_Events.push_back(event);
 	}
 
+	JPH::ValidateResult JoltContactListener::OnContactValidate(const JPH::Body& a, const JPH::Body& b, JPH::RVec3Arg, const JPH::CollideShapeResult&)
+	{
+		const std::pair<uint32_t, uint32_t> pair = std::minmax(a.GetID().GetIndexAndSequenceNumber(), b.GetID().GetIndexAndSequenceNumber());
+		return IgnoredPairs.contains(pair) ? JPH::ValidateResult::RejectAllContactsForThisBodyPair : JPH::ValidateResult::AcceptAllContactsForThisBodyPair;
+	}
+
 	void JoltContactListener::OnContactAdded(const JPH::Body& a, const JPH::Body& b, const JPH::ContactManifold& manifold, JPH::ContactSettings& settings)
 	{
 		Capture(a, b, manifold, settings);

@@ -516,6 +516,38 @@ namespace Lux {
 		RigidBodyComponent(const RigidBodyComponent&) = default;
 	};
 
+	// Joins this entity's 3D body to another body, or to the world. Read while the physics runs, so changes take effect at the next step.
+	struct JointComponent
+	{
+		enum class Type { Fixed = 0, Hinge, Slider, Spring, Distance };
+
+		bool Enabled = true;
+		Type JointType = Type::Hinge;
+		UUID ConnectedEntity = 0;              // the other body; 0 joins this body to the world
+		glm::vec3 Anchor = { 0.0f, 0.0f, 0.0f };          // on this body, in its local space
+		glm::vec3 ConnectedAnchor = { 0.0f, 0.0f, 0.0f }; // Spring and Distance: on the other body (local), or a world point
+		glm::vec3 Axis = { 0.0f, 1.0f, 0.0f };            // Hinge and Slider: in this body's local space
+		bool CollideConnected = false;
+
+		// Hinge (degrees) and Slider (meters); the range always contains the pose the joint was made in.
+		bool EnableLimit = false;
+		float LowerLimit = -45.0f;
+		float UpperLimit = 45.0f;
+		bool EnableMotor = false;
+		float MotorSpeed = 0.0f;               // degrees or meters per second
+		float MaxMotorForce = 100.0f;          // N*m (Hinge) or N (Slider)
+
+		// Spring and Distance
+		bool AutoLength = true;                // the distance at the start
+		float Length = 1.0f;
+		float Stiffness = 100.0f;              // Spring only, N/m
+		float Damping = 10.0f;                 // Spring only
+
+		JointComponent() = default;
+		JointComponent(const JointComponent&) = default;
+		bool operator==(const JointComponent&) const = default;
+	};
+
 	struct CharacterControllerComponent
 	{
 		float SlopeLimitDeg = 45.0f;
@@ -1083,7 +1115,7 @@ namespace Lux {
 
 	using AllComponents =
 		ComponentGroup<TransformComponent, RelationshipComponent, SpriteRendererComponent, SpriteAnimatorComponent,
-		PolygonCollider2DComponent, CapsuleCollider2DComponent, EdgeCollider2DComponent, Joint2DComponent, TilemapComponent, CircleRendererComponent, CameraComponent, ScriptComponent,
+		PolygonCollider2DComponent, CapsuleCollider2DComponent, EdgeCollider2DComponent, Joint2DComponent, JointComponent, TilemapComponent, CircleRendererComponent, CameraComponent, ScriptComponent,
 		NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent,
 		CircleCollider2DComponent, RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent,
 		SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent,

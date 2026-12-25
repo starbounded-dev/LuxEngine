@@ -55,4 +55,4 @@ Nothing else. A game with scripts carries its own copy of the .NET runtime in it
 
 ## Crash reports
 
-An exported game ships **Lux-Watchdog** beside its executable. If the game crashes, stops responding or ends unexpectedly, it saves a folder under `CrashReports` in the player's LuxEngine user folder with `report.txt` and the game's logs. On Windows it also saves a memory dump and shows a short dialog; on Linux the report holds the signal and a stack. Ask players for that folder. Delete the watchdog file from the export to ship without it.
+An exported game ships **Lux-Watchdog** beside its executable. If the game crashes, stops responding or ends unexpectedly, it saves a folder under `CrashReports` in the player's LuxEngine user folder with `report.txt` and the game's logs. It then tells the player that the game stopped working and where the report is. On Windows it also saves a memory dump; on Linux the report holds the signal and a stack, and the dialog needs `zenity` or `kdialog` on the player's desktop. Ask players for that folder. Delete the watchdog file from the export to ship without it.

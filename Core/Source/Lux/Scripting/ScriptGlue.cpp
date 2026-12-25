@@ -1472,6 +1472,7 @@ namespace Lux {
 
 		// 3D physics
 		RegisterManagedComponent<RigidBodyComponent>(coreAssembly);
+		RegisterManagedComponent<JointComponent>(coreAssembly);
 		RegisterManagedComponent<CharacterControllerComponent>(coreAssembly);
 		RegisterManagedComponent<BoxColliderComponent>(coreAssembly);
 		RegisterManagedComponent<SphereColliderComponent>(coreAssembly);

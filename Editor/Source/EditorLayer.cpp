@@ -3970,6 +3970,40 @@ namespace Lux {
 				m_Renderer2D->DrawLine(anchor - glm::vec3(0.0f, 0.1f, 0.0f), anchor + glm::vec3(0.0f, 0.1f, 0.0f), color, onTop);
 			}
 
+			// 3D joints: a cross at the anchor, a line to what it is joined to, and the hinge or slider axis.
+			for (auto handle : m_ActiveScene->GetAllEntitiesWith<TransformComponent, JointComponent>())
+			{
+				if (!shouldDrawCollider(handle))
+					continue;
+				const Entity entity{ handle, m_ActiveScene.Raw() };
+				const JointComponent& joint = entity.GetComponent<JointComponent>();
+				if (!joint.Enabled)
+					continue;
+				const TransformComponent transform = m_ActiveScene->GetWorldSpaceTransform(entity);
+				const glm::vec3 anchor = transform.Translation + transform.GetRotation() * (joint.Anchor * glm::abs(transform.Scale));
+				for (int axis = 0; axis < 3; axis++)
+				{
+					glm::vec3 half(0.0f);
+					half[axis] = 0.1f;
+					m_Renderer2D->DrawLine(anchor - half, anchor + half, color, onTop);
+				}
+
+				const bool isLength = joint.JointType == JointComponent::Type::Spring || joint.JointType == JointComponent::Type::Distance;
+				if (const Entity connected = m_ActiveScene->TryGetEntityWithUUID(joint.ConnectedEntity); connected && connected.HasComponent<TransformComponent>())
+				{
+					const TransformComponent other = m_ActiveScene->GetWorldSpaceTransform(connected);
+					m_Renderer2D->DrawLine(anchor, isLength ? other.Translation + other.GetRotation() * (joint.ConnectedAnchor * glm::abs(other.Scale)) : other.Translation, color, onTop);
+				}
+				else if (isLength)
+					m_Renderer2D->DrawLine(anchor, joint.ConnectedAnchor, color, onTop);
+
+				if ((joint.JointType == JointComponent::Type::Hinge || joint.JointType == JointComponent::Type::Slider) && glm::length(joint.Axis) > 1.0e-4f)
+				{
+					const glm::vec3 direction = transform.GetRotation() * glm::normalize(joint.Axis);
+					m_Renderer2D->DrawLine(anchor - direction * 0.5f, anchor + direction * 0.5f, color, onTop);
+				}
+			}
+
 		}
 
 		Entity selectedEntity = {};

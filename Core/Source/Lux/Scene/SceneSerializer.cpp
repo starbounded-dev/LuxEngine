@@ -1207,6 +1207,31 @@ namespace Lux {
 				out << Yaml::EndMap;
 			}
 
+			if (entity.HasComponent<JointComponent>())
+			{
+				const auto& joint = entity.GetComponent<JointComponent>();
+				out << Yaml::Key << "JointComponent";
+				out << Yaml::BeginMap;
+				out << Yaml::Key << "Enabled" << Yaml::Value << joint.Enabled;
+				out << Yaml::Key << "JointType" << Yaml::Value << static_cast<int>(joint.JointType);
+				out << Yaml::Key << "ConnectedEntity" << Yaml::Value << static_cast<uint64_t>(joint.ConnectedEntity);
+				out << Yaml::Key << "Anchor" << Yaml::Value << joint.Anchor;
+				out << Yaml::Key << "ConnectedAnchor" << Yaml::Value << joint.ConnectedAnchor;
+				out << Yaml::Key << "Axis" << Yaml::Value << joint.Axis;
+				out << Yaml::Key << "CollideConnected" << Yaml::Value << joint.CollideConnected;
+				out << Yaml::Key << "EnableLimit" << Yaml::Value << joint.EnableLimit;
+				out << Yaml::Key << "LowerLimit" << Yaml::Value << joint.LowerLimit;
+				out << Yaml::Key << "UpperLimit" << Yaml::Value << joint.UpperLimit;
+				out << Yaml::Key << "EnableMotor" << Yaml::Value << joint.EnableMotor;
+				out << Yaml::Key << "MotorSpeed" << Yaml::Value << joint.MotorSpeed;
+				out << Yaml::Key << "MaxMotorForce" << Yaml::Value << joint.MaxMotorForce;
+				out << Yaml::Key << "AutoLength" << Yaml::Value << joint.AutoLength;
+				out << Yaml::Key << "Length" << Yaml::Value << joint.Length;
+				out << Yaml::Key << "Stiffness" << Yaml::Value << joint.Stiffness;
+				out << Yaml::Key << "Damping" << Yaml::Value << joint.Damping;
+				out << Yaml::EndMap;
+			}
+
 			if (entity.HasComponent<RigidBodyComponent>())
 			{
 				const auto& rb = entity.GetComponent<RigidBodyComponent>();
@@ -1982,7 +2007,32 @@ namespace Lux {
 					component.Axis = jointNode["Axis"].as<glm::vec2>(glm::vec2{ 1.0f, 0.0f });
 				}
 
-				if (const auto rigidBody = entity["RigidBodyComponent"])
+				if (const auto jointNode = entity["JointComponent"])
+			{
+				auto& component = deserializedEntity.AddComponent<JointComponent>();
+				const JointComponent defaults;
+				component.Enabled = jointNode["Enabled"].as<bool>(defaults.Enabled);
+				const int type = jointNode["JointType"].as<int>(static_cast<int>(defaults.JointType));
+				if (type >= 0 && type <= static_cast<int>(JointComponent::Type::Distance))
+					component.JointType = static_cast<JointComponent::Type>(type);
+				component.ConnectedEntity = jointNode["ConnectedEntity"].as<uint64_t>(0);
+				component.Anchor = jointNode["Anchor"].as<glm::vec3>(defaults.Anchor);
+				component.ConnectedAnchor = jointNode["ConnectedAnchor"].as<glm::vec3>(defaults.ConnectedAnchor);
+				component.Axis = jointNode["Axis"].as<glm::vec3>(defaults.Axis);
+				component.CollideConnected = jointNode["CollideConnected"].as<bool>(defaults.CollideConnected);
+				component.EnableLimit = jointNode["EnableLimit"].as<bool>(defaults.EnableLimit);
+				component.LowerLimit = jointNode["LowerLimit"].as<float>(defaults.LowerLimit);
+				component.UpperLimit = jointNode["UpperLimit"].as<float>(defaults.UpperLimit);
+				component.EnableMotor = jointNode["EnableMotor"].as<bool>(defaults.EnableMotor);
+				component.MotorSpeed = jointNode["MotorSpeed"].as<float>(defaults.MotorSpeed);
+				component.MaxMotorForce = jointNode["MaxMotorForce"].as<float>(defaults.MaxMotorForce);
+				component.AutoLength = jointNode["AutoLength"].as<bool>(defaults.AutoLength);
+				component.Length = jointNode["Length"].as<float>(defaults.Length);
+				component.Stiffness = jointNode["Stiffness"].as<float>(defaults.Stiffness);
+				component.Damping = jointNode["Damping"].as<float>(defaults.Damping);
+			}
+
+			if (const auto rigidBody = entity["RigidBodyComponent"])
 				{
 					auto& component = deserializedEntity.AddComponent<RigidBodyComponent>();
 					component.BodyType = (EBodyType)rigidBody["BodyType"].as<int>((int)EBodyType::Static);

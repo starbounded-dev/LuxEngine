@@ -259,10 +259,12 @@ namespace {
 		// Automated runs (and the watchdog's own tests) want the report without a dialog.
 		if (_wgetenv(L"LUX_WATCHDOG_QUIET"))
 			return;
+		// A player is told who to send the report to; a game's dialog carries the game's name, not the engine's.
+		const bool editor = watched.AppName == L"Editor";
 		const std::wstring message = watched.AppName + L" " + what + L".\n\nA report was saved to:\n" + folder.wstring()
-			+ L"\n\nIt holds a crash dump and the session's logs. Open the folder?";
-		// A game's dialog carries the game's name, not the engine's.
-		const std::wstring title = watched.AppName == L"Editor" ? L"LuxEngine Editor" : watched.AppName;
+			+ (editor ? L"\n\nIt holds a crash dump and the session's logs. Open the folder?"
+				: L"\n\nSending that folder to the game's developer helps them fix it. Open the folder?");
+		const std::wstring title = editor ? L"LuxEngine Editor" : watched.AppName;
 		if (MessageBoxW(nullptr, message.c_str(), title.c_str(), MB_YESNO | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND) == IDYES)
 			ShellExecuteW(nullptr, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 	}
