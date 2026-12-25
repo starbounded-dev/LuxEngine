@@ -1070,6 +1070,7 @@ namespace Lux {
 		JPH::EActivation activation = bodyType == EBodyType::Static ? JPH::EActivation::DontActivate : JPH::EActivation::Activate;
 		m_Impl->System.GetBodyInterface().SetMotionType(it->second.BodyID, ToJoltMotionType(bodyType), activation);
 		it->second.BodyType = bodyType;
+		m_Impl->Joints.RetryFailed(entity.GetUUID()); // a joint refused for having no dynamic body
 		if (entity.HasComponent<RigidBodyComponent>())
 			entity.GetComponent<RigidBodyComponent>().BodyType = bodyType;
 	}

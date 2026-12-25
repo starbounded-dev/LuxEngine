@@ -4,6 +4,8 @@
 #include "lpch.h"
 #include "JoltContactListener.h"
 
+#include <algorithm>
+
 #include <Jolt/Physics/Body/Body.h>
 #include <Jolt/Physics/Body/MotionProperties.h>
 #include <Jolt/Physics/Collision/EstimateCollisionResponse.h>

@@ -1151,6 +1151,18 @@ namespace {
 		Entity orphan = AddBox3D(*scene, "Orphan", { 60.0f, 5.0f, 0.0f });
 		orphan.AddComponent<JointComponent>().ConnectedEntity = scene->CreateEntity("Bodyless").GetUUID();
 
+		// A box above a static one on a vertical slider: they pass through each other unless Collide Connected is on.
+		Entity tops[2];
+		for (int i = 0; i < 2; i++)
+		{
+			Entity under = AddBox3D(*scene, "Under", { 70.0f + 5.0f * i, 5.0f, 0.0f }, EBodyType::Static);
+			tops[i] = AddBox3D(*scene, "Top", { 70.0f + 5.0f * i, 6.0f, 0.0f });
+			auto& rail = tops[i].AddComponent<JointComponent>();
+			rail.JointType = Type::Slider;
+			rail.ConnectedEntity = under.GetUUID();
+			rail.CollideConnected = i == 1;
+		}
+
 		scene->OnSimulationStart();
 		Ref<PhysicsScene> physics = scene->GetPhysicsScene();
 		const auto step = [&](int count) { for (int i = 0; i < count; i++) physics->SimulateStep(1.0f / 60.0f); };
@@ -1174,6 +1186,8 @@ namespace {
 		// 1 kg on 50 N/m stretches about 0.2 m past its 2 m start.
 		Check(position(weight).y < 2.9f && position(weight).y > 2.6f, std::format("a spring stretches under the weight and holds it (y = {:.3f})", position(weight).y));
 		Check(position(orphan).y < 0.0f, "a joint to an entity with no body does nothing");
+		Check(position(tops[0]).y < 4.0f && std::abs(position(tops[1]).y - 5.4f) < 0.05f,
+			std::format("jointed boxes collide only with Collide Connected on (y = {:.2f} off, {:.2f} on)", position(tops[0]).y, position(tops[1]).y));
 
 		// Destroying a joined body removes the joint and leaves no ghost behind.
 		const float weldedBefore = position(welded).y;

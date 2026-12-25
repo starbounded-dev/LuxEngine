@@ -38,6 +38,18 @@ foreach (Entity enemy in Entity.FindAllWithTag("enemy"))
 	enemy.Active = false;
 ```
 
+## Joints
+
+`JointComponent` joins two 3D bodies, or one body to the world. Change the motor, limits or connected body while the game runs:
+
+```
+JointComponent door = GetComponent<JointComponent>();
+door.MotorSpeed = 90.0f;   // degrees per second
+door.EnableMotor = true;
+```
+
+See [Physics](../components/physics) for the joint types.
+
 ## Physics queries
 
 `Physics` answers questions about the physics world while the game plays. Rays and sweeps report a `RaycastHit` with the entity, the point, the surface normal and the distance. Pass `ignore` to leave out one entity (usually yourself), a layer mask to choose which physics layers count (`Physics.GetLayerMask("Ground", "Props")`; the bit of a layer is its position in the project's layer list), and `includeTriggers` to count trigger volumes, which are skipped by default.

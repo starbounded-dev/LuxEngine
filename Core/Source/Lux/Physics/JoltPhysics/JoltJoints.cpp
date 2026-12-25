@@ -229,8 +229,9 @@ namespace Lux {
 				const float length = settings.AutoLength ? joint.StartLength : std::max(0.0f, Finite(settings.Length));
 				distance.SetDistance(length, length);
 				const bool spring = settings.JointType == Type::Spring;
+				// A stiffness of 0 is Jolt's rigid rod, so a spring keeps a little.
 				distance.SetLimitsSpringSettings(JPH::SpringSettings(JPH::ESpringMode::StiffnessAndDamping,
-					spring ? std::max(0.0f, Finite(settings.Stiffness)) : 0.0f, spring ? std::max(0.0f, Finite(settings.Damping)) : 0.0f));
+					spring ? std::max(0.01f, Finite(settings.Stiffness)) : 0.0f, spring ? std::max(0.0f, Finite(settings.Damping)) : 0.0f));
 				break;
 			}
 		}

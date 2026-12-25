@@ -3854,14 +3854,6 @@ namespace Lux {
 			[this](JointComponent& firstComponent, const std::vector<UUID>& selectedEntities, bool)
 			{
 				ImGuiEx::BeginPropertyGrid();
-				if (ImGuiEx::Property("Enabled", firstComponent.Enabled))
-				{
-					ApplyToSelection<JointComponent>(m_Context, selectedEntities, [&firstComponent](JointComponent& component, Entity)
-					{
-						component.Enabled = firstComponent.Enabled;
-					});
-				}
-
 				const char* types[] = { "Fixed", "Hinge", "Slider", "Spring", "Distance" };
 				int32_t type = static_cast<int32_t>(firstComponent.JointType);
 				if (ImGuiEx::PropertyDropdown("Type", types, 5, &type))
