@@ -32,6 +32,7 @@ Welcome. This manual ships with the editor, so it works offline and always match
 ## Components
 
 - [Transform](components/transform)
+- [Terrain](components/terrain) — sculpt and paint a landscape.
 - [Static Mesh](components/static-mesh)
 - [Skeleton](components/skeleton)
 - [Animation Graph](components/animation-graph)

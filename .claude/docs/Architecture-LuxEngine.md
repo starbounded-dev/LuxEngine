@@ -3025,6 +3025,21 @@ distortion or headset window yet.
 
 ---
 
+### 2.17 Terrain
+
+`Lux/Terrain/Terrain` is the `.lterrain` asset (`Asset/TerrainSerializer`, the same bytes in packs): 16-bit
+heights, RGBA8 layer weights and four layers. `TerrainComponent` only holds its handle.
+
+- **Rendering has no terrain pass.** `Terrain::UpdateRenderData` builds one memory-only `StaticMesh` per
+  64x64-quad chunk, and `Scene::SyncRenderSceneMirror` syncs them into the `RenderScene` under synthetic IDs
+  (`Scene::FindTerrainChunkOwner` maps a GPU pick back). Culling, shadows and mesh LODs come with the mesh
+  path; LOD borders are locked, so chunks do not crack.
+- **Layers** are a `MaterialTerrainSurface` on a memory-only material: `GPU_MATERIAL_FLAG_TERRAIN` makes
+  `GBufferStaticFragment.glslh` read them from `GraphParameters`. Forward and ray-traced views do not blend them.
+- **Physics** builds a Jolt `HeightFieldShape` split along the same quad diagonal as the chunks.
+- **Editing** (brush in `EditorLayer`, settings in the Inspector) is Edit-mode only; a stroke is one custom
+  undo step holding the changed rect. Dirty terrains are saved with the scene.
+
 ## Part 3: Cross-Cutting Concerns
 
 ### Smart pointers

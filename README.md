@@ -23,7 +23,7 @@ A C++20, Vulkan-only 3D game engine and editor for **Windows and Linux**. It sta
 | 🟡 | **Particles** | GPU particles with physics against colliders, lit 3D mesh particles and a node graph (math and noise); 2D on the CPU or GPU; controlled from C#. No trails yet |
 | 🟡 | **2D** | Sprites, animation, tilemaps and 2D physics. No 2D lighting yet |
 | 🟡 | **Game export** | One folder to ship, no compiler needed. Icon and splash screen are Windows only |
-| ❌ | **Terrain** | A new terrain system is planned |
+| 🟡 | **Terrain** | Sculpt and paint a heightmap with four ground layers and collision. No generation, foliage or streaming yet |
 | ❌ | **Networking, AI navigation** | |
 
 The [editor manual](docs/Editor/README.md) has the details.
@@ -273,7 +273,7 @@ The next release is **2027.1**. The main work before it:
 
 - Finish the C# scripting API, with input actions and save games
 - Rebuild skeletal animation
-- A new terrain system and a real 2D toolset
+- A real 2D toolset
 - Exported games: icon and splash screen on Linux, better protection
 - Windows packaging, asset streaming, and testing on AMD and Intel GPUs
 

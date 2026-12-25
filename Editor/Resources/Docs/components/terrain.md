@@ -1,0 +1,28 @@
+# Terrain
+
+A landscape you sculpt and paint in the Scene View. Create one from **Terrain** in the Scene Hierarchy's create menu, or add the **Terrain** component to an entity and press **New Terrain**. You can also make the asset in the Content Browser. A new terrain is flat, 1024 m across with one height sample per metre, and reaches 150 m up and 50 m down.
+
+## Sculpt and paint
+
+Select the terrain, turn on **Brush** in the Inspector and drag with the left mouse button. While the brush is on, clicking does not select other objects.
+
+| Mode | Does |
+|---|---|
+| **Raise**, **Lower** | Pushes the ground up or down. Hold **Shift** to swap them. |
+| **Smooth** | Evens out bumps. |
+| **Flatten** | Levels toward the height where the drag started. |
+| **Paint** | Paints the chosen ground layer. |
+
+**Radius** and **Strength** set the size and speed. **Ctrl+Z** undoes a whole drag.
+
+## Layers
+
+A terrain has four ground layers: grass, rock, dirt and snow colours to start with. Each has an **Albedo** and **Normal** texture, a **Tint** that multiplies the albedo, **Roughness**, and **Tile Size** (how many metres one repeat of the texture covers).
+
+## Saving, physics and export
+
+The sculpted terrain is saved in its `.lterrain` file when you save the scene. In Play and in exported games it is a static collider. Exporting includes the terrain and its textures.
+
+## Not there yet
+
+Procedural generation, erosion, foliage, holes, streaming, very large worlds, editing from C#, and layer blending in the path tracer and forward-lit views.
