@@ -99,9 +99,10 @@ namespace Lux {
 
 		std::string BuildBarrierMarkerName(const char* resourceType, const std::string& passName, const std::string& resourceName, PipelineStage fromStage, ResourceAccessFlags fromAccess, PipelineStage toStage, ResourceAccessFlags toAccess)
 		{
-			return std::string("Barrier ") + resourceType + " [" + passName + "] " + resourceName + ": "
-				+ PipelineStageToString(fromStage) + "/" + ResourceAccessFlagsToString(fromAccess)
-				+ " -> " + PipelineStageToString(toStage) + "/" + ResourceAccessFlagsToString(toAccess);
+			// One allocation: this runs for every compute barrier every frame.
+			return std::format("Barrier {} [{}] {}: {}/{} -> {}/{}", resourceType, passName, resourceName,
+				PipelineStageToString(fromStage), ResourceAccessFlagsToString(fromAccess),
+				PipelineStageToString(toStage), ResourceAccessFlagsToString(toAccess));
 		}
 	}
 
