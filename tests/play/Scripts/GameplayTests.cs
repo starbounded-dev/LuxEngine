@@ -33,7 +33,7 @@ namespace PlayTest
 
 	public class DuplicateTarget : Entity
 	{
-		public static int Created;
+		public static int Created { get; private set; }
 		void OnCreate() => Created++;
 	}
 

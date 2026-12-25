@@ -374,7 +374,8 @@ namespace Lux
 		internal static delegate*<ulong, int, Vector2*, int, Bool32> Points_Set;
 		internal static delegate*<ulong, ulong> Joint_GetConnected;
 		internal static delegate*<ulong, ulong, void> Joint_SetConnected;
-		internal static delegate*<ulong, ulong> Entity_Duplicate;
+		// unmanaged: the native side calls back into C# (OnCreate of the copy) before it returns.
+		internal static delegate* unmanaged<ulong, ulong> Entity_Duplicate;
 		internal static delegate*<ulong> Camera_GetMain;
 		internal static delegate*<ulong, Vector3*, Vector3*, Bool32> Camera_WorldToScreen;
 		internal static delegate*<ulong, Vector2*, Vector3*, Vector3*, Bool32> Camera_ScreenToRay;
