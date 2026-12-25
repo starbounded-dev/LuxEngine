@@ -12,7 +12,7 @@ A C++20, Vulkan-only 3D game engine and editor for **Windows and Linux**. It sta
 
 | | Feature | In short |
 |---|---|---|
-| ✅ | **Editor** | Docking editor with gizmos, undo, autosave with crash recovery, rebindable shortcuts, profiler, content browser with safe rename and delete, and built-in code editor |
+| ✅ | **Editor** | Docking editor with gizmos, undo, autosave with crash recovery, rebindable shortcuts, a notice when a newer release exists, profiler, content browser with safe rename and delete, and built-in code editor |
 | ✅ | **3D rendering** | PBR materials, sun and spot-light shadows, HDR sky, fog, bloom and other effects; supersampling, and upscaling with sharpening for slower PCs |
 | ✅ | **Reflection probes and decals** | Box probes baked in the editor, materials projected onto surfaces |
 | ✅ | **Lighting and ray tracing** | Global illumination, lightmaps, path tracer. Ray tracing needs a GPU that supports it |
@@ -64,6 +64,12 @@ Every push to `dev` publishes an alpha build for Windows and Linux on the [Relea
 - **2026.1** is the current series, in alpha. A build is named `2026.1-<commit>`.
 - **2027.1** comes out *during* 2027 and is the release for that year. **2027.2** follows, then **2028.1**.
 - Alpha builds can change the API at any time. Only the 10 newest are kept.
+
+***
+
+## Compatibility
+
+Versions are `YYYY.N`: the year and the release series. From the 2027.1 release on, updates inside a series do not break the C# API or the project, scene, prefab, material and asset files, so a game made with a 2027.1 release keeps working with every later 2027.1 update. Breaking changes wait for the next series. Each release's notes on the Releases page list what changed. The alpha builds published from `dev` make no such promise.
 
 ***
 

@@ -2365,7 +2365,7 @@ namespace Lux {
 			transparentSpec.DebugName = "TransparentForward";
 
 			pipelineSpec.DebugName = "TransparentForward";
-			pipelineSpec.Shader = Renderer::GetShaderLibrary()->Get(m_VirtualTextureFeedbackSupported ? "Transparent_VirtualTexture" : "HazelPBR_Transparent");
+			pipelineSpec.Shader = Renderer::GetShaderLibrary()->Get(m_VirtualTextureFeedbackSupported ? "Transparent_VirtualTexture" : "LuxPBR_Transparent");
 			pipelineSpec.TargetFramebuffer = Framebuffer::Create(transparentSpec);
 			pipelineSpec.DepthOperator = DepthCompareOperator::GreaterOrEqual;
 			pipelineSpec.DepthWrite = false;

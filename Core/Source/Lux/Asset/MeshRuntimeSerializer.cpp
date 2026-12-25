@@ -19,10 +19,10 @@ namespace Lux
 		std::string NormalizeRuntimeMaterialShaderName(std::string shaderName)
 		{
 			if (shaderName == "LuxPBR_Static")
-				return "HazelPBR_Static";
+				return "LuxPBR_Static";
 
 			if (shaderName == "LuxPBR_Transparent")
-				return "HazelPBR_Transparent";
+				return "LuxPBR_Transparent";
 
 			return shaderName;
 		}
@@ -510,7 +510,7 @@ namespace Lux
 
 					if (!shader)
 					{
-						if (auto it = shaders.find("HazelPBR_Static"); it != shaders.end())
+						if (auto it = shaders.find("LuxPBR_Static"); it != shaders.end())
 							shader = it->second;
 					}
 				}
