@@ -620,7 +620,8 @@ namespace Lux {
 			m_Dirty = true;
 		}
 
-		if (ImGuiEx::Property("Auto Save", config.EnableAutoSave))
+		if (ImGuiEx::Property("Auto Save", config.EnableAutoSave,
+			"Writes a recovery copy of the edited scene. The scene file only changes when you save."))
 			m_Dirty = true;
 
 		int32_t autoSaveInterval = config.AutoSaveIntervalSeconds;

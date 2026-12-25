@@ -1055,7 +1055,7 @@ namespace Lux
 		config.ScriptModulePath = projectNode["ScriptModulePath"].as<std::string>(config.ScriptModulePath.generic_string());
 		config.DefaultNamespace = projectNode["DefaultNamespace"].as<std::string>(config.Name);
 		config.AutomaticallyReloadAssembly = projectNode["AutomaticallyReloadAssembly"].as<bool>(true);
-		config.EnableAutoSave = projectNode["AutoSave"].as<bool>(false);
+		config.EnableAutoSave = projectNode["AutoSave"].as<bool>(true);
 		config.AutoSaveIntervalSeconds = projectNode["AutoSaveInterval"].as<int>(300);
 		config.SortingLayers = ProjectConfig{}.SortingLayers;
 		if (auto layersNode = projectNode["SortingLayers"])

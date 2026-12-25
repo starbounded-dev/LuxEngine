@@ -6,8 +6,8 @@ Every keyboard shortcut and menu entry in the editor, and where each is wired in
 
 ## Global shortcuts
 
-Handled in `EditorLayer::OnKeyPressed` (`Editor/Source/EditorLayer.cpp:1644`). `control` /`shift` are
-either side's modifier.
+These are the defaults of the rebindable actions in `Editor/Source/EditorShortcuts.cpp`, handled in
+`EditorLayer::OnKeyPressed`. Users change them in Application Settings → Shortcuts. Modifiers are either side's.
 
 | Shortcut | Action | Notes |
 |---|---|---|

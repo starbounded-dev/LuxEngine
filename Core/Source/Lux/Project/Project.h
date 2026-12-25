@@ -261,7 +261,7 @@ namespace Lux
 		std::filesystem::path ScriptModulePath = "Scripts/Binaries/App.dll";
 		std::string DefaultNamespace = "Untitled";
 		bool AutomaticallyReloadAssembly = true;
-		bool EnableAutoSave = false;
+		bool EnableAutoSave = true; // recovery copies under Cache/Autosave
 		int AutoSaveIntervalSeconds = 300;
 		PhysicsAPIType CurrentPhysicsAPI = PhysicsAPIType::Jolt;
 

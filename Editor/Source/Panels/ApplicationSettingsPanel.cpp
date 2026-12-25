@@ -5,6 +5,7 @@
 #include "ApplicationSettingsPanel.h"
 
 #include "ContentBrowserPanel.h"
+#include "../EditorShortcuts.h"
 
 #include "Lux/Core/Application.h"
 #include "Lux/Core/Events/KeyEvent.h"
@@ -73,6 +74,7 @@ namespace Lux {
 		m_Pages.push_back({ "Editor", [this]() { DrawEditorPage(); } });
 		m_Pages.push_back({ "Viewport", [this]() { DrawViewportPage(); } });
 		m_Pages.push_back({ "Content Browser", [this]() { DrawContentBrowserPage(); } });
+		m_Pages.push_back({ "Shortcuts", [this]() { DrawShortcutsPage(); } });
 		m_Pages.push_back({ "Discord", [this]() { DrawDiscordPage(); } });
 
 		m_DiscordApplicationID = Application::Get().GetSettings().Get("Discord.ApplicationID", "");
@@ -612,6 +614,75 @@ namespace Lux {
 			ImGuiEx::ScopedColour muted(ImGuiCol_Text, Colors::Theme::textDarker);
 			ImGui::TextWrapped("Changes apply immediately and are stored in the editor settings file.");
 		}
+	}
+
+	void ApplicationSettingsPanel::DrawShortcutsPage()
+	{
+		using Action = EditorShortcuts::Action;
+
+		ImGui::TextUnformatted("Shortcuts");
+		ImGui::Separator();
+		ImGui::TextWrapped("Click a shortcut, then press the new keys. Esc cancels; right-click removes it.");
+
+		bool changed = false;
+		const Action capturing = EditorShortcuts::CapturedAction();
+		const float font = ImGui::GetFontSize();
+		if (ImGui::BeginTable("##shortcuts", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH))
+		{
+			ImGui::TableSetupColumn("Action", ImGuiTableColumnFlags_WidthStretch);
+			ImGui::TableSetupColumn("Shortcut", ImGuiTableColumnFlags_WidthFixed, font * 11.0f);
+			ImGui::TableSetupColumn("Reset", ImGuiTableColumnFlags_WidthFixed);
+			for (int i = 0; i < static_cast<int>(Action::Count); i++)
+			{
+				const Action action = static_cast<Action>(i);
+				ImGui::PushID(i);
+				ImGui::TableNextColumn();
+				ImGui::AlignTextToFramePadding();
+				ImGui::TextUnformatted(EditorShortcuts::Name(action));
+
+				ImGui::TableNextColumn();
+				std::string label = EditorShortcuts::Label(action);
+				if (action == capturing)
+					label = "Press keys...";
+				else if (label.empty())
+					label = "Unbound";
+				if (ImGui::Button((label + "##chord").c_str(), { -FLT_MIN, 0.0f }))
+					EditorShortcuts::BeginCapture(action);
+				if (ImGui::IsItemClicked(ImGuiMouseButton_Right))
+				{
+					Action displaced;
+					EditorShortcuts::Set(action, {}, displaced);
+					EditorShortcuts::EndCapture();
+					changed = true;
+				}
+
+				ImGui::TableNextColumn();
+				{
+					ImGuiEx::ScopedDisable disableDefault(EditorShortcuts::IsDefault(action));
+					if (ImGui::Button("Reset"))
+					{
+						Action displaced;
+						EditorShortcuts::Reset(action, displaced);
+						changed = true;
+					}
+				}
+				ImGui::PopID();
+			}
+			ImGui::EndTable();
+		}
+
+		if (ImGui::Button("Reset All Shortcuts"))
+		{
+			EditorShortcuts::ResetAll();
+			changed = true;
+		}
+		if (!EditorShortcuts::CaptureNotice().empty())
+			ImGui::TextWrapped("%s", EditorShortcuts::CaptureNotice().c_str());
+
+		if (EditorShortcuts::CapturedAction() != Action::Count)
+			EditorShortcuts::KeepCapturing();
+		if (changed)
+			EditorShortcuts::Save(Application::Get().GetSettings());
 	}
 
 	void ApplicationSettingsPanel::DrawDiscordPage()
