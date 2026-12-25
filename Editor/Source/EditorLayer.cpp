@@ -7100,6 +7100,69 @@ namespace Lux {
 		if (std::filesystem::exists(recovery, error))
 			failures.push_back("Autosave: saving left the recovery copy behind");
 
+		// The dialog's own buttons, clicked in an isolated ImGui context.
+		{
+			ImGuiContext* previous = ImGui::GetCurrentContext();
+			ImGuiContext* context = ImGui::CreateContext();
+			ImGui::SetCurrentContext(context);
+			ImGuiIO& io = ImGui::GetIO();
+			io.IniFilename = nullptr;
+			io.DisplaySize = { 1280.0f, 720.0f };
+			io.Fonts->AddFontDefault();
+			unsigned char* pixels = nullptr;
+			int width = 0, height = 0;
+			io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+			const auto frame = [this, &io]
+			{
+				io.DeltaTime = 1.0f / 60.0f;
+				ImGui::NewFrame();
+				UI_RecoveryDialog();
+				ImGui::Render();
+			};
+			// Clicks along the button row from the left until `done`; the first button hit is Recover.
+			const auto clickRow = [&](float fromFraction, const auto& done)
+			{
+				frame();
+				frame();
+				ImGuiWindow* window = ImGui::FindWindowByName("Recover Unsaved Changes");
+				if (!window)
+					return false;
+				const float y = window->Pos.y + window->Size.y - ImGui::GetStyle().WindowPadding.y - ImGui::GetFrameHeight() * 0.5f;
+				for (float x = window->Pos.x + window->Size.x * fromFraction; x < window->Pos.x + window->Size.x && !done(); x += 8.0f)
+				{
+					io.AddMousePosEvent(x, y);
+					frame();
+					io.AddMouseButtonEvent(0, true);
+					frame();
+					io.AddMouseButtonEvent(0, false);
+					frame();
+				}
+				return done();
+			};
+
+			SceneRecovery::Write(m_EditorScene, recovery);
+			m_RecoveryOffer = scenePath;
+			m_RecoveryAccepted = false;
+			if (!clickRow(0.0f, [this] { return m_RecoveryAccepted; }))
+				failures.push_back("Autosave: clicking Recover did nothing");
+			m_RecoveryAccepted = false;
+			frame();
+			// Discard sits right of Recover: walk until the offer is gone without a recovery.
+			m_RecoveryOffer = scenePath;
+			bool recoverHit = false;
+			const auto discarded = [this, &recoverHit]
+			{
+				recoverHit |= m_RecoveryAccepted;
+				m_RecoveryAccepted = false;
+				return !m_RecoveryOffer;
+			};
+			if (!clickRow(0.0f, discarded) || !recoverHit || std::filesystem::exists(recovery, error))
+				failures.push_back("Autosave: clicking Discard did not delete the copy");
+			m_RecoveryOffer.reset();
+			ImGui::DestroyContext(context);
+			ImGui::SetCurrentContext(previous);
+		}
+
 		// Undo cost on a large scene. Limits chosen before measuring: a normal edit 50 ms, undo/redo 250 ms.
 		constexpr int entityCount = 10000;
 		NewScene();
