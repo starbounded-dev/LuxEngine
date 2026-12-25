@@ -508,8 +508,8 @@ namespace Lux {
 		}
 	}
 
-	EditorLayer::EditorLayer()
-		: Layer("EditorLayer"), m_SquareColor({ 0.2f, 0.3f, 0.8f, 1.0f })
+	EditorLayer::EditorLayer(std::filesystem::path requestedProject)
+		: Layer("EditorLayer"), m_SquareColor({ 0.2f, 0.3f, 0.8f, 1.0f }), m_RequestedProject(std::move(requestedProject))
 	{
 	}
 
