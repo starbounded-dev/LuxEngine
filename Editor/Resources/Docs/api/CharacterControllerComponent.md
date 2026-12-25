@@ -10,6 +10,8 @@ A character that walks on the world instead of being pushed around by it (a Jolt
 |---|---|---|---|
 | `IsGrounded` | `bool` | get | Whether the character stands on something walkable. |
 | `LinearVelocity` | `Vector3` | get, set | The character's velocity in meters per second. Setting it replaces the velocity for the next physics step. |
+| `SlopeLimit` | `float` | get, set | The steepest ground the character walks up, in degrees. |
+| `StepOffset` | `float` | get, set | The highest step the character climbs, in meters. |
 
 ## Methods
 

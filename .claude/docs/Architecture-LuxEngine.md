@@ -990,6 +990,11 @@ Coral finds `hostfxr` through nethost (`get_hostfxr_path`), so it is not tied to
   `TransformComponent_GetWorld`. Quaternions cross the boundary as `vec4(x, y, z, w)`.
   `tests/scripting/run_managed.py` checks the pure C# half against stand-in native calls (CI runs it
   after the ScriptCore build); `tests/play/Scripts/ApiTests.cs` checks the native half in Play.
+- **Gameplay settings in C#.** `Scripting/GameplayScriptBindings.cpp` serves `ScriptCore/Source/Lux/Gameplay.cs`.
+  Settings cross as one (entity, property, `vec4`) pair of calls; the native and C# `Property` enums must list the same
+  names in the same order. A write also updates the live physics (`PhysicsScene::RefreshShape`,
+  `PhysicsScene2D::RebuildColliders` / `UpdateJoint`). Camera rays take game-view pixels, top-left origin
+  (`Scene::GetViewMousePosition`, fed by the same `SetUIPointer` as the game UI).
 - **More components in C# (M4 SC4).** `Scripting/ComponentScriptBindings.cpp` (registered from
   `ScriptGlue::RegisterGlue`, like the audio and animation bindings) serves `Scene/RenderComponents.cs`:
   `DirectionalLightComponent`, `PointLightComponent`, `SpotLightComponent`, `AreaLightComponent` (all

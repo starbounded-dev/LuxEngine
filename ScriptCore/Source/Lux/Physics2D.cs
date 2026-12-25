@@ -44,7 +44,7 @@ namespace Lux
 	/// <c>ignore</c> parameter leaves out one entity (usually the caller), which is how a ray from inside a character
 	/// avoids hitting it.
 	/// </summary>
-	public static unsafe class Physics2D
+	public static unsafe partial class Physics2D
 	{
 		private enum Shape { Circle = 0, Box = 1 }
 

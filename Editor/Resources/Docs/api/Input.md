@@ -11,9 +11,12 @@ Keyboard, mouse and gamepad input, read from scripts.
 | Name | Type | Access | Description |
 |---|---|---|---|
 | `GamepadDeadzone` | `float` | get, set | The radial stick deadzone for every gamepad, as a fraction of full deflection (default 0.15). |
+| `MouseDelta` | `Vector2` | get | How far the cursor moved this frame, in pixels, +Y down. It works with a captured cursor, for mouse look. |
 | `MousePosition` | `Vector2` | get, set | The cursor's position in pixels from the window's top-left corner (in the editor, the editor window's). Setting it moves the cursor. |
+| `MouseScroll` | `Vector2` | get | How far the wheel turned this frame, in notches: Y is positive for wheel up, X for wheel right. |
 | `MouseX` | `float` | get | The cursor's X position in pixels from the window's left edge. |
 | `MouseY` | `float` | get | The cursor's Y position in pixels from the window's top edge. |
+| `ViewMousePosition` | `Vector2` | get | The mouse in the game view's pixels, origin at the top left, the same in the editor and the exported game; (-1, -1) while it is outside the view. |
 
 ## Events
 

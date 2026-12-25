@@ -808,8 +808,34 @@ namespace Lux {
 		controllerButtonData.State = newState;
 	}
 
+	namespace
+	{
+		std::pair<float, float> s_MouseScroll{};
+		std::optional<std::pair<float, float>> s_LastMousePosition;
+	}
+
+	std::pair<float, float> Input::GetMouseScroll() { return s_MouseScroll; }
+
+	void Input::AddMouseScroll(float x, float y)
+	{
+		s_MouseScroll.first += x;
+		s_MouseScroll.second += y;
+	}
+
+	std::pair<float, float> Input::GetMouseDelta()
+	{
+		if (!s_LastMousePosition)
+			return {};
+		const auto [x, y] = GetMousePosition();
+		return { x - s_LastMousePosition->first, y - s_LastMousePosition->second };
+	}
+
 	void Input::ClearReleasedKeys()
 	{
+		// Called once at the end of a frame: the next frame's scroll and movement are counted from here.
+		s_MouseScroll = {};
+		s_LastMousePosition = GetMousePosition();
+
 		for (const auto& [key, keyData] : s_KeyData)
 		{
 			if (keyData.State == KeyState::Released)

@@ -23,7 +23,7 @@ namespace Lux
 	/// type <c>Entity</c> is set in the inspector.
 	/// </remarks>
 	[EditorAssignable]
-	public class Entity
+	public partial class Entity
 	{
 		protected Entity() { ID = 0; }
 
@@ -108,16 +108,25 @@ namespace Lux
 			set { Vector4 q = new Vector4(value.X, value.Y, value.Z, value.W); InternalCalls.TransformComponent_SetRotationQuat(ID, &q); }
 		}
 
-		/// <summary>Position in the world, through every parent. Read only: set <see cref="Translation"/> to move the entity.</summary>
+		/// <summary>
+		/// Position in the world, through every parent. A dynamic 3D or 2D body is moved by physics: move it through its
+		/// body component instead.
+		/// </summary>
 		public unsafe Vector3 WorldTranslation
 		{
 			get { Vector3 t; Vector4 q; InternalCalls.TransformComponent_GetWorld(ID, &t, &q); return t; }
+			set => Properties.Set(ID, Property.WorldTranslation, value);
 		}
 
-		/// <summary>Rotation in the world, through every parent. Read only.</summary>
+		/// <summary>Rotation in the world, through every parent.</summary>
 		public unsafe Quaternion WorldRotationQuaternion
 		{
 			get { Vector3 t; Vector4 q; InternalCalls.TransformComponent_GetWorld(ID, &t, &q); return new Quaternion(q.X, q.Y, q.Z, q.W); }
+			set
+			{
+				Entity parent = Parent;
+				RotationQuaternion = parent == null ? value : parent.WorldRotationQuaternion.Inverse() * value;
+			}
 		}
 
 		/// <summary>The direction the entity faces in the world: -Z rotated by <see cref="WorldRotationQuaternion"/>.</summary>

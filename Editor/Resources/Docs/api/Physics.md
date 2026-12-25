@@ -12,6 +12,12 @@ A `layerMask` has one bit for each physics layer of the project, numbered by its
 |---|---|---|
 | `AllLayers` | `uint` | A layer mask that includes every physics layer. |
 
+## Properties
+
+| Name | Type | Access | Description |
+|---|---|---|---|
+| `Gravity` | `Vector3` | get, set | The acceleration every 3D body falls with, in m/s². A change lasts until the scene stops. |
+
 ## Methods
 
 ```

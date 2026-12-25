@@ -379,6 +379,7 @@ namespace Lux {
 		{
 			auto& data = *((WindowData*)glfwGetWindowUserPointer(window));
 
+			Input::AddMouseScroll((float)xOffset, (float)yOffset);
 			MouseScrolledEvent event((float)xOffset, (float)yOffset);
 			data.EventCallback(event);
 		});
@@ -718,6 +719,7 @@ namespace Lux {
 
 	void Window::OnMouseScrollCallback(double xOffset, double yOffset)
 	{
+		Input::AddMouseScroll((float)xOffset, (float)yOffset);
 		MouseScrolledEvent event((float)xOffset, (float)yOffset);
 		m_Data.EventCallback(event);
 	}

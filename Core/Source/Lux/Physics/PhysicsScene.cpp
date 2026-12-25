@@ -1106,6 +1106,29 @@ namespace Lux {
 			entity.GetComponent<RigidBodyComponent>().BodyType = bodyType;
 	}
 
+	void PhysicsScene::RefreshShape(Entity entity)
+	{
+		if (!entity || !m_Impl)
+			return;
+
+		auto it = m_Impl->Bodies.find(entity.GetUUID());
+		if (it == m_Impl->Bodies.end())
+			return;
+
+		const RigidBodyComponent* rigidBody = entity.TryGetComponent<RigidBodyComponent>();
+		const float mass = (rigidBody && rigidBody->BodyType == EBodyType::Dynamic) ? rigidBody->Mass : 0.0f;
+		ColliderMaterial material;
+		bool requiresStaticBody = false;
+		JPH::RefConst<JPH::Shape> shape = CreateEntityShape(entity, m_Scene->GetWorldSpaceTransform(entity), mass, material, requiresStaticBody);
+		if (!shape)
+			return;
+
+		JPH::BodyInterface& bodyInterface = m_Impl->System.GetBodyInterface();
+		bodyInterface.SetShape(it->second.BodyID, shape, false, JPH::EActivation::Activate);
+		bodyInterface.SetFriction(it->second.BodyID, material.Friction);
+		bodyInterface.SetRestitution(it->second.BodyID, material.Restitution);
+	}
+
 	Ref<CharacterController> PhysicsScene::GetCharacterControllerByEntityID(UUID entityID) const
 	{
 		if (!m_Impl)
