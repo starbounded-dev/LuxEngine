@@ -238,10 +238,10 @@ namespace Lux {
 			}
 		}
 
-		// Textures and images bind every element; buffers, cubes and samplers element 0 only.
+		// Textures, cubes and images bind every element; buffers and samplers element 0 only.
 		size_t GetBoundElementCount(const RenderPassInput& input)
 		{
-			const bool isArray = input.Type == RenderResourceType::Texture2D || input.Type == RenderResourceType::Image2D;
+			const bool isArray = input.Type == RenderResourceType::Texture2D || input.Type == RenderResourceType::Image2D || input.Type == RenderResourceType::TextureCube;
 			return isArray ? input.Input.size() : std::min<size_t>(input.Input.size(), 1);
 		}
 
