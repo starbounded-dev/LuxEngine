@@ -2755,13 +2755,18 @@ namespace Lux {
 		if (!editing)
 		{
 			const bool paused = m_ActiveScene->IsPaused();
+			const auto withShortcut = [](std::string text, EditorShortcuts::Action action)
+			{
+				const std::string keys = EditorShortcuts::Label(action);
+				return keys.empty() ? text : text + " (" + keys + ")";
+			};
 			ImGui::SameLine();
-			controlButton("##tb_pause", paused ? "Resume (F9)" : "Pause (F9)", ToolGlyph::Pause,
+			controlButton("##tb_pause", withShortcut(paused ? "Resume" : "Pause", EditorShortcuts::Action::PauseGame).c_str(), ToolGlyph::Pause,
 				paused ? Colors::Theme::signal : Colors::Theme::text,
 				paused ? Colors::Theme::signal : Colors::Theme::textBrighter,
 				paused, [this]() { OnScenePause(); });
 			ImGui::SameLine();
-			controlButton("##tb_step", "Step one frame (F10)", ToolGlyph::Step,
+			controlButton("##tb_step", withShortcut("Step one frame", EditorShortcuts::Action::StepFrame).c_str(), ToolGlyph::Step,
 				paused ? Colors::Theme::text : Colors::Theme::textDarker,
 				paused ? Colors::Theme::textBrighter : Colors::Theme::textDarker,
 				false, [this]() { OnSceneStepFrame(); });
@@ -3148,6 +3153,8 @@ namespace Lux {
 			const char* Tooltip;
 		};
 		static constexpr const char* k_More = "##rail_more";
+		const std::string manualKeys = EditorShortcuts::Label(EditorShortcuts::Action::Manual);
+		const std::string manualTooltip = manualKeys.empty() ? "Manual" : "Manual (" + manualKeys + ")";
 		const Entry entries[] = {
 			{"SceneViewPanel", LUX_ICON_CUBE, "Scene View"},
 			{SCENE_HIERARCHY_PANEL_ID, LUX_ICON_SITEMAP, "Scene Hierarchy"},
@@ -3159,7 +3166,7 @@ namespace Lux {
 			{k_More, LUX_ICON_PLUS, "All panels"},
 			{CONSOLE_PANEL_ID, LUX_ICON_BUG, "Log"},
 			{"ProfilerPanel", LUX_ICON_TACHOMETER, "Profiler"},
-			{HELP_PANEL_ID, LUX_ICON_GRADUATION_CAP, "Manual (F1)"},
+			{HELP_PANEL_ID, LUX_ICON_GRADUATION_CAP, manualTooltip.c_str()},
 			{APPLICATION_SETTINGS_PANEL_ID, LUX_ICON_COG, "Application Settings"},
 		};
 		constexpr size_t topCount = 8;

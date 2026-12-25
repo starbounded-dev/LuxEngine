@@ -7,6 +7,7 @@
 #include "Lux/Asset/AssetExtensions.h"
 #include "Lux/Utilities/FileSystem.h"
 
+#include <cstring>
 #include <fstream>
 #include <iterator>
 
@@ -209,7 +210,6 @@ namespace Lux::AssetUsage
 			const bool script = file.extension() == ".cs";
 			const bool model = textures && IsModelFile(file);
 			// A terrain stores its layer textures' paths in a binary file.
-			// shortcut: a rename does not rewrite them, rewrite the terrain's header if that bites.
 			const bool terrain = textures && file.extension() == ".lterrain";
 			if (!yaml && !script && !model && !terrain)
 				return;
@@ -241,6 +241,55 @@ namespace Lux::AssetUsage
 		return files;
 	}
 
+	namespace
+	{
+		// The layer texture paths of a .lterrain, laid out as Terrain::Serialize writes them: a 20-byte header,
+		// then 4 layers of two length-prefixed paths and 20 bytes of values, then the samples.
+		bool RewriteTerrainPaths(std::string& bytes, const std::vector<Move>& moves)
+		{
+			constexpr size_t headerBytes = 20, layerValueBytes = 20;
+			if (bytes.size() < headerBytes || bytes.compare(0, 8, "LTRR\x01\0\0\0", 8) != 0)
+				return false;
+			std::string out = bytes.substr(0, headerBytes);
+			size_t at = headerBytes;
+			bool changed = false;
+			for (int layer = 0; layer < 4; ++layer)
+			{
+				for (int texture = 0; texture < 2; ++texture)
+				{
+					uint32_t length = 0;
+					if (bytes.size() - at < sizeof(length))
+						return false;
+					std::memcpy(&length, bytes.data() + at, sizeof(length));
+					at += sizeof(length);
+					if (bytes.size() - at < length)
+						return false;
+					std::string path = bytes.substr(at, length);
+					at += length;
+					for (const auto& [from, to] : moves)
+					{
+						if (path == from && from != to)
+						{
+							path = to;
+							changed = true;
+							break;
+						}
+					}
+					length = static_cast<uint32_t>(path.size());
+					out.append(reinterpret_cast<const char*>(&length), sizeof(length));
+					out += path;
+				}
+				if (bytes.size() - at < layerValueBytes)
+					return false;
+				out.append(bytes, at, layerValueBytes);
+				at += layerValueBytes;
+			}
+			if (changed)
+				bytes = out.append(bytes, at, std::string::npos);
+			return changed;
+		}
+	}
+
 	size_t RewriteReferencingFiles(const std::filesystem::path& projectDirectory,
 		const std::filesystem::path& assetDirectory, const std::vector<Move>& moves)
 	{
@@ -248,7 +297,9 @@ namespace Lux::AssetUsage
 		std::string text;
 		ForEachProjectFile(projectDirectory, assetDirectory, [&](const std::filesystem::path& file)
 		{
-			if (!IsYamlFile(file) || !ReadFile(file, text) || !RewritePaths(text, moves))
+			const bool terrain = file.extension() == ".lterrain";
+			if ((!terrain && !IsYamlFile(file)) || !ReadFile(file, text)
+				|| !(terrain ? RewriteTerrainPaths(text, moves) : RewritePaths(text, moves)))
 				return;
 			if (FileSystem::WriteFileAtomically(file, text, true))
 				++written;

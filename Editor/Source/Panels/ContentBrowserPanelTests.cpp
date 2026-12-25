@@ -166,6 +166,29 @@ namespace Lux
 				return std::string(std::istreambuf_iterator<char>(file), {});
 			};
 			std::ofstream(user) << "Clip: Two/Duplicate.cs\nList: ['Two/Duplicate.cs', Two/Duplicate.csv]\nNote: see Two/Duplicate.cs\n";
+			// A terrain's binary layer paths follow a rename too: header, one path, seven empty ones, samples.
+			const std::filesystem::path terrain = directory / "Assets" / "Uses.lterrain";
+			const auto terrainBytes = [](std::string_view path)
+			{
+				std::string bytes("LTRR\x01\0\0\0", 8);
+				bytes.append(12, '\0');
+				for (int i = 0; i < 8; ++i)
+				{
+					const uint32_t length = i == 0 ? static_cast<uint32_t>(path.size()) : 0;
+					bytes.append(reinterpret_cast<const char*>(&length), sizeof(length));
+					if (i == 0)
+						bytes += path;
+					if (i % 2)
+						bytes.append(20, 'v');
+				}
+				return bytes + "samples";
+			};
+			const auto readTerrain = [&]
+			{
+				std::ifstream file(terrain, std::ios::binary);
+				return std::string(std::istreambuf_iterator<char>(file), {});
+			};
+			std::ofstream(terrain, std::ios::binary) << terrainBytes("Two/Duplicate.cs");
 			panel.CollectUses({ second });
 			Require(panel.m_Uses.size() == 1 && panel.m_Uses[0].filename() == "Uses.lprefab",
 					"Find References missed the file that uses the asset");
@@ -215,6 +238,7 @@ namespace Lux
 					"Asset rename did not preserve its identity and publish metadata invalidation");
 			Require(readUser() == "Clip: Two/Renamed.cs\nList: ['Two/Renamed.cs', Two/Duplicate.csv]\nNote: see Two/Duplicate.cs\n",
 					"Rename did not rewrite exactly the saved references");
+			Require(readTerrain() == terrainBytes("Two/Renamed.cs"), "Rename did not rewrite the terrain's layer path");
 			io.AddInputCharactersUTF8("Renamed");
 			pickerFrame();
 			io.AddKeyEvent(ImGuiKey_Enter, true);
