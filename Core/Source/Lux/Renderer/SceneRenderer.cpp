@@ -4839,10 +4839,10 @@ namespace Lux {
 			{ { objectIndexes, AccessKind::StorageRead }, { visibleObjectIndexes, AccessKind::StorageWrite }, { indirectDrawCommands, AccessKind::StorageReadWrite } });
 
 		// PreIntegration's visibility pyramid is consumed only by SSR — skip the
-		// whole pass (and its per-mip dispatches) when SSR is off. The vector stays
+		// whole pass (and its per-mip dispatches) when SSR is off or the path tracer replaces it. The vector stays
 		// in scope because the SSR node below appends it as a read dependency.
 		std::vector<RenderGraph::ResourceHandle> preIntegrationOutputs;
-		if (SSRActive())
+		if (SSRActive() && !PathTracerCoversRaster())
 		{
 			preIntegrationOutputs.push_back(m_PreIntegrationVisibilityTexture.Texture ? addTexture("PreIntegration Visibility", m_PreIntegrationVisibilityTexture.Texture->GetImage()) : RenderGraph::InvalidResource);
 			addPass("PreIntegration", hzbOutputs, preIntegrationOutputs, RenderGraph::PassFlags::Compute, makeExecute(&SceneRenderer::PreIntegration));
