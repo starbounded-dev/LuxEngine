@@ -543,9 +543,9 @@ namespace Lux::RuntimeExport {
 		return false;
 	}
 
-	bool BuildScriptModule(RuntimeExportTarget target, const std::filesystem::path& scriptProject, const std::filesystem::path& scriptModule, std::string& outError)
+	bool BuildScriptModule(RuntimeExportTarget target, const std::filesystem::path& scriptProject, const std::filesystem::path& scriptModule, std::string& outError, const std::atomic<bool>* cancel)
 	{
-		if (!ScriptBuilder::BuildProject(scriptProject, RuntimeExportTargetToString(target)))
+		if (!ScriptBuilder::BuildProject(scriptProject, RuntimeExportTargetToString(target), cancel))
 		{
 			outError = std::format("Script build ({}) failed. The dotnet output is in the terminal, not the Log panel.", RuntimeExportTargetToString(target));
 			return false;
@@ -623,6 +623,7 @@ namespace Lux::RuntimeExport {
 		m_LastError.clear();
 		m_Step = buildRuntime ? Step::Runtime : Step::Scripts;
 		m_Finished = false;
+		m_Cancel = false;
 		m_Running = true;
 		m_StartTime = std::chrono::steady_clock::now();
 
@@ -637,11 +638,15 @@ namespace Lux::RuntimeExport {
 				result.RuntimeFailed = !BuildRuntimeExecutable(m_Target, m_RepositoryRoot, result.Error);
 
 			// An export stops on a failed runtime build, so its scripts are not built after one.
-			if (!result.RuntimeFailed && !m_ScriptProject.empty())
+			if (!result.RuntimeFailed && !m_ScriptProject.empty() && !m_Cancel)
 			{
 				m_Step = Step::Scripts;
-				result.ScriptsFailed = !BuildScriptModule(m_Target, m_ScriptProject, m_ScriptModule, result.Error);
+				result.ScriptsFailed = !BuildScriptModule(m_Target, m_ScriptProject, m_ScriptModule, result.Error, &m_Cancel);
 			}
+
+			// A cancelled build is not a failed one, so the export window shows no error for it.
+			if (m_Cancel)
+				result.Error.clear();
 
 			m_Result = std::move(result);
 			m_Finished.store(true, std::memory_order_release);

@@ -6014,7 +6014,8 @@ namespace Lux {
 			return;
 
 		m_PendingRuntimeExport.reset();
-		LUX_CONSOLE_LOG_WARN("Runtime export cancelled. The build it started keeps running and reports to the Log panel.");
+		m_RuntimeBuildJob.Cancel();
+		LUX_CONSOLE_LOG_WARN("Runtime export cancelled. Its script build is stopped; a Lux-Runtime build already running finishes first.");
 	}
 
 	void EditorLayer::UpdateRuntimeBuild()

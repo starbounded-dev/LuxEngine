@@ -37,7 +37,8 @@ namespace Lux {
 			const std::atomic<bool>* cancel = nullptr, const std::function<void(std::string_view)>& onLine = {});
 
 		// Build for callers that only need to know whether it worked (the runtime export): logs the compiler's output.
-		static bool BuildProject(const std::filesystem::path& projectPath, const std::string& configuration = "Debug");
+		static bool BuildProject(const std::filesystem::path& projectPath, const std::string& configuration = "Debug",
+			const std::atomic<bool>* cancel = nullptr);
 	};
 
 }

@@ -97,7 +97,7 @@ namespace Lux::RuntimeExport {
 	// Run the MSBuild/make/dotnet subprocess and block until it exits, reading only the paths they
 	// are given. They run on RuntimeBuildJob's worker; outError gets a reason for the export window.
 	bool BuildRuntimeExecutable(RuntimeExportTarget target, const std::filesystem::path& repositoryRoot, std::string& outError);
-	bool BuildScriptModule(RuntimeExportTarget target, const std::filesystem::path& scriptProject, const std::filesystem::path& scriptModule, std::string& outError);
+	bool BuildScriptModule(RuntimeExportTarget target, const std::filesystem::path& scriptProject, const std::filesystem::path& scriptModule, std::string& outError, const std::atomic<bool>* cancel = nullptr);
 
 	struct RuntimeBuildResult
 	{
@@ -120,6 +120,8 @@ namespace Lux::RuntimeExport {
 		bool Start(RuntimeExportTarget target, bool buildRuntime, bool buildScripts);
 		// Call once per frame. Returns the result once, on the first call after the worker finished.
 		std::optional<RuntimeBuildResult> Poll();
+		// Stops the script build. A Lux-Runtime build already running still finishes (std::system).
+		void Cancel() { m_Cancel = true; }
 		// Blocks until a running build finishes and drops its result: a subprocess started through
 		// std::system cannot be interrupted.
 		void Wait();
@@ -140,6 +142,7 @@ namespace Lux::RuntimeExport {
 		RuntimeBuildResult m_Result;
 		std::atomic<Step> m_Step = Step::Runtime;
 		std::atomic<bool> m_Finished = false;
+		std::atomic<bool> m_Cancel = false;
 		bool m_Running = false;
 		std::chrono::steady_clock::time_point m_StartTime;
 		std::string m_LastError;

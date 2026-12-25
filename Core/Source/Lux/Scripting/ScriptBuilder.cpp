@@ -88,9 +88,9 @@ namespace Lux {
 		return result;
 	}
 
-	bool ScriptBuilder::BuildProject(const std::filesystem::path& projectPath, const std::string& configuration)
+	bool ScriptBuilder::BuildProject(const std::filesystem::path& projectPath, const std::string& configuration, const std::atomic<bool>* cancel)
 	{
-		const ScriptBuildResult result = Build(projectPath, configuration, nullptr, [](std::string_view line)
+		const ScriptBuildResult result = Build(projectPath, configuration, cancel, [](std::string_view line)
 		{
 			if (!line.empty())
 				LUX_CORE_INFO_TAG("ScriptBuilder", "{}", line);
