@@ -149,7 +149,7 @@ namespace Lux {
 			{ "PTHeat", &SceneRendererOptions::PathTracerSampleHeatmap },
 		};
 
-		constexpr std::string_view k_SpecialOptions[] = { "Bloom", "DOF", "Colliders", "PCSS", "MoveEntities", "MoveStop", "MoveHalfway", "Quality", "Select", "Attach", "PathTracerSamples", "PathTracerBounces", "PathTracerQuality", "BakeLightmaps", "DiffPeak", "PTAdaptive", "PTFireflyClamp", "PTStepAtFrame", "PTRawHDR", "RTGIHistory", "RTGIFullResolutionAtFrame", "PrimaryCamera", "CameraSway", "CameraOrbit", "CameraVisit", "CameraWalk", "TextureStreamingBudget", "PosePulse", "PTFog", "PTFurnaceL", "PTDebug", "GIProbeSpacing", "RTReflRays", "RCLevels", "RCSpacing", "RCRange", "WindowCycle", "AutoUnwrap", "AutoUnwrapAsset", "TexLibFetch", "TexLibCached", "GTAOOff", "ReloadShader", "FreezeAfter", "Pick" };
+		constexpr std::string_view k_SpecialOptions[] = { "Bloom", "DOF", "RenderScale", "Sharpness", "Colliders", "PCSS", "MoveEntities", "MoveStop", "MoveHalfway", "Quality", "Select", "Attach", "PathTracerSamples", "PathTracerBounces", "PathTracerQuality", "BakeLightmaps", "DiffPeak", "PTAdaptive", "PTFireflyClamp", "PTStepAtFrame", "PTRawHDR", "RTGIHistory", "RTGIFullResolutionAtFrame", "PrimaryCamera", "CameraSway", "CameraOrbit", "CameraVisit", "CameraWalk", "TextureStreamingBudget", "PosePulse", "PTFog", "PTFurnaceL", "PTDebug", "GIProbeSpacing", "RTReflRays", "RCLevels", "RCSpacing", "RCRange", "WindowCycle", "AutoUnwrap", "AutoUnwrapAsset", "TexLibFetch", "TexLibCached", "GTAOOff", "ReloadShader", "FreezeAfter", "Pick" };
 
 		bool IsKnownOption(std::string_view name)
 		{
@@ -369,6 +369,15 @@ namespace Lux {
 		options.ShowSelectedInWireframe = false;
 		options.ShowDebugCategories = false;
 		options.ResolutionScaleMode = SceneRendererOptions::RenderResolutionScaleMode::Native;
+		// RenderScale=0.5 checks the upscaler (the captured image stays at the viewport size), 2 supersampling.
+		if (const auto it = m_Options.find("RenderScale"); it != m_Options.end())
+		{
+			options.ResolutionScaleMode = SceneRendererOptions::RenderResolutionScaleMode::Custom;
+			std::from_chars(it->second.data(), it->second.data() + it->second.size(), options.CustomRenderScale);
+		}
+		if (const auto it = m_Options.find("Sharpness"); it != m_Options.end())
+			std::from_chars(it->second.data(), it->second.data() + it->second.size(), options.UpscaleSharpness);
+		renderer.RefreshRenderResolutionScale();
 
 		for (const auto& [name, value] : m_Options)
 		{
