@@ -781,6 +781,35 @@ namespace {
 		Check(points.size() == 4 && near2(points[1], { 0.0f, -1.0f }) && mid.Type == Handles::Kind::Point, "a midpoint drag inserts a point");
 		Check(Handles::Remove(polygon, mid) && !Handles::Remove(polygon, find(polygon, Handles::Kind::Point)), "a polygon keeps three points");
 
+		Entity capsule = scene->CreateEntity("Capsule");
+		capsule.GetComponent<TransformComponent>().Scale = { 2.0f, 4.0f, 1.0f };
+		capsule.AddComponent<CapsuleCollider2DComponent>(); // vertical: the radius follows X, the height Y
+		Handles::Handle side = find(capsule, Handles::Kind::Radius), top = find(capsule, Handles::Kind::Height);
+		Handles::Drag(capsule, side, { 3.0f, 0.0f });
+		Handles::Drag(capsule, top, { 0.0f, 8.0f });
+		const auto& tall = capsule.GetComponent<CapsuleCollider2DComponent>();
+		Check(std::abs(tall.Radius - 1.5f) < 0.001f && std::abs(tall.Height - 4.0f) < 0.001f, "a vertical capsule scales radius and height on their own axes");
+		capsule.GetComponent<CapsuleCollider2DComponent>().CapsuleDirection = CapsuleCollider2DComponent::Direction::Horizontal;
+		side = find(capsule, Handles::Kind::Radius);
+		top = find(capsule, Handles::Kind::Height);
+		Handles::Drag(capsule, side, { 0.0f, 2.0f });
+		Handles::Drag(capsule, top, { 10.0f, 0.0f });
+		Check(std::abs(tall.Radius - 0.5f) < 0.001f && std::abs(tall.Height - 10.0f) < 0.001f, "a horizontal capsule swaps the axes");
+
+		Entity edge = scene->CreateEntity("Edge");
+		edge.AddComponent<EdgeCollider2DComponent>().Points = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f } };
+		const auto midpoints = [&edge]
+		{
+			int count = 0;
+			for (const Handles::Handle& handle : Handles::Get(edge))
+				count += handle.Type == Handles::Kind::Midpoint;
+			return count;
+		};
+		Check(midpoints() == 2, "an open edge has no midpoint back to its start");
+		edge.GetComponent<EdgeCollider2DComponent>().Loop = true;
+		Check(midpoints() == 3, "a looped edge has one");
+		const Handles::Handle first = find(edge, Handles::Kind::Point);
+		Check(Handles::Remove(edge, first) && !Handles::Remove(edge, first), "an edge keeps two points");
 		Entity flat = scene->CreateEntity("Flat");
 		flat.GetComponent<TransformComponent>().Scale = { 0.0f, 1.0f, 1.0f };
 		flat.AddComponent<BoxCollider2DComponent>();

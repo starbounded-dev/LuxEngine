@@ -236,9 +236,11 @@ namespace Lux {
 		if (!m_IsRenaming && context->IsFocused() && isSelected && Input::IsKeyDown(KeyCode::F2))
 			result.Set(ContentBrowserAction::StartRenaming, true);
 
-		UpdateDrop(result, context);
+		// Not while renaming: the text box is then the last item, and selecting text in it would drag the asset.
+		if (!m_IsRenaming)
+			UpdateDrop(result, context);
 
-		if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID))
+		if (!m_IsRenaming && ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID))
 		{
 			m_IsDragging = true;
 
