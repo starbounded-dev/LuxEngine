@@ -25,6 +25,7 @@
 #include "Lux/Core/Version.h"
 #include "Lux/Scripting/ScriptEngine.h"
 #include "Lux/Scripting/ScriptBuilder.h"
+#include "UpdateNotice.h"
 #include "Lux/Editor/FontAwesome.h"
 #include "Lux/Renderer/Renderer.h"
 #include "Lux/Renderer/SceneRenderer.h"
@@ -5598,15 +5599,7 @@ namespace Lux {
 			const std::string text(bytes.begin(), bytes.end());
 			if (!TextureLibrary::JsonParser(text).Parse(json))
 				return;
-			const auto number = [](const std::string& tag)
-			{
-				int year = 0, release = 0;
-				const size_t digit = tag.find_first_of("0123456789");
-				if (digit != std::string::npos)
-					std::sscanf(tag.c_str() + digit, "%d.%d", &year, &release);
-				return std::pair(year, release);
-			};
-			if (number(json.Text("tag_name")) <= number(LUX_VERSION_SERIES))
+			if (!UpdateNotice::IsNewer(json.Text("tag_name"), json.Text("published_at"), LUX_VERSION, __DATE__))
 				return;
 			release->Version = json.Text("tag_name");
 			release->Notes = json.Text("body");
