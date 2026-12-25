@@ -483,6 +483,9 @@ namespace Lux {
 			&& ImGui::MenuItem("Create Instance"))
 			actionResult.Set(ContentBrowserAction::CreateVariant, true);
 
+		if (m_Type == ItemType::Asset && ImGui::MenuItem("Find References"))
+			actionResult.Set(ContentBrowserAction::FindReferences, true);
+
 		if (ImGui::MenuItem("Delete"))
 			actionResult.Set(ContentBrowserAction::OpenDeleteDialogue, true);
 

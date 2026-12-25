@@ -4,6 +4,7 @@
 #pragma once
 
 #include "Lux/Asset/Asset.h"
+#include "Lux/Asset/AssetUsage.h"
 #include "Lux/Editor/EditorPanel.h"
 #include "Lux/Core/Events/ApplicationEvent.h"
 #include "Lux/Project/Project.h"
@@ -206,6 +207,12 @@ namespace Lux {
 		using UndoPushFn = std::function<void(const std::string&, std::function<void()>, std::function<void()>)>;
 		void SetUndoPush(UndoPushFn push) { m_UndoPush = std::move(push); }
 
+		// EditorLayer keeps what it holds by path (the open scene) right after a rename or move.
+		using AssetsMovedFn = std::function<void(const std::vector<AssetUsage::Move>&)>;
+		void SetAssetsMovedCallback(AssetsMovedFn callback) { m_AssetsMoved = std::move(callback); }
+		// The open scene as text, so its unsaved references count too.
+		void SetOpenSceneText(std::function<std::string()> callback) { m_OpenSceneText = std::move(callback); }
+
 		Ref<Texture2D> GetItemThumbnail(AssetHandle handle);
 		enum class ViewMode { Grid, List };
 		enum class SortMode { Name, Type, Modified };
@@ -254,6 +261,12 @@ namespace Lux {
 
 		void PasteCopiedAssets();
 		void RenderDeleteDialogue();
+		void RenderReferencesPopup();
+		// Fills m_Uses with what refers to these assets: project files, and the open scene.
+		void CollectUses(const std::vector<AssetHandle>& handles);
+		bool RenderUses(); // true once a file was picked and shown
+		// Rewrites saved paths after files moved on disk.
+		static void OnAssetsMoved(const std::vector<AssetUsage::Move>& moves);
 
 		// Reversible primitives (no undo push of their own) that the public asset ops build on.
 		static bool RawRenameAsset(AssetHandle handle, const std::string& newName);
@@ -261,6 +274,8 @@ namespace Lux {
 		static bool TrashAsset(AssetHandle handle);                                   // move file to trash + deregister
 		static bool RestoreAsset(AssetHandle handle, const AssetMetadata& metadata);  // move back from trash + reregister
 		static std::filesystem::path TrashPathFor(AssetHandle handle, const std::filesystem::path& originalFileName);
+		static bool TrashDirectory(const std::filesystem::path& relative, const std::filesystem::path& trash, const std::vector<AssetMetadata>& assets);
+		static bool RestoreDirectory(const std::filesystem::path& relative, const std::filesystem::path& trash, const std::vector<AssetMetadata>& assets);
 		void RemoveDirectory(Ref<DirectoryInfo> directory, bool removeFromParent = true);
 		void UpdateDropArea(const Ref<DirectoryInfo>& target);
 		void SortItemList();
@@ -355,6 +370,12 @@ namespace Lux {
 		int m_TypeFilter = 0;                    // 0 = All; see s_TypeFilters in the .cpp
 		std::vector<std::string> m_Favorites;    // favourite folders, generic paths relative to Assets/
 		UndoPushFn m_UndoPush;                   // pushes reversible asset ops onto the editor undo stack
+		AssetsMovedFn m_AssetsMoved;
+		std::function<std::string()> m_OpenSceneText;
+		std::vector<std::filesystem::path> m_Uses; // for the delete dialog and Find References
+		bool m_UsedByOpenScene = false;
+		AssetHandle m_ReferencesAsset = 0;
+		bool m_OpenReferencesPopup = false;
 
 		bool IsFavorite(const std::string& genericPath) const;
 		void ToggleFavorite(const std::string& genericPath);
