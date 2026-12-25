@@ -132,6 +132,7 @@ namespace Lux
 		m_RuntimeProject = nullptr;
 		m_AssetPack = nullptr;
 		Project::SetActiveRuntime(nullptr, nullptr);
+		InputActions::Close();
 	}
 
 	bool RuntimeLayer::OpenProject()
@@ -159,6 +160,8 @@ namespace Lux
 		m_RuntimeProject = Project::LoadRuntime(runtimeProjectFile, m_AssetPack);
 		if (!m_RuntimeProject)
 			return false;
+
+		InputActions::Open(InputActions::FilePath(m_RuntimeProject->GetConfig().Name));
 
 		if (!LoadScene(m_RuntimeProject->GetConfig().StartSceneHandle))
 			return false;

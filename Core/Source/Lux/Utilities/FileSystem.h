@@ -93,6 +93,16 @@ namespace Lux {
 		static std::filesystem::path SaveFileDialog(const std::initializer_list<FileDialogFilterItem> inFilters = {});
 
 		static std::filesystem::path GetPersistentStoragePath();
+		// A game's name as a file or folder name, for its files in the persistent storage.
+		static std::string ToFileName(std::string name)
+		{
+			for (char& c : name)
+			{
+				if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-'))
+					c = '_';
+			}
+			return name.empty() ? "Game" : name;
+		}
 		// The running executable's file; empty if the OS does not say.
 		static std::filesystem::path GetExecutablePath();
 

@@ -35,6 +35,7 @@
 #include "Lux/UI/UIAccessibility.h"
 #include "Lux/UI/UIScriptBindings.h"
 #include "Lux/UI/UISystem.h"
+#include "Lux/Core/InputActions.h"
 #include "Lux/Renderer/SpriteSheet.h"
 #include "Lux/Terrain/Terrain.h"
 #include "Lux/Scene/Tilemap.h"
@@ -4057,7 +4058,11 @@ namespace Lux {
 		input.Typed = std::move(m_UITyped);
 		m_UITyped.clear();
 		input.DeltaTime = static_cast<float>(ts);
-		if (m_UIKeyboard)
+		// A rebind screen is listening: what it waits for must not also click or move the focus.
+		const bool rebinding = InputActions::IsCapturing();
+		if (rebinding)
+			input.Mouse.Present = false;
+		if (m_UIKeyboard && !rebinding)
 		{
 			input.Edit = UI::ReadEditKeys(input.DeltaTime, m_UIKeyHeld);
 			input.Navigate = UI::ReadNavigation(input.DeltaTime, m_UINavHeld);

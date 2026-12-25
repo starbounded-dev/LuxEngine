@@ -797,6 +797,20 @@ namespace Lux
 			}
 			SerializeSceneRendererSettings(out, config.SceneRenderer);
 
+			if (!config.InputActionList.empty())
+			{
+				out << Yaml::Key << "InputActions" << Yaml::Value << Yaml::BeginSeq;
+				for (const InputAction& action : config.InputActionList)
+				{
+					out << Yaml::BeginMap << Yaml::Key << "Name" << Yaml::Value << action.Name;
+					out << Yaml::Key << "Bindings" << Yaml::Value << Yaml::BeginSeq;
+					for (const InputBinding& binding : action.Bindings)
+						out << InputBindings::ToString(binding);
+					out << Yaml::EndSeq << Yaml::EndMap;
+				}
+				out << Yaml::EndSeq;
+			}
+
 			out << Yaml::Key << "Audio" << Yaml::Value;
 			{
 				out << Yaml::BeginMap;
@@ -1007,6 +1021,16 @@ namespace Lux
 		}
 		serializer.WriteRaw<bool>(m_Project->GetConfig().EnableSimulationThread);
 
+		const auto& actions = m_Project->GetConfig().InputActionList;
+		serializer.WriteRaw<uint32_t>(static_cast<uint32_t>(actions.size()));
+		for (const InputAction& action : actions)
+		{
+			serializer.WriteString(action.Name);
+			serializer.WriteRaw<uint32_t>(static_cast<uint32_t>(action.Bindings.size()));
+			for (const InputBinding& binding : action.Bindings)
+				serializer.WriteString(InputBindings::ToString(binding));
+		}
+
 		if (!serializer.IsStreamGood())
 		{
 			LUX_CORE_ERROR_TAG("Project", "Failed to write runtime project: {0}", filepath.string());
@@ -1070,6 +1094,26 @@ namespace Lux
 			// "Default" (ID 0) always exists: components that name no layer sit on it.
 			if (std::none_of(config.SortingLayers.begin(), config.SortingLayers.end(), [](const ProjectSortingLayer& layer) { return layer.ID == 0; }))
 				config.SortingLayers.insert(config.SortingLayers.begin(), { 0, "Default" });
+		}
+		config.InputActionList.clear();
+		if (auto actionsNode = projectNode["InputActions"])
+		{
+			for (auto actionNode : actionsNode)
+			{
+				InputAction action{ actionNode["Name"].as<std::string>(""), {} };
+				if (auto bindingsNode = actionNode["Bindings"])
+				{
+					for (auto bindingNode : bindingsNode)
+					{
+						InputBinding binding;
+						if (InputBindings::FromString(bindingNode.as<std::string>(""), binding))
+							action.Bindings.push_back(binding);
+						else
+							LUX_CORE_WARN_TAG("Project", "Input action '{}' has the unknown binding '{}'", action.Name, bindingNode.as<std::string>(""));
+					}
+				}
+				config.InputActionList.push_back(std::move(action));
+			}
 		}
 		// "RenderingTechnique" key is obsolete (deferred is the only path now) and
 		// is intentionally ignored when present in legacy project files.
@@ -1413,6 +1457,37 @@ namespace Lux
 		config.EnableSimulationThread = false;
 		if (projectInfo.HeaderData.Version >= 36)
 			stream.ReadRaw<bool>(config.EnableSimulationThread);
+		config.InputActionList.clear();
+		if (projectInfo.HeaderData.Version >= 37)
+		{
+			uint32_t actionCount = 0;
+			stream.ReadRaw<uint32_t>(actionCount);
+			if (actionCount > 4096)
+			{
+				LUX_CORE_ERROR_TAG("Project", "Runtime project lists {} input actions; the file is damaged", actionCount);
+				return false;
+			}
+			for (uint32_t i = 0; i < actionCount && stream.IsStreamGood(); ++i)
+			{
+				InputAction action;
+				stream.ReadString(action.Name);
+				uint32_t bindingCount = 0;
+				stream.ReadRaw<uint32_t>(bindingCount);
+				if (bindingCount > 256)
+				{
+					LUX_CORE_ERROR_TAG("Project", "Runtime project lists {} bindings for one action; the file is damaged", bindingCount);
+					return false;
+				}
+				for (uint32_t j = 0; j < bindingCount && stream.IsStreamGood(); ++j)
+				{
+					std::string text;
+					stream.ReadString(text);
+					if (InputBinding binding; InputBindings::FromString(text, binding))
+						action.Bindings.push_back(binding);
+				}
+				config.InputActionList.push_back(std::move(action));
+			}
+		}
 
 		// A short file fails its reads (no assert since 2026-10-26); refuse it rather than run on half a config.
 		if (!stream.IsStreamGood())

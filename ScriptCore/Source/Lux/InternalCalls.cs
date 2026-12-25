@@ -94,6 +94,19 @@ namespace Lux
 		internal static delegate*<float, void> Time_SetScale;
 		#endregion
 
+		#region Input actions and saves
+		internal static delegate*<NativeString, float> InputActions_GetValue;
+		internal static delegate*<NativeString, Bool32> InputActions_IsDown;
+		internal static delegate*<NativeString, Bool32> InputActions_WasPressed;
+		internal static delegate*<NativeString, Bool32> InputActions_WasReleased;
+		internal static delegate*<NativeString, NativeString> InputActions_GetBindings;
+		internal static delegate*<NativeString, NativeString, Bool32> InputActions_SetBindings;
+		internal static delegate*<NativeString, void> InputActions_ResetBindings;
+		internal static delegate*<NativeString> InputActions_Capture;
+		internal static delegate*<Bool32> InputActions_Save;
+		internal static delegate*<NativeString> SaveGame_GetFolder;
+		#endregion
+
 		#region Input
 		internal static delegate*<KeyCode, Bool32> Input_IsKeyDown;
 		internal static delegate*<KeyCode, Bool32> Input_IsKeyPressed;

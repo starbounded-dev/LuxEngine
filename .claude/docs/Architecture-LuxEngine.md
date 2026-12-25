@@ -1853,6 +1853,15 @@ global scaled radial deadzone (`Input::SetGamepadDeadzone`, default 0.15; trigge
 connected gamepad. Exposed to C# as `Lux.Input.*Gamepad*` with matching `GamepadButton` /
 `GamepadAxis` enums. The raw `GetController*` API remains for unmapped devices.
 
+Input actions (`Core/InputActions.h`): named actions with key, mouse, button and axis bindings, stored
+in `ProjectConfig::InputActionList` (luxproj `InputActions`, runtime project format 37) and edited in
+Project Settings > Input. `Input::Update` samples them once per frame. A binding has one text form
+(`Key:Space`, `-Axis:LeftY`) everywhere. Player rebinds live in
+`<persistent>/InputBindings/<name>.yaml`, opened only by the runtime (the editor drops them when Play
+stops). While `InputActions::Capture` is listening, game UI navigation reads nothing. Save games
+(`Lux.SaveGame`) are C#-only: JSON slots with a `.bak` in `<persistent>/Saves/<name>/`; native code
+only supplies the folder.
+
 Gamepad output (rumble, DualSense adaptive triggers): GLFW is input-only, so `Input` classifies each
 controller by GUID into `GamepadFamily` (Xbox = GLFW's "xinput" GUID prefix or vendor 045e; DualSense
 054c:0ce6|0df2; DualShock 4 054c:05c4|09cc|0ba0) and routes output per family. No vendored library:

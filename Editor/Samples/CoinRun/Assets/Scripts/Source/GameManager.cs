@@ -3,7 +3,7 @@ using Lux;
 
 namespace CoinRun
 {
-	// The interface, the clock, the coin sparkles and the end of a run. R starts the level again.
+	// The interface, the clock, the coin sparkles and the end of a run. The Restart action starts the level again, and the best time is saved.
 	public class GameManager : Entity
 	{
 		public Sound CoinSound, JumpSound, WinSound;
@@ -53,7 +53,7 @@ namespace CoinRun
 					m_MessageText.Text = "";
 			}
 
-			if (Input.IsKeyPressed(KeyCode.R))
+			if (InputActions.WasPressed("Restart"))
 				Scene.Current.Load();
 
 			if (Game.Autoplay)
@@ -111,9 +111,29 @@ namespace CoinRun
 				return;
 			Game.Won = true;
 			s_Instance.m_MessageTimer = 0.0f;
-			s_Instance.m_MessageText.Text = $"You made it!\n{Game.Clock:F1} seconds\nPress R to play again";
+			float best = SaveBestTime(Game.Clock);
+			s_Instance.m_MessageText.Text = $"You made it!\n{Game.Clock:F1} seconds (best {best:F1})\nPress R to play again";
 			s_Instance.m_GoalSparks.Emit(80);
 			Play(s_Instance.WinSound);
+		}
+
+		// Returns the best time, this run included. The autopilot's runs are not the player's.
+		static float SaveBestTime(float time)
+		{
+			try
+			{
+				SaveGame save = SaveGame.Open("records");
+				float best = save.Get("bestTime", float.MaxValue);
+				if (Game.Autoplay || time >= best)
+					return Mathf.Min(time, best);
+				save.Set("bestTime", time);
+				save.Write();
+			}
+			catch (System.IO.InvalidDataException e)
+			{
+				Log.Warn(e.Message);
+			}
+			return time;
 		}
 
 		public static void Jumped()

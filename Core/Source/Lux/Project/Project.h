@@ -21,6 +21,7 @@
 #include "Lux/Asset/AssetManager/EditorAssetManager.h"
 #include "Lux/Asset/AssetManager/RuntimeAssetManager.h"
 #include "Lux/Core/Base.h"
+#include "Lux/Core/InputActions.h"
 #include "Lux/Audio/AudioBankManifest.h"
 #include "Lux/Audio/AcousticMaterial.h"
 #include "Lux/Core/Ref.h"
@@ -269,6 +270,8 @@ namespace Lux
 
 		std::string ProjectFileName;
 		std::filesystem::path ProjectDirectory;
+
+		std::vector<InputAction> InputActionList;
 
 		ProjectAudioSettings Audio;
 		ProjectPhysicsSettings Physics;

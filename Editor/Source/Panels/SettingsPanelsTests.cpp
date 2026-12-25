@@ -925,7 +925,9 @@ namespace Lux
 			{
 				dpi.Apply(ImGui::GetStyle(), scale);
 				ImGui::GetStyle().FontScaleMain = scale;
-				for (uint32_t page = 0; page < 7; ++page)
+				// The Input page draws its table only when there is an action.
+				project->GetConfig().InputActionList = { { "A rather long action name", { { InputBinding::Source::Key, 32 }, { InputBinding::Source::Axis, 0, true } } } };
+				for (uint32_t page = 0; page < 9; ++page)
 				{
 					panel.m_CurrentPage = page;
 					panel.m_OpenPage = true;
@@ -937,6 +939,7 @@ namespace Lux
 					}
 				}
 			}
+			project->GetConfig().InputActionList.clear();
 			Require(!panel.m_Dirty && !job.IsRunning(),
 					"Viewing settings changed project data or launched a build");
 			const std::string name = project->GetConfig().Name;
