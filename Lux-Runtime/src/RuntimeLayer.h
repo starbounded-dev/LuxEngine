@@ -8,6 +8,7 @@
 #include "Lux/Renderer/SceneRenderer.h"
 #include "Lux/Serialization/AssetPack.h"
 #include "Lux/VR/VRSession.h"
+#include "Lux/Core/SimulationThread.h"
 
 #include <filesystem>
 
@@ -97,6 +98,7 @@ namespace Lux
 
 		bool m_SceneRunning = false;
 		bool m_Loading = true; // black frames until the first pipelines have compiled
+		SimulationThread m_SimulationThread;
 		bool m_WindowShown = false; // deferred behind the startup splash
 		uint32_t m_LoadingFrames = 0;
 		bool m_ShowDebugDisplay = false;

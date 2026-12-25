@@ -37,7 +37,7 @@ namespace Lux
 
 		bool OnMainThread()
 		{
-			if (Application::IsMainThread())
+			if (Application::IsGameThread())
 				return true;
 			LUX_CORE_ERROR_TAG("Audio", "The scripting audio API must be called on the main thread");
 			return false;
@@ -419,7 +419,7 @@ namespace Lux
 
 		Coral::Bool32 Audio_IsMainThread()
 		{
-			return Application::IsMainThread();
+			return Application::IsGameThread();
 		}
 
 		Coral::Bool32 Audio_IsValid(uint64_t handle)

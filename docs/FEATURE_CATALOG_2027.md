@@ -176,7 +176,7 @@ The most complete system in the engine. Almost nothing to add.
 | S3 | `Entity.Active` and component `Enabled` in C# (backlog 5.2) | ◐ missing | ADD | 27 | S |
 | S4 | Find by name, tag, component; user tags | ? | ADD what is missing | 27 | S |
 | S5 | `NativeScriptComponent` | ✔ exists, outside the switch-off rules | CUT from the user-facing surface. C# is the scripting path | 27 | S |
-| S6 | Simulation thread | ◐ scaffolded, nothing constructs it | CUT the scaffolding, or leave it unreachable and undocumented | — | S |
+| S6 | Simulation thread | ◐ opt-in project setting, off by default (#83, owner asked for it finished instead of cut) | Keep off until proven | 2027.1 | S |
 | S7 | Scene streaming, world partition | none | DEFER | 28+ | XL |
 
 ### 2.6 Assets

@@ -4789,6 +4789,36 @@ namespace Lux {
 		Render3DRuntime(renderer);
 	}
 
+	bool Scene::CanUpdateOnSimulationThread() const
+	{
+		const Ref<Project> project = Project::GetActive();
+		return project && project->GetConfig().EnableSimulationThread && !m_IsPaused && m_Clock.FrameCount > 0
+			&& Application::Get().GetSpecification().CoreThreadingPolicy == ThreadingPolicy::MultiThreaded;
+	}
+
+	std::function<void()> Scene::PrepareRenderEditor(Ref<SceneRenderer> renderer, const EditorCamera& camera, const std::function<bool(Entity)>& isSelected)
+	{
+		AdvanceAnimators(m_Registry, 0.0f, false, true, true);
+		if (!renderer || !renderer->IsReady())
+			return {};
+
+		auto packet = std::make_shared<FrameRenderPacket>();
+		BuildRenderPacketEditor(*packet, camera, renderer, isSelected);
+		return [this, renderer, packet]() { SubmitRenderPacket(renderer, *packet); };
+	}
+
+	std::function<void()> Scene::PrepareRenderRuntime(Ref<SceneRenderer> renderer)
+	{
+		AdvanceAnimators(m_Registry, 0.0f, true, true, true);
+		if (!renderer || !renderer->IsReady())
+			return {};
+
+		auto packet = std::make_shared<FrameRenderPacket>();
+		if (!BuildRenderPacketRuntime(*packet, renderer))
+			return {};
+		return [this, renderer, packet]() { SubmitRenderPacket(renderer, *packet); };
+	}
+
 	std::unordered_set<AssetHandle> Scene::GetAssetList()
 	{
 		std::unordered_set<AssetHandle> assets;

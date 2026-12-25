@@ -262,6 +262,8 @@ namespace Lux
 		std::string DefaultNamespace = "Untitled";
 		bool AutomaticallyReloadAssembly = true;
 		bool EnableAutoSave = false;
+		// Run the game update on its own thread while the renderer draws the previous one (Scene::CanUpdateOnSimulationThread).
+		bool EnableSimulationThread = false;
 		int AutoSaveIntervalSeconds = 300;
 		PhysicsAPIType CurrentPhysicsAPI = PhysicsAPIType::Jolt;
 

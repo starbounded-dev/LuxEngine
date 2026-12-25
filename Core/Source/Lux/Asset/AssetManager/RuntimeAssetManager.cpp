@@ -3,6 +3,7 @@
 
 #include "lpch.h"
 #include "Lux/Asset/AssetManager/RuntimeAssetManager.h"
+#include "Lux/Core/SimulationThread.h"
 #include "Lux/Asset/AssetManager.h"
 #include "Lux/Renderer/Renderer.h"
 
@@ -44,6 +45,11 @@ namespace Lux
 		if (auto memoryAsset = GetMemoryAsset(assetHandle))
 			return memoryAsset;
 
+		// As in EditorAssetManager: a load on the simulation thread waits for submission, before the lock.
+		if (SimulationThread::IsCurrent() && !IsAssetLoaded(assetHandle))
+			SimulationThread::WaitForSubmission();
+		const auto assetLock = SimulationThread::LockAssets();
+
 		if (!m_AssetPack || !IsAssetHandleValid(assetHandle))
 			return nullptr;
 
@@ -63,6 +69,8 @@ namespace Lux
 
 	AsyncAssetResult<Asset> RuntimeAssetManager::GetAssetAsync(AssetHandle assetHandle)
 	{
+		SimulationThread::WaitForSubmission();
+		const auto assetLock = SimulationThread::LockAssets();
 		SyncWithAssetThread();
 
 		if (auto memoryAsset = GetMemoryAsset(assetHandle))
@@ -156,6 +164,7 @@ namespace Lux
 
 	bool RuntimeAssetManager::IsAssetLoaded(AssetHandle handle)
 	{
+		const auto assetLock = SimulationThread::LockAssets();
 		return m_LoadedAssets.contains(handle);
 	}
 
@@ -248,6 +257,10 @@ namespace Lux
 
 	void RuntimeAssetManager::SyncWithAssetThread()
 	{
+		// Nothing is committed while the game update and render submission overlap; the next sync does it.
+		if (SimulationThread::IsForked())
+			return;
+
 		std::vector<Ref<Asset>> freshAssets;
 		std::vector<AssetHandle> failedHandles;
 		if (!m_AssetSystem.RetrieveReadyAssets(freshAssets, failedHandles))

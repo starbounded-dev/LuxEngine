@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "Lux/Core/SimulationThread.h"
 #include "Lux.h"
 
 #include "Lux/Project/Project.h"
@@ -280,6 +281,7 @@ namespace Lux
 		// LUX_PLAY_SELFTEST=<frames> (tests/play/run_play.py): Play the start scene that many
 		// frames, then close. 0 when unset; never set in Dist.
 		uint32_t m_PlayTestFrames = 0;
+		SimulationThread m_SimulationThread;
 		bool m_PlayTestStarted = false;
 		// LUX_STARTUP_SELFTEST=<report> (tests/editor/run_dist_editor_start.py), every config: after this
 		// many frames (so material graphs had their Update), write PASS there and close. 0 when unset.

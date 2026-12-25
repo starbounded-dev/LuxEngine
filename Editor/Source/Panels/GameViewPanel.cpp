@@ -114,6 +114,15 @@ namespace Lux {
 		m_Scene->OnRenderRuntime(renderer);
 	}
 
+	std::function<void()> GameViewPanel::PrepareRender()
+	{
+		Ref<SceneRenderer> renderer = m_Viewport->GetSceneRenderer();
+		if (!m_Scene || !renderer || !renderer->IsReady())
+			return {};
+
+		return m_Scene->PrepareRenderRuntime(renderer);
+	}
+
 	bool GameViewPanel::IsShown() const
 	{
 		return m_Open && m_Viewport->IsVisible();

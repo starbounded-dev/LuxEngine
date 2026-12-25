@@ -6,6 +6,7 @@
 #pragma once
 
 #include "RenderCommandQueue.h"
+#include "Lux/Core/SimulationThread.h"
 #include "RenderCommandBuffer.h"
 #include "Pipeline.h"
 #include "PipelineCompute.h"
@@ -94,7 +95,7 @@ namespace Lux {
 
 			// Fast path: the application/main thread is the sole owner of the submission command queue,
 			// so it can fill it lock-free. This is the overwhelmingly common case.
-			if (Application::IsMainThread())
+			if (Application::IsMainThread() || SimulationThread::OwnsSubmission())
 			{
 				auto renderCmd = [](void* ptr) {
 					auto pFunc = (FuncT*)ptr;

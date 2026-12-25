@@ -263,7 +263,7 @@ premake5.lua           # Workspace definition
 
 ### Threading
 - Optional dedicated render thread (`RenderThread`, platform-impl in `Core/Platform/<OS>/`).
-- Optional simulation thread (`SimulationThread`) — experimental, off by default.
+- Optional simulation thread (`SimulationThread`) — project setting, off by default; fork/join around the game update.
 - Job system in `Core/Source/Lux/Core/JobSystem`.
 
 ### Profiling

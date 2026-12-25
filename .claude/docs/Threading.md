@@ -55,7 +55,7 @@ process CPU; the simulation result is the same for any count.
 | **Pipeline warm-up** (`RHIDevice::WarmComputePipeline`, one `std::thread` per shader (compute or ray-generation), only while a pipeline compiles for the first time; started by the path tracer and by every ray-tracing `Ensure*` function through `RayTracingShadersReady`) | `nri::CreateComputePipeline` with the shader's SPIR-V and layout (NRI core creation is free-threaded), `DestroyPipeline` on the throwaway result, logging, and `FlushPipelineCache` (try-lock) | Everything else: no `ShaderLibrary`, no `Renderer::Submit`, no passes or descriptor sets. The main/render thread loads the shader and builds the pipeline layout first and polls the state each frame. It runs under **both** policies, like the build worker; `RHIDevice::Shutdown` joins it, so closing the editor mid-compile waits for the driver call to return |
 | **Shader recompile worker** (`VulkanShaderCompiler::QueueRecompile`, one `std::thread`, in order, started on first use, joined by `Renderer::Shutdown` through `DrainRecompiles`) | `VulkanShaderCompiler::Reload` (preprocess, shaderc/DXC, SPIR-V cache, reflection) under `s_CompileMutex`, on a compiler object the queueing thread made | Everything else: the compiler owns a copy of the global macros, a job names its shader only by `WeakRef`, and a `RHIShader` is touched only when the finished result is swapped in. `ApplyRecompiles` (main, from `Renderer::UpdateDirtyShaders`) seals the jobs queued since the last call into a batch and, once all of a batch is done, submits one render-thread command that swaps it in; a job superseded by a newer one for the same shader is dropped. The synchronous paths (`Compile`, `TryRecompile`, `TryCompileGLSL`) take the same mutex |
 | **Pipeline compile pool** (`RHIDevice::EnqueueBackgroundCompile`: up to `clamp(cores / 2, 2, 8)` threads started as work arrives, FIFO, joined by `RHIDevice::Shutdown` after it has run what is queued; used by `Pipeline::RT_Invalidate` after the first three frames and by `PipelineCompute` after a reload) | `nri::CreateGraphicsPipeline` over a heap `BuildData` that owns copies of the SPIR-V and the attribute and attachment arrays, `SetDebugName`, logging, and a `FlushPipelineCache` try-lock | Everything else: it holds no `Ref`, touches no pass or framebuffer. The render thread builds `BuildData`, launches the worker, and adopts the result in `GetNRIPipeline()` under `m_AsyncMutex`. The job shares its `AsyncBuild` with the owner (`State`: 0 compiling or queued, 1 finished, 2 abandoned), so a re-invalidation or `~Pipeline` never waits: an abandoned job that has not started does nothing, one that is running frees its own result. `PipelineCompute` does the same for a compute pipeline recreated by a shader reload. A shader's pipeline layout is destroyed only when `RHIDevice::TryLockPipelineCreationExclusive()` succeeds: while a build that reads it is in flight, the destroy is queued again for the next frame The exported game calls `RHIDevice::ForceAsyncPipelineCreation()` before creating its renderers, so its first launch uses the pool too, and `RuntimeLayer` presents black without advancing the scene until `PendingPipelineCount()` is 0. On Windows the game window stays hidden behind the splash thread's window (`RuntimeSplash`) until the first complete frame, so the player never sees that black. |
-| **Simulation thread** | (scaffolded, currently unwired — see below) | — |
+| **Simulation thread** | game update, when the project turns it on — see below | renderer submission, window calls |
 
 Detection helpers: `Application::IsMainThread()` / `Application::GetMainThreadID()`, and
 `RenderThread::IsCurrentThreadRT()`. Use them in `LUX_CORE_ASSERT` to pin a contract down.
@@ -294,25 +294,25 @@ checking.
 
 ---
 
-## Simulation thread — scaffolded, not wired
+## Simulation thread — opt-in fork/join
 
-`Core/Source/Lux/Core/SimulationThread.h` implements a Kick/Idle handshake mirroring the render
-thread, with the intended contract documented in the header: the simulation thread becomes the sole
-writer of the scene ECS, and the main thread may only read render state from a captured
-`FrameRenderPacket` between `BlockUntilComplete()` and `Kick()`.
+Project setting `EnableSimulationThread` (off by default), honoured by `Lux-Runtime` and by editor Play when
+`Scene::CanUpdateOnSimulationThread()` (not paused, not the first update, `MultiThreaded`, no VR or golden capture).
 
-**As of now nothing constructs one.** `ApplicationSpecification::EnableSimulationThread` exists,
-defaults to `false`, is only honoured under `MultiThreaded`, and has no consumer in `Core`,
-`Editor`, or `Lux-Runtime`. Treat it as reserved scaffolding.
+Per frame: the main thread builds the `FrameRenderPacket`s (`Scene::PrepareRender*`), then
+`SimulationThread::Fork` runs `OnUpdateRuntime` on the simulation thread while the main thread submits them, and
+joins before `OnUpdate` returns. Events, ImGui panels, scene swaps and packet building are therefore still serial.
+Turned off, no thread is created and the loop is the previous one.
 
-The prerequisite work *is* real and in place, though: `Scene::BuildRenderPacketEditor` /
-`BuildRenderPacketRuntime` capture all renderer-relevant ECS state into a `FrameRenderPacket`, and
-`Scene::SubmitRenderPacket` replays it without touching the registry. If you are adding renderer
-state, **add it to the packet** — bypassing it by reading the ECS during submission is what would
-break the simulation-thread split later. See `Renderer/FrameRenderPacket.h`.
+Rules while forked:
 
-Note the const-ness convention there: `Build*` are non-const (EnTT owning groups reorder the
-registry), `SubmitRenderPacket` is const.
+- The simulation thread owns the ECS. Submission reads only the packet. **Add new renderer state to the packet.**
+- Code reachable from the update that writes something submission reads (materials, material tables, GPU objects)
+  calls `SimulationThread::WaitForSubmission()` first. After it, `Renderer::Submit` records directly on that thread.
+- The asset managers commit nothing while forked (`SyncWithAssetThread` returns), lock the loaded-asset map
+  (`SimulationThread::LockAssets`), and a load from the simulation thread waits for submission.
+- GLFW window calls are queued to the main thread (`Input::SetCursorMode`, `SetMousePosition`).
+- Script bindings guard with `Application::IsGameThread()`, not `IsMainThread()`.
 
 ---
 
