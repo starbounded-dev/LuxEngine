@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "Collider2DTool.h"
+#include "Lux/Scene/Scene.h" // Entity's template members
 
 #include "Lux/Core/Input.h"
 #include "Lux/Editor/EditorStack.h"

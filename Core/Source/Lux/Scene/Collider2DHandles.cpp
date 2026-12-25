@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Scene/Scene.h" // Entity's template members
 #include "Collider2DHandles.h"
 
 #include "Lux/Scene/Components.h"
