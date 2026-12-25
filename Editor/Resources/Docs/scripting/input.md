@@ -17,7 +17,7 @@ void OnUpdate(float ts)
 }
 ```
 
-A rebind screen listens with `InputActions.Capture()` every frame until it returns a binding, then applies it:
+While a screen is listening, and until the input it returned is let go, menus ignore the mouse, keys and gamepad. A rebind screen listens with `InputActions.Capture()` every frame until it returns a binding, then applies it:
 
 ```
 string binding = InputActions.Capture();

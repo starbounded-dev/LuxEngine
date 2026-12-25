@@ -1,6 +1,9 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using Coral.Managed.Interop;
 using Lux;
 
@@ -22,6 +25,23 @@ internal static unsafe partial class ScriptingManagedTests
 		try { action(); }
 		catch (TException) { thrown = true; }
 		Check(thrown, what);
+	}
+
+	// Its own method, so no local keeps the type alive.
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static WeakReference SaveACollectibleType()
+	{
+		TypeBuilder builder = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName("Reloadable"), AssemblyBuilderAccess.RunAndCollect)
+			.DefineDynamicModule("Reloadable").DefineType("Stats", TypeAttributes.Public);
+		builder.DefineField("Deaths", typeof(int), FieldAttributes.Public);
+		Type type = builder.CreateType();
+
+		SaveGame save = SaveGame.Open("reload");
+		typeof(SaveGame).GetMethod(nameof(SaveGame.Set))!.MakeGenericMethod(type).Invoke(save, new[] { "stats", Activator.CreateInstance(type) });
+		Check(save.Write(), "Write a script type");
+		object? read = typeof(SaveGame).GetMethod(nameof(SaveGame.Get))!.MakeGenericMethod(type).Invoke(SaveGame.Open("reload"), new object?[] { "stats", null });
+		Check(read?.GetType() == type, "read a script type");
+		return new WeakReference(type);
 	}
 
 	private static void RunSaves()
@@ -68,6 +88,15 @@ internal static unsafe partial class ScriptingManagedTests
 
 			SaveGame.Delete("slot 1");
 			Check(!SaveGame.Exists("slot 1"), "Delete");
+
+			// Saving a game's own type must not keep it loaded: the editor unloads scripts to reload them.
+			WeakReference type = SaveACollectibleType();
+			for (int i = 0; i < 20 && type.IsAlive; i++)
+			{
+				GC.Collect();
+				GC.WaitForPendingFinalizers();
+			}
+			Check(!type.IsAlive, "a saved type can be unloaded");
 		}
 		finally
 		{

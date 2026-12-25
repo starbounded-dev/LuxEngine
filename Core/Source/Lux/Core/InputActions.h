@@ -64,7 +64,8 @@ namespace Lux::InputActions {
 	void ResetBindings(std::string_view action);
 
 	// For a "press a key" rebind screen: call every frame while listening. True once an input that was
-	// not already held when listening started is pressed. Game UI navigation ignores input meanwhile.
+	// not already held when listening started is pressed. Meanwhile, and until that input is let go, game UI
+	// and editor shortcuts ignore input (IsCapturing).
 	bool Capture(InputBinding& binding);
 	bool IsCapturing();
 

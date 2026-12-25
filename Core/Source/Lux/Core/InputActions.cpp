@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <optional>
 #include <span>
 
 namespace Lux::InputBindings {
@@ -127,6 +128,7 @@ namespace Lux::InputActions {
 			float Value = 0.0f;
 			bool Down = false;
 			bool WasDown = false;
+			uint64_t Frame = 0;
 		};
 
 		std::map<std::string, State, std::less<>> s_States;
@@ -136,6 +138,9 @@ namespace Lux::InputActions {
 		uint64_t s_Frame = 0;
 		uint64_t s_CaptureFrame = 0;
 		std::vector<InputBinding> s_HeldAtCapture;
+		// The input Capture just returned: the rebind screen still owns it until it has been let go for a frame.
+		std::optional<InputBinding> s_Captured;
+		bool s_CapturedReleased = false;
 
 		const InputAction* FindAction(std::string_view name)
 		{
@@ -175,6 +180,14 @@ namespace Lux::InputActions {
 	{
 		s_Frame++;
 
+		if (s_Captured)
+		{
+			if (std::abs(Read(*s_Captured)) >= c_DownThreshold)
+				s_CapturedReleased = false;
+			else if (std::exchange(s_CapturedReleased, true))
+				s_Captured.reset();
+		}
+
 		const auto project = Project::GetActive();
 		if (!project)
 		{
@@ -192,6 +205,10 @@ namespace Lux::InputActions {
 			const bool down = std::abs(value) >= c_DownThreshold;
 			const auto [entry, added] = s_States.try_emplace(action.Name);
 			State& state = entry->second;
+			// Two actions with one name: the first one counts, as for the bindings.
+			if (!added && state.Frame == s_Frame)
+				continue;
+			state.Frame = s_Frame;
 			// An action seen for the first time (or just rebound) does not count what is already held as a press.
 			state.WasDown = added ? down : state.Down;
 			state.Down = down;
@@ -266,6 +283,7 @@ namespace Lux::InputActions {
 
 		if (start)
 		{
+			s_Captured.reset();
 			s_HeldAtCapture = std::move(held);
 			return false;
 		}
@@ -278,6 +296,8 @@ namespace Lux::InputActions {
 			{
 				binding = candidate;
 				s_CaptureFrame = 0;
+				s_Captured = candidate;
+				s_CapturedReleased = false;
 				return true;
 			}
 		}
@@ -286,7 +306,7 @@ namespace Lux::InputActions {
 
 	bool IsCapturing()
 	{
-		return s_CaptureFrame != 0 && s_Frame <= s_CaptureFrame + 1;
+		return s_Captured || (s_CaptureFrame != 0 && s_Frame <= s_CaptureFrame + 1);
 	}
 
 	std::filesystem::path FilePath(const std::string& gameName)
@@ -329,6 +349,7 @@ namespace Lux::InputActions {
 		s_Rebinds.clear();
 		s_States.clear();
 		s_File.clear();
+		s_Captured.reset();
 	}
 
 	bool Save()

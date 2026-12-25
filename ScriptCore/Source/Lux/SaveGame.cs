@@ -133,10 +133,24 @@ namespace Lux
 				Log.Warn($"Save '{Slot}': '{key}' is not a {typeof(T).Name}: {e.Message}");
 				return fallback;
 			}
+			finally
+			{
+				ForgetTypes();
+			}
 		}
 
 		/// <summary>Stores a copy of the value; later changes to the object are not saved.</summary>
-		public void Set<T>(string key, T value) => m_Values[key] = JsonSerializer.SerializeToNode(value, Options());
+		public void Set<T>(string key, T value)
+		{
+			try
+			{
+				m_Values[key] = JsonSerializer.SerializeToNode(value, Options());
+			}
+			finally
+			{
+				ForgetTypes();
+			}
+		}
 
 		/// <summary>Removes one value. False when the key was not there.</summary>
 		public bool Remove(string key) => m_Values.Remove(key);
@@ -176,8 +190,15 @@ namespace Lux
 			}
 		}
 
-		// New each time: shared options would keep game types alive across a script reload.
 		private static JsonSerializerOptions Options() => new() { IncludeFields = true, IgnoreReadOnlyProperties = true };
+
+		// System.Text.Json caches what it learned about a type in statics, which would keep the game's assembly loaded
+		// across a script reload. This is the handler .NET's own hot reload uses to empty them.
+		private static void ForgetTypes() => s_ClearJsonCache?.Invoke(null, new object?[] { null });
+
+		private static readonly System.Reflection.MethodInfo? s_ClearJsonCache = typeof(JsonSerializer).Assembly
+			.GetType("System.Text.Json.JsonSerializerOptionsUpdateHandler")?
+			.GetMethod("ClearCache", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
 
 		private static unsafe string Folder => (string?)InternalCalls.SaveGame_GetFolder() ?? string.Empty;
 

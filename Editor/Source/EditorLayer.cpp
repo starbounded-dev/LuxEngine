@@ -3246,6 +3246,10 @@ namespace Lux {
 		if (m_EditorViewport && (m_EditorViewport->IsHovered() || m_EditorViewport->GetCamera().IsMouseCaptured()))
 			m_EditorViewport->GetCamera().OnEvent(e);
 
+		// The key a rebind screen is waiting for is not also a shortcut (Delete would delete the selection).
+		if (e.GetEventType() == EventType::KeyPressed && InputActions::IsCapturing())
+			return;
+
 		m_PanelManager->OnEvent(e);
 
 		EventDispatcher dispatcher(e);

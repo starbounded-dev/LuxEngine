@@ -306,7 +306,7 @@ pipeline section of `CLAUDE.md` for the underlying model.
 **Registered as:** "Project Settings", closed by default.
 
 Per-project configuration (the `Project` object's settings) — physics, scripting, renderer defaults,
-and the startup scene. Changes here write to the `.luxproj` file.
+input actions, and the startup scene. Changes here write to the `.luxproj` file.
 
 ---
 
