@@ -218,8 +218,6 @@ namespace Lux {
 				const ImVec2 nameMin = ImGui::GetCursorScreenPos();
 				ImGui::RenderTextEllipsis(drawList, nameMin, {infoRect.Max.x - textPadding, infoRect.Max.y},
 										  infoRect.Max.x - textPadding, m_FileName.c_str(), nullptr, nullptr);
-				ImGui::Dummy(
-					{std::max(1.0f, thumbnailSize - textPadding * 2.0f), ImGui::GetTextLineHeight()});
 
 				if (showAssetTypes && m_Type == ItemType::Asset)
 				{
@@ -227,7 +225,7 @@ namespace Lux {
 					std::string assetTypeText = std::string(AssetTypeToString(assetType));
 					ImGuiEx::ScopedColour muted(ImGuiCol_Text, Colors::Theme::textDarker);
 					ImGui::RenderTextEllipsis(
-						drawList, ImGui::GetCursorScreenPos(), {infoRect.Max.x - textPadding, infoRect.Max.y},
+						drawList, {nameMin.x, nameMin.y + ImGui::GetTextLineHeight() + ImGui::GetStyle().ItemSpacing.y}, {infoRect.Max.x - textPadding, infoRect.Max.y},
 						infoRect.Max.x - textPadding, assetTypeText.c_str(), nullptr, nullptr);
 				}
 			}

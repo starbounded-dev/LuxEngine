@@ -3432,8 +3432,9 @@ namespace Lux {
 				name = metadata.FilePath.stem().string();
 		}
 		Entity entity = m_ActiveScene->CreateEntity(name);
-		auto& transform = entity.GetComponent<TransformComponent>();
 		auto& sprite = entity.AddComponent<SpriteRendererComponent>();
+		// After AddComponent: the renderer's entt group reorders TransformComponents when a sprite is added.
+		auto& transform = entity.GetComponent<TransformComponent>();
 		if (type == AssetType::SpriteSheet)
 			sprite.Sheet = handle; // sized by its frame
 		else
