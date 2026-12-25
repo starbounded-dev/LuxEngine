@@ -106,6 +106,7 @@ Everything a script can use from the `Lux` namespace, generated from the scripti
 - [ForceMode](ForceMode) — How [`RigidBodyComponent.AddForce`](RigidBodyComponent) treats its vector.
 - [GamepadTrigger](GamepadTrigger) — The left or right trigger, for adaptive trigger effects.
 - [GamepadType](GamepadType) — Which family a gamepad belongs to, to pick its button prompts.
+- [InputActions](InputActions) — The game's named inputs, edited in Project Settings > Input, such as "Jump" or "MoveX".
 - [MaterialValue](MaterialValue) — The scalar values of a material that [`StaticMeshComponent.GetMaterialValue`](StaticMeshComponent) reads and writes.
 - [Mathf](Mathf) — Single-precision maths helpers for gameplay: clamping, interpolation, angles and smoothing.
 - [Physics](Physics) — Questions about the physics world: what a ray or a moving shape would hit, and what overlaps a shape.
@@ -114,6 +115,7 @@ Everything a script can use from the `Lux` namespace, generated from the scripti
 - [Random](Random) — Random numbers for gameplay.
 - [RaycastHit](RaycastHit) — What a [`Physics`](Physics) ray or shape cast hit.
 - [RaycastHit2D](RaycastHit2D) — What a [`Physics2D`](Physics2D) ray hit.
+- [SaveGame](SaveGame) — One save slot: named values of any plain type (numbers, text, [`Vector3`](Vector3), your own classes, lists, `byte[]` blobs), kept in the player's user folder.
 - [Sound](Sound) — A Sound asset (.lsound), played by the native audio backend.
 - [SoundAttenuation](SoundAttenuation) — How a 3D Sound gets quieter with distance.
 - [SoundBank](SoundBank) — A Sound Bank asset (.lbank): Sounds that load and unload together.
