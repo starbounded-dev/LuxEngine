@@ -176,7 +176,7 @@ namespace Lux::EditorShortcuts {
 		return Action::Count;
 	}
 
-	bool Set(Action action, const Chord& chord, Action& displaced)
+	bool Set(Action action, Chord chord, Action& displaced)
 	{
 		displaced = Action::Count;
 		if (IsReserved(chord))

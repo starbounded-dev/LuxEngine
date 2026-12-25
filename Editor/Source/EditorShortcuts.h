@@ -48,7 +48,7 @@ namespace Lux::EditorShortcuts {
 	bool IsReserved(const Chord& chord);
 	// False when reserved. An action already using the chord is unbound and returned in `displaced`
 	// (Action::Count when there was none).
-	bool Set(Action action, const Chord& chord, Action& displaced);
+	bool Set(Action action, Chord chord, Action& displaced); // by value: callers pass Get() of another action
 	void Reset(Action action, Action& displaced);
 	void ResetAll();
 
