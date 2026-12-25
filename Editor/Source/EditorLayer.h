@@ -16,6 +16,7 @@
 
 #include "Panels/LightSettingsPanel.h"
 #include "CommandPalette.h"
+#include "EditorShortcuts.h"
 #include "RuntimeExportUtils.h"
 #include "SplashScreen.h"
 #include "Lux/Core/StartupSplash.h"
@@ -179,7 +180,20 @@ namespace Lux
 		void SaveScene();
 		void SaveSceneAs();
 
-		void SerializeScene(Ref<Scene> scene, const std::filesystem::path& filepath);
+		bool SerializeScene(Ref<Scene> scene, const std::filesystem::path& filepath);
+
+		// Autosave (SceneRecovery): a copy of the edited scene under Cache, offered back after a crash.
+		std::filesystem::path RecoveryPath(const std::filesystem::path& scenePath) const;
+		void MarkSceneChanged();
+		void UpdateAutosave();
+		void OfferRecovery(const std::filesystem::path& scenePath);
+		void ApplyRecovery();                                    // outside ImGui: swaps the scene
+		void UI_RecoveryDialog();
+#ifndef LUX_DIST
+		// Shortcuts, autosave and recovery checks, plus undo timings on 10,000 entities (run_autosave.py).
+		void RunAutosaveSelfTests(const std::filesystem::path& directory, std::vector<std::string>& failures, std::string& timings);
+#endif
+		void SceneSaved(const std::filesystem::path& previousPath, const std::filesystem::path& path);
 
 		// Prefab focus/edit mode: edit a prefab's own scene in isolation, then save back to the asset
 		// (and propagate to instances). ApplyEditorScene is the shared context-swap used by both
@@ -529,6 +543,12 @@ namespace Lux
 		};
 		std::optional<PendingProjectUpgrade> m_PendingProjectUpgrade;
 		std::string m_ProjectNotice; // why a project was not opened; shown until closed
+
+		bool m_SceneChangedSinceAutosave = false;
+		bool m_PreFocusSceneChanged = false;              // the same flag, kept while editing a prefab
+		double m_NextAutosaveTime = 0.0;
+		std::optional<std::filesystem::path> m_RecoveryOffer;  // scene path with a newer autosave; empty == unsaved scene
+		bool m_RecoveryAccepted = false;
 
 		// Editor resources
 		Ref<Texture2D> m_IconPlay, m_IconPause, m_IconStep, m_IconSimulate, m_IconStop;

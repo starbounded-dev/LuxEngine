@@ -88,6 +88,7 @@
 #include "Lux/Scene/Prefab.h"
 #include "Lux/Asset/PrefabSerializer.h"
 #include "Panels/ApplicationSettingsPanel.h"
+#include "SceneRecovery.h"
 #include "Panels/AssetManagerPanel.h"
 #include "Panels/ProjectSettingsWindow.h"
 #include "Lux/Editor/SceneHierarchyPanel.h"
@@ -981,6 +982,25 @@ namespace Lux {
 			Application::Get().QueueEvent([]()
 										  { Application::Get().DispatchEvent<WindowCloseEvent, true>(); });
 		}
+		if (FileSystem::HasEnvironmentVariable("LUX_AUTOSAVE_SELFTEST"))
+		{
+			const std::filesystem::path directory = FileSystem::GetEnvironmentVariable("LUX_AUTOSAVE_SELFTEST");
+			std::vector<std::string> failures;
+			std::string timings;
+			if (Project::GetActive() && Project::GetActive()->GetProjectDirectory() == directory)
+				RunAutosaveSelfTests(directory, failures, timings);
+			else
+				failures.push_back("Autosave tests require the active disposable runner project");
+			std::string report = failures.empty() ? "PASS\n" : "FAIL\n";
+			for (const auto& failure : failures)
+				report += failure + '\n';
+			report += timings;
+			std::filesystem::path status = directory;
+			status += ".status";
+			if (!FileSystem::WriteFileAtomically(status, report))
+				LUX_CORE_ERROR_TAG("Editor", "Cannot publish autosave self-test report");
+			Application::Get().QueueEvent([]() { Application::Get().DispatchEvent<WindowCloseEvent, true>(); });
+		}
 		if (FileSystem::HasEnvironmentVariable("LUX_SETTINGS_PANELS_SELFTEST"))
 		{
 			const std::filesystem::path directory =
@@ -1261,6 +1281,9 @@ namespace Lux {
 	void EditorLayer::OnUpdate(Timestep ts)
 	{
 		LUX_PROFILE_FUNCTION("EditorLayer::OnUpdate");
+
+		if (m_RecoveryAccepted)
+			ApplyRecovery();
 
 		// Before the early-out below: presence should still reflect "no project open".
 		UpdateDiscordPresence();
@@ -1556,6 +1579,7 @@ namespace Lux {
 			// After the panels have drawn (and possibly signalled an edit), decide whether to record
 			// an undo snapshot. Runs here so it sees this frame's edits and the final active-item state.
 			PollSceneEditForUndo();
+			UpdateAutosave();
 
 			// Tool requests run against the scene the user sees, and only between the user's own
 			// edits, so a tool edit never merges into (or splits) a user's undo step.
@@ -1582,16 +1606,9 @@ namespace Lux {
 			UI_ProjectDialogs();
 
 			// Command palette overlay — drawn late, brings itself to front via SetNextWindowFocus.
-			// The Ctrl+Shift+P chord is read through ImGui's own input rather than the engine key
-			// event, so it fires regardless of which panel currently holds keyboard focus.
+			// Its shortcut is handled in OnEvent, before any panel can take the key.
 			if (m_CommandPalette)
-			{
-				// Not while the export overlay locks the editor: the palette runs editor commands.
-				if (!m_PendingRuntimeExport && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_P))
-					m_CommandPalette->Toggle();
-
 				m_CommandPalette->OnImGuiRender();
-			}
 
 			if (m_SplashScreen)
 				m_SplashScreen->OnImGuiRender(m_TitlebarHeight);
@@ -1854,6 +1871,7 @@ namespace Lux {
 	void EditorLayer::UI_ProjectDialogs()
 	{
 		ImGuiViewport* mainViewport = ImGui::GetMainViewport();
+		UI_RecoveryDialog();
 
 		// The upgrade offer.
 		if (m_PendingProjectUpgrade && !ImGui::IsPopupOpen("Upgrade Project"))
@@ -1931,17 +1949,17 @@ namespace Lux {
 	{
 		m_CommandPalette->Clear();
 
-		auto add = [this](const char* name, const char* category, const char* shortcut,
+		auto add = [this](const char* name, const char* category, const std::string& shortcut,
 			std::function<void()> action, std::function<bool()> enabled = nullptr)
 		{
 			m_CommandPalette->Register({ name, category, shortcut, std::move(action), std::move(enabled) });
 		};
 
 		// File
-		add("New Scene", "File", "Ctrl+N", [this] { NewScene(); });
-		add("Save Scene", "File", "Ctrl+S", [this] { SaveScene(); });
-		add("Save Scene As…", "File", "Ctrl+Shift+S", [this] { SaveSceneAs(); });
-		add("Open Project…", "File", "Ctrl+O", [this] { OpenProject(); });
+		add("New Scene", "File", EditorShortcuts::Label(EditorShortcuts::Action::NewScene), [this] { NewScene(); });
+		add("Save Scene", "File", EditorShortcuts::Label(EditorShortcuts::Action::SaveScene), [this] { SaveScene(); });
+		add("Save Scene As…", "File", EditorShortcuts::Label(EditorShortcuts::Action::SaveSceneAs), [this] { SaveSceneAs(); });
+		add("Open Project…", "File", EditorShortcuts::Label(EditorShortcuts::Action::OpenProject), [this] { OpenProject(); });
 		add("Save Project", "File", "", [this] { SaveProject(); });
 		add("Export Runtime…", "File", "", [this] { ExportRuntime(); });
 		add("Exit", "File", "", []
@@ -1950,24 +1968,24 @@ namespace Lux {
 		});
 
 		// Edit
-		add("Undo", "Edit", "Ctrl+Z", [this] { UndoSceneEdit(); }, [this] { return !ActiveUndoStack().empty(); });
-		add("Redo", "Edit", "Ctrl+Shift+Z", [this] { RedoSceneEdit(); }, [this] { return !ActiveRedoStack().empty(); });
-		add("Reload C# Assembly", "Edit", "Ctrl+R", [this]
+		add("Undo", "Edit", EditorShortcuts::Label(EditorShortcuts::Action::Undo), [this] { UndoSceneEdit(); }, [this] { return !ActiveUndoStack().empty(); });
+		add("Redo", "Edit", EditorShortcuts::Label(EditorShortcuts::Action::Redo), [this] { RedoSceneEdit(); }, [this] { return !ActiveRedoStack().empty(); });
+		add("Reload C# Assembly", "Edit", EditorShortcuts::Label(EditorShortcuts::Action::ReloadScripts), [this]
 		{
 			ReloadScriptsWithFeedback();
 		});
-		add("Reload All Shaders", "Edit", "Ctrl+Shift+R", [] { Renderer::ReloadShaders(true); });
+		add("Reload All Shaders", "Edit", EditorShortcuts::Label(EditorShortcuts::Action::ReloadShaders), [] { Renderer::ReloadShaders(true); });
 
 		// Scene transport
 		add("Play", "Scene", "", [this] { OnScenePlay(); }, [this] { return m_SceneState == SceneState::Edit; });
 		add("Simulate Physics", "Scene", "", [this] { OnSceneSimulate(); }, [this] { return m_SceneState == SceneState::Edit; });
 		add("Stop", "Scene", "", [this] { OnSceneStop(); }, [this] { return m_SceneState != SceneState::Edit; });
-		add("Pause / Resume", "Scene", "F9", [this] { OnScenePause(); }, [this] { return m_SceneState != SceneState::Edit; });
-		add("Step One Frame", "Scene", "F10", [this] { OnSceneStepFrame(); }, [this] { return m_SceneState != SceneState::Edit && m_ActiveScene->IsPaused(); });
+		add("Pause / Resume", "Scene", EditorShortcuts::Label(EditorShortcuts::Action::PauseGame), [this] { OnScenePause(); }, [this] { return m_SceneState != SceneState::Edit; });
+		add("Step One Frame", "Scene", EditorShortcuts::Label(EditorShortcuts::Action::StepFrame), [this] { OnSceneStepFrame(); }, [this] { return m_SceneState != SceneState::Edit && m_ActiveScene->IsPaused(); });
 
 		// View
 		add("Reset Window Layout", "View", "", [this] { m_Workspaces->RequestReset(); });
-		add("Bookmark Selected Entity", "View", "Ctrl+B", [this] { ToggleEntityBookmark(); },
+		add("Bookmark Selected Entity", "View", EditorShortcuts::Label(EditorShortcuts::Action::BookmarkEntity), [this] { ToggleEntityBookmark(); },
 			[this] { return SelectionManager::GetSelectionCount(SelectionContext::Scene) > 0; });
 		add("Create Prefab from Selection", "Edit", "", [this] { CreatePrefabFromSelection(); },
 			[this] { return SelectionManager::GetSelectionCount(SelectionContext::Scene) > 0; });
@@ -1986,7 +2004,7 @@ namespace Lux {
 		// Tools
 		add("ImGui Metrics", "Tools", "", [this] { m_ShowImGuiMetrics = true; });
 		add("ImGui Style Editor", "Tools", "", [this] { m_ShowImGuiStyleEditor = true; });
-		add("Manual", "Help", "F1", [this] { OpenHelpTopic(HelpPanel::HomeTopic); });
+		add("Manual", "Help", EditorShortcuts::Label(EditorShortcuts::Action::Manual), [this] { OpenHelpTopic(HelpPanel::HomeTopic); });
 		add("Getting Started: Your First Game", "Help", "", [this] { OpenHelpTopic("getting-started/first-game"); });
 		add("Open User Data Folder", "Help", "", [] { FileSystem::OpenDirectoryInExplorer(FileSystem::GetPersistentStoragePath()); });
 		add("About " LUX_EDITOR_NAME, "Help", "", [this] { m_ShowAboutPopup = true; });
@@ -2115,7 +2133,7 @@ namespace Lux {
 			{
 				if (ImGui::MenuItem("New Project..."))
 					NewProject();
-				if (ImGui::MenuItem("Open Project...", "Ctrl+O"))
+				if (ImGui::MenuItem("Open Project...", EditorShortcuts::Label(EditorShortcuts::Action::OpenProject).c_str()))
 					OpenProject();
 				if (ImGui::MenuItem("Save Project", nullptr, false, Project::GetActive() != nullptr))
 					SaveProject();
@@ -2161,9 +2179,9 @@ namespace Lux {
 				}
 
 				ImGui::Separator();
-				if (ImGui::MenuItem("Save Scene", "Ctrl+S", false, Project::GetActive() != nullptr))
+				if (ImGui::MenuItem("Save Scene", EditorShortcuts::Label(EditorShortcuts::Action::SaveScene).c_str(), false, Project::GetActive() != nullptr))
 					SaveScene();
-				if (ImGui::MenuItem("Save Scene As...", "Ctrl+Shift+S", false, Project::GetActive() != nullptr))
+				if (ImGui::MenuItem("Save Scene As...", EditorShortcuts::Label(EditorShortcuts::Action::SaveSceneAs).c_str(), false, Project::GetActive() != nullptr))
 					SaveSceneAs();
 
 				ImGui::Separator();
@@ -2182,15 +2200,15 @@ namespace Lux {
 				const std::vector<UndoCommand>& redoStack = ActiveRedoStack();
 				const std::string undoLabel = undoStack.empty() ? "Undo" : "Undo " + undoStack.back().Label;
 				const std::string redoLabel = redoStack.empty() ? "Redo" : "Redo " + redoStack.back().Label;
-				if (ImGui::MenuItem(undoLabel.c_str(), "Ctrl+Z", false, !undoStack.empty()))
+				if (ImGui::MenuItem(undoLabel.c_str(), EditorShortcuts::Label(EditorShortcuts::Action::Undo).c_str(), false, !undoStack.empty()))
 					UndoSceneEdit();
-				if (ImGui::MenuItem(redoLabel.c_str(), "Ctrl+Shift+Z", false, !redoStack.empty()))
+				if (ImGui::MenuItem(redoLabel.c_str(), EditorShortcuts::Label(EditorShortcuts::Action::Redo).c_str(), false, !redoStack.empty()))
 					RedoSceneEdit();
 				ImGui::Separator();
 
-				if (ImGui::MenuItem("Reload C# Assembly", "Ctrl+R"))
+				if (ImGui::MenuItem("Reload C# Assembly", EditorShortcuts::Label(EditorShortcuts::Action::ReloadScripts).c_str()))
 					ReloadScriptsWithFeedback();
-				if (ImGui::MenuItem("Reload All Shaders", "Ctrl+Shift+R"))
+				if (ImGui::MenuItem("Reload All Shaders", EditorShortcuts::Label(EditorShortcuts::Action::ReloadShaders).c_str()))
 					Renderer::ReloadShaders(true);
 				ImGui::Separator();
 				if (ImGui::MenuItem("Create Prefab from Selection", nullptr, false,
@@ -2235,7 +2253,7 @@ namespace Lux {
 				if (ImGui::BeginMenu("Entity Bookmarks"))
 				{
 					const bool hasSelection = SelectionManager::GetSelectionCount(SelectionContext::Scene) > 0;
-					if (ImGui::MenuItem("Bookmark Selected", "Ctrl+B", false, hasSelection))
+					if (ImGui::MenuItem("Bookmark Selected", EditorShortcuts::Label(EditorShortcuts::Action::BookmarkEntity).c_str(), false, hasSelection))
 						ToggleEntityBookmark();
 					ImGui::Separator();
 
@@ -2274,8 +2292,11 @@ namespace Lux {
 
 			if (ImGui::BeginMenu("Tools"))
 			{
-				if (ImGui::MenuItem("Command Palette", "Ctrl+Shift+P") && m_CommandPalette)
+				if (ImGui::MenuItem("Command Palette", EditorShortcuts::Label(EditorShortcuts::Action::CommandPalette).c_str()) && m_CommandPalette)
+				{
+					RegisterCommands(); // shortcuts may have been rebound
 					m_CommandPalette->Open();
+				}
 				ImGui::Separator();
 				ImGui::MenuItem("ImGui Metrics", nullptr, &m_ShowImGuiMetrics);
 				ImGui::MenuItem("ImGui Style Editor", nullptr, &m_ShowImGuiStyleEditor);
@@ -2284,7 +2305,7 @@ namespace Lux {
 
 			if (ImGui::BeginMenu("Help"))
 			{
-				if (ImGui::MenuItem("Manual", "F1"))
+				if (ImGui::MenuItem("Manual", EditorShortcuts::Label(EditorShortcuts::Action::Manual).c_str()))
 					OpenHelpTopic(HelpPanel::HomeTopic);
 				if (ImGui::MenuItem("Getting Started"))
 					OpenHelpTopic("getting-started/first-game");
@@ -3354,6 +3375,20 @@ namespace Lux {
 	}
 
 
+	static EditorShortcuts::Chord CurrentChord(KeyCode key)
+	{
+		return { key,
+			Input::IsKeyPressed(Key::LeftControl) || Input::IsKeyPressed(Key::RightControl),
+			Input::IsKeyPressed(Key::LeftShift) || Input::IsKeyPressed(Key::RightShift),
+			Input::IsKeyPressed(Key::LeftAlt) || Input::IsKeyPressed(Key::RightAlt) };
+	}
+
+	// A key bound without Ctrl or Alt is typing while a text field is active. F1 and up never type.
+	static bool IsTyping(const EditorShortcuts::Chord& chord)
+	{
+		return ImGui::GetIO().WantTextInput && !chord.Ctrl && !chord.Alt && chord.Key < Key::F1;
+	}
+
 	void EditorLayer::OnEvent(Event& e)
 	{
 		// The export overlay locks the editor: no shortcuts, picking or camera input until it ends.
@@ -3364,6 +3399,42 @@ namespace Lux {
 			dispatcher.Dispatch<WindowTitleBarHitTestEvent>(LUX_BIND_EVENT_FN(EditorLayer::OnTitleBarHitTest));
 			return;
 		}
+
+		// Rebinding takes every key press before anything can act on it.
+		if (EditorShortcuts::IsCapturing())
+		{
+			EventDispatcher captureDispatcher(e);
+			captureDispatcher.Dispatch<KeyPressedEvent>([](KeyPressedEvent& key)
+			{
+				if (key.GetRepeatCount() == 0)
+				{
+					EditorShortcuts::Capture(CurrentChord(key.GetKeyCode()));
+					if (!EditorShortcuts::IsCapturing())
+						EditorShortcuts::Save(Application::Get().GetSettings());
+				}
+				return true;
+			});
+			if (e.Handled)
+				return;
+		}
+
+		// The command palette opens from anywhere, whichever panel has the keyboard.
+		EventDispatcher paletteDispatcher(e);
+		paletteDispatcher.Dispatch<KeyPressedEvent>([this](KeyPressedEvent& key)
+		{
+			const EditorShortcuts::Chord chord = CurrentChord(key.GetKeyCode());
+			// Without a project nothing draws the palette.
+			if (!m_CommandPalette || !Project::GetActive() || key.GetRepeatCount() != 0 || IsTyping(chord) ||
+				(m_EditorViewport && m_EditorViewport->GetCamera().IsMouseCaptured()) ||
+				EditorShortcuts::Find(chord) != EditorShortcuts::Action::CommandPalette)
+				return false;
+			if (!m_CommandPalette->IsOpen())
+				RegisterCommands(); // shortcuts may have been rebound
+			m_CommandPalette->Toggle();
+			return true;
+		});
+		if (e.Handled)
+			return;
 
 		// Workspace navigation is global, including focused document and graph editors.
 		EventDispatcher workspaceDispatcher(e);
@@ -3414,10 +3485,14 @@ namespace Lux {
 		if (ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup) && !control && !shift)
 			return true;
 
+		using Action = EditorShortcuts::Action;
+		const EditorShortcuts::Chord chord = CurrentChord(e.GetKeyCode());
+		const Action action = EditorShortcuts::Find(chord);
+
 		// On the start screen only Open Project applies; everything else acts on a scene or project.
 		if (!Project::GetActive())
 		{
-			if (control && e.GetKeyCode() == Key::O)
+			if (action == Action::OpenProject)
 				OpenProject();
 			return false;
 		}
@@ -3427,45 +3502,32 @@ namespace Lux {
 		if (m_EditorViewport && m_EditorViewport->GetCamera().IsMouseCaptured())
 			return false;
 
-		switch (e.GetKeyCode())
+		if (IsTyping(chord))
+			return false;
+		// Undo and redo also stay with ImGui's own in-field undo.
+		const bool typing = ImGui::GetIO().WantTextInput;
+
+		const bool gizmoFree = !ImGuizmo::IsUsing();
+		switch (action)
 		{
-		case Key::N: if (control) NewScene();    break;
-		case Key::O: if (control) OpenProject(); break;
-		case Key::S:
-			if (control)
-			{
-				if (shift) SaveSceneAs();
-				else       SaveScene();
-			}
-			break;
-		case Key::D: if (control) OnDuplicateEntity(); break;
-		case Key::F1: OpenHelpTopic(HelpPanel::HomeTopic); break;
-		case Key::F9: OnScenePause(); break;
-		case Key::F10: OnSceneStepFrame(); break;
-		case Key::B: if (control) ToggleEntityBookmark(); break;
-
-		// Undo/redo. Skipped while a text field is active so ImGui's own in-field undo keeps Ctrl+Z.
-		case Key::Z:
-			if (control && !ImGui::GetIO().WantTextInput)
-			{
-				if (shift) RedoSceneEdit();
-				else       UndoSceneEdit();
-			}
-			break;
-		case Key::Y: if (control && !ImGui::GetIO().WantTextInput) RedoSceneEdit(); break;
-
-		case Key::Q: if (!ImGuizmo::IsUsing()) m_GizmoType = -1;                            break;
-		case Key::W: if (!ImGuizmo::IsUsing()) m_GizmoType = ImGuizmo::OPERATION::TRANSLATE; break;
-		case Key::E: if (!ImGuizmo::IsUsing()) m_GizmoType = ImGuizmo::OPERATION::ROTATE;   break;
-		case Key::R:
-			if (control && shift) Renderer::ReloadShaders(true);
-			else if (control)
-			{
-				ReloadScriptsWithFeedback();
-			}
-			else if (!ImGuizmo::IsUsing()) m_GizmoType = ImGuizmo::OPERATION::SCALE;
-			break;
-
+		case Action::NewScene:    NewScene(); break;
+		case Action::OpenProject: OpenProject(); break;
+		case Action::SaveScene:   SaveScene(); break;
+		case Action::SaveSceneAs: SaveSceneAs(); break;
+		case Action::Duplicate:   OnDuplicateEntity(); break;
+		case Action::Manual:      OpenHelpTopic(HelpPanel::HomeTopic); break;
+		case Action::BookmarkEntity: ToggleEntityBookmark(); break;
+		case Action::Undo: if (!typing) UndoSceneEdit(); break;
+		case Action::Redo:
+		case Action::RedoAlternate: if (!typing) RedoSceneEdit(); break;
+		case Action::GizmoNone:      if (gizmoFree) m_GizmoType = -1; break;
+		case Action::GizmoTranslate: if (gizmoFree) m_GizmoType = ImGuizmo::OPERATION::TRANSLATE; break;
+		case Action::GizmoRotate:    if (gizmoFree) m_GizmoType = ImGuizmo::OPERATION::ROTATE; break;
+		case Action::GizmoScale:     if (gizmoFree) m_GizmoType = ImGuizmo::OPERATION::SCALE; break;
+		case Action::ReloadShaders:  Renderer::ReloadShaders(true); break;
+		case Action::ReloadScripts:  ReloadScriptsWithFeedback(); break;
+		case Action::PauseGame:      OnScenePause(); break;
+		case Action::StepFrame:      OnSceneStepFrame(); break;
 		default: break;
 		}
 
@@ -5015,6 +5077,7 @@ namespace Lux {
 		m_ShowViewportPerformanceHUD = settings.GetInt("Editor.PerformanceHUD", 0) != 0;
 		m_ShowPhysicsColliders = settings.GetInt("Editor.ShowPhysicsColliders", 0) != 0;
 		LoadGridPreferences(settings, m_GridSettings);
+		EditorShortcuts::Load(settings);
 		m_GamepadNavigation = settings.GetInt("Editor.GamepadNavigation", 0) != 0;
 		m_GamepadNavigationDevice.GUID = settings.Get("Editor.GamepadNavigationGUID");
 		m_GamepadNavigationDevice.Name = settings.Get("Editor.GamepadNavigationName");
@@ -5327,6 +5390,8 @@ namespace Lux {
 				OpenScene(startScene);
 			else
 				NewScene();   // don't carry the previous project's scene (and its asset handles) over
+			if (!m_RecoveryOffer)
+				OfferRecovery({}); // a never-saved scene from a crashed session
 			m_PanelManager->OnProjectChanged(Project::GetActive());
 			if (m_SceneRenderer)
 				m_SceneRenderer->ApplyProjectSettings(Project::GetActive()->GetConfig().SceneRenderer);
@@ -6352,6 +6417,7 @@ namespace Lux {
 		m_EditorScenePath = std::filesystem::path();
 		ResetUndoHistory();
 		m_EntityBookmarks.clear();   // bookmarks are per-scene UUIDs
+		OfferRecovery({});
 
 		if (m_EditorViewport)
 		{
@@ -6401,6 +6467,7 @@ namespace Lux {
 		newScene->SyncAllPrefabInstances();
 
 		ApplyEditorScene(newScene, Project::GetActive()->GetEditorAssetManager()->GetFilePath(handle));
+		OfferRecovery(m_EditorScenePath);
 
 		// Scene-open cost is a tracked budget (docs/YAML_MIGRATION_PLAN.md); logged without Tracy.
 		LUX_CORE_INFO_TAG("Editor", "Opened scene '{}' in {:.0f} ms", newScene->GetName(), openTimer.ElapsedMillis());
@@ -6450,6 +6517,7 @@ namespace Lux {
 		// UUIDs, so the instances' PrefabComponent links survive the save round-trip).
 		m_PreFocusScene = m_EditorScene;
 		m_PreFocusScenePath = m_EditorScenePath;
+		m_PreFocusSceneChanged = m_SceneChangedSinceAutosave;
 
 		m_PrefabEditMode = true;
 		m_EditingPrefabHandle = prefabHandle;
@@ -6517,6 +6585,7 @@ namespace Lux {
 
 		if (save)
 			SavePrefabEdits();
+		const bool sceneChanged = m_PreFocusSceneChanged || save; // saving updates the prefab's instances
 
 		Ref<Scene> returnScene = m_PreFocusScene;
 		const std::filesystem::path returnPath = m_PreFocusScenePath;
@@ -6530,6 +6599,8 @@ namespace Lux {
 
 		if (returnScene)
 			ApplyEditorScene(returnScene, returnPath);
+		if (returnScene && sceneChanged)
+			MarkSceneChanged();
 	}
 
 	std::map<UUID, std::string> EditorLayer::CaptureSceneEntities(const Ref<Scene>& scene, std::string& outMeta) const
@@ -6544,6 +6615,7 @@ namespace Lux {
 
 	void EditorLayer::ResetUndoHistory()
 	{
+		m_SceneChangedSinceAutosave = false; // a different scene, as it is on disk
 		m_UndoStack.clear();
 		m_RedoStack.clear();
 		m_UndoCommitPending = false;
@@ -6643,6 +6715,7 @@ namespace Lux {
 		command.ApproxBytes = command.MetaBefore.size() + command.MetaAfter.size();
 		for (const EntityDelta& delta : command.Entities)
 			command.ApproxBytes += delta.Before.size() + delta.After.size();
+		MarkSceneChanged();
 
 		m_UndoStack.push_back(std::move(command));
 		TrimUndoStack(m_UndoStack);
@@ -6782,6 +6855,7 @@ namespace Lux {
 			}
 
 			RestoreSceneStep(command, true);
+			MarkSceneChanged();
 			RestoreSelection(affected);
 		}
 
@@ -6822,6 +6896,7 @@ namespace Lux {
 			}
 
 			RestoreSceneStep(command, false);
+			MarkSceneChanged();
 			RestoreSelection(affected);
 		}
 
@@ -7219,8 +7294,281 @@ namespace Lux {
 			m_ProfilerPanel->SetContext(m_SceneRenderer);
 	}
 
+	std::filesystem::path EditorLayer::RecoveryPath(const std::filesystem::path& scenePath) const
+	{
+		return SceneRecovery::PathFor(Project::GetActive()->GetCacheDirectory(), Project::GetActiveAssetDirectory(), scenePath);
+	}
+
+	void EditorLayer::MarkSceneChanged()
+	{
+		// The interval runs from the first unsaved change, not from the last save.
+		if (!m_SceneChangedSinceAutosave && Project::GetActive())
+			m_NextAutosaveTime = ImGui::GetTime() + std::max(Project::GetActive()->GetConfig().AutoSaveIntervalSeconds, 10);
+		m_SceneChangedSinceAutosave = true;
+	}
+
+	void EditorLayer::UpdateAutosave()
+	{
+		if (!m_SceneChangedSinceAutosave || !Project::GetActive())
+			return;
+		const ProjectConfig& config = Project::GetActive()->GetConfig();
+		if (!config.EnableAutoSave || config.AutoSaveIntervalSeconds <= 0 || ImGui::GetTime() < m_NextAutosaveTime)
+			return;
+		// Not mid-edit, and never the runtime scene, a prefab's scene or a golden capture's.
+		if (m_SceneState != SceneState::Edit || m_PrefabEditMode || m_UndoCommitPending || m_RecoveryOffer ||
+			m_GoldenCapture || ImGui::IsAnyItemActive() || ImGuizmo::IsUsing())
+			return;
+
+		const std::filesystem::path recovery = RecoveryPath(m_EditorScenePath);
+		if (SceneRecovery::Write(m_EditorScene, recovery))
+		{
+			m_SceneChangedSinceAutosave = false;
+			return;
+		}
+		LUX_CONSOLE_LOG_ERROR("Autosave could not write '{}'.", recovery.string());
+		m_NextAutosaveTime = ImGui::GetTime() + std::max(config.AutoSaveIntervalSeconds, 10);
+	}
+
+	void EditorLayer::OfferRecovery(const std::filesystem::path& scenePath)
+	{
+		m_RecoveryOffer.reset();
+		m_RecoveryAccepted = false;
+		if (!Project::GetActive() || m_GoldenCapture)
+			return;
+		const std::filesystem::path sceneFile = scenePath.empty() ? std::filesystem::path{} : Project::GetActiveAssetDirectory() / scenePath;
+		if (SceneRecovery::IsNewer(RecoveryPath(scenePath), sceneFile))
+			m_RecoveryOffer = scenePath;
+	}
+
+	void EditorLayer::ApplyRecovery()
+	{
+		m_RecoveryAccepted = false;
+		if (!m_RecoveryOffer)
+			return;
+		const std::filesystem::path scenePath = *m_RecoveryOffer;
+		m_RecoveryOffer.reset();
+
+		if (m_SceneState != SceneState::Edit)
+			OnSceneStop();
+		const std::filesystem::path recovery = RecoveryPath(scenePath);
+		Ref<Scene> scene = SceneRecovery::Load(recovery);
+		if (!scene)
+		{
+			LUX_CONSOLE_LOG_ERROR("Could not read the autosave '{}'; it is kept.", recovery.string());
+			return;
+		}
+		scene->SyncAllPrefabInstances();
+		ApplyEditorScene(scene, scenePath); // saves over the original, not the copy
+		MarkSceneChanged();
+	}
+
+	void EditorLayer::UI_RecoveryDialog()
+	{
+		constexpr const char* title = "Recover Unsaved Changes";
+		if (m_RecoveryOffer && !m_RecoveryAccepted && !ImGui::IsPopupOpen(title))
+			ImGui::OpenPopup(title);
+		ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+		if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+			return;
+
+		if (m_RecoveryOffer)
+		{
+			const std::string name = m_RecoveryOffer->empty() ? std::string("an unsaved scene") : m_RecoveryOffer->filename().string();
+			ImGui::Text("There is a newer autosave of %s.", name.c_str());
+			if (ImGui::Button("Recover"))
+				m_RecoveryAccepted = true;
+			ImGui::SameLine();
+			if (ImGui::Button("Discard"))
+			{
+				SceneRecovery::Remove(RecoveryPath(*m_RecoveryOffer));
+				m_RecoveryOffer.reset();
+			}
+		}
+		if (!m_RecoveryOffer || m_RecoveryAccepted)
+			ImGui::CloseCurrentPopup();
+		ImGui::EndPopup();
+	}
+
+	void EditorLayer::SceneSaved(const std::filesystem::path& previousPath, const std::filesystem::path& path)
+	{
+		if (m_SceneState != SceneState::Edit || m_PrefabEditMode)
+			return;
+		SceneRecovery::Remove(RecoveryPath(previousPath));
+		SceneRecovery::Remove(RecoveryPath(path));
+		m_SceneChangedSinceAutosave = false;
+	}
+
+#ifndef LUX_DIST
+	void EditorLayer::RunAutosaveSelfTests(const std::filesystem::path& directory, std::vector<std::string>& failures, std::string& timings)
+	{
+		EditorShortcuts::RunSelfTests(failures);
+		SceneRecovery::RunSelfTests(directory / "recovery-unit", failures);
+
+		// The editor's own path: save, change, autosave, reopen, recover, save.
+		const std::filesystem::path scenePath = "Scenes/Auto.luxscene";
+		std::error_code error;
+		std::filesystem::create_directories(Project::GetActiveAssetDirectory() / "Scenes", error);
+		NewScene();
+		m_RecoveryOffer.reset();
+		if (!SerializeScene(m_ActiveScene, scenePath))
+			failures.push_back("Autosave: the test scene did not save");
+		m_EditorScenePath = scenePath;
+		const std::filesystem::path recovery = RecoveryPath(scenePath);
+		const auto autosaveNow = [this]()
+		{
+			MarkSceneChanged();
+			m_NextAutosaveTime = 0.0;
+			UpdateAutosave();
+		};
+
+		ProjectConfig& config = Project::GetActive()->GetConfig();
+		const UUID unsaved = m_EditorScene->CreateEntity("Unsaved").GetUUID();
+		config.EnableAutoSave = false;
+		autosaveNow();
+		config.EnableAutoSave = true;
+		config.AutoSaveIntervalSeconds = 0;
+		autosaveNow();
+		if (std::filesystem::exists(recovery, error))
+			failures.push_back("Autosave: wrote while turned off");
+		config.AutoSaveIntervalSeconds = 300;
+		autosaveNow();
+		if (!std::filesystem::exists(recovery, error))
+			failures.push_back("Autosave: no recovery copy was written");
+
+		NewScene();
+		m_EditorScenePath = scenePath;
+		OfferRecovery(scenePath);
+		if (!m_RecoveryOffer)
+			failures.push_back("Autosave: the newer copy was not offered");
+		SaveScene();
+		if (!std::filesystem::exists(recovery, error))
+			failures.push_back("Autosave: saving before answering deleted the copy");
+		m_RecoveryAccepted = true;
+		ApplyRecovery();
+		if (!m_EditorScene->TryGetEntityWithUUID(unsaved) || m_EditorScenePath != scenePath || !m_SceneChangedSinceAutosave)
+			failures.push_back("Autosave: recovery did not restore the change over the original path");
+		SaveScene();
+		if (std::filesystem::exists(recovery, error))
+			failures.push_back("Autosave: saving left the recovery copy behind");
+
+		// The dialog's own buttons, clicked in an isolated ImGui context.
+		{
+			ImGuiContext* previous = ImGui::GetCurrentContext();
+			ImGuiContext* context = ImGui::CreateContext();
+			ImGui::SetCurrentContext(context);
+			ImGuiIO& io = ImGui::GetIO();
+			io.IniFilename = nullptr;
+			io.DisplaySize = { 1280.0f, 720.0f };
+			io.Fonts->AddFontDefault();
+			unsigned char* pixels = nullptr;
+			int width = 0, height = 0;
+			io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+			const auto frame = [this, &io]
+			{
+				io.DeltaTime = 1.0f / 60.0f;
+				ImGui::NewFrame();
+				UI_RecoveryDialog();
+				ImGui::Render();
+			};
+			// Clicks along the button row from the left until `done`; the first button hit is Recover.
+			const auto clickRow = [&](float fromFraction, const auto& done)
+			{
+				frame();
+				frame();
+				ImGuiWindow* window = ImGui::FindWindowByName("Recover Unsaved Changes");
+				if (!window)
+					return false;
+				const float y = window->Pos.y + window->Size.y - ImGui::GetStyle().WindowPadding.y - ImGui::GetFrameHeight() * 0.5f;
+				for (float x = window->Pos.x + window->Size.x * fromFraction; x < window->Pos.x + window->Size.x && !done(); x += 8.0f)
+				{
+					io.AddMousePosEvent(x, y);
+					frame();
+					io.AddMouseButtonEvent(0, true);
+					frame();
+					io.AddMouseButtonEvent(0, false);
+					frame();
+				}
+				return done();
+			};
+
+			SceneRecovery::Write(m_EditorScene, recovery);
+			m_RecoveryOffer = scenePath;
+			m_RecoveryAccepted = false;
+			if (!clickRow(0.0f, [this] { return m_RecoveryAccepted; }))
+				failures.push_back("Autosave: clicking Recover did nothing");
+			m_RecoveryAccepted = false;
+			frame();
+			// Discard sits right of Recover: walk until the offer is gone without a recovery.
+			m_RecoveryOffer = scenePath;
+			bool recoverHit = false;
+			const auto discarded = [this, &recoverHit]
+			{
+				recoverHit |= m_RecoveryAccepted;
+				m_RecoveryAccepted = false;
+				return !m_RecoveryOffer;
+			};
+			if (!clickRow(0.0f, discarded) || !recoverHit || std::filesystem::exists(recovery, error))
+				failures.push_back("Autosave: clicking Discard did not delete the copy");
+			m_RecoveryOffer.reset();
+			ImGui::DestroyContext(context);
+			ImGui::SetCurrentContext(previous);
+		}
+
+		// Undo cost on a large scene. Limits chosen before measuring: a normal edit 50 ms, undo/redo 250 ms.
+		constexpr int entityCount = 10000;
+		NewScene();
+		m_RecoveryOffer.reset();
+		std::vector<UUID> ids;
+		ids.reserve(entityCount);
+		for (int i = 0; i < entityCount; i++)
+		{
+			Entity entity = m_EditorScene->CreateEntity(std::format("Entity {}", i));
+			entity.AddComponent<SpriteRendererComponent>();
+			entity.AddComponent<BoxColliderComponent>();
+			ids.push_back(entity.GetUUID());
+		}
+		ResetUndoHistory();
+
+		const auto time = [&timings](const char* name, const auto& work)
+		{
+			Timer timer;
+			work();
+			timings += std::format("{}: {:.1f} ms\n", name, timer.ElapsedMillis());
+		};
+		const auto moveOne = [this, &ids](float x)
+		{
+			m_EditorScene->TryGetEntityWithUUID(ids.front()).GetComponent<TransformComponent>().Translation.x = x;
+		};
+		EditorStack& edits = EditorStack::Get();
+
+		moveOne(1.0f);
+		edits.MarkEntitiesEdited({ ids.front() });
+		time("edit of one entity (snapshot)", [this] { CommitSceneSnapshot(); });
+		edits.ClearEditScope();
+		moveOne(2.0f);
+		edits.MarkSceneEdited();
+		time("scene-wide edit (snapshot)", [this] { CommitSceneSnapshot(); });
+		edits.ClearEditScope();
+		edits.ConsumeSceneEdit();
+		edits.ConsumeLabel();
+		if (m_UndoStack.size() != 2)
+			failures.push_back("Undo timing: the two edits did not record two steps");
+		time("undo", [this] { UndoSceneEdit(); });
+		time("redo", [this] { RedoSceneEdit(); });
+		if (m_EditorScene->TryGetEntityWithUUID(ids.front()).GetComponent<TransformComponent>().Translation.x != 2.0f)
+			failures.push_back("Undo timing: redo did not restore the edit");
+		time("autosave write", [this] { SceneRecovery::Write(m_EditorScene, RecoveryPath({})); });
+		SceneRecovery::Remove(RecoveryPath({}));
+		NewScene();
+	}
+#endif
+
 	void EditorLayer::SaveScene()
 	{
+		// Not while Recover is still unanswered: saving would delete the copy being offered.
+		if (m_RecoveryOffer)
+			return;
+
 		// While editing a prefab, Ctrl+S writes the prefab asset instead of a scene file.
 		if (m_PrefabEditMode)
 		{
@@ -7228,29 +7576,33 @@ namespace Lux {
 			return;
 		}
 
-		if (!m_EditorScenePath.empty())
-			SerializeScene(m_ActiveScene, m_EditorScenePath);
-		else
+		if (m_EditorScenePath.empty())
 			SaveSceneAs();
+		else if (SerializeScene(m_ActiveScene, m_EditorScenePath))
+			SceneSaved(m_EditorScenePath, m_EditorScenePath);
 	}
 
 	void EditorLayer::SaveSceneAs()
 	{
+		if (m_RecoveryOffer)
+			return;
+
 		std::string filepath = FileDialogs::SaveFile("Lux Scene (*.luxscene)\0*.luxscene\0");
 		if (!filepath.empty())
 		{
-			SerializeScene(m_ActiveScene, filepath);
+			if (SerializeScene(m_ActiveScene, filepath))
+				SceneSaved(m_EditorScenePath, filepath);
 			m_EditorScenePath = filepath;
 		}
 	}
 
-	void EditorLayer::SerializeScene(Ref<Scene> scene, const std::filesystem::path& path)
+	bool EditorLayer::SerializeScene(Ref<Scene> scene, const std::filesystem::path& path)
 	{
 		SceneSerializer serializer(scene);
 		if (!serializer.Serialize(Project::GetActiveAssetDirectory() / path))
 		{
 			LUX_CONSOLE_LOG_ERROR("Could not save scene '{}'; the file on disk is unchanged.", path.string());
-			return;
+			return false;
 		}
 
 		// Sculpted and painted terrains save with the scene that uses them.
@@ -7280,6 +7632,7 @@ namespace Lux {
 			LUX_CORE_WARN_TAG("Scripting", "Saved '{}' with {} script{} missing from the loaded C# assembly; their field values were kept as loaded.",
 				path.filename().string(), unresolvedScripts, unresolvedScripts == 1 ? "" : "s");
 		}
+		return true;
 	}
 
 	void EditorLayer::ResetRendererDebugViews()

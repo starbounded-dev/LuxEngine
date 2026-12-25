@@ -262,7 +262,7 @@ namespace Lux
 		std::filesystem::path ScriptModulePath = "Scripts/Binaries/App.dll";
 		std::string DefaultNamespace = "Untitled";
 		bool AutomaticallyReloadAssembly = true;
-		bool EnableAutoSave = false;
+		bool EnableAutoSave = true; // recovery copies under Cache/Autosave
 		// Run the game update on its own thread while the renderer draws the previous one (Scene::CanUpdateOnSimulationThread).
 		bool EnableSimulationThread = false;
 		int AutoSaveIntervalSeconds = 300;

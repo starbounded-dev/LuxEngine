@@ -112,16 +112,9 @@ scales with the font. See [Theme, Fonts & Icons](Theme-Fonts-Icons.md#icons-kind
 
 ## Recipe: add a shortcut
 
-**Global** (works anywhere in the editor): add a `case` to the `switch` in
-`EditorLayer::OnKeyPressed` (`EditorLayer.cpp:1649`):
-
-```cpp
-case Key::G:
-    if (control) DoTheThing();
-    break;
-```
-
-`control` / `shift` are already computed at the top of the function.
+**Global** (works anywhere in the editor): add an `Action` and its row (id, name, default chord) in
+`Editor/Source/EditorShortcuts.{h,cpp}`, a `case` in `EditorLayer::OnKeyPressed`, and use
+`EditorShortcuts::Label` in menus. The settings page picks it up by itself.
 
 **Panel-local:** handle it in the panel. The ImGui idiom (used by Beam) is, inside the panel's
 render while it's focused:

@@ -127,6 +127,13 @@ while neither view is in front:
 - **Simulate** runs physics only, so you can watch objects settle while still using the editor camera.
 - **Stop** returns to editing. Changes made while playing are thrown away, so you can experiment freely.
 
+## Autosave and Recovery
+
+While **Project Settings → Auto Save** is on, the editor writes a copy of the scene you changed to the project's
+`Cache/Autosave` folder every **Auto Save Interval** seconds (0 turns it off). Your scene file only changes when
+you save. If the editor closes before you do, opening that scene offers **Recover** or **Discard**. Recover
+loads the copy; save to keep it. Prefabs being edited and Play mode are not autosaved.
+
 ## Undo
 
 **Ctrl+Z** undoes and **Ctrl+Shift+Z** (or **Ctrl+Y**) redoes edits to the scene and to settings. **View → Panels → Diagnostics → History** lists the steps.
