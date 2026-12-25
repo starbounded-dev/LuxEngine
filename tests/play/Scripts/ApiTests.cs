@@ -695,6 +695,64 @@ namespace PlayTest
 
 	// SC6: Application.Paused, PauseChanged, Resized, FocusChanged and Quitting. The handlers are static, so they live on after the
 	// scene that registered them is replaced; Quitting must fire once, when the game stops, and not when a scene is loaded.
+	public class GameSettingsCheck : Entity
+	{
+		string m_Problem;
+		bool m_Changed, m_Reported, m_Fullscreen, m_VSync;
+		(int Width, int Height) m_Resolution;
+		int m_FrameRateLimit;
+		double m_Start;
+
+		void Expect(bool ok, string what) { if (!ok && m_Problem == null) m_Problem = what; }
+
+		void Rejects(System.Action set, string what)
+		{
+			try { set(); Expect(false, what + " should be rejected"); }
+			catch (System.ArgumentOutOfRangeException) { }
+		}
+
+		void OnUpdate(float ts)
+		{
+			if (m_Reported)
+				return;
+			if (!m_Changed)
+			{
+				m_Changed = true;
+				m_Start = Time.UnscaledTime;
+				m_Fullscreen = GameSettings.Fullscreen;
+				m_VSync = GameSettings.VSync;
+				m_Resolution = GameSettings.Resolution;
+				m_FrameRateLimit = GameSettings.FrameRateLimit;
+				Expect(m_Resolution.Width >= 320 && m_Resolution.Height >= 240, $"the resolution is {m_Resolution}");
+				Expect(GameSettings.Resolutions.Count > 0, "there are no display resolutions");
+				Rejects(() => GameSettings.Resolution = (800, 10), "a height of 10");
+				Rejects(() => GameSettings.FrameRateLimit = 5, "a limit of 5 fps");
+				Rejects(() => GameSettings.Quality = QualityLevel.Custom, "Custom quality");
+				Expect(GameSettings.Resolution == m_Resolution, "a rejected resolution changed the size");
+
+				GameSettings.Fullscreen = true;
+				GameSettings.VSync = false;
+				GameSettings.SetQuality(QualityCategory.Shadows, QualityLevel.Low);
+				Expect(GameSettings.Fullscreen && !GameSettings.VSync, "fullscreen and VSync did not read back");
+				Expect(GameSettings.GetQuality(QualityCategory.Shadows) == QualityLevel.Low, "the shadow quality did not read back");
+				return;
+			}
+			if (Time.UnscaledTime - m_Start < 0.5)
+				return;
+			m_Reported = true;
+
+			// Back to a window at the size it had, then saved: the export test reads the file.
+			GameSettings.Fullscreen = m_Fullscreen;
+			GameSettings.VSync = m_VSync;
+			GameSettings.Resolution = (720, 405);
+			Expect(GameSettings.Resolution == (720, 405), "the resolution did not read back");
+			GameSettings.Resolution = m_Resolution;
+			GameSettings.FrameRateLimit = m_FrameRateLimit;
+			Expect(GameSettings.Save(), "Save failed");
+			Report.Result("GameSettings", m_Problem == null, m_Problem ?? "");
+		}
+	}
+
 	public class ApplicationCheck : Entity
 	{
 		public static int QuittingCalls;

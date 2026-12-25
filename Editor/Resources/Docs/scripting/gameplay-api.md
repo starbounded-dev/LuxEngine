@@ -139,6 +139,10 @@ void OnCollisionBegin(Entity other) => StartCoroutine(Blink());
 
 `yield return null` waits a frame; `WaitForSeconds` counts game time and `WaitForSecondsRealtime` real time; `WaitUntil`, `WaitWhile` and `WaitForFixedUpdate` wait for a condition or the next physics step; yielding another `Coroutine` or `IEnumerator` waits for it. Timers and coroutines owned by an entity end when it is destroyed and wait while it is switched off.
 
+## Player options
+
+`GameSettings` sets fullscreen, resolution, VSync, the frame rate limit and graphics quality from an options menu, and `Save()` keeps them for the next launch. See [Exporting a Game](../editor/export).
+
 ## The application
 
 `Application.IsFocused`, `Width` and `Height` describe the window (in the editor, the Game View). `Application.Paused = true` pauses scripts, physics and animation; timers started with `unscaled: true` and `WaitForSecondsRealtime` keep counting, which is how a paused game un-pauses itself. The events `FocusChanged`, `PauseChanged`, `Resized` and `Quitting` report changes; `Quitting` fires when the game ends (and when Play stops in the editor), before scripts get `OnDestroy`. Remove handlers you added in `OnDestroy`.

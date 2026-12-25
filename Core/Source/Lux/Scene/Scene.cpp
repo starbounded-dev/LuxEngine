@@ -20,6 +20,7 @@
 
 #include "Lux/Core/JobSystem.h"
 #include "Lux/Core/Input.h"
+#include "Lux/Core/PlayerSettings.h"
 #include "Lux/Scene/Components.h"
 #include "Lux/Scene/Entity.h"
 #include "Lux/Scene/Prefab.h"
@@ -1075,6 +1076,9 @@ namespace Lux {
 	void Scene::OnRuntimeStop()
 	{
 		m_IsRunning = false;
+		// In the editor a script's choices last one Play session.
+		if (!Application::IsRuntime())
+			PlayerSettings::Close();
 		m_ParticleStates.clear();
 
 		OnAcousticsStop();
