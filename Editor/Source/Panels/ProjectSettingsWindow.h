@@ -51,6 +51,7 @@ namespace Lux {
 		void RenderPhysicsSettings();
 		void RenderLogSettings();
 		void RenderTwoDSettings();
+		void RenderInputSettings();
 
 	private:
 		RuntimeExport::RuntimeBuildJob& m_RuntimeBuildJob;
@@ -64,6 +65,7 @@ namespace Lux {
 		AssetHandle m_RuntimeIcon = 0;
 		bool m_Dirty = false;
 		uint32_t m_CurrentPage = 0;
+		int m_ListeningAction = -1; // Input page: the action waiting for a press
 		bool m_OpenPage = true;
 		bool m_IsFocused = false;
 

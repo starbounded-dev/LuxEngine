@@ -3,6 +3,7 @@
 
 #include "lpch.h"
 #include "Lux/Core/Input.h"
+#include "Lux/Core/InputActions.h"
 #include "Window.h"
 
 #include "Lux/Core/Application.h"
@@ -193,6 +194,7 @@ namespace Lux {
 		}
 
 		UpdateGamepadOutput();
+		InputActions::Update();
 	}
 
 	void Input::UpdateGamepadOutput()

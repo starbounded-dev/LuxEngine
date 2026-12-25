@@ -14,6 +14,7 @@
 #include "Lux/Core/UUID.h"
 #include "Lux/Core/KeyCodes.h"
 #include "Lux/Core/Input.h"
+#include "Lux/Core/InputActions.h"
 
 #include "Lux/Scene/Scene.h"
 #include "Lux/Scene/Entity.h"
@@ -30,6 +31,7 @@
 #include "Lux/Physics/PhysicsTypes.h"
 #include "Lux/Physics/SceneQueries.h"
 #include "Lux/Project/Project.h"
+#include "Lux/Utilities/FileSystem.h"
 
 #include <glm/gtc/quaternion.hpp>
 
@@ -41,6 +43,7 @@
 #include "box2d/b2_body.h"
 
 #include <format>
+#include <sstream>
 
 #if !defined(LUX_PLATFORM_WINDOWS)
 #include <cxxabi.h>
@@ -222,6 +225,54 @@ namespace Lux {
 	static void Input_SetGamepadLightColor(float red, float green, float blue, int32_t id) { Input::SetGamepadLightColor(red, green, blue, id); }
 	static void Input_SetGamepadPlayerLights(int32_t player, int32_t id) { Input::SetGamepadPlayerLights(player, id); }
 	static void Input_ResetGamepadLights() { Input::ResetGamepadLights(); }
+
+	static float InputActions_GetValue(Coral::String action) { return InputActions::GetValue(std::string(action)); }
+	static Coral::Bool32 InputActions_IsDown(Coral::String action) { return InputActions::IsDown(std::string(action)); }
+	static Coral::Bool32 InputActions_WasPressed(Coral::String action) { return InputActions::WasPressed(std::string(action)); }
+	static Coral::Bool32 InputActions_WasReleased(Coral::String action) { return InputActions::WasReleased(std::string(action)); }
+
+	// The bindings' text forms, one per line.
+	static Coral::String InputActions_GetBindings(Coral::String action)
+	{
+		std::string text;
+		for (const InputBinding& binding : InputActions::GetBindings(std::string(action)))
+			text += InputBindings::ToString(binding) + '\n';
+		return Coral::String::New(text);
+	}
+
+	// False, changing nothing, for an unknown action or binding.
+	static Coral::Bool32 InputActions_SetBindings(Coral::String action, Coral::String text)
+	{
+		std::vector<InputBinding> bindings;
+		std::istringstream lines{ std::string(text) };
+		for (std::string line; std::getline(lines, line);)
+		{
+			InputBinding binding;
+			if (!InputBindings::FromString(line, binding))
+				return false;
+			bindings.push_back(binding);
+		}
+		return InputActions::SetBindings(std::string(action), std::move(bindings));
+	}
+
+	static void InputActions_ResetBindings(Coral::String action) { InputActions::ResetBindings(std::string(action)); }
+
+	// Empty until an input is pressed.
+	static Coral::String InputActions_Capture()
+	{
+		InputBinding binding;
+		return Coral::String::New(InputActions::Capture(binding) ? InputBindings::ToString(binding) : std::string());
+	}
+
+	static Coral::Bool32 InputActions_Save() { return InputActions::Save(); }
+
+	static Coral::String SaveGame_GetFolder()
+	{
+		const auto project = Project::GetActive();
+		const std::string name = FileSystem::ToFileName(project ? project->GetConfig().Name : std::string());
+		const std::u8string folder = (FileSystem::GetPersistentStoragePath() / "Saves" / name).u8string();
+		return Coral::String::New(std::string(folder.begin(), folder.end()));
+	}
 
 	static Coral::Type* s_InputType = nullptr;
 	static Coral::Type* s_SchedulerType = nullptr;
@@ -1491,6 +1542,17 @@ namespace Lux {
 
 		LUX_ADD_INTERNAL_CALL(Time_Get);
 		LUX_ADD_INTERNAL_CALL(Time_SetScale);
+
+		LUX_ADD_INTERNAL_CALL(InputActions_GetValue);
+		LUX_ADD_INTERNAL_CALL(InputActions_IsDown);
+		LUX_ADD_INTERNAL_CALL(InputActions_WasPressed);
+		LUX_ADD_INTERNAL_CALL(InputActions_WasReleased);
+		LUX_ADD_INTERNAL_CALL(InputActions_GetBindings);
+		LUX_ADD_INTERNAL_CALL(InputActions_SetBindings);
+		LUX_ADD_INTERNAL_CALL(InputActions_ResetBindings);
+		LUX_ADD_INTERNAL_CALL(InputActions_Capture);
+		LUX_ADD_INTERNAL_CALL(InputActions_Save);
+		LUX_ADD_INTERNAL_CALL(SaveGame_GetFolder);
 
 		LUX_ADD_INTERNAL_CALL(Input_IsKeyDown);
 		LUX_ADD_INTERNAL_CALL(Input_IsKeyPressed);

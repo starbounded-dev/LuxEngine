@@ -6,6 +6,7 @@
 
 #include "Lux/Asset/AssetManager.h"
 #include "Lux/Core/Input.h"
+#include "Lux/Core/InputActions.h"
 #include "Lux/Renderer/FrameRenderPacket.h"
 #include "Lux/Renderer/Renderer2D.h"
 #include "Lux/Renderer/UI/Font.h"
@@ -868,6 +869,9 @@ namespace Lux::UI
 		const float stickY = pad ? Input::GetGamepadAxis(GamepadAxis::LeftY) : 0.0f; // +1 is down
 
 		Nav nav;
+		// A rebind screen is listening: the press it waits for must not also move the focus.
+		if (InputActions::IsCapturing())
+			return nav;
 		nav.Up = repeats(0, Input::IsKeyDown(KeyCode::Up) || (pad && (Input::IsGamepadButtonDown(GamepadButton::DPadUp) || stickY < -k_StickThreshold)));
 		nav.Down = repeats(1, Input::IsKeyDown(KeyCode::Down) || (pad && (Input::IsGamepadButtonDown(GamepadButton::DPadDown) || stickY > k_StickThreshold)));
 		nav.Left = repeats(2, Input::IsKeyDown(KeyCode::Left) || (pad && (Input::IsGamepadButtonDown(GamepadButton::DPadLeft) || stickX < -k_StickThreshold)));

@@ -7160,6 +7160,8 @@ namespace Lux {
 
 		m_SceneState = SceneState::Edit;
 		m_ActiveScene = m_EditorScene;
+		// What the game rebound during Play is not the project's.
+		InputActions::Close();
 
 		// The transient play-mode history is meaningless once we're back to the editor scene.
 		m_PlayUndoStack.clear();

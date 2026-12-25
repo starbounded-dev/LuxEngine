@@ -32,7 +32,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/editor"))
 from native_checks import require_clean_graphics_log  # noqa: E402
 
-CHECKS = ["FixedStep", "FixedBeforeStep", "FallAndLand", "Character", "SlopeClimb", "SlopeBlock",
+CHECKS = ["InputActions", "SaveGame", "FixedStep", "FixedBeforeStep", "FallAndLand", "Character", "SlopeClimb", "SlopeBlock",
           "Contacts", "Triggers", "Spawn", "Destroy", "Gizmos", "PrefabSync",
           "Clock", "Transform", "ActiveEnabled", "Find", "Queries", "Components", "Timers", "Application", "Quitting", "SceneLoading",
           "Physics2DFixed", "Physics2DLanding", "Contacts2D", "Queries2D", "Triggers2D", "Joint2D", "SpriteAnimator", "SpriteAnimatorScript", "UIComponents", "UIEvents", "UIDisabled", "ParticleEmit", "ParticlePlay", "ParticleStop", "ParticleClear", "ParticleGraph"]
@@ -170,6 +170,7 @@ def write_project(project, keep=None, runtime_config="dist"):
         # Two physics layers (bit 0 and bit 1 of a query layer mask) that collide with each other and themselves.
         "  Physics:\n    Layers:\n      - Name: Default\n        CollidesWithSelf: true\n        CollidesWith:\n          - Name: Props\n"
         "      - Name: Props\n        CollidesWithSelf: true\n        CollidesWith:\n          - Name: Default\n"
+        "  InputActions:\n    - Name: Jump\n      Bindings:\n        - Key:Space\n        - Button:South\n"
         f"  RuntimeExport:\n    GameName: PlayTest\n    WindowWidth: 1280\n    WindowHeight: 720\n    Fullscreen: false\n"
         f"    VSync: true\n    TargetConfig: {runtime_config.capitalize()}\n", encoding="utf-8")
     (assets / "AssetRegistry.lzr").write_text(
@@ -290,6 +291,8 @@ def write_project(project, keep=None, runtime_config="dist"):
     # Timers and coroutines: one script starts them all.
     e.append(entity(next(ids), "TimerCheck", (0, 1, -86), script="TimerCheck"))
     # Application events: pauses the game and unpauses it from a real-time timer; also watches Quitting.
+    e.append(entity(next(ids), "InputActionsCheck", (0, 1, -94), script="InputActionsCheck"))
+    e.append(entity(next(ids), "SaveGameCheck", (0, 1, -96), script="SaveGameCheck"))
     e.append(entity(next(ids), "ApplicationCheck", (0, 1, -88), script="ApplicationCheck"))
     # Scene loading: runs last. The Witness counts OnDestroy when the main scene ends; the check keeps going in the second scene.
     e.append(entity(next(ids), "Witness", (0, 1, -90), script="SceneWitness"))
@@ -463,7 +466,7 @@ def run_exported(project, root, policy, args):
     package, executable = Path(fields["Root"].strip().strip("'\"")), Path(fields["Executable"].strip().strip("'\""))
     check_export_contents(package, args.runtime_config)
     env = {k: v for k, v in os.environ.items() if not k.startswith("LUX_GOLDEN_")}
-    env.update(LUX_THREADING_POLICY=policy, LUX_NO_WATCHDOG="1")
+    env.update(LUX_THREADING_POLICY=policy, LUX_NO_WATCHDOG="1", LUX_USER_DATA_DIR=str(user))
     started = time.time()
     with (root / "player.stdout.log").open("w", encoding="utf-8") as stream:
         result = subprocess.run([str(executable), "--project=" + str(package)], cwd=package, env=env,

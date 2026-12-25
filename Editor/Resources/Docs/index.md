@@ -48,7 +48,8 @@ Welcome. This manual ships with the editor, so it works offline and always match
 ## Scripting
 
 - [C# Scripts](scripting/csharp-scripts) — writing, building and reloading game code.
-- [Input](scripting/input) — keyboard, mouse and gamepads.
+- [Input](scripting/input) — input actions, keyboard, mouse and gamepads.
+- [Save Games](scripting/saves) — keeping the player's progress.
 - [Gameplay API](scripting/gameplay-api) — time, maths, finding entities, physics queries, scenes, timers and coroutines.
 - [C# API Reference](api/index) — every class, property and method a script can use.
 

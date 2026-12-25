@@ -8,6 +8,29 @@ Project:
   StartScene: Scenes/Level.luxscene
   AutomaticallyReloadAssembly: true
   AutoSave: false
+  InputActions:
+    - Name: MoveX
+      Bindings:
+        - "Key:D"
+        - "Key:Right"
+        - "-Key:A"
+        - "-Key:Left"
+        - "Axis:LeftX"
+    - Name: MoveForward
+      Bindings:
+        - "Key:W"
+        - "Key:Up"
+        - "-Key:S"
+        - "-Key:Down"
+        - "-Axis:LeftY"
+    - Name: Jump
+      Bindings:
+        - "Key:Space"
+        - "Button:South"
+    - Name: Restart
+      Bindings:
+        - "Key:R"
+        - "Button:Start"
   RuntimeExport:
     GameName: CoinRun
     WindowWidth: 1280

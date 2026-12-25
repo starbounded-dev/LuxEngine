@@ -747,7 +747,7 @@ Entities:
       OffsetMin: [0, 24]
       OffsetMax: [0, 80]
     UITextComponent:
-      Text: "WASD move   Space jump   Q / E turn the camera   R restart"
+      Text: "WASD or stick move   Space / A jump   Q / E turn the camera   R restart"
       Font: 0
       Color: [1, 1, 1, 0.8]
       Size: 34

@@ -1,6 +1,38 @@
 # Input
 
-The static `Input` class reads the keyboard, mouse and gamepads. Use it from `OnUpdate` in a [C# script](csharp-scripts).
+The static `Input` class reads the keyboard, mouse and gamepads. Use it from `OnUpdate` in a [C# script](csharp-scripts). For anything the player should be able to rebind, use input actions.
+
+## Input actions
+
+An action is a name, such as `Jump` or `MoveX`, with the inputs that drive it. Add them in **Project Settings > Input**: **+** on an action picks an input from the list, or **Press an input** takes the next key, mouse button, gamepad button or stick you push. Click a binding to remove it or flip its direction.
+
+A binding reads as `Key:Space`, `Mouse:Left`, `Button:South` or `Axis:LeftX`. A leading `-` pushes the action the negative way, so `MoveX` can be `Key:D`, `-Key:A` and `Axis:LeftX`.
+
+```
+void OnUpdate(float ts)
+{
+	float x = InputActions.GetValue("MoveX");      // -1 to 1
+	if (InputActions.WasPressed("Jump"))           // IsDown and WasReleased too
+		Jump();
+}
+```
+
+A rebind screen listens with `InputActions.Capture()` every frame until it returns a binding, then applies it:
+
+```
+string binding = InputActions.Capture();
+if (binding != null)
+{
+	m_Listening = false;
+	if (binding != "Key:Escape")
+	{
+		InputActions.Rebind("Jump", binding);
+		InputActions.Save();
+	}
+}
+```
+
+`Rebind` replaces all of an action's bindings for this player, and `ResetBindings` gives the project's back. `Save` keeps rebinds in the player's user folder, which the exported game loads at start. In the editor they last until Play stops.
 
 ## Keyboard and mouse
 
