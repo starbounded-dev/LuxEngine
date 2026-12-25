@@ -354,6 +354,12 @@ namespace Lux {
 		Entity TryGetEntityWithUUID(UUID uuid) const;
 		Entity TryGetEntityWithTag(const std::string& tag);
 		glm::mat4 GetWorldSpaceTransformMatrix(Entity entity) const;
+		// The entity a terrain chunk's render ID belongs to (GPU picking); 0 when it is not one.
+		UUID FindTerrainChunkOwner(UUID renderID) const
+		{
+			const auto owner = m_TerrainChunkOwners.find((uint64_t)renderID);
+			return owner != m_TerrainChunkOwners.end() ? owner->second : UUID(0);
+		}
 		TransformComponent GetWorldSpaceTransform(Entity entity) const;
 		void ConvertToLocalSpace(Entity entity);
 		void ConvertToWorldSpace(Entity entity);
@@ -686,6 +692,7 @@ namespace Lux {
 			glm::mat4 World{ 1.0f };
 		};
 		mutable std::vector<SyncTransformSnapshot> m_SyncTransformCache;
+		mutable std::unordered_map<uint64_t, UUID> m_TerrainChunkOwners; // chunk render ID -> entity
 
 		// Live particles per ParticleSystemComponent entity: runtime state, never serialized or copied.
 		std::unordered_map<UUID, Particles::State> m_ParticleStates;

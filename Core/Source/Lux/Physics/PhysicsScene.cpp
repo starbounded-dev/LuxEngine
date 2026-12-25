@@ -7,6 +7,7 @@
 #include "PhysicsSystem.h"
 #include "JoltPhysics/JoltContactListener.h"
 
+#include "Lux/Terrain/Terrain.h"
 #include "Lux/Asset/AssetManager.h"
 #include "Lux/Physics/JoltPhysics/JoltBody.h"
 #include "Lux/Physics/JoltPhysics/JoltCharacterController.h"
@@ -37,6 +38,7 @@
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexShape.h>
+#include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
@@ -452,6 +454,38 @@ namespace Lux {
 			part.RequiresStaticBody = true;
 		}
 
+		static void AppendTerrainShape(Entity entity, const TransformComponent& transform, std::vector<ShapePart>& shapes)
+		{
+			if (!entity.HasComponent<TerrainComponent>())
+				return;
+			const AssetHandle handle = entity.GetComponent<TerrainComponent>().Terrain;
+			if (!handle || AssetManager::GetAssetType(handle) != AssetType::Terrain)
+				return;
+			Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(handle);
+			if (!terrain)
+				return;
+
+			const int32_t resolution = (int32_t)terrain->GetResolution();
+			const glm::vec3 scale = glm::max(glm::abs(transform.Scale), glm::vec3(0.001f));
+			std::vector<float> heights((size_t)resolution * resolution);
+			for (int32_t z = 0; z < resolution; z++)
+				for (int32_t x = 0; x < resolution; x++)
+					heights[(size_t)z * resolution + x] = terrain->GetSampleHeight(x, z);
+
+			// Jolt splits each quad along the same diagonal as the chunk meshes.
+			const float half = 0.5f * terrain->GetSize();
+			JPH::HeightFieldShapeSettings settings(heights.data(), JPH::Vec3(-half * scale.x, 0.0f, -half * scale.z),
+				JPH::Vec3(terrain->GetSpacing() * scale.x, scale.y, terrain->GetSpacing() * scale.z), (uint32_t)resolution);
+			settings.mBitsPerSample = 8;
+			JPH::RefConst<JPH::Shape> shape = CreateShape(settings, "terrain");
+			if (!shape)
+				return;
+
+			auto& part = shapes.emplace_back();
+			part.Shape = shape;
+			part.RequiresStaticBody = true;
+		}
+
 		static int CountPrimitiveColliders(Entity entity)
 		{
 			int count = 0;
@@ -472,6 +506,7 @@ namespace Lux {
 			AppendSphereShape(entity, transform, shapeMass, shapes);
 			AppendCapsuleShape(entity, transform, shapeMass, shapes);
 			AppendMeshShape(entity, transform, shapes);
+			AppendTerrainShape(entity, transform, shapes);
 
 			if (shapes.empty())
 				return nullptr;
@@ -747,7 +782,7 @@ namespace Lux {
 		for (auto entityHandle : view)
 		{
 			Entity entity = { entityHandle, m_Scene };
-			if (!entity.HasAny<BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent>()
+			if (!entity.HasAny<BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TerrainComponent>()
 				|| entity.HasComponent<CharacterControllerComponent>())
 				continue;
 
@@ -945,7 +980,7 @@ namespace Lux {
 		if (Ref<PhysicsBody> existingBody = GetBody(entity))
 			return existingBody;
 
-		if (!entity.HasAny<BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent>())
+		if (!entity.HasAny<BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TerrainComponent>())
 		{
 			LUX_CORE_WARN_TAG("Physics", "Cannot create physics body for entity '{}' without a 3D collider", entity.Name());
 			return nullptr;

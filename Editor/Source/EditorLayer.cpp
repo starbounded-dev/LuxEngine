@@ -40,6 +40,7 @@
 #include <fstream>
 
 #include "Lux/Asset/AssetManager.h"
+#include "Lux/Asset/AssetImporter.h"
 #include "Lux/Core/Math/AABB.h"
 #include "Lux/Core/Math/Ray.h"
 #include "Lux/Renderer/Mesh.h"
@@ -81,6 +82,7 @@
 #include "Panels/SoundBankEditorPanel.h"
 #include "Panels/SpriteSheetEditorPanel.h"
 #include "Panels/TilePalettePanel.h"
+#include "Lux/Terrain/Terrain.h"
 #include "Panels/ParticleEditorPanel.h"
 
 #include "Lux/Scene/Prefab.h"
@@ -626,6 +628,10 @@ namespace Lux {
 		m_SceneHierarchyPanel->SetOpenMaterialCallback(openGraph);
 
 		Ref<SoundEditorPanel> soundEditorPanel = m_PanelManager->AddPanel<SoundEditorPanel>(PanelCategory::View, SOUND_EDITOR_PANEL_ID, "Sound Editor", false);
+		m_SceneHierarchyPanel->SetUndoCallback([this](const std::string& label, std::function<void()> undo, std::function<void()> redo)
+		{
+			PushUndoCommand(label, std::move(undo), std::move(redo));
+		});
 		soundEditorPanel->SetUndoCallback([this](const std::string& label, std::function<void()> undo, std::function<void()> redo)
 		{
 			PushUndoCommand(label, std::move(undo), std::move(redo));
@@ -1598,6 +1604,7 @@ namespace Lux {
 				}
 
 				const bool paintingTiles = UpdateTilePainting();
+				const bool sculptingTerrain = UpdateTerrainSculpting(ImGui::GetIO().DeltaTime);
 
 				UI_ViewportPerformanceHUD();
 				UI_AcousticMaterialLegend();
@@ -1608,7 +1615,7 @@ namespace Lux {
 				if (m_SceneHierarchyPanel)
 					selectedEntity = m_SceneHierarchyPanel->GetSelectedEntity();
 				// Folders have no user-editable transform, so they get no gizmo.
-				if (selectedEntity && m_GizmoType != -1 && !paintingTiles && !selectedEntity.HasComponent<FolderComponent>())
+				if (selectedEntity && m_GizmoType != -1 && !paintingTiles && !sculptingTerrain && !selectedEntity.HasComponent<FolderComponent>())
 				{
 					const bool view2D = m_EditorViewport->GetCamera().Is2DMode();
 					ImGuizmo::SetOrthographic(view2D);
@@ -3339,7 +3346,9 @@ namespace Lux {
 		if (e.GetMouseButton() == MouseButton::Left)
 		{
 			const bool paintingTiles = m_TilePalettePanel && m_SceneState == SceneState::Edit && m_TilePalettePanel->IsPainting();
-			if (m_EditorViewport && m_EditorViewport->IsHovered() && !paintingTiles && !ImGuizmo::IsOver() && !Input::IsKeyPressed(Key::LeftAlt))
+			const bool sculpting = m_SceneState == SceneState::Edit && m_SceneHierarchyPanel && m_SceneHierarchyPanel->GetTerrainTool().Active
+				&& m_SceneHierarchyPanel->GetSelectedEntity() && m_SceneHierarchyPanel->GetSelectedEntity().HasComponent<TerrainComponent>();
+			if (m_EditorViewport && m_EditorViewport->IsHovered() && !paintingTiles && !sculpting && !ImGuizmo::IsOver() && !Input::IsKeyPressed(Key::LeftAlt))
 			{
 				if (m_SceneHierarchyPanel && !RequestGPUPick())
 					m_SceneHierarchyPanel->SetSelectedEntity(CastMousePick());
@@ -3359,6 +3368,119 @@ namespace Lux {
 
 	// Routes the Scene View's mouse to the Tile Palette while it paints. Returns whether it is painting, in which case
 	// selection and the gizmo step aside. Edit state only: playing scenes keep their tiles.
+	// The Scene View's mouse sculpts and paints the selected terrain while its brush is on. Returns
+	// whether it is, in which case selection and the gizmo step aside. Edit state only.
+	bool EditorLayer::UpdateTerrainSculpting(float deltaTime)
+	{
+		m_TerrainBrushVisible = false;
+		Entity selected = m_SceneHierarchyPanel ? m_SceneHierarchyPanel->GetSelectedEntity() : Entity{};
+		Ref<Terrain> terrain;
+		AssetHandle handle = 0;
+		if (m_SceneState == SceneState::Edit && m_SceneHierarchyPanel && m_SceneHierarchyPanel->GetTerrainTool().Active
+			&& selected && selected.HasComponent<TerrainComponent>())
+		{
+			handle = selected.GetComponent<TerrainComponent>().Terrain;
+			if (handle && AssetManager::GetAssetType(handle) == AssetType::Terrain)
+				terrain = AssetManager::GetAsset<Terrain>(handle);
+		}
+
+		// A stroke ends with the button, or with the tool or selection it belongs to.
+		if (m_TerrainStroke && (m_TerrainStroke->Terrain != handle || !Input::IsMouseButtonDown(MouseButton::Left)))
+			EndTerrainStroke();
+		if (!terrain || !m_EditorViewport)
+			return false;
+
+		TerrainBrush brush = m_SceneHierarchyPanel->GetTerrainTool().Brush;
+		if (Input::IsKeyPressed(Key::LeftShift) && brush.Mode <= TerrainBrushMode::Lower)
+			brush.Mode = brush.Mode == TerrainBrushMode::Raise ? TerrainBrushMode::Lower : TerrainBrushMode::Raise;
+
+		const bool down = Input::IsMouseButtonDown(MouseButton::Left);
+		const bool pressed = down && !m_TerrainMouseWasDown;
+		m_TerrainMouseWasDown = down;
+		const bool navigating = Input::IsKeyPressed(Key::LeftAlt) || Input::IsMouseButtonDown(MouseButton::Right) || Input::IsMouseButtonDown(MouseButton::Middle);
+
+		const glm::vec2* bounds = m_EditorViewport->GetImageBounds();
+		const float width = bounds[1].x - bounds[0].x, height = bounds[1].y - bounds[0].y;
+		const float mouseX = Input::GetMouseX() - bounds[0].x, mouseY = Input::GetMouseY() - bounds[0].y;
+		if (!m_EditorViewport->IsHovered() || navigating || width <= 1.0f || height <= 1.0f || mouseX < 0.0f || mouseY < 0.0f || mouseX > width || mouseY > height)
+			return true;
+
+		glm::vec3 rayOrigin, rayDirection;
+		if (!GetPickRay({ mouseX / width, mouseY / height }, rayOrigin, rayDirection))
+			return true;
+		const glm::mat4 world = m_ActiveScene->GetWorldSpaceTransformMatrix(selected);
+		const glm::mat4 inverseWorld = glm::inverse(world);
+		const glm::vec3 origin = glm::vec3(inverseWorld * glm::vec4(rayOrigin, 1.0f));
+		const glm::vec3 direction = glm::vec3(inverseWorld * glm::vec4(rayDirection, 0.0f));
+		float distance = 0.0f;
+		if (!terrain->Raycast(origin, direction, distance))
+			return true;
+		const glm::vec3 hit = origin + direction * distance;
+
+		m_TerrainBrushVisible = true;
+		m_TerrainBrushCenter = hit;
+		m_TerrainBrushRadius = brush.Radius;
+		m_TerrainBrushWorld = world;
+		m_TerrainBrushTerrain = handle;
+
+		if (pressed && !m_TerrainStroke)
+		{
+			m_TerrainStroke.emplace();
+			m_TerrainStroke->Terrain = handle;
+			m_TerrainStroke->Before = terrain->CopyPatch(terrain->GetFullRect());
+			m_TerrainStroke->FlattenHeight = hit.y;
+		}
+		if (m_TerrainStroke && down)
+		{
+			brush.FlattenHeight = m_TerrainStroke->FlattenHeight;
+			m_TerrainStroke->Rect.Include(terrain->ApplyBrush(brush, hit.x, hit.z, std::min(deltaTime, 0.05f)));
+		}
+		return true;
+	}
+
+	void EditorLayer::EndTerrainStroke()
+	{
+		const TerrainStroke stroke = std::move(*m_TerrainStroke);
+		m_TerrainStroke.reset();
+		const Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(stroke.Terrain);
+		if (!terrain || stroke.Rect.IsEmpty())
+			return;
+
+		const auto before = std::make_shared<TerrainPatch>(terrain->CropPatch(stroke.Before, stroke.Rect));
+		const auto after = std::make_shared<TerrainPatch>(terrain->CopyPatch(stroke.Rect));
+		auto apply = [handle = stroke.Terrain](const TerrainPatch& patch)
+		{
+			if (Ref<Terrain> target = AssetManager::GetAsset<Terrain>(handle))
+				target->ApplyPatch(patch);
+		};
+		PushUndoCommand("Terrain Brush", [apply, before]() { apply(*before); }, [apply, after]() { apply(*after); },
+			before->GetBytes() + after->GetBytes());
+	}
+
+	// The brush circle, laid on the ground.
+	void EditorLayer::DrawTerrainBrush()
+	{
+		if (!m_TerrainBrushVisible)
+			return;
+		const Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(m_TerrainBrushTerrain);
+		if (!terrain)
+			return;
+		constexpr int segments = 64;
+		glm::vec3 previous(0.0f);
+		bool hasPrevious = false;
+		for (int i = 0; i <= segments; i++)
+		{
+			const float angle = glm::two_pi<float>() * i / segments;
+			glm::vec3 local = m_TerrainBrushCenter + glm::vec3(std::cos(angle), 0.0f, std::sin(angle)) * m_TerrainBrushRadius;
+			const bool inside = terrain->GetHeight(local.x, local.z, local.y);
+			const glm::vec3 point = glm::vec3(m_TerrainBrushWorld * glm::vec4(local.x, local.y + 0.1f, local.z, 1.0f));
+			if (inside && hasPrevious)
+				m_Renderer2D->DrawLine(previous, point, { 1.0f, 0.85f, 0.2f, 1.0f }, true);
+			previous = point;
+			hasPrevious = inside;
+		}
+	}
+
 	bool EditorLayer::UpdateTilePainting()
 	{
 		if (!m_TilePalettePanel || !m_ActiveScene || !m_EditorViewport)
@@ -3466,7 +3588,10 @@ namespace Lux {
 		Ref<SceneRenderer> renderer = m_EditorViewport ? m_EditorViewport->GetSceneRenderer() : nullptr;
 		if (id && renderer && m_ActiveScene)
 		{
-			if (Entity entity = m_ActiveScene->TryGetEntityWithUUID(renderer->FindPickedEntity(id)))
+			UUID pickedID = renderer->FindPickedEntity(id);
+			if (const UUID owner = m_ActiveScene->FindTerrainChunkOwner(pickedID))
+				pickedID = owner;
+			if (Entity entity = m_ActiveScene->TryGetEntityWithUUID(pickedID))
 			{
 				// The ID buffer sees through what it does not hold, so that stays picked when the ray meets it first.
 				float fallbackDistance = 0.0f, meshDistance = 0.0f;
@@ -3483,6 +3608,8 @@ namespace Lux {
 
 	bool EditorLayer::IsInObjectIDBuffer(Entity entity) const
 	{
+		if (entity.HasComponent<TerrainComponent>())
+			return true;
 		if (!entity.HasComponent<StaticMeshComponent>())
 			return false;
 		const auto& component = entity.GetComponent<StaticMeshComponent>();
@@ -3741,6 +3868,8 @@ namespace Lux {
 
 		if (m_TilePalettePanel && m_SceneState == SceneState::Edit && m_TilePalettePanel->IsPainting())
 			m_TilePalettePanel->DrawOverlay(*m_Renderer2D, m_ActiveScene->GetWorldSpaceTransformMatrix(m_TilePalettePanel->GetTarget()));
+
+		DrawTerrainBrush();
 
 		if (m_ShowTileGrid2D && viewportCamera.Is2DMode() && m_SceneState == SceneState::Edit)
 		{
@@ -6298,13 +6427,13 @@ namespace Lux {
 		m_RedoStack.clear();
 	}
 
-	void EditorLayer::PushUndoCommand(const std::string& label, std::function<void()> undo, std::function<void()> redo)
+	void EditorLayer::PushUndoCommand(const std::string& label, std::function<void()> undo, std::function<void()> redo, size_t bytes)
 	{
 		UndoCommand command;
 		command.Label = label;
 		command.CustomUndo = std::move(undo);
 		command.CustomRedo = std::move(redo);
-		command.ApproxBytes = 2 * sizeof(ProjectSceneRendererSettings);   // non-scene commands are small
+		command.ApproxBytes = std::max(bytes, 2 * sizeof(ProjectSceneRendererSettings));
 
 		m_UndoStack.push_back(std::move(command));
 		TrimUndoStack(m_UndoStack);
@@ -6900,6 +7029,16 @@ namespace Lux {
 		{
 			LUX_CONSOLE_LOG_ERROR("Could not save scene '{}'; the file on disk is unchanged.", path.string());
 			return;
+		}
+
+		// Sculpted and painted terrains save with the scene that uses them.
+		for (auto entity : scene->GetAllEntitiesWith<TerrainComponent>())
+		{
+			const AssetHandle handle = scene->GetAllEntitiesWith<TerrainComponent>().get<TerrainComponent>(entity).Terrain;
+			if (!handle || AssetManager::GetAssetType(handle) != AssetType::Terrain)
+				continue;
+			if (Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(handle); terrain && terrain->IsDirty())
+				AssetImporter::Serialize(terrain.As<Asset>());
 		}
 
 		// Their field values are saved back as loaded, so nothing is lost, but they cannot be

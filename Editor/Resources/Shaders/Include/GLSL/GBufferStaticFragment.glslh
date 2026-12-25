@@ -260,6 +260,38 @@ void main()
 		emissive *= LuxSampleMaterial(coords, gpuMaterial.ExtraTextureIndices.x, materialMipBias).rgb;
 	float specular = GetGPUMaterialSpecular(gpuMaterial, 0.5);
 
+	// Terrain: four layers (tint and roughness in GraphParameters[0..3], then tilings, albedo maps,
+	// normal maps, weight map) blended over UV0.
+	uint weightIndex = floatBitsToUint(gpuMaterial.GraphParameters[7].x);
+	if (HasGPUMaterialFlag(materialFlags, GPU_MATERIAL_FLAG_TERRAIN) && IsGPUTextureIndexValid(weightIndex))
+	{
+		// Texel i of the weight map is heightmap sample i.
+		vec2 weightSize = vec2(textureSize(sampler2D(u_GPUMaterialTextures[nonuniformEXT(weightIndex)], r_LinearSampler), 0));
+		vec4 weights = SampleMaterialSceneTexture(weightIndex, (Input.TexCoord * (weightSize - 1.0) + 0.5) / weightSize, 0.0);
+		weights /= max(weights.x + weights.y + weights.z + weights.w, 1e-4);
+
+		vec3 terrainColor = vec3(0.0);
+		vec3 terrainNormal = vec3(0.0);
+		float terrainRoughness = 0.0;
+		for (int layer = 0; layer < 4; layer++)
+		{
+			vec4 tint = gpuMaterial.GraphParameters[layer];
+			vec2 uv = Input.TexCoord * gpuMaterial.GraphParameters[4][layer];
+			uint albedoIndex = floatBitsToUint(gpuMaterial.GraphParameters[5][layer]);
+			uint normalIndex = floatBitsToUint(gpuMaterial.GraphParameters[6][layer]);
+			// Every layer is sampled: a branch on the weight would break the mip derivatives.
+			vec3 albedo = IsGPUTextureIndexValid(albedoIndex) ? SampleMaterialSceneTexture(albedoIndex, uv, materialMipBias).rgb : vec3(1.0);
+			vec3 normalSample = IsGPUTextureIndexValid(normalIndex) ? SampleMaterialSceneTexture(normalIndex, uv, materialMipBias).rgb : vec3(0.5, 0.5, 1.0);
+			terrainColor += albedo * tint.rgb * weights[layer];
+			terrainNormal += normalSample * weights[layer];
+			terrainRoughness += tint.a * weights[layer];
+		}
+		baseColor = terrainColor;
+		roughness = max(terrainRoughness, 0.05);
+		metalness = 0.0;
+		worldNormal = LuxApplyNormalMap(vertexNormal, Input.WorldNormals, terrainNormal, 1.0);
+	}
+
 #if LUX_MATERIAL_GRAPH_COUNT > 0
 	// A graph material: its graph sets the values its output connects; the rest stay as above.
 	uint graphIndex = gpuMaterial.TransmissionTextureIndices.y;

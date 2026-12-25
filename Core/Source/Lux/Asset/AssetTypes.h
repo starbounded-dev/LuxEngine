@@ -50,7 +50,9 @@ namespace Lux {
 		// A texture cut into sprites with animation clips and tile flags (.lsheet).
 		SpriteSheet,
 		// Math and noise nodes that drive particles (.lpgraph).
-		ParticleGraph
+		ParticleGraph,
+		// A sculpted heightmap with painted layers (.lterrain).
+		Terrain
 	};
 
 	namespace Utils {
@@ -86,6 +88,7 @@ namespace Lux {
 			if (assetType == "SoundBank")           return AssetType::SoundBank;
 			if (assetType == "SpriteSheet")         return AssetType::SpriteSheet;
 			if (assetType == "ParticleGraph")       return AssetType::ParticleGraph;
+			if (assetType == "Terrain")             return AssetType::Terrain;
 
 			return AssetType::None;
 		}
@@ -122,6 +125,7 @@ namespace Lux {
 			case AssetType::Sound:               return "Sound";
 			case AssetType::SoundBank:           return "SoundBank";
 			case AssetType::SpriteSheet:         return "SpriteSheet";
+			case AssetType::Terrain:             return "Terrain";
 			}
 
 			LUX_CORE_ASSERT(false, "Unknown Asset Type");

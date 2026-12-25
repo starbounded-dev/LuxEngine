@@ -36,6 +36,7 @@
 #include "Lux/Scene/SceneSerializer.h"
 #include "Lux/Scene/Prefab.h"
 #include "Lux/Asset/PrefabSerializer.h"
+#include "Lux/Asset/TerrainSerializer.h"
 #include "Lux/Utilities/FileSystem.h"
 #include "Lux/Utilities/StringUtils.h"
 
@@ -259,6 +260,11 @@ namespace Lux {
 								CreateSoundBankAsset();
 							if (ImGui::MenuItem("Sprite Sheet"))
 								CreateSpriteSheetAsset();
+							if (ImGui::MenuItem("Terrain") && m_CurrentDirectory)
+							{
+								TerrainSerializer::CreateFile(Project::GetActiveAssetDirectory() / m_CurrentDirectory->FilePath);
+								Refresh();
+							}
 							if (ImGui::MenuItem("Sprite Atlas From Selected Textures"))
 								CreateSpriteAtlasFromSelection();
 
@@ -821,6 +827,11 @@ namespace Lux {
 				CreateSoundBankAsset();
 			if (ImGui::MenuItem("Sprite Sheet"))
 				CreateSpriteSheetAsset();
+			if (ImGui::MenuItem("Terrain") && m_CurrentDirectory)
+			{
+				TerrainSerializer::CreateFile(Project::GetActiveAssetDirectory() / m_CurrentDirectory->FilePath);
+				Refresh();
+			}
 			if (ImGui::MenuItem("Sprite Atlas From Selected Textures"))
 				CreateSpriteAtlasFromSelection();
 			ImGui::Separator();

@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Asset/TerrainSerializer.h"
 #include "Lux/ImGui/AudioWidgets.h"
 
 #include "SceneHierarchyPanel.h"
@@ -1169,6 +1170,12 @@ namespace Lux {
 				entity.AddComponent<RigidBody2DComponent>();
 			}
 
+			if (ImGui::MenuItem("Terrain"))
+			{
+				const AssetHandle terrain = TerrainSerializer::CreateFile(Project::GetActiveAssetDirectory() / "Terrain");
+				createEntity("Terrain").AddComponent<TerrainComponent>().Terrain = terrain;
+			}
+
 			if (ImGui::MenuItem("Circle"))
 			{
 				Entity entity = createEntity("Circle");
@@ -1377,6 +1384,93 @@ namespace Lux {
 			}
 
 			ImGui::EndMenu();
+		}
+	}
+
+	void SceneHierarchyPanel::DrawTerrainInspector(TerrainComponent& component, const std::vector<UUID>& selectedEntities)
+	{
+		ImGuiEx::BeginPropertyGrid();
+		AssetHandle handle = component.Terrain;
+		if (ImGuiEx::PropertyAssetReference<Terrain>("Terrain", handle, "The heightmap and painted layers (.lterrain)."))
+		{
+			component.Terrain = handle;
+			ApplyToSelection<TerrainComponent>(m_Context, selectedEntities, [handle](TerrainComponent& target, Entity) { target.Terrain = handle; });
+		}
+		ImGuiEx::EndPropertyGrid();
+
+		const Ref<Terrain> terrain = handle && AssetManager::GetAssetType(handle) == AssetType::Terrain ? AssetManager::GetAsset<Terrain>(handle) : nullptr;
+		if (!terrain)
+		{
+			if (ImGui::Button("New Terrain"))
+			{
+				const AssetHandle created = TerrainSerializer::CreateFile(Project::GetActiveAssetDirectory() / "Terrain");
+				component.Terrain = created;
+				ApplyToSelection<TerrainComponent>(m_Context, selectedEntities, [created](TerrainComponent& target, Entity) { target.Terrain = created; });
+				EditorStack::Get().MarkEntitiesEdited(selectedEntities, "New Terrain");
+			}
+			return;
+		}
+
+		ImGui::TextDisabled("%.0f m, %u x %u samples, %.0f m tall", terrain->GetSize(), terrain->GetResolution(), terrain->GetResolution(), terrain->GetMaxHeight());
+
+		ImGui::SeparatorText("Sculpt and Paint");
+		ImGui::Checkbox("Brush", &m_TerrainTool.Active);
+		ImGui::SetItemTooltip("Left drag in the Scene View. Shift swaps Raise and Lower.");
+		TerrainBrush& brush = m_TerrainTool.Brush;
+		const char* modes[] = { "Raise", "Lower", "Smooth", "Flatten", "Paint" };
+		int mode = (int)brush.Mode;
+		if (ImGui::Combo("Mode", &mode, modes, 5))
+			brush.Mode = (TerrainBrushMode)mode;
+		ImGui::SliderFloat("Radius", &brush.Radius, 1.0f, 100.0f, "%.0f m");
+		ImGui::SliderFloat("Strength", &brush.Strength, 0.05f, 1.0f, "%.2f");
+		if (brush.Mode == TerrainBrushMode::Paint)
+		{
+			int layer = (int)brush.Layer;
+			const char* layers[] = { "Layer 1", "Layer 2", "Layer 3", "Layer 4" };
+			if (ImGui::Combo("Paint With", &layer, layers, 4))
+				brush.Layer = (uint32_t)layer;
+		}
+
+		ImGui::SeparatorText("Layers");
+		const auto before = terrain->GetLayers();
+		bool changed = false;
+		for (uint32_t i = 0; i < Terrain::LayerCount; i++)
+		{
+			ImGuiEx::ScopedID layerID((int)i);
+			if (!ImGui::TreeNode("##layer", "Layer %u", i + 1))
+				continue;
+			TerrainLayer layer = terrain->GetLayers()[i];
+			ImGuiEx::BeginPropertyGrid();
+			bool layerChanged = ImGuiEx::PropertyAssetReference<Texture2D>("Albedo", layer.Albedo, "Colour texture, multiplied by the tint.");
+			layerChanged |= ImGuiEx::PropertyAssetReference<Texture2D>("Normal", layer.Normal, "Tangent-space normal map.");
+			ImGuiEx::EndPropertyGrid();
+			layerChanged |= ImGui::ColorEdit3("Tint", &layer.Tint.x);
+			layerChanged |= ImGui::SliderFloat("Roughness", &layer.Roughness, 0.05f, 1.0f, "%.2f");
+			layerChanged |= ImGui::DragFloat("Tile Size", &layer.TileSize, 0.1f, 0.1f, 512.0f, "%.1f m");
+			if (layerChanged)
+				terrain->SetLayer(i, layer);
+			changed |= layerChanged;
+			ImGui::TreePop();
+		}
+
+		// One undo step per edit, however many frames a slider drag takes.
+		if (changed && !m_TerrainLayersBefore)
+			m_TerrainLayersBefore.emplace(handle, before);
+		if (m_TerrainLayersBefore && !ImGui::IsAnyItemActive())
+		{
+			const AssetHandle edited = m_TerrainLayersBefore->first;
+			auto apply = [edited](const std::array<TerrainLayer, Terrain::LayerCount>& layers)
+			{
+				if (Ref<Terrain> target = AssetManager::GetAsset<Terrain>(edited))
+					for (uint32_t i = 0; i < Terrain::LayerCount; i++)
+						target->SetLayer(i, layers[i]);
+			};
+			if (const Ref<Terrain> target = AssetManager::GetAsset<Terrain>(edited); target && m_PushUndo)
+			{
+				m_PushUndo("Terrain Layers", [apply, old = m_TerrainLayersBefore->second]() { apply(old); },
+					[apply, current = target->GetLayers()]() { apply(current); });
+			}
+			m_TerrainLayersBefore.reset();
 		}
 	}
 
@@ -2152,6 +2246,7 @@ namespace Lux {
 				const bool canAddCircleRenderer = canAddComponent.template operator()<CircleRendererComponent>();
 				const bool canAddSpriteAnimator = canAddComponent.template operator()<SpriteAnimatorComponent>();
 				const bool canAddTilemap = canAddComponent.template operator()<TilemapComponent>();
+				const bool canAddTerrain = canAddComponent.template operator()<TerrainComponent>();
 				const bool canAddStaticMesh = canAddComponent.template operator()<StaticMeshComponent>();
 				const bool canAddSkeleton = canAddComponent.template operator()<SkeletonComponent>();
 				const bool canAddRigidBody2D = canAddComponent.template operator()<RigidBody2DComponent>();
@@ -2209,7 +2304,7 @@ namespace Lux {
 					});
 				}
 
-				if (canAddText || canAddSpriteRenderer || canAddSpriteAnimator || canAddCircleRenderer || canAddStaticMesh || canAddParticles)
+				if (canAddText || canAddSpriteRenderer || canAddSpriteAnimator || canAddCircleRenderer || canAddStaticMesh || canAddParticles || canAddTerrain)
 					addCategoryHeader("Rendering");
 
 				if (canAddParticles)
@@ -2355,6 +2450,19 @@ namespace Lux {
 							Entity entity = m_Context->GetEntityByUUID(entityID);
 							if (entity && !entity.HasComponent<CircleRendererComponent>())
 								entity.AddComponent<CircleRendererComponent>();
+						}
+					});
+				}
+
+				if (canAddTerrain)
+				{
+					addComponentRow("Terrain", EditorResources::StaticMeshIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<TerrainComponent>())
+								entity.AddComponent<TerrainComponent>();
 						}
 					});
 				}
@@ -2852,6 +2960,7 @@ namespace Lux {
 						row.operator()<SpriteRendererComponent>("SpriteRendererComponent", "Sprite Renderer");
 						row.operator()<SpriteAnimatorComponent>("SpriteAnimatorComponent", "Sprite Animator");
 						row.operator()<TilemapComponent>("TilemapComponent", "Tilemap");
+						row.operator()<TerrainComponent>("TerrainComponent", "Terrain");
 						row.operator()<CircleRendererComponent>("CircleRendererComponent", "Circle Renderer");
 						row.operator()<ParticleSystemComponent>("ParticleSystemComponent", "Particle System");
 						row.operator()<UICanvasComponent>("UICanvasComponent", "UI Canvas");
@@ -3282,6 +3391,12 @@ namespace Lux {
 				DrawSortingProperties(m_Context, firstComponent, selectedEntities);
 
 				ImGuiEx::EndPropertyGrid();
+			});
+
+		DrawComponentSection<TerrainComponent>(m_Context, entityIDs, "Terrain", EditorResources::StaticMeshIcon,
+			[this](TerrainComponent& firstComponent, const std::vector<UUID>& selectedEntities, bool)
+			{
+				DrawTerrainInspector(firstComponent, selectedEntities);
 			});
 
 		DrawComponentSection<SpriteAnimatorComponent>(m_Context, entityIDs, "Sprite Animator", EditorResources::SpriteIcon,
