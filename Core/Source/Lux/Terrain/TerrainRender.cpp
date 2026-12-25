@@ -122,12 +122,12 @@ namespace Lux {
 			for (uint32_t x = 0; x < chunks; x++)
 			{
 				const size_t chunk = (size_t)z * chunks + x;
-				if (!m_ChunkDirty[chunk])
+				// 1: heights changed. 2: built during a stroke, still without LODs and meshlets.
+				// shortcut: releasing a very large stroke builds them all in one frame.
+				if (!m_ChunkDirty[chunk] || (m_Sculpting && m_ChunkDirty[chunk] == 2))
 					continue;
-				// shortcut: rebuilds a touched chunk's LODs and meshlets on every brush step; skip them
-				// during a stroke if large brushes stutter.
 				BuildChunk(x, z);
-				m_ChunkDirty[chunk] = 0;
+				m_ChunkDirty[chunk] = m_Sculpting ? 2 : 0;
 			}
 		}
 	}
@@ -170,8 +170,9 @@ namespace Lux {
 			}
 		}
 
-		auto meshSource = Ref<MeshSource>::Create(vertices, indices, glm::mat4(1.0f));
+		auto meshSource = Ref<MeshSource>::Create(vertices, indices, glm::mat4(1.0f), !m_Sculpting);
 		meshSource->GetMaterials().push_back(m_Material->Handle);
+		meshSource->ScaleLODDistances(0.125f); // LOD 1 from about 3 chunk radii instead of 24
 		AssetManager::AddMemoryOnlyAsset(meshSource);
 		auto staticMesh = Ref<StaticMesh>::Create(meshSource->Handle, false);
 		AssetManager::AddMemoryOnlyAsset(staticMesh);

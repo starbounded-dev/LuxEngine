@@ -143,6 +143,12 @@ cursor:
 
 ---
 
+## Terrain brush
+
+With **Brush** on in a terrain's Inspector, `EditorLayer::UpdateTerrainSculpting` takes the Scene View's left
+button: it casts the pick ray against the heightfield, applies `Terrain::ApplyBrush` while held and pushes one
+undo step per drag. Selection and the gizmo step aside. Edit state only.
+
 ## The toolbar row
 
 `Viewport::SetToolbar` draws a row across the top of the window; the image and every bound start under it,

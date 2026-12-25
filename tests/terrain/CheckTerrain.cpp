@@ -8,6 +8,7 @@
 //
 // Built and run by tests/terrain/run_terrain_checks.py.
 
+#include "Lux/Asset/AssetImporter.h"
 #include "Lux/Asset/AssetManager.h"
 #include "Lux/Core/Base.h"
 #include "Lux/Core/Log.h"
@@ -70,7 +71,7 @@ namespace {
 		if (!project)
 			return 1;
 
-		Ref<Terrain> terrain = Ref<Terrain>::Create(513, 512.0f, 120.0f);
+		Ref<Terrain> terrain = Ref<Terrain>::Create(1025, 1024.0f, 120.0f);
 		const auto dab = [&](TerrainBrushMode mode, float x, float z, float radius, uint32_t layer, float seconds)
 		{
 			TerrainBrush brush;
@@ -193,6 +194,22 @@ int main(int argc, char** argv)
 	{
 		const AssetHandle handle = AssetManager::ImportAsset("Test.lterrain");
 		Check(handle && AssetManager::GetAssetType(handle) == AssetType::Terrain && AssetManager::GetAsset<Terrain>(handle), "the asset manager imports and loads it");
+
+		std::ofstream(out / "Assets" / "Layer.png", std::ios::binary) << "x";
+		const AssetHandle texture = AssetManager::ImportAsset("Layer.png");
+		Ref<Terrain> textured = AssetManager::GetAsset<Terrain>(handle);
+		TerrainLayer layer = textured->GetLayers()[1];
+		layer.Albedo = texture;
+		textured->SetLayer(1, layer);
+		AssetImporter::Serialize(textured.As<Asset>());
+		std::ifstream saved(file, std::ios::binary);
+		const std::string bytes((std::istreambuf_iterator<char>(saved)), std::istreambuf_iterator<char>());
+		Check(bytes.find("Layer.png") != std::string::npos, "the file stores a layer texture as its path");
+		Ref<Terrain> again = Ref<Terrain>::Create(65, 64.0f, 1.0f);
+		{
+			FileStreamReader reader(file);
+			Check(again->Deserialize(reader, bytes.size()) && again->GetLayers()[1].Albedo == texture, "the path loads back as the texture");
+		}
 
 		Ref<Scene> scene = Ref<Scene>::Create();
 		scene->CreateEntity("Ground").AddComponent<TerrainComponent>().Terrain = handle;

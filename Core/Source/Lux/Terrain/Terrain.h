@@ -110,6 +110,9 @@ namespace Lux {
 		// False, leaving the terrain unchanged, when the data is not a terrain this build can read.
 		bool Deserialize(StreamReader& stream, uint64_t size);
 
+		// While true, rebuilt chunks have no LODs or meshlets; clearing it builds them.
+		void SetSculpting(bool sculpting) { m_Sculpting = sculpting; }
+
 		// -- Render data (main thread, TerrainRender.cpp) ---------------------------------------
 		// Builds or rebuilds what changed: a static mesh per chunk, the weight texture and the material.
 		void UpdateRenderData();
@@ -137,6 +140,7 @@ namespace Lux {
 		Ref<Texture2D> m_WeightTexture;
 		Ref<MaterialAsset> m_Material;
 		Ref<MaterialTable> m_MaterialTable;
+		bool m_Sculpting = false;
 		bool m_WeightsDirty = true;
 		bool m_LayersDirty = true;
 	};

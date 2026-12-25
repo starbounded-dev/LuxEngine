@@ -5,6 +5,7 @@
 #include "TerrainSerializer.h"
 
 #include "AssetManager.h"
+#include "AssetReference.h"
 #include "Lux/Project/Project.h"
 #include "Lux/Terrain/Terrain.h"
 #include "Lux/Utilities/FileSystem.h"
@@ -75,6 +76,7 @@ namespace Lux
 			FileStreamWriter stream(temporary);
 			if (stream.IsStreamGood())
 			{
+				AssetReference::PathModeScope pathMode; // the file stores asset paths
 				terrain->Serialize(stream);
 				written = stream.Flush() && stream.IsStreamGood();
 			}

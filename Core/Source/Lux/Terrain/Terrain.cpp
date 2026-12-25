@@ -4,6 +4,7 @@
 #include "lpch.h"
 #include "Terrain.h"
 
+#include "Lux/Asset/AssetReference.h"
 #include "Lux/Serialization/StreamReader.h"
 #include "Lux/Serialization/StreamWriter.h"
 
@@ -22,6 +23,36 @@ namespace Lux {
 			const uint32_t chunks = std::clamp((resolution + Terrain::ChunkQuads / 2) / Terrain::ChunkQuads,
 				1u, (Terrain::MaxResolution - 1) / Terrain::ChunkQuads);
 			return chunks * Terrain::ChunkQuads + 1;
+		}
+
+		constexpr uint32_t k_MaxReferenceLength = 4096;
+
+		// An asset path inside a PathModeScope (the .lterrain file), else the handle's number (packs).
+		void WriteReference(StreamWriter& stream, AssetHandle handle)
+		{
+			std::string text = AssetReference::PathModeFlag() ? AssetReference::PathFor(handle) : std::string();
+			if (text.empty())
+				text = std::to_string((uint64_t)handle);
+			stream.WriteRaw<uint32_t>((uint32_t)text.size());
+			stream.WriteData(text.data(), text.size());
+		}
+
+		bool ReadReference(StreamReader& stream, uint64_t& remaining, AssetHandle& handle)
+		{
+			uint32_t length = 0;
+			if (remaining < sizeof(length))
+				return false;
+			stream.ReadRaw(length);
+			remaining -= sizeof(length);
+			if (length == 0 || length > k_MaxReferenceLength || length > remaining)
+				return false;
+			std::string text(length, '\0');
+			if (!stream.ReadData(text.data(), length))
+				return false;
+			remaining -= length;
+			uint64_t number = 0;
+			handle = AssetReference::TryParseHandle(text, number) ? AssetHandle(number) : AssetReference::ResolvePath(text);
+			return true;
 		}
 
 		uint16_t EncodeHeight(float localHeight, float maxHeight)
@@ -349,8 +380,8 @@ namespace Lux {
 		stream.WriteRaw<float>(m_MaxHeight);
 		for (const TerrainLayer& layer : m_Layers)
 		{
-			stream.WriteRaw<uint64_t>((uint64_t)layer.Albedo);
-			stream.WriteRaw<uint64_t>((uint64_t)layer.Normal);
+			WriteReference(stream, layer.Albedo);
+			WriteReference(stream, layer.Normal);
 			stream.WriteRaw<glm::vec3>(layer.Tint);
 			stream.WriteRaw<float>(layer.Roughness);
 			stream.WriteRaw<float>(layer.TileSize);
@@ -361,7 +392,8 @@ namespace Lux {
 
 	bool Terrain::Deserialize(StreamReader& stream, uint64_t size)
 	{
-		constexpr uint64_t headerBytes = 5 * sizeof(uint32_t) + LayerCount * (2 * sizeof(uint64_t) + 5 * sizeof(float));
+		constexpr uint64_t headerBytes = 5 * sizeof(uint32_t);
+		constexpr uint64_t layerFloatBytes = 5 * sizeof(float);
 		uint32_t magic = 0, version = 0, resolution = 0;
 		float terrainSize = 0.0f, maxHeight = 0.0f;
 		if (size < headerBytes)
@@ -376,21 +408,19 @@ namespace Lux {
 			|| !(maxHeight >= 1.0f && maxHeight <= 4000.0f))
 			return false;
 		const size_t samples = (size_t)resolution * resolution;
-		if (size != headerBytes + samples * (sizeof(uint16_t) + sizeof(uint32_t)))
-			return false;
-
+		uint64_t remaining = size - headerBytes;
 		std::array<TerrainLayer, LayerCount> layers;
 		for (TerrainLayer& layer : layers)
 		{
-			uint64_t albedo = 0, normal = 0;
-			stream.ReadRaw(albedo);
-			stream.ReadRaw(normal);
+			if (!ReadReference(stream, remaining, layer.Albedo) || !ReadReference(stream, remaining, layer.Normal) || remaining < layerFloatBytes)
+				return false;
+			remaining -= layerFloatBytes;
 			stream.ReadRaw(layer.Tint);
 			stream.ReadRaw(layer.Roughness);
 			stream.ReadRaw(layer.TileSize);
-			layer.Albedo = albedo;
-			layer.Normal = normal;
 		}
+		if (remaining != samples * (sizeof(uint16_t) + sizeof(uint32_t)))
+			return false;
 		std::vector<uint16_t> heights(samples);
 		std::vector<uint32_t> weights(samples);
 		if (!stream.ReadData(reinterpret_cast<char*>(heights.data()), samples * sizeof(uint16_t))

@@ -3366,8 +3366,6 @@ namespace Lux {
 		outProjection = editorCamera.GetUnReversedProjectionMatrix();
 	}
 
-	// Routes the Scene View's mouse to the Tile Palette while it paints. Returns whether it is painting, in which case
-	// selection and the gizmo step aside. Edit state only: playing scenes keep their tiles.
 	// The Scene View's mouse sculpts and paints the selected terrain while its brush is on. Returns
 	// whether it is, in which case selection and the gizmo step aside. Edit state only.
 	bool EditorLayer::UpdateTerrainSculpting(float deltaTime)
@@ -3429,6 +3427,7 @@ namespace Lux {
 			m_TerrainStroke->Terrain = handle;
 			m_TerrainStroke->Before = terrain->CopyPatch(terrain->GetFullRect());
 			m_TerrainStroke->FlattenHeight = hit.y;
+			terrain->SetSculpting(true);
 		}
 		if (m_TerrainStroke && down)
 		{
@@ -3442,7 +3441,9 @@ namespace Lux {
 	{
 		const TerrainStroke stroke = std::move(*m_TerrainStroke);
 		m_TerrainStroke.reset();
-		const Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(stroke.Terrain);
+		Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(stroke.Terrain);
+		if (terrain)
+			terrain->SetSculpting(false);
 		if (!terrain || stroke.Rect.IsEmpty())
 			return;
 
@@ -3481,6 +3482,8 @@ namespace Lux {
 		}
 	}
 
+	// Routes the Scene View's mouse to the Tile Palette while it paints. Returns whether it is painting, in which case
+	// selection and the gizmo step aside. Edit state only: playing scenes keep their tiles.
 	bool EditorLayer::UpdateTilePainting()
 	{
 		if (!m_TilePalettePanel || !m_ActiveScene || !m_EditorViewport)

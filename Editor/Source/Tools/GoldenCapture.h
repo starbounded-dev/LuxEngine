@@ -211,6 +211,7 @@ namespace Lux {
 		Ref<CaptureResult> m_Result;
 
 		// MoveEntities: the moved entities' original translations, and the loop phase applied this frame.
+		uint32_t m_SculptRadius = 0, m_SculptFrame = 0;
 		uint32_t m_MoveEntityCount = 0;
 		uint32_t m_MoveFrame = 0;
 		uint32_t m_MovePhase = 0;
