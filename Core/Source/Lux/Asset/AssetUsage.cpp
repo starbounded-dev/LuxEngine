@@ -89,6 +89,35 @@ namespace Lux::AssetUsage
 			}
 		}
 
+		// Whether a model file's bytes name a file. FBX, DAE, MTL and glTF all store the name as plain
+		// text (a URI may write a space as %20), so no model parser is needed. A same-named file in
+		// another folder also matches: this only warns.
+		bool NamesFile(std::string_view bytes, std::string_view filename)
+		{
+			const auto same = [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); };
+			std::string encoded(filename);
+			for (size_t i = encoded.find(' '); i != std::string::npos; i = encoded.find(' ', i + 3))
+				encoded.replace(i, 1, "%20");
+
+			for (const std::string_view name : { filename, std::string_view(encoded) })
+			{
+				for (auto at = bytes.begin(); (at = std::search(at, bytes.end(), name.begin(), name.end(), same)) != bytes.end(); ++at)
+				{
+					const unsigned char before = at == bytes.begin() ? 0 : static_cast<unsigned char>(at[-1]);
+					if (!std::isalnum(before) && before != '_' && before != '-')
+						return true;
+				}
+			}
+			return false;
+		}
+
+		bool IsModelFile(const std::filesystem::path& path)
+		{
+			std::string extension = path.extension().string();
+			std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+			return extension == ".fbx" || extension == ".dae" || extension == ".mtl" || extension == ".gltf" || extension == ".glb";
+		}
+
 		bool IsYamlFile(const std::filesystem::path& path)
 		{
 			return path.extension() == ".luxproj" || IsDocument(AssetExtensions::GetAssetTypeFromPath(path));
@@ -168,12 +197,17 @@ namespace Lux::AssetUsage
 	{
 		std::vector<std::filesystem::path> files;
 		std::string text;
+		const bool textures = std::any_of(targets.begin(), targets.end(), [](const Target& target)
+		{
+			const AssetType type = AssetExtensions::GetAssetTypeFromPath(target.Path);
+			return type == AssetType::Texture || type == AssetType::EnvMap;
+		});
 		ForEachProjectFile(projectDirectory, assetDirectory, [&](const std::filesystem::path& file)
 		{
 			const bool yaml = IsYamlFile(file);
 			const bool script = file.extension() == ".cs";
-			const bool gltf = file.extension() == ".gltf";
-			if (!yaml && !script && !gltf)
+			const bool model = textures && IsModelFile(file);
+			if (!yaml && !script && !model)
 				return;
 
 			const std::string own = file.lexically_relative(assetDirectory).generic_string();
@@ -186,10 +220,13 @@ namespace Lux::AssetUsage
 			{
 				if (yaml)
 					return Uses(text, target);
-				// C# names an asset by its Assets-relative path, glTF by a path next to itself.
-				const std::string name = script ? target.Path
-					: (assetDirectory / target.Path).lexically_relative(file.parent_path()).generic_string();
-				return !name.empty() && text.find('"' + name + '"') != std::string::npos;
+				if (target.Path.empty())
+					return false;
+				if (script) // C# names an asset by its Assets-relative path.
+					return text.find('"' + target.Path + '"') != std::string::npos;
+				const AssetType type = AssetExtensions::GetAssetTypeFromPath(target.Path);
+				return (type == AssetType::Texture || type == AssetType::EnvMap)
+					&& NamesFile(text, std::filesystem::path(target.Path).filename().string());
 			});
 			if (used)
 				files.push_back(file);

@@ -1459,6 +1459,13 @@ namespace Lux {
 		if (files)
 			LUX_CORE_INFO_TAG("AssetManager", "Updated asset references in {} file(s)", files);
 
+		// What is left naming an old path is C# or a model file, which a rename does not edit.
+		std::vector<AssetUsage::Target> old;
+		for (const auto& [from, to] : moves)
+			old.push_back({ 0, from });
+		for (const auto& file : AssetUsage::FindReferencingFiles(Project::GetActiveProjectDirectory(), Project::GetActiveAssetDirectory(), old))
+			LUX_CORE_WARN_TAG("AssetManager", "'{}' may still name a renamed or moved file; fix it by hand.", Utils::PathToUTF8(file));
+
 		// The project config holds some assets by path; a later project save must not restore the old one.
 		ProjectConfig& config = Project::GetActive()->GetConfig();
 		for (const auto& [from, to] : moves)

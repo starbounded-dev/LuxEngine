@@ -171,6 +171,19 @@ namespace Lux
 					"Find References missed the file that uses the asset");
 			panel.CollectUses({ first });
 			Require(panel.m_Uses.empty(), "Find References confused two assets with one name");
+			// Model files name textures inside: a binary FBX string, an MTL line, a URI with %20.
+			const char fbx[] = "S\x0d\0\0\0..\\Wood.PNG";
+			std::ofstream(directory / "Assets" / "Box.fbx", std::ios::binary).write(fbx, sizeof(fbx) - 1);
+			std::ofstream(directory / "Assets" / "Box.mtl") << "map_Kd old_wood.png\n";
+			std::ofstream(directory / "Assets" / "Box.gltf") << "{\"uri\": \"tex/my%20wood.png\"}";
+			const auto naming = [&](const char* texture)
+			{
+				return AssetUsage::FindReferencingFiles(directory, directory / "Assets", { { 0, texture } });
+			};
+			Require(naming("wood.png").size() == 1 && naming("my wood.png").size() == 1 && naming("ood.png").empty(),
+					"Model files naming a texture were not found");
+			for (const char* model : { "Box.fbx", "Box.mtl", "Box.gltf" })
+				std::filesystem::remove(directory / "Assets" / model);
 			panel.m_ReferencesAsset = second;
 			panel.m_OpenReferencesPopup = true;
 			frame(1100.0f);

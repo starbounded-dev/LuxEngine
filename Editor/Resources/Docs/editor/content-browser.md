@@ -53,9 +53,7 @@ Right-click an item for **Rename**, **Duplicate**, **Find References**, **Delete
 
 **Delete** shows the same list first, and asks **Delete Anyway** when something still uses the asset. A deleted file or folder can be brought back with undo.
 
-C# scripts and `.gltf` files that name an asset by path are listed too, but a rename does not edit them. Fix those by hand.
-
-The list does not see textures named inside `.fbx`, `.obj` or `.dae` model files.
+C# scripts that name an asset by path are listed too. So are model files (`.fbx`, `.dae`, `.gltf`, `.glb` and the `.mtl` beside an `.obj`) that name a texture. A rename or move does not edit any of these: the Console warns you, and you fix them by hand. A model that names a same-named texture in another folder is listed too.
 
 ## Choosing an asset for a property
 

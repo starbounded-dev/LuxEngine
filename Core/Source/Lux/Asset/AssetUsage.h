@@ -32,13 +32,14 @@ namespace Lux::AssetUsage
 	bool RewritePaths(std::string& document, const std::vector<Move>& moves);
 
 	// Files of the project (scenes, prefabs, materials, the .luxproj, ...) that use any target,
-	// without the targets' own files. C# sources and glTF files that name one by path are listed too.
+	// without the targets' own files. C# sources that name one by path are listed too, and for a
+	// texture the model files (FBX, DAE, MTL, glTF) that name its filename.
 	// shortcut: reads every text asset on the calling thread, index it if a large project makes the
 	// delete dialog stall.
 	std::vector<std::filesystem::path> FindReferencingFiles(const std::filesystem::path& projectDirectory,
 		const std::filesystem::path& assetDirectory, const std::vector<Target>& targets);
 
-	// Rewrites the saved paths on disk; C# and glTF files are never touched. Returns the files written.
+	// Rewrites the saved paths on disk; C# and model files are never touched. Returns the files written.
 	size_t RewriteReferencingFiles(const std::filesystem::path& projectDirectory,
 		const std::filesystem::path& assetDirectory, const std::vector<Move>& moves);
 }
