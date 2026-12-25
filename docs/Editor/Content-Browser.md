@@ -46,7 +46,7 @@ The panel is laid out top-to-bottom:
 | Sort | the sort button → Name / Type / Modified, Ascending / Descending |
 | Filter by type | click a filter chip (All, Meshes, Materials, Textures, Scripts, Scenes, Prefabs, Audio) |
 | Pin a favourite | right-click a folder → **Add to Favorites** (an accent ★ appears in the FAVORITES list) |
-| Create an asset | **＋ New** → Folder / Scene / Material / Import |
+| Create an asset | **＋ New** → Folder / Scene / Material / String Table (double-click to edit) / Import |
 | Rename | select + F2 |
 | Delete | select + Delete (confirmation dialog) |
 | Select multiple | Ctrl-click (toggle) / Shift-click (range) |

@@ -35,7 +35,7 @@ from native_checks import require_clean_graphics_log  # noqa: E402
 CHECKS = ["InputActions", "SaveGame", "FixedStep", "FixedBeforeStep", "FallAndLand", "Character", "SlopeClimb", "SlopeBlock",
           "Contacts", "Triggers", "Spawn", "Destroy", "Gizmos", "PrefabSync",
           "Clock", "Transform", "ActiveEnabled", "Find", "Queries", "Components", "Timers", "Application", "GameSettings", "Quitting", "SceneLoading",
-          "Physics2DFixed", "Physics2DLanding", "Contacts2D", "Queries2D", "Triggers2D", "Joint2D", "SpriteAnimator", "SpriteAnimatorScript", "UIComponents", "UIEvents", "UIDisabled", "ParticleEmit", "ParticlePlay", "ParticleStop", "ParticleClear", "ParticleGraph", "Joint3D",
+          "Physics2DFixed", "Physics2DLanding", "Contacts2D", "Queries2D", "Triggers2D", "Joint2D", "SpriteAnimator", "SpriteAnimatorScript", "UIComponents", "UIEvents", "UIDisabled", "ParticleEmit", "ParticlePlay", "ParticleStop", "ParticleClear", "ParticleGraph", "Joint3D", "Localization",
           "NativeScript", "NegativeScale", "ColliderDisabled", "SwitchedOffBody",
           "CameraRays", "Duplicate", "WorldTransform", "BodySettings", "Shapes2D", "JointMotor", "GameplaySettings"]
 NAMESPACE = "PlayTest"
@@ -184,7 +184,11 @@ def write_project(project, keep=None, runtime_config="dist", simulation_thread=F
         f"  - Handle: {SPRITE_TEXTURE_HANDLE}\n    FilePath: Sprites/Blink.png\n    Type: Texture\n"
         f"  - Handle: {SPRITE_SHEET_HANDLE}\n    FilePath: Sprites/Blink.lsheet\n    Type: SpriteSheet\n"
         f"  - Handle: {FRAME_TEXTURE_HANDLE}\n    FilePath: Sprites/Frame.png\n    Type: Texture\n"
-        "  - Handle: 8100000000000000001\n    FilePath: Silent.lpgraph\n    Type: ParticleGraph\n", encoding="utf-8")
+        "  - Handle: 8100000000000000001\n    FilePath: Silent.lpgraph\n    Type: ParticleGraph\n"
+        "  - Handle: 8100000000000000002\n    FilePath: Words.lstrings\n    Type: StringTable\n", encoding="utf-8")
+    # LocalizationCheck reads it: a quoted comma, an empty cell that falls back to the first language.
+    (assets / "Words.lstrings").write_text(
+        'key,en,fr\ntest.hello,"Hello, world","Bonjour, ""le"" monde"\ntest.coins,{0} coins,{0} pièces\ntest.untranslated,English only,\n', encoding="utf-8")
     # A particle graph that multiplies the spawn rate by 0: ParticleCheck sees it applied, in the exported player too.
     (assets / "Silent.lpgraph").write_text(
         "ParticleGraph:\n  Nodes:\n    - ID: 1\n      Type: Output\n    - ID: 2\n      Type: Number\n      Value: [0, 0, 0, 0]\n"
@@ -396,6 +400,7 @@ def write_project(project, keep=None, runtime_config="dist", simulation_thread=F
                         body="    UIElementComponent:\n      AnchorMin: [0, 0]\n      AnchorMax: [0, 0]\n      OffsetMin: [0, 0]\n      OffsetMax: [280, 70]\n"
                              + image("[0.3, 0.3, 0.4, 1]") + widget(0) + text(f"Row {index}", 36)))
     e.append(entity(next(ids), "UIChecker", (0, 0, 0), script="UiCheck"))
+    e.append(entity(next(ids), "LocalizationCheck", (0, 1, -48), script="LocalizationCheck"))
     if keep:
         # Bisecting: only the named top-level entities (children follow their parent), and the floor.
         def field(text, key):

@@ -20,6 +20,12 @@ namespace Lux {
 
 	// Bump when atlas generation or the cache file layout changes; older cache files then regenerate.
 	static constexpr uint32_t k_FontAtlasCacheVersion = 1;
+	// The characters every font atlas holds, as first/last pairs: Latin (with Extended-A), Greek, Cyrillic,
+	// punctuation (curly quotes, ellipsis) and the euro sign. Chinese, Japanese and Korean are not in it.
+	static constexpr uint32_t k_CharsetRanges[] = {
+		0x0020, 0x00FF, 0x0100, 0x017F, 0x0370, 0x03FF, 0x0400, 0x052F,
+		0x2000, 0x206F, 0x20AC, 0x20AC, 0x2DE0, 0x2DFF, 0xA640, 0xA69F,
+	};
 	static constexpr std::array<char, 4> k_FontAtlasCacheMagic = { 'L', 'X', 'F', 'A' };
 
 	struct FontInput {
@@ -90,6 +96,7 @@ namespace Lux {
 			}
 		};
 		mix(fontData.Data, fontData.Size);
+		mix(k_CharsetRanges, sizeof(k_CharsetRanges));
 		mix(&config.imageType, sizeof(config.imageType));
 		mix(&config.width, sizeof(config.width));
 		mix(&config.height, sizeof(config.height));
@@ -301,19 +308,9 @@ namespace Lux {
 		fontInput.glyphIdentifierType = GlyphIdentifierType::UNICODE_CODEPOINT;
 		Charset charset;
 
-		// From ImGui
-		static const uint32_t charsetRanges[] =
+		for (size_t range = 0; range < std::size(k_CharsetRanges); range += 2)
 		{
-			0x0020, 0x00FF, // Basic Latin + Latin Supplement
-			0x0400, 0x052F, // Cyrillic + Cyrillic Supplement
-			0x2DE0, 0x2DFF, // Cyrillic Extended-A
-			0xA640, 0xA69F, // Cyrillic Extended-B
-			0,
-		};
-
-		for (int range = 0; range < 8; range += 2)
-		{
-			for (uint32_t c = charsetRanges[range]; c <= charsetRanges[range + 1]; c++)
+			for (uint32_t c = k_CharsetRanges[range]; c <= k_CharsetRanges[range + 1]; c++)
 				charset.add(c);
 		}
 

@@ -32,6 +32,10 @@ void OnUpdate(float ts)
 
 `entity.Duplicate()` copies an entity and its children beside it; while the game runs the copy gets its physics and scripts at once. `GetComponentInChildren<T>()` and `GetComponentInParent<T>()` look down or up the hierarchy.
 
+## Languages
+
+`Localization.Language` is the game's language and `Localization.Get("key")` the text of a string table key in it. UI and world text that is a key is translated by itself. See [Localization](../editor/localization).
+
 ## Finding entities
 
 Give an entity a **Tag** in the Properties panel (the field under its name), or set `Entity.Tag` in code, then find groups of entities by it. Results come in the order the entities were created, and skip switched-off entities unless you pass `includeInactive: true`.

@@ -38,6 +38,7 @@
 #include "Lux/Core/InputActions.h"
 #include "Lux/Renderer/SpriteSheet.h"
 #include "Lux/Terrain/Terrain.h"
+#include "Lux/Localization/Localization.h"
 #include "Lux/Scene/Tilemap.h"
 #include "Lux/Renderer/RenderScene.h"
 #include "Lux/Renderer/SceneRenderer.h"
@@ -896,13 +897,14 @@ namespace Lux {
 			AudioAccessibility::BeginScene(this, project->GetConfig().Audio.Accessibility, preferences,
 				[this](const SubtitleEvent& event) { m_Dialogue.PublishCaption(event); });
 			const auto& dialogue = project->GetConfig().Audio.Dialogue;
-			m_Dialogue.SetLanguage(dialogue.Language);
+			const std::string language = Localization::GetLanguage(); // a script's choice outlives a scene change
+			m_Dialogue.SetLanguage(language);
 			if (dialogue.Table)
 			{
 				Ref<DialogueTable> table;
 				if (AssetManager::IsAssetHandleValid(dialogue.Table) && AssetManager::GetAssetType(dialogue.Table) == AssetType::DialogueTable)
 					table = AssetManager::GetAsset<DialogueTable>(dialogue.Table);
-				m_Dialogue.Configure(table, dialogue.Language, [this](UUID id)
+				m_Dialogue.Configure(table, language, [this](UUID id)
 				{
 					DialogueSpeaker speaker;
 					if (!id)
@@ -3245,7 +3247,7 @@ namespace Lux {
 				Ref<Font> font = Font::GetFontAssetForTextComponent(text);
 				if (font)
 				{
-					m_Renderer2D->DrawString(text.TextString, font, GetWorldSpaceTransformMatrix(Entity{ entity, this }), text.MaxWidth, text.Color, text.LineSpacing, text.Kerning);
+					m_Renderer2D->DrawString(Localization::Translate(text.TextString), font, GetWorldSpaceTransformMatrix(Entity{ entity, this }), text.MaxWidth, text.Color, text.LineSpacing, text.Kerning);
 				}
 			}
 		}
@@ -4378,7 +4380,7 @@ namespace Lux {
 				item.Transform = GetWorldSpaceTransformMatrix(Entity{ entity, const_cast<Scene*>(this) });
 				item.Color = text.Color;
 				item.FontAsset = font;
-				item.Text = text.TextString;
+				item.Text = Localization::Translate(text.TextString);
 				item.MaxWidth = text.MaxWidth;
 				item.LineSpacing = text.LineSpacing;
 				item.Kerning = text.Kerning;
