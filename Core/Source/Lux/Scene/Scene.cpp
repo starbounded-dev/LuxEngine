@@ -25,6 +25,7 @@
 #include "Lux/Scene/Prefab.h"
 #include "Lux/Scene/SceneSerializer.h"
 #include "Lux/Scene/ScriptableEntity.h"
+#include "Lux/Scene/NativeScripts.h"
 #include "Lux/Renderer/Renderer.h"
 #include "Lux/Scripting/ScriptEngine.h"
 #include "Lux/Scripting/AudioScriptBindings.h"
@@ -604,6 +605,14 @@ namespace Lux {
 			}
 		}
 
+		if (auto* native = m_Registry.try_get<NativeScriptComponent>(entity); native && native->Instance)
+		{
+			// shortcut: the instance is freed when Play stops or now; a script destroying itself must not touch members afterwards.
+			native->Instance->OnDestroy();
+			delete native->Instance;
+			native->Instance = nullptr;
+		}
+
 		m_Dialogue.RemoveSpeaker(entity.GetUUID());
 		if (m_MusicOwner == entity.GetUUID())
 		{
@@ -1085,6 +1094,7 @@ namespace Lux {
 			{
 				if (nsc.Instance)
 				{
+					nsc.Instance->OnDestroy();
 					if (nsc.DestroyScript)
 						nsc.DestroyScript(&nsc);
 					else
@@ -1165,24 +1175,12 @@ namespace Lux {
 					state.PlayMode = play;
 				}
 
-				// An animation graph chooses the clip: its current state's, with that state's speed and loop.
+				// An animation graph chooses what plays: each layer's current state.
 				Ref<AnimationGraph> graph = component.Graph ? AssetManager::GetAsset<AnimationGraph>(component.Graph) : nullptr;
 				if (component.Graph && (!graph || graph->States.empty()))
 					continue;
 				if (graph)
 					SyncAnimatorGraph(state, graph, component.StartTime);
-				AssetHandle clipHandle = graph ? state.GraphClip : component.Clip;
-				Ref<Animation> clip = AssetManager::GetAsset<Animation>(clipHandle);
-				static thread_local std::unordered_set<AssetHandle> reported;
-				if (reported.insert(clipHandle).second)
-				{
-					if (clip)
-						LUX_CORE_INFO("Animation: playing clip '{}': {} tracks, {:.2f} s", clip->GetName(), clip->GetTracks().size(), clip->GetDuration());
-					else
-						LUX_CORE_WARN("Animation: clip {} could not be loaded", static_cast<uint64_t>(clipHandle));
-				}
-				if (!clip)
-					continue;
 
 				// Releasing the transport returns both playback and the held time to authored settings.
 				if (!play && !state.PreviewOverride)
@@ -1192,33 +1190,89 @@ namespace Lux {
 						state.Time = component.StartTime;
 				}
 
-				// One graph transition per update; the fade runs inside the animator.
+				// One graph transition per layer and update; the fades run inside the animator.
 				if (graph && !paused && ts > 0.0f && state.Playing)
 				{
-					const float normalized = clip->GetDuration() > 0.0f ? state.Time / clip->GetDuration() : 0.0f;
-					const AnimationGraphStep step = UpdateGraph(*graph, state.Graph, normalized);
-					if (step.Transitioned)
+					std::vector<AnimationPlayhead> playheads;
+					const auto playhead = [](const AnimatorTrack& track)
 					{
-						StartCrossFade(state, state.GraphClip, step.FadeSeconds);
-						state.GraphClip = graph->States[step.State].Clip;
-						LUX_CORE_INFO("Animation: graph state '{}'", graph->States[step.State].Name);
-						clipHandle = state.GraphClip;
-						clip = AssetManager::GetAsset<Animation>(clipHandle);
-						if (!clip)
-							continue;
+						return AnimationPlayhead{ track.Duration > 0.0f ? track.Time / track.Duration : 0.0f, track.Wrapped };
+					};
+					playheads.push_back(playhead(state));
+					for (const AnimatorTrack& layer : state.Layers)
+						playheads.push_back(playhead(layer));
+
+					std::vector<AnimationGraphStep> steps;
+					UpdateGraph(*graph, state.Graph, playheads, steps);
+					if (steps[0].Transitioned)
+					{
+						StartCrossFade(state, steps[0].FadeSeconds);
+						LUX_CORE_INFO("Animation: graph state '{}'", graph->States[steps[0].State].Name);
+					}
+					for (size_t i = 1; i < steps.size() && i <= state.Layers.size(); i++)
+					{
+						if (steps[i].Transitioned)
+							StartCrossFade(state.Layers[i - 1], steps[i].FadeSeconds);
 					}
 				}
 
+				const auto loadMotion = [](const std::vector<std::pair<AssetHandle, float>>& clips)
+				{
+					AnimationMotion motion;
+					for (const auto& [handle, weight] : clips)
+					{
+						Ref<Animation> clip = AssetManager::GetAsset<Animation>(handle);
+						static thread_local std::unordered_set<AssetHandle> reported;
+						if (reported.insert(handle).second)
+						{
+							if (clip)
+								LUX_CORE_INFO("Animation: playing clip '{}': {} tracks, {:.2f} s", clip->GetName(), clip->GetTracks().size(), clip->GetDuration());
+							else
+								LUX_CORE_WARN("Animation: clip {} could not be loaded", static_cast<uint64_t>(handle));
+						}
+						if (clip)
+							motion.push_back({ clip, weight });
+					}
+					return motion;
+				};
+
 				AnimatorSettings settings;
-				settings.Speed = component.Speed * (graph ? graph->States[state.Graph.CurrentState].Speed : 1.0f);
-				settings.Loop = graph ? graph->States[state.Graph.CurrentState].Loop : component.Loop;
+				settings.Speed = component.Speed;
+				settings.Loop = component.Loop;
+				AnimationMotion motion;
+				std::vector<AnimatorLayerInput> layers;
+				if (graph)
+				{
+					const AnimationGraphState& current = graph->States[state.Graph.CurrentState];
+					motion = loadMotion(GetStateClips(current, state.Graph.Values));
+					settings.Speed *= current.Speed;
+					settings.Loop = current.Loop;
+					for (size_t i = 0; i < graph->Layers.size(); i++)
+					{
+						const AnimationGraphLayer& layer = graph->Layers[i];
+						const AnimationGraphState& layerState = layer.States[state.Graph.LayerStates[i]];
+						AnimatorLayerInput input;
+						input.Motion = loadMotion(GetStateClips(layerState, state.Graph.Values));
+						input.Speed = component.Speed * layerState.Speed;
+						input.Loop = layerState.Loop;
+						input.Additive = layer.Additive;
+						input.Weight = layer.WeightIndex < state.Graph.Values.size() ? state.Graph.Values[layer.WeightIndex] : layer.Weight;
+						input.Mask = MakeBoneMask(*skeleton, layer.Bones);
+						layers.push_back(std::move(input));
+					}
+				}
+				else
+				{
+					motion = loadMotion({ { component.Clip, 1.0f } });
+					if (motion.empty())
+						continue;
+				}
 				if (!play && state.PreviewOverride && !state.Playing)
 					settings.Loop = false; // The scrubber can hold the exact last key of a looping clip.
-				if (component.RootMotion)
-					settings.RootBone = component.RootBone.empty() ? FindRootMotionBone(*skeleton, *clip) : skeleton->GetBoneIndex(component.RootBone);
-				Ref<Animation> fadeFrom = state.FadeFromClip ? AssetManager::GetAsset<Animation>(state.FadeFromClip) : nullptr;
+				if (component.RootMotion && !motion.empty())
+					settings.RootBone = component.RootBone.empty() ? FindRootMotionBone(*skeleton, *motion.front().Clip) : skeleton->GetBoneIndex(component.RootBone);
 
-				const glm::vec3 travel = AdvanceAnimator(state, settings, *skeleton, *clip, clipHandle, fadeFrom.Raw(), paused ? 0.0f : ts);
+				const glm::vec3 travel = AdvanceAnimator(state, settings, *skeleton, motion, paused ? 0.0f : ts, layers);
 				if (onEvent)
 				{
 					for (const FiredAnimationEvent& event : state.FiredEvents)
@@ -1306,12 +1360,17 @@ namespace Lux {
 
 				m_Registry.view<NativeScriptComponent>().each([=](auto entity, auto& nsc)
 					{
+						if (!nsc.Enabled || IsInactive(entity))
+							return;
 						if (!nsc.Instance)
 						{
-							if (!nsc.InstantiateScript)
+							const auto named = GetNativeScripts().find(nsc.ScriptName);
+							const auto instantiate = nsc.InstantiateScript ? nsc.InstantiateScript
+								: named != GetNativeScripts().end() ? named->second : nullptr;
+							if (!instantiate)
 								return;
 
-							nsc.Instance = nsc.InstantiateScript();
+							nsc.Instance = instantiate();
 							if (!nsc.Instance)
 								return;
 
@@ -1502,12 +1561,15 @@ namespace Lux {
 			if (solid(e))
 			{
 				const auto& box = m_Registry.get<BoxColliderComponent>(e);
-				add(e, Particles::Collider::Box(world(e), box.Offset, box.HalfSize), kMax);
+				if (box.Enabled)
+					add(e, Particles::Collider::Box(world(e), box.Offset, box.HalfSize), kMax);
 			}
 		for (auto e : m_Registry.view<SphereColliderComponent>())
 			if (solid(e))
 			{
 				const auto& sphere = m_Registry.get<SphereColliderComponent>(e);
+				if (!sphere.Enabled)
+					continue;
 				const glm::mat4 transform = world(e);
 				const float scale = std::max({ glm::length(glm::vec3(transform[0])), glm::length(glm::vec3(transform[1])), glm::length(glm::vec3(transform[2])) });
 				Particles::Collider collider = Particles::Collider::Capsule(transform, sphere.Offset, sphere.Radius, 0.0f);
@@ -1518,7 +1580,8 @@ namespace Lux {
 			if (solid(e))
 			{
 				const auto& capsule = m_Registry.get<CapsuleColliderComponent>(e);
-				add(e, Particles::Collider::Capsule(world(e), capsule.Offset, capsule.Radius, capsule.HalfHeight), kMax);
+				if (capsule.Enabled)
+					add(e, Particles::Collider::Capsule(world(e), capsule.Offset, capsule.Radius, capsule.HalfHeight), kMax);
 			}
 		m_ParticleColliders3D = static_cast<uint32_t>(colliders->size());
 
@@ -1527,7 +1590,7 @@ namespace Lux {
 		for (auto e : m_Registry.view<BoxCollider2DComponent>())
 		{
 			const auto& box = m_Registry.get<BoxCollider2DComponent>(e);
-			if (IsInactive(e) || box.IsTrigger || colliders->size() >= limit2D)
+			if (IsInactive(e) || !box.Enabled || box.IsTrigger || colliders->size() >= limit2D)
 				continue;
 			const glm::mat4 transform = world(e);
 			Particles::Collider collider = Particles::Collider::Box(transform, glm::vec3(0.0f), glm::vec3(box.Size, 1.0f));
@@ -1538,7 +1601,7 @@ namespace Lux {
 		for (auto e : m_Registry.view<CircleCollider2DComponent>())
 		{
 			const auto& circle = m_Registry.get<CircleCollider2DComponent>(e);
-			if (IsInactive(e) || circle.IsTrigger || colliders->size() >= limit2D)
+			if (IsInactive(e) || !circle.Enabled || circle.IsTrigger || colliders->size() >= limit2D)
 				continue;
 			const glm::mat4 transform = world(e);
 			Particles::Collider collider = Particles::Collider::Capsule(transform, glm::vec3(0.0f), 1.0f, 0.0f);
@@ -2768,6 +2831,8 @@ namespace Lux {
 		{
 			Entity entity{ handle, this };
 			const auto& collider = entity.GetComponent<MeshColliderComponent>();
+			if (!collider.Enabled)
+				continue;
 			if (collider.AcousticMotion == AcousticGeometryMode::Disabled)
 				continue;
 			AudioGeometryInput input;
@@ -2986,6 +3051,14 @@ namespace Lux {
 	// Same rules as OnUpdate.
 	void Scene::InvokeCollisionHook(UUID entityID, UUID other, const char* method)
 	{
+		if (Entity native = TryGetEntityWithUUID(entityID); native && native.HasComponent<NativeScriptComponent>() && !IsInactive(native))
+		{
+			const auto& nsc = native.GetComponent<NativeScriptComponent>();
+			if (nsc.Enabled && nsc.Instance)
+				nsc.Instance->Invoke(std::string_view(method) == "OnCollisionBeginInternal" ? "OnCollisionBegin"
+					: std::string_view(method) == "OnCollisionEndInternal" ? "OnCollisionEnd" : method);
+		}
+
 		const auto instance = m_ScriptInstances.find(entityID);
 		Entity entity = instance != m_ScriptInstances.end() ? TryGetEntityWithUUID(entityID) : Entity{};
 		if (!entity || !entity.HasComponent<ScriptComponent>() || m_PendingScriptCreates.contains(entityID))
@@ -4880,8 +4953,8 @@ namespace Lux {
 			{
 				if (Ref<AnimationGraph> graph = AssetManager::GetAsset<AnimationGraph>(skeleton.Graph))
 				{
-					for (const AnimationGraphState& state : graph->States)
-						addClip(state.Clip);
+					for (const AssetHandle clip : GetGraphClips(*graph))
+						addClip(clip);
 				}
 			}
 		}

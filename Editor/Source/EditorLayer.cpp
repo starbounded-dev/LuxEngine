@@ -637,6 +637,7 @@ namespace Lux {
 				panelData->IsOpen = true;
 		};
 		m_SceneHierarchyPanel->SetOpenSoundCallback(openSoundEditor);
+		m_SceneHierarchyPanel->SetOpenPrefabCallback([this](AssetHandle prefabHandle) { EnterPrefabEditMode(prefabHandle); });
 
 		Ref<SoundBankEditorPanel> soundBankEditorPanel = m_PanelManager->AddPanel<SoundBankEditorPanel>(PanelCategory::View, SOUND_BANK_EDITOR_PANEL_ID, "Sound Bank Editor", false);
 		soundBankEditorPanel->SetUndoCallback([this](const std::string& label, std::function<void()> undo, std::function<void()> redo)
@@ -775,6 +776,17 @@ namespace Lux {
 			splashCallbacks.GetRecentProjects = [this]() { return GetRecentProjects(); };
 			splashCallbacks.OpenProject = [this](const std::filesystem::path& path) { OpenProject(path); };
 			splashCallbacks.BrowseForProject = [this]() { return OpenProject(); };
+			splashCallbacks.OpenManual = [this]()
+			{
+				// The Help panel sits behind the splash, which cannot close without a project.
+				if (Project::GetActive())
+				{
+					m_SplashScreen->Close();
+					OpenHelpTopic(HelpPanel::HomeTopic);
+				}
+				else if (const auto open = ImGui::GetPlatformIO().Platform_OpenInShellFn)
+					open(ImGui::GetCurrentContext(), "https://github.com/starbounded-dev/LuxEngine/blob/dev/Editor/Resources/Docs/index.md");
+			};
 			splashCallbacks.CreateProject = [this](const std::string& name, const std::filesystem::path& location, const std::string& scriptClass, bool twoD) { return CreateProject(name, location, scriptClass, twoD); };
 			splashCallbacks.RemoveRecentProject = [this](const std::filesystem::path& path) { RemoveRecentProject(path); };
 			splashCallbacks.GetShowOnStartup = [this]() { return m_UserPreferences && m_UserPreferences->ShowSplashScreen; };
@@ -1623,7 +1635,6 @@ namespace Lux {
 					glm::mat4 cameraView, cameraProjection;
 					GetViewportCameraMatrices(cameraView, cameraProjection);
 
-					auto& tc = selectedEntity.GetComponent<TransformComponent>();
 					glm::mat4 transform = m_ActiveScene->GetWorldSpaceTransformMatrix(selectedEntity);
 
 					const bool controlSnap = Input::IsKeyPressed(Key::LeftControl) || Input::IsKeyPressed(Key::RightControl);
@@ -1645,6 +1656,16 @@ namespace Lux {
 					}
 					float snapValues[3] = { snapValue, snapValue, snapValue };
 
+					// Selected entities under another selected one already move with it.
+					std::vector<Entity> gizmoTargets = m_SceneHierarchyPanel->GetSelectedEntities();
+					std::erase_if(gizmoTargets, [&gizmoTargets](Entity candidate)
+						{
+							return candidate.HasComponent<FolderComponent>()
+								|| std::ranges::any_of(gizmoTargets, [candidate](Entity other) { return other.IsAncestorOf(candidate); });
+						});
+
+					const glm::mat4 transformBefore = transform;
+
 					ImGuizmo::Manipulate(
 						glm::value_ptr(cameraView),
 						glm::value_ptr(cameraProjection),
@@ -1656,26 +1677,38 @@ namespace Lux {
 
 					if (ImGuizmo::IsUsing())
 					{
-						glm::vec3 translation, scale;
-						glm::quat rotationQuat;
-						bool parentInvertible = true;
-						if (Entity parent = selectedEntity.GetParent())
+						// The primary entity's world-space change, applied to the whole selection.
+						const float beforeDeterminant = glm::determinant(transformBefore);
+						const bool hasDelta = beforeDeterminant != 0.0f && std::isfinite(beforeDeterminant);
+						const glm::mat4 delta = hasDelta ? transform * glm::inverse(transformBefore) : glm::mat4(1.0f);
+						for (Entity target : gizmoTargets)
 						{
-							const glm::mat4 parentTransform = m_ActiveScene->GetWorldSpaceTransformMatrix(parent);
-							const float determinant = glm::determinant(parentTransform);
-							parentInvertible = determinant != 0.0f && std::isfinite(determinant);
-							if (parentInvertible)
-								transform = glm::inverse(parentTransform) * transform;
-						}
-						if (parentInvertible && Math::DecomposeTransform(transform, translation, rotationQuat, scale))
-						{
-							tc.Translation = translation;
-							tc.SetRotationEuler(glm::eulerAngles(rotationQuat));
-							tc.Scale = scale;
-						}
-						else if (!m_GizmoWasUsing)
-						{
-							LUX_CORE_ERROR_TAG("Editor", "Cannot edit entity {}: gizmo or parent transform is singular", selectedEntity.Name());
+							if (!hasDelta && target != selectedEntity)
+								continue;
+
+							glm::mat4 local = target == selectedEntity ? transform : delta * m_ActiveScene->GetWorldSpaceTransformMatrix(target);
+							glm::vec3 translation, scale;
+							glm::quat rotationQuat;
+							bool parentInvertible = true;
+							if (Entity parent = target.GetParent())
+							{
+								const glm::mat4 parentTransform = m_ActiveScene->GetWorldSpaceTransformMatrix(parent);
+								const float determinant = glm::determinant(parentTransform);
+								parentInvertible = determinant != 0.0f && std::isfinite(determinant);
+								if (parentInvertible)
+									local = glm::inverse(parentTransform) * local;
+							}
+							if (parentInvertible && Math::DecomposeTransform(local, translation, rotationQuat, scale))
+							{
+								auto& targetTransform = target.GetComponent<TransformComponent>();
+								targetTransform.Translation = translation;
+								targetTransform.SetRotationEuler(glm::eulerAngles(rotationQuat));
+								targetTransform.Scale = scale;
+							}
+							else if (!m_GizmoWasUsing)
+							{
+								LUX_CORE_ERROR_TAG("Editor", "Cannot edit entity {}: gizmo or parent transform is singular", target.Name());
+							}
 						}
 					}
 
@@ -1686,7 +1719,10 @@ namespace Lux {
 					{
 						const char* gizmoLabel = m_GizmoType == ImGuizmo::OPERATION::ROTATE ? "Rotate"
 							: m_GizmoType == ImGuizmo::OPERATION::SCALE ? "Scale" : "Move";
-						EditorStack::Get().MarkEntitiesEdited({ selectedEntity.GetUUID() }, gizmoLabel);
+						std::vector<UUID> edited;
+						for (Entity target : gizmoTargets)
+							edited.push_back(target.GetUUID());
+						EditorStack::Get().MarkEntitiesEdited(edited, gizmoLabel);
 					}
 					m_GizmoWasUsing = gizmoUsing;
 				}
@@ -1848,6 +1884,8 @@ namespace Lux {
 		add("Play", "Scene", "", [this] { OnScenePlay(); }, [this] { return m_SceneState == SceneState::Edit; });
 		add("Simulate Physics", "Scene", "", [this] { OnSceneSimulate(); }, [this] { return m_SceneState == SceneState::Edit; });
 		add("Stop", "Scene", "", [this] { OnSceneStop(); }, [this] { return m_SceneState != SceneState::Edit; });
+		add("Pause / Resume", "Scene", "F9", [this] { OnScenePause(); }, [this] { return m_SceneState != SceneState::Edit; });
+		add("Step One Frame", "Scene", "F10", [this] { OnSceneStepFrame(); }, [this] { return m_SceneState != SceneState::Edit && m_ActiveScene->IsPaused(); });
 
 		// View
 		add("Reset Window Layout", "View", "", [this] { m_Workspaces->RequestReset(); });
@@ -2422,7 +2460,7 @@ namespace Lux {
 
 	namespace
 	{
-		enum class ToolGlyph { Play, Simulate, Stop };
+		enum class ToolGlyph { Play, Simulate, Stop, Pause, Step };
 
 		void DrawToolGlyph(ImDrawList* dl, const ImVec2& mn, const ImVec2& mx, ToolGlyph glyph, ImU32 col)
 		{
@@ -2449,6 +2487,20 @@ namespace Lux {
 				dl->AddRectFilled(ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r), col, 1.0f);
 				break;
 			}
+			case ToolGlyph::Pause:
+			{
+				const float hh = s * 0.25f, w = s * 0.12f, gap = s * 0.07f;
+				dl->AddRectFilled(ImVec2(c.x - gap - w, c.y - hh), ImVec2(c.x - gap, c.y + hh), col, 1.0f);
+				dl->AddRectFilled(ImVec2(c.x + gap, c.y - hh), ImVec2(c.x + gap + w, c.y + hh), col, 1.0f);
+				break;
+			}
+			case ToolGlyph::Step:
+			{
+				const float hh = s * 0.25f, hw = s * 0.18f;
+				dl->AddTriangleFilled(ImVec2(c.x - hw, c.y - hh), ImVec2(c.x - hw, c.y + hh), ImVec2(c.x + hw * 0.8f, c.y), col);
+				dl->AddRectFilled(ImVec2(c.x + hw * 0.8f, c.y - hh), ImVec2(c.x + hw * 1.4f, c.y + hh), col);
+				break;
+			}
 			}
 		}
 	}
@@ -2462,7 +2514,8 @@ namespace Lux {
 		const float transportSpacing = 2.0f * scale;
 		const float hitPadding = 4.0f * scale;
 		const float availableWidth = maximumX - minimumX - hitPadding * 2.0f;
-		const float totalWidth = buttonSize.x * 3.0f + transportSpacing * 2.0f;
+		const float buttons = m_SceneState == SceneState::Edit ? 3.0f : 5.0f; // Pause and Step only while running
+		const float totalWidth = buttonSize.x * buttons + transportSpacing * (buttons - 1.0f);
 		if (availableWidth < totalWidth)
 			return;
 
@@ -2519,6 +2572,20 @@ namespace Lux {
 			editing ? Colors::Theme::textDarker : Colors::Theme::text,
 			editing ? Colors::Theme::textDarker : Colors::Theme::textBrighter,
 			false, [this]() { if (m_SceneState != SceneState::Edit) OnSceneStop(); });
+		if (!editing)
+		{
+			const bool paused = m_ActiveScene->IsPaused();
+			ImGui::SameLine();
+			controlButton("##tb_pause", paused ? "Resume (F9)" : "Pause (F9)", ToolGlyph::Pause,
+				paused ? Colors::Theme::signal : Colors::Theme::text,
+				paused ? Colors::Theme::signal : Colors::Theme::textBrighter,
+				paused, [this]() { OnScenePause(); });
+			ImGui::SameLine();
+			controlButton("##tb_step", "Step one frame (F10)", ToolGlyph::Step,
+				paused ? Colors::Theme::text : Colors::Theme::textDarker,
+				paused ? Colors::Theme::textBrighter : Colors::Theme::textDarker,
+				false, [this]() { OnSceneStepFrame(); });
+		}
 		ImGui::PopStyleVar();
 	}
 
@@ -3291,6 +3358,8 @@ namespace Lux {
 			break;
 		case Key::D: if (control) OnDuplicateEntity(); break;
 		case Key::F1: OpenHelpTopic(HelpPanel::HomeTopic); break;
+		case Key::F9: OnScenePause(); break;
+		case Key::F10: OnSceneStepFrame(); break;
 		case Key::B: if (control) ToggleEntityBookmark(); break;
 
 		// Undo/redo. Skipped while a text field is active so ImGui's own in-field undo keeps Ctrl+Z.
@@ -7192,10 +7261,14 @@ namespace Lux {
 
 	void EditorLayer::OnScenePause()
 	{
-		if (m_SceneState == SceneState::Edit)
-			return;
+		if (m_SceneState != SceneState::Edit)
+			m_ActiveScene->SetPaused(!m_ActiveScene->IsPaused());
+	}
 
-		m_ActiveScene->SetPaused(true);
+	void EditorLayer::OnSceneStepFrame()
+	{
+		if (m_SceneState != SceneState::Edit && m_ActiveScene->IsPaused())
+			m_ActiveScene->Step(1);
 	}
 
 	void EditorLayer::OnDuplicateEntity()

@@ -73,7 +73,8 @@ namespace Lux {
 		m_Pages.push_back({ "Editor", [this]() { DrawEditorPage(); } });
 		m_Pages.push_back({ "Viewport", [this]() { DrawViewportPage(); } });
 		m_Pages.push_back({ "Content Browser", [this]() { DrawContentBrowserPage(); } });
-		m_Pages.push_back({ "Discord", [this]() { DrawDiscordPage(); } });
+		if (DiscordSocial::IsAvailable())
+			m_Pages.push_back({ "Discord", [this]() { DrawDiscordPage(); } });
 
 		m_DiscordApplicationID = Application::Get().GetSettings().Get("Discord.ApplicationID", "");
 	}

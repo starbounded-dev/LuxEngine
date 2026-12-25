@@ -5,6 +5,7 @@
 #include "Lux/ImGui/AudioWidgets.h"
 
 #include "SceneHierarchyPanel.h"
+#include "Lux/Scene/NativeScripts.h"
 #include "ParticleWidgets.h"
 
 #include "Lux/Audio/AudioEngine.h"
@@ -32,6 +33,8 @@
 #include "Lux/Renderer/MaterialAsset.h"
 #include "Lux/Renderer/Mesh.h"
 #include "Lux/Animation/Skeleton.h"
+#include "Lux/Asset/SkeletalAssetExtraction.h"
+#include "Lux/Audio/Sound.h"
 #include "Lux/Renderer/SceneEnvironment.h"
 #include "Lux/Renderer/UI/Font.h"
 #include "Lux/Scene/Scene.h"
@@ -41,6 +44,7 @@
 #include "Lux/Scripting/ScriptEngine.h"
 #include "Lux/Core/Hash.h"
 
+#include <any>
 #include <concepts>
 #include <entt/entt.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -64,6 +68,71 @@ namespace Lux {
 
 	namespace {
 
+		// The events of a clip (footsteps and other moments), edited in a draft until Save writes them to the model's
+		// events file and the .lanim.
+		void DrawClipEvents(const Ref<Animation>& playing, float playhead)
+		{
+			static AssetHandle s_Clip = 0;
+			static std::vector<AnimationEvent> s_Events;
+			static bool s_Dirty = false;
+			// An unsaved draft stays on its own clip, whatever the preview moves on to.
+			Ref<Animation> clip = s_Dirty ? AssetManager::GetAsset<Animation>(s_Clip) : nullptr;
+			if (!clip)
+			{
+				clip = playing;
+				s_Clip = clip->Handle;
+				s_Events = clip->GetEvents();
+				s_Dirty = false;
+			}
+
+			if (!ImGui::TreeNode("Events", "Events (%zu)%s", s_Events.size(), s_Dirty ? " *" : ""))
+				return;
+			if (s_Dirty)
+			{
+				ImGui::TextDisabled("Unsaved: %s", clip->GetName().c_str());
+				ImGui::SameLine();
+				if (ImGui::SmallButton("Revert"))
+					s_Dirty = false;
+			}
+			for (size_t i = 0; i < s_Events.size(); i++)
+			{
+				AnimationEvent& event = s_Events[i];
+				ImGui::PushID(static_cast<int>(i));
+				ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
+				s_Dirty |= ImGui::DragFloat("##Time", &event.Time, 0.01f, 0.0f, clip->GetDuration(), "%.2f s", ImGuiSliderFlags_AlwaysClamp);
+				ImGui::SameLine();
+				ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
+				s_Dirty |= ImGui::InputTextWithHint("##Name", "Name", &event.Name);
+				ImGui::SameLine();
+				ImGui::SetNextItemWidth(-ImGui::GetFrameHeight() * 1.5f);
+				s_Dirty |= ImGui::InputTextWithHint("##Argument", "Argument", &event.Argument);
+				ImGui::SameLine();
+				const bool remove = ImGui::SmallButton(LUX_ICON_TIMES);
+				ImGuiEx::BeginPropertyGrid();
+				s_Dirty |= ImGuiEx::PropertyAssetReference<Sound>("Sound", event.Sound, "Played at the entity when the clip passes this event", nullptr, {}, false);
+				ImGuiEx::EndPropertyGrid();
+				ImGui::PopID();
+				if (remove)
+				{
+					s_Events.erase(s_Events.begin() + i);
+					s_Dirty = true;
+					break;
+				}
+			}
+			if (ImGui::Button("Add at Playhead"))
+			{
+				s_Events.push_back({ std::clamp(playhead, 0.0f, clip->GetDuration()), "Footstep", "", 0 });
+				s_Dirty = true;
+			}
+			ImGui::SameLine();
+			{
+				const ImGuiEx::ScopedDisable clean(!s_Dirty);
+				if (ImGui::Button("Save Events") && SaveClipEvents(clip->Handle, s_Events))
+					s_Dirty = false;
+			}
+			ImGui::TreePop();
+		}
+
 		// Clip preview and animation graph view under the Skeleton section. Editor tools only: they change the
 		// component's runtime State (never its saved settings), so using them does not dirty the scene.
 		void DrawSkeletonAnimationTools(SkeletonComponent& component)
@@ -78,10 +147,11 @@ namespace Lux {
 			AnimatorState& state = component.State;
 			const ImGuiEx::ScopedDisable previewDisabled(!component.Enabled || !state.Initialized || state.PlayMode);
 
-			// The clip being played: the graph's current state's, else the component's.
+			// The clip being played: the heaviest one of the last advance (a graph may blend), else the component's.
 			Ref<Animation> current = clip;
-			if (graph && state.Graph.Initialized && state.Graph.CurrentState < graph->States.size())
-				current = AssetManager::GetAsset<Animation>(graph->States[state.Graph.CurrentState].Clip);
+			if (graph && !state.Motion.empty())
+				current = std::ranges::max_element(state.Motion, {}, &AnimationClipWeight::Weight)->Clip;
+			const float length = state.Duration > 0.0f ? state.Duration : (current ? current->GetDuration() : 0.0f);
 			if (current)
 			{
 				ImGui::Text("%s: %.2f s, %zu animated bones, %zu events", current->GetName().c_str(), current->GetDuration(), current->GetTracks().size(), current->GetEvents().size());
@@ -94,15 +164,19 @@ namespace Lux {
 				ImGui::SameLine();
 				float time = state.Time;
 				ImGui::SetNextItemWidth(-1.0f);
-				const ImGuiEx::ScopedDisable noDuration(current->GetDuration() <= 0.0f);
-				if (ImGui::SliderFloat("##PreviewTime", &time, 0.0f, current->GetDuration(), "%.2f s", ImGuiSliderFlags_AlwaysClamp))
+				const ImGuiEx::ScopedDisable noDuration(length <= 0.0f);
+				if (ImGui::SliderFloat("##PreviewTime", &time, 0.0f, length, "%.2f s", ImGuiSliderFlags_AlwaysClamp))
 				{
 					state.Time = time;
-					state.FadeFromClip = 0;
+					state.FadeDuration = 0.0f;
 					state.Playing = false;
 					state.PreviewOverride = true;
 				}
 			}
+
+			// A blended motion's playhead is in the mix's length, not the clip's: map it by phase.
+			if (current && current->GetDuration() > 0.0f)
+				DrawClipEvents(current, length > 0.0f ? state.Time / length * current->GetDuration() : 0.0f);
 
 			if (graph && ImGui::TreeNode("Animation graph"))
 			{
@@ -113,9 +187,19 @@ namespace Lux {
 					const AnimationGraphState& graphState = graph->States[i];
 					const bool isCurrent = state.Graph.Initialized && state.Graph.CurrentState == i;
 					Ref<Animation> stateClip = AssetManager::GetAsset<Animation>(graphState.Clip);
+					const std::string plays = !graphState.Blend.empty() ? std::format("blend of {} by {}", graphState.Blend.size(), graphState.BlendParameter)
+						: (stateClip ? stateClip->GetName() : std::string("no clip"));
 					ImGui::TextColored(isCurrent ? ImGui::ColorConvertU32ToFloat4(Colors::Theme::signal) : ImGui::GetStyleColorVec4(ImGuiCol_Text), "%s %s  (%s, x%.2f%s)", isCurrent ? ">" : " ", graphState.Name.c_str(),
-						stateClip ? stateClip->GetName().c_str() : "no clip", graphState.Speed, graphState.Loop ? "" : ", once");
+						plays.c_str(), graphState.Speed, graphState.Loop ? "" : ", once");
 					ImGui::PopID();
+				}
+
+				for (uint32_t i = 0; i < graph->Layers.size(); i++)
+				{
+					const AnimationGraphLayer& layer = graph->Layers[i];
+					const bool started = state.Graph.Initialized && i < state.Graph.LayerStates.size() && state.Graph.LayerStates[i] < layer.States.size();
+					ImGui::BulletText("Layer %s%s: %s", layer.Name.c_str(), layer.Additive ? " (additive)" : "",
+						started ? layer.States[state.Graph.LayerStates[i]].Name.c_str() : "-");
 				}
 
 				ImGui::TextDisabled("Transitions");
@@ -594,6 +678,9 @@ namespace Lux {
 			return changedAxes;
 		}
 
+		// The values taken by "Copy values" in a component's menu. Cleared with the panel, before the renderer goes.
+		std::any s_ComponentClipboard;
+
 		template<typename TComponent, typename Fn>
 		void DrawComponentSection(const Ref<Scene>& scene, const std::vector<UUID>& entityIDs, const char* name, const Ref<Texture2D>& icon, Fn&& drawUI)
 		{
@@ -684,6 +771,11 @@ namespace Lux {
 
 			bool resetComponent = false;
 			bool removeComponent = false;
+			bool pasteValues = false;
+			// Prefab links and script fields belong to one entity, so their values are not copied.
+			constexpr bool copyable = !std::is_same_v<TComponent, PrefabComponent> && !std::is_same_v<TComponent, ScriptComponent>
+				&& !std::is_same_v<TComponent, NativeScriptComponent>
+				&& !std::is_same_v<TComponent, SkeletonComponent>;
 
 			// The component's manual page, left of the settings gear.
 			if constexpr (!ComponentDocTopic<TComponent>::Topic.empty())
@@ -714,6 +806,14 @@ namespace Lux {
 				if (ImGui::MenuItem("Reset"))
 					resetComponent = true;
 
+				if constexpr (copyable)
+				{
+					if (ImGui::MenuItem("Copy values", nullptr, false, entityIDs.size() == 1))
+						s_ComponentClipboard = TComponent(firstComponent);
+					if (ImGui::MenuItem("Paste values", nullptr, false, s_ComponentClipboard.type() == typeid(TComponent)))
+						pasteValues = true;
+				}
+
 				if constexpr (!std::is_same_v<TComponent, TransformComponent>)
 				{
 					if (ImGui::MenuItem("Remove component"))
@@ -743,6 +843,27 @@ namespace Lux {
 				});
 			}
 
+			if constexpr (copyable)
+			{
+				if (pasteValues)
+				{
+					const TComponent& copied = std::any_cast<const TComponent&>(s_ComponentClipboard);
+					ApplyToSelection<TComponent>(scene, entityIDs, [&copied](TComponent& component, Entity)
+					{
+						TComponent value(copied);
+						// The live physics objects stay with the entity being pasted onto.
+						if constexpr (requires { value.RuntimeBody; })
+							value.RuntimeBody = component.RuntimeBody;
+						if constexpr (requires { value.RuntimeFixture; })
+							value.RuntimeFixture = component.RuntimeFixture;
+						if constexpr (requires { value.RuntimeJoint; })
+							value.RuntimeJoint = component.RuntimeJoint;
+						component = std::move(value);
+					});
+					EditorStack::Get().MarkEntitiesEdited(entityIDs, "Paste Component Values");
+				}
+			}
+
 			if (removeComponent)
 			{
 				for (UUID entityID : entityIDs)
@@ -759,6 +880,11 @@ namespace Lux {
 		}
 
 	} // namespace
+
+	SceneHierarchyPanel::~SceneHierarchyPanel()
+	{
+		s_ComponentClipboard.reset();
+	}
 
 	SceneHierarchyPanel::SceneHierarchyPanel(const Ref<Scene>& context, SelectionContext selectionContext, bool isWindow)
 		: m_SelectionContext(selectionContext), m_IsWindow(isWindow)
@@ -2141,6 +2267,7 @@ namespace Lux {
 
 				const bool canAddCamera = canAddComponent.template operator()<CameraComponent>();
 				const bool canAddScript = canAddComponent.template operator()<ScriptComponent>();
+				const bool canAddNativeScript = canAddComponent.template operator()<NativeScriptComponent>();
 				const bool canAddParticles = canAddComponent.template operator()<ParticleSystemComponent>();
 				const bool canAddUICanvas = canAddComponent.template operator()<UICanvasComponent>();
 				const bool canAddUIElement = canAddComponent.template operator()<UIElementComponent>();
@@ -2180,7 +2307,7 @@ namespace Lux {
 				const bool canAddAreaLight = canAddComponent.template operator()<AreaLightComponent>();
 				const bool canAddSkyLight = canAddComponent.template operator()<SkyLightComponent>();
 
-				if (canAddCamera || canAddScript)
+				if (canAddCamera || canAddScript || canAddNativeScript)
 					addCategoryHeader("General");
 
 				if (canAddCamera)
@@ -2205,6 +2332,19 @@ namespace Lux {
 							Entity entity = m_Context->GetEntityByUUID(entityID);
 							if (entity && !entity.HasComponent<ScriptComponent>())
 								entity.AddComponent<ScriptComponent>();
+						}
+					});
+				}
+
+				if (canAddNativeScript)
+				{
+					addComponentRow("Native Script (C++)", EditorResources::ScriptIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<NativeScriptComponent>())
+								entity.AddComponent<NativeScriptComponent>();
 						}
 					});
 				}
@@ -2746,6 +2886,13 @@ namespace Lux {
 				}
 				ImGui::SameLine();
 				ImGui::TextUnformatted(prefabName.c_str());
+				if (validPrefab && m_OpenPrefabCallback && m_SelectionContext == SelectionContext::Scene)
+				{
+					ImGui::SameLine();
+					if (ImGui::SmallButton("Open Prefab"))
+						m_OpenPrefabCallback(firstComponent.PrefabID);
+					ImGui::SetItemTooltip("Edit the prefab on its own. Save & Return updates every instance.");
+				}
 
 				Ref<Prefab> prefab = validPrefab ? AssetManager::GetAsset<Prefab>(firstComponent.PrefabID) : nullptr;
 				Entity sourceEntity = prefab ? prefab->GetScene()->TryGetEntityWithUUID(firstComponent.EntityID) : Entity{};
@@ -3128,6 +3275,26 @@ namespace Lux {
 				}
 
 				ImGuiEx::EndPropertyGrid();
+			});
+
+		DrawComponentSection<NativeScriptComponent>(m_Context, entityIDs, "Native Script (C++)", EditorResources::ScriptIcon,
+			[this](NativeScriptComponent& firstComponent, const std::vector<UUID>& selectedEntities, bool)
+			{
+				const char* preview = firstComponent.ScriptName.empty() ? "(none)" : firstComponent.ScriptName.c_str();
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				if (ImGui::BeginCombo("##NativeScriptClass", preview))
+				{
+					for (const auto& [name, factory] : GetNativeScripts())
+					{
+						if (ImGui::Selectable(name.c_str(), name == firstComponent.ScriptName))
+						{
+							ApplyToSelection<NativeScriptComponent>(m_Context, selectedEntities, [&name](NativeScriptComponent& component, Entity) { component.ScriptName = name; });
+							EditorStack::Get().MarkEntitiesEdited(selectedEntities, "Set Native Script");
+						}
+					}
+					ImGui::EndCombo();
+				}
+				ImGui::SetItemTooltip("C++ classes compiled into the engine (Scene/NativeScripts.h). They run during Play.");
 			});
 
 		DrawComponentSection<ScriptComponent>(m_Context, entityIDs, "Script", EditorResources::ScriptIcon,

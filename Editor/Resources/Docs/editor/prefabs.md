@@ -10,7 +10,7 @@ A **prefab** is a saved entity hierarchy you can place many times. Change the pr
 
 ## Editing a prefab
 
-Double-click a prefab in the Content Browser to open it on its own. A banner shows that you are editing the prefab. Saving it updates every instance, except the values you changed on an instance yourself.
+To open a prefab on its own (prefab edit mode), double-click it in the Content Browser, right-click it and choose **Open Prefab**, or select an instance and press **Open Prefab** in the Prefab section of the Properties panel. A banner shows that you are editing the prefab, with **Save & Return** and **Discard & Return**. Saving it updates every instance, except the values you changed on an instance yourself.
 
 Changes to the prefab's hierarchy reach every instance too, including instances in scenes that were closed (they catch up when you open the scene):
 

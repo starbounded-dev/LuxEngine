@@ -115,9 +115,8 @@ namespace Lux
 			AnimatorState& state = component->State;
 			if (index != state.Graph.CurrentState)
 			{
-				StartCrossFade(state, state.GraphClip, seconds);
+				StartCrossFade(state, seconds);
 				state.Graph.CurrentState = index;
-				state.GraphClip = graph->States[index].Clip;
 			}
 			return true;
 		}

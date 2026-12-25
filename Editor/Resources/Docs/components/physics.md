@@ -18,6 +18,9 @@ A model can be made of several parts, for example one imported mesh placed by se
 
 To check that colliders match what you see while the game runs, turn on **Show Physics Colliders** in the Scene View settings (the sliders button, top right) or in the Scene Renderer panel under Debug Views. It is off when you press Play, and Stop puts back the setting you had. The other debug views stay off during Play.
 
+Each collider has a tick box in its header (**Enabled**). An unticked collider, or a switched-off entity, takes no
+part in physics, and you can change both while the game runs.
+
 ## Rigidbody
 
 An entity with a collider and **no** Rigidbody is static: walls and floors that never move. Add a **Rigidbody** to choose:

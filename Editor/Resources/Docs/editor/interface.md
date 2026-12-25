@@ -1,5 +1,8 @@
 # The Editor at a Glance
 
+The **start screen** creates or opens a project, lists recent ones, opens a sample game (Coin Run,
+Pixel Hop or Sound Tour) and opens this manual. **Help → Splash Screen** brings it back.
+
 The editor is made of dockable panels. Use **View → Workspaces** or **Ctrl+1–9** to switch between
 **Layout**, **Shading**, **Audio**, **Scripting**, **Debugging** and your personal layouts, in menu order.
 There is no workspace bar above the panels. The first five shortcuts select the default layouts
@@ -128,3 +131,8 @@ while neither view is in front:
 History provides **Undo**, **Redo** and **Current state** actions. Selecting an applied edit
 undoes back to just before that edit; selecting a future edit redoes through it. Long labels have
 complete hover text. History is available in Edit mode.
+
+## Copying component values
+
+A component's gear menu has **Copy values** and **Paste values**: copy from one object, then paste onto the
+same component of any selection. Script and Prefab components are not copied.

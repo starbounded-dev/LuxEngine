@@ -285,7 +285,7 @@ namespace Lux {
 
 		static void AppendBoxShape(Entity entity, const TransformComponent& transform, float totalBodyMass, std::vector<ShapePart>& shapes)
 		{
-			if (!entity.HasComponent<BoxColliderComponent>())
+			if (!entity.HasComponent<BoxColliderComponent>() || !entity.GetComponent<BoxColliderComponent>().Enabled)
 				return;
 
 			const auto& collider = entity.GetComponent<BoxColliderComponent>();
@@ -307,7 +307,7 @@ namespace Lux {
 
 		static void AppendSphereShape(Entity entity, const TransformComponent& transform, float totalBodyMass, std::vector<ShapePart>& shapes)
 		{
-			if (!entity.HasComponent<SphereColliderComponent>())
+			if (!entity.HasComponent<SphereColliderComponent>() || !entity.GetComponent<SphereColliderComponent>().Enabled)
 				return;
 
 			const auto& collider = entity.GetComponent<SphereColliderComponent>();
@@ -329,7 +329,7 @@ namespace Lux {
 
 		static void AppendCapsuleShape(Entity entity, const TransformComponent& transform, float totalBodyMass, std::vector<ShapePart>& shapes)
 		{
-			if (!entity.HasComponent<CapsuleColliderComponent>())
+			if (!entity.HasComponent<CapsuleColliderComponent>() || !entity.GetComponent<CapsuleColliderComponent>().Enabled)
 				return;
 
 			const auto& collider = entity.GetComponent<CapsuleColliderComponent>();
@@ -395,7 +395,7 @@ namespace Lux {
 
 		static void AppendMeshShape(Entity entity, const TransformComponent& transform, std::vector<ShapePart>& shapes)
 		{
-			if (!entity.HasComponent<MeshColliderComponent>())
+			if (!entity.HasComponent<MeshColliderComponent>() || !entity.GetComponent<MeshColliderComponent>().Enabled)
 				return;
 
 			const auto& collider = entity.GetComponent<MeshColliderComponent>();
@@ -452,19 +452,31 @@ namespace Lux {
 			part.RequiresStaticBody = true;
 		}
 
+		// The colliders a body is built from right now; 0 for a switched-off entity.
+		static uint8_t ActiveColliderMask(const Scene& scene, Entity entity)
+		{
+			if (!scene.IsEntityActiveInHierarchy(entity))
+				return 0;
+			const auto enabled = []<typename T>(Entity e) { const T* collider = e.TryGetComponent<T>(); return collider && collider->Enabled; };
+			return static_cast<uint8_t>((enabled.operator()<BoxColliderComponent>(entity) ? 1 : 0)
+				| (enabled.operator()<SphereColliderComponent>(entity) ? 2 : 0)
+				| (enabled.operator()<CapsuleColliderComponent>(entity) ? 4 : 0)
+				| (enabled.operator()<MeshColliderComponent>(entity) ? 8 : 0));
+		}
+
 		static int CountPrimitiveColliders(Entity entity)
 		{
 			int count = 0;
-			if (entity.HasComponent<BoxColliderComponent>()) count++;
-			if (entity.HasComponent<SphereColliderComponent>()) count++;
-			if (entity.HasComponent<CapsuleColliderComponent>()) count++;
+			if (entity.HasComponent<BoxColliderComponent>() && entity.GetComponent<BoxColliderComponent>().Enabled) count++;
+			if (entity.HasComponent<SphereColliderComponent>() && entity.GetComponent<SphereColliderComponent>().Enabled) count++;
+			if (entity.HasComponent<CapsuleColliderComponent>() && entity.GetComponent<CapsuleColliderComponent>().Enabled) count++;
 			return count;
 		}
 
 		static JPH::RefConst<JPH::Shape> CreateEntityShape(Entity entity, const TransformComponent& transform, float totalBodyMass, ColliderMaterial& outMaterial, bool& outRequiresStaticBody)
 		{
 			const int primitiveCount = CountPrimitiveColliders(entity);
-			const bool hasMesh = entity.HasComponent<MeshColliderComponent>();
+			const bool hasMesh = entity.HasComponent<MeshColliderComponent>() && entity.GetComponent<MeshColliderComponent>().Enabled;
 			const float shapeMass = (primitiveCount == 1 && !hasMesh) ? totalBodyMass : 0.0f;
 
 			std::vector<ShapePart> shapes;
@@ -563,6 +575,7 @@ namespace Lux {
 		JPH::PhysicsSystem System;
 		std::unordered_map<UUID, RuntimeBody> Bodies;
 		std::unordered_map<UUID, Ref<CharacterController>> CharacterControllers;
+		std::unordered_map<UUID, uint8_t> ColliderMasks; // what each body was last built from
 		std::vector<PhysicsContactEvent> CharacterContacts;
 		std::vector<SceneQueryHit> OverlapHitBuffer;
 		float Accumulator = 0.0f;
@@ -751,6 +764,9 @@ namespace Lux {
 				|| entity.HasComponent<CharacterControllerComponent>())
 				continue;
 
+			if ((m_Impl->ColliderMasks[entity.GetUUID()] = ActiveColliderMask(*m_Scene, entity)) == 0)
+				continue;
+
 			TransformComponent transform = m_Scene->GetWorldSpaceTransform(entity);
 			const RigidBodyComponent* rigidBody = entity.TryGetComponent<RigidBodyComponent>();
 
@@ -899,15 +915,35 @@ namespace Lux {
 		if (!m_Impl || !m_Scene)
 			return;
 
+		// Entity.Active and collider Enabled flags take effect here, so scripts can flip them during Play.
+		for (auto it = m_Impl->ColliderMasks.begin(); it != m_Impl->ColliderMasks.end();)
+		{
+			Entity entity = m_Scene->TryGetEntityWithUUID(it->first);
+			if (!entity)
+			{
+				it = m_Impl->ColliderMasks.erase(it);
+				continue;
+			}
+			if (ActiveColliderMask(*m_Scene, entity) != it->second)
+			{
+				DestroyBody(entity);
+				CreateBody(entity); // records the new mask; the key exists, so the map does not move
+			}
+			++it;
+		}
+
 		// Kinematic targets first, so a platform's velocity is set before characters read it.
 		PreSimulate(m_Scene, *m_Impl, fixedTimestep);
+		const auto isOn = [this](UUID id) { Entity entity = m_Scene->TryGetEntityWithUUID(id); return entity && m_Scene->IsEntityActiveInHierarchy(entity); };
 		for (auto& [entityID, controller] : m_Impl->CharacterControllers)
-			controller->Simulate(fixedTimestep);
+			if (isOn(entityID))
+				controller->Simulate(fixedTimestep);
 
 		m_Impl->System.Update(fixedTimestep, 1, PhysicsSystem::GetTempAllocator(), PhysicsSystem::GetJobSystem());
 
 		for (auto& [entityID, controller] : m_Impl->CharacterControllers)
-			controller->PostSimulate();
+			if (isOn(entityID))
+				controller->PostSimulate();
 
 		SyncActiveBodies(m_Scene, *m_Impl);
 	}
@@ -950,6 +986,9 @@ namespace Lux {
 			LUX_CORE_WARN_TAG("Physics", "Cannot create physics body for entity '{}' without a 3D collider", entity.Name());
 			return nullptr;
 		}
+
+		if ((m_Impl->ColliderMasks[entity.GetUUID()] = ActiveColliderMask(*m_Scene, entity)) == 0)
+			return nullptr;
 
 		TransformComponent transform = m_Scene->GetWorldSpaceTransform(entity);
 		const RigidBodyComponent* rigidBody = entity.TryGetComponent<RigidBodyComponent>();
@@ -1037,8 +1076,12 @@ namespace Lux {
 		JPH::BodyInterface& bodyInterface = m_Impl->System.GetBodyInterface();
 		if (!it->second.BodyID.IsInvalid())
 		{
+			// Jolt leaves sleeping bodies asleep when their support goes: wake whatever touched this one.
+			JPH::AABox bounds = bodyInterface.GetTransformedShape(it->second.BodyID).GetWorldSpaceBounds();
+			bounds.ExpandBy(JPH::Vec3::sReplicate(0.1f));
 			bodyInterface.RemoveBody(it->second.BodyID);
 			bodyInterface.DestroyBody(it->second.BodyID);
+			bodyInterface.ActivateBodiesInAABox(bounds, {}, {});
 		}
 
 		if (entity.HasComponent<RigidBodyComponent>())

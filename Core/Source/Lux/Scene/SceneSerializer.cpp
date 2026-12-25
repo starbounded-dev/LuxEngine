@@ -520,6 +520,15 @@ namespace Lux {
 				out << Yaml::EndMap;
 			}
 
+			if (entity.HasComponent<NativeScriptComponent>())
+			{
+				const auto& script = entity.GetComponent<NativeScriptComponent>();
+				out << Yaml::Key << "NativeScriptComponent" << Yaml::BeginMap;
+				out << Yaml::Key << "ScriptName" << Yaml::Value << script.ScriptName;
+				out << Yaml::Key << "Enabled" << Yaml::Value << script.Enabled;
+				out << Yaml::EndMap;
+			}
+
 			if (entity.HasComponent<ScriptComponent>())
 			{
 				const auto& script = entity.GetComponent<ScriptComponent>();
@@ -1092,6 +1101,8 @@ namespace Lux {
 				const auto& collider = entity.GetComponent<BoxCollider2DComponent>();
 				out << Yaml::Key << "BoxCollider2DComponent";
 				out << Yaml::BeginMap;
+				if (!collider.Enabled)
+					out << Yaml::Key << "Enabled" << Yaml::Value << false;
 				out << Yaml::Key << "Offset" << Yaml::Value << collider.Offset;
 				out << Yaml::Key << "Size" << Yaml::Value << collider.Size;
 				out << Yaml::Key << "Density" << Yaml::Value << collider.Density;
@@ -1110,6 +1121,8 @@ namespace Lux {
 				const auto& collider = entity.GetComponent<CircleCollider2DComponent>();
 				out << Yaml::Key << "CircleCollider2DComponent";
 				out << Yaml::BeginMap;
+				if (!collider.Enabled)
+					out << Yaml::Key << "Enabled" << Yaml::Value << false;
 				out << Yaml::Key << "Offset" << Yaml::Value << collider.Offset;
 				out << Yaml::Key << "Radius" << Yaml::Value << collider.Radius;
 				out << Yaml::Key << "Density" << Yaml::Value << collider.Density;
@@ -1128,6 +1141,8 @@ namespace Lux {
 				const auto& collider = entity.GetComponent<PolygonCollider2DComponent>();
 				out << Yaml::Key << "PolygonCollider2DComponent";
 				out << Yaml::BeginMap;
+				if (!collider.Enabled)
+					out << Yaml::Key << "Enabled" << Yaml::Value << false;
 				out << Yaml::Key << "Points" << Yaml::Value << collider.Points;
 				out << Yaml::Key << "Offset" << Yaml::Value << collider.Offset;
 				out << Yaml::Key << "Density" << Yaml::Value << collider.Density;
@@ -1146,6 +1161,8 @@ namespace Lux {
 				const auto& collider = entity.GetComponent<CapsuleCollider2DComponent>();
 				out << Yaml::Key << "CapsuleCollider2DComponent";
 				out << Yaml::BeginMap;
+				if (!collider.Enabled)
+					out << Yaml::Key << "Enabled" << Yaml::Value << false;
 				out << Yaml::Key << "Offset" << Yaml::Value << collider.Offset;
 				out << Yaml::Key << "Radius" << Yaml::Value << collider.Radius;
 				out << Yaml::Key << "Height" << Yaml::Value << collider.Height;
@@ -1166,6 +1183,8 @@ namespace Lux {
 				const auto& collider = entity.GetComponent<EdgeCollider2DComponent>();
 				out << Yaml::Key << "EdgeCollider2DComponent";
 				out << Yaml::BeginMap;
+				if (!collider.Enabled)
+					out << Yaml::Key << "Enabled" << Yaml::Value << false;
 				out << Yaml::Key << "Points" << Yaml::Value << collider.Points;
 				if (collider.Loop)
 					out << Yaml::Key << "Loop" << Yaml::Value << true;
@@ -1262,6 +1281,8 @@ namespace Lux {
 				const auto& collider = entity.GetComponent<BoxColliderComponent>();
 				out << Yaml::Key << "BoxColliderComponent";
 				out << Yaml::BeginMap;
+				if (!collider.Enabled)
+					out << Yaml::Key << "Enabled" << Yaml::Value << false;
 				out << Yaml::Key << "HalfSize" << Yaml::Value << collider.HalfSize;
 				out << Yaml::Key << "Offset" << Yaml::Value << collider.Offset;
 				out << Yaml::Key << "Density" << Yaml::Value << collider.Material.Density;
@@ -1275,6 +1296,8 @@ namespace Lux {
 				const auto& collider = entity.GetComponent<SphereColliderComponent>();
 				out << Yaml::Key << "SphereColliderComponent";
 				out << Yaml::BeginMap;
+				if (!collider.Enabled)
+					out << Yaml::Key << "Enabled" << Yaml::Value << false;
 				out << Yaml::Key << "Radius" << Yaml::Value << collider.Radius;
 				out << Yaml::Key << "Offset" << Yaml::Value << collider.Offset;
 				out << Yaml::Key << "Density" << Yaml::Value << collider.Material.Density;
@@ -1288,6 +1311,8 @@ namespace Lux {
 				const auto& collider = entity.GetComponent<CapsuleColliderComponent>();
 				out << Yaml::Key << "CapsuleColliderComponent";
 				out << Yaml::BeginMap;
+				if (!collider.Enabled)
+					out << Yaml::Key << "Enabled" << Yaml::Value << false;
 				out << Yaml::Key << "Radius" << Yaml::Value << collider.Radius;
 				out << Yaml::Key << "HalfHeight" << Yaml::Value << collider.HalfHeight;
 				out << Yaml::Key << "Offset" << Yaml::Value << collider.Offset;
@@ -1302,6 +1327,8 @@ namespace Lux {
 				const auto& collider = entity.GetComponent<MeshColliderComponent>();
 				out << Yaml::Key << "MeshColliderComponent";
 				out << Yaml::BeginMap;
+				if (!collider.Enabled)
+					out << Yaml::Key << "Enabled" << Yaml::Value << false;
 				out << Yaml::Key << "ColliderAsset" << Yaml::Value;
 				AssetReference::WriteValue(out, collider.ColliderAsset);
 				out << Yaml::Key << "SubmeshIndex" << Yaml::Value << collider.SubmeshIndex;
@@ -1535,6 +1562,13 @@ namespace Lux {
 					component.Translation = transform["Position"].as<glm::vec3>();
 					component.SetRotationEuler(transform["Rotation"].as<glm::vec3>());
 					component.Scale = transform["Scale"].as<glm::vec3>();
+				}
+
+				if (const auto native = entity["NativeScriptComponent"])
+				{
+					auto& component = deserializedEntity.AddComponent<NativeScriptComponent>();
+					component.ScriptName = native["ScriptName"].as<std::string>("");
+					component.Enabled = native["Enabled"].as<bool>(true);
 				}
 
 				if (const auto script = entity["ScriptComponent"])
@@ -1901,6 +1935,7 @@ namespace Lux {
 				if (const auto boxCollider = entity["BoxCollider2DComponent"])
 				{
 					auto& component = deserializedEntity.AddComponent<BoxCollider2DComponent>();
+					component.Enabled = boxCollider["Enabled"].as<bool>(true);
 					component.Offset = boxCollider["Offset"].as<glm::vec2>(glm::vec2{ 0.0f, 0.0f });
 					component.Size = boxCollider["Size"].as<glm::vec2>(glm::vec2{ 0.5f, 0.5f });
 					component.Density = boxCollider["Density"].as<float>(1.0f);
@@ -1913,6 +1948,7 @@ namespace Lux {
 				if (const auto circleCollider = entity["CircleCollider2DComponent"])
 				{
 					auto& component = deserializedEntity.AddComponent<CircleCollider2DComponent>();
+					component.Enabled = circleCollider["Enabled"].as<bool>(true);
 					component.Offset = circleCollider["Offset"].as<glm::vec2>(glm::vec2{ 0.0f, 0.0f });
 					component.Radius = circleCollider["Radius"].as<float>(1.0f);
 					component.Density = circleCollider["Density"].as<float>(1.0f);
@@ -1925,6 +1961,7 @@ namespace Lux {
 				if (const auto polygonCollider = entity["PolygonCollider2DComponent"])
 				{
 					auto& component = deserializedEntity.AddComponent<PolygonCollider2DComponent>();
+					component.Enabled = polygonCollider["Enabled"].as<bool>(true);
 					component.Points = polygonCollider["Points"].as<std::vector<glm::vec2>>(component.Points);
 					component.Offset = polygonCollider["Offset"].as<glm::vec2>(glm::vec2{ 0.0f, 0.0f });
 					component.Density = polygonCollider["Density"].as<float>(1.0f);
@@ -1937,6 +1974,7 @@ namespace Lux {
 				if (const auto capsuleCollider = entity["CapsuleCollider2DComponent"])
 				{
 					auto& component = deserializedEntity.AddComponent<CapsuleCollider2DComponent>();
+					component.Enabled = capsuleCollider["Enabled"].as<bool>(true);
 					component.Offset = capsuleCollider["Offset"].as<glm::vec2>(glm::vec2{ 0.0f, 0.0f });
 					component.Radius = capsuleCollider["Radius"].as<float>(0.25f);
 					component.Height = capsuleCollider["Height"].as<float>(1.0f);
@@ -1951,6 +1989,7 @@ namespace Lux {
 				if (const auto edgeCollider = entity["EdgeCollider2DComponent"])
 				{
 					auto& component = deserializedEntity.AddComponent<EdgeCollider2DComponent>();
+					component.Enabled = edgeCollider["Enabled"].as<bool>(true);
 					component.Points = edgeCollider["Points"].as<std::vector<glm::vec2>>(component.Points);
 					component.Loop = edgeCollider["Loop"].as<bool>(false);
 					component.Offset = edgeCollider["Offset"].as<glm::vec2>(glm::vec2{ 0.0f, 0.0f });
@@ -2027,6 +2066,7 @@ namespace Lux {
 				if (const auto boxCollider = entity["BoxColliderComponent"])
 				{
 					auto& component = deserializedEntity.AddComponent<BoxColliderComponent>();
+					component.Enabled = boxCollider["Enabled"].as<bool>(true);
 					component.HalfSize = boxCollider["HalfSize"].as<glm::vec3>(glm::vec3{ 0.5f, 0.5f, 0.5f });
 					component.Offset = boxCollider["Offset"].as<glm::vec3>(glm::vec3{ 0.0f, 0.0f, 0.0f });
 					component.Material.Density = boxCollider["Density"].as<float>(1.0f);
@@ -2037,6 +2077,7 @@ namespace Lux {
 				if (const auto sphereCollider = entity["SphereColliderComponent"])
 				{
 					auto& component = deserializedEntity.AddComponent<SphereColliderComponent>();
+					component.Enabled = sphereCollider["Enabled"].as<bool>(true);
 					component.Radius = sphereCollider["Radius"].as<float>(0.5f);
 					component.Offset = sphereCollider["Offset"].as<glm::vec3>(glm::vec3{ 0.0f, 0.0f, 0.0f });
 					component.Material.Density = sphereCollider["Density"].as<float>(1.0f);
@@ -2047,6 +2088,7 @@ namespace Lux {
 				if (const auto capsuleCollider = entity["CapsuleColliderComponent"])
 				{
 					auto& component = deserializedEntity.AddComponent<CapsuleColliderComponent>();
+					component.Enabled = capsuleCollider["Enabled"].as<bool>(true);
 					component.Radius = capsuleCollider["Radius"].as<float>(0.5f);
 					component.HalfHeight = capsuleCollider["HalfHeight"].as<float>(0.5f);
 					component.Offset = capsuleCollider["Offset"].as<glm::vec3>(glm::vec3{ 0.0f, 0.0f, 0.0f });
@@ -2058,6 +2100,7 @@ namespace Lux {
 				if (const auto meshCollider = entity["MeshColliderComponent"])
 				{
 					auto& component = deserializedEntity.AddComponent<MeshColliderComponent>();
+					component.Enabled = meshCollider["Enabled"].as<bool>(true);
 					component.ColliderAsset = AssetReference::ReadValue(meshCollider["ColliderAsset"]);
 					component.SubmeshIndex = meshCollider["SubmeshIndex"].as<uint32_t>(0);
 					component.UseSharedShape = meshCollider["UseSharedShape"].as<bool>(false);

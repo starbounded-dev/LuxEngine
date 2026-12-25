@@ -20,6 +20,7 @@ namespace Lux {
 	{
 	public:
 		SceneHierarchyPanel() = default;
+		~SceneHierarchyPanel() override;
 		SceneHierarchyPanel(const Ref<Scene>& scene, SelectionContext selectionContext = SelectionContext::Scene, bool isWindow = true);
 
 		void SetContext(const Ref<Scene>& scene);
@@ -46,6 +47,7 @@ namespace Lux {
 		void SetMaterialDropCallback(std::function<void(UUID, std::optional<uint32_t>)> callback) { m_MaterialDropCallback = std::move(callback); }
 		static bool ApplyMaterial(struct StaticMeshComponent& component, AssetHandle material, std::optional<uint32_t> slot);
 		void SetOpenSoundCallback(std::function<void(AssetHandle)> callback) { m_OpenSoundCallback = std::move(callback); }
+		void SetOpenPrefabCallback(std::function<void(AssetHandle)> callback) { m_OpenPrefabCallback = std::move(callback); }
 		// Invoked by the Tilemap's Open Tile Palette button.
 		void SetOpenTilePaletteCallback(std::function<void()> callback) { m_OpenTilePaletteCallback = std::move(callback); }
 		// Invoked by the Particle System's Open Particle Editor button.
@@ -84,6 +86,7 @@ namespace Lux {
 		std::function<void(AssetHandle)> m_OpenMaterialCallback;
 		std::function<void(UUID, std::optional<uint32_t>)> m_MaterialDropCallback;
 		std::function<void(AssetHandle)> m_OpenSoundCallback;
+		std::function<void(AssetHandle)> m_OpenPrefabCallback;
 		std::function<void()> m_OpenTilePaletteCallback;
 		std::function<void()> m_OpenParticleEditorCallback;
 		// A material whose graph parameter was edited here: saved once no widget is active.

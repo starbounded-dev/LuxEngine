@@ -519,10 +519,7 @@ namespace Lux
 			Require(animation->FindPreview(*scene) == nullptr, "Preview exposed controls from a stale graph revision");
 			SyncAnimatorGraph(skeleton.State, source, 0.0f);
 			SelectionManager::Deselect(SelectionContext::Scene, entity.GetUUID());
-			auto clip = Ref<Animation>::Create();
-			clip->SetDuration(1.0f);
-			const AssetHandle clipHandle = AssetManager::AddMemoryOnlyAsset(clip);
-			skeleton.State.GraphClip = clipHandle;
+			skeleton.State.Duration = 1.0f;
 			const auto preview = [&](const char* action, int parameter = -1)
 			{
 				ImGui::NewFrame();
@@ -548,7 +545,6 @@ namespace Lux
 			preview("Trigger", 1);
 			Require(skeleton.State.Graph.Values[1] == 1.0f && source->Parameters[1].Default == 0.0f &&
 				!animation->IsDirty(), "Preview trigger did not stay in the runtime parameter state");
-			AssetManager::RemoveAsset(clipHandle);
 			panel.OnProjectChanged(nullptr);
 			Require(panel.m_Documents.empty(),
 					"Project change retained material documents from the old project");

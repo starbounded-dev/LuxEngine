@@ -49,6 +49,7 @@ Permissive open-source components
   ImGuizmo                             MIT       Copyright (c) 2016 Cedric Guillemet
   imgui-node-editor                    MIT       Copyright (c) 2019 Michał Cichoń
   Jolt Physics                         MIT       Copyright (c) 2021 Jorrit Rouwe
+  LTC area light tables                BSD-2     Copyright (c) 2017 Eric Heitz, Jonathan Dupuy, Stephen Hill, David Neubelt
   magic_enum                           MIT       Copyright (c) 2019-2022 Daniil Goncharov
   meshoptimizer                        MIT       Copyright (c) 2016-2026 Arseny Kapoulkine
   miniaudio                            Public Domain / MIT-0   Copyright (c) 2025 David Reid
@@ -56,7 +57,7 @@ Permissive open-source components
   msdf-atlas-gen / msdfgen             MIT       Copyright (c) 2020 Viktor Chlumsky
   FreeType (via msdfgen)               FTL       Copyright (c) 1996-2023 David Turner, Robert Wilhelm, Werner Lemberg
   Native File Dialog Extended          zlib      Copyright (c) Bernard Teo, Michael Labbe
-  NVRHI                                MIT       Copyright (c) 2014-2021, NVIDIA CORPORATION
+  NVIDIA Render Interface (NRI)        MIT       Copyright (c) 2021 NVIDIA CORPORATION
   rapidyaml / c4core                   MIT       Copyright (c) 2018 Joao Paulo Magalhaes
     bundled fast_float                 MIT       Copyright (c) 2021 The fast_float authors
     bundled debugbreak                 BSD-2     Copyright (c) 2011-2021 Scott Tsai
@@ -67,6 +68,23 @@ Permissive open-source components
   Tracy Profiler                       BSD-3     Copyright (c) 2017-2024 Bartosz Taudul
   Vulkan Memory Allocator              MIT       Copyright (c) 2017-2021 Advanced Micro Devices, Inc.
   xatlas                               MIT       Copyright (c) 2018-2020 Jonathan Young
+
+Fonts shipped with the editor (Editor/Resources/Fonts, each folder holds its licence)
+-------------------------------------------------------------------------------------
+
+  Bricolage Grotesque                  OFL-1.1   Copyright 2022 The Bricolage Grotesque Project Authors
+  IBM Plex Sans                        OFL-1.1   Copyright 2017 IBM Corp., Reserved Font Name "Plex"
+  JetBrains Mono                       OFL-1.1   Copyright 2020 The JetBrains Mono Project Authors
+  Source Code Pro                      OFL-1.1   Copyright 2010, 2012 Adobe, Reserved Font Name "Source"
+  Open Sans                            Apache-2  Copyright Google (Steve Matteson)
+  Font Awesome 4                       OFL-1.1   Copyright Fonticons, Inc.
+
+Sample projects
+---------------
+
+  The samples shipped with the editor (Editor/Samples) were made for this
+  project. Editor/LuxSampleProject is a development test project that release
+  packages do not include; its third-party assets keep their own terms.
 
 Redistributable components under proprietary terms
 --------------------------------------------------

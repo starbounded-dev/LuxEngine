@@ -27,6 +27,7 @@ namespace Lux {
 			std::function<std::vector<RecentProject>()> GetRecentProjects;
 			std::function<void(const std::filesystem::path&)> OpenProject;
 			std::function<bool()> BrowseForProject;   // false when the dialog was cancelled
+			std::function<void()> OpenManual;
 			// Creates <location>/<name>/<name>.luxproj and opens it. Returns false on failure (logged).
 			std::function<bool(const std::string& name, const std::filesystem::path& location, const std::string& scriptClass, bool twoD)> CreateProject;
 			std::function<void(const std::filesystem::path&)> RemoveRecentProject;

@@ -206,6 +206,42 @@ namespace Lux {
 		m_Events.clear();
 	}
 
+	namespace {
+
+		uint8_t EnabledColliderMask(Entity entity)
+		{
+			const auto enabled = []<typename T>(Entity e) { const T* collider = e.TryGetComponent<T>(); return collider && collider->Enabled; };
+			return static_cast<uint8_t>((enabled.operator()<BoxCollider2DComponent>(entity) ? 1 : 0)
+				| (enabled.operator()<CircleCollider2DComponent>(entity) ? 2 : 0)
+				| (enabled.operator()<PolygonCollider2DComponent>(entity) ? 4 : 0)
+				| (enabled.operator()<CapsuleCollider2DComponent>(entity) ? 8 : 0)
+				| (enabled.operator()<EdgeCollider2DComponent>(entity) ? 16 : 0));
+		}
+
+	}
+
+	// Entity.Active and collider Enabled flags, applied before each step. The body stays, so its joints do too.
+	void PhysicsScene2D::SyncActivity()
+	{
+		for (auto& [id, body] : m_Bodies)
+		{
+			Entity entity = m_Scene->TryGetEntityWithUUID(id);
+			if (!entity)
+				continue;
+			const bool active = m_Scene->IsEntityActiveInHierarchy(entity);
+			if (body->IsEnabled() != active)
+				body->SetEnabled(active);
+			const uint8_t mask = EnabledColliderMask(entity);
+			if (mask == m_ColliderMasks[id])
+				continue;
+			m_ColliderMasks[id] = mask;
+			while (b2Fixture* fixture = body->GetFixtureList())
+				body->DestroyFixture(fixture);
+			m_TilemapFixtures.erase(id);
+			CreateColliders(entity, body);
+		}
+	}
+
 	void PhysicsScene2D::CreateBody(Entity entity)
 	{
 		if (!m_PhysicsWorld || !entity.HasComponent<RigidBody2DComponent>() || m_Bodies.contains(entity.GetUUID()))
@@ -229,6 +265,8 @@ namespace Lux {
 		body->SetFixedRotation(rb2d.FixedRotation);
 		rb2d.RuntimeBody = body;
 		m_Bodies[entity.GetUUID()] = body;
+		m_ColliderMasks[entity.GetUUID()] = EnabledColliderMask(entity);
+		body->SetEnabled(m_Scene->IsEntityActiveInHierarchy(entity));
 
 		CreateColliders(entity, body);
 	}
@@ -238,7 +276,7 @@ namespace Lux {
 		const auto& transform = entity.GetComponent<TransformComponent>();
 		const glm::vec2 scale(std::abs(transform.Scale.x), std::abs(transform.Scale.y));
 
-		if (entity.HasComponent<BoxCollider2DComponent>())
+		if (entity.HasComponent<BoxCollider2DComponent>() && entity.GetComponent<BoxCollider2DComponent>().Enabled)
 		{
 			auto& collider = entity.GetComponent<BoxCollider2DComponent>();
 			b2PolygonShape shape;
@@ -247,7 +285,7 @@ namespace Lux {
 			collider.RuntimeFixture = body->CreateFixture(&fixtureDef);
 		}
 
-		if (entity.HasComponent<CircleCollider2DComponent>())
+		if (entity.HasComponent<CircleCollider2DComponent>() && entity.GetComponent<CircleCollider2DComponent>().Enabled)
 		{
 			auto& collider = entity.GetComponent<CircleCollider2DComponent>();
 			b2CircleShape shape;
@@ -257,7 +295,7 @@ namespace Lux {
 			collider.RuntimeFixture = body->CreateFixture(&fixtureDef);
 		}
 
-		if (entity.HasComponent<PolygonCollider2DComponent>())
+		if (entity.HasComponent<PolygonCollider2DComponent>() && entity.GetComponent<PolygonCollider2DComponent>().Enabled)
 		{
 			auto& collider = entity.GetComponent<PolygonCollider2DComponent>();
 			std::vector<b2Vec2> points;
@@ -274,7 +312,7 @@ namespace Lux {
 			}
 		}
 
-		if (entity.HasComponent<CapsuleCollider2DComponent>())
+		if (entity.HasComponent<CapsuleCollider2DComponent>() && entity.GetComponent<CapsuleCollider2DComponent>().Enabled)
 		{
 			auto& collider = entity.GetComponent<CapsuleCollider2DComponent>();
 			const bool vertical = collider.CapsuleDirection == CapsuleCollider2DComponent::Direction::Vertical;
@@ -303,7 +341,7 @@ namespace Lux {
 		if (entity.HasComponent<TilemapComponent>())
 			CreateTilemapFixtures(entity, body);
 
-		if (entity.HasComponent<EdgeCollider2DComponent>())
+		if (entity.HasComponent<EdgeCollider2DComponent>() && entity.GetComponent<EdgeCollider2DComponent>().Enabled)
 		{
 			auto& collider = entity.GetComponent<EdgeCollider2DComponent>();
 			std::vector<b2Vec2> points;
@@ -511,6 +549,8 @@ namespace Lux {
 	{
 		if (!m_PhysicsWorld || !m_Scene || fixedTimestep <= 0.0f)
 			return;
+
+		SyncActivity();
 
 		m_PhysicsWorld->Step(fixedTimestep, kVelocityIterations, kPositionIterations);
 

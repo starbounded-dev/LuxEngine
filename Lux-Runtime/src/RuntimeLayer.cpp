@@ -347,6 +347,8 @@ namespace Lux
 #endif
 			Application::Get().GetWindow().Show();
 			RuntimeSplash::Hide();
+			// tests/samples/run_samples.py counts what still compiles after this line (first-use hitches).
+			LUX_CORE_INFO_TAG("Runtime", "Game window shown");
 		}
 
 		if (!m_RuntimeScene || !m_SceneRenderer)

@@ -9,6 +9,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include <string>
 #include <vector>
 
 namespace Lux
@@ -47,4 +48,12 @@ namespace Lux
 	// Removes that offset from `pose`, so the bone stays at its start position and the motion can be applied
 	// to the entity instead.
 	void RemoveRootMotion(const Skeleton& skeleton, uint32_t bone, const glm::vec3& offset, LocalPose& pose);
+
+	// Per-bone weights for a layer: 1 on each named bone and everything below it, 0 elsewhere. No names (or none
+	// the skeleton has) means the whole skeleton, returned empty.
+	std::vector<float> MakeBoneMask(const Skeleton& skeleton, const std::vector<std::string>& bones);
+
+	// Puts `layer` on top of `base` with `weight`, bone by bone scaled by `mask` (empty: all bones). Without a
+	// reference the layer replaces the base; with one, the difference between layer and reference is added to it.
+	void ApplyPoseLayer(LocalPose& base, const LocalPose& layer, const LocalPose* reference, const std::vector<float>& mask, float weight);
 }

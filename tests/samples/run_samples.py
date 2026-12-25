@@ -4,11 +4,14 @@
 For Coin Run (3D), Pixel Hop (2D) and Sound Tour (3D sound): stage the zip layout (the Dist editor, Resources, DotNet, the Dist player), copy the sample to Samples/<name> as the zip
 ships it, build its scripts there (the project's own csproj finds ScriptCore and Coral in the install), open it and export it with the staged editor, then
 run the exported game with LUX_SAMPLE_AUTOPLAY=1: the game plays itself (its character walks and jumps through the same code a player uses) and logs
-`SAMPLE COMPLETE <name>` when it reaches its end. Windows and Linux. Needs a built Dist editor and Dist Lux-Runtime, the .NET SDK and a GPU with a desktop session.
+`SAMPLE COMPLETE <name>` when it reaches its end. Also prints how many pipelines were still created after the game window appeared, from a cold pipeline cache (first-use
+hitches). Windows and Linux. Needs a built Dist editor and Dist Lux-Runtime (or both Release, with --config release),
+the .NET SDK and a GPU with a desktop session.
 """
 import argparse
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -50,7 +53,7 @@ def export(install, project_file, scene, name, root, timeout):
 
 def play(package, executable, root, name, seconds):
     env = {k: v for k, v in os.environ.items() if not k.startswith("LUX_GOLDEN_")}
-    env.update(LUX_SAMPLE_AUTOPLAY="1", LUX_NO_WATCHDOG="1")
+    env.update(LUX_SAMPLE_AUTOPLAY="1", LUX_NO_WATCHDOG="1", LUX_USER_DATA_DIR=str(root / "player-user"))  # empty: a first launch
     elsewhere = root / "elsewhere"
     elsewhere.mkdir()
     shutil.rmtree(package / "Data/logs", ignore_errors=True)
@@ -65,7 +68,9 @@ def play(package, executable, root, name, seconds):
     rse.require(not failed, f"{name} gave up: {failed[0] if failed else ''}")
     done = [line for line in text.splitlines() if f"SAMPLE COMPLETE {name}" in line]
     rse.require(done, f"{name} never reported SAMPLE COMPLETE (exit {process.returncode})")
-    return done[-1].split("SAMPLE COMPLETE", 1)[1].strip()
+    rse.require("Game window shown" in text, f"{name} never showed its window")
+    late = len(re.findall("Creating (?:graphics|compute) pipeline", text.split("Game window shown", 1)[1]))
+    return f"{done[-1].split('SAMPLE COMPLETE', 1)[1].strip()}; {late} pipelines created after the window appeared"
 
 
 def main():
@@ -73,19 +78,20 @@ def main():
     parser.add_argument("--only", default="", help="one sample: CoinRun, PixelHop or SoundTour")
     parser.add_argument("--timeout", type=int, default=600)
     parser.add_argument("--keep", action="store_true")
+    parser.add_argument("--config", default="dist", choices=["release", "dist"], help="editor and player build to stage")
     args = parser.parse_args()
 
     root = Path(tempfile.mkdtemp(prefix="lux-samples-"))
     print("Working in", root, flush=True)
     try:
         install = root / "LuxEngine"
-        rse.stage_install(install, "dist", "dist")
+        rse.stage_install(install, args.config, args.config)
         for name, scene in SAMPLES.items():
             if args.only and args.only != name:
                 continue
             sample = install / "Samples" / name
             shutil.copytree(ROOT / "Editor/Samples" / name, sample, ignore=shutil.ignore_patterns("Binaries", "obj", "Cache"))
-            subprocess.run(["dotnet", "build", str(sample / "Assets/Scripts" / f"{name}.csproj"), "-c", "Dist", "--nologo", "-v:q"], check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["dotnet", "build", str(sample / "Assets/Scripts" / f"{name}.csproj"), "-c", args.config.capitalize(), "--nologo", "-v:q"], check=True, stdout=subprocess.DEVNULL)
             work = root / name
             work.mkdir()
             package, executable = export(install, sample / f"{name}.luxproj", scene, name, work, args.timeout)

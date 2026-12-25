@@ -24,7 +24,9 @@ Create elements from **Create UI** in the Scene Hierarchy's menu. Switch **Edit 
 
 ## While the game plays
 
-**Play** opens the Game View and brings it to the front; **Stop** returns to the Scene View. While the game runs:
+**Play** opens the Game View and brings it to the front; **Stop** returns to the Scene View. While playing or
+simulating, **Pause** (**F9**) freezes the game and **Step** (**F10**) advances one frame while paused.
+ While the game runs:
 
 - Scripts read the keyboard, mouse and gamepads as in the exported game (see [Input](../scripting/input)).
 - The game UI works with the mouse over the picture, and with the keyboard and a gamepad while the Game View has the focus (click it first); typing in the Inspector does not move a menu.

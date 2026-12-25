@@ -24,6 +24,8 @@ Click an object to select it; it is selected in the Scene Hierarchy as well. Dra
 
 ## Gizmos
 
+With several objects selected, the gizmo sits on the first one and the others follow it.
+
 | Key | Gizmo |
 |---|---|
 | **Q** | None |

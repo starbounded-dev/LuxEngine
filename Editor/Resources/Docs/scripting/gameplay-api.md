@@ -73,6 +73,15 @@ void OnCreate() => Persistent = true;          // this script and its entity sur
 void OnTriggerBegin(Entity other) => NextLevel.Load();
 ```
 
+### Loading screens
+
+The exported game keeps its splash image up until its shaders are ready and the first frames are drawn. A change of scene happens in one frame, and the last picture stays on screen while it loads, so for a long level show your loading canvas first and load a moment later:
+
+```csharp
+loadingCanvas.Active = true;
+Timer.After(0.1f, () => NextLevel.Load());
+```
+
 ## Timers and coroutines
 
 ```csharp
