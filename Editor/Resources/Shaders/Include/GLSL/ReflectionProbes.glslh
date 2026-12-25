@@ -1,0 +1,51 @@
+#ifndef LUX_REFLECTION_PROBES_GLSLH
+#define LUX_REFLECTION_PROBES_GLSLH
+
+// Baked, box-projected reflection probes. Include after Samplers.glslh. Every pass that evaluates or
+// removes environment lighting must weigh probes the same way (deferred, transparent, SSR).
+
+#define LUX_MAX_REFLECTION_PROBES 8 // MaxReflectionProbes in Renderer/SceneProbes.h
+
+// Header flag y: a probe is being captured, so surfaces must not receive the unoccluded sky.
+const uint LUX_PROBES_NO_SKY_LIGHT = 1u;
+
+// Mirrored by GPUReflectionProbe in Renderer/SceneProbes.h.
+struct GPUReflectionProbe
+{
+	mat4 WorldToBox;
+	vec4 HalfExtentsBlend; // xyz half size, w blend distance
+	vec4 CenterIntensity;  // xyz capture position, w intensity
+};
+
+// Probes are sorted smallest box first: an inner probe wins over the one around it.
+layout(std430, set = 2, binding = 75) readonly buffer ReflectionProbeList
+{
+	uvec4 u_ProbeHeader; // x count, y flags
+	GPUReflectionProbe u_Probes[];
+};
+
+layout(set = 1, binding = 84) uniform textureCube u_ProbeRadiance[LUX_MAX_REFLECTION_PROBES];
+layout(set = 1, binding = 85) uniform textureCube u_ProbeIrradiance[LUX_MAX_REFLECTION_PROBES];
+
+float LuxProbeWeight(uint index, vec3 worldPosition)
+{
+	const GPUReflectionProbe probe = u_Probes[index];
+	const vec3 inside = probe.HalfExtentsBlend.xyz - abs((probe.WorldToBox * vec4(worldPosition, 1.0)).xyz);
+	const float nearest = min(inside.x, min(inside.y, inside.z));
+	return nearest < 0.0 ? 0.0 : clamp(nearest / max(probe.HalfExtentsBlend.w, 1e-4), 0.0, 1.0);
+}
+
+// The direction to sample probe `index`'s cube in: where the ray from `worldPosition` leaves the box,
+// seen from the capture point.
+vec3 LuxProbeDirection(uint index, vec3 worldPosition, vec3 direction)
+{
+	const GPUReflectionProbe probe = u_Probes[index];
+	const vec3 origin = (probe.WorldToBox * vec4(worldPosition, 1.0)).xyz;
+	vec3 local = mat3(probe.WorldToBox) * direction;
+	local = mix(local, vec3(1e-6), lessThan(abs(local), vec3(1e-6)));
+	const vec3 toFaces = max((probe.HalfExtentsBlend.xyz - origin) / local, (-probe.HalfExtentsBlend.xyz - origin) / local);
+	const float distance = max(min(toFaces.x, min(toFaces.y, toFaces.z)), 0.0);
+	return worldPosition + direction * distance - probe.CenterIntensity.xyz;
+}
+
+#endif // LUX_REFLECTION_PROBES_GLSLH

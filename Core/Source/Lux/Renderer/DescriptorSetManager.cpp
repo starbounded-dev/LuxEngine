@@ -506,13 +506,13 @@ namespace Lux {
 		}
 	}
 
-	void DescriptorSetManager::SetInput(std::string_view name, Ref<TextureCube> textureCube)
+	void DescriptorSetManager::SetInput(std::string_view name, Ref<TextureCube> textureCube, uint32_t arrayIndex)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		const RenderInputDeclaration* decl = GetInputDeclaration(name);
 		if (decl)
 		{
-			InputResources.at(decl->Set).at(decl->Binding).Set(textureCube);
+			InputResources.at(decl->Set).at(decl->Binding).Set(textureCube, arrayIndex);
 			m_State = State::Pending;
 		}
 		else

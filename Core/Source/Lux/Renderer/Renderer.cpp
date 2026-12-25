@@ -1518,7 +1518,11 @@ namespace Lux {
 			return { Renderer::GetBlackCubeTexture(), Renderer::GetBlackCubeTexture() };
 		}
 
-		const uint32_t cubemapSize = Renderer::GetConfig().EnvironmentMapResolution;
+		// A panorama this small (a reflection probe bake is 1024x512) has no detail for a large cube, and a
+		// scene holds several. A multiple of 32 for the conversion's dispatch.
+		const uint32_t cubemapSize = envEquirect->GetWidth() <= 1024
+			? glm::min(Renderer::GetConfig().EnvironmentMapResolution, 256u)
+			: Renderer::GetConfig().EnvironmentMapResolution;
 
 		// Create cubemap textures
 		TextureSpecification cubemapSpec;

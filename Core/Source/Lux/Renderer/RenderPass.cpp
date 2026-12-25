@@ -92,10 +92,10 @@ namespace Lux {
 		m_DescriptorSetManager.SetInput(name, texture, arrayIndex);
 	}
 
-	void RenderPass::SetInput(std::string_view name, Ref<TextureCube> textureCube)
+	void RenderPass::SetInput(std::string_view name, Ref<TextureCube> textureCube, uint32_t arrayIndex)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
-		m_DescriptorSetManager.SetInput(name, textureCube);
+		m_DescriptorSetManager.SetInput(name, textureCube, arrayIndex);
 	}
 
 	void RenderPass::SetInput(std::string_view name, Ref<Image2D> image)

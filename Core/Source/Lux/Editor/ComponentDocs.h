@@ -36,6 +36,8 @@ namespace Lux {
 	LUX_COMPONENT_DOC_TOPIC(SpotLightComponent, "components/lights", "Lights")
 	LUX_COMPONENT_DOC_TOPIC(AreaLightComponent, "components/lights", "Lights")
 	LUX_COMPONENT_DOC_TOPIC(SkyLightComponent, "components/lights", "Lights")
+	LUX_COMPONENT_DOC_TOPIC(ReflectionProbeComponent, "components/probes-and-decals", "Reflection Probes and Decals")
+	LUX_COMPONENT_DOC_TOPIC(DecalComponent, "components/probes-and-decals", "Reflection Probes and Decals")
 	LUX_COMPONENT_DOC_TOPIC(RigidBodyComponent, "components/physics", "Physics")
 	LUX_COMPONENT_DOC_TOPIC(CharacterControllerComponent, "components/physics", "Physics")
 	LUX_COMPONENT_DOC_TOPIC(BoxColliderComponent, "components/physics", "Physics")

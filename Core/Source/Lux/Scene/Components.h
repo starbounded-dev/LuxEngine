@@ -1038,6 +1038,36 @@ namespace Lux {
 		AreaLightComponent(const AreaLightComponent&) = default;
 	};
 
+	// A box that reflects (and lights) what is inside it from a baked cubemap instead of the sky.
+	// The box is centred on the entity, turns with it and ignores its scale; the capture is taken at its centre.
+	struct ReflectionProbeComponent
+	{
+		bool Enabled = true;
+		glm::vec3 Size = { 10.0f, 4.0f, 10.0f }; // metres
+		float BlendDistance = 0.5f;              // metres inside the box over which it fades in
+		float Intensity = 1.0f;
+		AssetHandle BakedEnvironment = 0;        // written by the editor's Bake button
+
+		ReflectionProbeComponent() = default;
+		ReflectionProbeComponent(const ReflectionProbeComponent&) = default;
+	};
+
+	// Projects a material onto the opaque surfaces inside a box, along the entity's -Z.
+	struct DecalComponent
+	{
+		bool Enabled = true;
+		AssetHandle Material = 0;
+		glm::vec3 Size = { 1.0f, 1.0f, 0.5f }; // metres: width, height, depth; multiplied by the entity's scale
+		float Opacity = 1.0f;
+		float NormalStrength = 1.0f; // 0 keeps the surface's normal
+		bool AffectSurface = true;   // also replace roughness and metalness
+		float AngleLimit = 70.0f;    // degrees: surfaces turned further from the projector are left alone
+		int32_t SortOrder = 0;       // higher draws on top
+
+		DecalComponent() = default;
+		DecalComponent(const DecalComponent&) = default;
+	};
+
 	struct SkyLightComponent
 	{
 		bool Enabled = true; // false: the scene falls back to the default environment
@@ -1089,7 +1119,7 @@ namespace Lux {
 		SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent,
 		TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 		MeshComponent, MeshTagComponent, PrefabComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent,
+		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent,
 		AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent,
 		FolderComponent>;
 

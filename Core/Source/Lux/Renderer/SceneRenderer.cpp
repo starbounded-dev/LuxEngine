@@ -1535,6 +1535,7 @@ namespace Lux {
 
 			spec.DebugName = "GPUMaterials";
 			m_SBSGPUMaterials = StorageBufferSet::Create(spec, sizeof(GPUMaterialData) * 1024);
+			CreateProbeAndDecalBuffers();
 			StorageBufferSpecification feedbackSpec;
 			feedbackSpec.DebugName = "VirtualTextureFeedback";
 			m_SBSVirtualTextureFeedback = StorageBufferSet::Create(feedbackSpec, sizeof(uint32_t));
@@ -2243,6 +2244,7 @@ namespace Lux {
 			m_GeometryPass = RenderPass::Create(rpSpec);
 			m_GeometryPass->SetOptionalInput("SceneData", m_UBSScene);
 			BindSceneRenderPassInputs(m_GeometryPass, PassInputCamera | PassInputRenderer | PassInputMaterialScene);
+			SetRenderPassInputIfValid(m_GeometryPass, "DecalList", m_SBSDecals);
 			{
 				// Baked indirect diffuse inputs: zeroed (no lightmap) until a lightmap is set; never null, so the pass validates.
 				StorageBufferSpecification lightmapSpec;
@@ -2283,6 +2285,7 @@ namespace Lux {
 				m_GeometryMeshletPass = RenderPass::Create(meshletPassSpec);
 				m_GeometryMeshletPass->SetOptionalInput("SceneData", m_UBSScene);
 				BindSceneRenderPassInputs(m_GeometryMeshletPass, PassInputCamera | PassInputRenderer | PassInputMaterialScene);
+				SetRenderPassInputIfValid(m_GeometryMeshletPass, "DecalList", m_SBSDecals);
 				SetRenderPassInputIfValid(m_GeometryMeshletPass, "GIProbes", m_GIProbes);
 				SetRenderPassInputIfValid(m_GeometryMeshletPass, "LightmapRects", m_LightmapRects);
 				SetRenderPassInputIfValid(m_GeometryMeshletPass, "LightmapAtlas", m_LightmapAtlas);
@@ -2386,6 +2389,7 @@ namespace Lux {
 			m_GeometryPassTransparent->SetInput("AreaLightData", m_UBSAreaLights);
 			m_GeometryPassTransparent->SetInput("u_LTCMatrixTexture", Renderer::GetLTCMatrixTexture());
 			m_GeometryPassTransparent->SetInput("u_LTCAmplitudeTexture", Renderer::GetLTCAmplitudeTexture());
+			BindProbeInputs(m_GeometryPassTransparent);
 			LUX_CORE_VERIFY(m_GeometryPassTransparent->Validate());
 			m_GeometryPassTransparent->Bake();
 
@@ -2446,6 +2450,7 @@ namespace Lux {
 			m_DeferredLightingPass->SetInput("u_RTShadowMask", Renderer::GetWhiteTexture()); // the ray-traced directional shadow mask while that option is on
 			m_DeferredLightingPass->SetInput("r_PointSampler", Renderer::GetPointSampler());
 			m_DeferredLightingPass->SetInput("r_LinearSampler", Renderer::GetClampSampler());
+			BindProbeInputs(m_DeferredLightingPass);
 			LUX_CORE_VERIFY(m_DeferredLightingPass->Validate());
 			m_DeferredLightingPass->Bake();
 			m_DeferredLightingMaterial = Material::Create(deferredPipelineSpec.Shader, "DeferredLighting");
@@ -2761,6 +2766,7 @@ namespace Lux {
 			m_SSRPass->SetInput("r_DefaultSampler", Renderer::GetDefaultSampler());
 			m_SSRPass->SetInput("r_PointSampler", Renderer::GetPointSampler());
 			m_SSRPass->SetInput("r_LinearSampler", Renderer::GetClampSampler());
+			BindProbeInputs(m_SSRPass);
 			LUX_CORE_VERIFY(m_SSRPass->Validate());
 			m_SSRPass->Bake();
 
@@ -9245,6 +9251,7 @@ namespace Lux {
 		}
 
 		BuildMergedDraws();
+		UploadProbesAndDecals();
 
 		m_UploadCommandBuffer->End();
 		m_UploadCommandBuffer->Submit();

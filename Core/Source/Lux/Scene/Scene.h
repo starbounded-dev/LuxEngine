@@ -48,6 +48,7 @@ namespace Lux {
 	class PhysicsScene;
 	class RenderScene;
 	class SceneRenderer;
+	struct SceneRendererCamera;
 	class AudioEventInstance;
 	class Mesh;
 	class StaticMesh;
@@ -544,6 +545,14 @@ namespace Lux {
 		AudioSurfaceSounds GetSurfaceSounds(Entity entity, AcousticMaterial& material) const;
 		void CaptureAcousticMaterialDebug(FrameRenderPacket& packet) const;
 		bool ResolveMeshColliderDebug(Entity entity, const MeshColliderComponent& collider, Ref<StaticMesh>& staticMesh, Ref<MeshSource>& meshSource, glm::mat4& transform) const;
+	public:
+		// One view of the 3D scene for a reflection probe capture: meshes, lights and sky only. It keeps
+		// its own render-scene mirror, so the viewport's change tracking is left alone.
+		void RenderProbeView(Ref<SceneRenderer> renderer, const SceneRendererCamera& camera);
+	private:
+		Ref<::Lux::RenderScene> m_ProbeRenderScene;
+		// Hands the render scene this frame's reflection probes and decals.
+		void SyncProbesAndDecals(::Lux::RenderScene& renderScene) const;
 		Ref<::Lux::RenderScene> SyncRenderSceneMirror(Ref<::Lux::RenderScene>& renderScene, const std::function<bool(Entity)>& isSelected) const;
 		// One entity's prefab-tracked components, Active flag and script fields, with no parent or
 		// PrefabComponent; `uuid` 0 makes a new one.

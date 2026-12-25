@@ -1,0 +1,94 @@
+#ifndef LUX_DECALS_GLSLH
+#define LUX_DECALS_GLSLH
+
+// Decals: materials projected onto opaque surfaces while the G-buffer is written. Include after
+// MaterialScene.glslh, MaterialMapping.glslh and Samplers.glslh.
+
+// Mirrored by GPUDecal in Renderer/SceneProbes.h.
+struct GPUDecal
+{
+	mat4 WorldToDecal; // to a unit box, -0.5..0.5
+	vec4 AxisX;        // xyz tangent, w opacity
+	vec4 AxisY;        // xyz bitangent, w cosine of the angle limit
+	vec4 AxisZ;        // xyz toward the projector, w normal strength
+	uvec4 Material;    // x GPU material row, y 1 = affects roughness/metalness
+};
+
+layout(std430, set = 2, binding = 74) readonly buffer DecalList
+{
+	uvec4 u_DecalHeader; // x count
+	GPUDecal u_Decals[];
+};
+
+// Explicit gradients: the sample is taken inside a branch that differs between neighbouring pixels.
+vec4 LuxSampleDecalTexture(uint textureIndex, vec2 uv, vec2 dx, vec2 dy, float mipBias)
+{
+	uint index = IsGPUTextureIndexValid(textureIndex) ? textureIndex : 0u;
+	if (LuxIsVirtualTexture(index))
+		return SampleMaterialSceneTexture(index, uv, mipBias);
+	float bias = exp2(mipBias);
+	return textureGrad(sampler2D(u_GPUMaterialTextures[nonuniformEXT(index)], r_MaterialSampler), uv, dx * bias, dy * bias);
+}
+
+// `geometryNormal` decides where a decal lands; `normal` is the shading normal it may bend.
+void LuxApplyDecals(vec3 worldPosition, vec3 geometryNormal, float mipBias, inout vec3 baseColor, inout float metalness,
+	inout float roughness, inout vec3 normal, inout vec3 emissive)
+{
+	const uint count = u_DecalHeader.x;
+	if (count == 0u)
+		return;
+
+	const vec3 positionDx = dFdx(worldPosition);
+	const vec3 positionDy = dFdy(worldPosition);
+	for (uint i = 0u; i < count; i++)
+	{
+		const GPUDecal decal = u_Decals[i];
+		const vec3 local = (decal.WorldToDecal * vec4(worldPosition, 1.0)).xyz;
+		if (any(greaterThan(abs(local), vec3(0.5))))
+			continue;
+		const float facing = dot(geometryNormal, decal.AxisZ.xyz);
+		const float angleFade = smoothstep(decal.AxisY.w, mix(decal.AxisY.w, 1.0, 0.15), facing);
+		if (angleFade <= 0.0)
+			continue;
+
+		const GPUMaterial material = r_GPUMaterials.Materials[decal.Material.x];
+		const vec2 uv = GetGPUMaterialUV(material, local.xy + 0.5);
+		const vec2 dx = GetGPUMaterialUV(material, local.xy + 0.5 + (decal.WorldToDecal * vec4(positionDx, 0.0)).xy) - uv;
+		const vec2 dy = GetGPUMaterialUV(material, local.xy + 0.5 + (decal.WorldToDecal * vec4(positionDy, 0.0)).xy) - uv;
+
+		const vec4 albedo = LuxSampleDecalTexture(material.TextureIndices.x, uv, dx, dy, mipBias);
+		// Soft only at the far ends of the box, so a decal does not stop with a hard line there.
+		const float depthFade = 1.0 - smoothstep(0.4, 0.5, abs(local.z));
+		const float alpha = clamp(albedo.a * GetGPUMaterialOpacity(material, 1.0) * decal.AxisX.w * angleFade * depthFade, 0.0, 1.0);
+		if (alpha <= 0.0)
+			continue;
+
+		baseColor = mix(baseColor, albedo.rgb * GetGPUMaterialBaseColor(material, vec3(1.0)), alpha);
+
+		if (decal.Material.y != 0u)
+		{
+			const uint channels = material.ExtraTextureIndices.w;
+			const float m = SelectGPUMaterialChannel(LuxSampleDecalTexture(material.TextureIndices.z, uv, dx, dy, mipBias), channels, GPU_MATERIAL_CHANNEL_SHIFT_METALNESS)
+				* GetGPUMaterialMetalness(material, 0.0);
+			const float r = SelectGPUMaterialChannel(LuxSampleDecalTexture(material.TextureIndices.w, uv, dx, dy, mipBias), channels, GPU_MATERIAL_CHANNEL_SHIFT_ROUGHNESS)
+				* GetGPUMaterialRoughness(material, 0.5);
+			metalness = mix(metalness, clamp(m, 0.0, 1.0), alpha);
+			roughness = mix(roughness, clamp(r, 0.05, 1.0), alpha);
+		}
+
+		if (GetGPUMaterialUsesNormalMap(material, false) && decal.AxisZ.w > 0.0)
+		{
+			const mat3 frame = mat3(decal.AxisX.xyz, decal.AxisY.xyz, decal.AxisZ.xyz);
+			const vec3 mapped = LuxApplyNormalMap(normal, frame, LuxSampleDecalTexture(material.TextureIndices.y, uv, dx, dy, mipBias).rgb,
+				material.Surface.y * decal.AxisZ.w);
+			normal = normalize(mix(normal, mapped, alpha));
+		}
+
+		vec3 decalEmissive = GetGPUMaterialEmissive(material);
+		if (HasGPUMaterialFlag(material.Metadata.x, GPU_MATERIAL_FLAG_HAS_EMISSIVE_TEXTURE))
+			decalEmissive *= LuxSampleDecalTexture(material.ExtraTextureIndices.x, uv, dx, dy, mipBias).rgb;
+		emissive = mix(emissive, decalEmissive, alpha);
+	}
+}
+
+#endif // LUX_DECALS_GLSLH

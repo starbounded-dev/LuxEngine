@@ -5,6 +5,7 @@
 #include <MaterialMapping.glslh>
 #include <MaterialGraph.glslh>
 #include <LuxGBuffer.glslh>
+#include <Decals.glslh>
 
 struct VertexOutput
 {
@@ -282,6 +283,8 @@ void main()
 			discard;
 	}
 #endif
+
+	LuxApplyDecals(Input.WorldPosition, normalize(vertexNormal), materialMipBias, baseColor, metalness, roughness, worldNormal, emissive);
 
 	// Baked indirect diffuse: the lightmap's incident radiance, reflected by the diffuse albedo.
 	emissive += (SampleLightmap(InputObjectIndex, InputTexCoord1) + SampleGIProbes(Input.WorldPosition, worldNormal)) * baseColor * (1.0 - metalness);

@@ -48,6 +48,12 @@ namespace Lux {
 		void SetOpenSoundCallback(std::function<void(AssetHandle)> callback) { m_OpenSoundCallback = std::move(callback); }
 		// Invoked by the Tilemap's Open Tile Palette button.
 		void SetOpenTilePaletteCallback(std::function<void()> callback) { m_OpenTilePaletteCallback = std::move(callback); }
+		// The Reflection Probe's Bake button; `isBaking` greys it out while a bake runs.
+		void SetBakeProbesCallback(std::function<void(const std::vector<UUID>&)> bake, std::function<bool()> isBaking)
+		{
+			m_BakeProbesCallback = std::move(bake);
+			m_IsBakingProbesCallback = std::move(isBaking);
+		}
 		// Invoked by the Particle System's Open Particle Editor button.
 		void SetOpenParticleEditorCallback(std::function<void()> callback) { m_OpenParticleEditorCallback = std::move(callback); }
 	private:
@@ -86,6 +92,8 @@ namespace Lux {
 		std::function<void(AssetHandle)> m_OpenSoundCallback;
 		std::function<void()> m_OpenTilePaletteCallback;
 		std::function<void()> m_OpenParticleEditorCallback;
+		std::function<void(const std::vector<UUID>&)> m_BakeProbesCallback;
+		std::function<bool()> m_IsBakingProbesCallback;
 		// A material whose graph parameter was edited here: saved once no widget is active.
 		AssetHandle m_PendingMaterialSave = 0;
 

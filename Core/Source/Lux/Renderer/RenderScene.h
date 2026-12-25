@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "Lux/Renderer/SceneProbes.h"
 #include "Lux/Asset/Asset.h"
 #include "Lux/Core/Math/Sphere.h"
 #include "Lux/Renderer/GPUScene.h"
@@ -119,6 +120,13 @@ namespace Lux {
 		MaterialScene& GetMaterialScene() { return m_MaterialScene; }
 		const TextureScene& GetTextureScene() const { return m_TextureScene; }
 		TextureScene& GetTextureScene() { return m_TextureScene; }
+		// This frame's probes and decals, between BeginSync and EndSync. Decals keep a reference on
+		// their material rows until the next call replaces them.
+		void SetReflectionProbes(std::vector<SceneReflectionProbe> probes) { m_ReflectionProbes = std::move(probes); }
+		void SetDecals(std::vector<SceneDecal> decals);
+		const std::vector<SceneReflectionProbe>& GetReflectionProbes() const { return m_ReflectionProbes; }
+		// In draw order.
+		const std::vector<SceneDecal>& GetDecals() const { return m_Decals; }
 		const RenderSceneSyncStats& GetLastSyncStats() const { return m_LastSyncStats; }
 		size_t GetStaticMeshProxyCount() const { return m_StaticMeshProxiesByEntity.size(); }
 		size_t GetVisibleStaticMeshProxyCount() const { return m_StaticMeshProxies.size(); }
@@ -174,6 +182,8 @@ namespace Lux {
 		std::vector<RenderPrimitiveID> m_ChangedPrimitives;
 		std::vector<RenderPrimitiveID> m_RemovedPrimitives;
 		std::vector<RenderMaterialID> m_MaterialReleaseScratch;
+		std::vector<SceneReflectionProbe> m_ReflectionProbes;
+		std::vector<SceneDecal> m_Decals;
 
 		// This frame's and last frame's records, in sync order. Last frame's proxies were all synced,
 		// so EndSync kept them and the Proxy pointers are valid.

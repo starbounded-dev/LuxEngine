@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "Lux/Renderer/SceneProbes.h"
 #include "Lux/Core/Base.h"
 #include "Lux/Renderer/Camera.h"
 #include "Lux/Renderer/RenderCommandBuffer.h"
@@ -258,6 +259,8 @@ namespace Lux {
 	// The ray tracing options that belong to the scene are inherited from SceneRayTracingSettings (Scene/Scene.h).
 	struct SceneRendererOptions : SceneRayTracingSettings
 	{
+		// Set on the renderer capturing a reflection probe's first bounce: no probes, and surfaces get no sky light.
+		bool ProbeCaptureFirstBounce = false;
 		uint32_t TextureStreamingBudgetMiB = 64;
 		enum class RenderResolutionScaleMode : uint32_t
 		{
@@ -980,6 +983,8 @@ namespace Lux {
 		// ── Settings ─────────────────────────────────────────────────────────
 
 		SceneRendererOptions& GetOptions() { return m_Options; }
+		// The lit scene before tone mapping and post-processing (probe capture reads it back).
+		Ref<Image2D> GetHDRSceneColor() const { return GetSceneColorOutput(); }
 		// True only when the SMAA passes exist *and* the reference lookup textures were
 		// vendored. Everything SMAA-related is gated on this, so a missing AreaTex/SearchTex
 		// degrades to "no antialiasing" rather than a wrong image or a failed validate. Public
@@ -2008,6 +2013,22 @@ namespace Lux {
 		Ref<StorageBufferSet> m_SBSVisibleObjectIndexes;
 		Ref<StorageBufferSet> m_SBSGPUSceneInstances;
 		Ref<StorageBufferSet> m_SBSGPUMaterials;
+		// Reflection probes and decals (SceneRendererProbes.cpp).
+		Ref<StorageBufferSet> m_SBSReflectionProbes;
+		Ref<StorageBufferSet> m_SBSDecals;
+		void CreateProbeAndDecalBuffers();
+		// Empty slots until a frame's probes are known; every probe pass needs them before Validate.
+		template<typename TPass>
+		void BindProbeInputs(Ref<TPass> pass)
+		{
+			pass->SetInput("ReflectionProbeList", m_SBSReflectionProbes);
+			for (uint32_t i = 0; i < MaxReflectionProbes; i++)
+			{
+				pass->SetInput("u_ProbeRadiance", Renderer::GetBlackCubeTexture(), i);
+				pass->SetInput("u_ProbeIrradiance", Renderer::GetBlackCubeTexture(), i);
+			}
+		}
+		void UploadProbesAndDecals();
 		Ref<StorageBufferSet> m_SBSMeshCullDrawData;
 		Ref<StorageBufferSet> m_SBSIndirectDrawCommands;
 		Ref<StorageBufferSet> m_SBSClusterAABBs; // per-cluster view-space AABB grid

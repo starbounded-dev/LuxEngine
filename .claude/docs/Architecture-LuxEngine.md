@@ -257,6 +257,10 @@ before the next recorded draw under either policy. Resource frees use the same e
 
 Three layers (`Renderer` facade → `SceneRenderer` → `Renderer2D`/`DebugRenderer`) over NRI/Vulkan.
 
+**Reflection probes and decals** travel inside the `RenderScene`, not the frame packet:
+`Scene::SyncProbesAndDecals` fills it in both render-scene mirrors (and `Scene::RenderProbeView`'s own
+mirror for probe bakes), and `SceneRenderer` uploads them per frame. See `Rendering.md`.
+
 **Opt-in ray tracing (`Renderer/RayTracing/`, `Renderer/Lightmaps/`).** The raster renderer is the default and every ray-traced
 feature is an option that costs nothing while off. `RHIDevice::SupportsRayQuery()` gates it; `RHIAccelerationStructure` is a new
 descriptor input type. `SceneRenderer` gathers one immutable geometry snapshot per ray-traced frame on main and retains it

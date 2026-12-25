@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "Tools/ReflectionProbeBaker.h"
 #include "Lux.h"
 
 #include "Lux/Project/Project.h"
@@ -274,6 +275,7 @@ namespace Lux
 
 		Ref<Viewport> m_EditorViewport;
 		Ref<SceneRenderer> m_SceneRenderer;
+		ReflectionProbeBaker m_ProbeBaker;
 		// Renderer regression capture; null unless LUX_GOLDEN_DIR is set.
 		Scope<GoldenCapture> m_GoldenCapture;
 		// LUX_PLAY_SELFTEST=<frames> (tests/play/run_play.py): Play the start scene that many

@@ -1322,6 +1322,22 @@ otherwise; the graph's structure hash follows the node. Things that are easy to 
 - **Particle graph.** Motion and look programs travel in the GPU header and are interpreted by
   `ParticleGraph.glslh` (keep in step with `Particles::Run`).
 
+## Reflection probes and decals
+
+`Scene::SyncProbesAndDecals` hands both to the `RenderScene` (both mirrors: viewport and runtime);
+`SceneRenderer::UploadProbesAndDecals` (`SceneRendererProbes.cpp`) uploads them every frame.
+
+- **Decals** are not a pass: `LuxApplyDecals` (`Decals.glslh`) edits the surface inside the G-buffer
+  fragment shader before encoding, from `DecalList` (set 2, binding 74) and the decal's GPU material row.
+  Transparents and the path tracer do not see them.
+- **Probes** replace the sky's IBL inside their box: `LuxApplyReflectionProbes`
+  (`ReflectionProbeLighting.glslh`) in deferred and transparent; `SSR.glsl` removes the environment it
+  replaces with the **same blend**, so change both together. `ReflectionProbeList` is set 2, binding 75;
+  the cube arrays are set 1, bindings 84 and 85. Ray-traced reflections ignore probes.
+- **Baking** (`ReflectionProbeBaker`, editor) renders six faces with its own `SceneRenderer`, one per
+  frame, into an equirectangular `.hdr` that loads as an ordinary environment map (a panorama up to
+  1024 wide gets a 256 cube). Bounce 1 runs with `ProbeCaptureFirstBounce`: no probes, no sky on surfaces.
+
 ## Optional GPU paths
 
 Project settings, all off by default; the panel is Scene Renderer, "Quality / Performance".
