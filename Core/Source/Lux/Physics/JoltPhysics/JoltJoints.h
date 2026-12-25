@@ -30,6 +30,8 @@ namespace Lux {
 		void RemoveBody(JPH::BodyID body);
 		// After an entity's body is created: joints of that entity that could not be made get another try.
 		void RetryFailed(UUID entity);
+		// Jolt constraints keep centre-of-mass relative points, so a swapped body shape has to be reported.
+		void NotifyShapeChanged(JPH::BodyID body, JPH::Vec3Arg deltaCOM);
 		void Clear();
 
 	private:

@@ -1172,7 +1172,12 @@ namespace Lux {
 			return;
 
 		JPH::BodyInterface& bodyInterface = m_Impl->System.GetBodyInterface();
+		const JPH::Vec3 oldCentre = bodyInterface.GetShape(it->second.BodyID)->GetCenterOfMass();
 		bodyInterface.SetShape(it->second.BodyID, shape, false, JPH::EActivation::Activate);
+		const JPH::Vec3 deltaCentre = shape->GetCenterOfMass() - oldCentre;
+		m_Impl->Joints.NotifyShapeChanged(it->second.BodyID, deltaCentre);
+		if (it->second.AxisLockConstraint)
+			it->second.AxisLockConstraint->NotifyShapeChanged(it->second.BodyID, deltaCentre);
 		bodyInterface.SetFriction(it->second.BodyID, material.Friction);
 		bodyInterface.SetRestitution(it->second.BodyID, material.Restitution);
 	}

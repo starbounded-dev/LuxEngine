@@ -271,6 +271,13 @@ namespace Lux {
 		}
 	}
 
+	void JoltJoints::NotifyShapeChanged(JPH::BodyID body, JPH::Vec3Arg deltaCOM)
+	{
+		for (auto& [id, joint] : m_Joints)
+			if (joint.Constraint && (joint.Body == body || joint.Connected == body))
+				joint.Constraint->NotifyShapeChanged(body, deltaCOM);
+	}
+
 	void JoltJoints::RetryFailed(UUID entity)
 	{
 		std::erase_if(m_Joints, [entity](const auto& entry)

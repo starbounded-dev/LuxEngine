@@ -276,8 +276,7 @@ Dependencies are declared in one place, [`Dependencies.lua`](Dependencies.lua).
 
 The next release is **2027.1**. The main work before it:
 
-- Finish the C# scripting API, with input actions and save games
-- A new terrain system and a real 2D toolset
+- Try the new features by hand and on Linux
 - Exported games: icon and splash screen on Linux, better protection
 - Windows packaging, asset streaming, and testing on AMD and Intel GPUs
 
