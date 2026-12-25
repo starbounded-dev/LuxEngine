@@ -7,6 +7,8 @@
 #include "Lux/Localization/Localization.h"
 #include "Lux/Asset/AssetImporter.h"
 #include "Lux/Asset/AssetManager.h"
+#include "Lux/Asset/TextureSerializer.h"
+#include "Lux/Renderer/MaterialAsset.h"
 #include "Lux/Audio/Sound.h"
 #include "Lux/Audio/SoundBank.h"
 #include "Lux/Core/Platform.h"
@@ -207,6 +209,46 @@ namespace Lux
 		return assetInfo ? (AssetType)assetInfo->Type : AssetType::None;
 	}
 
+	namespace
+	{
+		// Which of the export's textures its materials sample, and how (TextureImportCompression::Auto).
+		std::unordered_map<AssetHandle, TexturePackUsage> CollectTextureUsage(const std::unordered_set<AssetHandle>& assets)
+		{
+			std::unordered_map<AssetHandle, TexturePackUsage> usage;
+			const auto use = [&](AssetHandle texture, TexturePackUsage how)
+			{
+				if (!texture)
+					return;
+				const auto [it, added] = usage.try_emplace(texture, how);
+				if (!added && it->second != how)
+					it->second = TexturePackUsage::Keep;
+			};
+
+			for (AssetHandle handle : assets)
+			{
+				if (AssetManager::GetAssetType(handle) != AssetType::Material)
+					continue;
+				Ref<MaterialAsset> material = AssetManager::GetAsset<MaterialAsset>(handle);
+				if (!material)
+					continue;
+
+				const MaterialSurfaceParameters surface = material->GetSurfaceParameters();
+				use(material->GetAlbedoMapHandle(), surface.AlphaMode == MaterialAlphaMode::Cutout ? TexturePackUsage::Keep : TexturePackUsage::Color);
+				use(surface.EmissiveMap, TexturePackUsage::Color);
+				use(surface.DetailAlbedoMap, TexturePackUsage::Color);
+				use(material->GetNormalMapHandle(), TexturePackUsage::Normal);
+				use(surface.DetailNormalMap, TexturePackUsage::Normal);
+				use(material->GetMetalnessMapHandle(), TexturePackUsage::Data);
+				use(material->GetRoughnessMapHandle(), TexturePackUsage::Data);
+				use(surface.OcclusionMap, TexturePackUsage::Data);
+				use(surface.HeightMap, TexturePackUsage::Data);
+				use(surface.DetailMaskMap, TexturePackUsage::Data);
+				use(surface.DiffuseTransmissionMap, TexturePackUsage::Data);
+			}
+			return usage;
+		}
+	}
+
 	Ref<AssetPack> AssetPack::CreateFromActiveProject(std::atomic<float>& progress)
 	{
 		AssetPackFile assetPackFile;
@@ -314,6 +356,7 @@ namespace Lux
 		}
 		if (packKey)
 			Obfuscation::SetActiveKey(*packKey); // the pack is read back below
+		TextureSerializer::SetPackUsage(CollectTextureUsage(fullAssetList));
 		if (!AssetPackSerializer::Serialize(packPath, assetPackFile, appBinary, progress, packKey ? &*packKey : nullptr))
 			return nullptr;
 		progress = 1.0f;

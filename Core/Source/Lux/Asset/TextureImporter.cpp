@@ -136,9 +136,6 @@ namespace Lux {
 				return ddsBuffer;
 		}
 
-		if (settings.Compression != TextureCompressionFormat::None)
-			LUX_CORE_WARN("Texture compression {} requested for '{}'. GPU BC formats are supported, but the editor BC encoder is not wired yet. Loading source pixels for now.", CompressionFormatToString(settings.Compression), path.string());
-
 		return ToBufferFromFile(path, outFormat, outWidth, outHeight, settings.FlipVertically);
 	}
 
@@ -198,9 +195,6 @@ namespace Lux {
 
 	Buffer TextureImporter::ToBufferFromMemory(Buffer buffer, ImageFormat& outFormat, uint32_t& outWidth, uint32_t& outHeight, const TextureImportSettings& settings)
 	{
-		if (settings.Compression != TextureCompressionFormat::None)
-			LUX_CORE_WARN("Texture compression {} requested from memory. GPU BC formats are supported, but the editor BC encoder is not wired yet. Loading source pixels for now.", CompressionFormatToString(settings.Compression));
-
 		return ToBufferFromMemory(buffer, outFormat, outWidth, outHeight, settings.FlipVertically);
 	}
 
@@ -264,10 +258,8 @@ namespace Lux {
 
 	bool TextureImporter::CanEncodeBlockCompression(TextureCompressionFormat compression)
 	{
-		if (compression == TextureCompressionFormat::None)
-			return true;
-
-		return false;
+		return compression == TextureCompressionFormat::None || compression == TextureCompressionFormat::BC5
+			|| compression == TextureCompressionFormat::BC7;
 	}
 
 	ImageFormat TextureImporter::CompressionToImageFormat(TextureCompressionFormat compression, bool srgb)

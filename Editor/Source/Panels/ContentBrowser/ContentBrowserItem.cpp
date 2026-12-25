@@ -384,6 +384,72 @@ namespace Lux {
 			}
 		}
 
+		// Changes apply at once: the registry is saved and the asset re-imported.
+		if (m_Type == ItemType::Asset && AssetManager::GetAssetType(m_ID) == AssetType::Texture)
+		{
+			auto manager = Project::GetEditorAssetManager();
+			const AssetMetadata metadata = manager->GetMetadata(m_ID);
+			if (ImGui::BeginMenu("Import Settings", metadata.Status != AssetStatus::Loading))
+			{
+				TextureImportOptions options = metadata.TextureImport;
+				const auto choose = [](const char* label, auto& value, auto choice)
+				{
+					if (ImGui::MenuItem(label, nullptr, value == choice))
+						value = choice;
+				};
+
+				ImGui::SeparatorText("Compression");
+				choose("Automatic", options.Compression, TextureImportCompression::Auto);
+				ImGui::SetItemTooltip("Material textures are compressed in exported games. The editor uses the source pixels.");
+				choose("None", options.Compression, TextureImportCompression::None);
+				choose("BC7", options.Compression, TextureImportCompression::BC7);
+				choose("BC5 (normal map)", options.Compression, TextureImportCompression::BC5);
+
+				ImGui::SeparatorText("Colour space");
+				choose("From the material slot", options.ColorSpace, TextureImportColorSpace::Auto);
+				choose("sRGB", options.ColorSpace, TextureImportColorSpace::SRGB);
+				choose("Linear", options.ColorSpace, TextureImportColorSpace::Linear);
+
+				ImGui::SeparatorText("Sampling");
+				if (ImGui::MenuItem("Point Filter (sprites and UI)", nullptr, options.PointFilter))
+					options.PointFilter = !options.PointFilter;
+				if (ImGui::BeginMenu("Max Size"))
+				{
+					choose("Source", options.MaxSize, 0u);
+					for (uint32_t size = 4096; size >= 128; size /= 2)
+						choose(std::to_string(size).c_str(), options.MaxSize, size);
+					ImGui::EndMenu();
+				}
+
+				if (options != metadata.TextureImport && !manager->SetImportOptions(m_ID, options))
+					LUX_CORE_ERROR_TAG("Editor", "Could not change the import settings of '{}'", metadata.FilePath.generic_string());
+				ImGui::EndMenu();
+			}
+		}
+
+		if (m_Type == ItemType::Asset && AssetManager::GetAssetType(m_ID) == AssetType::MeshSource)
+		{
+			auto manager = Project::GetEditorAssetManager();
+			const AssetMetadata metadata = manager->GetMetadata(m_ID);
+			if (ImGui::BeginMenu("Import Settings", metadata.Status != AssetStatus::Loading))
+			{
+				MeshImportOptions options = metadata.MeshImport;
+				if (ImGui::MenuItem("Source Z Is Up", nullptr, options.ZUp))
+					options.ZUp = !options.ZUp;
+
+				float scale = options.Scale;
+				ImGui::SetNextItemWidth(120.0f);
+				ImGui::InputFloat("Scale", &scale, 0.0f, 0.0f, "%g");
+				if (ImGui::IsItemDeactivatedAfterEdit() && scale > 0.0f && std::isfinite(scale))
+					options.Scale = scale;
+				ImGui::SetItemTooltip("Re-extract skeletons and clips of a rigged model after changing these.");
+
+				if (options != metadata.MeshImport && !manager->SetImportOptions(m_ID, options))
+					LUX_CORE_ERROR_TAG("Editor", "Could not change the import settings of '{}'", metadata.FilePath.generic_string());
+				ImGui::EndMenu();
+			}
+		}
+
 		if (context->GetSelectionCount() == 1 && ImGui::MenuItem("Rename"))
 			actionResult.Set(ContentBrowserAction::StartRenaming, true);
 

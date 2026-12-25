@@ -24,7 +24,8 @@ vec3 LuxDecodeTangentNormal(vec3 normalSample)
 {
 	vec3 tangentNormal = normalSample * 2.0 - 1.0;
 	tangentNormal.xy = clamp(tangentNormal.xy, vec2(-1.0), vec2(1.0));
-	tangentNormal.z = max(tangentNormal.z, 0.0);
+	// A BC5 map has no blue (it samples exactly 0, which no authored normal has): rebuild Z from X and Y.
+	tangentNormal.z = normalSample.z == 0.0 ? sqrt(max(1.0 - dot(tangentNormal.xy, tangentNormal.xy), 0.0)) : max(tangentNormal.z, 0.0);
 	return normalize(tangentNormal);
 }
 

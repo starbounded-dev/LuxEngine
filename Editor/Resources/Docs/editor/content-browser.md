@@ -31,6 +31,26 @@ Use **Bake Lightmaps** in the Scene Renderer panel after the mesh finishes reimp
 available at full detail, **Stream Mips** loads finer levels when a visible surface needs them,
 and **Stream Virtual Pages** loads individual pages on supported GPUs.
 
+## Import settings and re-import
+
+Right-click a texture and open **Import Settings**. A change is saved and the texture is re-imported at once.
+
+| Setting | What it does |
+| --- | --- |
+| **Compression** | **Automatic** compresses textures that materials use when you export the game (BC7 for colour and data, BC5 for normal maps). Sprites, UI and cutout albedo stay uncompressed. The editor shows the source pixels. Choose **BC7** or **BC5** to compress in the editor too, or **None** to never compress. |
+| **Colour space** | **From the material slot** reads albedo and emissive maps as sRGB and the rest as linear. Force **sRGB** or **Linear** when a slot gets it wrong. Set **Linear** on a data map you compress with BC7 yourself. |
+| **Point Filter** | Sharp texels for pixel art on sprites and UI. |
+| **Max Size** | Halves the texture until no side is larger. Sprite sheet rectangles keep working. |
+
+Compression makes a texture take a quarter of the memory (BC7 and BC5 use one byte per texel) and applies to
+8-bit images that use **Resident** residency. It loses a little detail.
+
+For a static mesh, **Import Settings** offers **Scale** and **Source Z Is Up**, for files that use another unit or
+up axis. Re-extract skeletons and clips of a rigged model after changing them.
+
+When you save over a source file (a texture, a sky or a mesh), the editor re-imports it within a few seconds.
+Materials created from a mesh keep your edits.
+
 Open **Texture Library** from the View menu to browse and import CC0 materials from
 Poly Haven and ambientCG. Imported textures and materials are stored in the project's
 `Assets/Textures/Library` folder for offline use.

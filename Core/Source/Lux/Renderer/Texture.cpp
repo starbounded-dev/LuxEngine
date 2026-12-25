@@ -13,6 +13,7 @@
 #include "Lux/Renderer/RHI/RHIDevice.h"
 
 #include "Lux/Asset/TextureImporter.h"
+#include "Lux/Asset/TextureCompression.h"
 
 #include <array>
 #include <atomic>
@@ -255,11 +256,16 @@ namespace Lux {
 		// The same bytes, read as sRGB. Only mip 0 is copied: the source's chain was averaged on the
 		// encoded bytes, which darkens it, so the sRGB texture builds its own in linear space.
 		const uint32_t mipCount = texture->GetImage()->GetSpecification().Mips;
+		// A compressed chain cannot be regenerated, so every level is copied into the sRGB format of the same blocks.
+		const bool compressed = texture->GetFormat() == ImageFormat::BC7;
+		const ImageFormat format = compressed ? ImageFormat::BC7_SRGB : ImageFormat::SRGBA;
+		const uint32_t copiedMips = compressed ? mipCount : 1;
 
 		TextureSpecification spec;
 		spec.Width = texture->GetWidth();
 		spec.Height = texture->GetHeight();
-		spec.Format = ImageFormat::SRGBA;
+		spec.Format = format;
+		spec.StoredMips = copiedMips;
 		spec.GenerateMips = false; // the chain is generated below, once the image holds mip 0
 		spec.SamplerWrap = texture->m_Specification.SamplerWrap;
 		spec.SamplerFilter = texture->m_Specification.SamplerFilter;
@@ -269,7 +275,7 @@ namespace Lux {
 
 		ImageSpecification imageSpec;
 		imageSpec.DebugName = spec.DebugName;
-		imageSpec.Format = ImageFormat::SRGBA;
+		imageSpec.Format = format;
 		imageSpec.Width = spec.Width;
 		imageSpec.Height = spec.Height;
 		imageSpec.Mips = mipCount;
@@ -284,33 +290,34 @@ namespace Lux {
 		Ref<RenderCommandBuffer> commandBuffer = RenderCommandBuffer::Create(1, "CreateFromSRGB-CopyMip0");
 		commandBuffer->Begin();
 
-		Renderer::Submit([srgbImage, texture, commandBuffer]() mutable
+		Renderer::Submit([srgbImage, texture, commandBuffer, copiedMips]() mutable
 			{
 				const ImageInfo& source = texture->GetImage()->GetImageInfo();
 				const ImageInfo& destination = srgbImage->GetImageInfo();
 				if (!source.RHITexture || !destination.RHITexture)
 					return;
 
-				const TextureSubresourceRange topMip{ 0, 1, 0, 1 };
-				commandBuffer->RT_RequireTextureState(source.Tracked, topMip, ResourceState::CopySource);
-				commandBuffer->RT_RequireTextureState(destination.Tracked, topMip, ResourceState::CopyDest);
+				const TextureSubresourceRange copied{ 0, copiedMips, 0, 1 };
+				commandBuffer->RT_RequireTextureState(source.Tracked, copied, ResourceState::CopySource);
+				commandBuffer->RT_RequireTextureState(destination.Tracked, copied, ResourceState::CopyDest);
 				nri::CommandBuffer* nriCommandBuffer = commandBuffer->RT_BeginNRITransfer();
 				if (!nriCommandBuffer)
 					return;
 
-				nri::TextureRegionDesc region = {};
-				region.width = static_cast<nri::Dim_t>(srgbImage->GetSpecification().Width);
-				region.height = static_cast<nri::Dim_t>(srgbImage->GetSpecification().Height);
-				region.depth = 1;
-				region.planes = nri::PlaneBits::ALL;
-				RHIDevice::API().CmdCopyTexture(*nriCommandBuffer, *destination.RHITexture, &region, *source.RHITexture, &region);
+				for (uint32_t mip = 0; mip < copiedMips; mip++)
+				{
+					nri::TextureRegionDesc region = {}; // width, height and depth 0: the whole mip
+					region.mipOffset = static_cast<nri::Dim_t>(mip);
+					region.planes = nri::PlaneBits::ALL;
+					RHIDevice::API().CmdCopyTexture(*nriCommandBuffer, *destination.RHITexture, &region, *source.RHITexture, &region);
+				}
 				commandBuffer->RT_EndNRISegment();
 			});
 
 		commandBuffer->End();
 		commandBuffer->Submit();
 
-		if (mipCount > 1)
+		if (!compressed && mipCount > 1)
 			srgbTexture->GenerateMips(alphaCoverageCutoff);
 
 		return srgbTexture;
@@ -335,7 +342,6 @@ namespace Lux {
 		TextureImportSettings importSettings;
 		importSettings.FlipVertically = m_Specification.FlipVertically;
 		importSettings.GenerateMips = m_Specification.GenerateMips;
-		importSettings.Compression = m_Specification.Compression;
 		importSettings.MipPolicy = m_Specification.MipPolicy;
 		importSettings.MipBias = m_Specification.MipBias;
 		m_ImageData = TextureImporter::ToBufferFromFile(filepath, m_Specification.Format, m_Specification.Width, m_Specification.Height, importSettings);
@@ -345,8 +351,48 @@ namespace Lux {
 			LUX_CORE_ERROR("Failed to load texture from file: {}", filepath);
 			m_ImageData = TextureImporter::ToBufferFromFile("Resources/Textures/ErrorTexture.png", m_Specification.Format, m_Specification.Width, m_Specification.Height, m_Specification.FlipVertically);
 		}
+		ProcessDecodedData();
 		if (Utils::IsBlockCompressed(m_Specification.Format))
 			m_Specification.GenerateMips = false;
+	}
+
+	void Texture2D::ProcessDecodedData()
+	{
+		m_SourceSize = { m_Specification.Width, m_Specification.Height };
+		m_Specification.StoredMips = 1;
+
+		const bool srgb = m_Specification.Format == ImageFormat::SRGBA;
+		const bool bc5 = m_Specification.Compression == TextureCompressionFormat::BC5;
+		const bool compress = bc5 || m_Specification.Compression == TextureCompressionFormat::BC7;
+		if (!m_ImageData || (!srgb && m_Specification.Format != ImageFormat::RGBA) || (!compress && !m_Specification.MaxSize))
+			return;
+
+		namespace TC = TextureCompression;
+		const TC::Content content = bc5 ? TC::Content::Normal : m_Specification.SourceIsColor ? TC::Content::Color : TC::Content::Data;
+		const uint8_t* pixels = m_ImageData.As<uint8_t>();
+		TC::Image image{ m_Specification.Width, m_Specification.Height, { pixels, pixels + m_ImageData.Size } };
+		image = TC::Shrink(std::move(image), m_Specification.MaxSize, content);
+		m_Specification.Width = image.Width;
+		m_Specification.Height = image.Height;
+
+		std::vector<uint8_t> data;
+		if (compress)
+		{
+			data = TC::EncodeChain(std::move(image), bc5, content, m_Specification.StoredMips);
+			m_Specification.Format = bc5 ? ImageFormat::BC5 : srgb ? ImageFormat::BC7_SRGB : ImageFormat::BC7;
+		}
+		else
+			data = std::move(image.Pixels);
+
+		m_ImageData.Release();
+		m_ImageData = Buffer::Copy(data.data(), data.size());
+	}
+
+	uint32_t Texture2D::GetImageMipCount() const
+	{
+		if (m_Specification.StoredMips > 1)
+			return m_Specification.StoredMips;
+		return m_Specification.GenerateMips ? GetMipLevelCount() : 1;
 	}
 
 	void Texture2D::Realize()
@@ -360,7 +406,7 @@ namespace Lux {
 		imageSpec.Format = m_Specification.Format;
 		imageSpec.Width = m_Specification.Width;
 		imageSpec.Height = m_Specification.Height;
-		imageSpec.Mips = m_Specification.GenerateMips ? GetMipLevelCount() : 1;
+		imageSpec.Mips = GetImageMipCount();
 		imageSpec.DebugName = m_RealizeDebugName;
 		imageSpec.MipBias = m_Specification.MipBias;
 		m_Image = Image2D::Create(imageSpec);
@@ -383,7 +429,6 @@ namespace Lux {
 		TextureImportSettings importSettings;
 		importSettings.FlipVertically = m_Specification.FlipVertically;
 		importSettings.GenerateMips = m_Specification.GenerateMips;
-		importSettings.Compression = m_Specification.Compression;
 		importSettings.MipPolicy = m_Specification.MipPolicy;
 		importSettings.MipBias = m_Specification.MipBias;
 		m_ImageData = TextureImporter::ToBufferFromFile(filepath, m_Specification.Format, m_Specification.Width, m_Specification.Height, importSettings);
@@ -393,6 +438,7 @@ namespace Lux {
 			LUX_CORE_ERROR("Failed to load texture from file: {}", filepath);
 			m_ImageData = TextureImporter::ToBufferFromFile("Resources/Textures/ErrorTexture.png", m_Specification.Format, m_Specification.Width, m_Specification.Height, m_Specification.FlipVertically);
 		}
+		ProcessDecodedData();
 		if (Utils::IsBlockCompressed(m_Specification.Format))
 			m_Specification.GenerateMips = false;
 
@@ -400,7 +446,7 @@ namespace Lux {
 		imageSpec.Format = m_Specification.Format;
 		imageSpec.Width = m_Specification.Width;
 		imageSpec.Height = m_Specification.Height;
-		imageSpec.Mips = m_Specification.GenerateMips ? GetMipLevelCount() : 1;
+		imageSpec.Mips = GetImageMipCount();
 		imageSpec.DebugName = specification.DebugName;
 		imageSpec.MipBias = specification.MipBias;
 		m_Image = Image2D::Create(imageSpec);
@@ -461,13 +507,14 @@ namespace Lux {
 		else if (data)
 		{
 			Utils::ValidateSpecification(m_Specification);
-			auto size = (uint32_t)Utils::GetMemorySize(m_Specification.Format, m_Specification.Width, m_Specification.Height);
+			const uint64_t size = Utils::GetImageMemorySize(m_Specification.Format, m_Specification.Width, m_Specification.Height, m_Specification.StoredMips, 1);
 			m_ImageData = Buffer::Copy(data.Data, size);
 		}
 		else
 		{
 			Utils::ValidateSpecification(m_Specification);
-			auto size = (uint32_t)Utils::GetMemorySize(m_Specification.Format, m_Specification.Width, m_Specification.Height);
+			// Every stored level: SetData reads the whole chain.
+			const uint64_t size = Utils::GetImageMemorySize(m_Specification.Format, m_Specification.Width, m_Specification.Height, m_Specification.StoredMips, 1);
 			m_ImageData.Allocate(size);
 			m_ImageData.ZeroInitialize();
 		}
@@ -478,7 +525,7 @@ namespace Lux {
 		imageSpec.Format = m_Specification.Format;
 		imageSpec.Width = m_Specification.Width;
 		imageSpec.Height = m_Specification.Height;
-		imageSpec.Mips = m_Specification.GenerateMips ? Texture2D::GetMipLevelCount() : 1;
+		imageSpec.Mips = GetImageMipCount();
 		imageSpec.DebugName = specification.DebugName;
 		imageSpec.MipBias = specification.MipBias;
 		if (specification.Storage)
@@ -515,7 +562,7 @@ namespace Lux {
 		LUX_PROFILE_FUNCTION_AUTO;
 		m_Image->Release();
 
-		uint32_t mipCount = m_Specification.GenerateMips ? GetMipLevelCount() : 1;
+		const uint32_t mipCount = GetImageMipCount();
 
 		ImageSpecification& imageSpec = m_Image->GetSpecification();
 		imageSpec.Format = m_Specification.Format;
@@ -544,6 +591,23 @@ namespace Lux {
 	void Texture2D::SetData(Buffer buffer)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
+		if (m_Specification.StoredMips > 1)
+		{
+			// The whole chain is in the buffer, largest level first.
+			Renderer::RecordResourceUpload([&](UploadContext& upload)
+			{
+				const uint8_t* data = buffer.As<uint8_t>();
+				for (uint32_t mip = 0; mip < m_Specification.StoredMips; mip++)
+				{
+					const uint32_t width = glm::max(m_Specification.Width >> mip, 1u);
+					const uint32_t height = glm::max(m_Specification.Height >> mip, 1u);
+					upload.WriteTexture(m_Image->GetImageInfo().Tracked, 0, mip, data, Utils::GetImageMemoryRowPitch(m_Specification.Format, width));
+					data += Utils::GetImageMemorySize(m_Specification.Format, width, height);
+				}
+			});
+			return;
+		}
+
 		m_Image->SetData(buffer);
 
 		// Generate mips

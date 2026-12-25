@@ -45,6 +45,45 @@ namespace Lux
 
 			return PathStartsWith(assetPath, meshSourcePath);
 		}
+
+		std::unordered_map<AssetHandle, TexturePackUsage> s_PackUsage;
+
+		// The specification a resident texture file is decoded with: the one place its import settings are applied.
+		TextureSpecification MakeTextureSpecification(const AssetMetadata& metadata, const TexturePackUsage* usage = nullptr)
+		{
+			TextureSpecification spec;
+			if (IsMeshSourceTexture(metadata.FilePath))
+			{
+				spec.FlipVertically = false;
+				spec.MaxAnisotropy = 16.0f;
+			}
+
+			const TextureImportOptions& options = metadata.TextureImport;
+			spec.SamplerFilter = options.PointFilter ? TextureFilter::Nearest : TextureFilter::Linear;
+			spec.MaxSize = options.MaxSize;
+			spec.ForceLinear = options.ColorSpace == TextureImportColorSpace::Linear;
+			if (options.ColorSpace == TextureImportColorSpace::SRGB)
+				spec.Format = ImageFormat::SRGBA;
+			spec.SourceIsColor = options.ColorSpace != TextureImportColorSpace::Linear
+				&& (options.ColorSpace == TextureImportColorSpace::SRGB || !usage || *usage == TexturePackUsage::Color);
+
+			switch (options.Compression)
+			{
+				case TextureImportCompression::BC7: spec.Compression = TextureCompressionFormat::BC7; break;
+				case TextureImportCompression::BC5: spec.Compression = TextureCompressionFormat::BC5; break;
+				case TextureImportCompression::Auto:
+					if (usage && *usage != TexturePackUsage::Keep)
+						spec.Compression = *usage == TexturePackUsage::Normal ? TextureCompressionFormat::BC5 : TextureCompressionFormat::BC7;
+					break;
+				case TextureImportCompression::None: break;
+			}
+			return spec;
+		}
+	}
+
+	void TextureSerializer::SetPackUsage(std::unordered_map<AssetHandle, TexturePackUsage> usage)
+	{
+		s_PackUsage = std::move(usage);
 	}
 	void TextureSerializer::Serialize(const AssetMetadata& metadata, const Ref<Asset>& asset) const
 	{
@@ -72,12 +111,7 @@ namespace Lux
 			return asset != nullptr;
 		}
 
-		TextureSpecification spec;
-		if (IsMeshSourceTexture(metadata.FilePath))
-		{
-			spec.FlipVertically = false;
-			spec.MaxAnisotropy = 16.0f;
-		}
+		TextureSpecification spec = MakeTextureSpecification(metadata);
 		Ref<Texture2D> texture;
 		if (metadata.Residency == TextureResidency::Resident)
 			texture = Texture2D::Create(spec, filepath);
@@ -108,13 +142,7 @@ namespace Lux
 			? Project::GetEditorAssetManager()->GetFileSystemPath(metadata)
 			: (Project::GetActiveAssetDirectory() / metadata.FilePath);
 
-		TextureSpecification spec;
-		if (IsMeshSourceTexture(metadata.FilePath))
-		{
-			spec.FlipVertically = false;
-			spec.MaxAnisotropy = 16.0f;
-		}
-		Ref<Texture2D> texture = Texture2D::CreateDecoded(spec, filepath);
+		Ref<Texture2D> texture = Texture2D::CreateDecoded(MakeTextureSpecification(metadata), filepath);
 		if (!texture)
 			return false;
 
@@ -142,6 +170,25 @@ namespace Lux
 			sourceBuffer.Release();
 			outInfo.Size = stream.GetStreamPosition() - outInfo.Offset;
 			return true;
+		}
+
+		// A resident texture file is decoded again from its source, on the CPU: the compressed mip chain is built
+		// for the export, and nothing is read back from the GPU.
+		if (auto assetManager = Project::GetEditorAssetManager(); assetManager && !assetManager->IsMemoryAsset(handle))
+		{
+			const AssetMetadata metadata = assetManager->GetMetadata(handle);
+			if (metadata.IsValid() && metadata.Residency == TextureResidency::Resident
+				&& std::filesystem::exists(assetManager->GetFileSystemPath(metadata)))
+			{
+				const auto usage = s_PackUsage.find(handle);
+				Ref<Texture2D> decoded = Texture2D::CreateDecoded(
+					MakeTextureSpecification(metadata, usage != s_PackUsage.end() ? &usage->second : nullptr), assetManager->GetFileSystemPath(metadata));
+				if (!decoded)
+					return false;
+
+				outInfo.Size = TextureRuntimeSerializer::SerializeDecodedTexture2DToFile(decoded, stream);
+				return outInfo.Size > 0;
+			}
 		}
 
 		Ref<Texture2D> texture = AssetManager::GetAsset<Texture2D>(handle);
