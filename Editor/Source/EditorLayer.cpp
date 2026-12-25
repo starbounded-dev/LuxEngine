@@ -2177,7 +2177,10 @@ namespace Lux {
 			if (ImGui::BeginMenu("Tools"))
 			{
 				if (ImGui::MenuItem("Command Palette", EditorShortcuts::Label(EditorShortcuts::Action::CommandPalette).c_str()) && m_CommandPalette)
+				{
+					RegisterCommands(); // shortcuts may have been rebound
 					m_CommandPalette->Open();
+				}
 				ImGui::Separator();
 				ImGui::MenuItem("ImGui Metrics", nullptr, &m_ShowImGuiMetrics);
 				ImGui::MenuItem("ImGui Style Editor", nullptr, &m_ShowImGuiStyleEditor);
@@ -3235,6 +3238,12 @@ namespace Lux {
 			Input::IsKeyPressed(Key::LeftAlt) || Input::IsKeyPressed(Key::RightAlt) };
 	}
 
+	// A key bound without Ctrl or Alt is typing while a text field is active. F1 and up never type.
+	static bool IsTyping(const EditorShortcuts::Chord& chord)
+	{
+		return ImGui::GetIO().WantTextInput && !chord.Ctrl && !chord.Alt && chord.Key < Key::F1;
+	}
+
 	void EditorLayer::OnEvent(Event& e)
 	{
 		// The export overlay locks the editor: no shortcuts, picking or camera input until it ends.
@@ -3268,8 +3277,11 @@ namespace Lux {
 		EventDispatcher paletteDispatcher(e);
 		paletteDispatcher.Dispatch<KeyPressedEvent>([this](KeyPressedEvent& key)
 		{
-			if (!m_CommandPalette || key.GetRepeatCount() != 0 ||
-				EditorShortcuts::Find(CurrentChord(key.GetKeyCode())) != EditorShortcuts::Action::CommandPalette)
+			const EditorShortcuts::Chord chord = CurrentChord(key.GetKeyCode());
+			// Without a project nothing draws the palette.
+			if (!m_CommandPalette || !Project::GetActive() || key.GetRepeatCount() != 0 || IsTyping(chord) ||
+				(m_EditorViewport && m_EditorViewport->GetCamera().IsMouseCaptured()) ||
+				EditorShortcuts::Find(chord) != EditorShortcuts::Action::CommandPalette)
 				return false;
 			if (!m_CommandPalette->IsOpen())
 				RegisterCommands(); // shortcuts may have been rebound
@@ -3341,11 +3353,10 @@ namespace Lux {
 		if (m_EditorViewport && m_EditorViewport->GetCamera().IsMouseCaptured())
 			return false;
 
-		// A printable key bound without Ctrl or Alt is typing while a text field is active. Undo and redo
-		// also stay with ImGui's own in-field undo.
-		const bool typing = ImGui::GetIO().WantTextInput;
-		if (typing && !chord.Ctrl && !chord.Alt && chord.Key < Key::Escape)
+		if (IsTyping(chord))
 			return false;
+		// Undo and redo also stay with ImGui's own in-field undo.
+		const bool typing = ImGui::GetIO().WantTextInput;
 
 		const bool gizmoFree = !ImGuizmo::IsUsing();
 		switch (action)
@@ -7074,9 +7085,13 @@ namespace Lux {
 			failures.push_back("Autosave: no recovery copy was written");
 
 		NewScene();
+		m_EditorScenePath = scenePath;
 		OfferRecovery(scenePath);
 		if (!m_RecoveryOffer)
 			failures.push_back("Autosave: the newer copy was not offered");
+		SaveScene();
+		if (!std::filesystem::exists(recovery, error))
+			failures.push_back("Autosave: saving before answering deleted the copy");
 		m_RecoveryAccepted = true;
 		ApplyRecovery();
 		if (!m_EditorScene->TryGetEntityWithUUID(unsaved) || m_EditorScenePath != scenePath || !m_SceneChangedSinceAutosave)
@@ -7092,7 +7107,12 @@ namespace Lux {
 		std::vector<UUID> ids;
 		ids.reserve(entityCount);
 		for (int i = 0; i < entityCount; i++)
-			ids.push_back(m_EditorScene->CreateEntity(std::format("Entity {}", i)).GetUUID());
+		{
+			Entity entity = m_EditorScene->CreateEntity(std::format("Entity {}", i));
+			entity.AddComponent<SpriteRendererComponent>();
+			entity.AddComponent<BoxColliderComponent>();
+			ids.push_back(entity.GetUUID());
+		}
 		ResetUndoHistory();
 
 		const auto time = [&timings](const char* name, const auto& work)
@@ -7131,6 +7151,10 @@ namespace Lux {
 
 	void EditorLayer::SaveScene()
 	{
+		// Not while Recover is still unanswered: saving would delete the copy being offered.
+		if (m_RecoveryOffer)
+			return;
+
 		// While editing a prefab, Ctrl+S writes the prefab asset instead of a scene file.
 		if (m_PrefabEditMode)
 		{
@@ -7146,6 +7170,9 @@ namespace Lux {
 
 	void EditorLayer::SaveSceneAs()
 	{
+		if (m_RecoveryOffer)
+			return;
+
 		std::string filepath = FileDialogs::SaveFile("Lux Scene (*.luxscene)\0*.luxscene\0");
 		if (!filepath.empty())
 		{

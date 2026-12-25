@@ -194,6 +194,9 @@ namespace Lux::EditorShortcuts {
 	void Reset(Action action, Action& displaced)
 	{
 		Set(action, k_Entries[static_cast<size_t>(action)].Default, displaced);
+		s_CaptureNotice = displaced == Action::Count
+			? std::string{}
+			: std::format("{} was removed from {}.", Label(action), Name(displaced));
 	}
 
 	void ResetAll()
@@ -316,6 +319,40 @@ namespace Lux::EditorShortcuts {
 		Reset(Action::SaveScene, displaced);
 		if (!IsDefault(Action::SaveScene) || displaced != Action::Duplicate)
 			failures.push_back("Shortcuts: reset did not take the default back");
+
+		// Through the settings file and back: every named key, an unbound action and a swapped pair.
+		const std::filesystem::path file = std::filesystem::temp_directory_path() / "lux-shortcut-selftest.lsettings";
+		std::error_code error;
+		const auto roundTrip = [&](const char* what)
+		{
+			const auto written = s_Chords;
+			{
+				ApplicationSettings settings(file);
+				Save(settings);
+			}
+			ResetAll();
+			ApplicationSettings reread(file);
+			reread.Set("Selftest.Marker", "");
+			if (!reread.Deserialize())
+				failures.push_back(std::format("Shortcuts: the settings file with {} did not load", what));
+			Load(reread);
+			if (s_Chords != written)
+				failures.push_back(std::format("Shortcuts: {} did not survive the settings file", what));
+			std::filesystem::remove(file, error);
+		};
+		for (const NamedKey& named : k_NamedKeys)
+		{
+			ResetAll();
+			Set(Action::GizmoNone, { named.Key }, displaced);
+			roundTrip(named.Name);
+		}
+		ResetAll();
+		Set(Action::Manual, {}, displaced);
+		const Chord undo = Get(Action::Undo);
+		const Chord redo = Get(Action::Redo);
+		Set(Action::Undo, redo, displaced);
+		Set(Action::Redo, undo, displaced);
+		roundTrip("an unbound action and a swapped pair");
 
 		s_Chords = saved;
 		return failures.size() == before;
