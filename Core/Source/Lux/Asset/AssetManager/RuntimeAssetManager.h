@@ -10,6 +10,7 @@
 #include "Lux/Scene/Scene.h"
 #include "Lux/Serialization/AssetPack.h"
 
+#include <chrono>
 #include <shared_mutex>
 
 namespace Lux
@@ -54,6 +55,11 @@ namespace Lux
 		Ref<Scene> LoadScene(AssetHandle handle);
 		void SetAssetPack(Ref<AssetPack> assetPack);
 
+		// Streaming: once a second, unloads the least recently used meshes and textures that only the manager
+		// still holds, until the loaded ones fit the budget. GetAsset loads them again. Main thread; not from
+		// inside SyncWithAssetThread, whose callers may be iterating the loaded assets.
+		void EvictUnused(uint64_t budgetBytes);
+
 	private:
 		void UpdateDependents(AssetHandle handle);
 
@@ -61,6 +67,9 @@ namespace Lux
 		AssetHandle m_ActiveScene = 0;
 
 		AssetMap m_LoadedAssets;
+		std::unordered_map<AssetHandle, std::chrono::steady_clock::time_point> m_LastUsed;
+		std::unordered_set<AssetHandle> m_Evicted;
+		std::chrono::steady_clock::time_point m_NextEviction{};
 		std::unordered_map<AssetHandle, Ref<Asset>> m_MemoryAssets;
 		std::unordered_map<AssetHandle, std::unordered_set<AssetHandle>> m_AssetDependents;
 		std::unordered_map<AssetHandle, std::unordered_set<AssetHandle>> m_AssetDependencies;

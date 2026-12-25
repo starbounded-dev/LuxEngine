@@ -59,7 +59,7 @@ namespace Lux
 	class EditorLayer : public Layer
 	{
 	public:
-		EditorLayer();
+		explicit EditorLayer(std::filesystem::path requestedProject = {});
 		virtual ~EditorLayer() = default;
 
 		virtual void OnAttach() override;
@@ -292,6 +292,7 @@ namespace Lux
 		void RemoveRecentProject(const std::filesystem::path& projectPath);
 		std::vector<RecentProject> GetRecentProjects() const;
 		std::filesystem::path GetStartupProjectPath() const;
+		std::filesystem::path m_RequestedProject; // from the command line; wins over the startup preference
 	private:
 		// Before m_PanelManager: ProjectSettingsWindow holds a reference to it.
 		RuntimeExport::RuntimeBuildJob m_RuntimeBuildJob;

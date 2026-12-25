@@ -1002,7 +1002,7 @@ namespace Lux {
 		if (m_SceneRenderer)
 			m_SceneRenderer->GetOptions().ShowPhysicsColliders = m_ShowPhysicsColliders;
 
-		if (std::filesystem::path startupProject = GetStartupProjectPath(); !startupProject.empty())
+		if (std::filesystem::path startupProject = m_RequestedProject.empty() ? GetStartupProjectPath() : m_RequestedProject; !startupProject.empty())
 			OpenProject(startupProject);
 
 #ifndef LUX_DIST

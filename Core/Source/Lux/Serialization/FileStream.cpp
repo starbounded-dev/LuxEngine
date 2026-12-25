@@ -18,10 +18,9 @@ namespace Lux
 		m_Stream = std::ofstream(path, std::ofstream::out | std::ofstream::binary);
 		if (key)
 		{
-			m_Key = *key;
+			const Obfuscation::Header header = Obfuscation::NewHeader(*key);
+			m_Key = Obfuscation::FileKey(*key, header);
 			m_DataStart = Obfuscation::HeaderSize;
-			Obfuscation::Header header;
-			header.KeyFingerprint = key->Fingerprint();
 			m_Stream.write(reinterpret_cast<const char*>(&header), sizeof(header));
 		}
 	}
@@ -85,6 +84,8 @@ namespace Lux
 				LUX_CORE_ERROR_TAG("Obfuscation", "'{}' was scrambled with a different key than the one in use.", path.string());
 				m_Failed = true;
 			}
+			else
+				m_Key = Obfuscation::FileKey(*m_Key, header);
 			m_DataStart = Obfuscation::HeaderSize;
 			m_Size = m_Size >= m_DataStart ? m_Size - m_DataStart : 0;
 			m_Stream.seekg(static_cast<std::streamoff>(m_DataStart));

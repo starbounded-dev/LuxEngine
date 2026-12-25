@@ -148,6 +148,10 @@ namespace Lux
 			Obfuscation::Apply(key, 0, whole.data(), whole.size());
 			Require(whole == plain, "Applying twice did not restore the bytes");
 
+			// Two files under one game key never share a keystream.
+			const Obfuscation::Header first = Obfuscation::NewHeader(key), second = Obfuscation::NewHeader(key);
+			Require(!(Obfuscation::FileKey(key, first) == Obfuscation::FileKey(key, second)), "Two files got the same file key");
+
 			const fs::path path = fs::temp_directory_path() / "lux-obfuscation-selftest.bin";
 			{
 				FileStreamWriter writer(path, &key);

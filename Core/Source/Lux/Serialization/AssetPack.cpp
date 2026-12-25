@@ -166,6 +166,12 @@ namespace Lux
 		return asset;
 	}
 
+	uint64_t AssetPack::GetPackedSize(AssetHandle sceneHandle, AssetHandle assetHandle) const
+	{
+		const AssetPackFile::AssetInfo* assetInfo = FindAssetInfo(m_File.Index, sceneHandle, assetHandle);
+		return assetInfo ? assetInfo->PackedSize : 0;
+	}
+
 	bool AssetPack::IsAssetHandleValid(AssetHandle assetHandle) const
 	{
 		return m_AssetHandleIndex.find(assetHandle) != m_AssetHandleIndex.end();

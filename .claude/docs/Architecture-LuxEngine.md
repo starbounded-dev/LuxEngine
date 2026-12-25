@@ -1817,10 +1817,16 @@ Split between engine-owned framework (`Core/Source/Lux/Editor/`) and the editor 
   branding, finding the 16-byte magic exactly once (the patcher assembles it from halves so a linked-in
   copy of that function cannot add a second literal); `CreateApplication` reads it with volatile loads and
   `SetActiveKey`s before any pack opens. Old exports and plain projects read unchanged. **Not done:** renaming
-  script symbols with Obfuscar (plan phase 4), a script assembly never written to `%TEMP%/LuxScriptShadow`
-  (phase 5, a Coral change), opt-in project-folder scrambling (phase 6), Linux hardening (phase 7). The
-  game's DLL is inside the scrambled pack, but `ScriptEngine::LoadProjectAssemblyRuntime` still stages a plain
-  copy in `%TEMP%` while the game runs.
+  script symbols with Obfuscar (plan phase 4), opt-in project-folder scrambling (phase 6), Linux hardening
+  (phase 7). Each file has its own keystream (version 2 header: a random nonce mixed into the game key by
+  `FileKey`), and an obfuscated game loads its script DLL from memory, never staging it in `%TEMP%`.
+  **Asset streaming** (`ProjectConfig::AssetStreamingBudgetMB`, 0 off, runtime project format 39): the player
+  calls `RuntimeAssetManager::EvictUnused` each frame; once a second, past the budget (pack sizes), it drops
+  the least recently used meshes and textures idle for 5 s that only the manager holds. `GetAsset` reloads
+  them synchronously. Not yet: audio (clips already stream from the pack), placeholders or LODs on reload,
+  distance-based loading, editor Play.
+  **Windows installer** (`scripts/installer/LuxEngine.iss`, CI job `installer-windows`): per-user Inno Setup,
+  a stopgap for `docs/INSTALLER_PLAN.md`; the editor opens a `.luxproj` given on its command line.
   **Startup splash** (`Lux-Runtime/src/RuntimeSplash.{h,cpp}`, Windows): `ProjectRuntimeExportSettings::SplashPath`
   is copied to `Data/Resources/Runtime/Splash.*` and named in `RuntimeSettings.yaml`; `ApplyRuntimeSettings`
   shows it in a borderless topmost window on its own thread (the load blocks the main thread) and

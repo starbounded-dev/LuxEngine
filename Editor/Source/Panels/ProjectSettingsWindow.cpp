@@ -719,6 +719,10 @@ namespace Lux {
 							  "Scrambles the asset pack, the shader pack and the project file in an export, so they cannot be opened in a viewer or text editor. Stops casual copying; it is not encryption, because the key travels with the game."))
 			m_Dirty = true;
 
+		if (ImGuiEx::Property("Asset Streaming Budget (MB)", m_Project->GetConfig().AssetStreamingBudgetMB, 0u, 65536u,
+							  "Exported games only. Past this size, meshes and textures nothing has used for a few seconds are unloaded, and loaded again when needed. 0 keeps everything loaded."))
+			m_Dirty = true;
+
 		AssetHandle icon = runtime.IconHandle;
 		ImGuiEx::PropertyAssetReferenceSettings iconSettings;
 		iconSettings.ShowFullFilePath = true;

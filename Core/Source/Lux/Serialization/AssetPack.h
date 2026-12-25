@@ -34,6 +34,8 @@ namespace Lux {
 		bool HasAppBinary() const;
 		Buffer ReadAppBinary();
 		uint64_t GetBuildVersion();
+		// The stored size of an asset's data, 0 when the pack does not hold it.
+		uint64_t GetPackedSize(AssetHandle sceneHandle, AssetHandle assetHandle) const;
 
 		AssetType GetAssetType(AssetHandle sceneHandle, AssetHandle assetHandle) const;
 

@@ -770,6 +770,8 @@ namespace Lux
 			if (config.EnableSimulationThread)
 				out << Yaml::Key << "SimulationThread" << Yaml::Value << true;
 			out << Yaml::Key << "AutoSaveInterval" << Yaml::Value << config.AutoSaveIntervalSeconds;
+			if (config.AssetStreamingBudgetMB)
+				out << Yaml::Key << "AssetStreamingBudgetMB" << Yaml::Value << config.AssetStreamingBudgetMB;
 			if (config.SortingLayers != ProjectConfig{}.SortingLayers)
 			{
 				out << Yaml::Key << "SortingLayers" << Yaml::Value;
@@ -1044,6 +1046,7 @@ namespace Lux
 			for (const InputBinding& binding : action.Bindings)
 				serializer.WriteString(InputBindings::ToString(binding));
 		}
+		serializer.WriteRaw<uint32_t>(m_Project->GetConfig().AssetStreamingBudgetMB);
 
 		if (!serializer.IsStreamGood())
 		{
@@ -1099,6 +1102,7 @@ namespace Lux
 		config.EnableAutoSave = projectNode["AutoSave"].as<bool>(true);
 		config.EnableSimulationThread = projectNode["SimulationThread"].as<bool>(false);
 		config.AutoSaveIntervalSeconds = projectNode["AutoSaveInterval"].as<int>(300);
+		config.AssetStreamingBudgetMB = projectNode["AssetStreamingBudgetMB"].as<uint32_t>(0);
 		config.SortingLayers = ProjectConfig{}.SortingLayers;
 		if (auto layersNode = projectNode["SortingLayers"])
 		{
@@ -1502,6 +1506,10 @@ namespace Lux
 				config.InputActionList.push_back(std::move(action));
 			}
 		}
+
+		config.AssetStreamingBudgetMB = 0;
+		if (projectInfo.HeaderData.Version >= 39)
+			stream.ReadRaw<uint32_t>(config.AssetStreamingBudgetMB);
 
 		// A short file fails its reads (no assert since 2026-10-26); refuse it rather than run on half a config.
 		if (!stream.IsStreamGood())
