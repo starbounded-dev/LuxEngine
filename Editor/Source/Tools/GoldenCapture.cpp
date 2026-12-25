@@ -6,6 +6,7 @@
 #include "Viewport/Viewport.h"
 #include "TextureLibrary.h"
 
+#include "Lux/Terrain/Terrain.h"
 #include "Lux/Asset/AssetManager/EditorAssetManager.h"
 #include "Lux/Core/Application.h"
 #include "Lux/Core/JobSystem.h"
@@ -149,7 +150,7 @@ namespace Lux {
 			{ "PTHeat", &SceneRendererOptions::PathTracerSampleHeatmap },
 		};
 
-		constexpr std::string_view k_SpecialOptions[] = { "Bloom", "DOF", "Colliders", "PCSS", "MoveEntities", "MoveStop", "MoveHalfway", "Quality", "Select", "Attach", "PathTracerSamples", "PathTracerBounces", "PathTracerQuality", "BakeLightmaps", "DiffPeak", "PTAdaptive", "PTFireflyClamp", "PTStepAtFrame", "PTRawHDR", "RTGIHistory", "RTGIFullResolutionAtFrame", "PrimaryCamera", "CameraSway", "CameraOrbit", "CameraVisit", "CameraWalk", "TextureStreamingBudget", "PosePulse", "PTFog", "PTFurnaceL", "PTDebug", "GIProbeSpacing", "RTReflRays", "RCLevels", "RCSpacing", "RCRange", "WindowCycle", "AutoUnwrap", "AutoUnwrapAsset", "TexLibFetch", "TexLibCached", "GTAOOff", "ReloadShader", "FreezeAfter", "Pick" };
+		constexpr std::string_view k_SpecialOptions[] = { "Bloom", "DOF", "Colliders", "PCSS", "MoveEntities", "MoveStop", "MoveHalfway", "Quality", "Select", "Attach", "PathTracerSamples", "PathTracerBounces", "PathTracerQuality", "BakeLightmaps", "DiffPeak", "PTAdaptive", "PTFireflyClamp", "PTStepAtFrame", "PTRawHDR", "RTGIHistory", "RTGIFullResolutionAtFrame", "PrimaryCamera", "CameraSway", "CameraOrbit", "CameraVisit", "CameraWalk", "TextureStreamingBudget", "PosePulse", "PTFog", "PTFurnaceL", "PTDebug", "GIProbeSpacing", "RTReflRays", "RCLevels", "RCSpacing", "RCRange", "WindowCycle", "AutoUnwrap", "AutoUnwrapAsset", "TexLibFetch", "TexLibCached", "GTAOOff", "ReloadShader", "FreezeAfter", "Pick", "SculptTerrain" };
 
 		bool IsKnownOption(std::string_view name)
 		{
@@ -260,6 +261,8 @@ namespace Lux {
 		}
 		if (const auto it = m_Options.find("MoveEntities"); it != m_Options.end())
 			std::from_chars(it->second.data(), it->second.data() + it->second.size(), m_MoveEntityCount);
+		if (const auto it = m_Options.find("SculptTerrain"); it != m_Options.end())
+			std::from_chars(it->second.data(), it->second.data() + it->second.size(), m_SculptRadius);
 		if (const auto it = m_Options.find("FreezeAfter"); it != m_Options.end())
 			std::from_chars(it->second.data(), it->second.data() + it->second.size(), m_FreezeAfter);
 		if (const auto it = m_Options.find("MoveStop"); it != m_Options.end())
@@ -866,6 +869,25 @@ namespace Lux {
 
 		if (m_MoveEntityCount > 0)
 			MoveEntities(scene);
+		// SculptTerrain=R: a brush of R metres works on every terrain every frame, as a drag in the editor does.
+		if (m_SculptRadius > 0)
+		{
+			TerrainBrush brush;
+			brush.Radius = (float)m_SculptRadius;
+			brush.Strength = 1.0f;
+			brush.Layer = 1;
+			const uint32_t phase = (m_SculptFrame++ / 30) % 3;
+			brush.Mode = phase == 0 ? TerrainBrushMode::Raise : phase == 1 ? TerrainBrushMode::Paint : TerrainBrushMode::Lower;
+			for (auto entity : scene.GetAllEntitiesWith<TerrainComponent>())
+			{
+				const AssetHandle handle = scene.GetAllEntitiesWith<TerrainComponent>().get<TerrainComponent>(entity).Terrain;
+				if (Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(handle))
+				{
+					terrain->SetSculpting(true);
+					terrain->ApplyBrush(brush, 20.0f, -40.0f, 1.0f / 60.0f);
+				}
+			}
+		}
 		if (m_Play && m_Stage == Stage::WarmUp && m_SceneFrames >= m_MinFrames && !m_AudioVerified)
 			VerifyAudio(scene); // Last: failure can stop Play and release this Scene.
 	}

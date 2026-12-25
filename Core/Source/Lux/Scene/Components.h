@@ -269,6 +269,16 @@ namespace Lux {
 		TilemapComponent(const TilemapComponent&) = default;
 	};
 
+	// A sculpted heightmap (.lterrain) at the entity's transform: rendered in chunks with level of
+	// detail, and a static collider in Play.
+	struct TerrainComponent
+	{
+		AssetHandle Terrain = 0;
+
+		TerrainComponent() = default;
+		TerrainComponent(const TerrainComponent&) = default;
+	};
+
 	struct CameraComponent
 	{
 		enum class Type { None = -1, Perspective, Orthographic };
@@ -1112,7 +1122,7 @@ namespace Lux {
 
 	using AllComponents =
 		ComponentGroup<TransformComponent, RelationshipComponent, SpriteRendererComponent, SpriteAnimatorComponent,
-		PolygonCollider2DComponent, CapsuleCollider2DComponent, EdgeCollider2DComponent, Joint2DComponent, TilemapComponent, CircleRendererComponent, CameraComponent, ScriptComponent,
+		PolygonCollider2DComponent, CapsuleCollider2DComponent, EdgeCollider2DComponent, Joint2DComponent, TilemapComponent, TerrainComponent, CircleRendererComponent, CameraComponent, ScriptComponent,
 		NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent,
 		CircleCollider2DComponent, RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent,
 		SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent,

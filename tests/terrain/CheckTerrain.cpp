@@ -1,0 +1,243 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2025-2026 starbounded-dev
+
+// Headless terrain checks: brushes, undo patches, raycast, the .lterrain file, the scene component and
+// the Jolt height field. Real engine code with no window and no GPU device.
+//
+//   CheckTerrain <outdir>
+//
+// Built and run by tests/terrain/run_terrain_checks.py.
+
+#include "Lux/Asset/AssetImporter.h"
+#include "Lux/Asset/AssetManager.h"
+#include "Lux/Core/Base.h"
+#include "Lux/Core/Log.h"
+#include "Lux/Physics/PhysicsScene.h"
+#include "Lux/Physics/PhysicsSystem.h"
+#include "Lux/Physics/SceneQueries.h"
+#include "Lux/Project/Project.h"
+#include "Lux/Renderer/Renderer2D.h"
+#include "Lux/Scene/Components.h"
+#include "Lux/Scene/Entity.h"
+#include "Lux/Scene/Scene.h"
+#include "Lux/Scene/SceneSerializer.h"
+#include "Lux/Serialization/FileStream.h"
+#include "Lux/Terrain/Terrain.h"
+
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+bool g_ApplicationRunning = true;
+
+namespace Lux {
+
+	// Every Scene builds a Renderer2D, which needs a GPU device; see tests/2d/Checks2D.cpp.
+	Renderer2D::Renderer2D(const Renderer2DSpecification& specification)
+		: m_Specification(specification), c_MaxVertices(0), c_MaxIndices(0), c_MaxLineVertices(0), c_MaxLineIndices(0)
+	{
+	}
+
+	Renderer2D::~Renderer2D()
+	{
+	}
+
+}
+
+using namespace Lux;
+
+namespace {
+
+	int s_Failures = 0;
+
+	void Check(bool condition, const char* what)
+	{
+		std::printf("%s %s\n", condition ? "[ OK ]" : "[FAIL]", what);
+		if (!condition)
+			s_Failures++;
+	}
+
+	// `CheckTerrain <dir> --sample <brick textures>`: a project with a sculpted, painted terrain, a sun, a sky
+	// and a camera, for looking at in the editor (tests/rendering/golden_run.py --project).
+	int WriteSample(const std::filesystem::path& out, const std::filesystem::path& bricks)
+	{
+		std::filesystem::create_directories(out / "Assets" / "Scenes");
+		std::filesystem::copy_file(bricks / "Bricks097_1K-JPG_Color.jpg", out / "Assets" / "Color.jpg", std::filesystem::copy_options::overwrite_existing);
+		std::filesystem::copy_file(bricks / "Bricks097_1K-JPG_NormalGL.jpg", out / "Assets" / "Normal.jpg", std::filesystem::copy_options::overwrite_existing);
+		std::ofstream(out / "Terrain.luxproj", std::ios::binary) << "Project:\n  Name: Terrain\n  AssetDirectory: Assets\n  AssetRegistry: Assets/AssetRegistry.lzr\n  AutoSave: false\n  StartScene: Scenes/T.luxscene\n";
+		Ref<Project> project = Project::Load(out / "Terrain.luxproj");
+		if (!project)
+			return 1;
+
+		Ref<Terrain> terrain = Ref<Terrain>::Create(1025, 1024.0f, 120.0f);
+		const auto dab = [&](TerrainBrushMode mode, float x, float z, float radius, uint32_t layer, float seconds)
+		{
+			TerrainBrush brush;
+			brush.Mode = mode;
+			brush.Radius = radius;
+			brush.Strength = 1.0f;
+			brush.Layer = layer;
+			for (float t = 0.0f; t < seconds; t += 1.0f / 30.0f)
+				terrain->ApplyBrush(brush, x, z, 1.0f / 30.0f);
+		};
+		dab(TerrainBrushMode::Raise, -60.0f, -90.0f, 80.0f, 0, 2.5f);
+		dab(TerrainBrushMode::Raise, 70.0f, -110.0f, 60.0f, 0, 1.5f);
+		dab(TerrainBrushMode::Lower, 30.0f, -20.0f, 35.0f, 0, 0.5f);
+		dab(TerrainBrushMode::Paint, -60.0f, -90.0f, 40.0f, 1, 2.0f);  // rock on the big hill
+		dab(TerrainBrushMode::Paint, -60.0f, -90.0f, 14.0f, 3, 2.0f);  // snow on its top
+		dab(TerrainBrushMode::Paint, 12.0f, 5.0f, 25.0f, 2, 2.0f);     // the textured layer, near the camera
+
+		const AssetHandle color = AssetManager::ImportAsset("Color.jpg");
+		const AssetHandle normal = AssetManager::ImportAsset("Normal.jpg");
+		TerrainLayer layer = terrain->GetLayers()[2];
+		layer.Albedo = color;
+		layer.Normal = normal;
+		layer.Tint = glm::vec3(1.0f);
+		terrain->SetLayer(2, layer);
+		{
+			FileStreamWriter writer(out / "Assets" / "Ground.lterrain");
+			terrain->Serialize(writer);
+		}
+		const AssetHandle handle = AssetManager::ImportAsset("Ground.lterrain");
+
+		Ref<Scene> scene = Ref<Scene>::Create();
+		scene->CreateEntity("Ground").AddComponent<TerrainComponent>().Terrain = handle;
+		Entity sun = scene->CreateEntity("Sun");
+		sun.Transform().SetRotationEuler({ glm::radians(-35.0f), glm::radians(40.0f), 0.0f });
+		auto& light = sun.AddComponent<DirectionalLightComponent>();
+		light.Intensity = 2.0f;
+		scene->CreateEntity("Sky").AddComponent<SkyLightComponent>();
+		Entity camera = scene->CreateEntity("Camera");
+		camera.Transform().Translation = { 20.0f, 35.0f, 90.0f };
+		camera.Transform().SetRotationEuler({ glm::radians(-16.0f), 0.0f, 0.0f });
+		camera.AddComponent<CameraComponent>().Primary = true;
+		return SceneSerializer(scene).Serialize(out / "Assets" / "Scenes" / "T.luxscene") ? 0 : 1;
+	}
+
+	float Height(const Terrain& terrain, float x, float z)
+	{
+		float height = -1000.0f;
+		terrain.GetHeight(x, z, height);
+		return height;
+	}
+}
+
+int main(int argc, char** argv)
+{
+	if (argc < 2)
+		return 2;
+	std::setvbuf(stdout, nullptr, _IONBF, 0);
+	const std::filesystem::path out = std::filesystem::absolute(argv[1]);
+	std::filesystem::create_directories(out / "Assets");
+	InitializeCore(out / "logs");
+	if (argc > 3 && std::string(argv[2]) == "--sample")
+		std::_Exit(WriteSample(out, std::filesystem::absolute(argv[3])));
+
+	Ref<Terrain> terrain = Ref<Terrain>::Create(129, 128.0f, 100.0f);
+	Check(terrain->GetResolution() == 129 && terrain->GetChunksPerSide() == 2, "resolution is 64 n + 1");
+	Check(std::abs(Height(*terrain, 0.0f, 0.0f)) < 0.01f, "a new terrain is flat at y = 0");
+
+	const TerrainPatch before = terrain->CopyPatch(terrain->GetFullRect());
+	TerrainBrush brush;
+	brush.Radius = 10.0f;
+	brush.Strength = 1.0f;
+	// Off centre, so a swapped x/z anywhere shows up.
+	TerrainRect stroke;
+	for (int i = 0; i < 30; i++)
+		stroke.Include(terrain->ApplyBrush(brush, 20.0f, -12.0f, 1.0f / 60.0f));
+	const float peak = Height(*terrain, 20.0f, -12.0f);
+	Check(peak > 5.0f && std::abs(Height(*terrain, -12.0f, 20.0f)) < 0.01f, "raise lifts the ground under the brush only");
+
+	float distance = 0.0f;
+	Check(terrain->Raycast({ 20.0f, 80.0f, -12.0f }, { 0.0f, -2.0f, 0.0f }, distance) && std::abs(80.0f - 2.0f * distance - peak) < 0.05f, "a ray hits the raised ground");
+	Check(!terrain->Raycast({ 200.0f, 80.0f, 0.0f }, { 0.0f, -1.0f, 0.0f }, distance), "a ray beside the terrain misses");
+
+	brush.Mode = TerrainBrushMode::Paint;
+	brush.Layer = 2;
+	for (int i = 0; i < 60; i++)
+		stroke.Include(terrain->ApplyBrush(brush, 20.0f, -12.0f, 1.0f / 60.0f));
+	const uint32_t weights = terrain->GetSampleWeights(84, 52); // the sample at (20, -12)
+	Check(weights == 0x00FF0000u, "painting reaches a full layer");
+	const uint32_t edge = terrain->GetSampleWeights(92, 52);
+	Check((edge & 255) + ((edge >> 8) & 255) + ((edge >> 16) & 255) + (edge >> 24) >= 254, "weights stay normalized");
+
+	const TerrainPatch undo = terrain->CropPatch(before, stroke);
+	const TerrainPatch redo = terrain->CopyPatch(stroke);
+	terrain->ApplyPatch(undo);
+	Check(std::abs(Height(*terrain, 20.0f, -12.0f)) < 0.01f && terrain->GetSampleWeights(84, 52) == 0x000000FFu, "undo restores heights and weights");
+	terrain->ApplyPatch(redo);
+	Check(Height(*terrain, 20.0f, -12.0f) == peak && terrain->GetSampleWeights(84, 52) == weights, "redo restores the stroke");
+
+	const std::filesystem::path file = out / "Assets" / "Test.lterrain";
+	{
+		FileStreamWriter writer(file);
+		terrain->Serialize(writer);
+	}
+	const uint64_t size = std::filesystem::file_size(file);
+	Ref<Terrain> loaded = Ref<Terrain>::Create(65, 64.0f, 1.0f);
+	{
+		FileStreamReader reader(file);
+		Check(loaded->Deserialize(reader, size), "the .lterrain file loads");
+	}
+	Check(loaded->GetResolution() == 129 && Height(*loaded, 20.0f, -12.0f) == peak && loaded->GetSampleWeights(84, 52) == weights, "the loaded terrain is the saved one");
+	{
+		FileStreamReader reader(file);
+		Check(!loaded->Deserialize(reader, size - 4) && loaded->GetResolution() == 129, "a truncated file is refused and changes nothing");
+	}
+
+	std::ofstream(out / "Terrain.luxproj", std::ios::binary) << "Project:\n  Name: Terrain\n  AssetDirectory: Assets\n  AssetRegistry: Assets/AssetRegistry.lzr\n";
+	Ref<Project> project = Project::Load(out / "Terrain.luxproj");
+	Check(project != nullptr, "the test project loads");
+	if (project)
+	{
+		const AssetHandle handle = AssetManager::ImportAsset("Test.lterrain");
+		Check(handle && AssetManager::GetAssetType(handle) == AssetType::Terrain && AssetManager::GetAsset<Terrain>(handle), "the asset manager imports and loads it");
+
+		std::ofstream(out / "Assets" / "Layer.png", std::ios::binary) << "x";
+		const AssetHandle texture = AssetManager::ImportAsset("Layer.png");
+		Ref<Terrain> textured = AssetManager::GetAsset<Terrain>(handle);
+		TerrainLayer layer = textured->GetLayers()[1];
+		layer.Albedo = texture;
+		textured->SetLayer(1, layer);
+		AssetImporter::Serialize(textured.As<Asset>());
+		std::ifstream saved(file, std::ios::binary);
+		const std::string bytes((std::istreambuf_iterator<char>(saved)), std::istreambuf_iterator<char>());
+		Check(bytes.find("Layer.png") != std::string::npos, "the file stores a layer texture as its path");
+		Ref<Terrain> again = Ref<Terrain>::Create(65, 64.0f, 1.0f);
+		{
+			FileStreamReader reader(file);
+			Check(again->Deserialize(reader, bytes.size()) && again->GetLayers()[1].Albedo == texture, "the path loads back as the texture");
+		}
+
+		Ref<Scene> scene = Ref<Scene>::Create();
+		scene->CreateEntity("Ground").AddComponent<TerrainComponent>().Terrain = handle;
+		const std::filesystem::path scenePath = out / "Assets" / "Test.luxscene";
+		Check(SceneSerializer(scene).Serialize(scenePath), "a scene with a terrain saves");
+		Ref<Scene> reloaded = Ref<Scene>::Create();
+		bool kept = SceneSerializer(reloaded).Deserialize(scenePath);
+		auto view = reloaded->GetAllEntitiesWith<TerrainComponent>();
+		kept &= view.begin() != view.end() && view.get<TerrainComponent>(*view.begin()).Terrain == handle;
+		Check(kept, "the terrain component loads back");
+
+		PhysicsSystem::Init();
+		Ref<PhysicsScene> physics = Ref<PhysicsScene>::Create(reloaded.Raw());
+		physics->Start();
+		const auto matches = [&](float x, float z)
+		{
+			RayCastInfo ray;
+			ray.Origin = { x, 80.0f, z };
+			SceneQueryHit hit;
+			// Jolt stores heights quantized to 8 bits per block.
+			return physics->CastRay(&ray, hit) && std::abs(hit.Position.y - Height(*terrain, x, z)) < 0.1f;
+		};
+		Check(matches(20.0f, -12.0f) && matches(23.3f, -9.6f) && matches(-30.0f, 40.0f), "the Jolt height field matches the ground");
+		Check(matches(63.5f, 63.5f), "collision reaches the far edge");
+		physics->Stop();
+	}
+
+	std::printf("RESULT: %s (%d failure%s)\n", s_Failures == 0 ? "PASS" : "FAIL", s_Failures, s_Failures == 1 ? "" : "s");
+	std::fflush(stdout);
+	std::_Exit(s_Failures == 0 ? 0 : 1);
+}

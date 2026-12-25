@@ -7,6 +7,7 @@
 #include "DialogueTableSerializer.h"
 #include "SoundSerializer.h"
 #include "SpriteSheetSerializer.h"
+#include "TerrainSerializer.h"
 
 #include "AnimationAssetSerializer.h"
 #include "AudioAssetSerializer.h"
@@ -51,6 +52,7 @@ namespace Lux
 			s_Serializers[AssetType::Animation] = CreateScope<AnimationSerializer>();
 			s_Serializers[AssetType::AnimationGraph] = CreateScope<AnimationGraphSerializer>();
 		s_Serializers[AssetType::ParticleGraph] = CreateScope<ParticleGraphSerializer>();
+		s_Serializers[AssetType::Terrain] = CreateScope<TerrainSerializer>();
 		}
 
 		void EnsureInitialized()

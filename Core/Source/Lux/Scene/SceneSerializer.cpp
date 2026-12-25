@@ -876,6 +876,15 @@ namespace Lux {
 				out << Yaml::EndMap;
 			}
 
+			if (entity.HasComponent<TerrainComponent>())
+			{
+				out << Yaml::Key << "TerrainComponent";
+				out << Yaml::BeginMap;
+				out << Yaml::Key << "Terrain" << Yaml::Value;
+				AssetReference::WriteValue(out, entity.GetComponent<TerrainComponent>().Terrain);
+				out << Yaml::EndMap;
+			}
+
 			if (entity.HasComponent<TilemapComponent>())
 			{
 				const auto& tilemap = entity.GetComponent<TilemapComponent>();
@@ -1791,6 +1800,9 @@ namespace Lux {
 					component.OrderInLayer = particlesNode["OrderInLayer"].as<int32_t>(0);
 					ReadParticleSettings(particlesNode, component.Settings);
 				}
+
+				if (const auto terrainNode = entity["TerrainComponent"])
+					deserializedEntity.AddComponent<TerrainComponent>().Terrain = AssetReference::ReadValue(terrainNode["Terrain"]);
 
 				if (const auto tilemapNode = entity["TilemapComponent"])
 				{

@@ -4,6 +4,7 @@
 #pragma once
 
 #include "Lux/Core/SimulationThread.h"
+#include "Lux/Terrain/Terrain.h"
 #include "Lux.h"
 
 #include "Lux/Project/Project.h"
@@ -124,6 +125,23 @@ namespace Lux
 		void AcceptTextureLibraryMaterial(Entity entity, std::optional<uint32_t> slot);
 		bool UpdateTilePainting();
 		void CreateDroppedSprite(AssetHandle handle, AssetType type);
+		bool UpdateTerrainSculpting(float deltaTime);
+		void EndTerrainStroke();
+		void DrawTerrainBrush();
+		struct TerrainStroke
+		{
+			AssetHandle Terrain = 0;
+			TerrainPatch Before; // the whole terrain; cropped to Rect when the stroke ends
+			TerrainRect Rect;
+			float FlattenHeight = 0.0f;
+		};
+		std::optional<TerrainStroke> m_TerrainStroke;
+		bool m_TerrainMouseWasDown = false;
+		bool m_TerrainBrushVisible = false;
+		glm::vec3 m_TerrainBrushCenter{ 0.0f };
+		float m_TerrainBrushRadius = 0.0f;
+		glm::mat4 m_TerrainBrushWorld{ 1.0f };
+		AssetHandle m_TerrainBrushTerrain = 0;
 		// View and (unreversed) projection of the camera the viewport is rendering through.
 		void GetViewportCameraMatrices(glm::mat4& outView, glm::mat4& outProjection);
 		bool RayIntersectsEntity(Entity entity, const glm::vec3& rayOrigin, const glm::vec3& rayDirection, float& outDistance) const;
@@ -225,7 +243,7 @@ namespace Lux
 		void AdoptRuntimeScene(const Ref<Scene>& scene);          // stop old runtime, swap, restart, retarget
 
 		// Non-scene undo commands push through this (renderer/project settings, and future subsystems).
-		void PushUndoCommand(const std::string& label, std::function<void()> undo, std::function<void()> redo);
+		void PushUndoCommand(const std::string& label, std::function<void()> undo, std::function<void()> redo, size_t bytes = 0);
 		void TrimUndoStack(std::vector<UndoCommand>& stack);      // evict oldest steps past the size/byte budget
 		// Renderer/project settings (Phase 6): captured/compared as a ProjectSceneRendererSettings,
 		// which excludes the transient debug-view toggles by construction.

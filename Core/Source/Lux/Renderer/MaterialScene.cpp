@@ -275,6 +275,25 @@ namespace Lux {
 			data.DetailTextureIndices.w = (uint32_t)surface.Mapping;
 			data.Detail = glm::vec4(surface.DetailTiling, glm::max(surface.DetailNormalStrength, 0.0f), glm::clamp(surface.TriplanarSharpness, 1.0f, 64.0f));
 
+			if (const auto& terrain = materialAsset->GetTerrainSurface())
+			{
+				flags |= GPUMaterialFlags::Terrain;
+				auto resolve = [&](AssetHandle handle, TextureColorSpace colorSpace)
+				{
+					uint32_t index = InvalidGPUTextureIndex;
+					assignTexture(handle, GPUMaterialFlags::None, index, colorSpace);
+					return glm::uintBitsToFloat(index);
+				};
+				for (int i = 0; i < 4; i++)
+				{
+					data.GraphParameters[i] = glm::vec4(ToLinearColor(terrain->Tint[i]), terrain->Roughness[i]);
+					data.GraphParameters[4][i] = terrain->Tiling[i];
+					data.GraphParameters[5][i] = resolve(terrain->Albedo[i], TextureColorSpace::SRGB);
+					data.GraphParameters[6][i] = resolve(terrain->Normal[i], TextureColorSpace::Linear);
+				}
+				data.GraphParameters[7].x = resolve(terrain->Weights, TextureColorSpace::Linear);
+			}
+
 			// A graph material: its function in the surface shaders, and its parameters' values.
 			if (Ref<MaterialGraph> graph = materialAsset->GetGraph(); graph && graph->DispatchIndex)
 			{

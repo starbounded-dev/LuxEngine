@@ -1348,7 +1348,9 @@ size in step. A row is 18 `vec4` (288 bytes). Two hold diffuse transmission:
 `Refraction` (x share, transparent rows only; y IOR, z thickness, w attenuation distance) and
 `AttenuationColor`. The last three hold the advanced lobes: `Lobes` (x clearcoat, y clearcoat
 roughness, z anisotropy, w anisotropy rotation in radians), `Sheen` (linear colour, w roughness) and
-`Subsurface` (linear colour, w thickness); each lobe also has a flag (`HasClearcoat` ... `HasAnisotropy`,
+`Subsurface` (linear colour, w thickness). A terrain row (flag `Terrain`, bit 23) reuses `GraphParameters`:
+[0..3] layer tint (linear) and roughness, [4] layer tiling, [5] albedo and [6] normal bindless indices, [7].x the
+weight map; it is never also a graph row. Each lobe also has a flag (`HasClearcoat` ... `HasAnisotropy`,
 bits 16-19), set only when it does something. `DetailTextureIndices` (detail albedo, normal, mask;
 w = `MaterialMapping`) and `Detail` (xy detail tiling, z detail normal strength, w triplanar
 sharpness) hold mapping and detail maps (flags bits 20-22). Every map read in the G-buffer and

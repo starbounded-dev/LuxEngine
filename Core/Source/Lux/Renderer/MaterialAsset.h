@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include "Lux/Core/Base.h"
 #include "Lux/Asset/Asset.h"
 #include "Lux/Renderer/Material.h"
@@ -144,6 +146,18 @@ namespace Lux {
 		bool operator==(const MaterialSurfaceParameters& other) const = default;
 	};
 
+	// A terrain's material (Terrain::UpdateRenderData): four ground layers blended by a weight texture
+	// over UV0. Memory only, never saved.
+	struct MaterialTerrainSurface
+	{
+		AssetHandle Weights = 0;
+		AssetHandle Albedo[4] = {};
+		AssetHandle Normal[4] = {};
+		glm::vec3 Tint[4] = {};  // sRGB
+		float Roughness[4] = {};
+		float Tiling[4] = {};    // texture repeats across the terrain
+	};
+
 	class MaterialAsset : public Asset
 	{
 	public:
@@ -280,7 +294,11 @@ namespace Lux {
 
 		// Makes MaterialScene rebuild this material's GPU row (its graph or graph index changed).
 		void MarkChanged() { ++m_Revision.Value; s_GlobalRevision.fetch_add(1, std::memory_order_relaxed); }
+		const std::optional<MaterialTerrainSurface>& GetTerrainSurface() const { return m_TerrainSurface; }
+		void SetTerrainSurface(const MaterialTerrainSurface& surface) { m_TerrainSurface = surface; MarkChanged(); }
+
 	private:
+		std::optional<MaterialTerrainSurface> m_TerrainSurface;
 		void SetDefaults();
 		template<typename T>
 		void WriteUniform(const std::string& name, const T& value);

@@ -401,12 +401,15 @@ namespace Lux
 		m_LoadedAssets.erase(handle);
 		DeregisterDependencies(handle);
 
+		size_t registered;
 		{
 			std::unique_lock lock(m_AssetRegistryMutex);
-			m_AssetRegistry.Remove(handle);
+			registered = m_AssetRegistry.Remove(handle);
 		}
 
-		WriteRegistryToFile();
+		// Memory assets are never in the registry: don't rewrite the file for them.
+		if (registered)
+			WriteRegistryToFile();
 	}
 
 	void EditorAssetManager::RegisterDependency(AssetHandle dependency, AssetHandle handle)

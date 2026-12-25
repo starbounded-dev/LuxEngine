@@ -520,9 +520,10 @@ namespace Lux
 		return m_PackedCPUVertices.empty() ? m_CollisionPositions[index] : m_PackedCPUVertices[index].Position;
 	}
 
-	MeshSource::MeshSource(const std::vector<Vertex>& vertices, const std::vector<Index>& indices, const glm::mat4& transform)
+	MeshSource::MeshSource(const std::vector<Vertex>& vertices, const std::vector<Index>& indices, const glm::mat4& transform, bool deriveGeometry)
 		: m_Vertices(vertices), m_Indices(indices)
 	{
+		m_DeriveGeometry = deriveGeometry;
 		// Generate a new asset handle
 		Handle = {};
 
@@ -548,6 +549,8 @@ namespace Lux
 			m_BoundingBox.Max.y = glm::max(vertex.Position.y, m_BoundingBox.Max.y);
 			m_BoundingBox.Max.z = glm::max(vertex.Position.z, m_BoundingBox.Max.z);
 		}
+
+		m_Submeshes.front().BoundingBox = m_BoundingBox; // culling and LOD read the submesh's
 
 		BuildRenderGeometry();
 		CompactCPUGeometry();
@@ -727,7 +730,7 @@ namespace Lux
 
 		uint32_t generatedLODCount = 0;
 		uint64_t removedIndexCount = 0;
-		for (uint32_t submeshIndex = 0; submeshIndex < (uint32_t)m_Submeshes.size() && !cachedLODs; submeshIndex++)
+		for (uint32_t submeshIndex = 0; submeshIndex < (uint32_t)m_Submeshes.size() && !cachedLODs && m_DeriveGeometry; submeshIndex++)
 		{
 			if (geometryOwner[submeshIndex] != submeshIndex)
 				continue;
@@ -781,7 +784,7 @@ namespace Lux
 		m_MeshletVertexBuffer.Reset();
 		m_MeshletTriangleBuffer.Reset();
 		m_MeshletSets.clear();
-		if (s_BuildMeshlets)
+		if (s_BuildMeshlets && m_DeriveGeometry)
 		{
 			std::vector<MeshletDesc> meshlets;
 			std::vector<uint32_t> meshletVertices;

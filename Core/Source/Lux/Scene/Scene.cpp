@@ -35,6 +35,7 @@
 #include "Lux/UI/UIScriptBindings.h"
 #include "Lux/UI/UISystem.h"
 #include "Lux/Renderer/SpriteSheet.h"
+#include "Lux/Terrain/Terrain.h"
 #include "Lux/Scene/Tilemap.h"
 #include "Lux/Renderer/RenderScene.h"
 #include "Lux/Renderer/SceneRenderer.h"
@@ -1794,7 +1795,7 @@ namespace Lux {
 	Entity Scene::DuplicateEntity(Entity entity)
 	{
 		using DuplicateComponents =
-			ComponentGroup<TransformComponent, SpriteRendererComponent, SpriteAnimatorComponent, PolygonCollider2DComponent, CapsuleCollider2DComponent, EdgeCollider2DComponent, Joint2DComponent, TilemapComponent, CircleRendererComponent, CameraComponent, ScriptComponent,
+			ComponentGroup<TransformComponent, SpriteRendererComponent, SpriteAnimatorComponent, PolygonCollider2DComponent, CapsuleCollider2DComponent, EdgeCollider2DComponent, Joint2DComponent, TilemapComponent, TerrainComponent, CircleRendererComponent, CameraComponent, ScriptComponent,
 			NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 			RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 			MeshComponent, MeshTagComponent, PrefabComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
@@ -1884,7 +1885,7 @@ namespace Lux {
 	}
 
 	using PrefabInstantiationComponents =
-		ComponentGroup<TransformComponent, SpriteRendererComponent, SpriteAnimatorComponent, PolygonCollider2DComponent, CapsuleCollider2DComponent, EdgeCollider2DComponent, Joint2DComponent, TilemapComponent, CircleRendererComponent, CameraComponent, ScriptComponent,
+		ComponentGroup<TransformComponent, SpriteRendererComponent, SpriteAnimatorComponent, PolygonCollider2DComponent, CapsuleCollider2DComponent, EdgeCollider2DComponent, Joint2DComponent, TilemapComponent, TerrainComponent, CircleRendererComponent, CameraComponent, ScriptComponent,
 		NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 		RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 		MeshComponent, MeshTagComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
@@ -2069,7 +2070,7 @@ namespace Lux {
 		// are deliberately excluded so the link and hierarchy survive a revert/apply). Reconcile,
 		// not copy: destination-only components are removed so it matches source exactly.
 		using PrefabSyncComponents =
-			ComponentGroup<TransformComponent, SpriteRendererComponent, SpriteAnimatorComponent, PolygonCollider2DComponent, CapsuleCollider2DComponent, EdgeCollider2DComponent, Joint2DComponent, TilemapComponent, CircleRendererComponent, CameraComponent, ScriptComponent,
+			ComponentGroup<TransformComponent, SpriteRendererComponent, SpriteAnimatorComponent, PolygonCollider2DComponent, CapsuleCollider2DComponent, EdgeCollider2DComponent, Joint2DComponent, TilemapComponent, TerrainComponent, CircleRendererComponent, CameraComponent, ScriptComponent,
 			NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 			RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 			MeshComponent, MeshTagComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
@@ -3656,6 +3657,33 @@ namespace Lux {
 		syncItems.clear();
 		skinPalettes.clear();
 
+		// Terrain chunks are static meshes without entities of their own.
+		for (auto e : m_Registry.view<const TransformComponent, const TerrainComponent, const IDComponent>())
+		{
+			const AssetHandle handle = m_Registry.get<TerrainComponent>(e).Terrain;
+			if (!handle || AssetManager::GetAssetType(handle) != AssetType::Terrain)
+				continue;
+			Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(handle);
+			if (!terrain)
+				continue;
+			terrain->UpdateRenderData();
+
+			const Entity entity{ e, const_cast<Scene*>(this) };
+			StaticMeshSyncInputs inputs;
+			inputs.ComponentMaterialTable = &terrain->GetMaterialTable();
+			inputs.WorldTransform = GetWorldSpaceTransformMatrix(entity);
+			inputs.Visible = !IsInactive(e);
+			const UUID id = m_Registry.get<IDComponent>(e).ID;
+			const std::vector<AssetHandle>& chunks = terrain->GetChunkMeshes();
+			for (size_t chunk = 0; chunk < chunks.size(); chunk++)
+			{
+				const uint64_t chunkID = (uint64_t)id ^ (0x9E3779B97F4A7C15ull * (chunk + 1));
+				m_TerrainChunkOwners[chunkID] = id;
+				inputs.StaticMeshHandle = chunks[chunk];
+				renderScene->SyncStaticMesh(chunkID, inputs);
+			}
+		}
+
 		renderScene->EndSync();
 		return renderScene;
 	}
@@ -4953,6 +4981,23 @@ namespace Lux {
 		for (auto entity : prefabView)
 			addIfValid(prefabView.get<PrefabComponent>(entity).PrefabID);
 
+		// A terrain ships with its layer textures.
+		for (auto entity : m_Registry.view<TerrainComponent>())
+		{
+			const AssetHandle handle = m_Registry.get<TerrainComponent>(entity).Terrain;
+			addIfValid(handle);
+			if (!handle || AssetManager::GetAssetType(handle) != AssetType::Terrain)
+				continue;
+			if (Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(handle))
+			{
+				for (const TerrainLayer& layer : terrain->GetLayers())
+				{
+					addIfValid(layer.Albedo);
+					addIfValid(layer.Normal);
+				}
+			}
+		}
+
 		for (auto entity : m_Registry.view<TilemapComponent>())
 			addSheetDependencies(m_Registry.get<TilemapComponent>(entity).TileSet);
 
@@ -5127,6 +5172,11 @@ namespace Lux {
 
 	template<>
 	void Scene::OnComponentAdded<TilemapComponent>(Entity entity, TilemapComponent& component)
+	{
+	}
+
+	template<>
+	void Scene::OnComponentAdded<TerrainComponent>(Entity entity, TerrainComponent& component)
 	{
 	}
 
