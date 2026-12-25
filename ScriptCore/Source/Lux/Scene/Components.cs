@@ -643,8 +643,8 @@ namespace Lux
 		/// <summary>The other entity, or null for the world.</summary>
 		public Entity? ConnectedEntity
 		{
-			get { ulong id = InternalCalls.Joint_GetConnected(Entity.ID); return id == 0 ? null : new Entity(id); }
-			set => InternalCalls.Joint_SetConnected(Entity.ID, value != null ? value.ID : 0);
+			get { ulong id = InternalCalls.Joint3D_GetConnected(Entity.ID); return id == 0 ? null : new Entity(id); }
+			set => InternalCalls.Joint3D_SetConnected(Entity.ID, value != null ? value.ID : 0);
 		}
 
 		/// <summary>Where the joint is, on this body, in its local space.</summary>

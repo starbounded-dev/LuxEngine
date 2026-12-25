@@ -623,13 +623,13 @@ namespace Lux
 				joint->*JointVector(field) = *value;
 		}
 
-		uint64_t Joint_GetConnected(uint64_t id)
+		uint64_t Joint3D_GetConnected(uint64_t id)
 		{
 			const auto* joint = ComponentOf<JointComponent>(id);
 			return joint ? static_cast<uint64_t>(joint->ConnectedEntity) : 0;
 		}
 
-		void Joint_SetConnected(uint64_t id, uint64_t other)
+		void Joint3D_SetConnected(uint64_t id, uint64_t other)
 		{
 			if (auto* joint = ComponentOf<JointComponent>(id))
 				joint->ConnectedEntity = other;
@@ -662,8 +662,8 @@ namespace Lux
 		LUX_ADD_COMPONENT_CALL(Joint_SetScalar);
 		LUX_ADD_COMPONENT_CALL(Joint_GetVector);
 		LUX_ADD_COMPONENT_CALL(Joint_SetVector);
-		LUX_ADD_COMPONENT_CALL(Joint_GetConnected);
-		LUX_ADD_COMPONENT_CALL(Joint_SetConnected);
+		LUX_ADD_COMPONENT_CALL(Joint3D_GetConnected);
+		LUX_ADD_COMPONENT_CALL(Joint3D_SetConnected);
 #undef LUX_ADD_COMPONENT_CALL
 	}
 }
