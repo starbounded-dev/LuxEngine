@@ -586,8 +586,8 @@ namespace Lux {
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/ImGui.hlsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/ImGuiGlass.hlsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/HZB.glsl");
-		Renderer::GetShaderLibrary()->Load("Resources/Shaders/HazelPBR_Static.glsl");
-		Renderer::GetShaderLibrary()->Load("Resources/Shaders/HazelPBR_Transparent.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/LuxPBR_Static.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/LuxPBR_Transparent.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/GBuffer_Static.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/GBuffer_VirtualTexture.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Transparent_VirtualTexture.glsl");
@@ -722,7 +722,7 @@ namespace Lux {
 
 		s_Data->EmptyEnvironment = Ref<Environment>::Create(s_Data->BlackCubeTexture, s_Data->BlackCubeTexture);
 
-		s_Data->DefaultWhiteMaterial = Material::Create(Renderer::GetShaderLibrary()->Get("HazelPBR_Static"), "Renderer-DefaultWhiteMaterial");
+		s_Data->DefaultWhiteMaterial = Material::Create(Renderer::GetShaderLibrary()->Get("LuxPBR_Static"), "Renderer-DefaultWhiteMaterial");
 		s_Data->DefaultWhiteMaterial->Set("u_MaterialUniforms.AlbedoColor", glm::vec3(1.0f));
 		s_Data->DefaultWhiteMaterial->Set("u_MaterialUniforms.Emission", 0.0f);
 		s_Data->DefaultWhiteMaterial->Set("u_MaterialUniforms.UseNormalMap", false);

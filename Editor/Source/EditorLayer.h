@@ -323,6 +323,21 @@ namespace Lux
 		// many frames (so material graphs had their Update), write PASS there and close. 0 when unset.
 		uint32_t m_StartupTestFrames = 0;
 		std::string m_StartupTestReport;
+		// Filled by a detached thread; Done is set last, so the main thread reads the rest only after it.
+		struct Release
+		{
+			std::atomic<bool> Done = false;
+			std::string Version, Notes, Url;
+		};
+		std::shared_ptr<Release> m_NewRelease;
+		void CheckForNewRelease();
+		void DrawNewRelease();
+#ifndef LUX_DIST
+		void DrivePanelSmoke();
+		std::string m_PanelSmokeReport;
+		uint32_t m_PanelSmokeFrame = 0;
+		size_t m_PanelSmokeLayout = 0;
+#endif
 		Ref<SceneHierarchyPanel> m_SceneHierarchyPanel;
 		Ref<SceneRendererPanel> m_SceneRendererPanel;
 		Ref<RendererDebuggerPanel> m_RendererDebuggerPanel;

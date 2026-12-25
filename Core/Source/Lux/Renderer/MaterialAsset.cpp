@@ -151,9 +151,9 @@ namespace Lux {
 
 #ifndef LUX_HEADLESS
 		if (transparent)
-			m_Material = Material::Create(Renderer::GetShaderLibrary()->Get("HazelPBR_Transparent"));
+			m_Material = Material::Create(Renderer::GetShaderLibrary()->Get("LuxPBR_Transparent"));
 		else
-			m_Material = Material::Create(Renderer::GetShaderLibrary()->Get("HazelPBR_Static"));
+			m_Material = Material::Create(Renderer::GetShaderLibrary()->Get("LuxPBR_Static"));
 #endif
 
 		SetDefaults();
@@ -517,7 +517,7 @@ namespace Lux {
 
 	void MaterialAsset::WriteTexture(const std::string& name, const Ref<Texture2D>& texture)
 	{
-		// Only where the shader declares the slot. Bindless shaders (HazelPBR_Transparent) have none:
+		// Only where the shader declares the slot. Bindless shaders (LuxPBR_Transparent) have none:
 		// MaterialScene resolves their maps from the handles in m_Maps.
 		if (m_Material && m_Material->FindResourceDeclaration(name))
 			m_Material->Set(name, texture);

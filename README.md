@@ -12,7 +12,7 @@ A C++20, Vulkan-only 3D game engine and editor for **Windows and Linux**. It sta
 
 | | Feature | In short |
 |---|---|---|
-| ✅ | **Editor** | Docking editor with gizmos, undo, autosave with crash recovery, rebindable shortcuts, profiler, content browser with safe rename and delete, and built-in code editor |
+| ✅ | **Editor** | Docking editor with gizmos, undo, autosave with crash recovery, rebindable shortcuts, a notice when a newer release exists, profiler, content browser with safe rename and delete, and built-in code editor |
 | ✅ | **3D rendering** | PBR materials, sun and spot-light shadows, HDR sky, fog, bloom and other effects; supersampling, and upscaling with sharpening for slower PCs |
 | ✅ | **Reflection probes and decals** | Box probes baked in the editor, materials projected onto surfaces |
 | ✅ | **Lighting and ray tracing** | Global illumination, lightmaps, path tracer. Ray tracing needs a GPU that supports it |

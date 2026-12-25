@@ -11,10 +11,10 @@
 
 #include <Coral/Assembly.hpp>
 #include <Coral/Type.hpp>
-#include <Coral/StableVector.hpp>
 #include <Coral/Attribute.hpp>
 #include <Coral/Array.hpp>
 
+#include <deque>
 #include <filesystem>
 #include <unordered_set>
 
@@ -143,7 +143,8 @@ namespace Lux {
 
 			auto* type = m_AppAssemblyData->CachedTypes[entityStorage.ScriptID];
 			auto instance = type->CreateInstance(std::forward<TArgs>(args)...);
-			auto [index, handle] = m_ManagedObjects.Insert(std::move(instance));
+			auto& handle = m_ManagedObjects.emplace_back(std::move(instance));
+			++m_LiveInstances;
 
 			entityStorage.Instance = &handle;
 
@@ -218,6 +219,14 @@ namespace Lux {
 
 			entityStorage.Instance->Destroy();
 			entityStorage.Instance = nullptr;
+			--m_LiveInstances;
+		}
+
+		// Frees the dead slots once nothing is alive. Only for scene stop: no CSharpObject may be in use.
+		void ReleaseInstances()
+		{
+			if (m_LiveInstances == 0)
+				m_ManagedObjects.clear();
 		}
 
 	private:
@@ -242,7 +251,8 @@ namespace Lux {
 		ReloadStatus m_LastReloadStatus;
 
 		Ref<Scene> m_CurrentScene = nullptr;
-		Coral::StableVector<Coral::ManagedObject> m_ManagedObjects;
+		std::deque<Coral::ManagedObject> m_ManagedObjects; // deque: handles keep their address
+		uint32_t m_LiveInstances = 0;
 
 		std::filesystem::path m_ShadowDirRoot;
 		uint32_t m_ShadowCounter = 0;

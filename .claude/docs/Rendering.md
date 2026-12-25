@@ -359,7 +359,7 @@ a neighbouring tile.
 zero, because the transparent pass reads it every frame. The "Area Lights" pass
 (`DeferredLighting_Area.glsl`) adds them over deferred lighting with Linearly Transformed Cosines and
 is only in the graph on frames with area lights, so the deferred lighting shader never carries the
-LTC code; `HazelPBR_Transparent.glsl` evaluates the same `LuxEvaluateAreaLights`. The LTC tables are
+LTC code; `LuxPBR_Transparent.glsl` evaluates the same `LuxEvaluateAreaLights`. The LTC tables are
 `Renderer::GetLTCMatrixTexture` / `GetLTCAmplitudeTexture` at `(3, 6)` / `(3, 7)`, built from
 `Core/vendor/ltc/LTCTables.h` (BSD-2-Clause, `selfshadow/ltc_code`). A disk is integrated as an
 area-matched 12-gon; a sphere as a disk facing the shaded point, and a tube as a rectangle facing it
@@ -961,7 +961,7 @@ crash or corruption on some driver even if it renders correctly on yours.
   records each draw twice: through `m_TransparentBackFacesPipeline`
   (`PipelineSpecification::FrontFaceCulling`), then through the default pipeline, so its far side
   blends in first. Its sort keys are unchanged, so blend order between materials does not move, and
-  `HazelPBR_Transparent` flips the normal on back faces too. A Cutout caster's shadow
+  `LuxPBR_Transparent` flips the normal on back faces too. A Cutout caster's shadow
   draws (`AlphaMasked`) switch, inside whichever cascade or spot-atlas pass is open, to
   `m_ShadowMapMaskedPass` / `m_SpotShadowMaskedPass`. Those passes are never begun: they hold the
   alpha-tested `DirShadowMap_Masked` / `SpotShadowMap_Masked` pipelines and their sets (the
@@ -1383,7 +1383,7 @@ UV0. The Cutout passes (`PreDepth_Masked`, `PreDepth_Meshlet`, `DirShadowMap_Mas
 face sign and mip bias as `GBuffer_Static`, and a graph's Opacity, so the pre-depth discards exactly
 the texels the G-buffer does (its depth-equal test) and shadows cut the drawn shape. `GBuffer_Static`
 tests a graph material only after its graph. `GraphParameters` (8 vec4) and `TransmissionTextureIndices.y`
-(the graph index) serve material graphs: `GBuffer_Static` and `HazelPBR_Transparent` include
+(the graph index) serve material graphs: `GBuffer_Static` and `LuxPBR_Transparent` include
 `MaterialGraph.glslh`, which includes the generated `MaterialGraphs.glslh`; when the project's
 `LUX_MATERIAL_GRAPH_COUNT` is 0 the graph block compiles out, otherwise a graph row runs
 `LuxEvaluateMaterialGraph` after the standard surface and before the G-buffer write, overwriting the
@@ -1403,7 +1403,7 @@ Cutout passes do not read the stream: their graph input has white and UV0. Textu
 **Refraction.** A transparent material with `Transmission > 0` (row `Refraction` / `AttenuationColor`,
 read through `GetGPUMaterialRefraction`)
 takes that share from its diffuse lobe and adds the opaque scene behind it in
-`HazelPBR_Transparent.glsl`: the view ray refracted by the IOR and carried `Thickness` into the
+`LuxPBR_Transparent.glsl`: the view ray refracted by the IOR and carried `Thickness` into the
 volume (0 = thin-walled, blurred but not displaced), projected back to the screen, read from the
 pre-convolved scene at a roughness mip (capped at mip 5), the sky when it leaves the screen, absorbed
 Beer–Lambert toward the attenuation colour, tinted by the base colour. Alpha stays coverage, so

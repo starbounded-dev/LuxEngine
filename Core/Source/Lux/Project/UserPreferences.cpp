@@ -35,6 +35,7 @@ namespace Lux
 		{
 			out << Yaml::BeginMap;
 			out << Yaml::Key << "ShowSplashScreen" << Yaml::Value << m_Preferences->ShowSplashScreen;
+			out << Yaml::Key << "CheckForUpdates" << Yaml::Value << m_Preferences->CheckForUpdates;
 
 			if (!m_Preferences->StartupProject.empty())
 				out << Yaml::Key << "StartupProject" << Yaml::Value << m_Preferences->StartupProject;
@@ -75,6 +76,7 @@ namespace Lux
 			return false;
 
 		m_Preferences->ShowSplashScreen = rootNode["ShowSplashScreen"].as<bool>(true);
+		m_Preferences->CheckForUpdates = rootNode["CheckForUpdates"].as<bool>(true);
 		m_Preferences->StartupProject = rootNode["StartupProject"] ? rootNode["StartupProject"].as<std::string>() : std::string{};
 		m_Preferences->RecentProjects.clear();
 
