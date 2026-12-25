@@ -94,8 +94,11 @@ namespace Lux
 		public static void Delete(string slot)
 		{
 			string path = PathOf(slot);
-			File.Delete(path);
-			File.Delete(path + ".bak");
+			// File.Delete throws when the folder was never made.
+			if (File.Exists(path))
+				File.Delete(path);
+			if (File.Exists(path + ".bak"))
+				File.Delete(path + ".bak");
 		}
 
 		/// <summary>The written slots, in name order.</summary>

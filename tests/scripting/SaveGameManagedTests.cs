@@ -30,6 +30,7 @@ internal static unsafe partial class ScriptingManagedTests
 		InternalCalls.SaveGame_GetFolder = &SaveFolderStandIn;
 		try
 		{
+			SaveGame.Delete("slot 1"); // nothing to delete, not even a folder yet
 			SaveGame save = SaveGame.Open("slot 1");
 			Check(!SaveGame.Exists("slot 1") && SaveGame.Slots.Count == 0 && save.Get("coins", 7) == 7, "a new slot is empty");
 
