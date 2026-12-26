@@ -31,6 +31,19 @@ again. **Fit** resets that chart's range. Narrow panels show full pass names abo
 bars. Pass charts include completed positive GPU measurements only. Closing either diagnostic
 panel stops its history sampling; changing its renderer context clears the previous history.
 
+## Profiling with Tracy
+
+Connect the Tracy profiler to a running Debug or Release editor or game. Nothing is recorded until
+it connects, and Dist builds do not include it. So that a capture stays light at several hundred
+FPS, every frame is timed but only 60 frames a second are recorded in detail, without call stacks.
+
+**Application Settings → Editor → Tracy Profiler** changes both, immediately:
+
+- **Detailed Frames** sets how many frames a second are recorded. Pick **Every frame** to see inside
+  a single slow frame; one that was not recorded still shows in the frame-time graph. Zone counts
+  and totals cover recorded frames only, so compare time per call.
+- **Record Call Stacks** adds the code path to every zone. It costs far more than the zone itself.
+
 ## Path tracing and ray-traced GI
 
 Open **Scene Renderer** and expand **Path Tracing**. The card shows the GPU, its NRI ray-tracing
