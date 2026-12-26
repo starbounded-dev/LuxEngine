@@ -56,8 +56,8 @@ Pick a generator and any optional features in the menus, then open the generated
 - **Visual Studio 2022** → `Lux.sln`
 - **Visual Studio 2026** → `Lux.slnx`
 
-Startup project is `Core` per `premake5.lua` (`startproject "Core"`) — switch it to **Editor** to
-run the editor. Platform is **x64**.
+Startup project is `Editor` (`startproject "Editor"` in `premake5.lua`). Visual Studio remembers an
+earlier choice in `.vs/`, so delete that folder or set it by hand on an old clone. Platform is **x64**.
 
 ### Linux
 
