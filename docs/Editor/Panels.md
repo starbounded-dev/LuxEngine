@@ -284,7 +284,7 @@ with every size run through `ImGuiEx::Fonts::GetScale()` so it follows the edito
 Editor-wide / engine-wide settings that are not project-specific: VSync, target frame rate (0 =
 unlimited when VSync off), swapchain buffer count, present mode (Immediate vs Mailbox), and the
 **core threading policy** (Single vs Multi — the setting that `LuxEditorApp.cpp` reads from
-`App.lsettings` at startup). Constructed with the content-browser handle, the editor-preferences
+`App.lsettings` at startup). It also sets how many frames a second a connected Tracy profiler records in detail and whether it records call stacks (`Profiler.h`). Constructed with the content-browser handle, the editor-preferences
 bindings, and the user preferences (`EditorLayer.cpp:388`).
 
 ---
