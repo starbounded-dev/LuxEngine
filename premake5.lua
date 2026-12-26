@@ -132,7 +132,6 @@ workspace "Lux"
 			-- to profile from another machine.
 			"TRACY_ONLY_LOCALHOST",
 			"TRACY_NO_BROADCAST",
-			"TRACY_CALLSTACK=10",
 			-- Without invariant TSC (VMs such as the CI runner) Tracy would exit(1) at startup;
 			-- this falls back to a lower-resolution clock there and keeps RDTSC everywhere else.
 			"TRACY_TIMER_FALLBACK",

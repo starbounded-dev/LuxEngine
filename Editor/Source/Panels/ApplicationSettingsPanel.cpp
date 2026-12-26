@@ -140,6 +140,44 @@ namespace Lux {
 		}
 	}
 
+#if LUX_ENABLE_PROFILING
+	// What a connected Tracy profiler records (see Lux/Debug/Profiler.h). Applies live.
+	static void DrawProfilerSettings()
+	{
+		static const char* s_Options[] = { "10 per second", "30 per second", "60 per second", "120 per second", "Every frame" };
+		static constexpr int s_Rates[] = { 10, 30, 60, 120, 0 };
+
+		ImGui::Spacing();
+		ImGui::TextUnformatted("Tracy Profiler");
+		ImGui::Separator();
+
+		auto& settings = Application::Get().GetSettings();
+		const int rate = static_cast<int>(ProfilerCapture::DetailedFramesPerSecond.load());
+		const auto found = std::find(std::begin(s_Rates), std::end(s_Rates), rate);
+		int32_t selected = found == std::end(s_Rates) ? 2 : static_cast<int32_t>(found - std::begin(s_Rates));
+		bool callstacks = ProfilerCapture::CallstacksEnabled.load();
+
+		ImGuiEx::BeginPropertyGrid(2, ImGui::GetFontSize() * 14.0f, ImGui::GetFontSize() * 28.0f);
+		if (ImGuiEx::PropertyDropdown("Detailed Frames", s_Options, static_cast<int32_t>(std::size(s_Options)), &selected))
+		{
+			ProfilerCapture::DetailedFramesPerSecond = static_cast<uint32_t>(s_Rates[selected]);
+			settings.SetInt("Profiler.DetailedFramesPerSecond", s_Rates[selected]);
+			settings.Serialize();
+		}
+		if (ImGuiEx::Property("Record Call Stacks", callstacks))
+		{
+			ProfilerCapture::CallstacksEnabled = callstacks;
+			settings.Set("Profiler.CallStacks", callstacks ? "true" : "false");
+			settings.Serialize();
+		}
+		ImGuiEx::EndPropertyGrid();
+
+		ImGuiEx::ScopedColour muted(ImGuiCol_Text, Colors::Theme::textDarker);
+		ImGui::TextWrapped("Every frame is timed, but only this many are recorded in detail, so long captures stay light "
+			"at high frame rates. Pick \"Every frame\" to catch a single slow frame.");
+	}
+#endif
+
 	void ApplicationSettingsPanel::SaveState(Yaml::Writer& out) const
 	{
 		out << Yaml::Key << "Page" << Yaml::Value << m_Pages[m_CurrentPage].Name;
@@ -314,6 +352,10 @@ namespace Lux {
 					"No dedicated transfer queue on this GPU; uploads use the graphics queue.");
 			}
 		}
+
+#if LUX_ENABLE_PROFILING
+		DrawProfilerSettings();
+#endif
 
 		ImGui::Spacing();
 		ImGui::TextUnformatted("Startup Project");

@@ -61,6 +61,11 @@ namespace Lux {
 		s_MainThreadID = std::this_thread::get_id();
 
 		m_AppSettings.Deserialize();
+#if LUX_ENABLE_PROFILING
+		ProfilerCapture::DetailedFramesPerSecond = static_cast<uint32_t>(std::max(0,
+			m_AppSettings.GetInt("Profiler.DetailedFramesPerSecond", ProfilerCapture::DefaultDetailedFramesPerSecond)));
+		ProfilerCapture::CallstacksEnabled = m_AppSettings.Get("Profiler.CallStacks", "false") != "false";
+#endif
 
 		// Spin up the data-parallel job pool. It mirrors the render-thread policy: single-threaded
 		// runs every job inline (zero workers), multi-threaded reserves cores for the main and render
@@ -296,6 +301,8 @@ namespace Lux {
 
 				m_PerformanceTimers.MainThreadWaitTime = timer.ElapsedMillis();
 			}
+
+			LUX_PROFILE_BEGIN_FRAME;
 
 			static uint64_t frameCounter = 0;
 			//LUX_CORE_INFO("-- BEGIN FRAME {0}", frameCounter);
