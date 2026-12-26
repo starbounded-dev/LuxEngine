@@ -125,7 +125,8 @@ The transform gizmo is **ImGuizmo**, driven by `EditorLayer::m_GizmoType`:
 
 **Snapping:** `m_UseGizmoSnap` with `m_TranslationSnapValue` (0.5) and `m_RotationSnapValue` (45°);
 hold **Ctrl** while dragging to snap (`EditorLayer.cpp:773`). The gizmo operates on the selected
-entity's transform and is rendered inside the viewport image rect.
+entity's transform and is rendered inside the viewport image rect. With several entities
+selected, the gizmo sits on the first one and the others follow it.
 
 ---
 
@@ -142,6 +143,12 @@ cursor:
    pushed to the Scene Hierarchy (`m_SceneHierarchyPanel->SetSelectedEntity`).
 
 ---
+
+## Terrain brush
+
+With **Brush** on in a terrain's Inspector, `EditorLayer::UpdateTerrainSculpting` takes the Scene View's left
+button: it casts the pick ray against the heightfield, applies `Terrain::ApplyBrush` while held and pushes one
+undo step per drag. Selection and the gizmo step aside. Edit state only.
 
 ## The toolbar row
 

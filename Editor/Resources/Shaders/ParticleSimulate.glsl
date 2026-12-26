@@ -217,12 +217,16 @@ void main()
 
 	if (u_Batch.Mode == 0u)
 	{
-		vec4 owner = b_State.Data[record + 2u]; // birth, ring id: a new spawn in the slot starts over
-		if (owner.x != origin.w || owner.y != extra.w)
+		uint trailInterval = uint(u_Records.Data[base + 23u].w);
+		uint history = base + PARTICLE_HEADER + u_Batch.Capacity * 3u + slot * TRAIL_POINTS;
+		vec4 owner = b_State.Data[record + 2u]; // birth, ring id, trail interval: a new spawn in the slot starts over
+		if (owner.x != origin.w || owner.y != extra.w || owner.z != float(trailInterval))
 		{
 			positionRotation = vec4(origin.xyz, launch.x);
 			velocityStep = vec4(u_Records.Data[record + 1u].xyz, origin.w);
-			b_State.Data[record + 2u] = vec4(origin.w, extra.w, 0.0, 0.0);
+			b_State.Data[record + 2u] = vec4(origin.w, extra.w, float(trailInterval), 0.0);
+			if (trailInterval > 0u)
+				b_State.Data[history] = vec4(origin.xyz, 0.0);
 		}
 
 		// The same order as the CPU's fixed step: age, retire, then move.
@@ -283,6 +287,9 @@ void main()
 				else
 					Collide(position, velocity, previous, extra.z, dt);
 			}
+			uint since = s - uint(origin.w);
+			if (trailInterval > 0u && since % trailInterval == 0u)
+				b_State.Data[history + (since / trailInterval) % TRAIL_POINTS] = vec4(position, 0.0);
 		}
 		positionRotation.xyz = position;
 		b_State.Data[record] = positionRotation;

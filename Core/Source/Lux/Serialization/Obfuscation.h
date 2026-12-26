@@ -41,12 +41,18 @@ namespace Lux::Obfuscation
 	struct Header
 	{
 		char Magic[4] = { 'L', 'X', 'O', 'B' };
-		uint16_t Version = 1;
+		uint16_t Version = 2;
 		uint16_t Flags = 0;
 		uint64_t KeyFingerprint = 0;
-		uint8_t Reserved[16] = {};
+		uint8_t Nonce[16] = {}; // random per file: no two files share a keystream
 	};
 	static_assert(sizeof(Header) == HeaderSize);
+
+	// The key one file is scrambled with: the game's key mixed with the file's nonce, so that a file whose
+	// content is known (an engine shader) does not reveal the keystream of any other. Version 1 files have none.
+	Key FileKey(const Key& key, const Header& header);
+	// A header for a new file: fingerprint of the game's key and a fresh nonce.
+	Header NewHeader(const Key& key);
 
 	// XORs data in place with the keystream for [position, position + size) of the original bytes.
 	// Applying it twice restores the input.

@@ -29,6 +29,8 @@ ASSETS = ROOT / "Editor/LuxSampleProject/Assets"
 MESH, SKELETON, SCENE = 7400000000000000001, 7400000000000000002, 7300000000000000001
 MATERIAL_A, MATERIAL_B = 2110506557084641280, 8419695537258757221
 CLIP = 7400000000000000004
+WALK_FORWARD = 7400000000000000005
+FOOTSTEP, FOOTSTEP_CLIP = 7400000000000000020, 7400000000000000021
 GRAPH, IDLE = 7400000000000000012, 7400000000000000003
 
 PROJECT = """Project:
@@ -65,7 +67,9 @@ def registry_text(rig, scene_handle, graph=False, generate_lightmap_uvs=False):
     if graph:
         # the graph names both clips; the pack collector has to find them through it
         entries.append((IDLE, f"Meshes/Source/{folder}/LuxBiped_Idle.lanim", "Animation"))
+        entries.append((WALK_FORWARD, f"Meshes/Source/{folder}/LuxBiped_WalkForward.lanim", "Animation"))
         entries.append((GRAPH, f"Meshes/Source/{folder}/LuxBiped.lanimgraph", "AnimationGraph"))
+        entries += [(FOOTSTEP, "Audio/Sounds/Fart.lsound", "Sound"), (FOOTSTEP_CLIP, "Audio/Clips/fart-01.wav", "Audio")]
     entries += [(h, f"Meshes/Source/{folder}/Materials/{f}", "Material") for h, f in materials]
     registry = ["Assets:\n"]
     for handle, path, asset_type in entries:
@@ -154,6 +158,32 @@ Entities:
 """
 
 
+def with_blend_and_layer(graph):
+    clips = "Meshes/Source/LuxBiped/LuxBiped_"
+    for old, new in [
+        ("Version: 1", "Version: 2"),
+        ("      Type: Float\n", "      Type: Float\n      Default: 1.5\n"),
+        (f"      Clip: {clips}Walk.lanim\n",
+         f"      BlendParameter: Speed\n      Blend:\n        - Clip: {clips}Walk.lanim\n          Value: 1\n"
+         f"        - Clip: {clips}WalkForward.lanim\n          Value: 2\n"),
+    ]:
+        assert old in graph, old
+        graph = graph.replace(old, new, 1)
+    return graph + (f"  Layers:\n    - Name: Upper\n      Bones:\n        - Chest\n      DefaultState: Sway\n"
+                    f"      States:\n        - Name: Sway\n          Clip: {clips}Idle.lanim\n      Transitions: []\n")
+
+
+def give_footsteps_a_sound(clip_path):
+    """Points the clip's baked footstep events at the Sound asset (events are the tail of a .lanim: time, name,
+    argument, 8-byte sound handle)."""
+    data = bytearray(clip_path.read_bytes())
+    for argument in (b"left", b"right"):
+        at = data.rindex(argument) + len(argument)
+        assert data[at:at + 8] == bytes(8), "unexpected .lanim event layout"
+        data[at:at + 8] = FOOTSTEP.to_bytes(8, "little")
+    clip_path.write_bytes(data)
+
+
 def write_project(project, config, rig, graph=False, generate_lightmap_uvs=False):
     assets = project / "Assets"
     (assets / "Scenes").mkdir(parents=True)
@@ -161,9 +191,16 @@ def write_project(project, config, rig, graph=False, generate_lightmap_uvs=False
     extra = f"      Clip: {CLIP}\n" if RIGS[rig][3] else "      DebugBone: Bone.001\n      DebugBendDegrees: 55\n"
     if graph:
         extra = f"      Graph: {GRAPH}\n"
-        # Speed defaults to 1: the graph starts in Idle and moves to Walk on the first update
+        # Speed defaults to 1.5: the graph starts in Idle and moves to Walk, a blend space of two clips, on the first
+        # update, with a masked layer over it
         text = (ASSETS / "Meshes/Source/LuxBiped/LuxBiped.lanimgraph").read_text(encoding="utf-8")
-        (assets / "Meshes/Source/LuxBiped/LuxBiped.lanimgraph").write_text(text.replace("      Type: Float\n", "      Type: Float\n      Default: 1\n", 1), encoding="utf-8", newline="\n")
+        (assets / "Meshes/Source/LuxBiped/LuxBiped.lanimgraph").write_text(with_blend_and_layer(text), encoding="utf-8", newline="\n")
+        for folder in ("Sounds", "Clips"):
+            (assets / "Audio" / folder).mkdir(parents=True)
+        shutil.copy2(ASSETS / "Audio/Sounds/Fart.lsound", assets / "Audio/Sounds")
+        shutil.copy2(ASSETS / "Audio/Clips/fart-01.wav", assets / "Audio/Clips")
+        for name in ("Walk", "WalkForward"):
+            give_footsteps_a_sound(assets / f"Meshes/Source/LuxBiped/LuxBiped_{name}.lanim")
     (project / "RigExport.luxproj").write_text(PROJECT.format(scene=SCENE, config=config.capitalize()), encoding="utf-8", newline="\n")
     (assets / "AssetRegistry.lzr").write_text(registry_text(rig, SCENE, graph, generate_lightmap_uvs), encoding="utf-8", newline="\n")
     (assets / "Scenes/RigExport.luxscene").write_text(SCENE_YAML.format(mesh=MESH, skeleton=SKELETON, skeleton_extra=extra), encoding="utf-8", newline="\n")
@@ -231,8 +268,10 @@ def main():
             problems.append("the player exited by itself before it was stopped")
         if "Skinning '" not in text:
             problems.append("the player never built a skinning pass (no \"Skinning '...'\" line): the skinned mesh or its skeleton did not reach the renderer")
-        if RIGS[args.rig][3] and not args.graph and "Animation: event 'Footstep'" not in text:
+        if RIGS[args.rig][3] and "Animation: event 'Footstep'" not in text:
             problems.append("the clip's events never fired (no \"Animation: event 'Footstep'\" line): the events did not survive the asset pack")
+        if args.graph and "Animation: event 'Footstep' started its sound" not in text:
+            problems.append("no footstep started its sound: the Sound did not reach the pack or the audio engine refused it")
         if args.graph and "graph state 'Walk'" not in text:
             problems.append("the animation graph never moved to its Walk state (no \"graph state 'Walk'\" line): the graph or its clips did not load from the asset pack")
         if RIGS[args.rig][3] and "playing clip '" not in text:

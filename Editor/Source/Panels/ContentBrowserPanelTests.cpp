@@ -13,6 +13,8 @@
 #include "Lux/Utilities/StringUtils.h"
 
 #include <imgui/imgui_internal.h>
+#include <fstream>
+#include <iterator>
 #include <stdexcept>
 #ifdef _MSC_VER
 #include <crtdbg.h>
@@ -156,6 +158,75 @@ namespace Lux
 			Require(changed && picked == second, "Path search did not distinguish duplicate asset basenames");
 			io.AddKeyEvent(ImGuiKey_Enter, false);
 			pickerFrame();
+			// A rename rewrites saved paths, and only whole values.
+			const std::filesystem::path user = directory / "Assets" / "Uses.lprefab";
+			auto readUser = [&]
+			{
+				std::ifstream file(user);
+				return std::string(std::istreambuf_iterator<char>(file), {});
+			};
+			std::ofstream(user) << "Clip: Two/Duplicate.cs\nList: ['Two/Duplicate.cs', Two/Duplicate.csv]\nNote: see Two/Duplicate.cs\n";
+			// A terrain's binary layer paths follow a rename too: header, one path, seven empty ones, samples.
+			const std::filesystem::path terrain = directory / "Assets" / "Uses.lterrain";
+			const auto terrainBytes = [](std::string_view path)
+			{
+				std::string bytes("LTRR\x01\0\0\0", 8);
+				bytes.append(12, '\0');
+				for (int i = 0; i < 8; ++i)
+				{
+					const uint32_t length = i == 0 ? static_cast<uint32_t>(path.size()) : 0;
+					bytes.append(reinterpret_cast<const char*>(&length), sizeof(length));
+					if (i == 0)
+						bytes += path;
+					if (i % 2)
+						bytes.append(20, 'v');
+				}
+				return bytes + "samples";
+			};
+			const auto readTerrain = [&]
+			{
+				std::ifstream file(terrain, std::ios::binary);
+				return std::string(std::istreambuf_iterator<char>(file), {});
+			};
+			std::ofstream(terrain, std::ios::binary) << terrainBytes("Two/Duplicate.cs");
+			panel.CollectUses({ second });
+			Require(panel.m_Uses.size() == 1 && panel.m_Uses[0].filename() == "Uses.lprefab",
+					"Find References missed the file that uses the asset");
+			panel.CollectUses({ first });
+			Require(panel.m_Uses.empty(), "Find References confused two assets with one name");
+			// Model files name textures inside: a binary FBX string, an MTL line, a URI with %20.
+			const char fbx[] = "S\x0d\0\0\0..\\Wood.PNG";
+			std::ofstream(directory / "Assets" / "Box.fbx", std::ios::binary).write(fbx, sizeof(fbx) - 1);
+			std::ofstream(directory / "Assets" / "Box.mtl") << "map_Kd old_wood.png\n";
+			std::ofstream(directory / "Assets" / "Box.gltf") << "{\"uri\": \"tex/my%20wood.png\"}";
+			const auto naming = [&](const char* texture)
+			{
+				return AssetUsage::FindReferencingFiles(directory, directory / "Assets", { { 0, texture } });
+			};
+			Require(naming("wood.png").size() == 1 && naming("my wood.png").size() == 1 && naming("ood.png").empty(),
+					"Model files naming a texture were not found");
+			for (const char* model : { "Box.fbx", "Box.mtl", "Box.gltf" })
+				std::filesystem::remove(directory / "Assets" / model);
+			panel.m_ReferencesAsset = second;
+			panel.m_OpenReferencesPopup = true;
+			frame(1100.0f);
+			frame(1100.0f);
+			const auto* references = ImGui::FindWindowByName("References");
+			Require(references && references->Active && panel.m_Uses.size() == 1, "The References popup did not open");
+			io.AddKeyEvent(ImGuiKey_Escape, true);
+			frame(1100.0f);
+			io.AddKeyEvent(ImGuiKey_Escape, false);
+			frame(1100.0f);
+			panel.ClearSelections();
+			panel.SelectItem(second);
+			panel.m_OpenDeletePopup = true;
+			frame(1100.0f);
+			frame(1100.0f);
+			const auto* confirm = ImGui::FindWindowByName("Delete");
+			Require(confirm && confirm->Active && panel.m_Uses.size() == 1, "The delete dialog did not list what uses the asset");
+			ImGui::ClosePopupsOverWindow(nullptr, false);
+			panel.ClearSelections();
+
 			std::vector<std::function<void()>> undo;
 			panel.SetUndoPush([&](const std::string&, std::function<void()> before, std::function<void()>)
 							  { undo.push_back(std::move(before)); });
@@ -165,6 +236,9 @@ namespace Lux
 			Require(panel.RenameAsset(second, "Renamed") && undo.size() == 1 &&
 						manager->GetAssetRegistry().GetRevision() > revision,
 					"Asset rename did not preserve its identity and publish metadata invalidation");
+			Require(readUser() == "Clip: Two/Renamed.cs\nList: ['Two/Renamed.cs', Two/Duplicate.csv]\nNote: see Two/Duplicate.cs\n",
+					"Rename did not rewrite exactly the saved references");
+			Require(readTerrain() == terrainBytes("Two/Renamed.cs"), "Rename did not rewrite the terrain's layer path");
 			io.AddInputCharactersUTF8("Renamed");
 			pickerFrame();
 			io.AddKeyEvent(ImGuiKey_Enter, true);
@@ -176,6 +250,15 @@ namespace Lux
 			undo.back()();
 			Require(manager->GetMetadata(second).FilePath == "Two/Duplicate.cs",
 					"Browser rename undo lost the original path or asset identity");
+			Require(readUser().starts_with("Clip: Two/Duplicate.cs\n"), "Rename undo left the references renamed");
+			panel.Refresh();
+			Require(panel.DeleteDirectory(panel.GetDirectory("Two")) && !std::filesystem::exists(directory / "Assets" / "Two") &&
+						!manager->GetMetadata(second).IsValid(),
+					"Folder delete left the folder or its assets behind");
+			undo.back()();
+			Require(manager->GetMetadata(second).FilePath == "Two/Duplicate.cs" &&
+						std::filesystem::exists(directory / "Assets" / "Two" / "Duplicate.cs"),
+					"Folder delete undo did not restore the folder with the same asset handles");
 			panel.SetUndoPush({});
 			Require(Utils::PathToUTF8(std::filesystem::path(u8"Folder/\u00e9\u754c.txt")) ==
 						"Folder/\xc3\xa9\xe7\x95\x8c.txt",

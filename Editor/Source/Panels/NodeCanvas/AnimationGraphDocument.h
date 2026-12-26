@@ -36,6 +36,17 @@ namespace Lux
 		void DrawState();
 		void DrawTransition();
 		void DrawParameters();
+		void DrawLayerBar();
+		void DrawLayer();
+		void SelectLayer(uint32_t layer);
+		// The state machine being edited: 0 is the base layer, then the graph's layers.
+		AnimationStateMachine& Machine() { return m_Layer && m_Layer <= m_Draft->Layers.size() ? static_cast<AnimationStateMachine&>(m_Draft->Layers[m_Layer - 1]) : *m_Draft; }
+		template<typename F> void ForEachMachine(F&& visit)
+		{
+			visit(static_cast<AnimationStateMachine&>(*m_Draft));
+			for (AnimationGraphLayer& layer : m_Draft->Layers)
+				visit(static_cast<AnimationStateMachine&>(layer));
+		}
 		void DrawPreview(SkeletonComponent& component);
 		SkeletonComponent* FindPreview(Scene& scene) const;
 
@@ -62,6 +73,7 @@ namespace Lux
 		uint32_t m_InvalidTransition = AnimationGraph::StateNone;
 		uint32_t m_PlacedStates = 0;
 		uint32_t m_PendingSelection = AnimationGraph::StateNone;
+		uint32_t m_Layer = 0;
 		bool m_EditPending = false;
 		bool m_AnyPlaced = false;
 		bool m_NarrowDetails = false;

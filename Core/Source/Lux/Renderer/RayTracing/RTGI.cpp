@@ -305,7 +305,7 @@ namespace Lux {
 	{
 		if (m_RTGIState)
 			return true;
-		if (!RHIDevice::SupportsRayQuery() || !ShaderCompiler::IsAvailable())
+		if (!RHIDevice::SupportsRayQuery() || !Renderer::GetShaderLibrary()->HasRayTracingShaders())
 			return false;
 
 		if (!m_RayTracingScene)
@@ -624,7 +624,7 @@ namespace Lux {
 	{
 		if (m_RTReflPass)
 			return true;
-		if (m_RTReflUnavailable || !RHIDevice::SupportsRayQuery() || !ShaderCompiler::IsAvailable() || !m_PreDepthPass)
+		if (m_RTReflUnavailable || !RHIDevice::SupportsRayQuery() || !Renderer::GetShaderLibrary()->HasRayTracingShaders() || !m_PreDepthPass)
 			return false;
 		auto library = Renderer::GetShaderLibrary();
 		if (library->GetShaders().find("RTReflections") == library->GetShaders().end())
@@ -810,7 +810,7 @@ namespace Lux {
 
 	uint32_t SceneRenderer::GetRTVisibilityFlags() const
 	{
-		if (m_RTShadowUnavailable || !RHIDevice::SupportsRayQuery() || !ShaderCompiler::IsAvailable())
+		if (m_RTShadowUnavailable || !RHIDevice::SupportsRayQuery() || !Renderer::GetShaderLibrary()->HasRayTracingShaders())
 			return 0u;
 		return (m_Options.EnableRTShadows || m_Options.EnableRTTranslucentShadows ? k_RTFullDirectionalShadow : 0u)
 			| (m_Options.EnableRTContactShadows ? k_RTContactShadow : 0u)
@@ -821,7 +821,7 @@ namespace Lux {
 	{
 		if (m_RTShadowPass)
 			return true;
-		if (m_RTShadowUnavailable || !RHIDevice::SupportsRayQuery() || !ShaderCompiler::IsAvailable() || !m_PreDepthPass)
+		if (m_RTShadowUnavailable || !RHIDevice::SupportsRayQuery() || !Renderer::GetShaderLibrary()->HasRayTracingShaders() || !m_PreDepthPass)
 			return false;
 		auto library = Renderer::GetShaderLibrary();
 		if (library->GetShaders().find("RTShadows") == library->GetShaders().end())
@@ -1004,7 +1004,7 @@ namespace Lux {
 	{
 		if (m_RTCausticTrace)
 			return true;
-		if (m_RTCausticsUnavailable || !RHIDevice::SupportsRayQuery() || !ShaderCompiler::IsAvailable())
+		if (m_RTCausticsUnavailable || !RHIDevice::SupportsRayQuery() || !Renderer::GetShaderLibrary()->HasRayTracingShaders())
 			return false;
 		auto library = Renderer::GetShaderLibrary();
 		for (const char* name : { "RTCausticPhotons", "RTCausticResolve" })

@@ -68,7 +68,7 @@ namespace Lux {
 
 		// Only 8-bit RGBA holds sRGB-encoded bytes that can be reinterpreted. sRGB textures need no copy,
 		// float textures are already linear, and block-compressed ones keep their authored format.
-		if (texture->GetFormat() != ImageFormat::RGBA)
+		if ((texture->GetFormat() != ImageFormat::RGBA && texture->GetFormat() != ImageFormat::BC7) || texture->GetSpecification().ForceLinear)
 			return texture;
 
 #ifndef LUX_HEADLESS
@@ -92,7 +92,7 @@ namespace Lux {
 		if (!texture)
 			return nullptr;
 
-		if (!alphaCoverageCutoff)
+		if (!alphaCoverageCutoff || texture->GetSpecification().ForceLinear)
 			return GetSRGBTexture(textureHandle, texture);
 
 		// The chain is rescaled from 8-bit RGBA bytes, the bytes the sRGB copy reinterprets.
@@ -151,9 +151,9 @@ namespace Lux {
 
 #ifndef LUX_HEADLESS
 		if (transparent)
-			m_Material = Material::Create(Renderer::GetShaderLibrary()->Get("HazelPBR_Transparent"));
+			m_Material = Material::Create(Renderer::GetShaderLibrary()->Get("LuxPBR_Transparent"));
 		else
-			m_Material = Material::Create(Renderer::GetShaderLibrary()->Get("HazelPBR_Static"));
+			m_Material = Material::Create(Renderer::GetShaderLibrary()->Get("LuxPBR_Static"));
 #endif
 
 		SetDefaults();
@@ -517,7 +517,7 @@ namespace Lux {
 
 	void MaterialAsset::WriteTexture(const std::string& name, const Ref<Texture2D>& texture)
 	{
-		// Only where the shader declares the slot. Bindless shaders (HazelPBR_Transparent) have none:
+		// Only where the shader declares the slot. Bindless shaders (LuxPBR_Transparent) have none:
 		// MaterialScene resolves their maps from the handles in m_Maps.
 		if (m_Material && m_Material->FindResourceDeclaration(name))
 			m_Material->Set(name, texture);

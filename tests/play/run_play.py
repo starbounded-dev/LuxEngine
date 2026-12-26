@@ -32,10 +32,12 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/editor"))
 from native_checks import require_clean_graphics_log  # noqa: E402
 
-CHECKS = ["FixedStep", "FixedBeforeStep", "FallAndLand", "Character", "SlopeClimb", "SlopeBlock",
+CHECKS = ["InputActions", "SaveGame", "FixedStep", "FixedBeforeStep", "FallAndLand", "Character", "SlopeClimb", "SlopeBlock",
           "Contacts", "Triggers", "Spawn", "Destroy", "Gizmos", "PrefabSync",
-          "Clock", "Transform", "ActiveEnabled", "Find", "Queries", "Components", "Timers", "Application", "Quitting", "SceneLoading",
-          "Physics2DFixed", "Physics2DLanding", "Contacts2D", "Queries2D", "Triggers2D", "Joint2D", "SpriteAnimator", "SpriteAnimatorScript", "UIComponents", "UIEvents", "UIDisabled", "ParticleEmit", "ParticlePlay", "ParticleStop", "ParticleClear", "ParticleGraph"]
+          "Clock", "Transform", "ActiveEnabled", "Find", "Queries", "Components", "Timers", "Application", "GameSettings", "Quitting", "SceneLoading",
+          "Physics2DFixed", "Physics2DLanding", "Contacts2D", "Queries2D", "Triggers2D", "Joint2D", "SpriteAnimator", "SpriteAnimatorScript", "UIComponents", "UIEvents", "UIDisabled", "ParticleEmit", "ParticlePlay", "ParticleStop", "ParticleClear", "ParticleGraph", "Joint3D", "Localization",
+          "NativeScript", "NegativeScale", "ColliderDisabled", "SwitchedOffBody",
+          "CameraRays", "Duplicate", "WorldTransform", "BodySettings", "Shapes2D", "JointMotor", "GameplaySettings"]
 NAMESPACE = "PlayTest"
 SCENE_HANDLE = 7300000000000000001
 PREFAB_HANDLE = 7300000000000000002
@@ -59,7 +61,7 @@ def vec(values):
     return "[" + ", ".join(f"{v:g}" for v in values) + "]"
 
 
-def entity(eid, name, pos, rot=(0, 0, 0), parent=0, children=(), body="", script=None, fields="", prefab="", user_tag="", inactive=False):
+def entity(eid, name, pos, rot=(0, 0, 0), parent=0, children=(), body="", script=None, fields="", prefab="", user_tag="", inactive=False, scale=(1, 1, 1)):
     lines = [f"  - Entity: {eid}", "    TagComponent:", f"      Tag: {name}"]
     if inactive:
         lines.append("      Active: false")
@@ -69,7 +71,7 @@ def entity(eid, name, pos, rot=(0, 0, 0), parent=0, children=(), body="", script
     lines.append("    Children:" + ("" if children else "\n      []"))
     lines += [f"      - Handle: {child}" for child in children]
     lines += [prefab.rstrip("\n")] if prefab else []
-    lines += ["    TransformComponent:", f"      Position: {vec(pos)}", f"      Rotation: {vec(rot)}", "      Scale: [1, 1, 1]"]
+    lines += ["    TransformComponent:", f"      Position: {vec(pos)}", f"      Rotation: {vec(rot)}", f"      Scale: {vec(scale)}"]
     if script:
         full = f"{NAMESPACE}.{script}"
         lines += ["    ScriptComponent:", "      Enabled: true", f"      ClassName: {full}", f"      ScriptID: {fnv1a(full)}"]
@@ -159,17 +161,18 @@ def write_two_material_cube(path):
     path.write_text(json.dumps(gltf, indent=1) + "\n", encoding="utf-8", newline="\n")
 
 
-def write_project(project, keep=None, runtime_config="dist"):
+def write_project(project, keep=None, runtime_config="dist", simulation_thread=False):
     assets = project / "Assets"
     (assets / "Scenes").mkdir(parents=True)
     (assets / "Prefabs").mkdir()
     (project / "PlayTest.luxproj").write_text(
         "Project:\n  Name: PlayTest\n  AssetDirectory: Assets\n  AssetRegistry: Assets/AssetRegistry.lzr\n"
         f"  ScriptModulePath: Scripts/Binaries/PlayTest.dll\n  DefaultNamespace: {NAMESPACE}\n"
-        f"  StartScene: {SCENE_HANDLE}\n  AutomaticallyReloadAssembly: false\n  AutoSave: false\n"
+        f"  StartScene: {SCENE_HANDLE}\n  AutomaticallyReloadAssembly: false\n  AutoSave: false\n" + ("  SimulationThread: true\n" if simulation_thread else "") +
         # Two physics layers (bit 0 and bit 1 of a query layer mask) that collide with each other and themselves.
         "  Physics:\n    Layers:\n      - Name: Default\n        CollidesWithSelf: true\n        CollidesWith:\n          - Name: Props\n"
         "      - Name: Props\n        CollidesWithSelf: true\n        CollidesWith:\n          - Name: Default\n"
+        "  InputActions:\n    - Name: Jump\n      Bindings:\n        - Key:Space\n        - Button:South\n"
         f"  RuntimeExport:\n    GameName: PlayTest\n    WindowWidth: 1280\n    WindowHeight: 720\n    Fullscreen: false\n"
         f"    VSync: true\n    TargetConfig: {runtime_config.capitalize()}\n", encoding="utf-8")
     (assets / "AssetRegistry.lzr").write_text(
@@ -181,7 +184,11 @@ def write_project(project, keep=None, runtime_config="dist"):
         f"  - Handle: {SPRITE_TEXTURE_HANDLE}\n    FilePath: Sprites/Blink.png\n    Type: Texture\n"
         f"  - Handle: {SPRITE_SHEET_HANDLE}\n    FilePath: Sprites/Blink.lsheet\n    Type: SpriteSheet\n"
         f"  - Handle: {FRAME_TEXTURE_HANDLE}\n    FilePath: Sprites/Frame.png\n    Type: Texture\n"
-        "  - Handle: 8100000000000000001\n    FilePath: Silent.lpgraph\n    Type: ParticleGraph\n", encoding="utf-8")
+        "  - Handle: 8100000000000000001\n    FilePath: Silent.lpgraph\n    Type: ParticleGraph\n"
+        "  - Handle: 8100000000000000002\n    FilePath: Words.lstrings\n    Type: StringTable\n", encoding="utf-8")
+    # LocalizationCheck reads it: a quoted comma, an empty cell that falls back to the first language.
+    (assets / "Words.lstrings").write_text(
+        'key,en,fr\ntest.hello,"Hello, world","Bonjour, ""le"" monde"\ntest.coins,{0} coins,{0} pièces\ntest.untranslated,English only,\n', encoding="utf-8")
     # A particle graph that multiplies the spawn rate by 0: ParticleCheck sees it applied, in the exported player too.
     (assets / "Silent.lpgraph").write_text(
         "ParticleGraph:\n  Nodes:\n    - ID: 1\n      Type: Output\n    - ID: 2\n      Type: Number\n      Value: [0, 0, 0, 0]\n"
@@ -290,7 +297,11 @@ def write_project(project, keep=None, runtime_config="dist"):
     # Timers and coroutines: one script starts them all.
     e.append(entity(next(ids), "TimerCheck", (0, 1, -86), script="TimerCheck"))
     # Application events: pauses the game and unpauses it from a real-time timer; also watches Quitting.
+    e.append(entity(next(ids), "InputActionsCheck", (0, 1, -94), script="InputActionsCheck"))
+    e.append(entity(next(ids), "SaveGameCheck", (0, 1, -96), script="SaveGameCheck"))
     e.append(entity(next(ids), "ApplicationCheck", (0, 1, -88), script="ApplicationCheck"))
+    # Player options: changes them, reads them back, saves, and switches to fullscreen and back.
+    e.append(entity(next(ids), "GameSettingsCheck", (0, 1, -89), script="GameSettingsCheck"))
     # Scene loading: runs last. The Witness counts OnDestroy when the main scene ends; the check keeps going in the second scene.
     e.append(entity(next(ids), "Witness", (0, 1, -90), script="SceneWitness"))
     scene_fields = "      StoredFields:\n" + "".join(
@@ -310,6 +321,8 @@ def write_project(project, keep=None, runtime_config="dist"):
     e.append(entity(next(ids), "Animated2D", (0, 0, 110), script="SpriteAnimatorCheck",
                     body=f"    SpriteRendererComponent:\n      Color: [1, 1, 1, 1]\n      Sheet: {SPRITE_SHEET_HANDLE}\n      SpriteIndex: 0\n"
                     "    SpriteAnimatorComponent:\n      Clip: blink\n      Playing: true\n      Speed: 1\n"))
+    # A 3D hinge to the world: its script starts the motor and reads it back.
+    e.append(entity(next(ids), "Hinge3D", (0, 5, 140), script="Hinge3D", body=rigid("dynamic") + box((0.5, 0.5, 0.5)) + "    JointComponent:\n      JointType: 1\n"))
     # Particles (tests/play/Scripts/ParticleTests.cs): a 2D system that does not play on awake.
     e.append(entity(next(ids), "ParticleCheck", (0, 1, 120), script="ParticleCheck",
                     body="    ParticleSystemComponent:\n      PlayOnAwake: false\n      Looping: true\n      Rate: 20\n      MaxParticles: 500\n"
@@ -318,7 +331,28 @@ def write_project(project, keep=None, runtime_config="dist"):
     e.append(entity(next(ids), "Sparks3D", (0, 2, 0), body="    ParticleSystemComponent:\n      Rate: 50\n      Collision: true\n"))
     e.append(entity(next(ids), "Graphed", (4, 2, 0), body="    ParticleSystemComponent:\n      Rate: 50\n      Graph: Silent.lpgraph\n"))
     e.append(entity(next(ids), "Sparks2D", (2, 2, 0), body="    ParticleSystemComponent:\n      Rate: 50\n      Blend: 1\n      RenderMode: 1\n"))
+    # GapTests.cs, past the floor's edge at x = 80..110, so a ball with nothing under it keeps falling.
+    ball = rigid("dynamic") + box((0.25, 0.25, 0.25))
+    for name, x, extra, scale in (("NegBox", 80, box((1, 0.5, 1)), (-2, -1, -2)),
+                                  ("NegMesh", 90, f"    StaticMeshComponent:\n      AssetID: {MESH_HANDLE}\n    MeshColliderComponent:\n      ColliderAsset: 0\n", (-3, 1, 3)),
+                                  ("OffBox", 100, box((1, 0.5, 1)).replace("HalfSize", "Enabled: false\n      HalfSize"), (1, 1, 1)),
+                                  ("SwitchBox", 110, box((1, 0.5, 1)), (1, 1, 1))):
+        e.append(entity(next(ids), name, (x, 0, -100), body=rigid("static") + extra, scale=scale))
+        e.append(entity(next(ids), {"SwitchBox": "SwitchBall"}.get(name, name + "Ball"), (x, 2, -100), body=ball))
+    e.append(entity(next(ids), "Spinner", (0, 1, -100), body="    NativeScriptComponent:\n      ScriptName: Spinner\n"))
+    e.append(entity(next(ids), "GapCheck", (0, 1, -102), script="GapCheck"))
     # Ends the exported game once every check reported; ignored in the editor.
+    # Gameplay API checks (tests/play/Scripts/GameplayTests.cs).
+    camera_body = ("    CameraComponent:\n      Camera:\n        ProjectionType: 0\n        PerspectiveFOV: 60\n        PerspectiveNear: 0.1\n"
+                   "        PerspectiveFar: 500\n      Primary: false\n      FixedAspectRatio: false\n")
+    e.append(entity(next(ids), "CameraRays", (0, 1, -100), body=camera_body, script="CameraRayCheck"))
+    e.append(entity(next(ids), "DupSource", (0, 20, -104), body=rigid("dynamic") + box((0.5, 0.5, 0.5)), script="DuplicateTarget"))
+    e.append(entity(next(ids), "DuplicateCheck", (5, 1, -104), script="DuplicateCheck"))
+    e.append(entity(next(ids), "BodySettings", (0, 10, -108), body=rigid("dynamic") + box((0.5, 0.5, 0.5)), script="BodySettingsCheck"))
+    e.append(entity(next(ids), "Shapes2D", (30, 0, 100), script="Shapes2DCheck", body=body2d(0) + "    PolygonCollider2DComponent:\n      Density: 1\n"))
+    e.append(entity(next(ids), "Motor2D", (36, 0, 100), body=body2d(1) + "    CircleCollider2DComponent:\n      Radius: 0.5\n"
+                    "    Joint2DComponent:\n      JointType: 1\n      ConnectedEntity: 0\n      ConnectedAnchor: [36, 0]\n      MaxMotorForce: 1000\n"))
+    e.append(entity(next(ids), "Settings", (0, 1, -112), script="SettingsCheck"))
     e.append(entity(next(ids), "Finisher", (0, 1, 30), script="Finisher"))
     # The instance, as saved before the prefab gained PrefabAdded.
     instance, instance_old, instance_own = next(ids), next(ids), next(ids)
@@ -366,6 +400,7 @@ def write_project(project, keep=None, runtime_config="dist"):
                         body="    UIElementComponent:\n      AnchorMin: [0, 0]\n      AnchorMax: [0, 0]\n      OffsetMin: [0, 0]\n      OffsetMax: [280, 70]\n"
                              + image("[0.3, 0.3, 0.4, 1]") + widget(0) + text(f"Row {index}", 36)))
     e.append(entity(next(ids), "UIChecker", (0, 0, 0), script="UiCheck"))
+    e.append(entity(next(ids), "LocalizationCheck", (0, 1, -48), script="LocalizationCheck"))
     if keep:
         # Bisecting: only the named top-level entities (children follow their parent), and the floor.
         def field(text, key):
@@ -463,7 +498,7 @@ def run_exported(project, root, policy, args):
     package, executable = Path(fields["Root"].strip().strip("'\"")), Path(fields["Executable"].strip().strip("'\""))
     check_export_contents(package, args.runtime_config)
     env = {k: v for k, v in os.environ.items() if not k.startswith("LUX_GOLDEN_")}
-    env.update(LUX_THREADING_POLICY=policy, LUX_NO_WATCHDOG="1")
+    env.update(LUX_THREADING_POLICY=policy, LUX_NO_WATCHDOG="1", LUX_USER_DATA_DIR=str(user))
     started = time.time()
     with (root / "player.stdout.log").open("w", encoding="utf-8") as stream:
         result = subprocess.run([str(executable), "--project=" + str(package)], cwd=package, env=env,
@@ -490,6 +525,7 @@ def main():
     parser.add_argument("--timeout", type=int, default=300)
     parser.add_argument("--only", default="", help="bisecting: keep only these top-level entities (comma list)")
     parser.add_argument("--export", action="store_true", help="export the project and run the checks in the packaged player")
+    parser.add_argument("--simulation-thread", action="store_true", help="turn the project setting on (only Multi overlaps)")
     parser.add_argument("--runtime-config", default="dist", choices=["debug", "release", "dist"], help="player configuration for --export")
     args = parser.parse_args()
     # shortcut: a frame budget scales with frame rate (Release runs ~500 fps); count Play time in the editor hook if a faster GPU outruns 6000.
@@ -507,7 +543,7 @@ def main():
         root = output / policy
         project, user = root / "project", root / "user"
         user.mkdir(parents=True)
-        write_project(project, set(filter(None, args.only.split(","))), args.runtime_config)
+        write_project(project, set(filter(None, args.only.split(","))), args.runtime_config, args.simulation_thread)
         build_scripts(project, root)
         user.mkdir(parents=True, exist_ok=True)
         if args.export:

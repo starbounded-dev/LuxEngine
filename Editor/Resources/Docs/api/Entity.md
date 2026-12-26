@@ -31,8 +31,8 @@ A script derives from `Entity` and the engine calls its hooks by name, so they n
 | `Tag` | `string` | get, set | The entity's tag: free text set in the inspector (or here) that scripts use to find a group of entities with [`Entity.FindWithTag`](Entity). Empty when the entity has none. Not the same as [`Entity.Name`](Entity). |
 | `Translation` | `Vector3` | get, set | Position relative to the parent (to the world, without one), in meters. |
 | `Up` | `Vector3` | get | The entity's up in the world: +Y rotated by [`Entity.WorldRotationQuaternion`](Entity). |
-| `WorldRotationQuaternion` | `Quaternion` | get | Rotation in the world, through every parent. Read only. |
-| `WorldTranslation` | `Vector3` | get | Position in the world, through every parent. Read only: set [`Entity.Translation`](Entity) to move the entity. |
+| `WorldRotationQuaternion` | `Quaternion` | get, set | Rotation in the world, through every parent. |
+| `WorldTranslation` | `Vector3` | get, set | Position in the world, through every parent. A dynamic 3D or 2D body is moved by physics: move it through its body component instead. |
 
 ## Methods
 
@@ -93,6 +93,12 @@ public static void Destroy(Entity entity)
 ```
 
 Destroys an entity at the end of the current update, like [`Entity.Destroy`](Entity). Null is ignored.
+
+```
+public Entity? Duplicate()
+```
+
+Makes a copy of this entity and its children, beside it under the same parent. While the scene runs the copy's bodies and scripts start at once, as for a spawned prefab.
 
 ```
 public Timer Every(float seconds, Action action, bool unscaled = false)
@@ -179,6 +185,18 @@ The entity's component of type `T`.
 Returns: The component, or null when the entity has none.
 
 ```
+public T? GetComponentInChildren<T>() where T : Component, new()
+```
+
+The first component of this type on the entity or below it, or null.
+
+```
+public T? GetComponentInParent<T>() where T : Component, new()
+```
+
+The first component of this type on the entity or above it, or null.
+
+```
 public bool HasComponent<T>() where T : Component, new()
 ```
 
@@ -203,6 +221,18 @@ Spawns an instance of a prefab at a position and rotation.
 - `rotation`: The root's rotation, Euler angles in radians like [`Entity.Rotation`](Entity).
 
 Returns: The instance's root, or null when `prefab` is unset or missing. Its scripts' `OnCreate` has run when this returns.
+
+```
+public void LookAt(Vector3 target)
+```
+
+Turns the entity so that [`Entity.Forward`](Entity) points at `target`, a world position.
+
+```
+public void LookAt(Vector3 target, Vector3 up)
+```
+
+As [`Entity.LookAt`](Entity), with `up` as the direction to keep upward.
 
 ```
 public void RemoveComponent<T>() where T : Component, new()

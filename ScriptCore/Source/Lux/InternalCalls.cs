@@ -67,6 +67,9 @@ namespace Lux
 		internal static delegate*<int> Dialogue_GetQueueLength;
 		internal static delegate*<NativeString, Bool32> Dialogue_SetLanguage;
 		internal static delegate*<int, Bool32> Dialogue_SetQueueMode;
+		internal static delegate*<NativeString> Localization_GetLanguage;
+		internal static delegate*<NativeString> Localization_GetLanguages;
+		internal static delegate*<NativeString, NativeString> Localization_Get;
 
 		#endregion
 
@@ -81,11 +84,30 @@ namespace Lux
 		internal static delegate*<Bool32, void> Application_SetPaused;
 		internal static delegate*<int> Application_GetWidth;
 		internal static delegate*<int> Application_GetHeight;
+
+		internal static delegate*<int, int> GameSettings_Get;
+		internal static delegate*<int, int, Bool32> GameSettings_Set;
+		internal static delegate*<Bool32> GameSettings_Save;
+		internal static delegate*<int> GameSettings_GetResolutionCount;
+		internal static delegate*<int, Vector2*, void> GameSettings_GetResolution;
 		#endregion
 
 		#region Time
 		internal static delegate*<int, double> Time_Get;
 		internal static delegate*<float, void> Time_SetScale;
+		#endregion
+
+		#region Input actions and saves
+		internal static delegate*<NativeString, float> InputActions_GetValue;
+		internal static delegate*<NativeString, Bool32> InputActions_IsDown;
+		internal static delegate*<NativeString, Bool32> InputActions_WasPressed;
+		internal static delegate*<NativeString, Bool32> InputActions_WasReleased;
+		internal static delegate*<NativeString, NativeString> InputActions_GetBindings;
+		internal static delegate*<NativeString, NativeString, Bool32> InputActions_SetBindings;
+		internal static delegate*<NativeString, void> InputActions_ResetBindings;
+		internal static delegate*<NativeString> InputActions_Capture;
+		internal static delegate*<Bool32> InputActions_Save;
+		internal static delegate*<NativeString> SaveGame_GetFolder;
 		#endregion
 
 		#region Input
@@ -196,6 +218,10 @@ namespace Lux
 		internal static delegate*<ulong, ulong, void> SpriteRendererComponent_SetTexture;
 		internal static delegate*<ulong, int> SpriteRendererComponent_GetSpriteIndex;
 		internal static delegate*<ulong, int, void> SpriteRendererComponent_SetSpriteIndex;
+		internal static delegate*<ulong, Bool32> SpriteRendererComponent_GetFlipX;
+		internal static delegate*<ulong, Bool32, void> SpriteRendererComponent_SetFlipX;
+		internal static delegate*<ulong, Bool32> SpriteRendererComponent_GetFlipY;
+		internal static delegate*<ulong, Bool32, void> SpriteRendererComponent_SetFlipY;
 		internal static delegate*<ulong, int> SpriteRendererComponent_GetOrderInLayer;
 		internal static delegate*<ulong, int, void> SpriteRendererComponent_SetOrderInLayer;
 		internal static delegate*<ulong, NativeString> SpriteRendererComponent_GetSortingLayer;
@@ -234,6 +260,8 @@ namespace Lux
 		internal static delegate*<ulong, Vector3*, void> ParticleSystemComponent_SetGravity;
 		internal static delegate*<ulong, float> ParticleSystemComponent_GetBounce;
 		internal static delegate*<ulong, float, void> ParticleSystemComponent_SetBounce;
+		internal static delegate*<ulong, float> ParticleSystemComponent_GetTrailLength;
+		internal static delegate*<ulong, float, void> ParticleSystemComponent_SetTrailLength;
 		internal static delegate*<ulong, float> ParticleSystemComponent_GetFriction;
 		internal static delegate*<ulong, float, void> ParticleSystemComponent_SetFriction;
 		internal static delegate*<ulong, float> ParticleSystemComponent_GetMass;
@@ -338,6 +366,15 @@ namespace Lux
 		internal static delegate*<ulong, float, void> TextComponent_SetMaxWidth;
 		#endregion
 
+		#region JointComponent (3D)
+		internal static delegate*<ulong, int, float> Joint_GetScalar;
+		internal static delegate*<ulong, int, float, void> Joint_SetScalar;
+		internal static delegate*<ulong, int, Vector3*, void> Joint_GetVector;
+		internal static delegate*<ulong, int, Vector3*, void> Joint_SetVector;
+		internal static delegate*<ulong, ulong> Joint3D_GetConnected;
+		internal static delegate*<ulong, ulong, void> Joint3D_SetConnected;
+		#endregion
+
 		#region RigidBodyComponent (3D)
 		internal static delegate*<ulong, Vector3*, ForceMode, Bool32, void> RigidBodyComponent_AddForce;
 		internal static delegate*<ulong, Vector3*, Vector3*, ForceMode, Bool32, void> RigidBodyComponent_AddForceAtLocation;
@@ -364,6 +401,24 @@ namespace Lux
 		internal static delegate*<ulong, int, Vector3*, Bool32> Light_SetColor;
 		internal static delegate*<ulong, int, float> Camera_GetScalar;
 		internal static delegate*<ulong, int, float, Bool32> Camera_SetScalar;
+
+		internal static delegate*<ulong, int, Vector4*, Bool32> Property_Get;
+		internal static delegate*<ulong, int, Vector4*, Bool32> Property_Set;
+		internal static delegate*<ulong, ulong> UIImage_GetTexture;
+		internal static delegate*<ulong, ulong, Bool32> UIImage_SetTexture;
+		internal static delegate*<ulong, int, int> Points_Count;
+		internal static delegate*<ulong, int, int, Vector2*, void> Points_Get;
+		internal static delegate*<ulong, int, Vector2*, int, Bool32> Points_Set;
+		internal static delegate*<ulong, ulong> Joint_GetConnected;
+		internal static delegate*<ulong, ulong, void> Joint_SetConnected;
+		// unmanaged: the native side calls back into C# (OnCreate of the copy) before it returns.
+		internal static delegate* unmanaged<ulong, ulong> Entity_Duplicate;
+		internal static delegate*<ulong> Camera_GetMain;
+		internal static delegate*<ulong, Vector3*, Vector3*, Bool32> Camera_WorldToScreen;
+		internal static delegate*<ulong, Vector2*, Vector3*, Vector3*, Bool32> Camera_ScreenToRay;
+		internal static delegate*<Vector2*, void> Input_GetMouseScroll;
+		internal static delegate*<Vector2*, void> Input_GetMouseDelta;
+		internal static delegate*<Vector2*, void> Input_GetViewMousePosition;
 		internal static delegate*<ulong, ulong> StaticMesh_GetMesh;
 		internal static delegate*<ulong, ulong, Bool32> StaticMesh_SetMesh;
 		internal static delegate*<ulong, int> StaticMesh_GetMaterialCount;

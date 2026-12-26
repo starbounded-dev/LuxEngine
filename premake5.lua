@@ -127,6 +127,11 @@ workspace "Lux"
 		defines {
 			"TRACY_ENABLE",
 			"TRACY_ON_DEMAND",
+			-- Listen on localhost only and do not announce on the network, or Windows Firewall
+			-- asks for an administrator the first time each newly built program runs. Remove both
+			-- to profile from another machine.
+			"TRACY_ONLY_LOCALHOST",
+			"TRACY_NO_BROADCAST",
 			"TRACY_CALLSTACK=10",
 			-- Without invariant TSC (VMs such as the CI runner) Tracy would exit(1) at startup;
 			-- this falls back to a lower-resolution clock there and keeps RDTSC everywhere else.
@@ -254,9 +259,7 @@ group ""
 
 group "Tools"
 	include "Editor"
-	if os.target() == "windows" then
-		include "Watchdog"
-	end
+	include "Watchdog"
 group ""
 
 group "Runtime"

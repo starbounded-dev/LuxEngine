@@ -3,6 +3,9 @@
 
 #pragma once
 
+#include "Lux/Core/SimulationThread.h"
+#include "Lux/Terrain/Terrain.h"
+#include "Tools/ReflectionProbeBaker.h"
 #include "Lux.h"
 
 #include "Lux/Project/Project.h"
@@ -14,6 +17,7 @@
 
 #include "Panels/LightSettingsPanel.h"
 #include "CommandPalette.h"
+#include "EditorShortcuts.h"
 #include "RuntimeExportUtils.h"
 #include "SplashScreen.h"
 #include "Lux/Core/StartupSplash.h"
@@ -34,6 +38,7 @@
 #include "Lux/Editor/EditorToolHost.h"
 #include "Lux/Editor/PanelManager.h"
 #include "Lux/Renderer/SceneRenderer.h"
+#include "Tools/Collider2DTool.h"
 #include "Tools/GoldenCapture.h"
 #include "Viewport/Viewport.h"
 #include "Workspace/EditorWorkspaceManager.h"
@@ -54,7 +59,7 @@ namespace Lux
 	class EditorLayer : public Layer
 	{
 	public:
-		EditorLayer();
+		explicit EditorLayer(std::filesystem::path requestedProject = {});
 		virtual ~EditorLayer() = default;
 
 		virtual void OnAttach() override;
@@ -121,6 +126,24 @@ namespace Lux
 		glm::vec3 m_PickRayOrigin{ 0.0f }, m_PickRayDirection{ 0.0f };
 		void AcceptTextureLibraryMaterial(Entity entity, std::optional<uint32_t> slot);
 		bool UpdateTilePainting();
+		void CreateDroppedSprite(AssetHandle handle, AssetType type);
+		bool UpdateTerrainSculpting(float deltaTime);
+		void EndTerrainStroke();
+		void DrawTerrainBrush();
+		struct TerrainStroke
+		{
+			AssetHandle Terrain = 0;
+			TerrainPatch Before; // the whole terrain; cropped to Rect when the stroke ends
+			TerrainRect Rect;
+			float FlattenHeight = 0.0f;
+		};
+		std::optional<TerrainStroke> m_TerrainStroke;
+		bool m_TerrainMouseWasDown = false;
+		bool m_TerrainBrushVisible = false;
+		glm::vec3 m_TerrainBrushCenter{ 0.0f };
+		float m_TerrainBrushRadius = 0.0f;
+		glm::mat4 m_TerrainBrushWorld{ 1.0f };
+		AssetHandle m_TerrainBrushTerrain = 0;
 		// View and (unreversed) projection of the camera the viewport is rendering through.
 		void GetViewportCameraMatrices(glm::mat4& outView, glm::mat4& outProjection);
 		bool RayIntersectsEntity(Entity entity, const glm::vec3& rayOrigin, const glm::vec3& rayDirection, float& outDistance) const;
@@ -158,7 +181,20 @@ namespace Lux
 		void SaveScene();
 		void SaveSceneAs();
 
-		void SerializeScene(Ref<Scene> scene, const std::filesystem::path& filepath);
+		bool SerializeScene(Ref<Scene> scene, const std::filesystem::path& filepath);
+
+		// Autosave (SceneRecovery): a copy of the edited scene under Cache, offered back after a crash.
+		std::filesystem::path RecoveryPath(const std::filesystem::path& scenePath) const;
+		void MarkSceneChanged();
+		void UpdateAutosave();
+		void OfferRecovery(const std::filesystem::path& scenePath);
+		void ApplyRecovery();                                    // outside ImGui: swaps the scene
+		void UI_RecoveryDialog();
+#ifndef LUX_DIST
+		// Shortcuts, autosave and recovery checks, plus undo timings on 10,000 entities (run_autosave.py).
+		void RunAutosaveSelfTests(const std::filesystem::path& directory, std::vector<std::string>& failures, std::string& timings);
+#endif
+		void SceneSaved(const std::filesystem::path& previousPath, const std::filesystem::path& path);
 
 		// Prefab focus/edit mode: edit a prefab's own scene in isolation, then save back to the asset
 		// (and propagate to instances). ApplyEditorScene is the shared context-swap used by both
@@ -222,7 +258,7 @@ namespace Lux
 		void AdoptRuntimeScene(const Ref<Scene>& scene);          // stop old runtime, swap, restart, retarget
 
 		// Non-scene undo commands push through this (renderer/project settings, and future subsystems).
-		void PushUndoCommand(const std::string& label, std::function<void()> undo, std::function<void()> redo);
+		void PushUndoCommand(const std::string& label, std::function<void()> undo, std::function<void()> redo, size_t bytes = 0);
 		void TrimUndoStack(std::vector<UndoCommand>& stack);      // evict oldest steps past the size/byte budget
 		// Renderer/project settings (Phase 6): captured/compared as a ProjectSceneRendererSettings,
 		// which excludes the transient debug-view toggles by construction.
@@ -236,7 +272,8 @@ namespace Lux
 		void OnScenePlay();
 		void OnSceneSimulate();
 		void OnSceneStop();
-		void OnScenePause();
+		void OnScenePause();   // toggles
+		void OnSceneStepFrame();
 		void ResetRendererDebugViews();
 		void SyncEditorDebugViewsFromRenderer();
 		void SuspendRendererDebugViewsForPlay();
@@ -255,6 +292,7 @@ namespace Lux
 		void RemoveRecentProject(const std::filesystem::path& projectPath);
 		std::vector<RecentProject> GetRecentProjects() const;
 		std::filesystem::path GetStartupProjectPath() const;
+		std::filesystem::path m_RequestedProject; // from the command line; wins over the startup preference
 	private:
 		// Before m_PanelManager: ProjectSettingsWindow holds a reference to it.
 		RuntimeExport::RuntimeBuildJob m_RuntimeBuildJob;
@@ -274,16 +312,33 @@ namespace Lux
 
 		Ref<Viewport> m_EditorViewport;
 		Ref<SceneRenderer> m_SceneRenderer;
+		ReflectionProbeBaker m_ProbeBaker;
 		// Renderer regression capture; null unless LUX_GOLDEN_DIR is set.
 		Scope<GoldenCapture> m_GoldenCapture;
 		// LUX_PLAY_SELFTEST=<frames> (tests/play/run_play.py): Play the start scene that many
 		// frames, then close. 0 when unset; never set in Dist.
 		uint32_t m_PlayTestFrames = 0;
+		SimulationThread m_SimulationThread;
 		bool m_PlayTestStarted = false;
 		// LUX_STARTUP_SELFTEST=<report> (tests/editor/run_dist_editor_start.py), every config: after this
 		// many frames (so material graphs had their Update), write PASS there and close. 0 when unset.
 		uint32_t m_StartupTestFrames = 0;
 		std::string m_StartupTestReport;
+		// Filled by a detached thread; Done is set last, so the main thread reads the rest only after it.
+		struct Release
+		{
+			std::atomic<bool> Done = false;
+			std::string Version, Notes, Url;
+		};
+		std::shared_ptr<Release> m_NewRelease;
+		void CheckForNewRelease();
+		void DrawNewRelease();
+#ifndef LUX_DIST
+		void DrivePanelSmoke();
+		std::string m_PanelSmokeReport;
+		uint32_t m_PanelSmokeFrame = 0;
+		size_t m_PanelSmokeLayout = 0;
+#endif
 		Ref<SceneHierarchyPanel> m_SceneHierarchyPanel;
 		Ref<SceneRendererPanel> m_SceneRendererPanel;
 		Ref<RendererDebuggerPanel> m_RendererDebuggerPanel;
@@ -293,6 +348,7 @@ namespace Lux
 		// the panel and drives everything else about it.
 		Ref<AudioDebugPanel> m_AudioDebugPanel;
 		Ref<TilePalettePanel> m_TilePalettePanel;
+		Collider2DTool m_Collider2DTool;
 		Ref<ParticleEditorPanel> m_ParticleEditorPanel;
 		Ref<EditorConsolePanel> m_ConsolePanel;
 		// OnUpdate drives its per-frame render around the scene update.
@@ -505,6 +561,12 @@ namespace Lux
 		};
 		std::optional<PendingProjectUpgrade> m_PendingProjectUpgrade;
 		std::string m_ProjectNotice; // why a project was not opened; shown until closed
+
+		bool m_SceneChangedSinceAutosave = false;
+		bool m_PreFocusSceneChanged = false;              // the same flag, kept while editing a prefab
+		double m_NextAutosaveTime = 0.0;
+		std::optional<std::filesystem::path> m_RecoveryOffer;  // scene path with a newer autosave; empty == unsaved scene
+		bool m_RecoveryAccepted = false;
 
 		// Editor resources
 		Ref<Texture2D> m_IconPlay, m_IconPause, m_IconStep, m_IconSimulate, m_IconStop;

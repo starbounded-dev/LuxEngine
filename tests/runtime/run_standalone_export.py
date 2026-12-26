@@ -14,7 +14,8 @@ Checks:
   * a game with scripts ships its own .NET runtime under DotNet/Runtime, and the running player uses
     it: coreclr.dll and System.Private.CoreLib.dll are loaded from there;
   * the executable carries the game's name, version and icon, and the game shows its splash while it loads (Windows);
-  * the player started from another working directory finds its files and passes every Play check.
+  * the player started from another working directory finds its files and passes every Play check;
+  * a game that is killed leaves a crash report with its log.
 
     python tests/runtime/run_standalone_export.py [--editor-config dist] [--keep]
 
@@ -25,6 +26,7 @@ import argparse
 import ctypes
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -218,7 +220,7 @@ def check_package(package, executable, editor_log):
     # The lean layout: the executable, the libraries it loads, and one Data folder.
     entries = sorted(path.name for path in package.iterdir())
     # Linux also has the launcher and desktop entry, and lib/ when the player loads vendored libraries.
-    expected = ["Data", GAME_FILE, "nethost.dll"] if IS_WINDOWS else ["Data", GAME_FILE, "Standalone_Check.desktop", "run-Standalone_Check.sh"] + (["lib"] if (package / "lib").exists() else [])
+    expected = ["Data", GAME_FILE, "Lux-Watchdog.exe", "nethost.dll"] if IS_WINDOWS else ["Data", GAME_FILE, "Lux-Watchdog", "Standalone_Check.desktop", "run-Standalone_Check.sh"] + (["lib"] if (package / "lib").exists() else [])
     require(entries == sorted(expected), f"the package top level is {entries}, expected {sorted(expected)}")
     hostfxr = list((package / "Data/DotNet/Runtime/host/fxr").glob("*/*hostfxr*"))
     corelib = list((package / "Data/DotNet/Runtime/shared/Microsoft.NETCore.App").glob("*/System.Private.CoreLib.dll"))
@@ -301,7 +303,12 @@ def check_brand(executable):
 def run_player(package, executable, root, bundled_runtime):
     """Starts the player from another working directory, samples its modules, and waits for the checks."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("LUX_GOLDEN_")}
-    env.update(LUX_THREADING_POLICY="Multi", LUX_NO_WATCHDOG="1")
+    # A player file from an earlier launch: the game must start with these choices, not the exported ones.
+    user = root / "player-user"
+    settings = user / "PlayerSettings" / (re.sub(r"[^A-Za-z0-9-]", "_", GAME_NAME) + ".yaml")
+    settings.parent.mkdir(parents=True)
+    settings.write_text("Width: 704\nHeight: 396\nFrameRateLimit: 240\nShadowQuality: 99\n", encoding="utf-8")
+    env.update(LUX_THREADING_POLICY="Multi", LUX_NO_WATCHDOG="1", LUX_USER_DATA_DIR=str(user))
     elsewhere = root / "elsewhere"
     elsewhere.mkdir()
     started = time.time()
@@ -331,7 +338,41 @@ def run_player(package, executable, root, bundled_runtime):
         require(name in runtime_modules, f"the player never loaded {name} (did scripts start?)")
         require(Path(os.path.normcase(runtime_modules[name])).is_relative_to(os.path.normcase(package / "Data/DotNet/Runtime")),
                 f"the player loaded {name} from {runtime_modules[name]}, not from its own DotNet/Runtime")
-    return finish_player(package, root, started)
+    passed = finish_player(package, root, started)
+    log = (root / "player.log").read_text(encoding="utf-8")
+    require("Game settings: 704x396 fullscreen=false" in log and "frameLimit=240" in log,
+            "the player did not start with the player's saved settings")
+    require("fullscreen=true" in log, "the player never switched to fullscreen")
+    saved = settings.read_text(encoding="utf-8")
+    require("Width: 704" in saved and "FrameRateLimit: 240" in saved and "ShadowQuality: 0" in saved,
+            f"the game did not save the player's settings: {saved}")
+    return passed
+
+
+def check_crash_report(executable, root):
+    """Kills the running game, as a crash the engine cannot catch would: the watchdog leaves a report with the log."""
+    user = root / "crash-user"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("LUX_GOLDEN_") and k != "LUX_NO_WATCHDOG"}
+    env.update(LUX_USER_DATA_DIR=str(user), LUX_WATCHDOG_QUIET="1")  # quiet: the report, no dialog
+    logs = executable.parent / "Data/logs"
+    shutil.rmtree(logs, ignore_errors=True)
+    process = subprocess.Popen([str(executable)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        deadline = time.time() + 60
+        while time.time() < deadline and not any("Crash watchdog started" in p.read_text(encoding="utf-8", errors="replace") for p in logs.glob("LUX_*.log")):
+            require(process.poll() is None, f"the game ended before its watchdog started ({process.returncode})")
+            time.sleep(0.2)
+    finally:
+        process.kill()
+        process.wait(timeout=30)
+    deadline = time.time() + 30
+    reports = []
+    while time.time() < deadline and not reports:
+        reports = list(user.glob("CrashReports/*/report.txt"))
+        time.sleep(0.5)
+    require(reports, "a killed game left no crash report")
+    time.sleep(1)  # the watchdog is still writing
+    require(any(reports[0].parent.glob("LUX_*.log")), "the crash report holds no engine log")
 
 
 def check_splash(process):
@@ -400,6 +441,7 @@ def main():
         if IS_WINDOWS:
             check_brand(executable)
         passed = run_player(package, executable, root, runtime_folder)
+        check_crash_report(executable, root)
         print(f"PASS: exported with no source tree, bundled {runtime_folder.name}, {'branded the executable, ' if IS_WINDOWS else ''}{'scrambled' if args.obfuscate else 'plain'} packs, {passed} Play checks passed", flush=True)
     except Exception:
         print("Evidence kept in", root, flush=True)

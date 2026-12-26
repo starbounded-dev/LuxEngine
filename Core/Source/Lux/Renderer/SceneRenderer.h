@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "Lux/Renderer/SceneProbes.h"
 #include "Lux/Core/Base.h"
 #include "Lux/Renderer/Camera.h"
 #include "Lux/Renderer/RenderCommandBuffer.h"
@@ -21,6 +22,7 @@
 #include "Lux/Renderer/StorageBufferSet.h"
 #include "Lux/Renderer/StorageImageClear.h"
 #include "Lux/Renderer/SceneEnvironment.h"
+#include "Lux/Renderer/Renderer.h"
 #include "Lux/Renderer/Renderer2D.h"
 #include "Lux/Renderer/DebugRenderer.h"
 #include "Lux/Renderer/RHI/RHIResources.h"
@@ -258,6 +260,8 @@ namespace Lux {
 	// The ray tracing options that belong to the scene are inherited from SceneRayTracingSettings (Scene/Scene.h).
 	struct SceneRendererOptions : SceneRayTracingSettings
 	{
+		// Set on the renderer capturing a reflection probe's first bounce: no probes, and surfaces get no sky light.
+		bool ProbeCaptureFirstBounce = false;
 		uint32_t TextureStreamingBudgetMiB = 64;
 		enum class RenderResolutionScaleMode : uint32_t
 		{
@@ -270,7 +274,9 @@ namespace Lux {
 			// display show the exact pixel count - and therefore the cost - of a 1080p target.
 			// Unlike the modes above this is not a fraction of the output, so the render aspect can
 			// differ from the viewport's; the presenter is expected to letterbox rather than stretch.
-			FixedResolution = 4
+			FixedResolution = 4,
+			// CustomRenderScale of the output on each axis. Above 1 is supersampling.
+			Custom = 5
 		};
 
 		enum class EffectResolutionScale : uint32_t
@@ -446,6 +452,10 @@ namespace Lux {
 		bool  EnableGPUPicking = false;
 		bool  EnableGPU2DParticles = false;
 		RenderResolutionScaleMode ResolutionScaleMode = RenderResolutionScaleMode::Native;
+		// Only meaningful for RenderResolutionScaleMode::Custom, 0.5 to 2.
+		float CustomRenderScale = 1.0f;
+		// Sharpening applied after the upscale (render size below output size), 0 to 1.
+		float UpscaleSharpness = 0.5f;
 		// Only meaningful for RenderResolutionScaleMode::FixedResolution.
 		uint32_t FixedRenderWidth = 1920;
 		uint32_t FixedRenderHeight = 1080;
@@ -961,8 +971,11 @@ namespace Lux {
 
 		Ref<Image2D>     GetFinalPassImage();
 		Ref<Image2D>     GetDebugViewImage(DebugViewMode mode);
+		// Call after the overlays are drawn and before presenting. When the render size is smaller than the output
+		// size, upscales and sharpens the final image; GetFinalPassImage then returns that until the next BeginScene.
+		void             ResolveToOutput();
 		DebugViewMode    GetDebugViewMode() const { return m_DebugViewMode; }
-		void             SetDebugViewMode(DebugViewMode mode) { m_DebugViewMode = mode; }
+		void             SetDebugViewMode(DebugViewMode mode) { m_DebugViewMode = mode; m_UpscaledThisFrame = false; }
 		Ref<Pipeline>    GetFinalPipeline();
 		Ref<RenderPass>  GetFinalRenderPass();
 		Ref<RenderPass>  GetCompositeRenderPass() { return m_CompositePass; }
@@ -980,6 +993,8 @@ namespace Lux {
 		// ── Settings ─────────────────────────────────────────────────────────
 
 		SceneRendererOptions& GetOptions() { return m_Options; }
+		// The lit scene before tone mapping and post-processing (probe capture reads it back).
+		Ref<Image2D> GetHDRSceneColor() const { return GetSceneColorOutput(); }
 		// True only when the SMAA passes exist *and* the reference lookup textures were
 		// vendored. Everything SMAA-related is gated on this, so a missing AreaTex/SearchTex
 		// degrades to "no antialiasing" rather than a wrong image or a failed validate. Public
@@ -1563,6 +1578,8 @@ namespace Lux {
 		uint32_t GetRealtimeGIUpdateCount() const; // probe updates dispatched so far
 		bool StartLightmapBake(uint32_t samples = 128, float texelsPerMetre = 16.0f);
 		bool IsLightmapBaking() const;
+		// Drops the bake; render work already queued keeps its own reference and finishes harmlessly.
+		void CancelLightmapBake() { m_LightmapBake.reset(); }
 		float GetLightmapBakeProgress() const; // 0..1
 		std::string GetLightmapBakeStatus() const;
 		bool HasLightmap() const { return m_Lightmap != nullptr; }
@@ -1597,8 +1614,14 @@ namespace Lux {
 		void AreaLightPass();
 		void ParticleSimulatePass();
 		void ParticleMeshPass();
+		// Hands the mesh particles to the ray tracing scene, which has the GPU write their instances.
+		void SubmitRayTracingParticles();
 		void ParticleShadowPass();
+		bool HasMeshParticles() const;
 		bool ParticlesCastShadows() const;
+		bool ParticlesCastSpotShadows() const;
+		void DrawParticleShadowCasters(float target);
+		void ParticleSpotShadowPass();
 		void ParticlesPass();
 		void TransparentForwardPass();
 		void GeometryWireframePass();
@@ -2008,6 +2031,22 @@ namespace Lux {
 		Ref<StorageBufferSet> m_SBSVisibleObjectIndexes;
 		Ref<StorageBufferSet> m_SBSGPUSceneInstances;
 		Ref<StorageBufferSet> m_SBSGPUMaterials;
+		// Reflection probes and decals (SceneRendererProbes.cpp).
+		Ref<StorageBufferSet> m_SBSReflectionProbes;
+		Ref<StorageBufferSet> m_SBSDecals;
+		void CreateProbeAndDecalBuffers();
+		// Empty slots until a frame's probes are known; every probe pass needs them before Validate.
+		template<typename TPass>
+		void BindProbeInputs(Ref<TPass> pass)
+		{
+			pass->SetInput("ReflectionProbeList", m_SBSReflectionProbes);
+			for (uint32_t i = 0; i < MaxReflectionProbes; i++)
+			{
+				pass->SetInput("u_ProbeRadiance", Renderer::GetBlackCubeTexture(), i);
+				pass->SetInput("u_ProbeIrradiance", Renderer::GetBlackCubeTexture(), i);
+			}
+		}
+		void UploadProbesAndDecals();
 		Ref<StorageBufferSet> m_SBSMeshCullDrawData;
 		Ref<StorageBufferSet> m_SBSIndirectDrawCommands;
 		Ref<StorageBufferSet> m_SBSClusterAABBs; // per-cluster view-space AABB grid
@@ -2452,6 +2491,16 @@ namespace Lux {
 		Ref<Texture2D>   m_SMAASearchTexture;
 		glm::uvec3       m_SMAAWorkGroups{ 1 };
 
+		// Spatial upscale (ResolveToOutput). Created on first use, so native resolution costs nothing.
+		bool CreateUpscaleResources();
+		Ref<RenderCommandBuffer> m_UpscaleCommandBuffer;
+		Ref<ComputePass> m_UpscaleEASUPass;
+		Ref<ComputePass> m_UpscaleRCASPass;
+		Ref<Image2D>     m_UpscaleEASUImage;
+		Ref<Image2D>     m_UpscaleImage;
+		bool             m_UpscaleUnavailable = false;
+		bool             m_UpscaledThisFrame = false;
+
 		// ── Jump flood selected outline ──────────────────────────────────────
 		Ref<RenderPass> m_JumpFloodInitPass;
 		Ref<RenderPass> m_JumpFloodPasses[2];
@@ -2512,6 +2561,8 @@ namespace Lux {
 		Ref<StorageBuffer> m_ParticleColliderBuffer;
 		std::shared_ptr<const std::vector<Particles::Collider>> m_ParticleColliders;
 		Ref<ComputePass> m_ParticleSimulatePass;
+		Ref<ComputePass> m_ParticleRTInstancePass;
+		bool m_ParticlesNeedCutout = false; // a textured mesh particle is traced: hits test its alpha
 		uint32_t m_ParticleSortedCursor = 0;
 		uint32_t m_ParticleSortedSystems = 0;
 		void SimulateParticles();
@@ -2540,6 +2591,8 @@ namespace Lux {
 		Ref<RenderPass> m_ParticleMeshPass;              // mesh particles, into the G-buffer with depth
 		std::array<Ref<RenderPass>, ShadowCascadeCount> m_ParticleShadowPasses; // mesh particles, over the sun's cascades
 		bool m_ParticleShadowsDrawn = false;             // the cascades hold particles to be cleared next frame
+		Ref<RenderPass> m_ParticleSpotShadowPass;        // mesh particles, over the spot and point light atlas
+		bool m_ParticleSpotShadowsDrawn = false;         // the atlas holds particles to be cleared next frame
 		Ref<Material> m_ParticleMeshMaterial;
 		Ref<RenderPass> m_OverlayParticlePass;           // 2D systems, onto the composite target
 		Ref<UniformBufferSet> m_UBSOverlayCamera;

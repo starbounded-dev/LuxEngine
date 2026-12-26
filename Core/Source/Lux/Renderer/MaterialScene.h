@@ -53,7 +53,8 @@ namespace Lux {
 		HasAnisotropy = BIT(19),
 		HasDetailAlbedoTexture = BIT(20),
 		HasDetailNormalTexture = BIT(21),
-		HasDetailMaskTexture = BIT(22)
+		HasDetailMaskTexture = BIT(22),
+		Terrain = BIT(23) // GraphParameters hold the layers (MaterialTerrainSurface)
 	};
 
 	inline constexpr GPUMaterialFlags operator|(GPUMaterialFlags lhs, GPUMaterialFlags rhs)

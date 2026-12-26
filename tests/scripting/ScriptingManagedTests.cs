@@ -31,6 +31,7 @@ internal static unsafe partial class ScriptingManagedTests
 		RunScenes();
 		RunScheduling();
 		RunApplication();
+		RunSaves();
 		Console.WriteLine($"Managed scripting contract: {s_Checks} checks passed");
 		return 0;
 	}

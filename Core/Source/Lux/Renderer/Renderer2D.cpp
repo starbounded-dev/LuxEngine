@@ -860,6 +860,9 @@ namespace Lux {
 		glm::vec2 textureCoords[] = { uv0, { uv0.x, uv1.y }, uv1, { uv1.x, uv0.y } };
 
 		const float textureIndex = AcquireTextureSlot(m_QuadTextureSlots, m_QuadIndexCount, 1, texture);
+		// A negative tiling factor asks the shader for nearest sampling: the texture's import filter does too.
+		if (texture && texture->GetSpecification().SamplerFilter == TextureFilter::Nearest)
+			tilingFactor = -glm::abs(tilingFactor);
 
 		// FIX: was accessing m_QuadVertexBufferPtr[m_QuadBufferWriteIndex] directly without
 		// advancing the write index, causing vertex data to land in the wrong/reset buffer slot.

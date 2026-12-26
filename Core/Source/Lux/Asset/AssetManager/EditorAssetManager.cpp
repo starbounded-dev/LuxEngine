@@ -3,6 +3,7 @@
 
 #include "lpch.h"
 #include "Lux/Asset/AssetManager/EditorAssetManager.h"
+#include "Lux/Core/SimulationThread.h"
 
 #include "Lux/Asset/AssetManager.h"
 #include "Lux/Asset/AssetImporter.h"
@@ -157,6 +158,8 @@ namespace Lux
 
 	AsyncAssetResult<Asset> EditorAssetManager::GetAssetAsync(AssetHandle assetHandle)
 	{
+		SimulationThread::WaitForSubmission();
+		const auto assetLock = SimulationThread::LockAssets();
 		SyncWithAssetThread();
 
 		if (auto memoryAsset = GetMemoryAsset(assetHandle))
@@ -273,6 +276,93 @@ namespace Lux
 		return true;
 	}
 
+	bool EditorAssetManager::SetImportOptions(AssetHandle handle, const TextureImportOptions& options)
+	{
+		const AssetMetadata original = GetMetadata(handle);
+		if (!original.IsValid() || original.Type != AssetType::Texture || original.Status == AssetStatus::Loading)
+			return false;
+		if (original.TextureImport == options)
+			return true;
+		AssetMetadata updated = original;
+		updated.TextureImport = options;
+		SetMetadata(handle, updated);
+		if (!WriteRegistryToFile())
+		{
+			SetMetadata(handle, original);
+			return false;
+		}
+		ReloadDataAsync(handle);
+		return true;
+	}
+
+	bool EditorAssetManager::SetImportOptions(AssetHandle handle, const MeshImportOptions& options)
+	{
+		const AssetMetadata original = GetMetadata(handle);
+		if (!original.IsValid() || original.Type != AssetType::MeshSource || original.Status == AssetStatus::Loading)
+			return false;
+		if (original.MeshImport == options)
+			return true;
+		AssetMetadata updated = original;
+		updated.MeshImport = options;
+		SetMetadata(handle, updated);
+		if (!WriteRegistryToFile())
+		{
+			SetMetadata(handle, original);
+			return false;
+		}
+		ReloadDataAsync(handle);
+		return true;
+	}
+
+	void EditorAssetManager::PollSourceFiles()
+	{
+		const auto now = std::chrono::steady_clock::now();
+		if (now < m_NextSourceFilePoll)
+			return;
+		m_NextSourceFilePoll = now + std::chrono::seconds(1);
+
+		// Watched once loaded, and from then on even when a reload failed, so a repaired file is picked up.
+		for (const auto& [handle, asset] : m_LoadedAssets)
+		{
+			const AssetType type = asset ? asset->GetAssetType() : AssetType::None;
+			if ((type == AssetType::Texture || type == AssetType::EnvMap || type == AssetType::MeshSource) && !m_SourceFileTimes.contains(handle))
+			{
+				if (const AssetMetadata metadata = GetMetadata(handle); metadata.IsValid())
+					m_SourceFileTimes[handle] = { metadata.FileLastWriteTime, 0 };
+			}
+		}
+
+		std::vector<AssetHandle> changed;
+		for (auto& [handle, times] : m_SourceFileTimes)
+		{
+			const AssetMetadata metadata = GetMetadata(handle);
+			if (!metadata.IsValid() || metadata.Status == AssetStatus::Loading)
+				continue;
+
+			const std::filesystem::path path = GetFileSystemPath(metadata);
+			std::error_code ec;
+			const uint64_t written = std::filesystem::exists(path, ec) ? FileSystem::GetLastWriteTime(path) : 0;
+			if (written == 0 || written == times.Loaded)
+				times.Pending = 0;
+			else if (written != times.Pending)
+				times.Pending = written;
+			else
+			{
+				times = { written, 0 };
+				changed.push_back(handle);
+			}
+		}
+
+		for (AssetHandle handle : changed)
+		{
+			LUX_CORE_INFO_TAG("AssetManager", "'{}' changed on disk, re-importing", GetMetadata(handle).FilePath.generic_string());
+			if (GetMetadata(handle).Type == AssetType::EnvMap)
+				ReloadData(handle);
+			else
+				ReloadDataAsync(handle);
+		}
+	}
+
 	bool EditorAssetManager::EnsureCurrent(AssetHandle assetHandle)
 	{
 		if (IsMemoryAsset(assetHandle))
@@ -339,6 +429,7 @@ namespace Lux
 			return true;
 
 		AssetMetadata metadata = GetMetadata(handle);
+		const auto assetLock = SimulationThread::LockAssets();
 		return metadata.IsValid() && metadata.IsDataLoaded && m_LoadedAssets.contains(handle);
 	}
 
@@ -397,12 +488,15 @@ namespace Lux
 		m_LoadedAssets.erase(handle);
 		DeregisterDependencies(handle);
 
+		size_t registered;
 		{
 			std::unique_lock lock(m_AssetRegistryMutex);
-			m_AssetRegistry.Remove(handle);
+			registered = m_AssetRegistry.Remove(handle);
 		}
 
-		WriteRegistryToFile();
+		// Memory assets are never in the registry: don't rewrite the file for them.
+		if (registered)
+			WriteRegistryToFile();
 	}
 
 	void EditorAssetManager::RegisterDependency(AssetHandle dependency, AssetHandle handle)
@@ -481,7 +575,8 @@ namespace Lux
 
 	void EditorAssetManager::SyncWithAssetThread()
 	{
-		if (!m_AssetThread)
+		// Nothing is committed while the game update and render submission overlap; the next sync does it.
+		if (!m_AssetThread || SimulationThread::IsForked())
 			return;
 
 		std::vector<EditorAssetLoadResponse> loadedAssets;
@@ -836,6 +931,12 @@ namespace Lux
 		if (auto memoryAsset = GetMemoryAsset(assetHandle))
 			return memoryAsset;
 
+		// A load on the simulation thread creates GPU resources and updates materials: let submission finish
+		// first. Before the lock, which submission takes.
+		if (SimulationThread::IsCurrent() && !IsAssetLoaded(assetHandle))
+			SimulationThread::WaitForSubmission();
+		const auto assetLock = SimulationThread::LockAssets();
+
 		// Already loaded (the per-frame case): answer from the registry entry in place, without
 		// copying its metadata.
 		{
@@ -934,6 +1035,20 @@ namespace Lux
 				const uint32_t value = node["TextureResidency"].as<uint32_t>(0);
 				if (value <= static_cast<uint32_t>(TextureResidency::VirtualPages))
 					metadata.Residency = static_cast<TextureResidency>(value);
+
+				TextureImportOptions& options = metadata.TextureImport;
+				if (const uint32_t compression = node["TextureCompression"].as<uint32_t>(0); compression <= static_cast<uint32_t>(TextureImportCompression::BC5))
+					options.Compression = static_cast<TextureImportCompression>(compression);
+				if (const uint32_t colorSpace = node["TextureColorSpace"].as<uint32_t>(0); colorSpace <= static_cast<uint32_t>(TextureImportColorSpace::Linear))
+					options.ColorSpace = static_cast<TextureImportColorSpace>(colorSpace);
+				options.PointFilter = node["TexturePointFilter"].as<bool>(false);
+				options.MaxSize = node["TextureMaxSize"].as<uint32_t>(0);
+			}
+			if (metadata.Type == AssetType::MeshSource)
+			{
+				const float scale = node["MeshScale"].as<float>(1.0f);
+				metadata.MeshImport.Scale = std::isfinite(scale) && scale > 0.0f ? scale : 1.0f;
+				metadata.MeshImport.ZUp = node["MeshZUp"].as<bool>(false);
 			}
 			if (metadata.Type == AssetType::AudioProject || metadata.Type == AssetType::AudioBank)
 			{
@@ -1028,13 +1143,15 @@ namespace Lux
 			AssetType Type = AssetType::None;
 			bool GenerateLightmapUVs = false;
 			TextureResidency Residency = TextureResidency::Resident;
+			TextureImportOptions TextureImport;
+			MeshImportOptions MeshImport;
 		};
 
 		std::map<uint64_t, AssetRegistryEntry> sortedEntries;
 		{
 			std::shared_lock lock(m_AssetRegistryMutex);
 			for (const auto& [handle, metadata] : m_AssetRegistry)
-				sortedEntries[static_cast<uint64_t>(handle)] = { metadata.FilePath.generic_string(), metadata.Type, metadata.GenerateLightmapUVs, metadata.Residency };
+				sortedEntries[static_cast<uint64_t>(handle)] = { metadata.FilePath.generic_string(), metadata.Type, metadata.GenerateLightmapUVs, metadata.Residency, metadata.TextureImport, metadata.MeshImport };
 		}
 
 		Yaml::Writer out;
@@ -1050,6 +1167,22 @@ namespace Lux
 				out << Yaml::Key << "GenerateLightmapUVs" << Yaml::Value << true;
 			if (entry.Type == AssetType::Texture && entry.Residency != TextureResidency::Resident)
 				out << Yaml::Key << "TextureResidency" << Yaml::Value << static_cast<uint32_t>(entry.Residency);
+			if (entry.Type == AssetType::Texture)
+			{
+				const TextureImportOptions& options = entry.TextureImport;
+				if (options.Compression != TextureImportCompression::Auto)
+					out << Yaml::Key << "TextureCompression" << Yaml::Value << static_cast<uint32_t>(options.Compression);
+				if (options.ColorSpace != TextureImportColorSpace::Auto)
+					out << Yaml::Key << "TextureColorSpace" << Yaml::Value << static_cast<uint32_t>(options.ColorSpace);
+				if (options.PointFilter)
+					out << Yaml::Key << "TexturePointFilter" << Yaml::Value << true;
+				if (options.MaxSize)
+					out << Yaml::Key << "TextureMaxSize" << Yaml::Value << options.MaxSize;
+			}
+			if (entry.Type == AssetType::MeshSource && entry.MeshImport.Scale != 1.0f)
+				out << Yaml::Key << "MeshScale" << Yaml::Value << entry.MeshImport.Scale;
+			if (entry.Type == AssetType::MeshSource && entry.MeshImport.ZUp)
+				out << Yaml::Key << "MeshZUp" << Yaml::Value << true;
 			out << Yaml::EndMap;
 		}
 		out << Yaml::EndSeq;

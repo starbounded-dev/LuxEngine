@@ -45,7 +45,8 @@ namespace Lux {
 	namespace
 	{
 		constexpr const char* s_ProjectPages[] = {"General",   "Runtime Export", "Renderer", "Audio",
-												  "Scripting", "Physics",		 "Log",      "2D"};
+												  "Scripting", "Physics",		 "Log",      "2D",
+												  "Input"};
 		constexpr const char* s_RenderResolutionOptions[] = { "128", "256", "512", "1024", "2048", "4096" };
 		constexpr size_t s_RenderResolutionOptionCount = sizeof(s_RenderResolutionOptions) / sizeof(s_RenderResolutionOptions[0]);
 
@@ -381,7 +382,7 @@ namespace Lux {
 				ImGui::TextWrapped("Unsaved project changes");
 			}
 			ImGui::SetNextItemWidth(-FLT_MIN);
-			if (ImGui::BeginCombo("##project_settings_page", s_ProjectPages[m_CurrentPage]))
+			if (ImGui::BeginCombo("##project_settings_page", s_ProjectPages[m_CurrentPage], ImGuiComboFlags_HeightLarge))
 			{
 				for (uint32_t page = 0; page < std::size(s_ProjectPages); ++page)
 				{
@@ -432,6 +433,9 @@ namespace Lux {
 				case 7:
 					RenderTwoDSettings();
 					break;
+				case 8:
+					RenderInputSettings();
+					break;
 				}
 			}
 			ImGui::EndChild();
@@ -464,6 +468,7 @@ namespace Lux {
 	void ProjectSettingsWindow::OnProjectChanged(const Ref<Project>& project)
 	{
 		StopDialoguePreview();
+		m_ListeningAction = -1;
 		m_LegacyScan.reset();
 		m_LegacyErrors.clear();
 		m_IsFocused = false;
@@ -620,7 +625,12 @@ namespace Lux {
 			m_Dirty = true;
 		}
 
-		if (ImGuiEx::Property("Auto Save", config.EnableAutoSave))
+		if (ImGuiEx::Property("Auto Save", config.EnableAutoSave,
+			"Writes a recovery copy of the edited scene. The scene file only changes when you save."))
+			m_Dirty = true;
+
+		if (ImGuiEx::Property("Simulation Thread", config.EnableSimulationThread,
+			"Runs the game update on its own thread while the previous frame is drawn. Can raise the frame rate when both take long; adds one frame of input delay."))
 			m_Dirty = true;
 
 		int32_t autoSaveInterval = config.AutoSaveIntervalSeconds;
@@ -707,6 +717,10 @@ namespace Lux {
 			m_Dirty = true;
 		if (ImGuiEx::Property("Obfuscate Exported Game", m_Project->GetConfig().Obfuscation.Exports,
 							  "Scrambles the asset pack, the shader pack and the project file in an export, so they cannot be opened in a viewer or text editor. Stops casual copying; it is not encryption, because the key travels with the game."))
+			m_Dirty = true;
+
+		if (ImGuiEx::Property("Asset Streaming Budget (MB)", m_Project->GetConfig().AssetStreamingBudgetMB, 0u, 65536u,
+							  "Exported games only. Past this size, meshes and textures nothing has used for a few seconds are unloaded, and loaded again when needed. 0 keeps everything loaded."))
 			m_Dirty = true;
 
 		AssetHandle icon = runtime.IconHandle;
@@ -832,6 +846,21 @@ namespace Lux {
 		auto& rendererConfig = Renderer::GetConfig();
 
 		ImGuiEx::BeginPropertyGrid(2, ImGui::GetFontSize() * 14.0f, ImGui::GetFontSize() * 28.0f);
+		// The tier the game starts with; per-category tiers and single values are in View > Scene Renderer.
+		constexpr const char* tiers[] = { "Low", "Medium", "High", "Ultra", "Cinematic", "Custom" };
+		const uint32_t tier = std::min(projectConfig.SceneRenderer.QualityPreset, 5u);
+		if (ImGui::BeginCombo("Quality Tier", tiers[tier]))
+		{
+			for (uint32_t i = 0; i < 5; ++i)
+			{
+				if (ImGui::Selectable(tiers[i], tier == i) && tier != i && m_SetQualityTier)
+				{
+					m_SetQualityTier(i);
+					m_Dirty = true;
+				}
+			}
+			ImGui::EndCombo();
+		}
 		ImGuiEx::Property("Compute HDR Environment Maps", rendererConfig.ComputeEnvironmentMaps);
 
 		int32_t environmentMapSizeIndex = ResolutionToComboIndex(rendererConfig.EnvironmentMapResolution);
@@ -978,7 +1007,7 @@ namespace Lux {
 			"Localized speech and subtitles. Create a Dialogue Table in Content Browser > New; included in runtime exports."))
 			m_Dirty = true;
 		std::string language = audioSettings.Dialogue.Language;
-		if (ImGuiEx::Property("Dialogue Language", language, "Language code, e.g. en or fr-CA. Missing translations use the table default.", false))
+		if (ImGuiEx::Property("Game Language", language, "Language code, e.g. en or fr-CA, for string tables and dialogue. A missing translation uses the table's first or default language.", false))
 		{
 			if (DialogueTable::ValidLanguage(language))
 			{
@@ -1597,6 +1626,145 @@ namespace Lux {
 		if (removeLayerIndex >= 0)
 		{
 			physicsSettings.Layers.erase(physicsSettings.Layers.begin() + removeLayerIndex);
+			m_Dirty = true;
+		}
+
+		ImGui::TreePop();
+	}
+
+	void ProjectSettingsWindow::RenderInputSettings()
+	{
+		if (!ImGuiEx::PropertyGridHeader("Input", false))
+			return;
+
+		auto& actions = m_Project->GetConfig().InputActionList;
+		ImGui::TextWrapped("Scripts read these by name with InputActions, and players can rebind them. A '-' binding pushes the action the negative way.");
+		if (ImGui::SmallButton("Add Action"))
+		{
+			actions.push_back({ "Action " + std::to_string(actions.size() + 1), {} });
+			m_Dirty = true;
+		}
+
+		int removeAction = -1;
+		if (ImGui::BeginTable("##input_actions", 3, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_Resizable))
+		{
+			ImGui::TableSetupColumn("Action", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+			ImGui::TableSetupColumn("Bindings", ImGuiTableColumnFlags_WidthStretch, 2.0f);
+			ImGui::TableSetupColumn("##remove", ImGuiTableColumnFlags_WidthFixed);
+			ImGui::TableHeadersRow();
+
+			for (int i = 0; i < static_cast<int>(actions.size()); i++)
+			{
+				InputAction& action = actions[i];
+				ImGui::PushID(i);
+				ImGui::TableNextRow();
+
+				ImGui::TableNextColumn();
+				const bool duplicate = std::count_if(actions.begin(), actions.end(), [&action](const InputAction& other) { return other.Name == action.Name; }) > 1;
+				{
+					ImGuiEx::ScopedColour warning(ImGuiCol_Text, duplicate || action.Name.empty() ? Colors::Theme::textWarning : ImGui::GetColorU32(ImGuiCol_Text));
+					char name[128];
+					snprintf(name, sizeof(name), "%s", action.Name.c_str());
+					ImGui::SetNextItemWidth(-FLT_MIN);
+					if (ImGui::InputText("##name", name, sizeof(name)))
+					{
+						action.Name = name;
+						m_Dirty = true;
+					}
+				}
+				if (duplicate)
+					ImGui::SetItemTooltip("Two actions have this name; scripts reach only the first.");
+
+				ImGui::TableNextColumn();
+				const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+				int removeBinding = -1;
+				for (int b = 0; b < static_cast<int>(action.Bindings.size()); b++)
+				{
+					InputBinding& binding = action.Bindings[b];
+					const std::string label = InputBindings::ToString(binding);
+					ImGui::PushID(b);
+					if (b > 0 && ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + ImGui::CalcTextSize(label.c_str()).x
+						+ ImGui::GetStyle().FramePadding.x * 2.0f < right)
+						ImGui::SameLine();
+					if (ImGui::SmallButton(label.c_str()))
+						ImGui::OpenPopup("##binding");
+					if (ImGui::BeginPopup("##binding"))
+					{
+						if (ImGui::MenuItem("Negative direction", nullptr, binding.Negative))
+						{
+							binding.Negative = !binding.Negative;
+							m_Dirty = true;
+						}
+						if (ImGui::MenuItem("Remove"))
+							removeBinding = b;
+						ImGui::EndPopup();
+					}
+					ImGui::PopID();
+				}
+				if (removeBinding >= 0)
+				{
+					action.Bindings.erase(action.Bindings.begin() + removeBinding);
+					m_Dirty = true;
+				}
+
+				if (!action.Bindings.empty())
+					ImGui::SameLine();
+				if (m_ListeningAction == i)
+				{
+					InputBinding pressed;
+					// A click on another widget is that click, not the input being bound.
+					if (InputActions::Capture(pressed) && !(pressed.Type == InputBinding::Source::Mouse && ImGui::IsAnyItemHovered()))
+					{
+						if (InputBindings::ToString(pressed) != "Key:Escape" && std::find(action.Bindings.begin(), action.Bindings.end(), pressed) == action.Bindings.end())
+						{
+							action.Bindings.push_back(pressed);
+							m_Dirty = true;
+						}
+						m_ListeningAction = -1;
+					}
+					ImGui::TextDisabled("Press an input...");
+					ImGui::SameLine();
+					if (ImGui::SmallButton("Cancel"))
+						m_ListeningAction = -1;
+				}
+				else if (ImGui::SmallButton("+"))
+				{
+					ImGui::OpenPopup("##add_binding");
+				}
+				if (ImGui::BeginPopup("##add_binding"))
+				{
+					if (ImGui::MenuItem("Press an input"))
+						m_ListeningAction = i;
+					ImGui::Separator();
+					if (ImGui::BeginChild("##inputs", ImVec2(ImGui::GetFontSize() * 14.0f, ImGui::GetFontSize() * 18.0f)))
+					{
+						for (const InputBinding& choice : InputBindings::All())
+						{
+							if (ImGui::Selectable(InputBindings::ToString(choice).c_str()))
+							{
+								action.Bindings.push_back(choice);
+								m_Dirty = true;
+								ImGui::CloseCurrentPopup();
+							}
+						}
+					}
+					ImGui::EndChild();
+					ImGui::EndPopup();
+				}
+
+				ImGui::TableNextColumn();
+				if (ImGui::SmallButton("x"))
+					removeAction = i;
+				ImGui::SetItemTooltip("Remove the action");
+				ImGui::PopID();
+			}
+			ImGui::EndTable();
+		}
+
+		if (removeAction >= 0)
+		{
+			actions.erase(actions.begin() + removeAction);
+			m_ListeningAction = -1;
 			m_Dirty = true;
 		}
 

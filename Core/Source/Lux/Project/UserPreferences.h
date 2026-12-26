@@ -23,6 +23,7 @@ namespace Lux
 	struct UserPreferences : public RefCounted
 	{
 		bool ShowSplashScreen = true;   // editor splash at startup (always shown while no project is open)
+		bool CheckForUpdates = true;    // one request to GitHub Releases at startup
 		std::string StartupProject;
 		std::map<time_t, RecentProject, std::greater<time_t>> RecentProjects;
 

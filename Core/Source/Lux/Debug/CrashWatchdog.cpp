@@ -6,9 +6,17 @@
 
 #include "CrashWatchdogProtocol.h"
 
+#include <cstdlib>
+
 #ifdef LUX_PLATFORM_WINDOWS
 #include <crtdbg.h>
-#include <cstdlib>
+#else
+#include <csignal>
+#include <execinfo.h>
+#include <fcntl.h>
+#include <spawn.h>
+#include <unistd.h>
+extern char** environ;
 #endif
 
 namespace Lux {
@@ -179,11 +187,97 @@ namespace Lux {
 
 #else
 
-	void CrashWatchdog::Start(std::wstring_view, const std::filesystem::path&, const std::filesystem::path&) {}
-	bool CrashWatchdog::IsActive() { return false; }
-	void CrashWatchdog::Heartbeat() {}
-	void CrashWatchdog::SetHangDetection(bool) {}
-	void CrashWatchdog::MarkCleanExit() {}
+	namespace {
+
+		int s_Pipe = -1; // to Lux-Watchdog (Watchdog/Source/MainLinux.cpp); -1 when it is not running
+
+		void Send(char message)
+		{
+			if (s_Pipe >= 0)
+				(void)!write(s_Pipe, &message, 1); // non-blocking: a full pipe only drops a heartbeat
+		}
+
+		// Async-signal-safe calls only. .NET installs its handlers later and passes native faults on to this one.
+		void OnFatalSignal(int signal)
+		{
+			const char* name = signal == SIGSEGV ? "X\nSignal: SIGSEGV (bad memory access)\n" : signal == SIGABRT ? "X\nSignal: SIGABRT (abort or assert)\n"
+				: signal == SIGBUS ? "X\nSignal: SIGBUS\n" : signal == SIGFPE ? "X\nSignal: SIGFPE (arithmetic)\n"
+				: signal == SIGILL ? "X\nSignal: SIGILL (illegal instruction)\n" : "X\nSignal: SIGTRAP (breakpoint or assert)\n";
+			fcntl(s_Pipe, F_SETFL, 0); // blocking now: the report must arrive whole
+			(void)!write(s_Pipe, name, strlen(name));
+			(void)!write(s_Pipe, "Stack:\n", 7);
+			void* frames[64];
+			backtrace_symbols_fd(frames, backtrace(frames, 64), s_Pipe);
+			// SA_RESETHAND restored the default action, so this ends the process with the usual core dump.
+			raise(signal);
+		}
+
+	}
+
+	void CrashWatchdog::Start(std::wstring_view appName, const std::filesystem::path& reportDirectory, const std::filesystem::path& logDirectory)
+	{
+		if (s_Pipe >= 0)
+			return;
+		if (const char* disabled = std::getenv("LUX_NO_WATCHDOG"); disabled && *disabled && *disabled != '0')
+			return;
+
+		std::error_code error;
+		const std::filesystem::path watchdogPath = std::filesystem::read_symlink("/proc/self/exe", error).parent_path() / "Lux-Watchdog";
+		if (!std::filesystem::exists(watchdogPath, error))
+		{
+			LUX_CORE_WARN_TAG("Core", "Crash watchdog not started: {} is missing", watchdogPath.string());
+			return;
+		}
+
+		int pipes[2];
+		if (pipe2(pipes, O_CLOEXEC) != 0)
+			return;
+		std::string executable = watchdogPath.string(), pipeArgument = "3", pid = std::to_string(getpid()),
+			name = std::filesystem::path(std::wstring(appName)).string(),
+			reports = std::filesystem::absolute(reportDirectory, error).string(),
+			logs = std::filesystem::absolute(logDirectory, error).string();
+		char* arguments[] = { executable.data(), pipeArgument.data(), pid.data(), name.data(), reports.data(), logs.data(), nullptr };
+		posix_spawn_file_actions_t actions;
+		posix_spawn_file_actions_init(&actions);
+		posix_spawn_file_actions_adddup2(&actions, pipes[0], 3);
+		pid_t child = 0;
+		const int spawned = posix_spawn(&child, executable.c_str(), &actions, nullptr, arguments, environ);
+		posix_spawn_file_actions_destroy(&actions);
+		close(pipes[0]);
+		if (spawned != 0)
+		{
+			close(pipes[1]);
+			LUX_CORE_WARN_TAG("Core", "Crash watchdog not started: {} could not be launched ({})", executable, spawned);
+			return;
+		}
+		fcntl(pipes[1], F_SETFL, O_NONBLOCK);
+		s_Pipe = pipes[1];
+
+		std::signal(SIGPIPE, SIG_IGN); // a watchdog that died must not take the game with it
+		void* warmup[1];
+		backtrace(warmup, 1); // loads libgcc now, not inside a signal handler
+		static char alternateStack[1 << 16]; // so a main-thread stack overflow still reports
+		stack_t stack{};
+		stack.ss_sp = alternateStack;
+		stack.ss_size = sizeof(alternateStack);
+		sigaltstack(&stack, nullptr);
+		struct sigaction action{};
+		action.sa_handler = OnFatalSignal;
+		action.sa_flags = SA_ONSTACK | SA_RESETHAND | SA_NODEFER;
+		for (int signal : { SIGSEGV, SIGABRT, SIGBUS, SIGFPE, SIGILL, SIGTRAP })
+			sigaction(signal, &action, nullptr);
+
+		LUX_CORE_INFO_TAG("Core", "Crash watchdog started; reports go to {}", reports);
+	}
+
+	bool CrashWatchdog::IsActive() { return s_Pipe >= 0; }
+	void CrashWatchdog::Heartbeat() { Send('H'); }
+	void CrashWatchdog::SetHangDetection(bool enabled) { Send(enabled ? 'D' : 'd'); }
+	void CrashWatchdog::MarkCleanExit()
+	{
+		Send('d');
+		Send('C');
+	}
 
 #endif
 

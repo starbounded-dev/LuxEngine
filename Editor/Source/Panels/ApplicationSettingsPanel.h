@@ -82,6 +82,7 @@ namespace Lux {
 		bool DrawGamepadDeviceList();
 		void DrawContentBrowserPage();
 		void DrawDiscordPage();
+		void DrawShortcutsPage();
 
 		void SaveAutoOpenMostRecentProjectSetting(bool enabled) const;
 		bool LoadAutoOpenMostRecentProjectSetting() const;

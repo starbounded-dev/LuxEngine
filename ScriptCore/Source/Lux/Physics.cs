@@ -47,7 +47,7 @@ namespace Lux
 	/// A <c>layerMask</c> has one bit for each physics layer of the project, numbered by its position in the layer list
 	/// in Project Settings: layer 0 is bit 0. Build one with <see cref="GetLayerMask"/> or use <see cref="AllLayers"/>.
 	/// </remarks>
-	public static unsafe class Physics
+	public static unsafe partial class Physics
 	{
 		private enum Shape { Sphere = 0, Box = 1, Capsule = 2 }
 

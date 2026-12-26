@@ -1,5 +1,10 @@
 # Keyboard Shortcuts
 
+The table shows the defaults. Change them in **Application Settings → Shortcuts** (**View → Panels**): click a
+shortcut and press the new keys, **Esc** cancels, right-click removes it. Reusing a chord unbinds the action
+that had it. **Ctrl+1–9**, the camera bookmark digits and the shortcuts inside a panel (Beam, Node Canvas,
+Sound, Content Browser) are fixed.
+
 | Shortcut | Action |
 |---|---|
 | **F1** | Open this manual |

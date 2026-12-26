@@ -798,7 +798,8 @@ namespace Lux
 			{2, playing ? "Stop" : "Play", playing ? LUX_ICON_STOP : LUX_ICON_PLAY, "Space",
 			 native && (valid || playing)},
 			{3, "Loop", LUX_ICON_REPEAT, nullptr, native, m_LoopAudition},
-			{4, "Tree", LUX_ICON_SITEMAP, nullptr, true, m_Compact ? m_NarrowTree : m_ShowTree}};
+			{4, "Tree", LUX_ICON_SITEMAP, nullptr, true, m_Compact ? m_NarrowTree : m_ShowTree},
+			{5, "Node Graph", LUX_ICON_SHARE_ALT, nullptr, static_cast<bool>(m_OpenGraph)}};
 		switch (ImGuiEx::PanelActionBar("##sound_actions", actions))
 		{
 		case 0:
@@ -824,6 +825,9 @@ namespace Lux
 				m_NarrowTree = !m_NarrowTree;
 			else
 				m_ShowTree = !m_ShowTree;
+			break;
+		case 5:
+			m_OpenGraph(document.Handle);
 			break;
 		}
 		if (!document.Error.empty())

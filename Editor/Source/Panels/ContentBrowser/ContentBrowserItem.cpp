@@ -140,8 +140,6 @@ namespace Lux {
 					drawList->AddText({itemRect.Max.x - typeWidth, textY}, Colors::Theme::textDarker, type);
 			}
 
-			ImGui::SetCursorScreenPos(itemRect.Max);
-			ImGui::Dummy({0.0f, 0.0f});
 		}
 		else
 		{
@@ -220,8 +218,6 @@ namespace Lux {
 				const ImVec2 nameMin = ImGui::GetCursorScreenPos();
 				ImGui::RenderTextEllipsis(drawList, nameMin, {infoRect.Max.x - textPadding, infoRect.Max.y},
 										  infoRect.Max.x - textPadding, m_FileName.c_str(), nullptr, nullptr);
-				ImGui::Dummy(
-					{std::max(1.0f, thumbnailSize - textPadding * 2.0f), ImGui::GetTextLineHeight()});
 
 				if (showAssetTypes && m_Type == ItemType::Asset)
 				{
@@ -229,22 +225,22 @@ namespace Lux {
 					std::string assetTypeText = std::string(AssetTypeToString(assetType));
 					ImGuiEx::ScopedColour muted(ImGuiCol_Text, Colors::Theme::textDarker);
 					ImGui::RenderTextEllipsis(
-						drawList, ImGui::GetCursorScreenPos(), {infoRect.Max.x - textPadding, infoRect.Max.y},
+						drawList, {nameMin.x, nameMin.y + ImGui::GetTextLineHeight() + ImGui::GetStyle().ItemSpacing.y}, {infoRect.Max.x - textPadding, infoRect.Max.y},
 						infoRect.Max.x - textPadding, assetTypeText.c_str(), nullptr, nullptr);
 				}
 			}
 
 			ImGui::PopTextWrapPos();
-			ImGui::SetCursorScreenPos(itemRect.Max);
-			ImGui::Dummy({0.0f, 0.0f});
 		}
 
 		if (!m_IsRenaming && context->IsFocused() && isSelected && Input::IsKeyDown(KeyCode::F2))
 			result.Set(ContentBrowserAction::StartRenaming, true);
 
-		UpdateDrop(result, context);
+		// Not while renaming: the text box is then the last item, and selecting text in it would drag the asset.
+		if (!m_IsRenaming)
+			UpdateDrop(result, context);
 
-		if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID))
+		if (!m_IsRenaming && ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID))
 		{
 			m_IsDragging = true;
 
@@ -305,8 +301,7 @@ namespace Lux {
 			}
 		}
 
-		// The last item is a zero-size Dummy by now, so BeginPopupContextItem would never see a hover.
-		// Open from the item's own hover instead.
+		// Opened from the item's own hover: the drag source and drop target above took the item-context slot.
 		if (hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Right))
 			ImGui::OpenPopup("CBItemContextMenu");
 		if (ImGui::BeginPopup("CBItemContextMenu"))
@@ -320,6 +315,10 @@ namespace Lux {
 			OnContextMenuOpen(result, context);
 			ImGui::EndPopup();
 		}
+
+		// Ends the item's bounds. Last on purpose: the drag source and drop target need the button as the last item.
+		ImGui::SetCursorScreenPos(itemRect.Max);
+		ImGui::Dummy({0.0f, 0.0f});
 
 		return result;
 	}
@@ -385,6 +384,72 @@ namespace Lux {
 			}
 		}
 
+		// Changes apply at once: the registry is saved and the asset re-imported.
+		if (m_Type == ItemType::Asset && AssetManager::GetAssetType(m_ID) == AssetType::Texture)
+		{
+			auto manager = Project::GetEditorAssetManager();
+			const AssetMetadata metadata = manager->GetMetadata(m_ID);
+			if (ImGui::BeginMenu("Import Settings", metadata.Status != AssetStatus::Loading))
+			{
+				TextureImportOptions options = metadata.TextureImport;
+				const auto choose = [](const char* label, auto& value, auto choice)
+				{
+					if (ImGui::MenuItem(label, nullptr, value == choice))
+						value = choice;
+				};
+
+				ImGui::SeparatorText("Compression");
+				choose("Automatic", options.Compression, TextureImportCompression::Auto);
+				ImGui::SetItemTooltip("Material textures are compressed in exported games. The editor uses the source pixels.");
+				choose("None", options.Compression, TextureImportCompression::None);
+				choose("BC7", options.Compression, TextureImportCompression::BC7);
+				choose("BC5 (normal map)", options.Compression, TextureImportCompression::BC5);
+
+				ImGui::SeparatorText("Colour space");
+				choose("From the material slot", options.ColorSpace, TextureImportColorSpace::Auto);
+				choose("sRGB", options.ColorSpace, TextureImportColorSpace::SRGB);
+				choose("Linear", options.ColorSpace, TextureImportColorSpace::Linear);
+
+				ImGui::SeparatorText("Sampling");
+				if (ImGui::MenuItem("Point Filter (sprites and UI)", nullptr, options.PointFilter))
+					options.PointFilter = !options.PointFilter;
+				if (ImGui::BeginMenu("Max Size"))
+				{
+					choose("Source", options.MaxSize, 0u);
+					for (uint32_t size = 4096; size >= 128; size /= 2)
+						choose(std::to_string(size).c_str(), options.MaxSize, size);
+					ImGui::EndMenu();
+				}
+
+				if (options != metadata.TextureImport && !manager->SetImportOptions(m_ID, options))
+					LUX_CORE_ERROR_TAG("Editor", "Could not change the import settings of '{}'", metadata.FilePath.generic_string());
+				ImGui::EndMenu();
+			}
+		}
+
+		if (m_Type == ItemType::Asset && AssetManager::GetAssetType(m_ID) == AssetType::MeshSource)
+		{
+			auto manager = Project::GetEditorAssetManager();
+			const AssetMetadata metadata = manager->GetMetadata(m_ID);
+			if (ImGui::BeginMenu("Import Settings", metadata.Status != AssetStatus::Loading))
+			{
+				MeshImportOptions options = metadata.MeshImport;
+				if (ImGui::MenuItem("Source Z Is Up", nullptr, options.ZUp))
+					options.ZUp = !options.ZUp;
+
+				float scale = options.Scale;
+				ImGui::SetNextItemWidth(120.0f);
+				ImGui::InputFloat("Scale", &scale, 0.0f, 0.0f, "%g");
+				if (ImGui::IsItemDeactivatedAfterEdit() && scale > 0.0f && std::isfinite(scale))
+					options.Scale = scale;
+				ImGui::SetItemTooltip("Re-extract skeletons and clips of a rigged model after changing these.");
+
+				if (options != metadata.MeshImport && !manager->SetImportOptions(m_ID, options))
+					LUX_CORE_ERROR_TAG("Editor", "Could not change the import settings of '{}'", metadata.FilePath.generic_string());
+				ImGui::EndMenu();
+			}
+		}
+
 		if (context->GetSelectionCount() == 1 && ImGui::MenuItem("Rename"))
 			actionResult.Set(ContentBrowserAction::StartRenaming, true);
 
@@ -393,6 +458,10 @@ namespace Lux {
 
 		if (ImGui::MenuItem("Duplicate"))
 			actionResult.Set(ContentBrowserAction::Duplicate, true);
+
+		if (m_Type == ItemType::Asset && AssetManager::GetAssetType(m_ID) == AssetType::Prefab
+			&& ImGui::MenuItem("Open Prefab", "Double-click"))
+			actionResult.Set(ContentBrowserAction::Activated, true);
 
 		if (m_Type == ItemType::Asset && AssetManager::GetAssetType(m_ID) == AssetType::Prefab
 			&& ImGui::MenuItem("Create Variant"))
@@ -413,6 +482,9 @@ namespace Lux {
 		if (m_Type == ItemType::Asset && AssetManager::GetAssetType(m_ID) == AssetType::Material
 			&& ImGui::MenuItem("Create Instance"))
 			actionResult.Set(ContentBrowserAction::CreateVariant, true);
+
+		if (m_Type == ItemType::Asset && ImGui::MenuItem("Find References"))
+			actionResult.Set(ContentBrowserAction::FindReferences, true);
 
 		if (ImGui::MenuItem("Delete"))
 			actionResult.Set(ContentBrowserAction::OpenDeleteDialogue, true);

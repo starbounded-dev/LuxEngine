@@ -51,6 +51,9 @@ def stage(source: Path, dest: Path, platform: str, config: str) -> list[str]:
         staged.append(str(relative).replace("\\", "/"))
 
     copy(source / exe, Path(exe))
+    watchdog = source / ("Lux-Watchdog.exe" if platform == "windows" else "Lux-Watchdog")
+    if watchdog.is_file():
+        copy(watchdog, Path(watchdog.name))
     if platform == "windows":
         for path in sorted(source.glob("*.dll")):
             if ships(path.name, config):

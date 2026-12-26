@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_set>
 
 namespace Lux
 {
@@ -117,5 +118,63 @@ namespace Lux
 		if (parent != Skeleton::NullIndex)
 			parentRotation = glm::mat3(BuildModelPose(skeleton, pose)[parent]);
 		pose.Translations[bone] -= glm::inverse(parentRotation) * offset;
+	}
+
+	std::vector<float> MakeBoneMask(const Skeleton& skeleton, const std::vector<std::string>& bones)
+	{
+		std::vector<float> mask(skeleton.GetNumBones(), 0.0f);
+		bool any = false;
+		for (const std::string& name : bones)
+		{
+			const uint32_t bone = skeleton.GetBoneIndex(name);
+			if (bone == Skeleton::NullIndex)
+				continue;
+			mask[bone] = 1.0f;
+			any = true;
+		}
+		if (bones.empty())
+			return {};
+		if (!any)
+		{
+			static std::unordered_set<std::string> reported;
+			if (reported.insert(bones.front()).second)
+				LUX_CORE_WARN_TAG("Animation", "A layer's mask names '{}' but the skeleton has none of its bones; the layer moves nothing", bones.front());
+		}
+		for (uint32_t i = 0; i < skeleton.GetNumBones(); i++) // parents come first
+		{
+			const uint32_t parent = skeleton.GetParentBoneIndex(i);
+			if (parent != Skeleton::NullIndex && mask[parent] > 0.0f)
+				mask[i] = 1.0f;
+		}
+		return mask;
+	}
+
+	void ApplyPoseLayer(LocalPose& base, const LocalPose& layer, const LocalPose* reference, const std::vector<float>& mask, float weight)
+	{
+		const size_t count = std::min(base.Translations.size(), layer.Translations.size());
+		for (size_t i = 0; i < count; i++)
+		{
+			const float w = std::clamp(weight * (i < mask.size() ? mask[i] : (mask.empty() ? 1.0f : 0.0f)), 0.0f, 1.0f);
+			if (w <= 0.0f)
+				continue;
+			if (reference)
+			{
+				base.Translations[i] += (layer.Translations[i] - reference->Translations[i]) * w;
+				const glm::quat delta = glm::inverse(reference->Rotations[i]) * layer.Rotations[i];
+				base.Rotations[i] = glm::normalize(base.Rotations[i] * glm::slerp(glm::quat(1.0f, 0.0f, 0.0f, 0.0f), delta, w));
+				for (int axis = 0; axis < 3; axis++)
+				{
+					const float from = reference->Scales[i][axis];
+					if (std::abs(from) > 1e-6f)
+						base.Scales[i][axis] *= glm::mix(1.0f, layer.Scales[i][axis] / from, w);
+				}
+			}
+			else
+			{
+				base.Translations[i] = glm::mix(base.Translations[i], layer.Translations[i], w);
+				base.Rotations[i] = glm::normalize(glm::slerp(base.Rotations[i], layer.Rotations[i], w));
+				base.Scales[i] = glm::mix(base.Scales[i], layer.Scales[i], w);
+			}
+		}
 	}
 }

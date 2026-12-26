@@ -1,5 +1,8 @@
 # The Editor at a Glance
 
+The **start screen** creates or opens a project, lists recent ones, opens a sample game (Coin Run,
+Pixel Hop or Sound Tour) and opens this manual. **Help → Splash Screen** brings it back.
+
 The editor is made of dockable panels. Use **View → Workspaces** or **Ctrl+1–9** to switch between
 **Layout**, **Shading**, **Audio**, **Scripting**, **Debugging** and your personal layouts, in menu order.
 There is no workspace bar above the panels. The first five shortcuts select the default layouts
@@ -107,6 +110,9 @@ clip long property headings; hover to read them in full. Search opens matching c
 A failed save keeps your settings in memory and displays an error; repair the destination and
 choose **Save Renderer Settings** again.
 
+**View → Panels → View → Light Settings** lists every light in the scene (directional, point, spot and sky)
+so their color, intensity and shadows can be changed in one place.
+
 **F1** opens the offline manual. **Topics** shows or hides the topic list; narrow panels switch
 between the full-width list and page. Search covers page titles and text, and **Ctrl+F** focuses
 it while Help has focus. Selecting a result returns to its page. Back, Forward and Start page
@@ -121,6 +127,13 @@ while neither view is in front:
 - **Simulate** runs physics only, so you can watch objects settle while still using the editor camera.
 - **Stop** returns to editing. Changes made while playing are thrown away, so you can experiment freely.
 
+## Autosave and Recovery
+
+While **Project Settings → Auto Save** is on, the editor writes a copy of the scene you changed to the project's
+`Cache/Autosave` folder every **Auto Save Interval** seconds (0 turns it off). Your scene file only changes when
+you save. If the editor closes before you do, opening that scene offers **Recover** or **Discard**. Recover
+loads the copy; save to keep it. Prefabs being edited and Play mode are not autosaved.
+
 ## Undo
 
 **Ctrl+Z** undoes and **Ctrl+Shift+Z** (or **Ctrl+Y**) redoes edits to the scene and to settings. **View → Panels → Diagnostics → History** lists the steps.
@@ -128,3 +141,10 @@ while neither view is in front:
 History provides **Undo**, **Redo** and **Current state** actions. Selecting an applied edit
 undoes back to just before that edit; selecting a future edit redoes through it. Long labels have
 complete hover text. History is available in Edit mode.
+
+**Project Settings › Renderer › Quality Tier** sets the tier the project starts with (Low to Cinematic), in the editor and in exported games. It shows Custom once single values were changed; tune those in **View › Scene Renderer**. Save project settings to keep it.
+
+## Copying component values
+
+A component's gear menu has **Copy values** and **Paste values**: copy from one object, then paste onto the
+same component of any selection. Script and Prefab components are not copied.

@@ -138,7 +138,7 @@ namespace Lux
 			Audio.RequireMainThread();
 			return InternalCalls.Dialogue_Query(handle.ID, false);
 		}
-		/// <summary>Switches the dialogue language (a language code in the dialogue table, such as <c>en</c>).</summary>
+		/// <summary>Switches the game's language (a code such as <c>en</c>), for dialogue and string tables.</summary>
 		public static void SetLanguage(string language)
 		{
 			using NativeString native = Audio.String(language);

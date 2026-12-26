@@ -74,6 +74,9 @@ namespace Lux {
 		void Hide();
 		// Window (not framebuffer) size; not for a fullscreen window, where GLFW changes the video mode.
 		virtual void SetSize(uint32_t width, uint32_t height);
+		// Switches between a window (centred) and fullscreen on the primary monitor at that display mode.
+		void SetMode(bool fullscreen, uint32_t width, uint32_t height);
+		bool IsFullscreen() const { return m_Specification.Fullscreen; }
 
 		virtual const std::string& GetTitle() const { return m_Data.Title; }
 		virtual void SetTitle(const std::string& title);

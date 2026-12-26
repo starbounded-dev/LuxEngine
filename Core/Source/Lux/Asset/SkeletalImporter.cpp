@@ -12,6 +12,7 @@
 
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
+#include <glm/gtc/constants.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
 #include <algorithm>
@@ -175,7 +176,25 @@ namespace Lux
 		return true;
 	}
 
-	bool ImportSkeletonAndAnimations(const std::filesystem::path& path, Ref<Skeleton>& outSkeleton, std::vector<Ref<Animation>>& outClips)
+	void ApplyMeshImportOptions(const aiScene* scene, const MeshImportOptions& options)
+	{
+		if (!scene || !scene->mRootNode || options == MeshImportOptions{})
+			return;
+
+		aiMatrix4x4 scaling, rotation;
+		aiMatrix4x4::Scaling(aiVector3D(options.Scale, options.Scale, options.Scale), scaling);
+		if (options.ZUp)
+			aiMatrix4x4::RotationX(-glm::half_pi<float>(), rotation); // +Z becomes +Y
+
+		aiNode* root = new aiNode("LuxImportRoot"); // the scene deletes it with the rest
+		root->mTransformation = rotation * scaling;
+		aiScene* mutableScene = const_cast<aiScene*>(scene);
+		root->addChildren(1, &mutableScene->mRootNode);
+		mutableScene->mRootNode = root;
+	}
+
+	bool ImportSkeletonAndAnimations(const std::filesystem::path& path, Ref<Skeleton>& outSkeleton, std::vector<Ref<Animation>>& outClips,
+		const MeshImportOptions& options)
 	{
 		outSkeleton = nullptr;
 		outClips.clear();
@@ -188,6 +207,7 @@ namespace Lux
 			LUX_CORE_ERROR("SkeletalImporter: failed to read '{}': {}", path.string(), importer.GetErrorString());
 			return false;
 		}
+		ApplyMeshImportOptions(scene, options);
 
 		std::unordered_set<std::string> boneNames;
 		for (uint32_t m = 0; m < scene->mNumMeshes; m++)

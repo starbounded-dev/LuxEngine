@@ -147,3 +147,9 @@ Inside a script, the entity is `this`:
 - `Entity.Create("Name")` creates an entity, and `Destroy()` removes one, with its children, at the end of the current frame. Until then it still exists, so code later in the same frame can still read it.
 
 `Log.Info`, `Log.Warn` and `Log.Error` print to the **Log** panel. Read the keyboard, mouse and gamepads with [Input](input), and use [Time, physics queries, scenes, timers and more](gameplay-api). The [C# API Reference](../api/index) lists everything else.
+
+## Native (C++) scripts
+
+A **Native Script (C++)** component runs a C++ class compiled into the engine during Play. Pick the class in the
+Properties panel; **Spinner** is the example. Adding your own means building the engine from source: write the class
+in `Core/Source/Lux/Scene/NativeScripts.h` and list it there. Games normally use C# scripts.

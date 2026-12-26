@@ -5,6 +5,7 @@
 #include "AnimationGraphDocument.h"
 
 #include "Lux/Animation/Animation.h"
+#include "Lux/Animation/Skeleton.h"
 #include "Lux/Asset/AssetImporter.h"
 #include "Lux/Asset/AssetManager.h"
 #include "Lux/Editor/FontAwesome.h"
@@ -53,12 +54,12 @@ namespace Lux
 			return ed::PinId((StateNode(state).Get() << 1) | static_cast<uintptr_t>(output));
 		}
 
-		const char* StateName(const AnimationGraph& graph, uint32_t state)
+		const char* StateName(const AnimationStateMachine& graph, uint32_t state)
 		{
 			return state < graph.States.size() ? graph.States[state].Name.c_str() : "Any State";
 		}
 
-		std::string TransitionLabel(const AnimationGraph& graph, uint32_t index)
+		std::string TransitionLabel(const AnimationStateMachine& graph, uint32_t index)
 		{
 			const auto& transition = graph.Transitions[index];
 			return std::format("{}. {} → {}", index + 1, StateName(graph, transition.From), StateName(graph, transition.To));
@@ -162,8 +163,10 @@ namespace Lux
 		m_PlacedStates = 0;
 		m_PendingSelection = AnimationGraph::StateNone;
 		m_SelectedTransition = AnimationGraph::StateNone;
-		if (m_SelectedState >= m_Draft->States.size())
-			m_SelectedState = m_Draft->DefaultState;
+		if (m_Layer > m_Draft->Layers.size())
+			m_Layer = 0;
+		if (m_SelectedState >= Machine().States.size())
+			m_SelectedState = Machine().DefaultState;
 	}
 
 	bool AnimationGraphDocument::ValidateDraft()
@@ -171,9 +174,14 @@ namespace Lux
 		m_Diagnostic.clear();
 		if (!m_Draft->Validate(&m_Diagnostic, &m_InvalidTransition))
 			return false;
-		const uint32_t any = m_Draft->FindState("Any");
-		if (any != AnimationGraph::StateNone && std::ranges::any_of(m_Draft->Transitions,
-			[any](const auto& transition) { return transition.From == any; }))
+		bool reserved = false;
+		ForEachMachine([&](const AnimationStateMachine& machine)
+		{
+			const uint32_t any = machine.FindState("Any");
+			reserved |= any != AnimationGraph::StateNone && std::ranges::any_of(machine.Transitions,
+				[any](const auto& transition) { return transition.From == any; });
+		});
+		if (reserved)
 		{
 			m_Diagnostic = "Rename the state 'Any' before adding an outgoing transition. The graph file reserves 'Any' as a transition source.";
 			return false;
@@ -247,7 +255,7 @@ namespace Lux
 		const PanelAction actions[] = {
 			{static_cast<int>(CanvasAction::Save), "Save", LUX_ICON_FLOPPY_O, "Ctrl+S", IsDirty() || !SaveError.empty(), false, true},
 			{static_cast<int>(CanvasAction::Revert), "Revert", LUX_ICON_UNDO, nullptr, IsDirty()},
-			{static_cast<int>(CanvasAction::Add), "Add State", LUX_ICON_PLUS, nullptr, m_Draft->States.size() < AnimationGraph::MaxStates},
+			{static_cast<int>(CanvasAction::Add), "Add State", LUX_ICON_PLUS, nullptr, Machine().States.size() < AnimationGraph::MaxStates},
 			{static_cast<int>(CanvasAction::Fit), "Fit", LUX_ICON_EXPAND},
 			{static_cast<int>(CanvasAction::Find), "Find", LUX_ICON_SEARCH},
 			{static_cast<int>(CanvasAction::Minimap), "Minimap", nullptr, nullptr, true, m_ShowMinimap, false, true},
@@ -292,9 +300,9 @@ namespace Lux
 		if (find || NodeCanvasCore::IsSearchOpen(NodeCanvasCore::Search::Find))
 		{
 			m_SearchChoices.clear();
-			m_SearchChoices.reserve(m_Draft->States.size());
-			for (uint32_t i = 0; i < m_Draft->States.size(); ++i)
-				m_SearchChoices.push_back({ i + 1, m_Draft->States[i].Name });
+			m_SearchChoices.reserve(Machine().States.size());
+			for (uint32_t i = 0; i < Machine().States.size(); ++i)
+				m_SearchChoices.push_back({ i + 1, Machine().States[i].Name });
 			const uint32_t chosen = m_Canvas.DrawSearch(NodeCanvasCore::Search::Find, find, m_SearchChoices, m_SelectedState + 1);
 			if (chosen)
 			{
@@ -309,9 +317,17 @@ namespace Lux
 			ImGuiEx::PanelMessage("Animation graph", m_Diagnostic.c_str(), true);
 		auto scene = m_Scene.Lock();
 		auto* preview = scene ? FindPreview(*scene) : nullptr;
-		const uint32_t active = preview && !IsDirty() ? preview->State.Graph.CurrentState : AnimationGraph::StateNone;
+		uint32_t active = AnimationGraph::StateNone;
+		if (preview && !IsDirty())
+		{
+			if (m_Layer == 0)
+				active = preview->State.Graph.CurrentState;
+			else if (m_Layer <= preview->State.Graph.LayerStates.size())
+				active = preview->State.Graph.LayerStates[m_Layer - 1];
+		}
 		if (preview)
 			DrawPreview(*preview);
+		DrawLayerBar();
 
 		if (split.SideBySide || !m_NarrowDetails)
 		{
@@ -351,9 +367,9 @@ namespace Lux
 		ed::EndPin();
 		ed::EndNode();
 
-		for (uint32_t i = 0; i < m_Draft->States.size(); ++i)
+		for (uint32_t i = 0; i < Machine().States.size(); ++i)
 		{
-			const auto& state = m_Draft->States[i];
+			const auto& state = Machine().States[i];
 			const auto node = StateNode(i);
 			if (i >= m_PlacedStates)
 				ed::SetNodePosition(node, { font * 18.0f * static_cast<float>(i % k_Columns + 1),
@@ -370,19 +386,19 @@ namespace Lux
 			ed::BeginPin(StatePin(i, true), ed::PinKind::Output);
 			ImGui::TextUnformatted(LUX_ICON_CIRCLE_O);
 			ed::EndPin();
-			if (i == activeState || i == m_Draft->DefaultState)
+			if (i == activeState || i == Machine().DefaultState)
 				ImGui::TextDisabled("%s", i == activeState ? "Playing" : "Entry");
 			ed::EndNode();
 			if (i == activeState)
 				ed::PopStyleColor();
 		}
-		m_PlacedStates = static_cast<uint32_t>(m_Draft->States.size());
+		m_PlacedStates = static_cast<uint32_t>(Machine().States.size());
 
-		for (uint32_t i = 0; i < m_Draft->Transitions.size(); ++i)
+		for (uint32_t i = 0; i < Machine().Transitions.size(); ++i)
 		{
-			const auto& transition = m_Draft->Transitions[i];
+			const auto& transition = Machine().Transitions[i];
 			ImU32 color = m_SelectedTransition == i ? Colors::Theme::accent : Colors::Theme::textCaption;
-			if (m_InvalidTransition == i)
+			if (m_Layer == 0 && m_InvalidTransition == i)
 				color = Colors::Theme::textError;
 			ed::Link(i + 1, StatePin(transition.From, true), StatePin(transition.To, false),
 				ImGui::ColorConvertU32ToFloat4(color), 2.0f);
@@ -390,7 +406,7 @@ namespace Lux
 
 		if (std::exchange(m_SyncLinkSelection, false))
 		{
-			if (m_SelectedTransition < m_Draft->Transitions.size())
+			if (m_SelectedTransition < Machine().Transitions.size())
 				ed::SelectLink(m_SelectedTransition + 1);
 			else
 				ed::ClearSelection();
@@ -405,15 +421,15 @@ namespace Lux
 					std::swap(start, end);
 				const uint32_t from = StateIndex(start.Get() >> 1);
 				const uint32_t to = StateIndex(end.Get() >> 1);
-				if ((start.Get() & 1) && !(end.Get() & 1) && to < m_Draft->States.size() &&
-					m_Draft->Transitions.size() < AnimationGraph::MaxTransitions)
+				if ((start.Get() & 1) && !(end.Get() & 1) && to < Machine().States.size() &&
+					Machine().Transitions.size() < AnimationGraph::MaxTransitions)
 				{
 					if (ed::AcceptNewItem())
 					{
-						m_SelectedTransition = static_cast<uint32_t>(m_Draft->Transitions.size());
+						m_SelectedTransition = static_cast<uint32_t>(Machine().Transitions.size());
 						m_FocusTransitionInspector = true;
 						m_SyncLinkSelection = true;
-						m_Draft->Transitions.push_back({ from, to });
+						Machine().Transitions.push_back({ from, to });
 						MarkEdited();
 					}
 				}
@@ -438,7 +454,7 @@ namespace Lux
 			while (ed::QueryDeletedNode(&node))
 			{
 				const uint32_t state = StateIndex(node.Get());
-				if (state < m_Draft->States.size() && deleteStates.size() + 1 < m_Draft->States.size())
+				if (state < Machine().States.size() && deleteStates.size() + 1 < Machine().States.size())
 				{
 					if (ed::AcceptDeletedItem())
 						deleteStates.push_back(state);
@@ -473,13 +489,13 @@ namespace Lux
 			}
 		}
 		if ((clipboard == NodeCanvasCore::ClipboardAction::Copy || clipboard == NodeCanvasCore::ClipboardAction::Duplicate) &&
-			m_SelectedState < m_Draft->States.size())
-			m_Clipboard = m_Draft->States[m_SelectedState];
+			m_SelectedState < Machine().States.size())
+			m_Clipboard = Machine().States[m_SelectedState];
 
 		if (m_ShowMinimap)
 		{
 			m_Minimap.clear();
-			m_Minimap.reserve(m_Draft->States.size() + 1);
+			m_Minimap.reserve(Machine().States.size() + 1);
 			for (uint32_t i = 0; i < m_PlacedStates; ++i)
 			{
 				const auto node = StateNode(i);
@@ -503,39 +519,39 @@ namespace Lux
 
 	void AnimationGraphDocument::AddState(const AnimationGraphState* source)
 	{
-		if (m_Draft->States.size() >= AnimationGraph::MaxStates)
+		if (Machine().States.size() >= AnimationGraph::MaxStates)
 			return;
 		auto state = source ? *source : AnimationGraphState{};
 		const std::string prefix = state.Name.empty() ? "State" : state.Name;
 		for (uint32_t i = 1; ; ++i)
 		{
 			state.Name = std::format("{} {}", prefix, i);
-			if (m_Draft->FindState(state.Name) == AnimationGraph::StateNone)
+			if (Machine().FindState(state.Name) == AnimationGraph::StateNone)
 				break;
 		}
-		m_SelectedState = m_PendingSelection = static_cast<uint32_t>(m_Draft->States.size());
-		m_Draft->States.push_back(std::move(state));
+		m_SelectedState = m_PendingSelection = static_cast<uint32_t>(Machine().States.size());
+		Machine().States.push_back(std::move(state));
 		MarkEdited();
 	}
 
 	void AnimationGraphDocument::RemoveState(uint32_t index)
 	{
-		if (index >= m_Draft->States.size() || m_Draft->States.size() <= 1)
+		if (index >= Machine().States.size() || Machine().States.size() <= 1)
 			return;
-		std::erase_if(m_Draft->Transitions, [index](const auto& transition) { return transition.From == index || transition.To == index; });
-		for (auto& transition : m_Draft->Transitions)
+		std::erase_if(Machine().Transitions, [index](const auto& transition) { return transition.From == index || transition.To == index; });
+		for (auto& transition : Machine().Transitions)
 		{
 			if (transition.From != AnimationGraphTransition::AnyState && transition.From > index)
 				--transition.From;
 			if (transition.To > index)
 				--transition.To;
 		}
-		if (m_Draft->DefaultState == index)
-			m_Draft->DefaultState = 0;
-		else if (m_Draft->DefaultState > index)
-			--m_Draft->DefaultState;
-		m_Draft->States.erase(m_Draft->States.begin() + index);
-		m_SelectedState = m_Draft->DefaultState;
+		if (Machine().DefaultState == index)
+			Machine().DefaultState = 0;
+		else if (Machine().DefaultState > index)
+			--Machine().DefaultState;
+		Machine().States.erase(Machine().States.begin() + index);
+		m_SelectedState = Machine().DefaultState;
 		m_SelectedTransition = AnimationGraph::StateNone;
 		m_PlacedStates = 0;
 		MarkEdited();
@@ -543,9 +559,9 @@ namespace Lux
 
 	void AnimationGraphDocument::RemoveTransition(uint32_t index)
 	{
-		if (index >= m_Draft->Transitions.size())
+		if (index >= Machine().Transitions.size())
 			return;
-		m_Draft->Transitions.erase(m_Draft->Transitions.begin() + index);
+		Machine().Transitions.erase(Machine().Transitions.begin() + index);
 		m_SelectedTransition = AnimationGraph::StateNone;
 		MarkEdited();
 	}
@@ -568,6 +584,11 @@ namespace Lux
 			DrawTransition();
 			ImGui::EndTabItem();
 		}
+		if (m_Layer && ImGui::BeginTabItem("Layer"))
+		{
+			DrawLayer();
+			ImGui::EndTabItem();
+		}
 		if (ImGui::BeginTabItem("Parameters"))
 		{
 			DrawParameters();
@@ -578,30 +599,87 @@ namespace Lux
 
 	void AnimationGraphDocument::DrawState()
 	{
-		if (m_SelectedState >= m_Draft->States.size())
+		if (m_SelectedState >= Machine().States.size())
 		{
 			ImGui::TextWrapped("Select a state on the canvas to edit it.");
 			return;
 		}
 		const ImGuiEx::ScopedID id(static_cast<int>(m_SelectedState));
-		auto& state = m_Draft->States[m_SelectedState];
+		auto& state = Machine().States[m_SelectedState];
 		ImGui::TextUnformatted("State name");
 		ImGui::SetNextItemWidth(-1.0f);
 		if (ImGui::InputText("##state_name", &state.Name))
 			MarkEdited();
-		ImGuiEx::BeginPropertyGrid();
-		if (ImGuiEx::PropertyAssetReference<Animation>("Clip", state.Clip, "Clip for this state", nullptr, {}, false))
-			MarkEdited();
-		ImGuiEx::EndPropertyGrid();
+		if (ImGui::BeginCombo("Blend by", state.BlendParameter.empty() ? "One clip" : state.BlendParameter.c_str()))
+		{
+			if (ImGui::Selectable("One clip", state.BlendParameter.empty()) && !state.BlendParameter.empty())
+			{
+				state.BlendParameter.clear();
+				state.Clip = state.Blend.empty() ? state.Clip : state.Blend.front().Clip;
+				state.Blend.clear();
+				MarkEdited();
+			}
+			for (const auto& entry : m_Draft->Parameters)
+			{
+				if (entry.Type != AnimationParameterType::Float)
+					continue;
+				if (ImGui::Selectable(entry.Name.c_str(), entry.Name == state.BlendParameter))
+				{
+					state.BlendParameter = entry.Name;
+					if (state.Blend.empty())
+						state.Blend.push_back({ state.Clip, 0.0f });
+					MarkEdited();
+				}
+			}
+			ImGui::EndCombo();
+		}
+		ImGui::SetItemTooltip("Mix clips along a Float parameter, for example idle, walk and run by speed.");
+		if (state.BlendParameter.empty())
+		{
+			ImGuiEx::BeginPropertyGrid();
+			if (ImGuiEx::PropertyAssetReference<Animation>("Clip", state.Clip, "Clip for this state; none plays nothing", nullptr, {}, false))
+				MarkEdited();
+			ImGuiEx::EndPropertyGrid();
+		}
+		else
+		{
+			for (uint32_t i = 0; i < state.Blend.size(); ++i)
+			{
+				const ImGuiEx::ScopedID pointID(static_cast<int>(i));
+				AnimationBlendPoint& point = state.Blend[i];
+				if (ImGui::DragFloat("At", &point.Value, 0.05f))
+					MarkEdited();
+				ImGuiEx::BeginPropertyGrid();
+				if (ImGuiEx::PropertyAssetReference<Animation>("Clip", point.Clip, "Clip that plays alone at this value", nullptr, {}, false))
+					MarkEdited();
+				ImGuiEx::EndPropertyGrid();
+				const ImGuiEx::ScopedDisable disabled(state.Blend.size() <= 1);
+				if (ImGui::SmallButton("Remove Point"))
+				{
+					state.Blend.erase(state.Blend.begin() + i);
+					MarkEdited();
+					break;
+				}
+			}
+			const ImGuiEx::ScopedDisable disabled(state.Blend.size() >= AnimationGraph::MaxBlendPoints);
+			if (ImGui::Button("Add Point"))
+			{
+				float highest = 0.0f;
+				for (const AnimationBlendPoint& point : state.Blend)
+					highest = std::max(highest, point.Value);
+				state.Blend.push_back({ 0, highest + 1.0f });
+				MarkEdited();
+			}
+		}
 		if (ImGui::DragFloat("Speed", &state.Speed, 0.05f))
 			MarkEdited();
 		if (ImGui::Checkbox("Loop", &state.Loop))
 			MarkEdited();
 		{
-			const ImGuiEx::ScopedDisable disabled(m_Draft->DefaultState == m_SelectedState);
+			const ImGuiEx::ScopedDisable disabled(Machine().DefaultState == m_SelectedState);
 			if (ImGui::Button("Set as Entry"))
 			{
-				m_Draft->DefaultState = m_SelectedState;
+				Machine().DefaultState = m_SelectedState;
 				MarkEdited();
 			}
 		}
@@ -609,15 +687,15 @@ namespace Lux
 
 	void AnimationGraphDocument::DrawTransition()
 	{
-		const std::string label = m_SelectedTransition < m_Draft->Transitions.size()
-			? TransitionLabel(*m_Draft, m_SelectedTransition) : "Choose transition";
+		const std::string label = m_SelectedTransition < Machine().Transitions.size()
+			? TransitionLabel(Machine(), m_SelectedTransition) : "Choose transition";
 		ImGui::SetNextItemWidth(-1.0f);
 		if (ImGui::BeginCombo("##transition", label.c_str()))
 		{
-			for (uint32_t i = 0; i < m_Draft->Transitions.size(); ++i)
+			for (uint32_t i = 0; i < Machine().Transitions.size(); ++i)
 			{
 				const ImGuiEx::ScopedID id(static_cast<int>(i));
-				if (ImGuiEx::PanelListItem("##transition", TransitionLabel(*m_Draft, i), i == m_SelectedTransition))
+				if (ImGuiEx::PanelListItem("##transition", TransitionLabel(Machine(), i), i == m_SelectedTransition))
 				{
 					m_SelectedTransition = i;
 					m_SyncLinkSelection = true;
@@ -626,13 +704,13 @@ namespace Lux
 			}
 			ImGui::EndCombo();
 		}
-		if (m_SelectedTransition >= m_Draft->Transitions.size())
+		if (m_SelectedTransition >= Machine().Transitions.size())
 			return;
 		{
 			const ImGuiEx::ScopedDisable disabled(m_SelectedTransition == 0);
 			if (ImGui::SmallButton("Earlier"))
 			{
-				std::swap(m_Draft->Transitions[m_SelectedTransition], m_Draft->Transitions[m_SelectedTransition - 1]);
+				std::swap(Machine().Transitions[m_SelectedTransition], Machine().Transitions[m_SelectedTransition - 1]);
 				--m_SelectedTransition;
 				m_SyncLinkSelection = true;
 				MarkEdited();
@@ -640,17 +718,17 @@ namespace Lux
 		}
 		ImGui::SameLine();
 		{
-			const ImGuiEx::ScopedDisable disabled(m_SelectedTransition + 1 >= m_Draft->Transitions.size());
+			const ImGuiEx::ScopedDisable disabled(m_SelectedTransition + 1 >= Machine().Transitions.size());
 			if (ImGui::SmallButton("Later"))
 			{
-				std::swap(m_Draft->Transitions[m_SelectedTransition], m_Draft->Transitions[m_SelectedTransition + 1]);
+				std::swap(Machine().Transitions[m_SelectedTransition], Machine().Transitions[m_SelectedTransition + 1]);
 				++m_SelectedTransition;
 				m_SyncLinkSelection = true;
 				MarkEdited();
 			}
 		}
 		ImGui::SetItemTooltip("Transitions are evaluated in the order shown.");
-		auto& transition = m_Draft->Transitions[m_SelectedTransition];
+		auto& transition = Machine().Transitions[m_SelectedTransition];
 		if (ImGui::DragFloat("Cross-fade (s)", &transition.Duration, 0.01f, 0.0f, 60.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp))
 			MarkEdited();
 		if (ImGui::DragFloat("Exit time", &transition.ExitTime, 0.01f, -1.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp))
@@ -730,10 +808,19 @@ namespace Lux
 				}
 				else
 				{
-					for (auto& transition : m_Draft->Transitions)
-						for (auto& condition : transition.Conditions)
-							if (condition.Parameter == parameter.Name)
-								condition.Parameter = name;
+					ForEachMachine([&](AnimationStateMachine& machine)
+					{
+						for (auto& transition : machine.Transitions)
+							for (auto& condition : transition.Conditions)
+								if (condition.Parameter == parameter.Name)
+									condition.Parameter = name;
+						for (auto& state : machine.States)
+							if (state.BlendParameter == parameter.Name)
+								state.BlendParameter = name;
+					});
+					for (auto& layer : m_Draft->Layers)
+						if (layer.WeightParameter == parameter.Name)
+							layer.WeightParameter = name;
 					parameter.Name = std::move(name);
 					MarkEdited();
 				}
@@ -743,10 +830,13 @@ namespace Lux
 			if (ImGui::Combo("Type", &type, k_ParameterTypes.data(), static_cast<int>(k_ParameterTypes.size())))
 			{
 				parameter.Type = static_cast<AnimationParameterType>(type);
-				for (auto& transition : m_Draft->Transitions)
-					for (auto& condition : transition.Conditions)
-						if (condition.Parameter == parameter.Name)
-							condition.Op = DefaultOperator(parameter.Type);
+				ForEachMachine([&](AnimationStateMachine& machine)
+				{
+					for (auto& transition : machine.Transitions)
+						for (auto& condition : transition.Conditions)
+							if (condition.Parameter == parameter.Name)
+								condition.Op = DefaultOperator(parameter.Type);
+				});
 				MarkEdited();
 			}
 			if (parameter.Type == AnimationParameterType::Float && ImGui::DragFloat("Default", &parameter.Default, 0.05f))
@@ -760,8 +850,13 @@ namespace Lux
 					MarkEdited();
 				}
 			}
-			const bool used = std::ranges::any_of(m_Draft->Transitions, [&](const auto& transition) {
-				return std::ranges::any_of(transition.Conditions, [&](const auto& condition) { return condition.Parameter == parameter.Name; });
+			bool used = std::ranges::any_of(m_Draft->Layers, [&](const auto& layer) { return layer.WeightParameter == parameter.Name; });
+			ForEachMachine([&](const AnimationStateMachine& machine)
+			{
+				used |= std::ranges::any_of(machine.States, [&](const auto& state) { return state.BlendParameter == parameter.Name; });
+				used |= std::ranges::any_of(machine.Transitions, [&](const auto& transition) {
+					return std::ranges::any_of(transition.Conditions, [&](const auto& condition) { return condition.Parameter == parameter.Name; });
+				});
 			});
 			{
 				const ImGuiEx::ScopedDisable disabled(used);
@@ -773,7 +868,7 @@ namespace Lux
 				}
 			}
 			if (used && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-				ImGui::SetTooltip("Remove the conditions that use this parameter first.");
+				ImGui::SetTooltip("Remove the conditions, blends and layer weights that use this parameter first.");
 			ImGui::Separator();
 		}
 		const ImGuiEx::ScopedDisable disabled(m_Draft->Parameters.size() >= AnimationGraph::MaxParameters);
@@ -787,6 +882,130 @@ namespace Lux
 					break;
 			}
 			m_Draft->Parameters.push_back({ std::move(name) });
+			MarkEdited();
+		}
+	}
+
+	void AnimationGraphDocument::SelectLayer(uint32_t layer)
+	{
+		m_Layer = layer;
+		m_SelectedState = Machine().DefaultState;
+		m_SelectedTransition = m_PendingSelection = AnimationGraph::StateNone;
+		m_PlacedStates = 0;
+		m_SyncLinkSelection = true;
+		m_Canvas.RequestFit();
+	}
+
+	void AnimationGraphDocument::DrawLayerBar()
+	{
+		ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14.0f);
+		if (ImGui::BeginCombo("##layer", m_Layer ? m_Draft->Layers[m_Layer - 1].Name.c_str() : "Base layer"))
+		{
+			if (ImGui::Selectable("Base layer", m_Layer == 0))
+				SelectLayer(0);
+			for (uint32_t i = 0; i < m_Draft->Layers.size(); ++i)
+			{
+				const ImGuiEx::ScopedID id(static_cast<int>(i));
+				if (ImGui::Selectable(m_Draft->Layers[i].Name.c_str(), m_Layer == i + 1))
+					SelectLayer(i + 1);
+			}
+			ImGui::EndCombo();
+		}
+		ImGui::SetItemTooltip("Upper layers play over the base layer on the bones of their mask.");
+		ImGui::SameLine();
+		const ImGuiEx::ScopedDisable disabled(m_Draft->Layers.size() >= AnimationGraph::MaxLayers);
+		if (ImGui::Button("Add Layer"))
+		{
+			AnimationGraphLayer layer;
+			for (uint32_t i = 1; ; ++i)
+			{
+				layer.Name = std::format("Layer {}", i);
+				if (std::ranges::none_of(m_Draft->Layers, [&](const auto& other) { return other.Name == layer.Name; }))
+					break;
+			}
+			layer.States = { { "Empty" } };
+			m_Draft->Layers.push_back(std::move(layer));
+			SelectLayer(static_cast<uint32_t>(m_Draft->Layers.size()));
+			MarkEdited();
+		}
+	}
+
+	void AnimationGraphDocument::DrawLayer()
+	{
+		if (!m_Layer || m_Layer > m_Draft->Layers.size())
+			return;
+		AnimationGraphLayer& layer = m_Draft->Layers[m_Layer - 1];
+		ImGui::TextUnformatted("Layer name");
+		ImGui::SetNextItemWidth(-1.0f);
+		if (ImGui::InputText("##layer_name", &layer.Name))
+			MarkEdited();
+		if (ImGui::Checkbox("Additive", &layer.Additive))
+			MarkEdited();
+		ImGui::SetItemTooltip("Add each clip's change from its first frame instead of replacing the pose below.");
+		if (ImGui::BeginCombo("Weight from", layer.WeightParameter.empty() ? "Fixed" : layer.WeightParameter.c_str()))
+		{
+			if (ImGui::Selectable("Fixed", layer.WeightParameter.empty()))
+			{
+				layer.WeightParameter.clear();
+				MarkEdited();
+			}
+			for (const auto& entry : m_Draft->Parameters)
+			{
+				if (entry.Type == AnimationParameterType::Float && ImGui::Selectable(entry.Name.c_str(), entry.Name == layer.WeightParameter))
+				{
+					layer.WeightParameter = entry.Name;
+					MarkEdited();
+				}
+			}
+			ImGui::EndCombo();
+		}
+		if (layer.WeightParameter.empty() && ImGui::SliderFloat("Weight", &layer.Weight, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp))
+			MarkEdited();
+
+		ImGui::SeparatorText("Bone mask (each with its children; none is the whole body)");
+		for (uint32_t i = 0; i < layer.Bones.size(); ++i)
+		{
+			const ImGuiEx::ScopedID id(static_cast<int>(i));
+			if (ImGui::SmallButton(LUX_ICON_TIMES))
+			{
+				layer.Bones.erase(layer.Bones.begin() + i);
+				MarkEdited();
+				break;
+			}
+			ImGui::SameLine();
+			ImGui::TextUnformatted(layer.Bones[i].c_str());
+		}
+		const ImGuiEx::ScopedDisable disabled(layer.Bones.size() >= AnimationGraph::MaxMaskBones);
+		if (ImGui::BeginCombo("##add_bone", "Add bone"))
+		{
+			// The bones of the rig the graph's first clip was imported against.
+			Ref<Skeleton> skeleton;
+			for (const AssetHandle handle : GetGraphClips(*m_Draft))
+			{
+				if (const auto clip = AssetManager::GetAsset<Animation>(handle))
+					skeleton = AssetManager::GetAsset<Skeleton>(clip->GetSkeletonHandle());
+				if (skeleton)
+					break;
+			}
+			if (!skeleton)
+				ImGui::TextDisabled("Give a state a clip to list its bones.");
+			for (uint32_t i = 0; skeleton && i < skeleton->GetNumBones(); ++i)
+			{
+				const std::string& name = skeleton->GetBoneName(i);
+				if (std::ranges::find(layer.Bones, name) == layer.Bones.end() && ImGui::Selectable(name.c_str()))
+				{
+					layer.Bones.push_back(name);
+					MarkEdited();
+				}
+			}
+			ImGui::EndCombo();
+		}
+
+		ImGui::Separator();
+		if (ImGui::Button("Remove Layer"))
+		{
+			m_Draft->Layers.erase(m_Draft->Layers.begin() + (m_Layer - 1));
+			SelectLayer(0);
 			MarkEdited();
 		}
 	}
@@ -807,18 +1026,17 @@ namespace Lux
 			state.Playing = !state.Playing;
 			state.PreviewOverride = true;
 		}
-		const auto clip = state.GraphClip ? AssetManager::GetAsset<Animation>(state.GraphClip) : nullptr;
-		if (clip && clip->GetDuration() > 0.0f)
+		if (state.Duration > 0.0f)
 		{
-			float time = std::clamp(state.Time, 0.0f, clip->GetDuration());
+			float time = std::clamp(state.Time, 0.0f, state.Duration);
 			ImGui::SameLine();
 			ImGui::SetNextItemWidth(-1.0f);
-			if (ImGui::SliderFloat("##preview_time", &time, 0.0f, clip->GetDuration(), "%.2f s", ImGuiSliderFlags_AlwaysClamp))
+			if (ImGui::SliderFloat("##preview_time", &time, 0.0f, state.Duration, "%.2f s", ImGuiSliderFlags_AlwaysClamp))
 			{
 				state.Time = time;
 				state.Playing = false;
 				state.PreviewOverride = true;
-				state.FadeFromClip = 0;
+				state.FadeDuration = 0.0f;
 			}
 		}
 		for (uint32_t i = 0; i < graph->Parameters.size(); ++i)

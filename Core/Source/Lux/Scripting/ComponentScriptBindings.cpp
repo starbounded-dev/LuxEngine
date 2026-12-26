@@ -3,6 +3,7 @@
 
 #include "lpch.h"
 #include "ComponentScriptBindings.h"
+#include "Lux/Core/SimulationThread.h"
 #include "ScriptEngine.h"
 
 #include "Lux/Asset/AssetManager.h"
@@ -27,7 +28,8 @@ namespace Lux
 		enum class LightField : int32_t
 		{
 			Intensity = 0, Range, Angle, ColorTemperature, ShadowAmount, Width, Height, Radius, Length, Rotation,
-			CastShadows = 10, SoftShadows, UseColorTemperature, TwoSided
+			CastShadows = 10, SoftShadows, UseColorTemperature, TwoSided,
+			LightSize, ShadowDistance, Falloff, AngleAttenuation
 		};
 		enum class CameraField : int32_t { FieldOfView = 0, NearClip, FarClip, Orthographic, OrthographicSize };
 		enum class MaterialValue : int32_t { Color = 0, Metalness, Roughness, Emission, Transparency };
@@ -39,7 +41,7 @@ namespace Lux
 
 		Scene* CurrentScene()
 		{
-			if (!Application::IsMainThread())
+			if (!Application::IsGameThread())
 			{
 				LUX_CORE_ERROR_TAG("ScriptEngine", "Component scripting calls must run on the main thread");
 				return nullptr;
@@ -92,6 +94,26 @@ namespace Lux
 				case LightField::Intensity: return &light.Intensity;
 				case LightField::ColorTemperature: return &light.ColorTemperature;
 				default: break;
+			}
+			if constexpr (requires { light.LightSize; })
+			{
+				if (field == LightField::LightSize)
+					return &light.LightSize;
+			}
+			if constexpr (requires { light.ShadowDistance; })
+			{
+				if (field == LightField::ShadowDistance)
+					return &light.ShadowDistance;
+			}
+			if constexpr (requires { light.Falloff; })
+			{
+				if (field == LightField::Falloff)
+					return &light.Falloff;
+			}
+			if constexpr (requires { light.AngleAttenuation; })
+			{
+				if (field == LightField::AngleAttenuation)
+					return &light.AngleAttenuation;
 			}
 			if constexpr (requires { light.Range; })
 			{
@@ -435,6 +457,7 @@ namespace Lux
 			auto* component = ComponentOf<StaticMeshComponent>(id);
 			if (!component || slot < 0 || static_cast<uint32_t>(slot) >= MaterialSlotCount(*component))
 				return false;
+			SimulationThread::WaitForSubmission();
 			if (handle == 0)
 			{
 				component->MaterialTable->ClearMaterial(static_cast<uint32_t>(slot));
@@ -475,6 +498,7 @@ namespace Lux
 				return false;
 			if (!IsFinite(in->x) || !IsFinite(in->y) || !IsFinite(in->z) || !IsFinite(in->w))
 				return false;
+			SimulationThread::WaitForSubmission();
 			Ref<MaterialAsset> material = PrivateSlotMaterial(entity, *component, static_cast<uint32_t>(slot));
 			if (!material)
 				return false;
@@ -527,6 +551,91 @@ namespace Lux
 		}
 	}
 
+	namespace
+	{
+		// -- Joints (field numbers as in Lux.JointComponent) ------------------------------------------
+
+		float Joint_GetScalar(uint64_t id, int32_t field)
+		{
+			const auto* joint = ComponentOf<JointComponent>(id);
+			if (!joint)
+				return 0.0f;
+			switch (field)
+			{
+				case 0: return static_cast<float>(joint->JointType);
+				case 1: return joint->Enabled;
+				case 2: return joint->CollideConnected;
+				case 3: return joint->EnableLimit;
+				case 4: return joint->LowerLimit;
+				case 5: return joint->UpperLimit;
+				case 6: return joint->EnableMotor;
+				case 7: return joint->MotorSpeed;
+				case 8: return joint->MaxMotorForce;
+				case 9: return joint->AutoLength;
+				case 10: return joint->Length;
+				case 11: return joint->Stiffness;
+				case 12: return joint->Damping;
+			}
+			return 0.0f;
+		}
+
+		void Joint_SetScalar(uint64_t id, int32_t field, float value)
+		{
+			auto* joint = ComponentOf<JointComponent>(id);
+			if (!joint || !IsFinite(value))
+				return;
+			switch (field)
+			{
+				case 0:
+					if (value >= 0.0f && value <= static_cast<float>(JointComponent::Type::Distance))
+						joint->JointType = static_cast<JointComponent::Type>(static_cast<int32_t>(value));
+					break;
+				case 1: joint->Enabled = value != 0.0f; break;
+				case 2: joint->CollideConnected = value != 0.0f; break;
+				case 3: joint->EnableLimit = value != 0.0f; break;
+				case 4: joint->LowerLimit = value; break;
+				case 5: joint->UpperLimit = value; break;
+				case 6: joint->EnableMotor = value != 0.0f; break;
+				case 7: joint->MotorSpeed = value; break;
+				case 8: joint->MaxMotorForce = value; break;
+				case 9: joint->AutoLength = value != 0.0f; break;
+				case 10: joint->Length = value; break;
+				case 11: joint->Stiffness = value; break;
+				case 12: joint->Damping = value; break;
+			}
+		}
+
+		glm::vec3 JointComponent::* JointVector(int32_t field)
+		{
+			return field == 0 ? &JointComponent::Anchor : field == 1 ? &JointComponent::ConnectedAnchor : &JointComponent::Axis;
+		}
+
+		void Joint_GetVector(uint64_t id, int32_t field, glm::vec3* out)
+		{
+			const auto* joint = ComponentOf<JointComponent>(id);
+			*out = joint ? joint->*JointVector(field) : glm::vec3(0.0f);
+		}
+
+		void Joint_SetVector(uint64_t id, int32_t field, glm::vec3* value)
+		{
+			auto* joint = ComponentOf<JointComponent>(id);
+			if (joint && IsFinite(value->x) && IsFinite(value->y) && IsFinite(value->z))
+				joint->*JointVector(field) = *value;
+		}
+
+		uint64_t Joint3D_GetConnected(uint64_t id)
+		{
+			const auto* joint = ComponentOf<JointComponent>(id);
+			return joint ? static_cast<uint64_t>(joint->ConnectedEntity) : 0;
+		}
+
+		void Joint3D_SetConnected(uint64_t id, uint64_t other)
+		{
+			if (auto* joint = ComponentOf<JointComponent>(id))
+				joint->ConnectedEntity = other;
+		}
+	}
+
 	void ComponentScriptBindings::Register(Coral::ManagedAssembly& assembly)
 	{
 		s_PrivateMaterials.clear();
@@ -549,6 +658,12 @@ namespace Lux
 		LUX_ADD_COMPONENT_CALL(MusicDirector_SetScalar);
 		LUX_ADD_COMPONENT_CALL(MusicDirector_GetInitialState);
 		LUX_ADD_COMPONENT_CALL(MusicDirector_SetInitialState);
+		LUX_ADD_COMPONENT_CALL(Joint_GetScalar);
+		LUX_ADD_COMPONENT_CALL(Joint_SetScalar);
+		LUX_ADD_COMPONENT_CALL(Joint_GetVector);
+		LUX_ADD_COMPONENT_CALL(Joint_SetVector);
+		LUX_ADD_COMPONENT_CALL(Joint3D_GetConnected);
+		LUX_ADD_COMPONENT_CALL(Joint3D_SetConnected);
 #undef LUX_ADD_COMPONENT_CALL
 	}
 }

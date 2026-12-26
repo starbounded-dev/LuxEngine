@@ -3,8 +3,8 @@ using Lux;
 
 namespace CoinRun
 {
-	// Walks and jumps a character controller. WASD or the arrow keys move relative to the camera, Space jumps. Falling off the course
-	// starts the level again.
+	// Walks and jumps a character controller, relative to the camera, from the MoveX, MoveForward and Jump input actions (Project
+	// Settings > Input: WASD, arrows, Space or a gamepad). Falling off the course starts the level again.
 	public class PlayerController : Entity
 	{
 		public float Speed = 5.0f;
@@ -57,14 +57,14 @@ namespace CoinRun
 
 		static void ReadKeys(out Vector3 move, out bool jump)
 		{
-			float x = (Input.IsKeyDown(KeyCode.D) || Input.IsKeyDown(KeyCode.Right) ? 1.0f : 0.0f) - (Input.IsKeyDown(KeyCode.A) || Input.IsKeyDown(KeyCode.Left) ? 1.0f : 0.0f);
-			float z = (Input.IsKeyDown(KeyCode.W) || Input.IsKeyDown(KeyCode.Up) ? 1.0f : 0.0f) - (Input.IsKeyDown(KeyCode.S) || Input.IsKeyDown(KeyCode.Down) ? 1.0f : 0.0f);
+			float x = InputActions.GetValue("MoveX");
+			float z = InputActions.GetValue("MoveForward");
 			// The camera looks along (-sin, 0, -cos) of its yaw.
 			float sin = Mathf.Sin(Game.CameraYaw), cos = Mathf.Cos(Game.CameraYaw);
 			move = new Vector3(cos * x - sin * z, 0.0f, -sin * x - cos * z);
 			if (move.LengthSquared() > 1.0f)
 				move = move.Normalized();
-			jump = Input.IsKeyDown(KeyCode.Space);
+			jump = InputActions.IsDown("Jump");
 		}
 
 		// The next coin in order, then the goal: walk at it, and hop when it is up, far, or across a gap.

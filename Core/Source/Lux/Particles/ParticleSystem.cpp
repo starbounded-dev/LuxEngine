@@ -76,7 +76,11 @@ namespace Lux::Particles
 				s.AngularVelocity[i] = s.AngularVelocity[last];
 				s.StartSize[i] = s.StartSize[last];
 				s.FrameSeed[i] = s.FrameSeed[last];
+				if (!s.Trail.empty())
+					s.Trail[i] = s.Trail[last];
 			}
+			if (!s.Trail.empty())
+				s.Trail.pop_back();
 			s.Position.pop_back();
 			s.Velocity.pop_back();
 			s.Age.pop_back();
@@ -203,6 +207,8 @@ namespace Lux::Particles
 				state.AngularVelocity.push_back(spin);
 				state.StartSize.push_back(spawnSize);
 				state.FrameSeed.push_back(seed);
+				if (s.TrailLength > 0.0f)
+					state.Trail.emplace_back().fill(position);
 			}
 		}
 
@@ -218,6 +224,17 @@ namespace Lux::Particles
 				ring->Alive -= ring->Deaths[slot];
 				ring->InWindow -= ring->Births[slot]; // born one window ago
 				ring->Deaths[slot] = ring->Births[slot] = 0;
+			}
+
+			const TrailShape trail = GetTrailShape(s);
+			if (!trail.Segments)
+				state.Trail.clear();
+			else if (state.Trail.size() != state.Age.size())
+			{
+				// Trails turned on while particles were in the air: they start from where each one is.
+				state.Trail.resize(state.Age.size());
+				for (size_t i = 0; i < state.Age.size(); i++)
+					state.Trail[i].fill(state.Position[i]);
 			}
 
 			// Age and retire.
@@ -259,8 +276,8 @@ namespace Lux::Particles
 				position += velocity * (s.SpeedOverLife.Evaluate(t) * dt);
 				state.Rotation[i] += state.AngularVelocity[i] * dt;
 
-				if (!s.Collision || colliders.empty())
-					continue;
+				if (s.Collision && !colliders.empty())
+				{
 				glm::vec3 p = s.WorldSpace ? position : glm::vec3(emitter * glm::vec4(position, 1.0f));
 				glm::vec3 v = s.WorldSpace ? velocity : glm::mat3(emitter) * velocity;
 				const float radius = state.StartSize[i] * 0.5f;
@@ -268,6 +285,14 @@ namespace Lux::Particles
 					Collide(collider, radius, s.Bounce, s.Friction, p, v);
 				position = s.WorldSpace ? p : glm::vec3(toSim * glm::vec4(p, 1.0f));
 				velocity = s.WorldSpace ? v : glm::mat3(toSim) * v;
+				}
+
+				if (trail.Segments)
+				{
+					const uint32_t since = static_cast<uint32_t>(std::lround(state.Age[i] / dt));
+					if (since % trail.Interval == 0)
+						state.Trail[i][(since / trail.Interval) % TrailPoints] = position;
+				}
 			}
 
 			// Release.
@@ -441,7 +466,7 @@ namespace Lux::Particles
 		return Looping == o.Looping && Duration == o.Duration && Prewarm == o.Prewarm && Rate == o.Rate && MaxParticles == o.MaxParticles
 			&& Lifetime == o.Lifetime && Speed == o.Speed && Size == o.Size && Rotation == o.Rotation && AngularVelocity == o.AngularVelocity
 			&& EmitShape == o.EmitShape && ConeAngle == o.ConeAngle && Radius == o.Radius && BoxSize == o.BoxSize && Gravity == o.Gravity
-			&& Drag == o.Drag && Collision == o.Collision && Bounce == o.Bounce && Friction == o.Friction && Mass == o.Mass
+			&& TrailLength == o.TrailLength && Drag == o.Drag && Collision == o.Collision && Bounce == o.Bounce && Friction == o.Friction && Mass == o.Mass
 			&& Wind == o.Wind && Attraction == o.Attraction && AttractorOffset == o.AttractorOffset && WorldSpace == o.WorldSpace && StartColor == o.StartColor && ColorOverLife == o.ColorOverLife
 			&& SizeOverLife == o.SizeOverLife && SpeedOverLife == o.SpeedOverLife && TilesX == o.TilesX && TilesY == o.TilesY && Frames == o.Frames
 			&& FrameCycles == o.FrameCycles && BlendMode == o.BlendMode && SoftDistance == o.SoftDistance && Mode == o.Mode
@@ -583,6 +608,7 @@ namespace Lux::Particles
 		state.AngularVelocity.clear();
 		state.StartSize.clear();
 		state.FrameSeed.clear();
+		state.Trail.clear();
 		state.Time = 0.0f;
 		state.StepRemainder = 0.0f;
 		state.EmitAccumulator = 0.0f;
@@ -706,7 +732,20 @@ namespace Lux::Particles
 			header[23].z = write(graph->Look, 36 + 2 * GraphProgram::MaxInstructions);
 			header[35] = { static_cast<float>(graph->Motion.Outputs[0]), static_cast<float>(graph->Look.Outputs[0]), static_cast<float>(graph->Look.Outputs[1]), 0.0f };
 		}
+		const TrailShape trail = GetTrailShape(s);
+		header[23].w = static_cast<float>(trail.Interval);
+		header[35].w = static_cast<float>(trail.Segments);
 		return header;
+	}
+
+	TrailShape GetTrailShape(const Settings& s)
+	{
+		if (s.TrailLength <= 0.0f || s.Mode == RenderMode::Mesh)
+			return {};
+		const uint32_t steps = static_cast<uint32_t>(std::ceil(std::min(s.TrailLength, 10.0f) / FixedStep - 1e-3f));
+		// The last point slides between two samples, so n segments cover n - 1 intervals.
+		const uint32_t interval = std::max(1u, (steps + TrailPoints - 3) / (TrailPoints - 2));
+		return { interval, (steps + interval - 1) / interval + 1 };
 	}
 
 	glm::vec4 FrameUV(uint32_t tilesX, uint32_t tilesY, uint32_t frame)
@@ -767,6 +806,37 @@ namespace Lux::Particles
 				const uint32_t frame = s.Frames == FrameMode::Random ? state.FrameSeed[i] % frames
 					: static_cast<uint32_t>(std::max(0.0f, t * s.FrameCycles * static_cast<float>(frames))) % frames;
 				instance.UVRect = FrameUV(s.TilesX, s.TilesY, frame);
+			}
+			// The trail as short quads under the particle, narrowing and fading to its tail.
+			// shortcut: 2D only on the CPU (a quad turns in the camera plane); a 3D system too large for a GPU ring draws no trail.
+			if (const TrailShape trail = GetTrailShape(s); trail.Segments && s.Mode == RenderMode::Sprite2D && state.Trail.size() == count)
+			{
+				const uint32_t since = static_cast<uint32_t>(std::lround(state.Age[i] / FixedStep));
+				const int sample = static_cast<int>(since / trail.Interval);
+				const float phase = static_cast<float>(since % trail.Interval) / static_cast<float>(trail.Interval);
+				const auto stored = [&](int k) { return state.Trail[i][static_cast<uint32_t>(std::max(sample - k + 1, 0)) % TrailPoints]; };
+				const auto point = [&](uint32_t k)
+				{
+					glm::vec3 p = k == 0 ? state.Position[i] : stored(static_cast<int>(k));
+					if (k == trail.Segments)
+						p = glm::mix(p, stored(static_cast<int>(k) - 1), phase);
+					return s.WorldSpace ? p : glm::vec3(emitter * glm::vec4(p, 1.0f));
+				};
+				for (uint32_t k = trail.Segments; k-- > 0;)
+				{
+					const glm::vec3 a = point(k), b = point(k + 1);
+					const glm::vec2 along(a.x - b.x, a.y - b.y);
+					const float length = glm::length(along);
+					if (length < 1e-5f)
+						continue;
+					const float fade = 1.0f - (static_cast<float>(k) + 0.5f) / static_cast<float>(trail.Segments);
+					Instance segment = instance;
+					segment.Position = (a + b) * 0.5f;
+					segment.Rotation = std::atan2(along.y, along.x);
+					segment.Size = { length, size * fade };
+					segment.SetColor(s.BlendMode == Blend::Premultiplied ? color * fade : glm::vec4(glm::vec3(color), color.a * fade));
+					out.push_back(segment);
+				}
 			}
 			out.push_back(instance);
 		}

@@ -4,8 +4,11 @@
 #include "lpch.h"
 #include "AssetPack.h"
 
+#include "Lux/Localization/Localization.h"
 #include "Lux/Asset/AssetImporter.h"
 #include "Lux/Asset/AssetManager.h"
+#include "Lux/Asset/TextureSerializer.h"
+#include "Lux/Renderer/MaterialAsset.h"
 #include "Lux/Audio/Sound.h"
 #include "Lux/Audio/SoundBank.h"
 #include "Lux/Core/Platform.h"
@@ -61,6 +64,8 @@ namespace Lux
 				case AssetType::Sound:
 				case AssetType::SoundBank:
 				case AssetType::SpriteSheet:
+				case AssetType::Terrain:
+				case AssetType::StringTable:
 				case AssetType::Prefab:
 				case AssetType::Skeleton:
 				case AssetType::Animation:
@@ -161,6 +166,12 @@ namespace Lux
 		return asset;
 	}
 
+	uint64_t AssetPack::GetPackedSize(AssetHandle sceneHandle, AssetHandle assetHandle) const
+	{
+		const AssetPackFile::AssetInfo* assetInfo = FindAssetInfo(m_File.Index, sceneHandle, assetHandle);
+		return assetInfo ? assetInfo->PackedSize : 0;
+	}
+
 	bool AssetPack::IsAssetHandleValid(AssetHandle assetHandle) const
 	{
 		return m_AssetHandleIndex.find(assetHandle) != m_AssetHandleIndex.end();
@@ -204,6 +215,46 @@ namespace Lux
 		return assetInfo ? (AssetType)assetInfo->Type : AssetType::None;
 	}
 
+	namespace
+	{
+		// Which of the export's textures its materials sample, and how (TextureImportCompression::Auto).
+		std::unordered_map<AssetHandle, TexturePackUsage> CollectTextureUsage(const std::unordered_set<AssetHandle>& assets)
+		{
+			std::unordered_map<AssetHandle, TexturePackUsage> usage;
+			const auto use = [&](AssetHandle texture, TexturePackUsage how)
+			{
+				if (!texture)
+					return;
+				const auto [it, added] = usage.try_emplace(texture, how);
+				if (!added && it->second != how)
+					it->second = TexturePackUsage::Keep;
+			};
+
+			for (AssetHandle handle : assets)
+			{
+				if (AssetManager::GetAssetType(handle) != AssetType::Material)
+					continue;
+				Ref<MaterialAsset> material = AssetManager::GetAsset<MaterialAsset>(handle);
+				if (!material)
+					continue;
+
+				const MaterialSurfaceParameters surface = material->GetSurfaceParameters();
+				use(material->GetAlbedoMapHandle(), surface.AlphaMode == MaterialAlphaMode::Cutout ? TexturePackUsage::Keep : TexturePackUsage::Color);
+				use(surface.EmissiveMap, TexturePackUsage::Color);
+				use(surface.DetailAlbedoMap, TexturePackUsage::Color);
+				use(material->GetNormalMapHandle(), TexturePackUsage::Normal);
+				use(surface.DetailNormalMap, TexturePackUsage::Normal);
+				use(material->GetMetalnessMapHandle(), TexturePackUsage::Data);
+				use(material->GetRoughnessMapHandle(), TexturePackUsage::Data);
+				use(surface.OcclusionMap, TexturePackUsage::Data);
+				use(surface.HeightMap, TexturePackUsage::Data);
+				use(surface.DetailMaskMap, TexturePackUsage::Data);
+				use(surface.DiffuseTransmissionMap, TexturePackUsage::Data);
+			}
+			return usage;
+		}
+	}
+
 	Ref<AssetPack> AssetPack::CreateFromActiveProject(std::atomic<float>& progress)
 	{
 		AssetPackFile assetPackFile;
@@ -243,6 +294,8 @@ namespace Lux
 		const std::unordered_set<AssetHandle> banks = AssetManager::GetAllAssetsWithType<SoundBank>();
 		audioFiles.insert(banks.begin(), banks.end());
 		fullAssetList.insert(audioFiles.begin(), audioFiles.end());
+		// Any text may name a key, so every string table ships.
+		const std::unordered_set<AssetHandle> stringTables = AssetManager::GetAllAssetsWithType<StringTable>();
 
 		for (AssetHandle sceneHandle : sceneHandles)
 		{
@@ -260,6 +313,7 @@ namespace Lux
 
 			std::unordered_set<AssetHandle> sceneAssetList = CollectSceneAssetList(scene);
 			sceneAssetList.insert(audioFiles.begin(), audioFiles.end());
+			sceneAssetList.insert(stringTables.begin(), stringTables.end());
 			if (surfaceTable)
 				sceneAssetList.insert(surfaceTable);
 			if (dialogueTable)
@@ -308,6 +362,7 @@ namespace Lux
 		}
 		if (packKey)
 			Obfuscation::SetActiveKey(*packKey); // the pack is read back below
+		TextureSerializer::SetPackUsage(CollectTextureUsage(fullAssetList));
 		if (!AssetPackSerializer::Serialize(packPath, assetPackFile, appBinary, progress, packKey ? &*packKey : nullptr))
 			return nullptr;
 		progress = 1.0f;

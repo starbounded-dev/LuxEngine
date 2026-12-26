@@ -206,6 +206,42 @@ namespace Lux {
 		m_Events.clear();
 	}
 
+	namespace {
+
+		uint8_t EnabledColliderMask(Entity entity)
+		{
+			const auto enabled = []<typename T>(Entity e) { const T* collider = e.TryGetComponent<T>(); return collider && collider->Enabled; };
+			return static_cast<uint8_t>((enabled.operator()<BoxCollider2DComponent>(entity) ? 1 : 0)
+				| (enabled.operator()<CircleCollider2DComponent>(entity) ? 2 : 0)
+				| (enabled.operator()<PolygonCollider2DComponent>(entity) ? 4 : 0)
+				| (enabled.operator()<CapsuleCollider2DComponent>(entity) ? 8 : 0)
+				| (enabled.operator()<EdgeCollider2DComponent>(entity) ? 16 : 0));
+		}
+
+	}
+
+	// Entity.Active and collider Enabled flags, applied before each step. The body stays, so its joints do too.
+	void PhysicsScene2D::SyncActivity()
+	{
+		for (auto& [id, body] : m_Bodies)
+		{
+			Entity entity = m_Scene->TryGetEntityWithUUID(id);
+			if (!entity)
+				continue;
+			const bool active = m_Scene->IsEntityActiveInHierarchy(entity);
+			if (body->IsEnabled() != active)
+				body->SetEnabled(active);
+			const uint8_t mask = EnabledColliderMask(entity);
+			if (mask == m_ColliderMasks[id])
+				continue;
+			m_ColliderMasks[id] = mask;
+			while (b2Fixture* fixture = body->GetFixtureList())
+				body->DestroyFixture(fixture);
+			m_TilemapFixtures.erase(id);
+			CreateColliders(entity, body);
+		}
+	}
+
 	void PhysicsScene2D::CreateBody(Entity entity)
 	{
 		if (!m_PhysicsWorld || !entity.HasComponent<RigidBody2DComponent>() || m_Bodies.contains(entity.GetUUID()))
@@ -229,6 +265,8 @@ namespace Lux {
 		body->SetFixedRotation(rb2d.FixedRotation);
 		rb2d.RuntimeBody = body;
 		m_Bodies[entity.GetUUID()] = body;
+		m_ColliderMasks[entity.GetUUID()] = EnabledColliderMask(entity);
+		body->SetEnabled(m_Scene->IsEntityActiveInHierarchy(entity));
 
 		CreateColliders(entity, body);
 	}
@@ -238,7 +276,7 @@ namespace Lux {
 		const auto& transform = entity.GetComponent<TransformComponent>();
 		const glm::vec2 scale(std::abs(transform.Scale.x), std::abs(transform.Scale.y));
 
-		if (entity.HasComponent<BoxCollider2DComponent>())
+		if (entity.HasComponent<BoxCollider2DComponent>() && entity.GetComponent<BoxCollider2DComponent>().Enabled)
 		{
 			auto& collider = entity.GetComponent<BoxCollider2DComponent>();
 			b2PolygonShape shape;
@@ -247,7 +285,7 @@ namespace Lux {
 			collider.RuntimeFixture = body->CreateFixture(&fixtureDef);
 		}
 
-		if (entity.HasComponent<CircleCollider2DComponent>())
+		if (entity.HasComponent<CircleCollider2DComponent>() && entity.GetComponent<CircleCollider2DComponent>().Enabled)
 		{
 			auto& collider = entity.GetComponent<CircleCollider2DComponent>();
 			b2CircleShape shape;
@@ -257,7 +295,7 @@ namespace Lux {
 			collider.RuntimeFixture = body->CreateFixture(&fixtureDef);
 		}
 
-		if (entity.HasComponent<PolygonCollider2DComponent>())
+		if (entity.HasComponent<PolygonCollider2DComponent>() && entity.GetComponent<PolygonCollider2DComponent>().Enabled)
 		{
 			auto& collider = entity.GetComponent<PolygonCollider2DComponent>();
 			std::vector<b2Vec2> points;
@@ -274,7 +312,7 @@ namespace Lux {
 			}
 		}
 
-		if (entity.HasComponent<CapsuleCollider2DComponent>())
+		if (entity.HasComponent<CapsuleCollider2DComponent>() && entity.GetComponent<CapsuleCollider2DComponent>().Enabled)
 		{
 			auto& collider = entity.GetComponent<CapsuleCollider2DComponent>();
 			const bool vertical = collider.CapsuleDirection == CapsuleCollider2DComponent::Direction::Vertical;
@@ -303,7 +341,7 @@ namespace Lux {
 		if (entity.HasComponent<TilemapComponent>())
 			CreateTilemapFixtures(entity, body);
 
-		if (entity.HasComponent<EdgeCollider2DComponent>())
+		if (entity.HasComponent<EdgeCollider2DComponent>() && entity.GetComponent<EdgeCollider2DComponent>().Enabled)
 		{
 			auto& collider = entity.GetComponent<EdgeCollider2DComponent>();
 			std::vector<b2Vec2> points;
@@ -381,6 +419,114 @@ namespace Lux {
 			body->second->DestroyFixture(fixture);
 		fixtures.clear();
 		CreateTilemapFixtures(entity, body->second);
+	}
+
+	void PhysicsScene2D::RebuildColliders(Entity entity)
+	{
+		if (!entity)
+			return;
+		const auto body = m_Bodies.find(entity.GetUUID());
+		if (body == m_Bodies.end())
+			return;
+
+		while (b2Fixture* fixture = body->second->GetFixtureList())
+			body->second->DestroyFixture(fixture);
+		m_TilemapFixtures.erase(entity.GetUUID());
+		CreateColliders(entity, body->second);
+		body->second->SetAwake(true);
+	}
+
+	void PhysicsScene2D::UpdateJoint(Entity entity, bool recreate)
+	{
+		if (!m_PhysicsWorld || !entity || !entity.HasComponent<Joint2DComponent>())
+			return;
+
+		auto& component = entity.GetComponent<Joint2DComponent>();
+		// The stored pointer is stale once a body it joined is destroyed, so it is trusted only if the body still lists it.
+		b2Joint* joint = nullptr;
+		if (const auto body = m_Bodies.find(entity.GetUUID()); body != m_Bodies.end())
+		{
+			for (b2JointEdge* edge = body->second->GetJointList(); edge; edge = edge->next)
+			{
+				if (edge->joint == component.RuntimeJoint && edge->joint->GetBodyA() == body->second)
+					joint = edge->joint;
+			}
+		}
+
+		if (recreate || !joint)
+		{
+			if (joint)
+				m_PhysicsWorld->DestroyJoint(joint);
+			component.RuntimeJoint = nullptr;
+			CreateJoint(entity);
+			return;
+		}
+
+		const float lower = std::min(component.LowerLimit, component.UpperLimit);
+		const float upper = std::max(component.LowerLimit, component.UpperLimit);
+		joint->GetBodyA()->SetAwake(true);
+		switch (joint->GetType())
+		{
+			case e_distanceJoint:
+			{
+				auto* distance = static_cast<b2DistanceJoint*>(joint);
+				if (!component.AutoLength)
+				{
+					// Order matters: the limits follow the length.
+					const float length = std::max(component.Length, b2_linearSlop);
+					distance->SetMinLength(0.0f);
+					distance->SetMaxLength(length);
+					distance->SetLength(length);
+					distance->SetMinLength(length);
+				}
+				distance->SetStiffness(component.Stiffness);
+				distance->SetDamping(component.Damping);
+				break;
+			}
+			case e_revoluteJoint:
+			{
+				auto* revolute = static_cast<b2RevoluteJoint*>(joint);
+				revolute->EnableLimit(component.EnableLimit);
+				revolute->SetLimits(glm::radians(lower), glm::radians(upper));
+				revolute->EnableMotor(component.EnableMotor);
+				revolute->SetMotorSpeed(glm::radians(component.MotorSpeed));
+				revolute->SetMaxMotorTorque(component.MaxMotorForce);
+				break;
+			}
+			case e_prismaticJoint:
+			{
+				auto* prismatic = static_cast<b2PrismaticJoint*>(joint);
+				prismatic->EnableLimit(component.EnableLimit);
+				prismatic->SetLimits(lower, upper);
+				prismatic->EnableMotor(component.EnableMotor);
+				prismatic->SetMotorSpeed(component.MotorSpeed);
+				prismatic->SetMaxMotorForce(component.MaxMotorForce);
+				break;
+			}
+			case e_weldJoint:
+			{
+				auto* weld = static_cast<b2WeldJoint*>(joint);
+				weld->SetStiffness(component.Stiffness);
+				weld->SetDamping(component.Damping);
+				break;
+			}
+			default: break;
+		}
+	}
+
+	glm::vec2 PhysicsScene2D::GetGravity() const
+	{
+		return m_PhysicsWorld ? ToGlm(m_PhysicsWorld->GetGravity()) : glm::vec2(0.0f);
+	}
+
+	void PhysicsScene2D::SetGravity(const glm::vec2& gravity)
+	{
+		if (!m_PhysicsWorld)
+			return;
+		m_PhysicsWorld->SetGravity(ToB2(gravity));
+		// A sleeping body would not notice.
+		for (const auto& [id, body] : m_Bodies)
+			body->SetAwake(true);
 	}
 
 	void PhysicsScene2D::CreateJoint(Entity entity)
@@ -511,6 +657,8 @@ namespace Lux {
 	{
 		if (!m_PhysicsWorld || !m_Scene || fixedTimestep <= 0.0f)
 			return;
+
+		SyncActivity();
 
 		m_PhysicsWorld->Step(fixedTimestep, kVelocityIterations, kPositionIterations);
 

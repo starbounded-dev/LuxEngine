@@ -14,6 +14,7 @@
 #include <Buffers.glslh>
 #include <Samplers.glslh>
 #include <PBR.glslh>
+#include <ReflectionProbes.glslh>
 
 // Screen-space reflections replace part of the sky's (environment map's) specular light; they are not added on
 // top of the lit image. Where the ray finds a hit, the output is the difference between the light that hit
@@ -405,8 +406,26 @@ void main()
 
 	const float ao = clamp(max(metalRoughAO.z, 0.0) * textureLod(sampler2D(u_AmbientOcclusion, r_PointSampler), uv, 0.0).r, 0.0, 1.0);
 	const vec3 reflectionWorld = mat3(u_Camera.InverseViewMatrix) * reflectVS;
-	const vec3 environment = LuxSampleSpecularEnvironment(u_EnvRadianceTex, reflectionWorld, roughness, u_Scene.EnvironmentMapRotation)
-		* u_Scene.EnvironmentMapIntensity * LuxSpecularOcclusion(NdotV, ao, roughness);
+	vec3 environment = LuxSampleSpecularEnvironment(u_EnvRadianceTex, reflectionWorld, roughness, u_Scene.EnvironmentMapRotation)
+		* u_Scene.EnvironmentMapIntensity;
+	// Deferred lighting's probe blend (ReflectionProbeLighting.glslh), specular only.
+	if (u_ProbeHeader.x > 0u)
+	{
+		const vec4 world = u_Camera.InverseViewMatrix * vec4(positionVS.xyz, 1.0);
+		vec3 probeRadiance = vec3(0.0);
+		float remaining = 1.0;
+		for (uint i = 0u; i < u_ProbeHeader.x && remaining > 0.0; i++)
+		{
+			const float weight = LuxProbeWeight(i, world.xyz) * remaining;
+			if (weight <= 0.0)
+				continue;
+			probeRadiance += LuxSampleSpecularEnvironment(u_ProbeRadiance[i], LuxProbeDirection(i, world.xyz, reflectionWorld), roughness, 0.0)
+				* weight * u_Probes[i].CenterIntensity.w;
+			remaining -= weight;
+		}
+		environment = environment * remaining + probeRadiance;
+	}
+	environment *= LuxSpecularOcclusion(NdotV, ao, roughness);
 
 	imageStore(outColor, base, vec4(reflectance * (hit - environment) * confidence, 0.0));
 }

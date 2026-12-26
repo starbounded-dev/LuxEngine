@@ -3,6 +3,8 @@
 
 #include "lpch.h"
 #include "Lux/Core/Input.h"
+#include "Lux/Core/SimulationThread.h"
+#include "Lux/Core/InputActions.h"
 #include "Window.h"
 
 #include "Lux/Core/Application.h"
@@ -193,6 +195,7 @@ namespace Lux {
 		}
 
 		UpdateGamepadOutput();
+		InputActions::Update();
 	}
 
 	void Input::UpdateGamepadOutput()
@@ -384,12 +387,26 @@ namespace Lux {
 
 	void Input::SetMousePosition(float x, float y)
 	{
+		if (SimulationThread::IsCurrent())
+		{
+			// GLFW window calls belong to the main thread; applied at the start of the next frame.
+			Application::Get().QueueEvent([x, y]() { Input::SetMousePosition(x, y); });
+			return;
+		}
+
 		auto& window = static_cast<Window&>(Application::Get().GetWindow());
 		glfwSetCursorPos(static_cast<GLFWwindow*>(window.GetNativeWindow()), x, y);
 	}
 
 	void Input::SetCursorMode(CursorMode mode)
 	{
+		if (SimulationThread::IsCurrent())
+		{
+			// GLFW window calls belong to the main thread; applied at the start of the next frame.
+			Application::Get().QueueEvent([mode]() { Input::SetCursorMode(mode); });
+			return;
+		}
+
 		auto& window = static_cast<Window&>(Application::Get().GetWindow());
 		glfwSetInputMode(static_cast<GLFWwindow*>(window.GetNativeWindow()), GLFW_CURSOR, GLFW_CURSOR_NORMAL + (int)mode);
 
@@ -793,8 +810,34 @@ namespace Lux {
 		controllerButtonData.State = newState;
 	}
 
+	namespace
+	{
+		std::pair<float, float> s_MouseScroll{};
+		std::optional<std::pair<float, float>> s_LastMousePosition;
+	}
+
+	std::pair<float, float> Input::GetMouseScroll() { return s_MouseScroll; }
+
+	void Input::AddMouseScroll(float x, float y)
+	{
+		s_MouseScroll.first += x;
+		s_MouseScroll.second += y;
+	}
+
+	std::pair<float, float> Input::GetMouseDelta()
+	{
+		if (!s_LastMousePosition)
+			return {};
+		const auto [x, y] = GetMousePosition();
+		return { x - s_LastMousePosition->first, y - s_LastMousePosition->second };
+	}
+
 	void Input::ClearReleasedKeys()
 	{
+		// Called once at the end of a frame: the next frame's scroll and movement are counted from here.
+		s_MouseScroll = {};
+		s_LastMousePosition = GetMousePosition();
+
 		for (const auto& [key, keyData] : s_KeyData)
 		{
 			if (keyData.State == KeyState::Released)

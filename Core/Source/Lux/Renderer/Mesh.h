@@ -254,7 +254,9 @@ namespace Lux {
 	{
 	public:
 		MeshSource() = default;
-		MeshSource(const std::vector<Vertex>& vertices, const std::vector<Index>& indices, const glm::mat4& transform);
+		MeshSource(const std::vector<Vertex>& vertices, const std::vector<Index>& indices, const glm::mat4& transform,
+			// False skips generating LODs and meshlets, for geometry rebuilt every frame (a terrain stroke).
+			bool deriveGeometry = true);
 		MeshSource(const std::vector<Vertex>& vertices, const std::vector<Index>& indices, const std::vector<Submesh>& submeshes);
 		virtual ~MeshSource();
 
@@ -267,6 +269,13 @@ namespace Lux {
 		const std::vector<PackedVertex>& GetPackedCPUVertices() const { return m_PackedCPUVertices; }
 		const std::vector<Index>& GetIndices() const { return m_Indices; }
 		uint32_t GetSubmeshLODCount(uint32_t submeshIndex) const;
+		// Moves every generated LOD's switch distance (terrain chunks are much larger than most meshes).
+		void ScaleLODDistances(float scale)
+		{
+			for (auto& lods : m_SubmeshLODs)
+				for (SubmeshLOD& lod : lods)
+					lod.DistanceMultiplier *= scale;
+		}
 		SubmeshLOD GetSubmeshLOD(uint32_t submeshIndex, uint32_t lodIndex) const;
 
 		// Meshlet data for the mesh-shader path. Built by BuildRenderGeometry when
@@ -352,6 +361,7 @@ namespace Lux {
 		std::vector<VertexAttributes> m_VertexAttributes; // empty, or one per vertex
 		std::vector<Index> m_Indices;
 		std::vector<std::vector<SubmeshLOD>> m_SubmeshLODs;
+		bool m_DeriveGeometry = true;
 		std::vector<uint8_t> m_BakedLODs;
 
 		// Meshlet SSBOs (mesh-shader path); null when meshlets were not built.

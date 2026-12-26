@@ -74,7 +74,8 @@ namespace Lux {
 	{
 		static constexpr uint32_t Stride = 4; // one pixel of each Stride x Stride block per frame
 		static constexpr uint32_t Iterations = 2;
-		static constexpr uint32_t Steps[Iterations] = { 1, 4 };
+		// No step may share a factor with Stride: taps would stay at one position of the block, and the block grid would show.
+		static constexpr uint32_t Steps[Iterations] = { 1, 3 };
 		static constexpr float CarriedSamples = 48.0f;
 		// Radiance cache (RadianceHash.glslh): 2^20 cells of 24 bytes, one slice aged per frame.
 		static constexpr uint32_t CacheBits = 20;
@@ -341,7 +342,7 @@ namespace Lux {
 	{
 		if (m_PathTracePass)
 			return true;
-		if (m_PathTracerUnavailable || !RHIDevice::SupportsRayQuery() || !ShaderCompiler::IsAvailable())
+		if (m_PathTracerUnavailable || !RHIDevice::SupportsRayQuery() || !Renderer::GetShaderLibrary()->HasRayTracingShaders())
 			return false;
 
 		// Loaded on first use: the shader needs ray queries, so it must not exist on the raster-only path.
@@ -679,7 +680,8 @@ namespace Lux {
 			return true;
 		if (m_PathTraceSERUnavailable)
 			return false;
-		if (!RHIDevice::SupportsShaderExecutionReordering())
+		// Exported players get no SER shader: its compile can take many minutes, so the export leaves it out.
+		if (!RHIDevice::SupportsShaderExecutionReordering() || !ShaderCompiler::IsAvailable())
 		{
 			LUX_CORE_WARN_TAG("Renderer", "[PathTracer] shader execution reordering is unavailable on this device");
 			m_PathTraceSERUnavailable = true;
@@ -868,7 +870,7 @@ namespace Lux {
 		WordHasher64 textureSignature;
 		for (const Ref<Texture2D>& texture : m_GPUMaterialTextures)
 			textureSignature.AddValue(texture ? texture->GetHash() : uint64_t(0));
-		const bool hasCutouts = instanceSnapshot->GetPathTraceLists().HasCutouts;
+		const bool hasCutouts = instanceSnapshot->GetPathTraceLists().HasCutouts || m_ParticlesNeedCutout;
 		if (hasCutouts && !EnsurePathTraceCutout())
 			return;
 		GetOrCreatePassProfile("RTPathTrace").GPUActive = true;

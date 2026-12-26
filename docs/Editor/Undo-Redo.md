@@ -137,7 +137,7 @@ on Stop — the edit-mode history is left completely untouched by a play session
 | Renderer / project settings (quality, GTAO, shadows, culling…) | ✔ | `ProjectSceneRendererSettings` snapshot via a closure command (Phase 6) |
 | Material *asset* properties (albedo/roughness) | ✔ | Material Editor pushes one closure command per finished edit (`TrackEdit`) |
 | Content Browser asset ops (rename / move / delete) | ✔ | closure commands; delete moves the file to `<project>/.trash` (never a real delete), undo restores the same handle |
-| Content Browser *directory* ops | ✘ | still a permanent delete — not covered (recursive; own follow-up) |
+| Content Browser *directory* ops | 🟡 | delete moves the folder to `<project>/.trash` and undo restores it with the same handles; folder rename and move are not undoable |
 | Play/Simulate edits | ✔ (transient) | separate play-mode stack, discarded on Stop; undo rebuilds & restarts the runtime |
 
 Each undo step now carries a **label** — the Edit menu shows "Undo Move", "Undo Delete Entity",

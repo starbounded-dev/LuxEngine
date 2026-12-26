@@ -381,7 +381,7 @@ namespace PlayTest
 	// that never reports still ends the run). The editor ignores Application.Quit; its hook stops Play.
 	public class Finisher : Entity
 	{
-		public int ExpectedChecks = 38;
+		public int ExpectedChecks = 54;
 		int m_Steps;
 		bool m_Quit;
 
@@ -392,6 +392,40 @@ namespace PlayTest
 			m_Quit = true;
 			Log.Info($"PLAYTEST END {Report.Count} reported");
 			Application.Quit();
+		}
+	}
+
+	// The hinge motor set from a script turns the box about its axis (Y) without moving it.
+	public class Hinge3D : Entity
+	{
+		int m_Steps;
+		float m_Turned;
+		bool m_Made;
+
+		void OnCreate()
+		{
+			JointComponent joint = GetComponent<JointComponent>();
+			joint.MotorSpeed = 30.0f;
+			joint.EnableMotor = true;
+		}
+
+		void OnFixedUpdate(float dt)
+		{
+			++m_Steps;
+			if (m_Steps == (int)(1.0f / dt))
+			{
+				JointComponent hinge = GetComponent<JointComponent>();
+				m_Turned = Rotation.Y;
+				m_Made = hinge.Type == JointType.Hinge && hinge.MotorSpeed == 30.0f && hinge.ConnectedEntity == null
+					&& m_Turned > 0.3f && m_Turned < 0.8f;
+				// Moves the body's centre of mass; the hinge has to keep holding the same point of the body.
+				GetComponent<BoxColliderComponent>().Offset = new Vector3(1.0f, 0.0f, 0.0f);
+			}
+			if (m_Steps != (int)(2.0f / dt))
+				return;
+			Vector3 p = Translation;
+			Report.Result("Joint3D", m_Made && Math.Abs(p.X) < 0.05f && Math.Abs(p.Y - 5.0f) < 0.05f && Math.Abs(p.Z - 140.0f) < 0.05f,
+				$"the hinge turned {m_Turned:F2} rad in a second (expected about 0.52); after its collider moved the body is at {p.X:F2}, {p.Y:F2}, {p.Z:F2}");
 		}
 	}
 }

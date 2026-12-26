@@ -8,6 +8,7 @@
 #include <Samplers.glslh>
 #include <LTC.glslh>
 #include <MaterialLobes.glslh>
+#include <ReflectionProbeLighting.glslh>
 #include <MaterialMapping.glslh>
 #include <MaterialGraph.glslh>
 
@@ -323,6 +324,9 @@ void main()
 	// Indirect lighting (material AO occludes ambient light only, as in deferred lighting)
 	vec3 iblContribution = LuxApplyLobesIBL(IBL(F0, Lr, materialEnvMapRotation), u_EnvRadianceTex, u_EnvIrradianceTex,
 		m_Params.Normal, m_Params.View, materialEnvMapRotation + u_Scene.EnvironmentMapRotation, 1.0) * occlusion * u_Scene.EnvironmentMapIntensity;
+
+	iblContribution = LuxApplyReflectionProbes(iblContribution, u_BRDFLUTTexture, Input.WorldPosition, m_Params.Normal, m_Params.View, Lr,
+		m_Params.Albedo, m_Params.Roughness, m_Params.Metalness, m_Params.NdotV, F0, occlusion, vec3(0.0));
 
 	color = vec4(iblContribution + lightContribution, materialAlphaMode == GPU_MATERIAL_ALPHA_OPAQUE ? 1.0 : alpha);
 

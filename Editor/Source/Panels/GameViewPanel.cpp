@@ -112,6 +112,16 @@ namespace Lux {
 
 		// Renders nothing when the scene has no primary camera; OnImGuiRender says so instead.
 		m_Scene->OnRenderRuntime(renderer);
+		renderer->ResolveToOutput();
+	}
+
+	std::function<void()> GameViewPanel::PrepareRender()
+	{
+		Ref<SceneRenderer> renderer = m_Viewport->GetSceneRenderer();
+		if (!m_Scene || !renderer || !renderer->IsReady())
+			return {};
+
+		return m_Scene->PrepareRenderRuntime(renderer);
 	}
 
 	bool GameViewPanel::IsShown() const

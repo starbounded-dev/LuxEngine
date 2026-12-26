@@ -35,6 +35,8 @@ namespace Lux
 	}
 }
 #define LUX_ENTRY_PREPARE() ::Lux::UseExportFolderAsWorkingDirectory()
+// Crash reports are named after the game: the exported executable carries its name.
+#define LUX_CRASH_WATCHDOG ::Lux::FileSystem::GetExecutablePath().stem().wstring()
 
 #include "Lux/EntryPoint.h"
 #include "Lux/Renderer/Mesh.h"
@@ -44,6 +46,7 @@ namespace Lux
 #include "Lux/Utilities/CommandLineParser.h"
 #include "Lux/Utilities/FileSystem.h"
 #include "Lux/Core/ApplicationSettings.h"
+#include "Lux/Core/PlayerSettings.h"
 
 #include "Lux/Serialization/Yaml.h"
 
@@ -124,6 +127,13 @@ namespace Lux
 				specification.IconPath = iconPath;
 			}
 
+			// What the player chose in the game's options wins over what it was exported with.
+			PlayerSettings::Open(PlayerSettings::FilePath(specification.Name));
+			specification.WindowWidth = PlayerSettings::Get(PlayerSettings::Width).value_or(specification.WindowWidth);
+			specification.WindowHeight = PlayerSettings::Get(PlayerSettings::Height).value_or(specification.WindowHeight);
+			specification.Fullscreen = PlayerSettings::Get(PlayerSettings::Fullscreen).value_or(specification.Fullscreen) != 0;
+			specification.VSync = PlayerSettings::Get(PlayerSettings::VSync).value_or(specification.VSync) != 0;
+
 			// Shown in its own window while the (long, blocking) startup runs: the optional image, or a card with the
 			// game's name. The layer hides it once the game is drawing.
 			std::filesystem::path splashPath = runtimeNode["SplashPath"].as<std::string>("");
@@ -154,7 +164,7 @@ namespace Lux
 		{
 			s_IsRuntime = true;
 
-			const bool canTraceRays = ShaderCompiler::IsAvailable() && RHIDevice::SupportsRayQuery();
+			const bool canTraceRays = Renderer::GetShaderLibrary()->HasRayTracingShaders() && RHIDevice::SupportsRayQuery();
 			MeshSource::SetCPUGeometryRetention(canTraceRays
 				? MeshSource::CPUGeometryRetention::Packed : MeshSource::CPUGeometryRetention::PositionsOnly);
 		}

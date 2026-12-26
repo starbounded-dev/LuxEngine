@@ -238,10 +238,10 @@ namespace Lux {
 			}
 		}
 
-		// Textures and images bind every element; buffers, cubes and samplers element 0 only.
+		// Textures, cubes and images bind every element; buffers and samplers element 0 only.
 		size_t GetBoundElementCount(const RenderPassInput& input)
 		{
-			const bool isArray = input.Type == RenderResourceType::Texture2D || input.Type == RenderResourceType::Image2D;
+			const bool isArray = input.Type == RenderResourceType::Texture2D || input.Type == RenderResourceType::Image2D || input.Type == RenderResourceType::TextureCube;
 			return isArray ? input.Input.size() : std::min<size_t>(input.Input.size(), 1);
 		}
 
@@ -506,13 +506,13 @@ namespace Lux {
 		}
 	}
 
-	void DescriptorSetManager::SetInput(std::string_view name, Ref<TextureCube> textureCube)
+	void DescriptorSetManager::SetInput(std::string_view name, Ref<TextureCube> textureCube, uint32_t arrayIndex)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		const RenderInputDeclaration* decl = GetInputDeclaration(name);
 		if (decl)
 		{
-			InputResources.at(decl->Set).at(decl->Binding).Set(textureCube);
+			InputResources.at(decl->Set).at(decl->Binding).Set(textureCube, arrayIndex);
 			m_State = State::Pending;
 		}
 		else

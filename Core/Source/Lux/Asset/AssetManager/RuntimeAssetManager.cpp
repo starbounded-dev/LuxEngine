@@ -3,6 +3,7 @@
 
 #include "lpch.h"
 #include "Lux/Asset/AssetManager/RuntimeAssetManager.h"
+#include "Lux/Core/SimulationThread.h"
 #include "Lux/Asset/AssetManager.h"
 #include "Lux/Renderer/Renderer.h"
 
@@ -44,16 +45,28 @@ namespace Lux
 		if (auto memoryAsset = GetMemoryAsset(assetHandle))
 			return memoryAsset;
 
+		// As in EditorAssetManager: a load on the simulation thread waits for submission, before the lock.
+		if (SimulationThread::IsCurrent() && !IsAssetLoaded(assetHandle))
+			SimulationThread::WaitForSubmission();
+		const auto assetLock = SimulationThread::LockAssets();
+
 		if (!m_AssetPack || !IsAssetHandleValid(assetHandle))
 			return nullptr;
 
 		if (IsAssetLoaded(assetHandle))
+		{
+			m_LastUsed[assetHandle] = std::chrono::steady_clock::now();
 			return m_LoadedAssets.at(assetHandle);
+		}
+
+		if (m_Evicted.erase(assetHandle))
+			LUX_CORE_INFO_TAG("Streaming", "Reloading asset {}", (uint64_t)assetHandle);
 
 		Ref<Asset> asset = m_AssetSystem.GetAsset(m_ActiveScene, assetHandle);
 		if (asset)
 		{
 			m_LoadedAssets[assetHandle] = asset;
+			m_LastUsed[assetHandle] = std::chrono::steady_clock::now();
 			m_FailedAssets.erase(assetHandle);
 			UpdateDependents(assetHandle);
 		}
@@ -63,6 +76,8 @@ namespace Lux
 
 	AsyncAssetResult<Asset> RuntimeAssetManager::GetAssetAsync(AssetHandle assetHandle)
 	{
+		SimulationThread::WaitForSubmission();
+		const auto assetLock = SimulationThread::LockAssets();
 		SyncWithAssetThread();
 
 		if (auto memoryAsset = GetMemoryAsset(assetHandle))
@@ -72,7 +87,10 @@ namespace Lux
 			return {};
 
 		if (IsAssetLoaded(assetHandle))
+		{
+			m_LastUsed[assetHandle] = std::chrono::steady_clock::now();
 			return { m_LoadedAssets.at(assetHandle), true };
+		}
 
 		if (!m_PendingAssets.contains(assetHandle) && !m_FailedAssets.contains(assetHandle))
 		{
@@ -156,6 +174,7 @@ namespace Lux
 
 	bool RuntimeAssetManager::IsAssetLoaded(AssetHandle handle)
 	{
+		const auto assetLock = SimulationThread::LockAssets();
 		return m_LoadedAssets.contains(handle);
 	}
 
@@ -248,6 +267,10 @@ namespace Lux
 
 	void RuntimeAssetManager::SyncWithAssetThread()
 	{
+		// Nothing is committed while the game update and render submission overlap; the next sync does it.
+		if (SimulationThread::IsForked())
+			return;
+
 		std::vector<Ref<Asset>> freshAssets;
 		std::vector<AssetHandle> failedHandles;
 		if (!m_AssetSystem.RetrieveReadyAssets(freshAssets, failedHandles))
@@ -261,6 +284,7 @@ namespace Lux
 		for (const auto& asset : freshAssets)
 		{
 			m_LoadedAssets[asset->Handle] = asset;
+			m_LastUsed[asset->Handle] = std::chrono::steady_clock::now();
 			m_PendingAssets.erase(asset->Handle);
 		}
 
@@ -275,6 +299,58 @@ namespace Lux
 
 		for (const auto& asset : freshAssets)
 			UpdateDependents(asset->Handle);
+	}
+
+	void RuntimeAssetManager::EvictUnused(uint64_t budgetBytes)
+	{
+		const auto now = std::chrono::steady_clock::now();
+		if (!budgetBytes || !m_AssetPack || now < m_NextEviction || SimulationThread::IsForked())
+			return;
+		m_NextEviction = now + std::chrono::seconds(1);
+		const auto assetLock = SimulationThread::LockAssets();
+
+		struct Candidate { std::chrono::steady_clock::time_point LastUsed; AssetHandle Handle; uint64_t Size; };
+		std::vector<Candidate> candidates;
+		uint64_t total = 0;
+		for (const auto& [handle, asset] : m_LoadedAssets)
+		{
+			// Only heavy assets a game does not change: unloading a material or prefab would lose its edits.
+			const AssetType type = asset->GetAssetType();
+			if (type != AssetType::MeshSource && type != AssetType::Mesh && type != AssetType::StaticMesh && type != AssetType::Texture)
+				continue;
+			// shortcut: the size in the pack stands for the size in memory; measure per type if budgets prove far off.
+			const uint64_t size = m_AssetPack->GetPackedSize(m_ActiveScene, handle);
+			total += size;
+			candidates.push_back({ m_LastUsed[handle], handle, size });
+		}
+		if (total <= budgetBytes)
+			return;
+
+		std::sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) { return a.LastUsed < b.LastUsed; });
+		// The asset thread keeps a copy of the loaded list; refreshed here so it can be subtracted exactly.
+		m_AssetSystem.UpdateLoadedAssetList(m_LoadedAssets);
+		std::vector<AssetHandle> evicted;
+		for (const Candidate& candidate : candidates)
+		{
+			if (total <= budgetBytes || now - candidate.LastUsed < std::chrono::seconds(5))
+				break;
+			// Two references: this list and the asset thread's copy. More means something is using it.
+			if (m_LoadedAssets.at(candidate.Handle)->GetRefCount() > 2)
+				continue;
+			evicted.push_back(candidate.Handle);
+			total -= candidate.Size;
+		}
+		if (evicted.empty())
+			return;
+
+		for (AssetHandle handle : evicted)
+		{
+			m_LoadedAssets.erase(handle);
+			m_LastUsed.erase(handle);
+			m_Evicted.insert(handle);
+		}
+		m_AssetSystem.UpdateLoadedAssetList(m_LoadedAssets); // drops the last reference
+		LUX_CORE_INFO_TAG("Streaming", "Unloaded {} unused assets; {} KB of streamable assets stay loaded", evicted.size(), total / 1024);
 	}
 
 	std::unordered_set<AssetHandle> RuntimeAssetManager::GetAllAssetsWithType(AssetType type)

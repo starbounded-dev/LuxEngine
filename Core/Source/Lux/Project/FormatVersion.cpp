@@ -31,7 +31,7 @@ namespace Lux::FormatVersion
 			{ ".lsound", Kind::Sound, 2, "Sound" },
 			{ ".lbank", Kind::SoundBank, 1, "SoundBank" },
 			{ ".lsheet", Kind::SpriteSheet, 1, "SpriteSheet" },
-			{ ".lanimgraph", Kind::AnimationGraph, 1, "AnimationGraph" },
+			{ ".lanimgraph", Kind::AnimationGraph, 2, "AnimationGraph" },
 		};
 
 		const Format& FormatOf(Kind kind)

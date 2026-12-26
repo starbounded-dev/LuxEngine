@@ -319,6 +319,13 @@ namespace Lux
 
 			const std::filesystem::path materialFilesystemPath = Project::GetActiveAssetDirectory() / materialRelativePath;
 			std::error_code ec;
+
+			// A material written by an earlier import is the user's: a re-import keeps their edits.
+			if (std::filesystem::exists(materialFilesystemPath) && std::filesystem::file_size(materialFilesystemPath, ec) > 0)
+			{
+				meshSource->GetMaterials()[i] = editorAssetManager->ImportAsset(materialRelativePath);
+				continue;
+			}
 			std::filesystem::create_directories(materialFilesystemPath.parent_path(), ec);
 			if (!std::filesystem::exists(materialFilesystemPath))
 			{
@@ -554,7 +561,7 @@ namespace Lux
 			TraverseNodes(meshSource, node->mChildren[i], worldTransform, nodeIndex, placedSubmeshes);
 	}
 
-	Ref<MeshSource> AssimpMeshImporter::ImportToMeshSource(bool generateLightmapUVs)
+	Ref<MeshSource> AssimpMeshImporter::ImportToMeshSource(bool generateLightmapUVs, const MeshImportOptions& options)
 	{
 		Ref<MeshSource> meshSource = Ref<MeshSource>::Create();
 		meshSource->m_FilePath = m_Path.string();
@@ -569,6 +576,7 @@ namespace Lux
 			LUX_CORE_ERROR("  Assimp error: {}", importer.GetErrorString());
 			return nullptr;
 		}
+		ApplyMeshImportOptions(scene, options);
 
 		// ── Reserve submeshes ─────────────────────────────────────────────────
 		meshSource->m_Submeshes.reserve(scene->mNumMeshes);

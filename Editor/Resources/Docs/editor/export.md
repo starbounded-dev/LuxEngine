@@ -24,7 +24,8 @@ The same settings appear in **Project Settings → Runtime Export** and in the e
 | **Icon** | An optional PNG or JPEG. It is the game window's icon and, on Windows, the executable's icon in Explorer and the task bar. A square image at least 256 × 256 looks best. |
 | **Splash** | An optional PNG or JPEG shown in its own window while the game starts (Windows). It closes as soon as the game draws. |
 | **Start Scene** | The scene the game opens first (the same setting as Project Settings → Startup Scene). |
-| **Obfuscate Exported Game** | Scrambles the asset pack, the shader pack and the project file inside the export, so they cannot be opened in an image viewer, a text editor or a bulk scraper. It stops casual copying and scraping. It is not encryption: the key is stored inside the game, so a determined person can undo it. A game's C# code is inside the scrambled pack, but a copy of it is written to the temporary folder while the game runs. |
+| **Asset Streaming Budget (MB)** | Past this size, meshes and textures that nothing has used for a few seconds are unloaded, and loaded again when needed. The reload can cause a short hitch. 0 (default) keeps everything loaded. |
+| **Obfuscate Exported Game** | Scrambles the asset pack, the shader pack and the project file inside the export, so they cannot be opened in an image viewer, a text editor or a bulk scraper. It stops casual copying and scraping. It is not encryption: the key is stored inside the game, so a determined person can undo it. Each file gets its own keystream. A game's C# code is loaded from the scrambled pack in memory and is never written to disk; its names are not renamed. |
 | **Target Config** | **Debug** keeps every check and is slow; **Release** is optimized and still carries debugging aids; **Dist** is the build to ship, without debugging files (`.pdb`). The zip ships only the **Dist** player, so an export from it always uses **Dist**. |
 
 The **Export Preflight** list shows what the export needs and whether it is there: the startup scene, the player executable for the chosen Target Config, the asset pack (created during export), the engine resources, the compiled scripts (**stale** means the scripts changed since they were built) and the .NET runtime.
@@ -36,6 +37,23 @@ Every Sound, Sound Bank and audio clip goes into the asset pack. The export chec
 Choose **File → Export Runtime…**, check the settings, and click **Export...** to pick the output folder. **Export and Run** exports the same way and then starts the game. The editor builds whatever is missing, then writes the package while it shows the progress. You can cancel while it is still building.
 
 The game is written to a folder named `<Game>-<Platform>`: the executable (named after the game), the libraries it loads, and one `Data` folder holding the game's assets, engine resources, scripts and logs. The editor only replaces a folder it exported before; it never overwrites another folder with that name. Copy the folder anywhere and run the executable inside it. It finds its files whichever folder it is started from, so a shortcut or a launcher works.
+
+## Player options
+
+The export settings are what the game starts with the first time. To let players change them, build an options menu and use `GameSettings` from C#:
+
+```csharp
+GameSettings.Fullscreen = true;
+GameSettings.Resolution = (2560, 1440);        // GameSettings.Resolutions lists the choices
+GameSettings.VSync = false;
+GameSettings.FrameRateLimit = 144;                    // 0 for no limit
+GameSettings.Quality = QualityLevel.High;             // or SetQuality(QualityCategory.Shadows, ...)
+GameSettings.Save();                                  // kept for the next launch
+```
+
+Changes apply right away. Only what the player changed is saved, so everything else keeps following your export and project settings. The file is `PlayerSettings/<Game>.yaml` in the player's user folder (`%APPDATA%\LuxEngine` on Windows, `~/.local/share/LuxEngine` on Linux); deleting it restores your settings.
+
+In the editor the values are kept until Play stops and change nothing on screen. Volumes and subtitles are set and saved with `Accessibility` (`Accessibility.SetVolume`, `Accessibility.Save`). Key rebinding is not available yet. In a **Dist** export some quality tiers cannot switch shader variants and keep the one the game was exported with; the log says so.
 
 ## Include baked lighting
 
@@ -52,3 +70,7 @@ scene change. If the lightmap is missing, check the bake output in the project a
 ## What players need
 
 Nothing else. A game with scripts carries its own copy of the .NET runtime in its `DotNet/Runtime` folder, so players do not install .NET. (The export copies the runtime installed on your machine, so this adds roughly 70 MB for a game that has scripts; a game without scripts is much smaller.) Players do need a graphics driver with Vulkan.
+
+## Crash reports
+
+An exported game ships **Lux-Watchdog** beside its executable. If the game crashes, stops responding or ends unexpectedly, it saves a folder under `CrashReports` in the player's LuxEngine user folder with `report.txt` and the game's logs. It then tells the player that the game stopped working and where the report is. On Windows it also saves a memory dump; on Linux the report holds the signal and a stack, and the dialog needs `zenity` or `kdialog` on the player's desktop. Ask players for that folder. Delete the watchdog file from the export to ship without it.

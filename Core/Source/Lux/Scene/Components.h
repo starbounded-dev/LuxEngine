@@ -181,6 +181,9 @@ namespace Lux {
 		bool ScreenSpace = false;
 		// Nearest-neighbour sampling instead of linear: pixel art stays sharp when magnified.
 		bool PointFilter = false;
+		// Mirrors the image about the entity's origin; colliders are not affected.
+		bool FlipX = false;
+		bool FlipY = false;
 		// A frame of a sprite sheet instead of Texture: the sheet's texture, the frame's rectangle,
 		// sized from the frame (texels / the sheet's pixels per unit) and anchored at its pivot.
 		AssetHandle Sheet = 0;
@@ -266,6 +269,16 @@ namespace Lux {
 		TilemapComponent(const TilemapComponent&) = default;
 	};
 
+	// A sculpted heightmap (.lterrain) at the entity's transform: rendered in chunks with level of
+	// detail, and a static collider in Play.
+	struct TerrainComponent
+	{
+		AssetHandle Terrain = 0;
+
+		TerrainComponent() = default;
+		TerrainComponent(const TerrainComponent&) = default;
+	};
+
 	struct CameraComponent
 	{
 		enum class Type { None = -1, Perspective, Orthographic };
@@ -311,10 +324,27 @@ namespace Lux {
 
 	struct NativeScriptComponent
 	{
-		ScriptableEntity* Instance = nullptr;
+		std::string ScriptName; // a key of GetNativeScripts()
+		bool Enabled = true;
+		ScriptableEntity* Instance = nullptr; // alive during Play only
 
-		ScriptableEntity* (*InstantiateScript)() = nullptr;
+		ScriptableEntity* (*InstantiateScript)() = nullptr; // set by Bind<T>(); otherwise ScriptName picks the class
 		void (*DestroyScript)(NativeScriptComponent*) = nullptr;
+
+		NativeScriptComponent() = default;
+		// A copy names the same class but never shares the live instance. Moves keep it: the registry relocates components.
+		NativeScriptComponent(const NativeScriptComponent& other)
+			: ScriptName(other.ScriptName), Enabled(other.Enabled), InstantiateScript(other.InstantiateScript), DestroyScript(other.DestroyScript) {}
+		NativeScriptComponent& operator=(const NativeScriptComponent& other)
+		{
+			ScriptName = other.ScriptName;
+			Enabled = other.Enabled;
+			InstantiateScript = other.InstantiateScript;
+			DestroyScript = other.DestroyScript;
+			return *this;
+		}
+		NativeScriptComponent(NativeScriptComponent&&) = default;
+		NativeScriptComponent& operator=(NativeScriptComponent&&) = default;
 
 		template<typename T>
 		void Bind()
@@ -350,6 +380,7 @@ namespace Lux {
 
 	struct BoxCollider2DComponent
 	{
+		bool Enabled = true;
 		glm::vec2 Offset = { 0.0f, 0.0f };
 		glm::vec2 Size = { 0.5f, 0.5f };
 
@@ -370,6 +401,7 @@ namespace Lux {
 
 	struct CircleCollider2DComponent
 	{
+		bool Enabled = true;
 		glm::vec2 Offset = { 0.0f, 0.0f };
 		float Radius = 0.5f;
 
@@ -392,6 +424,7 @@ namespace Lux {
 	// convex are replaced by their convex hull when the body is made.
 	struct PolygonCollider2DComponent
 	{
+		bool Enabled = true;
 		static constexpr size_t MaxPoints = 8; // b2_maxPolygonVertices
 
 		std::vector<glm::vec2> Points = { { -0.5f, -0.5f }, { 0.5f, -0.5f }, { 0.5f, 0.5f }, { -0.5f, 0.5f } };
@@ -414,6 +447,7 @@ namespace Lux {
 	// is built from a box and two circles on the body.
 	struct CapsuleCollider2DComponent
 	{
+		bool Enabled = true;
 		enum class Direction { Vertical = 0, Horizontal };
 
 		glm::vec2 Offset = { 0.0f, 0.0f };
@@ -438,6 +472,7 @@ namespace Lux {
 	// no mass: it belongs on a static or kinematic body. Points are in local space, scaled by the entity's X/Y scale.
 	struct EdgeCollider2DComponent
 	{
+		bool Enabled = true;
 		std::vector<glm::vec2> Points = { { -1.0f, 0.0f }, { 1.0f, 0.0f } };
 		bool Loop = false; // joins the last point to the first (needs three or more)
 		glm::vec2 Offset = { 0.0f, 0.0f };
@@ -516,6 +551,38 @@ namespace Lux {
 		RigidBodyComponent(const RigidBodyComponent&) = default;
 	};
 
+	// Joins this entity's 3D body to another body, or to the world. Read while the physics runs, so changes take effect at the next step.
+	struct JointComponent
+	{
+		enum class Type { Fixed = 0, Hinge, Slider, Spring, Distance };
+
+		bool Enabled = true;
+		Type JointType = Type::Hinge;
+		UUID ConnectedEntity = 0;              // the other body; 0 joins this body to the world
+		glm::vec3 Anchor = { 0.0f, 0.0f, 0.0f };          // on this body, in its local space
+		glm::vec3 ConnectedAnchor = { 0.0f, 0.0f, 0.0f }; // Spring and Distance: on the other body (local), or a world point
+		glm::vec3 Axis = { 0.0f, 1.0f, 0.0f };            // Hinge and Slider: in this body's local space
+		bool CollideConnected = false;
+
+		// Hinge (degrees) and Slider (meters); the range always contains the pose the joint was made in.
+		bool EnableLimit = false;
+		float LowerLimit = -45.0f;
+		float UpperLimit = 45.0f;
+		bool EnableMotor = false;
+		float MotorSpeed = 0.0f;               // degrees or meters per second
+		float MaxMotorForce = 100.0f;          // N*m (Hinge) or N (Slider)
+
+		// Spring and Distance
+		bool AutoLength = true;                // the distance at the start
+		float Length = 1.0f;
+		float Stiffness = 100.0f;              // Spring only, N/m
+		float Damping = 10.0f;                 // Spring only
+
+		JointComponent() = default;
+		JointComponent(const JointComponent&) = default;
+		bool operator==(const JointComponent&) const = default;
+	};
+
 	struct CharacterControllerComponent
 	{
 		float SlopeLimitDeg = 45.0f;
@@ -541,6 +608,7 @@ namespace Lux {
 
 	struct BoxColliderComponent
 	{
+		bool Enabled = true;
 		glm::vec3 HalfSize = { 0.5f, 0.5f, 0.5f };
 		glm::vec3 Offset = { 0.0f, 0.0f, 0.0f };
 		ColliderMaterial Material;
@@ -551,6 +619,7 @@ namespace Lux {
 
 	struct SphereColliderComponent
 	{
+		bool Enabled = true;
 		float Radius = 0.5f;
 		glm::vec3 Offset = { 0.0f, 0.0f, 0.0f };
 		ColliderMaterial Material;
@@ -561,6 +630,7 @@ namespace Lux {
 
 	struct CapsuleColliderComponent
 	{
+		bool Enabled = true;
 		float Radius = 0.5f;
 		float HalfHeight = 0.5f;
 		glm::vec3 Offset = { 0.0f, 0.0f, 0.0f };
@@ -572,6 +642,7 @@ namespace Lux {
 
 	struct MeshColliderComponent
 	{
+		bool Enabled = true;
 		static constexpr uint32_t AllSubmeshes = UINT32_MAX;
 
 		AssetHandle ColliderAsset = 0;
@@ -910,7 +981,7 @@ namespace Lux {
 		// Starts `clip` from its beginning and fades from what was playing over `seconds` (0: switch at once).
 		void CrossFadeTo(AssetHandle clip, float seconds)
 		{
-			StartCrossFade(State, Clip, seconds);
+			StartCrossFade(State, seconds);
 			Clip = clip;
 		}
 	};
@@ -1038,6 +1109,36 @@ namespace Lux {
 		AreaLightComponent(const AreaLightComponent&) = default;
 	};
 
+	// A box that reflects (and lights) what is inside it from a baked cubemap instead of the sky.
+	// The box is centred on the entity, turns with it and ignores its scale; the capture is taken at its centre.
+	struct ReflectionProbeComponent
+	{
+		bool Enabled = true;
+		glm::vec3 Size = { 10.0f, 4.0f, 10.0f }; // metres
+		float BlendDistance = 0.5f;              // metres inside the box over which it fades in
+		float Intensity = 1.0f;
+		AssetHandle BakedEnvironment = 0;        // written by the editor's Bake button
+
+		ReflectionProbeComponent() = default;
+		ReflectionProbeComponent(const ReflectionProbeComponent&) = default;
+	};
+
+	// Projects a material onto the opaque surfaces inside a box, along the entity's -Z.
+	struct DecalComponent
+	{
+		bool Enabled = true;
+		AssetHandle Material = 0;
+		glm::vec3 Size = { 1.0f, 1.0f, 0.5f }; // metres: width, height, depth; multiplied by the entity's scale
+		float Opacity = 1.0f;
+		float NormalStrength = 1.0f; // 0 keeps the surface's normal
+		bool AffectSurface = true;   // also replace roughness and metalness
+		float AngleLimit = 70.0f;    // degrees: surfaces turned further from the projector are left alone
+		int32_t SortOrder = 0;       // higher draws on top
+
+		DecalComponent() = default;
+		DecalComponent(const DecalComponent&) = default;
+	};
+
 	struct SkyLightComponent
 	{
 		bool Enabled = true; // false: the scene falls back to the default environment
@@ -1083,13 +1184,13 @@ namespace Lux {
 
 	using AllComponents =
 		ComponentGroup<TransformComponent, RelationshipComponent, SpriteRendererComponent, SpriteAnimatorComponent,
-		PolygonCollider2DComponent, CapsuleCollider2DComponent, EdgeCollider2DComponent, Joint2DComponent, TilemapComponent, CircleRendererComponent, CameraComponent, ScriptComponent,
+		PolygonCollider2DComponent, CapsuleCollider2DComponent, EdgeCollider2DComponent, Joint2DComponent, JointComponent, TilemapComponent, TerrainComponent, CircleRendererComponent, CameraComponent, ScriptComponent,
 		NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent,
 		CircleCollider2DComponent, RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent,
 		SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent,
 		TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 		MeshComponent, MeshTagComponent, PrefabComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent,
+		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent,
 		AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent,
 		FolderComponent>;
 

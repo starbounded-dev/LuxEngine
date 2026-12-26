@@ -131,6 +131,10 @@ namespace Lux {
 		static float GetMouseY();
 		static std::pair<float, float> GetMousePosition();
 		static void SetMousePosition(float x, float y);
+		// The wheel's notches and the cursor's movement in pixels since the last frame.
+		static std::pair<float, float> GetMouseScroll();
+		static std::pair<float, float> GetMouseDelta();
+		static void AddMouseScroll(float x, float y);
 
 		static void SetCursorMode(CursorMode mode);
 		static CursorMode GetCursorMode();

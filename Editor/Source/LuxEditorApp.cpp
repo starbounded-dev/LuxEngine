@@ -108,11 +108,11 @@ namespace Lux {
 	class LuxEditor : public Application
 	{
 	public:
-		LuxEditor(const ApplicationSpecification& spec, std::filesystem::path shaderPackOutput)
+		LuxEditor(const ApplicationSpecification& spec, std::filesystem::path shaderPackOutput, std::filesystem::path project)
 			: Application(spec)
 		{
 			if (shaderPackOutput.empty())
-				PushLayer(new EditorLayer());
+				PushLayer(new EditorLayer(std::move(project)));
 			else
 				PushLayer(new ShaderPackBuildLayer(std::move(shaderPackOutput)));
 		}
@@ -124,6 +124,17 @@ namespace Lux {
 
 	Application* CreateApplication(int argc, char** argv)
 	{
+		// A .luxproj argument (double-click in Explorer) opens that project. Made absolute before the working
+		// directory moves to the editor's Resources.
+		std::filesystem::path project;
+		for (int i = 1; i < argc; ++i)
+		{
+			if (std::filesystem::path argument = argv[i]; argument.extension() == ".luxproj")
+			{
+				std::error_code ec;
+				project = std::filesystem::absolute(argument, ec);
+			}
+		}
 
 		EnsureResourcesWorkingDirectory();
 
@@ -138,9 +149,6 @@ namespace Lux {
 		if (!cd.empty()) {
 			Lux::FileSystem::SetWorkingDirectory(cd);
 		}
-
-		std::string_view projectPath;
-		if (!raw.empty()) projectPath = raw[0];
 
 		// Up before anything slow; StartupSplash closes it. Not for the command-line shader pack build.
 		if (!cli.HaveOpt("build-shader-pack"))
@@ -189,9 +197,9 @@ namespace Lux {
 
 		// The editor imports source meshes in every config, Dist included; the player never does
 		// (MeshSerializer.h). Registered before the Application exists, so before any asset loads.
-		MeshSourceSerializer::SetSourceImporter([](const std::filesystem::path& path, bool generateLightmapUVs)
+		MeshSourceSerializer::SetSourceImporter([](const std::filesystem::path& path, bool generateLightmapUVs, const MeshImportOptions& options)
 		{
-			return AssimpMeshImporter(path).ImportToMeshSource(generateLightmapUVs);
+			return AssimpMeshImporter(path).ImportToMeshSource(generateLightmapUVs, options);
 		});
 
 		std::filesystem::path shaderPackOutput;
@@ -211,6 +219,6 @@ namespace Lux {
 		}
 #endif
 
-		return new LuxEditor(specification, std::move(shaderPackOutput));
+		return new LuxEditor(specification, std::move(shaderPackOutput), std::move(project));
 	}
 }

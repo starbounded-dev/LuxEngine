@@ -91,6 +91,7 @@ namespace Lux
 				case 2: return "Scale50";
 				case 3: return "Dynamic";
 				case 4: return "FixedResolution";
+				case 5: return "Custom";
 				case 0:
 				default:
 					return "Scale100";
@@ -107,6 +108,8 @@ namespace Lux
 				return 3;
 			if (value == "FixedResolution" || value == "Fixed" || value == "4")
 				return 4;
+			if (value == "Custom" || value == "5")
+				return 5;
 			return 0;
 		}
 
@@ -252,6 +255,8 @@ namespace Lux
 			out << Yaml::Key << "SSR" << Yaml::Value << settings.EnableSSR;
 			out << Yaml::Key << "JumpFloodOutline" << Yaml::Value << settings.EnableJumpFlood;
 			out << Yaml::Key << "RenderScaleMode" << Yaml::Value << RenderScaleModeToString(settings.RenderScaleMode);
+			out << Yaml::Key << "CustomRenderScale" << Yaml::Value << settings.CustomRenderScale;
+			out << Yaml::Key << "UpscaleSharpness" << Yaml::Value << settings.UpscaleSharpness;
 			out << Yaml::Key << "FixedRenderWidth" << Yaml::Value << settings.FixedRenderWidth;
 			out << Yaml::Key << "FixedRenderHeight" << Yaml::Value << settings.FixedRenderHeight;
 			out << Yaml::Key << "DynamicResolutionMinScale" << Yaml::Value << settings.DynamicResolutionMinScale;
@@ -369,6 +374,8 @@ namespace Lux
 				settings.EnableSSR = rendering["SSR"].as<bool>(settings.EnableSSR);
 				settings.EnableJumpFlood = rendering["JumpFloodOutline"].as<bool>(settings.EnableJumpFlood);
 				settings.RenderScaleMode = RenderScaleModeFromString(rendering["RenderScaleMode"].as<std::string>(RenderScaleModeToString(settings.RenderScaleMode)));
+				settings.CustomRenderScale = rendering["CustomRenderScale"].as<float>(settings.CustomRenderScale);
+				settings.UpscaleSharpness = rendering["UpscaleSharpness"].as<float>(settings.UpscaleSharpness);
 				settings.FixedRenderWidth = rendering["FixedRenderWidth"].as<uint32_t>(settings.FixedRenderWidth);
 				settings.FixedRenderHeight = rendering["FixedRenderHeight"].as<uint32_t>(settings.FixedRenderHeight);
 				settings.DynamicResolutionMinScale = rendering["DynamicResolutionMinScale"].as<float>(settings.DynamicResolutionMinScale);
@@ -538,6 +545,8 @@ namespace Lux
 			serializer.WriteRaw(settings.EnableGPUAnimatedCulling);
 			serializer.WriteRaw(settings.EnableGPUPicking);
 			serializer.WriteRaw(settings.EnableGPU2DParticles);
+			serializer.WriteRaw(settings.CustomRenderScale);
+			serializer.WriteRaw(settings.UpscaleSharpness);
 		}
 
 		void ReadSceneRendererRuntimeSettings(FileStreamReader& stream, ProjectSceneRendererSettings& settings, uint32_t version)
@@ -712,6 +721,11 @@ namespace Lux
 			}
 			if (version >= 35)
 				stream.ReadRaw(settings.EnableGPU2DParticles);
+			if (version >= 38)
+			{
+				stream.ReadRaw(settings.CustomRenderScale);
+				stream.ReadRaw(settings.UpscaleSharpness);
+			}
 
 			if (version >= 7)
 				settings.SSRResolutionScale = SSRResolutionScaleFromQuality(settings.SSRQuality);
@@ -753,7 +767,11 @@ namespace Lux
 			out << Yaml::Key << "StartScene" << Yaml::Value << config.StartScene;
 			out << Yaml::Key << "AutomaticallyReloadAssembly" << Yaml::Value << config.AutomaticallyReloadAssembly;
 			out << Yaml::Key << "AutoSave" << Yaml::Value << config.EnableAutoSave;
+			if (config.EnableSimulationThread)
+				out << Yaml::Key << "SimulationThread" << Yaml::Value << true;
 			out << Yaml::Key << "AutoSaveInterval" << Yaml::Value << config.AutoSaveIntervalSeconds;
+			if (config.AssetStreamingBudgetMB)
+				out << Yaml::Key << "AssetStreamingBudgetMB" << Yaml::Value << config.AssetStreamingBudgetMB;
 			if (config.SortingLayers != ProjectConfig{}.SortingLayers)
 			{
 				out << Yaml::Key << "SortingLayers" << Yaml::Value;
@@ -794,6 +812,20 @@ namespace Lux
 				out << Yaml::EndMap;
 			}
 			SerializeSceneRendererSettings(out, config.SceneRenderer);
+
+			if (!config.InputActionList.empty())
+			{
+				out << Yaml::Key << "InputActions" << Yaml::Value << Yaml::BeginSeq;
+				for (const InputAction& action : config.InputActionList)
+				{
+					out << Yaml::BeginMap << Yaml::Key << "Name" << Yaml::Value << action.Name;
+					out << Yaml::Key << "Bindings" << Yaml::Value << Yaml::BeginSeq;
+					for (const InputBinding& binding : action.Bindings)
+						out << InputBindings::ToString(binding);
+					out << Yaml::EndSeq << Yaml::EndMap;
+				}
+				out << Yaml::EndSeq;
+			}
 
 			out << Yaml::Key << "Audio" << Yaml::Value;
 			{
@@ -1003,6 +1035,18 @@ namespace Lux
 			serializer.WriteRaw<uint32_t>(layer.ID);
 			serializer.WriteString(layer.Name);
 		}
+		serializer.WriteRaw<bool>(m_Project->GetConfig().EnableSimulationThread);
+
+		const auto& actions = m_Project->GetConfig().InputActionList;
+		serializer.WriteRaw<uint32_t>(static_cast<uint32_t>(actions.size()));
+		for (const InputAction& action : actions)
+		{
+			serializer.WriteString(action.Name);
+			serializer.WriteRaw<uint32_t>(static_cast<uint32_t>(action.Bindings.size()));
+			for (const InputBinding& binding : action.Bindings)
+				serializer.WriteString(InputBindings::ToString(binding));
+		}
+		serializer.WriteRaw<uint32_t>(m_Project->GetConfig().AssetStreamingBudgetMB);
 
 		if (!serializer.IsStreamGood())
 		{
@@ -1055,8 +1099,10 @@ namespace Lux
 		config.ScriptModulePath = projectNode["ScriptModulePath"].as<std::string>(config.ScriptModulePath.generic_string());
 		config.DefaultNamespace = projectNode["DefaultNamespace"].as<std::string>(config.Name);
 		config.AutomaticallyReloadAssembly = projectNode["AutomaticallyReloadAssembly"].as<bool>(true);
-		config.EnableAutoSave = projectNode["AutoSave"].as<bool>(false);
+		config.EnableAutoSave = projectNode["AutoSave"].as<bool>(true);
+		config.EnableSimulationThread = projectNode["SimulationThread"].as<bool>(false);
 		config.AutoSaveIntervalSeconds = projectNode["AutoSaveInterval"].as<int>(300);
+		config.AssetStreamingBudgetMB = projectNode["AssetStreamingBudgetMB"].as<uint32_t>(0);
 		config.SortingLayers = ProjectConfig{}.SortingLayers;
 		if (auto layersNode = projectNode["SortingLayers"])
 		{
@@ -1066,6 +1112,26 @@ namespace Lux
 			// "Default" (ID 0) always exists: components that name no layer sit on it.
 			if (std::none_of(config.SortingLayers.begin(), config.SortingLayers.end(), [](const ProjectSortingLayer& layer) { return layer.ID == 0; }))
 				config.SortingLayers.insert(config.SortingLayers.begin(), { 0, "Default" });
+		}
+		config.InputActionList.clear();
+		if (auto actionsNode = projectNode["InputActions"])
+		{
+			for (auto actionNode : actionsNode)
+			{
+				InputAction action{ actionNode["Name"].as<std::string>(""), {} };
+				if (auto bindingsNode = actionNode["Bindings"])
+				{
+					for (auto bindingNode : bindingsNode)
+					{
+						InputBinding binding;
+						if (InputBindings::FromString(bindingNode.as<std::string>(""), binding))
+							action.Bindings.push_back(binding);
+						else
+							LUX_CORE_WARN_TAG("Project", "Input action '{}' has the unknown binding '{}'", action.Name, bindingNode.as<std::string>(""));
+					}
+				}
+				config.InputActionList.push_back(std::move(action));
+			}
 		}
 		// "RenderingTechnique" key is obsolete (deferred is the only path now) and
 		// is intentionally ignored when present in legacy project files.
@@ -1405,6 +1471,45 @@ namespace Lux
 				config.SortingLayers.push_back(std::move(layer));
 			}
 		}
+
+		config.EnableSimulationThread = false;
+		if (projectInfo.HeaderData.Version >= 36)
+			stream.ReadRaw<bool>(config.EnableSimulationThread);
+		config.InputActionList.clear();
+		if (projectInfo.HeaderData.Version >= 37)
+		{
+			uint32_t actionCount = 0;
+			stream.ReadRaw<uint32_t>(actionCount);
+			if (actionCount > 4096)
+			{
+				LUX_CORE_ERROR_TAG("Project", "Runtime project lists {} input actions; the file is damaged", actionCount);
+				return false;
+			}
+			for (uint32_t i = 0; i < actionCount && stream.IsStreamGood(); ++i)
+			{
+				InputAction action;
+				stream.ReadString(action.Name);
+				uint32_t bindingCount = 0;
+				stream.ReadRaw<uint32_t>(bindingCount);
+				if (bindingCount > 256)
+				{
+					LUX_CORE_ERROR_TAG("Project", "Runtime project lists {} bindings for one action; the file is damaged", bindingCount);
+					return false;
+				}
+				for (uint32_t j = 0; j < bindingCount && stream.IsStreamGood(); ++j)
+				{
+					std::string text;
+					stream.ReadString(text);
+					if (InputBinding binding; InputBindings::FromString(text, binding))
+						action.Bindings.push_back(binding);
+				}
+				config.InputActionList.push_back(std::move(action));
+			}
+		}
+
+		config.AssetStreamingBudgetMB = 0;
+		if (projectInfo.HeaderData.Version >= 39)
+			stream.ReadRaw<uint32_t>(config.AssetStreamingBudgetMB);
 
 		// A short file fails its reads (no assert since 2026-10-26); refuse it rather than run on half a config.
 		if (!stream.IsStreamGood())

@@ -151,8 +151,10 @@ namespace Lux
 
 	void NodeCanvasCore::FitIfRequested()
 	{
-		if (!m_FitRequested)
+		// Node sizes and the canvas size are only known after they have been drawn: fitting at once cuts nodes off.
+		if (!m_FitRequested || ++m_FitWait < 3)
 			return;
+		m_FitWait = 0;
 		ed::NavigateToContent(0.0f);
 		m_FitRequested = false;
 	}

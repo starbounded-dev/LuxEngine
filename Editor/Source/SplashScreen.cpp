@@ -454,6 +454,33 @@ namespace Lux {
 				if (m_Callbacks.BrowseForProject())
 					Close();
 			}
+			ImGui::Dummy(S(0.0f, 10.0f));
+			if (ActionButton("##splash_manual", LUX_ICON_BOOK, "Manual", "F1", S(k_LeftColumnWidth, k_ActionHeight), ButtonKind::Secondary, false) && m_Callbacks.OpenManual)
+				m_Callbacks.OpenManual();
+
+			// The samples ship next to the editor, in the release zip and in a source tree.
+			bool captionDrawn = false;
+			std::filesystem::path pendingSample;
+			for (const char* sample : { "CoinRun", "PixelHop", "SoundTour" })
+			{
+				const std::filesystem::path project = std::filesystem::path("Samples") / sample / (std::string(sample) + ".luxproj");
+				if (!FileSystem::Exists(project))
+					continue;
+				if (!captionDrawn)
+				{
+					ImGui::Dummy(S(0.0f, 14.0f));
+					DrawCaption(drawList, ImGui::GetCursorScreenPos(), "Samples");
+					ImGui::Dummy(S(k_LeftColumnWidth, 24.0f));
+					captionDrawn = true;
+				}
+				if (ImGui::Selectable(sample, false, 0, ImVec2(S(k_LeftColumnWidth), 0.0f)))
+					pendingSample = std::filesystem::absolute(project);
+			}
+			if (!pendingSample.empty() && m_Callbacks.OpenProject)
+			{
+				Close();
+				m_Callbacks.OpenProject(pendingSample);
+			}
 
 			if (!firstLaunch)
 			{

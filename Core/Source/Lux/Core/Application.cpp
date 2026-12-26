@@ -3,6 +3,7 @@
 
 #include "lpch.h"
 #include "Application.h"
+#include "SimulationThread.h"
 #include "Version.h"
 
 #include "Lux/Debug/CrashWatchdog.h"
@@ -600,6 +601,8 @@ namespace Lux {
 	}
 
 	std::thread::id Application::GetMainThreadID() { return s_MainThreadID; }
+
+	bool Application::IsGameThread() { return IsMainThread() || SimulationThread::IsCurrent(); }
 
 	bool Application::IsMainThread()
 	{

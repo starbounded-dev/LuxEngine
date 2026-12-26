@@ -1,0 +1,35 @@
+#ifndef LUX_REFLECTION_PROBE_LIGHTING_GLSLH
+#define LUX_REFLECTION_PROBE_LIGHTING_GLSLH
+
+// Include after PBR.glslh and MaterialLobes.glslh.
+#include <ReflectionProbes.glslh>
+
+// Replaces the sky's image-based lighting with the probes' where their boxes cover the surface.
+// `skyLighting` already includes the sky's intensity; `transmitted` is the colour of thin-surface
+// transmission, which takes the light arriving at the back face (zero without it).
+vec3 LuxApplyReflectionProbes(vec3 skyLighting, texture2D brdfLut, vec3 worldPosition, vec3 N, vec3 V, vec3 R,
+	vec3 albedo, float roughness, float metalness, float NdotV, vec3 F0, float ao, vec3 transmitted)
+{
+	if ((u_ProbeHeader.y & LUX_PROBES_NO_SKY_LIGHT) != 0u)
+		skyLighting = vec3(0.0);
+
+	vec3 probeLighting = vec3(0.0);
+	float remaining = 1.0;
+	for (uint i = 0u; i < u_ProbeHeader.x && remaining > 0.0; i++)
+	{
+		const float weight = LuxProbeWeight(i, worldPosition) * remaining;
+		if (weight <= 0.0)
+			continue;
+
+		vec3 lighting = LuxEvaluateImageBasedLighting(u_ProbeRadiance[i], u_ProbeIrradiance[i], brdfLut, N,
+			LuxProbeDirection(i, worldPosition, R), albedo, roughness, metalness, NdotV, F0, 0.0, ao);
+		lighting = LuxApplyLobesIBL(lighting, u_ProbeRadiance[i], u_ProbeIrradiance[i], N, V, 0.0, ao);
+		lighting += transmitted * SampleLinear(u_ProbeIrradiance[i], -N).rgb * ao;
+
+		probeLighting += lighting * weight * u_Probes[i].CenterIntensity.w;
+		remaining -= weight;
+	}
+	return skyLighting * remaining + probeLighting;
+}
+
+#endif // LUX_REFLECTION_PROBE_LIGHTING_GLSLH

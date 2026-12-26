@@ -274,6 +274,11 @@ temporal) → AO composite → deferred lighting → pre-convolution → SSR (+ 
 volumetric clouds (+ temporal, composite) → atmospheric fog → transparent forward → particles → wireframe →
 jump flood → TAA → auto exposure → bloom → composite → SMAA → DOF.
 
+**Upscaling runs outside the graph.** `SceneRenderer::ResolveToOutput` (`Upscale-EASU` + `Upscale-RCAS`, FSR 1) is called
+by the host *after* its 2D overlays, which draw into the render-size composite framebuffer, and before presenting.
+`GetFinalPassImage` returns the upscaled image only until the next `BeginScene`; a host that never calls it gets the
+render-size image. Supersampling (scale above 1) needs no pass: the presenter's linear sampler averages the image.
+
 **Bloom is an FFT convolution with a lens-glare kernel.** One compute pass, "Bloom"
 (`SceneRenderer::BloomCompute`, `PostProcessing/BloomFFT.glsl`, one shader with a mode per dispatch),
 replaces the old mip chain: the bright pass area-averages and soft-thresholds the scene into half of a
@@ -354,7 +359,7 @@ a neighbouring tile.
 zero, because the transparent pass reads it every frame. The "Area Lights" pass
 (`DeferredLighting_Area.glsl`) adds them over deferred lighting with Linearly Transformed Cosines and
 is only in the graph on frames with area lights, so the deferred lighting shader never carries the
-LTC code; `HazelPBR_Transparent.glsl` evaluates the same `LuxEvaluateAreaLights`. The LTC tables are
+LTC code; `LuxPBR_Transparent.glsl` evaluates the same `LuxEvaluateAreaLights`. The LTC tables are
 `Renderer::GetLTCMatrixTexture` / `GetLTCAmplitudeTexture` at `(3, 6)` / `(3, 7)`, built from
 `Core/vendor/ltc/LTCTables.h` (BSD-2-Clause, `selfshadow/ltc_code`). A disk is integrated as an
 area-matched 12-gon; a sphere as a disk facing the shaded point, and a tube as a rectangle facing it
@@ -956,7 +961,7 @@ crash or corruption on some driver even if it renders correctly on yours.
   records each draw twice: through `m_TransparentBackFacesPipeline`
   (`PipelineSpecification::FrontFaceCulling`), then through the default pipeline, so its far side
   blends in first. Its sort keys are unchanged, so blend order between materials does not move, and
-  `HazelPBR_Transparent` flips the normal on back faces too. A Cutout caster's shadow
+  `LuxPBR_Transparent` flips the normal on back faces too. A Cutout caster's shadow
   draws (`AlphaMasked`) switch, inside whichever cascade or spot-atlas pass is open, to
   `m_ShadowMapMaskedPass` / `m_SpotShadowMaskedPass`. Those passes are never begun: they hold the
   alpha-tested `DirShadowMap_Masked` / `SpotShadowMap_Masked` pipelines and their sets (the
@@ -1322,6 +1327,22 @@ otherwise; the graph's structure hash follows the node. Things that are easy to 
 - **Particle graph.** Motion and look programs travel in the GPU header and are interpreted by
   `ParticleGraph.glslh` (keep in step with `Particles::Run`).
 
+## Reflection probes and decals
+
+`Scene::SyncProbesAndDecals` hands both to the `RenderScene` (both mirrors: viewport and runtime);
+`SceneRenderer::UploadProbesAndDecals` (`SceneRendererProbes.cpp`) uploads them every frame.
+
+- **Decals** are not a pass: `LuxApplyDecals` (`Decals.glslh`) edits the surface inside the G-buffer
+  fragment shader before encoding, from `DecalList` (set 2, binding 74) and the decal's GPU material row.
+  Transparents and the path tracer do not see them.
+- **Probes** replace the sky's IBL inside their box: `LuxApplyReflectionProbes`
+  (`ReflectionProbeLighting.glslh`) in deferred and transparent; `SSR.glsl` removes the environment it
+  replaces with the **same blend**, so change both together. `ReflectionProbeList` is set 2, binding 75;
+  the cube arrays are set 1, bindings 84 and 85. Ray-traced reflections ignore probes.
+- **Baking** (`ReflectionProbeBaker`, editor) renders six faces with its own `SceneRenderer`, one per
+  frame, into an equirectangular `.hdr` that loads as an ordinary environment map (a panorama up to
+  1024 wide gets a 256 cube). Bounce 1 runs with `ProbeCaptureFirstBounce`: no probes, no sky on surfaces.
+
 ## Optional GPU paths
 
 Project settings, all off by default; the panel is Scene Renderer, "Quality / Performance".
@@ -1348,7 +1369,9 @@ size in step. A row is 18 `vec4` (288 bytes). Two hold diffuse transmission:
 `Refraction` (x share, transparent rows only; y IOR, z thickness, w attenuation distance) and
 `AttenuationColor`. The last three hold the advanced lobes: `Lobes` (x clearcoat, y clearcoat
 roughness, z anisotropy, w anisotropy rotation in radians), `Sheen` (linear colour, w roughness) and
-`Subsurface` (linear colour, w thickness); each lobe also has a flag (`HasClearcoat` ... `HasAnisotropy`,
+`Subsurface` (linear colour, w thickness). A terrain row (flag `Terrain`, bit 23) reuses `GraphParameters`:
+[0..3] layer tint (linear) and roughness, [4] layer tiling, [5] albedo and [6] normal bindless indices, [7].x the
+weight map; it is never also a graph row. Each lobe also has a flag (`HasClearcoat` ... `HasAnisotropy`,
 bits 16-19), set only when it does something. `DetailTextureIndices` (detail albedo, normal, mask;
 w = `MaterialMapping`) and `Detail` (xy detail tiling, z detail normal strength, w triplanar
 sharpness) hold mapping and detail maps (flags bits 20-22). Every map read in the G-buffer and
@@ -1360,7 +1383,7 @@ UV0. The Cutout passes (`PreDepth_Masked`, `PreDepth_Meshlet`, `DirShadowMap_Mas
 face sign and mip bias as `GBuffer_Static`, and a graph's Opacity, so the pre-depth discards exactly
 the texels the G-buffer does (its depth-equal test) and shadows cut the drawn shape. `GBuffer_Static`
 tests a graph material only after its graph. `GraphParameters` (8 vec4) and `TransmissionTextureIndices.y`
-(the graph index) serve material graphs: `GBuffer_Static` and `HazelPBR_Transparent` include
+(the graph index) serve material graphs: `GBuffer_Static` and `LuxPBR_Transparent` include
 `MaterialGraph.glslh`, which includes the generated `MaterialGraphs.glslh`; when the project's
 `LUX_MATERIAL_GRAPH_COUNT` is 0 the graph block compiles out, otherwise a graph row runs
 `LuxEvaluateMaterialGraph` after the standard surface and before the G-buffer write, overwriting the
@@ -1380,7 +1403,7 @@ Cutout passes do not read the stream: their graph input has white and UV0. Textu
 **Refraction.** A transparent material with `Transmission > 0` (row `Refraction` / `AttenuationColor`,
 read through `GetGPUMaterialRefraction`)
 takes that share from its diffuse lobe and adds the opaque scene behind it in
-`HazelPBR_Transparent.glsl`: the view ray refracted by the IOR and carried `Thickness` into the
+`LuxPBR_Transparent.glsl`: the view ray refracted by the IOR and carried `Thickness` into the
 volume (0 = thin-walled, blurred but not displaced), projected back to the screen, read from the
 pre-convolved scene at a roughness mip (capped at mip 5), the sky when it leaves the screen, absorbed
 Beer–Lambert toward the attenuation colour, tinted by the base colour. Alpha stays coverage, so

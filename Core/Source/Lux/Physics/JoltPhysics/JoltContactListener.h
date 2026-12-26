@@ -21,6 +21,9 @@ namespace Lux
 		void OnContactPersisted(const JPH::Body&, const JPH::Body&, const JPH::ContactManifold&, JPH::ContactSettings&) override;
 		void OnContactRemoved(const JPH::SubShapeIDPair&) override;
 		void Drain(std::vector<PhysicsContactEvent>& events);
+		JPH::ValidateResult OnContactValidate(const JPH::Body&, const JPH::Body&, JPH::RVec3Arg, const JPH::CollideShapeResult&) override;
+		// Body pairs a joint keeps from colliding. Changed on the main thread between steps only.
+		std::multiset<std::pair<uint32_t, uint32_t>> IgnoredPairs;
 		float MinimumRestitutionVelocity = 1.0f;
 	private:
 		void Capture(const JPH::Body&, const JPH::Body&, const JPH::ContactManifold&, const JPH::ContactSettings&);

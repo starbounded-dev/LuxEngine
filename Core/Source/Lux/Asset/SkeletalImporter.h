@@ -4,6 +4,7 @@
 #pragma once
 
 #include "Lux/Animation/Animation.h"
+#include "Lux/Asset/AssetMetadata.h"
 #include "Lux/Animation/Skeleton.h"
 #include "Lux/Core/Base.h"
 #include "Lux/Renderer/Mesh.h"
@@ -47,5 +48,10 @@ namespace Lux
 	// matches the meshes' inverse bind poses. outSkeleton stays null when the file has no bones,
 	// outClips stays empty when it has no animations, and clip tracks index into outSkeleton (tracks
 	// for nodes outside it are dropped). Needs no GPU. Returns false only if the file cannot be read.
-	bool ImportSkeletonAndAnimations(const std::filesystem::path& path, Ref<Skeleton>& outSkeleton, std::vector<Ref<Animation>>& outClips);
+	bool ImportSkeletonAndAnimations(const std::filesystem::path& path, Ref<Skeleton>& outSkeleton, std::vector<Ref<Animation>>& outClips,
+		const MeshImportOptions& options = {});
+
+	// Puts the asset's scale and up axis on a node above the freshly read scene's root, so meshes, bones and inverse
+	// bind poses all see them and no animation channel replaces them. Both importers call it.
+	void ApplyMeshImportOptions(const aiScene* scene, const MeshImportOptions& options);
 }

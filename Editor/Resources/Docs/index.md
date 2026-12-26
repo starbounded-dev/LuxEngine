@@ -22,22 +22,27 @@ Welcome. This manual ships with the editor, so it works offline and always match
 - [Node Canvas](editor/material-editor) — the node editor: materials and animation graphs today.
 - [Material Graphs](editor/material-graphs) — procedural materials from nodes.
 - [Inspecting CPU and GPU Timings](editor/diagnostics) — live charts, paused history and GPU passes.
+- [Render Scale](editor/render-scale) — supersampling, upscaling and sharpening.
 - [GPU Options](editor/gpu-options) — mesh shaders, async compute, GPU particles, picking and culling.
+- [Simulation Thread](editor/simulation-thread) — run the game update while the previous frame is drawn.
 - [Prefabs](editor/prefabs) — reusable entity hierarchies, overrides, Apply and Revert.
 - [Authoring Audio](editor/audio-authoring) — Sounds, Sound Banks, the mixer and the parameters the engine drives.
 - [Project Versions and Upgrades](editor/project-versions) — what happens when you open a project made by another Lux.
+- [Localization](editor/localization) — the game's text in several languages.
 - [Exporting a Game](editor/export) — building a standalone player, and its settings.
 - [Keyboard Shortcuts](editor/shortcuts)
 
 ## Components
 
 - [Transform](components/transform)
+- [Terrain](components/terrain) — sculpt and paint a landscape.
 - [Static Mesh](components/static-mesh)
 - [Skeleton](components/skeleton)
 - [Animation Graph](components/animation-graph)
 - [Animation Events](components/animation-events)
 - [Camera](components/camera)
 - [Lights](components/lights)
+- [Reflection Probes and Decals](components/probes-and-decals)
 - [Physics](components/physics)
 - [Physics Layers](components/physics-layers)
 - [Audio](components/audio)
@@ -48,7 +53,8 @@ Welcome. This manual ships with the editor, so it works offline and always match
 ## Scripting
 
 - [C# Scripts](scripting/csharp-scripts) — writing, building and reloading game code.
-- [Input](scripting/input) — keyboard, mouse and gamepads.
+- [Input](scripting/input) — input actions, keyboard, mouse and gamepads.
+- [Save Games](scripting/saves) — keeping the player's progress.
 - [Gameplay API](scripting/gameplay-api) — time, maths, finding entities, physics queries, scenes, timers and coroutines.
 - [C# API Reference](api/index) — every class, property and method a script can use.
 

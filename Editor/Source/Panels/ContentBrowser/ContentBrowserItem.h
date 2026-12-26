@@ -34,7 +34,8 @@ namespace Lux {
 		CreateVariant = BIT(15),
 		CreateSound = BIT(16),
 		ExtractSkeleton = BIT(17),
-		ToggleLightmapUVs = BIT(18)
+		ToggleLightmapUVs = BIT(18),
+		FindReferences = BIT(19)
 	};
 
 	struct CBItemActionResult

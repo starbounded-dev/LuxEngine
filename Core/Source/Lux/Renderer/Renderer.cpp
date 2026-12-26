@@ -586,8 +586,8 @@ namespace Lux {
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/ImGui.hlsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/ImGuiGlass.hlsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/HZB.glsl");
-		Renderer::GetShaderLibrary()->Load("Resources/Shaders/HazelPBR_Static.glsl");
-		Renderer::GetShaderLibrary()->Load("Resources/Shaders/HazelPBR_Transparent.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/LuxPBR_Static.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/LuxPBR_Transparent.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/GBuffer_Static.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/GBuffer_VirtualTexture.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Transparent_VirtualTexture.glsl");
@@ -598,6 +598,7 @@ namespace Lux {
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Particles.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/ParticleSimulate.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/ParticleMesh.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/ParticleRTInstances.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/ParticleShadow.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Wireframe.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Skybox.glsl");
@@ -626,6 +627,8 @@ namespace Lux {
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/LuminanceAverage.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/SMAA-EdgeDetection.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/SMAA-WeightAndBlend.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/Upscale-EASU.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/Upscale-RCAS.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/DOF.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/SceneComposite.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/HeightFog.glsl");
@@ -719,7 +722,7 @@ namespace Lux {
 
 		s_Data->EmptyEnvironment = Ref<Environment>::Create(s_Data->BlackCubeTexture, s_Data->BlackCubeTexture);
 
-		s_Data->DefaultWhiteMaterial = Material::Create(Renderer::GetShaderLibrary()->Get("HazelPBR_Static"), "Renderer-DefaultWhiteMaterial");
+		s_Data->DefaultWhiteMaterial = Material::Create(Renderer::GetShaderLibrary()->Get("LuxPBR_Static"), "Renderer-DefaultWhiteMaterial");
 		s_Data->DefaultWhiteMaterial->Set("u_MaterialUniforms.AlbedoColor", glm::vec3(1.0f));
 		s_Data->DefaultWhiteMaterial->Set("u_MaterialUniforms.Emission", 0.0f);
 		s_Data->DefaultWhiteMaterial->Set("u_MaterialUniforms.UseNormalMap", false);
@@ -1518,7 +1521,11 @@ namespace Lux {
 			return { Renderer::GetBlackCubeTexture(), Renderer::GetBlackCubeTexture() };
 		}
 
-		const uint32_t cubemapSize = Renderer::GetConfig().EnvironmentMapResolution;
+		// A panorama this small (a reflection probe bake is 1024x512) has no detail for a large cube, and a
+		// scene holds several. A multiple of 32 for the conversion's dispatch.
+		const uint32_t cubemapSize = envEquirect->GetWidth() <= 1024
+			? glm::min(Renderer::GetConfig().EnvironmentMapResolution, 256u)
+			: Renderer::GetConfig().EnvironmentMapResolution;
 
 		// Create cubemap textures
 		TextureSpecification cubemapSpec;

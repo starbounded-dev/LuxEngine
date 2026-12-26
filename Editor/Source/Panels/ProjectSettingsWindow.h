@@ -7,6 +7,7 @@
 #include "Lux/Audio/AudioEventInstance.h"
 #include "Lux/Audio/AudioLegacyCleanup.h"
 #include "Lux/Editor/EditorPanel.h"
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -31,6 +32,8 @@ namespace Lux {
 #ifndef LUX_DIST
 		static bool RunPanelSelfTests(std::vector<std::string>& failures);
 #endif
+		// Applies a Lux::QualityPreset to the editor's renderer and writes the resolved values into the project.
+		void SetQualityTierCallback(std::function<void(uint32_t)> callback) { m_SetQualityTier = std::move(callback); }
 		void SetSceneContext(const Ref<Scene>& context) override { m_SceneContext = context; }
 		// Startup-only: requires main thread, before any editor ImGui/render frame.
 		static bool RunAcousticSettingsSelfTests(std::vector<std::string>& failures);
@@ -51,11 +54,13 @@ namespace Lux {
 		void RenderPhysicsSettings();
 		void RenderLogSettings();
 		void RenderTwoDSettings();
+		void RenderInputSettings();
 
 	private:
 		RuntimeExport::RuntimeBuildJob& m_RuntimeBuildJob;
 		Ref<Project> m_Project;
 		Ref<Scene> m_SceneContext;
+		std::function<void(uint32_t)> m_SetQualityTier;
 		std::optional<AudioLegacyCleanup::ScanResult> m_LegacyScan;
 		std::vector<std::string> m_LegacyErrors; // from the last Remove
 		Ref<AudioEventInstance> m_DialoguePreview;
@@ -64,6 +69,7 @@ namespace Lux {
 		AssetHandle m_RuntimeIcon = 0;
 		bool m_Dirty = false;
 		uint32_t m_CurrentPage = 0;
+		int m_ListeningAction = -1; // Input page: the action waiting for a press
 		bool m_OpenPage = true;
 		bool m_IsFocused = false;
 

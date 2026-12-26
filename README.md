@@ -12,18 +12,21 @@ A C++20, Vulkan-only 3D game engine and editor for **Windows and Linux**. It sta
 
 | | Feature | In short |
 |---|---|---|
-| ✅ | **Editor** | Docking editor with gizmos, undo, profiler, content browser and built-in code editor |
-| ✅ | **3D rendering** | PBR materials, sun and spot-light shadows, HDR sky, fog, bloom and other effects |
+| ✅ | **Editor** | Docking editor with gizmos, undo, autosave with crash recovery, rebindable shortcuts, a notice when a newer release exists, profiler, content browser with safe rename and delete, and built-in code editor |
+| ✅ | **3D rendering** | PBR materials, sun and spot-light shadows, HDR sky, fog, bloom and other effects; supersampling, and upscaling with sharpening for slower PCs |
+| ✅ | **Reflection probes and decals** | Box probes baked in the editor, materials projected onto surfaces |
 | ✅ | **Lighting and ray tracing** | Global illumination, lightmaps, path tracer. Ray tracing needs a GPU that supports it |
-| ✅ | **3D physics** | Rigid bodies, colliders and a character controller (no joints yet) |
+| ✅ | **3D physics** | Rigid bodies, colliders, joints and a character controller |
 | ✅ | **Game UI** | Menus and HUDs, keyboard and gamepad. Screen space only |
-| 🟡 | **C# scripting** | Hot reload and most of the common API. No input actions or save games yet |
+| 🟡 | **C# scripting** | Hot reload and most of the common API, with rebindable input actions and save games |
 | 🟡 | **Audio** | 3D sound (distance, direction, Doppler, headphones), sound editor, mixer, acoustics, music and dialogue. Not verified on native Linux |
-| 🟡 | **Animation** | Skeletal animation is basic and due for a rebuild. Not verified on native Linux |
-| 🟡 | **Particles** | GPU particles with physics against colliders, lit 3D mesh particles and a node graph (math and noise); 2D on the CPU or GPU; controlled from C#. No trails yet |
-| 🟡 | **2D** | Sprites, animation, tilemaps and 2D physics. No 2D lighting yet |
-| 🟡 | **Game export** | One folder to ship, no compiler needed. Icon and splash screen are Windows only |
-| ❌ | **Terrain** | A new terrain system is planned |
+| 🟡 | **Localization** | String tables for the game's text in several languages (European, Greek and Cyrillic scripts). Not verified on native Linux |
+| 🟡 | **Animation** | Skeletal clips, state graphs with blend spaces and masked layers, footstep events. No IK or retargeting yet. Not verified on native Linux |
+| 🟡 | **Particles** | GPU particles with physics against colliders, lit 3D mesh particles (also path traced) and a node graph (math and noise); 2D on the CPU or GPU; trails; controlled from C# |
+| 🟡 | **2D** | Sprites (with flip), animation, tilemaps, 2D physics, draggable collider handles and drag-and-drop from the Content Browser. No 2D lighting yet |
+| ✅ | **Assets** | BC7/BC5 texture compression, per-asset import settings, re-import when a file changes |
+| 🟡 | **Game export** | One folder to ship, no compiler needed. Players can set fullscreen, resolution, VSync, frame limit and quality. Icon and splash screen are Windows only |
+| 🟡 | **Terrain** | Sculpt and paint a heightmap with four ground layers and collision. No generation, foliage or streaming yet |
 | ❌ | **Networking, AI navigation** | |
 
 The [editor manual](docs/Editor/README.md) has the details.
@@ -46,19 +49,27 @@ The Node Canvas is the shared node editor for everything built from graphs, not 
 | macOS | Not supported. No Metal or MoltenVK backend, no plan today |
 | Consoles / mobile | Not planned |
 
-Vulkan is the only graphics backend. You need a driver that supports Vulkan 1.2 or newer.
+Vulkan is the only graphics backend. You need a driver that supports Vulkan 1.3 or newer.
+
+**Minimum spec, for the editor and exported games:** a 64-bit x86 CPU with AVX2, BMI1, LZCNT, POPCNT and F16C (Intel Haswell or AMD Excavator and newer); a GPU with Vulkan 1.3, BC texture compression and anisotropic filtering. Ray tracing is optional and needs a GPU that supports it. An unsupported GPU or driver gets a dialog at start-up. Only tested on NVIDIA; AMD and Intel GPUs are untested.
 
 ***
 
 ## Download
 
-Every push to `dev` publishes an alpha build for Windows and Linux on the [Releases page](https://github.com/starbounded-dev/LuxEngine/releases). Each zip holds the editor, its resources, the .NET runtime host and the sample project. Building your own C# scripts needs the .NET 10 SDK.
+Every push to `dev` publishes an alpha build for Windows and Linux on the [Releases page](https://github.com/starbounded-dev/LuxEngine/releases). Each zip holds the editor, its resources, the .NET runtime host and the sample project. Windows also has `LuxEngine-Setup-<version>.exe`, a per-user installer with a Start menu entry, an uninstaller and `.luxproj` double-click; it is not signed yet, so SmartScreen warns. Building your own C# scripts needs the .NET 10 SDK.
 
 **Versions**
 
 - **2026.1** is the current series, in alpha. A build is named `2026.1-<commit>`.
 - **2027.1** comes out *during* 2027 and is the release for that year. **2027.2** follows, then **2028.1**.
 - Alpha builds can change the API at any time. Only the 10 newest are kept.
+
+***
+
+## Compatibility
+
+Versions are `YYYY.N`: the year and the release series. From the 2027.1 release on, updates inside a series do not break the C# API or the project, scene, prefab, material and asset files, so a game made with a 2027.1 release keeps working with every later 2027.1 update. Breaking changes wait for the next series. Each release's notes on the Releases page list what changed. The alpha builds published from `dev` make no such promise.
 
 ***
 
@@ -230,7 +241,7 @@ On Linux, AppImages are built with:
 ./packaging/linux/build-appimage.sh release runtime   # LuxRuntime.AppImage
 ```
 
-On Windows there is no installer yet; use the release zip.
+On Windows, use the installer or the zip from the Releases page.
 
 ***
 
@@ -271,9 +282,7 @@ Dependencies are declared in one place, [`Dependencies.lua`](Dependencies.lua).
 
 The next release is **2027.1**. The main work before it:
 
-- Finish the C# scripting API, with input actions and save games
-- Rebuild skeletal animation
-- A new terrain system and a real 2D toolset
+- Try the new features by hand and on Linux
 - Exported games: icon and splash screen on Linux, better protection
 - Windows packaging, asset streaming, and testing on AMD and Intel GPUs
 

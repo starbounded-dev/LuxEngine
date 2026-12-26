@@ -20,11 +20,13 @@
 
 #include "Lux/Core/JobSystem.h"
 #include "Lux/Core/Input.h"
+#include "Lux/Core/PlayerSettings.h"
 #include "Lux/Scene/Components.h"
 #include "Lux/Scene/Entity.h"
 #include "Lux/Scene/Prefab.h"
 #include "Lux/Scene/SceneSerializer.h"
 #include "Lux/Scene/ScriptableEntity.h"
+#include "Lux/Scene/NativeScripts.h"
 #include "Lux/Renderer/Renderer.h"
 #include "Lux/Scripting/ScriptEngine.h"
 #include "Lux/Scripting/AudioScriptBindings.h"
@@ -33,7 +35,10 @@
 #include "Lux/UI/UIAccessibility.h"
 #include "Lux/UI/UIScriptBindings.h"
 #include "Lux/UI/UISystem.h"
+#include "Lux/Core/InputActions.h"
 #include "Lux/Renderer/SpriteSheet.h"
+#include "Lux/Terrain/Terrain.h"
+#include "Lux/Localization/Localization.h"
 #include "Lux/Scene/Tilemap.h"
 #include "Lux/Renderer/RenderScene.h"
 #include "Lux/Renderer/SceneRenderer.h"
@@ -604,6 +609,14 @@ namespace Lux {
 			}
 		}
 
+		if (auto* native = m_Registry.try_get<NativeScriptComponent>(entity); native && native->Instance)
+		{
+			// shortcut: the instance is freed when Play stops or now; a script destroying itself must not touch members afterwards.
+			native->Instance->OnDestroy();
+			delete native->Instance;
+			native->Instance = nullptr;
+		}
+
 		m_Dialogue.RemoveSpeaker(entity.GetUUID());
 		if (m_MusicOwner == entity.GetUUID())
 		{
@@ -617,6 +630,11 @@ namespace Lux {
 		m_ParticleStates.erase(entity.GetUUID());
 		if (m_PhysicsScene2D)
 			m_PhysicsScene2D->DestroyBody(entity.GetUUID());
+		if (m_PhysicsScene)
+		{
+			m_PhysicsScene->DestroyBody(entity);
+			m_PhysicsScene->DestroyCharacterController(entity);
+		}
 		m_EntityMap.erase(entity.GetUUID());
 		m_Registry.destroy(entity);
 	}
@@ -879,13 +897,14 @@ namespace Lux {
 			AudioAccessibility::BeginScene(this, project->GetConfig().Audio.Accessibility, preferences,
 				[this](const SubtitleEvent& event) { m_Dialogue.PublishCaption(event); });
 			const auto& dialogue = project->GetConfig().Audio.Dialogue;
-			m_Dialogue.SetLanguage(dialogue.Language);
+			const std::string language = Localization::GetLanguage(); // a script's choice outlives a scene change
+			m_Dialogue.SetLanguage(language);
 			if (dialogue.Table)
 			{
 				Ref<DialogueTable> table;
 				if (AssetManager::IsAssetHandleValid(dialogue.Table) && AssetManager::GetAssetType(dialogue.Table) == AssetType::DialogueTable)
 					table = AssetManager::GetAsset<DialogueTable>(dialogue.Table);
-				m_Dialogue.Configure(table, dialogue.Language, [this](UUID id)
+				m_Dialogue.Configure(table, language, [this](UUID id)
 				{
 					DialogueSpeaker speaker;
 					if (!id)
@@ -1065,6 +1084,9 @@ namespace Lux {
 	void Scene::OnRuntimeStop()
 	{
 		m_IsRunning = false;
+		// In the editor a script's choices last one Play session.
+		if (!Application::IsRuntime())
+			PlayerSettings::Close();
 		m_ParticleStates.clear();
 
 		OnAcousticsStop();
@@ -1085,6 +1107,7 @@ namespace Lux {
 			{
 				if (nsc.Instance)
 				{
+					nsc.Instance->OnDestroy();
 					if (nsc.DestroyScript)
 						nsc.DestroyScript(&nsc);
 					else
@@ -1115,6 +1138,7 @@ namespace Lux {
 				scriptEngine.DestroyInstance(entityID, m_ScriptStorage);
 			}
 			m_ScriptInstances.clear();
+			scriptEngine.ReleaseInstances();
 			m_PendingScriptCreates.clear();
 			AudioScriptBindings::Reset();
 			ScriptGlue::ResetInput();
@@ -1165,24 +1189,12 @@ namespace Lux {
 					state.PlayMode = play;
 				}
 
-				// An animation graph chooses the clip: its current state's, with that state's speed and loop.
+				// An animation graph chooses what plays: each layer's current state.
 				Ref<AnimationGraph> graph = component.Graph ? AssetManager::GetAsset<AnimationGraph>(component.Graph) : nullptr;
 				if (component.Graph && (!graph || graph->States.empty()))
 					continue;
 				if (graph)
 					SyncAnimatorGraph(state, graph, component.StartTime);
-				AssetHandle clipHandle = graph ? state.GraphClip : component.Clip;
-				Ref<Animation> clip = AssetManager::GetAsset<Animation>(clipHandle);
-				static thread_local std::unordered_set<AssetHandle> reported;
-				if (reported.insert(clipHandle).second)
-				{
-					if (clip)
-						LUX_CORE_INFO("Animation: playing clip '{}': {} tracks, {:.2f} s", clip->GetName(), clip->GetTracks().size(), clip->GetDuration());
-					else
-						LUX_CORE_WARN("Animation: clip {} could not be loaded", static_cast<uint64_t>(clipHandle));
-				}
-				if (!clip)
-					continue;
 
 				// Releasing the transport returns both playback and the held time to authored settings.
 				if (!play && !state.PreviewOverride)
@@ -1192,33 +1204,89 @@ namespace Lux {
 						state.Time = component.StartTime;
 				}
 
-				// One graph transition per update; the fade runs inside the animator.
+				// One graph transition per layer and update; the fades run inside the animator.
 				if (graph && !paused && ts > 0.0f && state.Playing)
 				{
-					const float normalized = clip->GetDuration() > 0.0f ? state.Time / clip->GetDuration() : 0.0f;
-					const AnimationGraphStep step = UpdateGraph(*graph, state.Graph, normalized);
-					if (step.Transitioned)
+					std::vector<AnimationPlayhead> playheads;
+					const auto playhead = [](const AnimatorTrack& track)
 					{
-						StartCrossFade(state, state.GraphClip, step.FadeSeconds);
-						state.GraphClip = graph->States[step.State].Clip;
-						LUX_CORE_INFO("Animation: graph state '{}'", graph->States[step.State].Name);
-						clipHandle = state.GraphClip;
-						clip = AssetManager::GetAsset<Animation>(clipHandle);
-						if (!clip)
-							continue;
+						return AnimationPlayhead{ track.Duration > 0.0f ? track.Time / track.Duration : 0.0f, track.Wrapped };
+					};
+					playheads.push_back(playhead(state));
+					for (const AnimatorTrack& layer : state.Layers)
+						playheads.push_back(playhead(layer));
+
+					std::vector<AnimationGraphStep> steps;
+					UpdateGraph(*graph, state.Graph, playheads, steps);
+					if (steps[0].Transitioned)
+					{
+						StartCrossFade(state, steps[0].FadeSeconds);
+						LUX_CORE_INFO("Animation: graph state '{}'", graph->States[steps[0].State].Name);
+					}
+					for (size_t i = 1; i < steps.size() && i <= state.Layers.size(); i++)
+					{
+						if (steps[i].Transitioned)
+							StartCrossFade(state.Layers[i - 1], steps[i].FadeSeconds);
 					}
 				}
 
+				const auto loadMotion = [](const std::vector<std::pair<AssetHandle, float>>& clips)
+				{
+					AnimationMotion motion;
+					for (const auto& [handle, weight] : clips)
+					{
+						Ref<Animation> clip = AssetManager::GetAsset<Animation>(handle);
+						static thread_local std::unordered_set<AssetHandle> reported;
+						if (reported.insert(handle).second)
+						{
+							if (clip)
+								LUX_CORE_INFO("Animation: playing clip '{}': {} tracks, {:.2f} s", clip->GetName(), clip->GetTracks().size(), clip->GetDuration());
+							else
+								LUX_CORE_WARN("Animation: clip {} could not be loaded", static_cast<uint64_t>(handle));
+						}
+						if (clip)
+							motion.push_back({ clip, weight });
+					}
+					return motion;
+				};
+
 				AnimatorSettings settings;
-				settings.Speed = component.Speed * (graph ? graph->States[state.Graph.CurrentState].Speed : 1.0f);
-				settings.Loop = graph ? graph->States[state.Graph.CurrentState].Loop : component.Loop;
+				settings.Speed = component.Speed;
+				settings.Loop = component.Loop;
+				AnimationMotion motion;
+				std::vector<AnimatorLayerInput> layers;
+				if (graph)
+				{
+					const AnimationGraphState& current = graph->States[state.Graph.CurrentState];
+					motion = loadMotion(GetStateClips(current, state.Graph.Values));
+					settings.Speed *= current.Speed;
+					settings.Loop = current.Loop;
+					for (size_t i = 0; i < graph->Layers.size(); i++)
+					{
+						const AnimationGraphLayer& layer = graph->Layers[i];
+						const AnimationGraphState& layerState = layer.States[state.Graph.LayerStates[i]];
+						AnimatorLayerInput input;
+						input.Motion = loadMotion(GetStateClips(layerState, state.Graph.Values));
+						input.Speed = component.Speed * layerState.Speed;
+						input.Loop = layerState.Loop;
+						input.Additive = layer.Additive;
+						input.Weight = layer.WeightIndex < state.Graph.Values.size() ? state.Graph.Values[layer.WeightIndex] : layer.Weight;
+						input.Mask = MakeBoneMask(*skeleton, layer.Bones);
+						layers.push_back(std::move(input));
+					}
+				}
+				else
+				{
+					motion = loadMotion({ { component.Clip, 1.0f } });
+					if (motion.empty())
+						continue;
+				}
 				if (!play && state.PreviewOverride && !state.Playing)
 					settings.Loop = false; // The scrubber can hold the exact last key of a looping clip.
-				if (component.RootMotion)
-					settings.RootBone = component.RootBone.empty() ? FindRootMotionBone(*skeleton, *clip) : skeleton->GetBoneIndex(component.RootBone);
-				Ref<Animation> fadeFrom = state.FadeFromClip ? AssetManager::GetAsset<Animation>(state.FadeFromClip) : nullptr;
+				if (component.RootMotion && !motion.empty())
+					settings.RootBone = component.RootBone.empty() ? FindRootMotionBone(*skeleton, *motion.front().Clip) : skeleton->GetBoneIndex(component.RootBone);
 
-				const glm::vec3 travel = AdvanceAnimator(state, settings, *skeleton, *clip, clipHandle, fadeFrom.Raw(), paused ? 0.0f : ts);
+				const glm::vec3 travel = AdvanceAnimator(state, settings, *skeleton, motion, paused ? 0.0f : ts, layers);
 				if (onEvent)
 				{
 					for (const FiredAnimationEvent& event : state.FiredEvents)
@@ -1306,12 +1374,17 @@ namespace Lux {
 
 				m_Registry.view<NativeScriptComponent>().each([=](auto entity, auto& nsc)
 					{
+						if (!nsc.Enabled || IsInactive(entity))
+							return;
 						if (!nsc.Instance)
 						{
-							if (!nsc.InstantiateScript)
+							const auto named = GetNativeScripts().find(nsc.ScriptName);
+							const auto instantiate = nsc.InstantiateScript ? nsc.InstantiateScript
+								: named != GetNativeScripts().end() ? named->second : nullptr;
+							if (!instantiate)
 								return;
 
-							nsc.Instance = nsc.InstantiateScript();
+							nsc.Instance = instantiate();
 							if (!nsc.Instance)
 								return;
 
@@ -1502,12 +1575,15 @@ namespace Lux {
 			if (solid(e))
 			{
 				const auto& box = m_Registry.get<BoxColliderComponent>(e);
-				add(e, Particles::Collider::Box(world(e), box.Offset, box.HalfSize), kMax);
+				if (box.Enabled)
+					add(e, Particles::Collider::Box(world(e), box.Offset, box.HalfSize), kMax);
 			}
 		for (auto e : m_Registry.view<SphereColliderComponent>())
 			if (solid(e))
 			{
 				const auto& sphere = m_Registry.get<SphereColliderComponent>(e);
+				if (!sphere.Enabled)
+					continue;
 				const glm::mat4 transform = world(e);
 				const float scale = std::max({ glm::length(glm::vec3(transform[0])), glm::length(glm::vec3(transform[1])), glm::length(glm::vec3(transform[2])) });
 				Particles::Collider collider = Particles::Collider::Capsule(transform, sphere.Offset, sphere.Radius, 0.0f);
@@ -1518,7 +1594,8 @@ namespace Lux {
 			if (solid(e))
 			{
 				const auto& capsule = m_Registry.get<CapsuleColliderComponent>(e);
-				add(e, Particles::Collider::Capsule(world(e), capsule.Offset, capsule.Radius, capsule.HalfHeight), kMax);
+				if (capsule.Enabled)
+					add(e, Particles::Collider::Capsule(world(e), capsule.Offset, capsule.Radius, capsule.HalfHeight), kMax);
 			}
 		m_ParticleColliders3D = static_cast<uint32_t>(colliders->size());
 
@@ -1527,7 +1604,7 @@ namespace Lux {
 		for (auto e : m_Registry.view<BoxCollider2DComponent>())
 		{
 			const auto& box = m_Registry.get<BoxCollider2DComponent>(e);
-			if (IsInactive(e) || box.IsTrigger || colliders->size() >= limit2D)
+			if (IsInactive(e) || !box.Enabled || box.IsTrigger || colliders->size() >= limit2D)
 				continue;
 			const glm::mat4 transform = world(e);
 			Particles::Collider collider = Particles::Collider::Box(transform, glm::vec3(0.0f), glm::vec3(box.Size, 1.0f));
@@ -1538,7 +1615,7 @@ namespace Lux {
 		for (auto e : m_Registry.view<CircleCollider2DComponent>())
 		{
 			const auto& circle = m_Registry.get<CircleCollider2DComponent>(e);
-			if (IsInactive(e) || circle.IsTrigger || colliders->size() >= limit2D)
+			if (IsInactive(e) || !circle.Enabled || circle.IsTrigger || colliders->size() >= limit2D)
 				continue;
 			const glm::mat4 transform = world(e);
 			Particles::Collider collider = Particles::Collider::Capsule(transform, glm::vec3(0.0f), 1.0f, 0.0f);
@@ -1731,11 +1808,11 @@ namespace Lux {
 	Entity Scene::DuplicateEntity(Entity entity)
 	{
 		using DuplicateComponents =
-			ComponentGroup<TransformComponent, SpriteRendererComponent, SpriteAnimatorComponent, PolygonCollider2DComponent, CapsuleCollider2DComponent, EdgeCollider2DComponent, Joint2DComponent, TilemapComponent, CircleRendererComponent, CameraComponent, ScriptComponent,
+			ComponentGroup<TransformComponent, SpriteRendererComponent, SpriteAnimatorComponent, PolygonCollider2DComponent, CapsuleCollider2DComponent, EdgeCollider2DComponent, Joint2DComponent, JointComponent, TilemapComponent, TerrainComponent, CircleRendererComponent, CameraComponent, ScriptComponent,
 			NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 			RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 			MeshComponent, MeshTagComponent, PrefabComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent,
+			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent,
 			AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent,
 			FolderComponent>;
 
@@ -1779,6 +1856,22 @@ namespace Lux {
 		return root;
 	}
 
+	Entity Scene::DuplicateRuntimeEntity(Entity entity)
+	{
+		const bool live = m_IsRunning || m_PhysicsScene;
+		m_SpawningPrefab = live;
+		Entity copy = DuplicateEntity(entity);
+		if (copy && entity.GetParent())
+		{
+			copy.SetParent(entity.GetParent());
+			SortEntities();
+		}
+		m_SpawningPrefab = false;
+		if (live && copy)
+			StartSpawnedHierarchy(copy);
+		return copy;
+	}
+
 	Entity Scene::Instantiate(Ref<Prefab> prefab, const glm::vec3* translation, const glm::vec3* rotation, const glm::vec3* scale)
 	{
 		return InstantiateChild(prefab, {}, translation, rotation, scale);
@@ -1805,11 +1898,11 @@ namespace Lux {
 	}
 
 	using PrefabInstantiationComponents =
-		ComponentGroup<TransformComponent, SpriteRendererComponent, SpriteAnimatorComponent, PolygonCollider2DComponent, CapsuleCollider2DComponent, EdgeCollider2DComponent, Joint2DComponent, TilemapComponent, CircleRendererComponent, CameraComponent, ScriptComponent,
+		ComponentGroup<TransformComponent, SpriteRendererComponent, SpriteAnimatorComponent, PolygonCollider2DComponent, CapsuleCollider2DComponent, EdgeCollider2DComponent, Joint2DComponent, JointComponent, TilemapComponent, TerrainComponent, CircleRendererComponent, CameraComponent, ScriptComponent,
 		NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 		RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 		MeshComponent, MeshTagComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent,
+		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent,
 		AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent, FolderComponent>;
 
 	Entity Scene::ClonePrefabEntity(Entity source, UUID uuid)
@@ -1903,6 +1996,17 @@ namespace Lux {
 					joint.ConnectedEntity = 0;
 				}
 			}
+			if (destination && destination.HasComponent<JointComponent>())
+			{
+				auto& joint = destination.GetComponent<JointComponent>();
+				if (const auto it = entityMap.find(joint.ConnectedEntity); it != entityMap.end())
+					joint.ConnectedEntity = it->second;
+				else if (clearExternal && joint.ConnectedEntity != 0)
+				{
+					LUX_CORE_WARN_TAG("Physics", "Joint on cloned entity {} was connected outside the prefab hierarchy; it is joined to the world now", static_cast<uint64_t>(destinationID));
+					joint.ConnectedEntity = 0;
+				}
+			}
 			if (!destination || !destination.HasComponent<AudioListenerComponent>())
 				continue;
 			auto& listener = destination.GetComponent<AudioListenerComponent>();
@@ -1990,11 +2094,11 @@ namespace Lux {
 		// are deliberately excluded so the link and hierarchy survive a revert/apply). Reconcile,
 		// not copy: destination-only components are removed so it matches source exactly.
 		using PrefabSyncComponents =
-			ComponentGroup<TransformComponent, SpriteRendererComponent, SpriteAnimatorComponent, PolygonCollider2DComponent, CapsuleCollider2DComponent, EdgeCollider2DComponent, Joint2DComponent, TilemapComponent, CircleRendererComponent, CameraComponent, ScriptComponent,
+			ComponentGroup<TransformComponent, SpriteRendererComponent, SpriteAnimatorComponent, PolygonCollider2DComponent, CapsuleCollider2DComponent, EdgeCollider2DComponent, Joint2DComponent, JointComponent, TilemapComponent, TerrainComponent, CircleRendererComponent, CameraComponent, ScriptComponent,
 			NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 			RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 			MeshComponent, MeshTagComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent,
+			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent,
 			AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent, FolderComponent>;
 
 		ReconcileComponents(PrefabSyncComponents{}, destination, source);
@@ -2768,6 +2872,8 @@ namespace Lux {
 		{
 			Entity entity{ handle, this };
 			const auto& collider = entity.GetComponent<MeshColliderComponent>();
+			if (!collider.Enabled)
+				continue;
 			if (collider.AcousticMotion == AcousticGeometryMode::Disabled)
 				continue;
 			AudioGeometryInput input;
@@ -2986,6 +3092,14 @@ namespace Lux {
 	// Same rules as OnUpdate.
 	void Scene::InvokeCollisionHook(UUID entityID, UUID other, const char* method)
 	{
+		if (Entity native = TryGetEntityWithUUID(entityID); native && native.HasComponent<NativeScriptComponent>() && !IsInactive(native))
+		{
+			const auto& nsc = native.GetComponent<NativeScriptComponent>();
+			if (nsc.Enabled && nsc.Instance)
+				nsc.Instance->Invoke(std::string_view(method) == "OnCollisionBeginInternal" ? "OnCollisionBegin"
+					: std::string_view(method) == "OnCollisionEndInternal" ? "OnCollisionEnd" : method);
+		}
+
 		const auto instance = m_ScriptInstances.find(entityID);
 		Entity entity = instance != m_ScriptInstances.end() ? TryGetEntityWithUUID(entityID) : Entity{};
 		if (!entity || !entity.HasComponent<ScriptComponent>() || m_PendingScriptCreates.contains(entityID))
@@ -3037,7 +3151,17 @@ namespace Lux {
 			AudioEventRef sound;
 			sound.Sound = event.Sound;
 			if (sound.IsValid())
-				m_PhysicsAudio.OneShot(entity.GetUUID(), sound, glm::vec3(GetWorldSpaceTransformMatrix(entity)[3]));
+			{
+				const bool started = m_PhysicsAudio.OneShot(entity.GetUUID(), sound, glm::vec3(GetWorldSpaceTransformMatrix(entity)[3]));
+				static thread_local std::unordered_set<std::string> heard; // one line per event name and outcome
+				if (heard.insert(event.Name + (started ? "+" : "-")).second)
+				{
+					if (started)
+						LUX_CORE_INFO("Animation: event '{}' started its sound", event.Name);
+					else
+						LUX_CORE_WARN("Animation: event '{}' could not start its sound {}", event.Name, static_cast<uint64_t>(event.Sound));
+				}
+			}
 		}
 
 		// Same rules as the collision hooks: an enabled, active, already created script.
@@ -3093,7 +3217,8 @@ namespace Lux {
 				if (!sprite.Enabled || IsInactive(entity))
 					continue;
 				Ref<Texture2D> texture = AssetManager::GetAsset<Texture2D>(sprite.Texture);
-				const glm::mat4 worldTransform = GetWorldSpaceTransformMatrix(Entity{ entity, this });
+				glm::mat4 worldTransform = GetWorldSpaceTransformMatrix(Entity{ entity, this });
+				worldTransform = glm::scale(worldTransform, glm::vec3(sprite.FlipX ? -1.0f : 1.0f, sprite.FlipY ? -1.0f : 1.0f, 1.0f));
 				if (texture)
 					m_Renderer2D->DrawQuad(worldTransform, texture, sprite.TilingFactor, sprite.Color);
 				else
@@ -3123,7 +3248,7 @@ namespace Lux {
 				Ref<Font> font = Font::GetFontAssetForTextComponent(text);
 				if (font)
 				{
-					m_Renderer2D->DrawString(text.TextString, font, GetWorldSpaceTransformMatrix(Entity{ entity, this }), text.MaxWidth, text.Color, text.LineSpacing, text.Kerning);
+					m_Renderer2D->DrawString(Localization::Translate(text.TextString), font, GetWorldSpaceTransformMatrix(Entity{ entity, this }), text.MaxWidth, text.Color, text.LineSpacing, text.Kerning);
 				}
 			}
 		}
@@ -3556,6 +3681,34 @@ namespace Lux {
 		syncItems.clear();
 		skinPalettes.clear();
 
+		// Terrain chunks are static meshes without entities of their own.
+		for (auto e : m_Registry.view<const TransformComponent, const TerrainComponent, const IDComponent>())
+		{
+			const AssetHandle handle = m_Registry.get<TerrainComponent>(e).Terrain;
+			if (!handle || AssetManager::GetAssetType(handle) != AssetType::Terrain)
+				continue;
+			Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(handle);
+			if (!terrain)
+				continue;
+			terrain->UpdateRenderData();
+
+			const Entity entity{ e, const_cast<Scene*>(this) };
+			StaticMeshSyncInputs inputs;
+			inputs.ComponentMaterialTable = &terrain->GetMaterialTable();
+			inputs.WorldTransform = GetWorldSpaceTransformMatrix(entity);
+			inputs.Visible = !IsInactive(e);
+			const UUID id = m_Registry.get<IDComponent>(e).ID;
+			const std::vector<AssetHandle>& chunks = terrain->GetChunkMeshes();
+			for (size_t chunk = 0; chunk < chunks.size(); chunk++)
+			{
+				const uint64_t chunkID = (uint64_t)id ^ (0x9E3779B97F4A7C15ull * (chunk + 1));
+				m_TerrainChunkOwners[chunkID] = id;
+				inputs.StaticMeshHandle = chunks[chunk];
+				renderScene->SyncStaticMesh(chunkID, inputs);
+			}
+		}
+		SyncProbesAndDecals(*renderScene);
+
 		renderScene->EndSync();
 		return renderScene;
 	}
@@ -3694,6 +3847,51 @@ namespace Lux {
 				renderer->SubmitPhysicsStaticDebugMesh(staticMesh, meshSource, transform, false);
 			}
 		}
+	}
+
+	void Scene::SyncProbesAndDecals(::Lux::RenderScene& renderScene) const
+	{
+		std::vector<SceneReflectionProbe> probes;
+		for (auto entity : m_Registry.view<const TransformComponent, const ReflectionProbeComponent>())
+		{
+			const auto& probe = m_Registry.get<ReflectionProbeComponent>(entity);
+			if (!probe.Enabled || !probe.BakedEnvironment || IsInactive(entity))
+				continue;
+			Ref<Environment> environment = AssetManager::GetAsset<Environment>(probe.BakedEnvironment);
+			if (!environment)
+				continue;
+
+			const glm::mat4 world = GetWorldSpaceTransformMatrix(Entity{ entity, const_cast<Scene*>(this) });
+			probes.push_back(MakeReflectionProbe(world, probe.Size, probe.BlendDistance, probe.Intensity, environment));
+		}
+		renderScene.SetReflectionProbes(std::move(probes));
+
+		std::vector<SceneDecal> decals;
+		for (auto entity : m_Registry.view<const TransformComponent, const DecalComponent>())
+		{
+			const auto& decal = m_Registry.get<DecalComponent>(entity);
+			if (!decal.Enabled || !decal.Material || decal.Opacity <= 0.0f || IsInactive(entity))
+				continue;
+			const glm::mat4 world = GetWorldSpaceTransformMatrix(Entity{ entity, const_cast<Scene*>(this) });
+			decals.push_back(MakeDecal(world, decal.Size, decal.Opacity, decal.NormalStrength, decal.AffectSurface, decal.AngleLimit, decal.SortOrder, decal.Material));
+		}
+		renderScene.SetDecals(std::move(decals));
+	}
+
+	void Scene::RenderProbeView(Ref<SceneRenderer> renderer, const SceneRendererCamera& camera)
+	{
+		if (!renderer || !renderer->IsReady())
+			return;
+
+		FrameRenderPacket packet;
+		packet.Camera = camera;
+		RefreshInactiveEntities();
+		packet.Lights = CollectLightEnvironment();
+		packet.SkyEnvironment = CollectEnvironment(packet.EnvironmentIntensity, packet.EnvironmentLod, packet.EnvironmentRotation);
+		packet.PostProcess = m_PostProcessSettings;
+		packet.Meshes = SyncRenderSceneMirror(m_ProbeRenderScene, nullptr);
+		packet.Valid = true;
+		SubmitRenderPacket(renderer, packet);
 	}
 
 	void Scene::Render3D(const EditorCamera& camera, Ref<SceneRenderer> renderer,
@@ -3925,7 +4123,11 @@ namespace Lux {
 		input.Typed = std::move(m_UITyped);
 		m_UITyped.clear();
 		input.DeltaTime = static_cast<float>(ts);
-		if (m_UIKeyboard)
+		// A rebind screen is listening: what it waits for must not also click or move the focus.
+		const bool rebinding = InputActions::IsCapturing();
+		if (rebinding)
+			input.Mouse.Present = false;
+		if (m_UIKeyboard && !rebinding)
 		{
 			input.Edit = UI::ReadEditKeys(input.DeltaTime, m_UIKeyHeld);
 			input.Navigate = UI::ReadNavigation(input.DeltaTime, m_UINavHeld);
@@ -4017,14 +4219,11 @@ namespace Lux {
 					item.Texture = AssetManager::GetAsset<Texture2D>(sheet->Texture);
 					item.TilingFactor = 1.0f;
 					if (item.Texture)
-						sheet->GetFrameUV(frame, glm::ivec2(item.Texture->GetSize()), item.UV0, item.UV1);
-					const glm::vec2 size = sheet->GetFrameWorldSize(frame);
-					const glm::vec2 pivot = sheet->Frames[frame].Pivot;
-					item.Transform = item.Transform * glm::translate(glm::mat4(1.0f), glm::vec3((0.5f - pivot.x) * size.x, (0.5f - pivot.y) * size.y, 0.0f))
-						* glm::scale(glm::mat4(1.0f), glm::vec3(size, 1.0f));
+						sheet->GetFrameUV(frame, glm::ivec2(item.Texture->GetSourceSize()), item.UV0, item.UV1);
 				}
 				else
 					item.Texture = AssetManager::GetAsset<Texture2D>(sprite.Texture);
+				item.Transform = GetSpriteQuadTransform(item.Transform, sprite);
 				item.Type = item.Texture ? Draw2DItem::Kind::TexturedQuad : Draw2DItem::Kind::Quad;
 				item.PointFilter = sprite.PointFilter;
 				const float depth = depthOf(item.Transform);
@@ -4045,7 +4244,7 @@ namespace Lux {
 				if (!tileSet)
 					continue;
 				const Ref<Texture2D> texture = AssetManager::GetAsset<Texture2D>(tileSet->Texture);
-				const glm::ivec2 textureSize = texture ? glm::ivec2(texture->GetSize()) : glm::ivec2(0);
+				const glm::ivec2 textureSize = texture ? glm::ivec2(texture->GetSourceSize()) : glm::ivec2(0);
 
 				const glm::mat4 world = GetWorldSpaceTransformMatrix(Entity{ entity, this });
 				Tilemap::CellRect view2D;
@@ -4182,7 +4381,7 @@ namespace Lux {
 				item.Transform = GetWorldSpaceTransformMatrix(Entity{ entity, const_cast<Scene*>(this) });
 				item.Color = text.Color;
 				item.FontAsset = font;
-				item.Text = text.TextString;
+				item.Text = Localization::Translate(text.TextString);
 				item.MaxWidth = text.MaxWidth;
 				item.LineSpacing = text.LineSpacing;
 				item.Kerning = text.Kerning;
@@ -4221,7 +4420,10 @@ namespace Lux {
 				continue;
 			const Entity owner{ entity, this };
 			const auto found = m_ParticleStates.find(owner.GetUUID());
-			if (found == m_ParticleStates.end() || found->second.Count() == 0)
+			if (found == m_ParticleStates.end())
+				continue;
+			// An empty GPU mesh system stays submitted: dropping its mesh would rebuild the path tracer's BLASes at each burst.
+			if (found->second.Count() == 0 && !(found->second.GPU && particles.Settings.Mode == Particles::RenderMode::Mesh))
 				continue;
 
 			SceneRendererParticleBatch batch;
@@ -4278,12 +4480,31 @@ namespace Lux {
 			const auto& text = entity.GetComponent<TextComponent>();
 			return key(text.SortingLayer, text.OrderInLayer);
 		}
+		if (entity.HasComponent<TilemapComponent>())
+		{
+			const auto& tilemap = entity.GetComponent<TilemapComponent>();
+			return key(tilemap.SortingLayer, tilemap.OrderInLayer);
+		}
 		if (entity.HasComponent<ParticleSystemComponent>())
 		{
 			const auto& particles = entity.GetComponent<ParticleSystemComponent>();
 			return key(particles.SortingLayer, particles.OrderInLayer);
 		}
 		return 0;
+	}
+
+	glm::mat4 Scene::GetSpriteQuadTransform(const glm::mat4& world, const SpriteRendererComponent& sprite)
+	{
+		// Mirrored about the entity's origin, which is the frame's pivot.
+		glm::mat4 quad = glm::scale(world, glm::vec3(sprite.FlipX ? -1.0f : 1.0f, sprite.FlipY ? -1.0f : 1.0f, 1.0f));
+		if (const Ref<SpriteSheet> sheet = sprite.Sheet ? AssetManager::GetAsset<SpriteSheet>(sprite.Sheet) : nullptr; sheet && !sheet->Frames.empty())
+		{
+			const uint32_t frame = static_cast<uint32_t>(std::clamp<int32_t>(sprite.SpriteIndex, 0, static_cast<int32_t>(sheet->Frames.size()) - 1));
+			const glm::vec2 size = sheet->GetFrameWorldSize(frame);
+			const glm::vec2 pivot = sheet->Frames[frame].Pivot;
+			quad = glm::scale(glm::translate(quad, glm::vec3((0.5f - pivot.x) * size.x, (0.5f - pivot.y) * size.y, 0.0f)), glm::vec3(size, 1.0f));
+		}
+		return quad;
 	}
 
 	void Scene::SubmitRenderPacket(Ref<SceneRenderer> renderer, const FrameRenderPacket& packet) const
@@ -4706,6 +4927,36 @@ namespace Lux {
 		Render3DRuntime(renderer);
 	}
 
+	bool Scene::CanUpdateOnSimulationThread() const
+	{
+		const Ref<Project> project = Project::GetActive();
+		return project && project->GetConfig().EnableSimulationThread && !m_IsPaused && m_Clock.FrameCount > 0
+			&& Application::Get().GetSpecification().CoreThreadingPolicy == ThreadingPolicy::MultiThreaded;
+	}
+
+	std::function<void()> Scene::PrepareRenderEditor(Ref<SceneRenderer> renderer, const EditorCamera& camera, const std::function<bool(Entity)>& isSelected)
+	{
+		AdvanceAnimators(m_Registry, 0.0f, false, true, true);
+		if (!renderer || !renderer->IsReady())
+			return {};
+
+		auto packet = std::make_shared<FrameRenderPacket>();
+		BuildRenderPacketEditor(*packet, camera, renderer, isSelected);
+		return [this, renderer, packet]() { SubmitRenderPacket(renderer, *packet); };
+	}
+
+	std::function<void()> Scene::PrepareRenderRuntime(Ref<SceneRenderer> renderer)
+	{
+		AdvanceAnimators(m_Registry, 0.0f, true, true, true);
+		if (!renderer || !renderer->IsReady())
+			return {};
+
+		auto packet = std::make_shared<FrameRenderPacket>();
+		if (!BuildRenderPacketRuntime(*packet, renderer))
+			return {};
+		return [this, renderer, packet]() { SubmitRenderPacket(renderer, *packet); };
+	}
+
 	std::unordered_set<AssetHandle> Scene::GetAssetList()
 	{
 		std::unordered_set<AssetHandle> assets;
@@ -4807,6 +5058,23 @@ namespace Lux {
 		for (auto entity : prefabView)
 			addIfValid(prefabView.get<PrefabComponent>(entity).PrefabID);
 
+		// A terrain ships with its layer textures.
+		for (auto entity : m_Registry.view<TerrainComponent>())
+		{
+			const AssetHandle handle = m_Registry.get<TerrainComponent>(entity).Terrain;
+			addIfValid(handle);
+			if (!handle || AssetManager::GetAssetType(handle) != AssetType::Terrain)
+				continue;
+			if (Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(handle))
+			{
+				for (const TerrainLayer& layer : terrain->GetLayers())
+				{
+					addIfValid(layer.Albedo);
+					addIfValid(layer.Normal);
+				}
+			}
+		}
+
 		for (auto entity : m_Registry.view<TilemapComponent>())
 			addSheetDependencies(m_Registry.get<TilemapComponent>(entity).TileSet);
 
@@ -4880,8 +5148,8 @@ namespace Lux {
 			{
 				if (Ref<AnimationGraph> graph = AssetManager::GetAsset<AnimationGraph>(skeleton.Graph))
 				{
-					for (const AnimationGraphState& state : graph->States)
-						addClip(state.Clip);
+					for (const AssetHandle clip : GetGraphClips(*graph))
+						addClip(clip);
 				}
 			}
 		}
@@ -4893,6 +5161,14 @@ namespace Lux {
 		auto skyLightView = m_Registry.view<SkyLightComponent>();
 		for (auto entity : skyLightView)
 			addIfValid(skyLightView.get<SkyLightComponent>(entity).SceneEnvironment);
+
+		auto probeView = m_Registry.view<ReflectionProbeComponent>();
+		for (auto entity : probeView)
+			addIfValid(probeView.get<ReflectionProbeComponent>(entity).BakedEnvironment);
+
+		auto decalView = m_Registry.view<DecalComponent>();
+		for (auto entity : decalView)
+			addMaterialDependencies(decalView.get<DecalComponent>(entity).Material);
 
 		// Assets script fields hold (a Prefab to spawn, a Material to swap), arrays included. A Scene field
 		// names a level to load, which ships as a scene of its own.
@@ -4985,6 +5261,11 @@ namespace Lux {
 	}
 
 	template<>
+	void Scene::OnComponentAdded<TerrainComponent>(Entity entity, TerrainComponent& component)
+	{
+	}
+
+	template<>
 	void Scene::OnComponentAdded<CircleRendererComponent>(Entity entity, CircleRendererComponent& component)
 	{
 
@@ -5026,6 +5307,11 @@ namespace Lux {
 
 	template<>
 	void Scene::OnComponentAdded<EdgeCollider2DComponent>(Entity entity, EdgeCollider2DComponent& component)
+	{
+	}
+
+	template<>
+	void Scene::OnComponentAdded<JointComponent>(Entity entity, JointComponent& component)
 	{
 	}
 
@@ -5210,6 +5496,16 @@ namespace Lux {
 
 	template<>
 	void Scene::OnComponentAdded<AreaLightComponent>(Entity entity, AreaLightComponent& component)
+	{
+	}
+
+	template<>
+	void Scene::OnComponentAdded<ReflectionProbeComponent>(Entity entity, ReflectionProbeComponent& component)
+	{
+	}
+
+	template<>
+	void Scene::OnComponentAdded<DecalComponent>(Entity entity, DecalComponent& component)
 	{
 	}
 

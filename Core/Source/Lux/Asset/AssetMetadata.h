@@ -25,6 +25,40 @@ namespace Lux
 		VirtualPages
 	};
 
+	enum class TextureImportCompression : uint8_t
+	{
+		Auto,  // material textures are compressed in exported games, nothing is in the editor
+		None,
+		BC7,
+		BC5    // two channels, for tangent-space normal maps
+	};
+
+	enum class TextureImportColorSpace : uint8_t
+	{
+		Auto,  // the material slot decides
+		SRGB,
+		Linear
+	};
+
+	struct TextureImportOptions
+	{
+		TextureImportCompression Compression = TextureImportCompression::Auto;
+		TextureImportColorSpace ColorSpace = TextureImportColorSpace::Auto;
+		bool PointFilter = false; // sprites and UI
+		uint32_t MaxSize = 0;     // longest side in texels, 0 = the source's
+
+		bool operator==(const TextureImportOptions&) const = default;
+	};
+
+	// Static meshes only.
+	struct MeshImportOptions
+	{
+		float Scale = 1.0f;
+		bool ZUp = false; // the source's up axis is +Z
+
+		bool operator==(const MeshImportOptions&) const = default;
+	};
+
 	struct AssetMetadata
 	{
 		AssetHandle Handle = 0;
@@ -35,6 +69,8 @@ namespace Lux
 		bool IsDataLoaded = false;
 		bool GenerateLightmapUVs = false;
 		TextureResidency Residency = TextureResidency::Resident;
+		TextureImportOptions TextureImport;
+		MeshImportOptions MeshImport;
 
 		bool IsValid() const { return Handle != 0; }
 		operator bool() const { return IsValid(); }

@@ -101,6 +101,20 @@ namespace Lux
 			set => InternalCalls.SpriteRendererComponent_SetSpriteIndex(Entity.ID, value);
 		}
 
+		/// <summary>Mirrors the image left to right about its pivot. Colliders are not affected.</summary>
+		public bool FlipX
+		{
+			get => InternalCalls.SpriteRendererComponent_GetFlipX(Entity.ID);
+			set => InternalCalls.SpriteRendererComponent_SetFlipX(Entity.ID, value);
+		}
+
+		/// <summary>Mirrors the image top to bottom about its pivot. Colliders are not affected.</summary>
+		public bool FlipY
+		{
+			get => InternalCalls.SpriteRendererComponent_GetFlipY(Entity.ID);
+			set => InternalCalls.SpriteRendererComponent_SetFlipY(Entity.ID, value);
+		}
+
 		/// <summary>The sorting layer's name, as listed in Project Settings > 2D. Setting a name the project does not have logs a warning.</summary>
 		public string SortingLayer
 		{
@@ -255,6 +269,13 @@ namespace Lux
 			set { InternalCalls.ParticleSystemComponent_SetStartColor(Entity.ID, &value); }
 		}
 
+		/// <summary>Seconds of its path drawn behind each particle, narrowing to the tail; 0 is no trail, 10 the most. Billboard and sprite systems.</summary>
+		public float TrailLength
+		{
+			get => InternalCalls.ParticleSystemComponent_GetTrailLength(Entity.ID);
+			set => InternalCalls.ParticleSystemComponent_SetTrailLength(Entity.ID, value);
+		}
+
 		/// <summary>Part of the speed kept by a bounce, 0 to 1.</summary>
 		public float Bounce
 		{
@@ -338,7 +359,7 @@ namespace Lux
 	}
 
 	/// <summary>A camera the game can render from.</summary>
-	public unsafe class CameraComponent : Component
+	public unsafe partial class CameraComponent : Component
 	{
 		private enum Field { FieldOfView = 0, NearClip, FarClip, Orthographic, OrthographicSize }
 
@@ -381,7 +402,7 @@ namespace Lux
 	/// A 2D physics body (Box2D). Its shape comes from the entity's 2D colliders. The body exists only while the scene
 	/// runs; outside Play the runtime values read as zero.
 	/// </summary>
-	public unsafe class RigidBody2DComponent : Component
+	public unsafe partial class RigidBody2DComponent : Component
 	{
 		/// <summary>How a 2D body moves.</summary>
 		public enum BodyType { Static = 0, Dynamic, Kinematic }
@@ -550,7 +571,7 @@ namespace Lux
 	}
 
 	/// <summary>Draws text in the world with an MSDF font.</summary>
-	public unsafe class TextComponent : Component
+	public unsafe partial class TextComponent : Component
 	{
 		/// <summary>The text; <c>\n</c> starts a new line.</summary>
 		public string Text
@@ -591,11 +612,145 @@ namespace Lux
 	/// <summary>How <see cref="RigidBodyComponent.AddForce(Vector3, ForceMode, bool)"/> treats its vector.</summary>
 	public enum ForceMode { Force = 0, Impulse, VelocityChange, Acceleration }
 
+	/// <summary>How a <see cref="JointComponent"/> holds its two bodies.</summary>
+	public enum JointType
+	{
+		/// <summary>Keeps the bodies exactly as they are to each other.</summary>
+		Fixed = 0,
+		/// <summary>Turns around the axis through the anchor.</summary>
+		Hinge = 1,
+		/// <summary>Moves along the axis without turning.</summary>
+		Slider = 2,
+		/// <summary>Pulls the anchors toward a length, springily.</summary>
+		Spring = 3,
+		/// <summary>Keeps the anchors a length apart.</summary>
+		Distance = 4
+	}
+
+	/// <summary>
+	/// Joins this entity's 3D body to another body, or to the world. One of the two needs a dynamic Rigidbody.
+	/// Changes take effect at the next physics step.
+	/// </summary>
+	public unsafe class JointComponent : Component
+	{
+		/// <summary>The kind of joint.</summary>
+		public JointType Type
+		{
+			get => (JointType)(int)InternalCalls.Joint_GetScalar(Entity.ID, 0);
+			set => InternalCalls.Joint_SetScalar(Entity.ID, 0, (int)value);
+		}
+
+		/// <summary>The other entity, or null for the world.</summary>
+		public Entity? ConnectedEntity
+		{
+			get { ulong id = InternalCalls.Joint3D_GetConnected(Entity.ID); return id == 0 ? null : new Entity(id); }
+			set => InternalCalls.Joint3D_SetConnected(Entity.ID, value != null ? value.ID : 0);
+		}
+
+		/// <summary>Where the joint is, on this body, in its local space.</summary>
+		public Vector3 Anchor
+		{
+			get { Vector3 v; InternalCalls.Joint_GetVector(Entity.ID, 0, &v); return v; }
+			set { InternalCalls.Joint_SetVector(Entity.ID, 0, &value); }
+		}
+
+		/// <summary>Spring and Distance: the other end, on the connected body (local) or a world point.</summary>
+		public Vector3 ConnectedAnchor
+		{
+			get { Vector3 v; InternalCalls.Joint_GetVector(Entity.ID, 1, &v); return v; }
+			set { InternalCalls.Joint_SetVector(Entity.ID, 1, &value); }
+		}
+
+		/// <summary>Hinge and Slider: the axis in this body's local space.</summary>
+		public Vector3 Axis
+		{
+			get { Vector3 v; InternalCalls.Joint_GetVector(Entity.ID, 2, &v); return v; }
+			set { InternalCalls.Joint_SetVector(Entity.ID, 2, &value); }
+		}
+
+		/// <summary>Whether the two joined bodies still collide with each other.</summary>
+		public bool CollideConnected
+		{
+			get => InternalCalls.Joint_GetScalar(Entity.ID, 2) != 0.0f;
+			set => InternalCalls.Joint_SetScalar(Entity.ID, 2, value ? 1.0f : 0.0f);
+		}
+
+		/// <summary>Hinge and Slider: keep within the limits.</summary>
+		public bool EnableLimit
+		{
+			get => InternalCalls.Joint_GetScalar(Entity.ID, 3) != 0.0f;
+			set => InternalCalls.Joint_SetScalar(Entity.ID, 3, value ? 1.0f : 0.0f);
+		}
+
+		/// <summary>Degrees (Hinge) or meters (Slider) from the starting pose; 0 or less.</summary>
+		public float LowerLimit
+		{
+			get => InternalCalls.Joint_GetScalar(Entity.ID, 4);
+			set => InternalCalls.Joint_SetScalar(Entity.ID, 4, value);
+		}
+
+		/// <summary>Degrees (Hinge) or meters (Slider) from the starting pose; 0 or more.</summary>
+		public float UpperLimit
+		{
+			get => InternalCalls.Joint_GetScalar(Entity.ID, 5);
+			set => InternalCalls.Joint_SetScalar(Entity.ID, 5, value);
+		}
+
+		/// <summary>Hinge and Slider: drive at the motor speed.</summary>
+		public bool EnableMotor
+		{
+			get => InternalCalls.Joint_GetScalar(Entity.ID, 6) != 0.0f;
+			set => InternalCalls.Joint_SetScalar(Entity.ID, 6, value ? 1.0f : 0.0f);
+		}
+
+		/// <summary>Degrees (Hinge) or meters (Slider) per second.</summary>
+		public float MotorSpeed
+		{
+			get => InternalCalls.Joint_GetScalar(Entity.ID, 7);
+			set => InternalCalls.Joint_SetScalar(Entity.ID, 7, value);
+		}
+
+		/// <summary>The most the motor pushes with: N*m (Hinge) or N (Slider).</summary>
+		public float MaxMotorForce
+		{
+			get => InternalCalls.Joint_GetScalar(Entity.ID, 8);
+			set => InternalCalls.Joint_SetScalar(Entity.ID, 8, value);
+		}
+
+		/// <summary>Spring and Distance: use the length at the start.</summary>
+		public bool AutoLength
+		{
+			get => InternalCalls.Joint_GetScalar(Entity.ID, 9) != 0.0f;
+			set => InternalCalls.Joint_SetScalar(Entity.ID, 9, value ? 1.0f : 0.0f);
+		}
+
+		/// <summary>Spring and Distance: the length in meters, when AutoLength is off.</summary>
+		public float Length
+		{
+			get => InternalCalls.Joint_GetScalar(Entity.ID, 10);
+			set => InternalCalls.Joint_SetScalar(Entity.ID, 10, value);
+		}
+
+		/// <summary>Spring: N/m.</summary>
+		public float Stiffness
+		{
+			get => InternalCalls.Joint_GetScalar(Entity.ID, 11);
+			set => InternalCalls.Joint_SetScalar(Entity.ID, 11, value);
+		}
+
+		/// <summary>Spring: how fast it stops bouncing.</summary>
+		public float Damping
+		{
+			get => InternalCalls.Joint_GetScalar(Entity.ID, 12);
+			set => InternalCalls.Joint_SetScalar(Entity.ID, 12, value);
+		}
+	}
+
 	/// <summary>
 	/// A 3D physics body (Jolt). Its shape comes from the entity's colliders. The body exists only while the scene runs;
 	/// outside Play the values read as zero. Moving a body from a script works best in <c>OnFixedUpdate</c>.
 	/// </summary>
-	public unsafe class RigidBodyComponent : Component
+	public unsafe partial class RigidBodyComponent : Component
 	{
 		/// <summary>Velocity in meters per second.</summary>
 		public Vector3 LinearVelocity
@@ -665,7 +820,7 @@ namespace Lux
 	/// A character that walks on the world instead of being pushed around by it (a Jolt virtual character): it climbs steps
 	/// and slopes, rides moving platforms and stops at walls. It runs before each 3D physics step.
 	/// </summary>
-	public unsafe class CharacterControllerComponent : Component
+	public unsafe partial class CharacterControllerComponent : Component
 	{
 		/// <summary>Whether the character stands on something walkable.</summary>
 		public bool IsGrounded => InternalCalls.CharacterControllerComponent_IsGrounded(Entity.ID);
@@ -693,7 +848,7 @@ namespace Lux
 	}
 
 	/// <summary>A box shape for the entity's 3D rigid body or character.</summary>
-	public unsafe class BoxColliderComponent : Component
+	public unsafe partial class BoxColliderComponent : Component
 	{
 		/// <summary>Half the box's size on each axis.</summary>
 		public Vector3 HalfSize
@@ -711,7 +866,7 @@ namespace Lux
 	}
 
 	/// <summary>A sphere shape for the entity's 3D rigid body or character.</summary>
-	public unsafe class SphereColliderComponent : Component
+	public unsafe partial class SphereColliderComponent : Component
 	{
 		/// <summary>The radius.</summary>
 		public float Radius
@@ -729,7 +884,7 @@ namespace Lux
 	}
 
 	/// <summary>A capsule shape (along Y) for the entity's 3D rigid body or character.</summary>
-	public unsafe class CapsuleColliderComponent : Component
+	public unsafe partial class CapsuleColliderComponent : Component
 	{
 		/// <summary>The radius of the capsule's cylinder and caps.</summary>
 		public float Radius
@@ -782,7 +937,7 @@ namespace Lux
 	}
 
 	/// <summary>A collider shaped like a mesh; also acoustic geometry.</summary>
-	public unsafe class MeshColliderComponent : Component
+	public unsafe partial class MeshColliderComponent : Component
 	{
 		/// <summary>How the mesh takes part in ray-traced acoustics. Main thread only.</summary>
 		public AcousticGeometryMode AcousticMotion

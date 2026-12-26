@@ -42,12 +42,14 @@ namespace Lux {
 
 	class Entity;
 	struct FiredAnimationEvent;
+	struct SpriteRendererComponent;
 	class Framebuffer;
 	class Prefab;
 	class PhysicsScene2D;
 	class PhysicsScene;
 	class RenderScene;
 	class SceneRenderer;
+	struct SceneRendererCamera;
 	class AudioEventInstance;
 	class Mesh;
 	class StaticMesh;
@@ -288,6 +290,10 @@ namespace Lux {
 		void SetTargetFramebuffer(Ref<Framebuffer> framebuffer);
 
 		Entity DuplicateEntity(Entity entity);
+		// DuplicateEntity for a running scene: the copy keeps the source's parent and gets its physics and scripts.
+		Entity DuplicateRuntimeEntity(Entity entity);
+		// The mouse in the game view's pixels, origin at the top left; (-1, -1) outside it.
+		glm::vec2 GetViewMousePosition() const { return m_UIPointer.Present ? glm::vec2(m_UIPointer.Position.x, static_cast<float>(m_ViewportHeight) - m_UIPointer.Position.y) : glm::vec2(-1.0f); }
 		Entity Instantiate(Ref<Prefab> prefab, const glm::vec3* translation = nullptr, const glm::vec3* rotation = nullptr, const glm::vec3* scale = nullptr);
 		Entity InstantiateChild(Ref<Prefab> prefab, Entity parent, const glm::vec3* translation = nullptr, const glm::vec3* rotation = nullptr, const glm::vec3* scale = nullptr);
 		Entity InstantiatePrefab(Ref<Prefab> prefab);
@@ -354,6 +360,12 @@ namespace Lux {
 		Entity TryGetEntityWithUUID(UUID uuid) const;
 		Entity TryGetEntityWithTag(const std::string& tag);
 		glm::mat4 GetWorldSpaceTransformMatrix(Entity entity) const;
+		// The entity a terrain chunk's render ID belongs to (GPU picking); 0 when it is not one.
+		UUID FindTerrainChunkOwner(UUID renderID) const
+		{
+			const auto owner = m_TerrainChunkOwners.find((uint64_t)renderID);
+			return owner != m_TerrainChunkOwners.end() ? owner->second : UUID(0);
+		}
 		TransformComponent GetWorldSpaceTransform(Entity entity) const;
 		void ConvertToLocalSpace(Entity entity);
 		void ConvertToWorldSpace(Entity entity);
@@ -426,6 +438,9 @@ namespace Lux {
 
 		bool IsRunning() const { return m_IsRunning; }
 		bool IsPaused() const { return m_IsPaused; }
+		// Whether this frame's update may overlap render submission: the project asks for it, rendering is
+		// multi-threaded, and the scene is past its first update and not paused or stepping.
+		bool CanUpdateOnSimulationThread() const;
 		void SetPaused(bool paused) { m_IsPaused = paused; }
 		void Step(int frames = 1);
 		bool HasScripts() const;
@@ -494,6 +509,8 @@ namespace Lux {
 		// Where a sprite, circle or text entity sits in the 2D draw order (sorting layer, then order in layer);
 		// higher draws later, on top. Other entities return 0. The editor uses it to pick the visible one.
 		int64_t GetDrawOrder(Entity entity);
+		// The unit quad a sprite is drawn on: its frame's size and pivot, and its flips.
+		static glm::mat4 GetSpriteQuadTransform(const glm::mat4& world, const SpriteRendererComponent& sprite);
 		void CaptureAudioZones(FrameRenderPacket& packet, const std::function<bool(Entity)>& isSelected);
 		// Editor overlay: the bones of every selected skinned entity, parent to child, from the evaluated pose.
 		void CaptureSkeletonLines(FrameRenderPacket& packet, const std::function<bool(Entity)>& isSelected);
@@ -505,6 +522,10 @@ namespace Lux {
 		void OnRenderEditor(Ref<SceneRenderer> renderer, const EditorCamera& camera, const std::function<bool(Entity)>& isSelected = nullptr);
 		void OnRenderSimulation(Ref<SceneRenderer> renderer, const EditorCamera& camera, const std::function<bool(Entity)>& isSelected = nullptr);
 		void OnRenderRuntime(Ref<SceneRenderer> renderer);
+		// The same renders in two steps, for the simulation thread: the call reads the scene, the returned
+		// function only reads what was captured. Empty when there is nothing to draw.
+		std::function<void()> PrepareRenderRuntime(Ref<SceneRenderer> renderer);
+		std::function<void()> PrepareRenderEditor(Ref<SceneRenderer> renderer, const EditorCamera& camera, const std::function<bool(Entity)>& isSelected = nullptr);
 		std::unordered_set<AssetHandle> GetAssetList();
 
 		// ============================================================================
@@ -544,6 +565,14 @@ namespace Lux {
 		AudioSurfaceSounds GetSurfaceSounds(Entity entity, AcousticMaterial& material) const;
 		void CaptureAcousticMaterialDebug(FrameRenderPacket& packet) const;
 		bool ResolveMeshColliderDebug(Entity entity, const MeshColliderComponent& collider, Ref<StaticMesh>& staticMesh, Ref<MeshSource>& meshSource, glm::mat4& transform) const;
+	public:
+		// One view of the 3D scene for a reflection probe capture: meshes, lights and sky only. It keeps
+		// its own render-scene mirror, so the viewport's change tracking is left alone.
+		void RenderProbeView(Ref<SceneRenderer> renderer, const SceneRendererCamera& camera);
+	private:
+		Ref<::Lux::RenderScene> m_ProbeRenderScene;
+		// Hands the render scene this frame's reflection probes and decals.
+		void SyncProbesAndDecals(::Lux::RenderScene& renderScene) const;
 		Ref<::Lux::RenderScene> SyncRenderSceneMirror(Ref<::Lux::RenderScene>& renderScene, const std::function<bool(Entity)>& isSelected) const;
 		// One entity's prefab-tracked components, Active flag and script fields, with no parent or
 		// PrefabComponent; `uuid` 0 makes a new one.
@@ -686,6 +715,7 @@ namespace Lux {
 			glm::mat4 World{ 1.0f };
 		};
 		mutable std::vector<SyncTransformSnapshot> m_SyncTransformCache;
+		mutable std::unordered_map<uint64_t, UUID> m_TerrainChunkOwners; // chunk render ID -> entity
 
 		// Live particles per ParticleSystemComponent entity: runtime state, never serialized or copied.
 		std::unordered_map<UUID, Particles::State> m_ParticleStates;

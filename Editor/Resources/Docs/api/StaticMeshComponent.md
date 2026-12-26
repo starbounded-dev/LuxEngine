@@ -10,6 +10,7 @@ A mesh drawn at the entity. A mesh can have several material slots, one per mate
 |---|---|---|---|
 | `MaterialCount` | `int` | get | The number of material slots the mesh has; 0 without a mesh. |
 | `StaticMesh` | `StaticMesh?` | get, set | The mesh asset, or null when none is set. Assigning one that is not a static mesh does nothing. |
+| `Visible` | `bool` | get, set | Whether the mesh is drawn. |
 
 ## Methods
 

@@ -48,6 +48,10 @@ namespace Lux {
 		bool StoreLocally = false;
 		bool FlipVertically = true;
 		TextureCompressionFormat Compression = TextureCompressionFormat::None;
+		uint32_t MaxSize = 0;          // 8-bit file sources are halved until no side exceeds it; 0 = no limit
+		uint32_t StoredMips = 1;       // above 1, the pixel data holds this whole chain and none is generated
+		bool SourceIsColor = true;     // compressed mips are averaged in linear light
+		bool ForceLinear = false;      // never read as sRGB, whatever slot samples it
 
 		std::string DebugName;
 	};
@@ -90,6 +94,12 @@ namespace Lux {
 		const Ref<TextureStreamSource>& GetStreamSource() const { return m_StreamSource; }
 
 		virtual ResourceDescriptorInfo GetDescriptorInfo() const override { return m_Image->GetDescriptorInfo(); }
+
+		const TextureSpecification& GetSpecification() const { return m_Specification; }
+		// The decoded pixels of a texture from CreateDecoded that has not been realized yet.
+		Buffer GetDecodedData() const { return m_ImageData; }
+		// The file's size before MaxSize, which sprite sheet rectangles are measured in.
+		glm::uvec2 GetSourceSize() const { return m_SourceSize.x ? m_SourceSize : GetSize(); }
 
 		// reinterpret the given texture's data as if it was sRGB. With an alpha cutoff (0 = none), the
 		// mip chain keeps mip 0's alpha-test coverage at that cutoff (see GenerateMips).
@@ -147,6 +157,9 @@ namespace Lux {
 	private:
 		// CreateFromFile without the GPU half: reads and decodes the file into m_ImageData.
 		void DecodeFromFile(const TextureSpecification& specification, const std::filesystem::path& filepath);
+		// Applies MaxSize and Compression to freshly decoded 8-bit pixels.
+		void ProcessDecodedData();
+		uint32_t GetImageMipCount() const;
 
 		TextureSpecification m_Specification;
 		std::filesystem::path m_Path;
@@ -159,6 +172,7 @@ namespace Lux {
 
 		Ref<Image2D> m_Image;
 		Ref<TextureStreamSource> m_StreamSource;
+		glm::uvec2 m_SourceSize{ 0 };
 	};
 
 	class TextureCube : public Texture

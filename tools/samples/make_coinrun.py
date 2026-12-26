@@ -11,6 +11,15 @@ import luxauthor as lux  # noqa: E402
 
 NAMESPACE = "CoinRun"
 FOLDER = lux.EDITOR / "Samples" / "CoinRun"
+# The game's input actions (Project Settings > Input). '-' pushes an action the negative way.
+ACTIONS = {
+    "MoveX": ["Key:D", "Key:Right", "-Key:A", "-Key:Left", "Axis:LeftX"],
+    "MoveForward": ["Key:W", "Key:Up", "-Key:S", "-Key:Down", "-Axis:LeftY"],
+    "Jump": ["Key:Space", "Button:South"],
+    "Restart": ["Key:R", "Button:Start"],
+}
+INPUT_ACTIONS = "  InputActions:\n" + "".join(
+    f"    - Name: {name}\n      Bindings:\n" + "".join(f'        - "{binding}"\n' for binding in bindings) for name, bindings in ACTIONS.items())
 SCRIPTS = ["Game.cs", "PlayerController.cs", "FollowCamera.cs", "Coin.cs", "Goal.cs", "GameManager.cs"]
 
 # Platforms: (name, centre x, top y, centre z, size x, size z). Each is a metre thick, hanging below its top.
@@ -94,13 +103,13 @@ def main():
     entities.append(lux.entity(message, "MessageText", parent=canvas,
                                body=lux.ui_text("", 96, (1, 1, 1, 1), (0, 0), (1, 1), (0, 0), (0, 0), 1, 1)))
     entities.append(lux.entity(help_text, "HelpText", parent=canvas,
-                               body=lux.ui_text("WASD move   Space jump   Q / E turn the camera   R restart", 34, (1, 1, 1, 0.8), (0, 0), (1, 0), (0, 24), (0, 80), 1, 1)))
+                               body=lux.ui_text("WASD or stick move   Space / A jump   Q / E turn the camera   R restart", 34, (1, 1, 1, 0.8), (0, 0), (1, 0), (0, 24), (0, 80), 1, 1)))
 
     entities.append(lux.entity(ids(), "GameManager", script="GameManager", namespace=NAMESPACE, fields=project.game_sounds()))
 
     scene = project.scene("Level", entities)
     project.script_project(SCRIPTS)
-    project.finish(scene, extra_project="")
+    project.finish(scene, extra_project=INPUT_ACTIONS)
     print(f"CoinRun: {len(entities)} entities, {len(project.assets)} assets")
 
 

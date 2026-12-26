@@ -7,13 +7,14 @@
 
 #include "Lux/Serialization/Yaml.h"
 
+#include <algorithm>
 #include <cstring>
 
 namespace Lux
 {
 	namespace
 	{
-		constexpr int k_Version = 1;
+		constexpr int k_Version = 2; // 2 adds blend spaces and layers; a graph without them is still written as 1
 
 		const char* TypeName(AnimationParameterType type)
 		{
@@ -65,32 +66,35 @@ namespace Lux
 			return false;
 		}
 
-	}
 
-	std::string AnimationGraph::ToYAML() const
-	{
-		Yaml::Writer out;
-		out << Yaml::BeginMap << Yaml::Key << "AnimationGraph" << Yaml::BeginMap;
-		out << Yaml::Key << "Version" << Yaml::Value << k_Version;
-		out << Yaml::Key << "Parameters" << Yaml::Value << Yaml::BeginSeq;
-		for (const AnimationGraphParameter& parameter : Parameters)
+		void WriteMachine(Yaml::Writer& out, const AnimationStateMachine& machine)
 		{
-			out << Yaml::BeginMap;
-			out << Yaml::Key << "Name" << Yaml::Value << parameter.Name;
-			out << Yaml::Key << "Type" << Yaml::Value << TypeName(parameter.Type);
-			if (parameter.Default != 0.0f)
-				out << Yaml::Key << "Default" << Yaml::Value << parameter.Default;
-			out << Yaml::EndMap;
-		}
-		out << Yaml::EndSeq;
+			const auto& States = machine.States;
+			const auto& Transitions = machine.Transitions;
+			const uint32_t DefaultState = machine.DefaultState;
 		out << Yaml::Key << "DefaultState" << Yaml::Value << (DefaultState < States.size() ? States[DefaultState].Name : std::string());
 		out << Yaml::Key << "States" << Yaml::Value << Yaml::BeginSeq;
 		for (const AnimationGraphState& state : States)
 		{
 			out << Yaml::BeginMap;
 			out << Yaml::Key << "Name" << Yaml::Value << state.Name;
-			out << Yaml::Key << "Clip" << Yaml::Value;
-			AssetReference::WriteValue(out, state.Clip);
+			if (state.Blend.empty())
+			{
+				out << Yaml::Key << "Clip" << Yaml::Value;
+				AssetReference::WriteValue(out, state.Clip);
+			}
+			else
+			{
+				out << Yaml::Key << "BlendParameter" << Yaml::Value << state.BlendParameter;
+				out << Yaml::Key << "Blend" << Yaml::Value << Yaml::BeginSeq;
+				for (const AnimationBlendPoint& point : state.Blend)
+				{
+					out << Yaml::BeginMap << Yaml::Key << "Clip" << Yaml::Value;
+					AssetReference::WriteValue(out, point.Clip);
+					out << Yaml::Key << "Value" << Yaml::Value << point.Value << Yaml::EndMap;
+				}
+				out << Yaml::EndSeq;
+			}
 			if (state.Speed != 1.0f)
 				out << Yaml::Key << "Speed" << Yaml::Value << state.Speed;
 			if (!state.Loop)
@@ -120,32 +124,11 @@ namespace Lux
 			out << Yaml::EndSeq << Yaml::EndMap;
 		}
 		out << Yaml::EndSeq;
-		out << Yaml::EndMap << Yaml::EndMap;
-		return out.c_str();
-	}
+		}
 
-	bool AnimationGraph::FromYAML(const std::string& text)
-	{
-		try
+		void ReadMachine(const Yaml::Node& node, AnimationStateMachine& machine)
 		{
-			const auto root = Yaml::Load(text)["AnimationGraph"];
-			if (!root || root["Version"].as<int>(k_Version) != k_Version)
-				throw std::runtime_error("missing animation graph or unsupported version");
-
-			AnimationGraph parsed;
-			const auto parameters = root["Parameters"];
-			for (size_t i = 0; parameters && i < parameters.size(); i++)
-			{
-				AnimationGraphParameter parameter;
-				parameter.Name = parameters[i]["Name"].as<std::string>("");
-				if (!ParseType(parameters[i]["Type"].as<std::string>("Float"), parameter.Type))
-					throw std::runtime_error("unknown parameter type");
-				parameter.Default = parameters[i]["Default"].as<float>(0.0f);
-				parsed.Parameters.push_back(std::move(parameter));
-				if (parsed.Parameters.size() > MaxParameters)
-					throw std::runtime_error("too many parameters");
-			}
-			const auto states = root["States"];
+			const auto states = node["States"];
 			for (size_t i = 0; states && i < states.size(); i++)
 			{
 				AnimationGraphState state;
@@ -153,13 +136,21 @@ namespace Lux
 				state.Clip = AssetReference::ReadValue(states[i]["Clip"]);
 				state.Speed = states[i]["Speed"].as<float>(1.0f);
 				state.Loop = states[i]["Loop"].as<bool>(true);
-				parsed.States.push_back(std::move(state));
-				if (parsed.States.size() > MaxStates)
+				state.BlendParameter = states[i]["BlendParameter"].as<std::string>("");
+				const auto blend = states[i]["Blend"];
+				for (size_t p = 0; blend && p < blend.size(); p++)
+				{
+					state.Blend.push_back({ AssetReference::ReadValue(blend[p]["Clip"]), blend[p]["Value"].as<float>(0.0f) });
+					if (state.Blend.size() > AnimationGraph::MaxBlendPoints)
+						throw std::runtime_error("too many blend points");
+				}
+				machine.States.push_back(std::move(state));
+				if (machine.States.size() > AnimationGraph::MaxStates)
 					throw std::runtime_error("too many states");
 			}
-			const auto stateIndex = [&](const std::string& name) { return parsed.FindState(name); };
-			parsed.DefaultState = stateIndex(root["DefaultState"].as<std::string>(""));
-			const auto transitions = root["Transitions"];
+			const auto stateIndex = [&](const std::string& name) { return machine.FindState(name); };
+			machine.DefaultState = stateIndex(node["DefaultState"].as<std::string>(""));
+			const auto transitions = node["Transitions"];
 			for (size_t i = 0; transitions && i < transitions.size(); i++)
 			{
 				AnimationGraphTransition transition;
@@ -179,18 +170,111 @@ namespace Lux
 						throw std::runtime_error("unknown condition operator");
 					condition.Value = conditions[c]["Value"].as<float>(0.0f);
 					transition.Conditions.push_back(std::move(condition));
-					if (transition.Conditions.size() > MaxConditions)
+					if (transition.Conditions.size() > AnimationGraph::MaxConditions)
 						throw std::runtime_error("too many conditions");
 				}
-				parsed.Transitions.push_back(std::move(transition));
-				if (parsed.Transitions.size() > MaxTransitions)
+				machine.Transitions.push_back(std::move(transition));
+				if (machine.Transitions.size() > AnimationGraph::MaxTransitions)
 					throw std::runtime_error("too many transitions");
+			}
+		}
+	}
+
+	std::string AnimationGraph::ToYAML() const
+	{
+		Yaml::Writer out;
+		out << Yaml::BeginMap << Yaml::Key << "AnimationGraph" << Yaml::BeginMap;
+		const bool blends = std::ranges::any_of(States, [](const AnimationGraphState& state) { return !state.Blend.empty(); });
+		out << Yaml::Key << "Version" << Yaml::Value << (blends || !Layers.empty() ? k_Version : 1);
+		out << Yaml::Key << "Parameters" << Yaml::Value << Yaml::BeginSeq;
+		for (const AnimationGraphParameter& parameter : Parameters)
+		{
+			out << Yaml::BeginMap;
+			out << Yaml::Key << "Name" << Yaml::Value << parameter.Name;
+			out << Yaml::Key << "Type" << Yaml::Value << TypeName(parameter.Type);
+			if (parameter.Default != 0.0f)
+				out << Yaml::Key << "Default" << Yaml::Value << parameter.Default;
+			out << Yaml::EndMap;
+		}
+		out << Yaml::EndSeq;
+		WriteMachine(out, *this);
+		if (!Layers.empty())
+		{
+			out << Yaml::Key << "Layers" << Yaml::Value << Yaml::BeginSeq;
+			for (const AnimationGraphLayer& layer : Layers)
+			{
+				out << Yaml::BeginMap;
+				out << Yaml::Key << "Name" << Yaml::Value << layer.Name;
+				if (!layer.Bones.empty())
+				{
+					out << Yaml::Key << "Bones" << Yaml::Value << Yaml::BeginSeq;
+					for (const std::string& bone : layer.Bones)
+						out << bone;
+					out << Yaml::EndSeq;
+				}
+				if (layer.Additive)
+					out << Yaml::Key << "Additive" << Yaml::Value << true;
+				if (layer.Weight != 1.0f)
+					out << Yaml::Key << "Weight" << Yaml::Value << layer.Weight;
+				if (!layer.WeightParameter.empty())
+					out << Yaml::Key << "WeightParameter" << Yaml::Value << layer.WeightParameter;
+				WriteMachine(out, layer);
+				out << Yaml::EndMap;
+			}
+			out << Yaml::EndSeq;
+		}
+		out << Yaml::EndMap << Yaml::EndMap;
+		return out.c_str();
+	}
+
+	bool AnimationGraph::FromYAML(const std::string& text)
+	{
+		try
+		{
+			const auto root = Yaml::Load(text)["AnimationGraph"];
+			if (!root || root["Version"].as<int>(1) < 1 || root["Version"].as<int>(1) > k_Version)
+				throw std::runtime_error("missing animation graph or unsupported version");
+
+			AnimationGraph parsed;
+			const auto parameters = root["Parameters"];
+			for (size_t i = 0; parameters && i < parameters.size(); i++)
+			{
+				AnimationGraphParameter parameter;
+				parameter.Name = parameters[i]["Name"].as<std::string>("");
+				if (!ParseType(parameters[i]["Type"].as<std::string>("Float"), parameter.Type))
+					throw std::runtime_error("unknown parameter type");
+				parameter.Default = parameters[i]["Default"].as<float>(0.0f);
+				parsed.Parameters.push_back(std::move(parameter));
+				if (parsed.Parameters.size() > MaxParameters)
+					throw std::runtime_error("too many parameters");
+			}
+			ReadMachine(root, parsed);
+			const auto layers = root["Layers"];
+			for (size_t i = 0; layers && i < layers.size(); i++)
+			{
+				AnimationGraphLayer layer;
+				layer.Name = layers[i]["Name"].as<std::string>("");
+				const auto bones = layers[i]["Bones"];
+				for (size_t b = 0; bones && b < bones.size(); b++)
+				{
+					layer.Bones.push_back(bones[b].as<std::string>(""));
+					if (layer.Bones.size() > MaxMaskBones)
+						throw std::runtime_error("too many mask bones");
+				}
+				layer.Additive = layers[i]["Additive"].as<bool>(false);
+				layer.Weight = layers[i]["Weight"].as<float>(1.0f);
+				layer.WeightParameter = layers[i]["WeightParameter"].as<std::string>("");
+				ReadMachine(layers[i], layer);
+				parsed.Layers.push_back(std::move(layer));
+				if (parsed.Layers.size() > MaxLayers)
+					throw std::runtime_error("too many layers");
 			}
 			std::string error;
 			if (!parsed.Validate(&error))
 				throw std::runtime_error(error);
 
 			Parameters = std::move(parsed.Parameters);
+			Layers = std::move(parsed.Layers);
 			States = std::move(parsed.States);
 			Transitions = std::move(parsed.Transitions);
 			DefaultState = parsed.DefaultState;
@@ -266,6 +350,28 @@ namespace Lux
 		rejected(replaced("Name: Walk", "Name: Idle"), "duplicate state names are refused");
 		rejected(replaced("Op: True", "Op: Triggered"), "Triggered on a Bool parameter is refused");
 		rejected(replaced("Duration: 0.25", "Duration: -1"), "a negative duration is refused");
+
+		check(text.find("Version: 1") != std::string::npos, "a graph without blends or layers is written as version 1");
+		AnimationGraphState move{ "Move" };
+		move.BlendParameter = "Speed";
+		move.Blend = { { 14, 0.0f }, { 15, 2.0f } };
+		graph.States.push_back(move);
+		AnimationGraphLayer upper;
+		upper.Name = "Upper";
+		upper.Bones = { "Spine", "Head" };
+		upper.Additive = true;
+		upper.Weight = 0.5f;
+		upper.WeightParameter = "Speed";
+		upper.States = { { "None" }, { "Wave", 16, 1.0f, false } };
+		upper.Transitions.push_back({ 0, 1, 0.1f, -1.0f, { { "Jump", AnimationConditionOp::Triggered, 0.0f, 0 } } });
+		graph.Layers = { upper };
+		check(graph.Validate(&error), "a graph with a blend space and a layer validates");
+		const std::string layered = graph.ToYAML();
+		AnimationGraph full;
+		check(full.FromYAML(layered) && full.ToYAML() == layered, "blend spaces and layers survive a round trip");
+		check(full.Layers.size() == 1 && full.Layers[0].Bones.size() == 2 && full.Layers[0].Additive && full.Layers[0].Weight == 0.5f
+			&& full.Layers[0].States.size() == 2 && full.Layers[0].Transitions.size() == 1 && full.States[3].Blend.size() == 2
+			&& full.States[3].Blend[1].Value == 2.0f && GetGraphClips(full).size() == 6, "layer and blend fields survive");
 		return passed;
 	}
 }

@@ -52,6 +52,12 @@ namespace Lux {
 		void DestroyBody(UUID entity);
 		// Makes the tilemap's solid-tile shapes again after its tiles changed (C# SetTile, the Tile Palette in Simulate).
 		void RebuildTilemap(Entity entity);
+		// Makes every fixture of the body again from the collider components, keeping its velocity and joints.
+		void RebuildColliders(Entity entity);
+		// Takes the joint component's values to the live joint; `recreate` makes the joint again (type, anchors, bodies).
+		void UpdateJoint(Entity entity, bool recreate);
+		glm::vec2 GetGravity() const;
+		void SetGravity(const glm::vec2& gravity);
 
 		// The step length, from the project (Project Settings > Physics > Fixed Timestep).
 		float GetFixedTimestep() const { return m_FixedTimestep; }
@@ -74,12 +80,14 @@ namespace Lux {
 
 	private:
 		void CreateColliders(Entity entity, b2Body* body);
+		void SyncActivity();
 		void CreateTilemapFixtures(Entity entity, b2Body* body);
 
 		Scene* m_Scene = nullptr;
 		b2World* m_PhysicsWorld = nullptr;
 		b2Body* m_GroundBody = nullptr; // anchors a joint to the world
 		std::unordered_map<UUID, b2Body*> m_Bodies;
+		std::unordered_map<UUID, uint8_t> m_ColliderMasks; // the enabled colliders each body's fixtures were built from
 		std::unordered_map<UUID, std::vector<b2Fixture*>> m_TilemapFixtures; // by entity, so a tilemap can be rebuilt
 		std::unique_ptr<ContactListener2D> m_ContactListener;
 		std::vector<PhysicsContactEvent> m_Events;

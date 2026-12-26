@@ -2,6 +2,8 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "RuntimeLayer.h"
+
+#include "Lux/Core/PlayerSettings.h"
 #include "RuntimeSplash.h"
 #include "Lux/ImGui/AudioAccessibilityWidgets.h"
 #include "Lux/ImGui/ImGuiLayer.h"
@@ -94,6 +96,7 @@ namespace Lux
 		m_SceneRenderer->ApplyProjectSettings(m_RuntimeProject->GetConfig().SceneRenderer);
 		m_SceneRenderer->GetOptions().ShowGrid = false;
 		m_SceneRenderer->SetDebugViewMode(SceneRenderer::DebugViewMode::Final);
+		ApplyPlayerSettings(); // the window already opened with the player's choices; this adds quality and frame rate
 
 		m_Renderer2D = Ref<Renderer2D>::Create();
 		m_Renderer2D->SetLineWidth(2.0f);
@@ -129,6 +132,7 @@ namespace Lux
 		m_RuntimeProject = nullptr;
 		m_AssetPack = nullptr;
 		Project::SetActiveRuntime(nullptr, nullptr);
+		InputActions::Close();
 	}
 
 	bool RuntimeLayer::OpenProject()
@@ -156,6 +160,8 @@ namespace Lux
 		m_RuntimeProject = Project::LoadRuntime(runtimeProjectFile, m_AssetPack);
 		if (!m_RuntimeProject)
 			return false;
+
+		InputActions::Open(InputActions::FilePath(m_RuntimeProject->GetConfig().Name));
 
 		if (!LoadScene(m_RuntimeProject->GetConfig().StartSceneHandle))
 			return false;
@@ -298,8 +304,61 @@ namespace Lux
 			m_SwapChainRenderPass->GetPipeline()->Invalidate();
 	}
 
+	void RuntimeLayer::ApplyPlayerSettings()
+	{
+		m_PlayerSettingsRevision = PlayerSettings::Revision();
+
+		Window& window = Application::Get().GetWindow();
+		const auto fullscreen = PlayerSettings::Get(PlayerSettings::Fullscreen);
+		const auto width = PlayerSettings::Get(PlayerSettings::Width);
+		const auto height = PlayerSettings::Get(PlayerSettings::Height);
+		const bool wantsFullscreen = fullscreen ? *fullscreen != 0 : window.IsFullscreen();
+		// Without a chosen resolution, going fullscreen takes the desktop's and going windowed the export's.
+		uint32_t wantedWidth = window.GetWidth(), wantedHeight = window.GetHeight();
+		if (wantsFullscreen != window.IsFullscreen())
+		{
+			const GLFWvidmode* desktop = glfwGetVideoMode(glfwGetPrimaryMonitor());
+			wantedWidth = wantsFullscreen ? desktop->width : Application::Get().GetSpecification().WindowWidth;
+			wantedHeight = wantsFullscreen ? desktop->height : Application::Get().GetSpecification().WindowHeight;
+		}
+		wantedWidth = width.value_or(wantedWidth);
+		wantedHeight = height.value_or(wantedHeight);
+		if (wantsFullscreen != window.IsFullscreen() || wantedWidth != window.GetWidth() || wantedHeight != window.GetHeight())
+			window.SetMode(wantsFullscreen, wantedWidth, wantedHeight);
+
+		if (const auto vsync = PlayerSettings::Get(PlayerSettings::VSync))
+			window.SetVSync(*vsync != 0);
+		if (const auto limit = PlayerSettings::Get(PlayerSettings::FrameRateLimit))
+			Application::Get().SetTargetFrameRate(*limit);
+
+		// Only the categories the player picked: a tier overwrites the project's own tuning of that category.
+		bool qualityChanged = false;
+		for (uint32_t i = 0; i < static_cast<uint32_t>(QualityCategory::COUNT); i++)
+		{
+			const auto tier = PlayerSettings::Get(PlayerSettings::FirstQuality + i);
+			const QualityCategory category = static_cast<QualityCategory>(i);
+			if (tier && static_cast<uint32_t>(m_SceneRenderer->GetCategoryQuality(category)) != *tier)
+			{
+				m_SceneRenderer->SetCategoryQuality(category, static_cast<QualityPreset>(*tier));
+				qualityChanged = true;
+			}
+		}
+		if (qualityChanged)
+		{
+			m_SceneRenderer->RefreshRenderResolutionScale();
+			m_SceneRenderer->RefreshScreenSpaceEffectResources();
+		}
+
+		LUX_CORE_INFO_TAG("Core", "Game settings: {}x{} fullscreen={} vsync={} frameLimit={} quality={}", wantedWidth, wantedHeight,
+			wantsFullscreen, window.IsVSync(), Application::Get().GetTargetFrameRate(),
+			QualityPresetToDisplayString(m_SceneRenderer->GetOptions().Quality));
+	}
+
 	void RuntimeLayer::OnRenderThreadIdle()
 	{
+		if (m_SceneRenderer && m_PlayerSettingsRevision != PlayerSettings::Revision())
+			ApplyPlayerSettings();
+
 		// A script asked for another scene (C# Scene.Load). Here and not in OnUpdate: this runs while the render thread is
 		// idle, and swapping the scene frees the old one's GPU resources. Not in OnImGuiRender either: a Dist player has
 		// no ImGui overlay, so that never runs there.
@@ -347,12 +406,16 @@ namespace Lux
 #endif
 			Application::Get().GetWindow().Show();
 			RuntimeSplash::Hide();
+			// tests/samples/run_samples.py counts what still compiles after this line (first-use hitches).
+			LUX_CORE_INFO_TAG("Runtime", "Game window shown");
 		}
 
 		if (!m_RuntimeScene || !m_SceneRenderer)
 			return;
 
 		AssetManager::SyncWithAssetThread();
+		if (auto assets = Project::GetRuntimeAssetManager(); assets && Project::GetActive())
+			assets->EvictUnused(static_cast<uint64_t>(Project::GetActive()->GetConfig().AssetStreamingBudgetMB) << 20);
 
 		m_UpdateFPSTimer -= ts;
 		if (m_UpdateFPSTimer <= 0.0f)
@@ -408,18 +471,29 @@ namespace Lux
 			pointer.Down = Input::IsMouseButtonDown(MouseButton::Left);
 			m_RuntimeScene->SetUIPointer(pointer);
 		}
-		m_RuntimeScene->OnUpdateRuntime(ts);
-		if (m_VRSession)
+		// The simulation thread draws the previous update while this one runs. VR stays serial.
+		if (!m_VRSession && m_RuntimeScene->CanUpdateOnSimulationThread())
 		{
-			m_VRSession->OnUpdate();
-			m_VRSession->Render(m_RuntimeScene, m_SceneRenderer, { width, height });
+			const std::function<void()> submit = m_RuntimeScene->PrepareRenderRuntime(m_SceneRenderer);
+			m_SimulationThread.Fork([scene = m_RuntimeScene, ts]() mutable { scene->OnUpdateRuntime(ts); }, [&submit]() { if (submit) submit(); });
 		}
 		else
 		{
-			m_RuntimeScene->OnRenderRuntime(m_SceneRenderer);
+			m_RuntimeScene->OnUpdateRuntime(ts);
+			if (m_VRSession)
+			{
+				m_VRSession->OnUpdate();
+				m_VRSession->Render(m_RuntimeScene, m_SceneRenderer, { width, height });
+			}
+			else
+			{
+				m_RuntimeScene->OnRenderRuntime(m_SceneRenderer);
+			}
 		}
 
 		DrawRuntimeOverlay();
+		if (!m_VRSession)
+			m_SceneRenderer->ResolveToOutput();
 		SubmitFinalImageToSwapChain();
 		UpdateAudioVerification();
 		UpdateCapture();

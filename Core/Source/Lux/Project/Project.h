@@ -21,6 +21,7 @@
 #include "Lux/Asset/AssetManager/EditorAssetManager.h"
 #include "Lux/Asset/AssetManager/RuntimeAssetManager.h"
 #include "Lux/Core/Base.h"
+#include "Lux/Core/InputActions.h"
 #include "Lux/Audio/AudioBankManifest.h"
 #include "Lux/Audio/AcousticMaterial.h"
 #include "Lux/Core/Ref.h"
@@ -145,6 +146,10 @@ namespace Lux
 		bool EnableSSR = true;
 		bool EnableJumpFlood = true;
 		uint32_t RenderScaleMode = 0; // SceneRendererOptions::RenderResolutionScaleMode
+		// Used when RenderScaleMode is Custom: 0.5 to 2, above 1 is supersampling.
+		float CustomRenderScale = 1.0f;
+		// Sharpening after the upscale, when rendering below the output size: 0 to 1.
+		float UpscaleSharpness = 0.5f;
 		// Only used when RenderScaleMode is FixedResolution.
 		uint32_t FixedRenderWidth = 1920;
 		uint32_t FixedRenderHeight = 1080;
@@ -261,18 +266,25 @@ namespace Lux
 		std::filesystem::path ScriptModulePath = "Scripts/Binaries/App.dll";
 		std::string DefaultNamespace = "Untitled";
 		bool AutomaticallyReloadAssembly = true;
-		bool EnableAutoSave = false;
+		bool EnableAutoSave = true; // recovery copies under Cache/Autosave
+		// Run the game update on its own thread while the renderer draws the previous one (Scene::CanUpdateOnSimulationThread).
+		bool EnableSimulationThread = false;
 		int AutoSaveIntervalSeconds = 300;
 		PhysicsAPIType CurrentPhysicsAPI = PhysicsAPIType::Jolt;
 
 		std::string ProjectFileName;
 		std::filesystem::path ProjectDirectory;
 
+		std::vector<InputAction> InputActionList;
+
 		ProjectAudioSettings Audio;
 		ProjectPhysicsSettings Physics;
 		ProjectSceneRendererSettings SceneRenderer;
 		ProjectRuntimeExportSettings RuntimeExport;
 		ProjectObfuscationSettings Obfuscation;
+
+		// Exported games: unused meshes and textures are unloaded past this many MB and reloaded on demand. 0: off.
+		uint32_t AssetStreamingBudgetMB = 0;
 	};
 
 	class Project : public RefCounted

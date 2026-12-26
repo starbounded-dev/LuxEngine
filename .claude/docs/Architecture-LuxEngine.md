@@ -144,7 +144,7 @@ event queue, application settings, and performance profiler. The client implemen
 `CreateApplication(argc, argv)` (see `EntryPoint.h`).
 
 `ApplicationSpecification` carries name/size/vsync/fullscreen, `RendererConfig`,
-`CoreThreadingPolicy`, `EnableSimulationThread`, `EnableImGui`, `EnableDiscordRichPresence`, and
+`CoreThreadingPolicy`, `EnableImGui`, `EnableDiscordRichPresence`, and
 `IconPath`.
 
 **Construction order matters** and is not obvious: `s_MainThreadID` is captured, settings are
@@ -256,6 +256,10 @@ considering the main-thread producer path; shader reloads rebuild dependent pipe
 before the next recorded draw under either policy. Resource frees use the same execution context.
 
 Three layers (`Renderer` facade → `SceneRenderer` → `Renderer2D`/`DebugRenderer`) over NRI/Vulkan.
+
+**Reflection probes and decals** travel inside the `RenderScene`, not the frame packet:
+`Scene::SyncProbesAndDecals` fills it in both render-scene mirrors (and `Scene::RenderProbeView`'s own
+mirror for probe bakes), and `SceneRenderer` uploads them per frame. See `Rendering.md`.
 
 **Opt-in ray tracing (`Renderer/RayTracing/`, `Renderer/Lightmaps/`).** The raster renderer is the default and every ray-traced
 feature is an option that costs nothing while off. `RHIDevice::SupportsRayQuery()` gates it; `RHIAccelerationStructure` is a new
@@ -541,7 +545,7 @@ Structurally:
 - **Material graphs** (`Renderer/MaterialGraph/`). A `MaterialAsset` may own a `MaterialGraph`
   (nodes, links, comments; stored in the `.lmat` under `Graph:`), whose `Compile()` emits the body
   of a GLSL surface function and the parameter layout. All of a project's graphs are compiled
-  into the two surface shaders (`GBuffer_Static`, `HazelPBR_Transparent`), not into per-graph
+  into the two surface shaders (`GBuffer_Static`, `LuxPBR_Transparent`), not into per-graph
   pipelines, so graph materials stay in the single GPU-driven pipeline. `MaterialGraphRegistry`
   (editor only, main thread, `Update` every frame from `EditorLayer::OnUpdate`) collects the
   graph-owning materials (`Register` is called by the serializer and may run on the asset worker),
@@ -659,7 +663,7 @@ Structurally:
 `MeshTagComponent`, `SpriteRendererComponent`, `CircleRendererComponent`, `TextComponent`,
 `CameraComponent`); lighting (`DirectionalLightComponent`, `PointLightComponent`,
 `SpotLightComponent`, `AreaLightComponent`, `SkyLightComponent`, `SkyAtmosphereComponent`,
-`VolumetricCloudComponent`, `ExponentialHeightFogComponent`); physics 3D (`RigidBodyComponent`, `CharacterControllerComponent`,
+`VolumetricCloudComponent`, `ExponentialHeightFogComponent`); physics 3D (`RigidBodyComponent`, `JointComponent`, `CharacterControllerComponent`,
 `Box`/`Sphere`/`Capsule`/`Mesh`/`CompoundColliderComponent`); physics 2D (`RigidBody2DComponent`,
 `BoxCollider2DComponent`, `CircleCollider2DComponent`); scripting (`ScriptComponent`,
 `NativeScriptComponent`); audio (`AudioSourceComponent`, `AudioListenerComponent`);
@@ -827,6 +831,12 @@ Layered so the backend can be swapped:
   bodies count) come through `JoltContactListener` as `PhysicsContactEvent::Trigger` events, skipped by physics
   audio and dispatched through a second tracker to C# `OnTriggerBegin/End`. Same rules as `OnUpdate` for which scripts are called. Before 2026-10-26 no 3D contact reached
   scripts at all; only Box2D's `ContactListener2D` called the hooks.
+- `JoltPhysics/JoltJoints` — the constraints behind `JointComponent` (fixed, hinge, slider, spring,
+  distance), owned by `PhysicsScene`. `SimulateStep` calls `Sync`, which makes missing joints, remakes
+  one whose type, bodies, anchors or axis changed and applies limit, motor and spring changes to the
+  live one, so the editor and C# only write the component. Invariant: whatever destroys a Jolt body
+  calls `RemoveBody` first (constraints hold raw body pointers); `Scene::DestroyEntity` destroys the
+  entity's 3D body for this. Jointed pairs skip collision through `JoltContactListener::IgnoredPairs`.
 - `PhysicsLayer` / `PhysicsLayerManager` — collision filtering.
 - `SceneQueries.h` — raycasts, shape casts, overlaps. Every query struct carries `ExcludedEntities`, a
   `LayerMask` (bit N = the project's physics layer at index N, which is the body's Jolt object layer;
@@ -990,6 +1000,11 @@ Coral finds `hostfxr` through nethost (`get_hostfxr_path`), so it is not tied to
   `TransformComponent_GetWorld`. Quaternions cross the boundary as `vec4(x, y, z, w)`.
   `tests/scripting/run_managed.py` checks the pure C# half against stand-in native calls (CI runs it
   after the ScriptCore build); `tests/play/Scripts/ApiTests.cs` checks the native half in Play.
+- **Gameplay settings in C#.** `Scripting/GameplayScriptBindings.cpp` serves `ScriptCore/Source/Lux/Gameplay.cs`.
+  Settings cross as one (entity, property, `vec4`) pair of calls; the native and C# `Property` enums must list the same
+  names in the same order. A write also updates the live physics (`PhysicsScene::RefreshShape`,
+  `PhysicsScene2D::RebuildColliders` / `UpdateJoint`). Camera rays take game-view pixels, top-left origin
+  (`Scene::GetViewMousePosition`, fed by the same `SetUIPointer` as the game UI).
 - **More components in C# (M4 SC4).** `Scripting/ComponentScriptBindings.cpp` (registered from
   `ScriptGlue::RegisterGlue`, like the audio and animation bindings) serves `Scene/RenderComponents.cs`:
   `DirectionalLightComponent`, `PointLightComponent`, `SpotLightComponent`, `AreaLightComponent` (all
@@ -1178,7 +1193,7 @@ Rules:
   used when no clip is set, and the **authored playback settings**: `Clip`, `StartTime`, `Speed`,
   `Loop`, `PlayOnStart`, `FadeSeconds`, `RootMotion`, `RootBone` (all serialized only when not default).
   What playback changes lives in `SkeletonComponent::State` (`Animation/Animator.h`, `AnimatorState`):
-  the current time, the fade, the **cached model pose** and the root-motion bookkeeping. It is runtime
+  the current time, the fade, the per-layer playback and the **cached model pose**. It is runtime
   only: never serialized, rebuilt when a scene starts (`PlayMode` differs from the mode it last advanced
   in), so editing and playing never write each other's state. It is wired like any component: `AllComponents`, the
   duplicate / prefab-instantiate / prefab-sync lists, `Prefab.cpp`, `SceneSerializer` both ways, the
@@ -1194,33 +1209,41 @@ Rules:
   (play: honours pause, moves an entity whose `RootMotion` is on). `OnRender*` calls it with `dt = 0` for
   components without a pose, so a frame that renders before any update still shows the clip. The maths is
   in two engine-independent units: `Animation/AnimationPose` (`LocalPose`, `SampleAnimation`,
-  `BlendPoses`, `BuildModelPose(skeleton, pose)`, root-motion offset and removal) and `Animation/Animator`
-  (`AdvanceAnimator`: time, loop wrap, cross-fade with a smoothstep weight, the evaluated
-  `AnimatorState::ModelPose`, and the root bone's horizontal travel since the last advance, with the
-  loop's travel added on a wrap). The render sync and later "read bone transform" read `State.ModelPose`;
+  `BlendPoses`, `ApplyPoseLayer`, `MakeBoneMask`, `BuildModelPose(skeleton, pose)`, root-motion offset and
+  removal) and `Animation/Animator` (`AdvanceAnimator`). An `AnimatorTrack` plays an `AnimationMotion`
+  (clips with weights, advanced in one shared phase so a blend space keeps the feet in step); `AnimatorState`
+  is the base track plus one per graph layer. A cross-fade (smoothstep weight) keeps the outgoing motion
+  playing with its own speed and loop, or freezes the reached pose when it interrupts another fade. Root
+  motion is taken out of each clip before blending and the base layer's per-clip travel is summed by weight. The render sync and later "read bone transform" read `State.ModelPose`;
   nothing re-evaluates it. Both units are compiled into `tests/animation/run_windows.py` and tested on
   the real binary-FBX rig (travel per loop across wraps, held pose, backwards, cross-fade ends).
   `Scene::GetAssetList` collects the clip and the skeleton the clip names, so an export never ships a
   clip without it; `tests/animation/run_export_rig.py` plays the packaged FBX rig and clip.
 - **`AnimationGraph` (`.lanimgraph`) is a state machine that picks the clip** (`Animation/AnimationGraph.h`):
-  parameters (Float, Bool, Trigger), states (a clip, speed, loop each), ordered transitions (conditions,
-  optional exit time, cross-fade seconds, `Any` source). It is YAML text (`AnimationGraphYaml.cpp`), also
+  parameters (Float, Bool, Trigger), states (a clip or a 1D blend space over a Float parameter, speed,
+  loop; a state with neither plays nothing), ordered transitions (conditions, optional exit time,
+  cross-fade seconds, `Any` source), and optional `Layers` (their own states and transitions, a bone mask,
+  override or additive relative to the clip's first frame, fixed or parameter weight). YAML is written as
+  version 1 unless it uses blends or layers (2). It is YAML text (`AnimationGraphYaml.cpp`), also
   the pack form (a length-prefixed string, 4 MiB cap); `AnimationGraphSerializer`
   (`AnimationAssetSerializer.cpp`) is registered in `AssetImporter.cpp` and the type is in
   `IsSerializedByAssetPack`. `Validate` resolves condition parameter indices and refuses a graph that does
   not hold together at load, save and pack time. `SkeletonComponent::Graph` replaces `Clip`; its runtime
   is `AnimatorState::Graph` (`AnimationGraphRuntime`: current state, parameter values) and
-  `AdvanceAnimators` calls `UpdateGraph` once per update, which takes at most one transition (first match
-  in file order; a taken transition clears the triggers it tested) and starts a cross-fade through the
+  `AdvanceAnimators` calls `UpdateGraph` once per update, which takes at most one transition per layer
+  (first match in file order; a looped playhead satisfies any exit time; the tested triggers clear after
+  every layer has seen them) and starts a cross-fade through the
   animator. `SetGraphFloat/Bool/Trigger` are the gameplay-facing setters (A5 binds them).
   `Scene::GetAssetList` collects the graph, every state clip and each clip's skeleton. The logic is
   tested headless (`SkeletalImportTests.cpp`, `CheckGraph`); the YAML half by
   `RunAnimationGraphSelfTests`, run from the golden capture's self-test; the exported game by
-  `run_export_rig.py --graph`. Node Canvas hosts the graph editor. Blend trees and layers are follow-ups.
+  `run_export_rig.py --graph`. Node Canvas hosts the graph editor. 2D blend spaces and IK are follow-ups.
 - **Clip events** (`Animation::GetEvents`, `.lanim` version 3: the compressed layout, then count, then per event
   time, name, argument, Sound handle; versions 1 and 2 still load). They are authored in
   `<model>.events.yaml` beside the model (`Animation/AnimationEvents.h`, `ApplyAnimationEvents`), which
-  `ImportSkeletonAndAnimations` reads and bakes into the clips, so extraction keeps them. `AdvanceAnimator`
+  `ImportSkeletonAndAnimations` reads and bakes into the clips, so extraction keeps them. The Skeleton
+  inspector edits them through `SaveClipEvents` (`SkeletalAssetExtraction`), which writes that file and the
+  `.lanim`. `AdvanceAnimator`
   fills `AnimatorState::FiredEvents` with the events the playhead passed (`CollectAnimationEvents`:
   (before, after] forward, [after, before) backward, wraps in play order, the first advance includes time 0,
   a held animator and a clip fading out fire nothing). `AdvanceAnimators` hands them to
@@ -1301,6 +1324,10 @@ Rules:
   import re-serializes each source material) compares its output with the file and skips an
   unchanged write. `MaterialSerializer` ignores a missing final newline, so legacy `.lmat` files
   are not rewritten.
+
+**Asset usage** (`Asset/AssetUsage.h`): finds which project files use an asset and rewrites saved paths
+after a rename or move. The Content Browser calls it, then tells `EditorLayer` through
+`SetAssetsMovedCallback` so the open scene path follows the file.
 
 ### 2.9 Editor
 
@@ -1790,10 +1817,16 @@ Split between engine-owned framework (`Core/Source/Lux/Editor/`) and the editor 
   branding, finding the 16-byte magic exactly once (the patcher assembles it from halves so a linked-in
   copy of that function cannot add a second literal); `CreateApplication` reads it with volatile loads and
   `SetActiveKey`s before any pack opens. Old exports and plain projects read unchanged. **Not done:** renaming
-  script symbols with Obfuscar (plan phase 4), a script assembly never written to `%TEMP%/LuxScriptShadow`
-  (phase 5, a Coral change), opt-in project-folder scrambling (phase 6), Linux hardening (phase 7). The
-  game's DLL is inside the scrambled pack, but `ScriptEngine::LoadProjectAssemblyRuntime` still stages a plain
-  copy in `%TEMP%` while the game runs.
+  script symbols with Obfuscar (plan phase 4), opt-in project-folder scrambling (phase 6), Linux hardening
+  (phase 7). Each file has its own keystream (version 2 header: a random nonce mixed into the game key by
+  `FileKey`), and an obfuscated game loads its script DLL from memory, never staging it in `%TEMP%`.
+  **Asset streaming** (`ProjectConfig::AssetStreamingBudgetMB`, 0 off, runtime project format 39): the player
+  calls `RuntimeAssetManager::EvictUnused` each frame; once a second, past the budget (pack sizes), it drops
+  the least recently used meshes and textures idle for 5 s that only the manager holds. `GetAsset` reloads
+  them synchronously. Not yet: audio (clips already stream from the pack), placeholders or LODs on reload,
+  distance-based loading, editor Play.
+  **Windows installer** (`scripts/installer/LuxEngine.iss`, CI job `installer-windows`): per-user Inno Setup,
+  a stopgap for `docs/INSTALLER_PLAN.md`; the editor opens a `.luxproj` given on its command line.
   **Startup splash** (`Lux-Runtime/src/RuntimeSplash.{h,cpp}`, Windows): `ProjectRuntimeExportSettings::SplashPath`
   is copied to `Data/Resources/Runtime/Splash.*` and named in `RuntimeSettings.yaml`; `ApplyRuntimeSettings`
   shows it in a borderless topmost window on its own thread (the load blocks the main thread) and
@@ -1839,6 +1872,15 @@ global scaled radial deadzone (`Input::SetGamepadDeadzone`, default 0.15; trigge
 `GamepadAxis` (values mirror `GLFW_GAMEPAD_*`, static_asserted) and an id where < 0 means the first
 connected gamepad. Exposed to C# as `Lux.Input.*Gamepad*` with matching `GamepadButton` /
 `GamepadAxis` enums. The raw `GetController*` API remains for unmapped devices.
+
+Input actions (`Core/InputActions.h`): named actions with key, mouse, button and axis bindings, stored
+in `ProjectConfig::InputActionList` (luxproj `InputActions`, runtime project format 37) and edited in
+Project Settings > Input. `Input::Update` samples them once per frame. A binding has one text form
+(`Key:Space`, `-Axis:LeftY`) everywhere. Player rebinds live in
+`<persistent>/InputBindings/<name>.yaml`, opened only by the runtime (the editor drops them when Play
+stops). While `InputActions::Capture` is listening, game UI navigation reads nothing. Save games
+(`Lux.SaveGame`) are C#-only: JSON slots with a `.bak` in `<persistent>/Saves/<name>/`; native code
+only supplies the folder.
 
 Gamepad output (rumble, DualSense adaptive triggers): GLFW is input-only, so `Input` classifies each
 controller by GUID into `GamepadFamily` (Xbox = GLFW's "xinput" GUID prefix or vendor 045e; DualSense
@@ -2903,6 +2945,16 @@ names the system to preview through `GetPreviewEntity`, which `EditorLayer` hand
 (`LUX_PARTICLE_SELFTEST`, `tests/editor/run_particles.py`) drives the widgets with real mouse events in a private ImGui context and renders the
 panel in each state.
 
+### 2.11c Localization (G3)
+
+`Core/Source/Lux/Localization/` holds the `StringTable` asset (`.lstrings`, CSV `key,en,fr`, serializer in
+`Asset/StringTableSerializer`) and the `Localization` namespace (main thread). There is no project setting for
+the tables: every `StringTable` asset is searched, and the asset pack ships all of them in every scene. The
+language is `Audio.Dialogue.Language` until `Localization::SetLanguage` overrides it (C# `Localization.Language`
+or `Dialogue.SetLanguage`); the editor drops the override on Stop. `Localization::Translate` is applied where
+text is captured for drawing (`UI/UISystem.cpp`, world `TextComponent` in `Scene.cpp`), never to what a player
+typed; components keep the authored key.
+
 ### 2.12 Project
 
 `Project` (`Project/Project.h`) is `Ref`-counted with a static active-project slot. Path accessors:
@@ -3024,6 +3076,21 @@ distortion or headset window yet.
   not belong on a headset.
 
 ---
+
+### 2.17 Terrain
+
+`Lux/Terrain/Terrain` is the `.lterrain` asset (`Asset/TerrainSerializer`, the same bytes in packs): 16-bit
+heights, RGBA8 layer weights and four layers. `TerrainComponent` only holds its handle.
+
+- **Rendering has no terrain pass.** `Terrain::UpdateRenderData` builds one memory-only `StaticMesh` per
+  64x64-quad chunk, and `Scene::SyncRenderSceneMirror` syncs them into the `RenderScene` under synthetic IDs
+  (`Scene::FindTerrainChunkOwner` maps a GPU pick back). Culling, shadows and mesh LODs come with the mesh
+  path; LOD borders are locked, so chunks do not crack.
+- **Layers** are a `MaterialTerrainSurface` on a memory-only material: `GPU_MATERIAL_FLAG_TERRAIN` makes
+  `GBufferStaticFragment.glslh` read them from `GraphParameters`. Forward and ray-traced views do not blend them.
+- **Physics** builds a Jolt `HeightFieldShape` split along the same quad diagonal as the chunks.
+- **Editing** (brush in `EditorLayer`, settings in the Inspector) is Edit-mode only; a stroke is one custom
+  undo step holding the changed rect. Dirty terrains are saved with the scene.
 
 ## Part 3: Cross-Cutting Concerns
 

@@ -10,6 +10,7 @@
 #include "SceneRendererPanel.h"
 #include "GameViewPanel.h"
 #include "EditorChrome.h"
+#include "../EditorShortcuts.h"
 #include "Viewport/Viewport.h"
 #include "RuntimeExportUtils.h"
 #include "RuntimeExportBranding.h"
@@ -146,6 +147,10 @@ namespace Lux
 			Require(std::equal(piece.begin(), piece.end(), whole.begin() + 123), "A range scrambled alone differs from the same range in the whole");
 			Obfuscation::Apply(key, 0, whole.data(), whole.size());
 			Require(whole == plain, "Applying twice did not restore the bytes");
+
+			// Two files under one game key never share a keystream.
+			const Obfuscation::Header first = Obfuscation::NewHeader(key), second = Obfuscation::NewHeader(key);
+			Require(!(Obfuscation::FileKey(key, first) == Obfuscation::FileKey(key, second)), "Two files got the same file key");
 
 			const fs::path path = fs::temp_directory_path() / "lux-obfuscation-selftest.bin";
 			{
@@ -782,6 +787,55 @@ namespace Lux
 					}
 				}
 			}
+			// Shortcuts page, clicked for real: every action's chord button, right-click to remove, rebind.
+			{
+				using Action = EditorShortcuts::Action;
+				dpi.Apply(ImGui::GetStyle(), 1.0f);
+				ImGui::GetStyle().FontScaleMain = 1.0f;
+				EditorShortcuts::ResetAll();
+				panel.LoadState(Yaml::Load("Page: Shortcuts\n"));
+				Frame(panel, 900.0f);
+				Frame(panel, 900.0f);
+				auto& mouse = ImGui::GetIO();
+				const ImGuiWindow* window = ImGui::FindWindowByName("Application Settings");
+				const auto click = [&](ImVec2 at, int button)
+				{
+					mouse.AddMousePosEvent(at.x, at.y);
+					Frame(panel, 900.0f);
+					mouse.AddMouseButtonEvent(button, true);
+					Frame(panel, 900.0f);
+					mouse.AddMouseButtonEvent(button, false);
+					Frame(panel, 900.0f);
+				};
+				std::array<ImVec2, static_cast<size_t>(Action::Count)> buttons{};
+				std::array<bool, static_cast<size_t>(Action::Count)> found{};
+				// The chord column ends left of the Reset buttons, so this x range only hits chords (or nothing).
+				for (float y = window->Pos.y; y < window->Pos.y + window->Size.y; y += 8.0f)
+				{
+					const ImVec2 at{ window->Pos.x + window->Size.x - 110.0f, y };
+					click(at, 0);
+					const Action hit = EditorShortcuts::CapturedAction();
+					if (hit != Action::Count)
+					{
+						buttons[static_cast<size_t>(hit)] = at;
+						found[static_cast<size_t>(hit)] = true;
+						EditorShortcuts::EndCapture();
+					}
+				}
+				Require(std::all_of(found.begin(), found.end(), [](bool value) { return value; }),
+						"A shortcut row could not be clicked");
+
+				click(buttons[static_cast<size_t>(Action::SaveScene)], 1);
+				Require(!EditorShortcuts::Get(Action::SaveScene).IsBound(), "Right-click did not remove the shortcut");
+				click(buttons[static_cast<size_t>(Action::SaveScene)], 0);
+				Require(EditorShortcuts::CapturedAction() == Action::SaveScene, "Clicking a shortcut did not start capture");
+				EditorShortcuts::Capture({ Key::G, true });
+				Frame(panel, 900.0f);
+				Require(EditorShortcuts::Label(Action::SaveScene) == "Ctrl+G" && !EditorShortcuts::IsCapturing(),
+						"The captured chord was not assigned");
+				EditorShortcuts::ResetAll();
+				EditorShortcuts::Save(Application::Get().GetSettings());
+			}
 			panel.LoadState(Yaml::Load("Page: Editor\n"));
 			Frame(panel, 190.0f);
 			Frame(panel, 190.0f);
@@ -925,7 +979,9 @@ namespace Lux
 			{
 				dpi.Apply(ImGui::GetStyle(), scale);
 				ImGui::GetStyle().FontScaleMain = scale;
-				for (uint32_t page = 0; page < 7; ++page)
+				// The Input page draws its table only when there is an action.
+				project->GetConfig().InputActionList = { { "A rather long action name", { { InputBinding::Source::Key, 32 }, { InputBinding::Source::Axis, 0, true } } } };
+				for (uint32_t page = 0; page < 9; ++page)
 				{
 					panel.m_CurrentPage = page;
 					panel.m_OpenPage = true;
@@ -937,6 +993,7 @@ namespace Lux
 					}
 				}
 			}
+			project->GetConfig().InputActionList.clear();
 			Require(!panel.m_Dirty && !job.IsRunning(),
 					"Viewing settings changed project data or launched a build");
 			const std::string name = project->GetConfig().Name;

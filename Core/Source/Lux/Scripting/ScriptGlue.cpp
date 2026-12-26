@@ -6,6 +6,7 @@
 #include "AnimationScriptBindings.h"
 #include "AudioScriptBindings.h"
 #include "ComponentScriptBindings.h"
+#include "GameplayScriptBindings.h"
 #include "Lux/UI/UIScriptBindings.h"
 #include "ScriptEngine.h"
 
@@ -14,6 +15,9 @@
 #include "Lux/Core/UUID.h"
 #include "Lux/Core/KeyCodes.h"
 #include "Lux/Core/Input.h"
+#include "Lux/Core/PlayerSettings.h"
+#include "Lux/Core/Window.h"
+#include "Lux/Core/InputActions.h"
 
 #include "Lux/Scene/Scene.h"
 #include "Lux/Scene/Entity.h"
@@ -30,6 +34,7 @@
 #include "Lux/Physics/PhysicsTypes.h"
 #include "Lux/Physics/SceneQueries.h"
 #include "Lux/Project/Project.h"
+#include "Lux/Utilities/FileSystem.h"
 
 #include <glm/gtc/quaternion.hpp>
 
@@ -41,6 +46,7 @@
 #include "box2d/b2_body.h"
 
 #include <format>
+#include <sstream>
 
 #if !defined(LUX_PLATFORM_WINDOWS)
 #include <cxxabi.h>
@@ -106,6 +112,18 @@ namespace Lux {
 		if (!entity.HasComponent<RigidBody2DComponent>())
 			return nullptr;
 		return (b2Body*)entity.GetComponent<RigidBody2DComponent>().RuntimeBody;
+	}
+
+	// A collider changed while the scene runs: its live shape is made again.
+	static void RefreshShape(uint64_t entityID)
+	{
+		if (Ref<PhysicsScene> physics = GetScene()->GetPhysicsScene())
+			physics->RefreshShape(GetEntity(entityID));
+	}
+	static void RefreshColliders2D(uint64_t entityID)
+	{
+		if (PhysicsScene2D* physics = GetScene()->GetPhysicsScene2D())
+			physics->RebuildColliders(GetEntity(entityID));
 	}
 
 	#pragma region Log
@@ -176,6 +194,48 @@ namespace Lux {
 	static int32_t Application_GetWidth() { return static_cast<int32_t>(GetScene()->GetViewportWidth()); }
 	static int32_t Application_GetHeight() { return static_cast<int32_t>(GetScene()->GetViewportHeight()); }
 
+	// The player's choice, else what the game is running with (in the editor, what an export would start with).
+	static int32_t GameSettings_Get(int32_t option)
+	{
+		if (const std::optional<uint32_t> choice = PlayerSettings::Get(option))
+			return static_cast<int32_t>(*choice);
+
+		const Ref<Project> project = Project::GetActive();
+		if (!project || option < 0 || option >= PlayerSettings::Count)
+			return 0;
+		if (option >= PlayerSettings::FirstQuality)
+			return static_cast<int32_t>(project->GetConfig().SceneRenderer.QualityCategories[option - PlayerSettings::FirstQuality]);
+
+		const ProjectRuntimeExportSettings& exported = project->GetConfig().RuntimeExport;
+		const Window& window = Application::Get().GetWindow();
+		const bool runtime = Application::IsRuntime();
+		switch (option)
+		{
+			case PlayerSettings::Fullscreen: return runtime ? window.IsFullscreen() : exported.Fullscreen;
+			case PlayerSettings::Width:      return static_cast<int32_t>(runtime ? window.GetWidth() : exported.WindowWidth);
+			case PlayerSettings::Height:     return static_cast<int32_t>(runtime ? window.GetHeight() : exported.WindowHeight);
+			case PlayerSettings::VSync:      return runtime ? window.IsVSync() : exported.VSync;
+			default:                         return runtime ? static_cast<int32_t>(Application::Get().GetTargetFrameRate()) : 0;
+		}
+	}
+	static Coral::Bool32 GameSettings_Set(int32_t option, int32_t value)
+	{
+		return value >= 0 && PlayerSettings::Set(option, static_cast<uint32_t>(value));
+	}
+	static Coral::Bool32 GameSettings_Save() { return PlayerSettings::Save(); }
+	static int32_t GameSettings_GetResolutionCount()
+	{
+		int count = 0;
+		glfwGetVideoModes(glfwGetPrimaryMonitor(), &count);
+		return count;
+	}
+	static void GameSettings_GetResolution(int32_t index, glm::vec2* outSize)
+	{
+		int count = 0;
+		const GLFWvidmode* modes = glfwGetVideoModes(glfwGetPrimaryMonitor(), &count);
+		*outSize = index >= 0 && index < count ? glm::vec2(modes[index].width, modes[index].height) : glm::vec2(0.0f);
+	}
+
 	static Coral::Bool32 Input_IsKeyDown(KeyCode keycode)        { return Input::IsKeyDown(keycode); }
 	static Coral::Bool32 Input_IsKeyPressed(KeyCode keycode)     { return Input::IsKeyPressed(keycode); }
 	static Coral::Bool32 Input_IsKeyHeld(KeyCode keycode)        { return Input::IsKeyHeld(keycode); }
@@ -222,6 +282,54 @@ namespace Lux {
 	static void Input_SetGamepadLightColor(float red, float green, float blue, int32_t id) { Input::SetGamepadLightColor(red, green, blue, id); }
 	static void Input_SetGamepadPlayerLights(int32_t player, int32_t id) { Input::SetGamepadPlayerLights(player, id); }
 	static void Input_ResetGamepadLights() { Input::ResetGamepadLights(); }
+
+	static float InputActions_GetValue(Coral::String action) { return InputActions::GetValue(std::string(action)); }
+	static Coral::Bool32 InputActions_IsDown(Coral::String action) { return InputActions::IsDown(std::string(action)); }
+	static Coral::Bool32 InputActions_WasPressed(Coral::String action) { return InputActions::WasPressed(std::string(action)); }
+	static Coral::Bool32 InputActions_WasReleased(Coral::String action) { return InputActions::WasReleased(std::string(action)); }
+
+	// The bindings' text forms, one per line.
+	static Coral::String InputActions_GetBindings(Coral::String action)
+	{
+		std::string text;
+		for (const InputBinding& binding : InputActions::GetBindings(std::string(action)))
+			text += InputBindings::ToString(binding) + '\n';
+		return Coral::String::New(text);
+	}
+
+	// False, changing nothing, for an unknown action or binding.
+	static Coral::Bool32 InputActions_SetBindings(Coral::String action, Coral::String text)
+	{
+		std::vector<InputBinding> bindings;
+		std::istringstream lines{ std::string(text) };
+		for (std::string line; std::getline(lines, line);)
+		{
+			InputBinding binding;
+			if (!InputBindings::FromString(line, binding))
+				return false;
+			bindings.push_back(binding);
+		}
+		return InputActions::SetBindings(std::string(action), std::move(bindings));
+	}
+
+	static void InputActions_ResetBindings(Coral::String action) { InputActions::ResetBindings(std::string(action)); }
+
+	// Empty until an input is pressed.
+	static Coral::String InputActions_Capture()
+	{
+		InputBinding binding;
+		return Coral::String::New(InputActions::Capture(binding) ? InputBindings::ToString(binding) : std::string());
+	}
+
+	static Coral::Bool32 InputActions_Save() { return InputActions::Save(); }
+
+	static Coral::String SaveGame_GetFolder()
+	{
+		const auto project = Project::GetActive();
+		const std::string name = FileSystem::ToFileName(project ? project->GetConfig().Name : std::string());
+		const std::u8string folder = (FileSystem::GetPersistentStoragePath() / "Saves" / name).u8string();
+		return Coral::String::New(std::string(folder.begin(), folder.end()));
+	}
 
 	static Coral::Type* s_InputType = nullptr;
 	static Coral::Type* s_SchedulerType = nullptr;
@@ -570,6 +678,10 @@ namespace Lux {
 	static void SpriteRendererComponent_SetTexture(uint64_t entityID, uint64_t h)   { GetEntity(entityID).GetComponent<SpriteRendererComponent>().Texture = h; }
 	static int32_t SpriteRendererComponent_GetSpriteIndex(uint64_t entityID)        { return GetEntity(entityID).GetComponent<SpriteRendererComponent>().SpriteIndex; }
 	static void SpriteRendererComponent_SetSpriteIndex(uint64_t entityID, int32_t v){ GetEntity(entityID).GetComponent<SpriteRendererComponent>().SpriteIndex = v; }
+	static Coral::Bool32 SpriteRendererComponent_GetFlipX(uint64_t entityID)         { return GetEntity(entityID).GetComponent<SpriteRendererComponent>().FlipX; }
+	static void SpriteRendererComponent_SetFlipX(uint64_t entityID, Coral::Bool32 v) { GetEntity(entityID).GetComponent<SpriteRendererComponent>().FlipX = v; }
+	static Coral::Bool32 SpriteRendererComponent_GetFlipY(uint64_t entityID)         { return GetEntity(entityID).GetComponent<SpriteRendererComponent>().FlipY; }
+	static void SpriteRendererComponent_SetFlipY(uint64_t entityID, Coral::Bool32 v) { GetEntity(entityID).GetComponent<SpriteRendererComponent>().FlipY = v; }
 	static int32_t SpriteRendererComponent_GetOrderInLayer(uint64_t entityID)       { return GetEntity(entityID).GetComponent<SpriteRendererComponent>().OrderInLayer; }
 	static void SpriteRendererComponent_SetOrderInLayer(uint64_t entityID, int32_t v){ GetEntity(entityID).GetComponent<SpriteRendererComponent>().OrderInLayer = v; }
 
@@ -717,6 +829,8 @@ namespace Lux {
 	static int32_t ParticleSystemComponent_GetMaxParticles(uint64_t entityID)          { return static_cast<int32_t>(ParticleSettingsOf(entityID).MaxParticles); }
 	static float ParticleSystemComponent_GetBounce(uint64_t entityID)            { return ParticleSettingsOf(entityID).Bounce; }
 	static void ParticleSystemComponent_SetBounce(uint64_t entityID, float value) { if (std::isfinite(value)) ParticleSettingsOf(entityID).Bounce = std::clamp(value, 0.0f, 1.0f); }
+	static float ParticleSystemComponent_GetTrailLength(uint64_t entityID)            { return ParticleSettingsOf(entityID).TrailLength; }
+	static void ParticleSystemComponent_SetTrailLength(uint64_t entityID, float value) { if (std::isfinite(value)) ParticleSettingsOf(entityID).TrailLength = std::clamp(value, 0.0f, 10.0f); }
 	static float ParticleSystemComponent_GetFriction(uint64_t entityID)            { return ParticleSettingsOf(entityID).Friction; }
 	static void ParticleSystemComponent_SetFriction(uint64_t entityID, float value) { if (std::isfinite(value)) ParticleSettingsOf(entityID).Friction = std::clamp(value, 0.0f, 1.0f); }
 	static float ParticleSystemComponent_GetMass(uint64_t entityID)            { return ParticleSettingsOf(entityID).Mass; }
@@ -895,13 +1009,13 @@ namespace Lux {
 	#pragma region BoxCollider2DComponent
 
 	static void BoxCollider2DComponent_GetOffset(uint64_t entityID, glm::vec2* out) { *out = GetEntity(entityID).GetComponent<BoxCollider2DComponent>().Offset; }
-	static void BoxCollider2DComponent_SetOffset(uint64_t entityID, glm::vec2* in)  { GetEntity(entityID).GetComponent<BoxCollider2DComponent>().Offset = *in; }
+	static void BoxCollider2DComponent_SetOffset(uint64_t entityID, glm::vec2* in)  { GetEntity(entityID).GetComponent<BoxCollider2DComponent>().Offset = *in; RefreshColliders2D(entityID); }
 	static void BoxCollider2DComponent_GetSize(uint64_t entityID, glm::vec2* out)   { *out = GetEntity(entityID).GetComponent<BoxCollider2DComponent>().Size; }
-	static void BoxCollider2DComponent_SetSize(uint64_t entityID, glm::vec2* in)    { GetEntity(entityID).GetComponent<BoxCollider2DComponent>().Size = *in; }
+	static void BoxCollider2DComponent_SetSize(uint64_t entityID, glm::vec2* in)    { GetEntity(entityID).GetComponent<BoxCollider2DComponent>().Size = *in; RefreshColliders2D(entityID); }
 	static float BoxCollider2DComponent_GetDensity(uint64_t entityID)              { return GetEntity(entityID).GetComponent<BoxCollider2DComponent>().Density; }
-	static void BoxCollider2DComponent_SetDensity(uint64_t entityID, float v)      { GetEntity(entityID).GetComponent<BoxCollider2DComponent>().Density = v; }
+	static void BoxCollider2DComponent_SetDensity(uint64_t entityID, float v)      { GetEntity(entityID).GetComponent<BoxCollider2DComponent>().Density = v; RefreshColliders2D(entityID); }
 	static float BoxCollider2DComponent_GetFriction(uint64_t entityID)             { return GetEntity(entityID).GetComponent<BoxCollider2DComponent>().Friction; }
-	static void BoxCollider2DComponent_SetFriction(uint64_t entityID, float v)     { GetEntity(entityID).GetComponent<BoxCollider2DComponent>().Friction = v; }
+	static void BoxCollider2DComponent_SetFriction(uint64_t entityID, float v)     { GetEntity(entityID).GetComponent<BoxCollider2DComponent>().Friction = v; RefreshColliders2D(entityID); }
 	static float BoxCollider2DComponent_GetRestitution(uint64_t entityID)          { return GetEntity(entityID).GetComponent<BoxCollider2DComponent>().Restitution; }
 	static Coral::Bool32 BoxCollider2DComponent_GetIsTrigger(uint64_t entityID)    { return GetEntity(entityID).GetComponent<BoxCollider2DComponent>().IsTrigger; }
 	static void BoxCollider2DComponent_SetIsTrigger(uint64_t entityID, Coral::Bool32 v)
@@ -911,20 +1025,20 @@ namespace Lux {
 		if (collider.RuntimeFixture) // while playing, the fixture follows at once
 			static_cast<b2Fixture*>(collider.RuntimeFixture)->SetSensor(v);
 	}
-	static void BoxCollider2DComponent_SetRestitution(uint64_t entityID, float v)  { GetEntity(entityID).GetComponent<BoxCollider2DComponent>().Restitution = v; }
+	static void BoxCollider2DComponent_SetRestitution(uint64_t entityID, float v)  { GetEntity(entityID).GetComponent<BoxCollider2DComponent>().Restitution = v; RefreshColliders2D(entityID); }
 
 	#pragma endregion
 
 	#pragma region CircleCollider2DComponent
 
 	static void CircleCollider2DComponent_GetOffset(uint64_t entityID, glm::vec2* out) { *out = GetEntity(entityID).GetComponent<CircleCollider2DComponent>().Offset; }
-	static void CircleCollider2DComponent_SetOffset(uint64_t entityID, glm::vec2* in)  { GetEntity(entityID).GetComponent<CircleCollider2DComponent>().Offset = *in; }
+	static void CircleCollider2DComponent_SetOffset(uint64_t entityID, glm::vec2* in)  { GetEntity(entityID).GetComponent<CircleCollider2DComponent>().Offset = *in; RefreshColliders2D(entityID); }
 	static float CircleCollider2DComponent_GetRadius(uint64_t entityID)               { return GetEntity(entityID).GetComponent<CircleCollider2DComponent>().Radius; }
-	static void CircleCollider2DComponent_SetRadius(uint64_t entityID, float v)       { GetEntity(entityID).GetComponent<CircleCollider2DComponent>().Radius = v; }
+	static void CircleCollider2DComponent_SetRadius(uint64_t entityID, float v)       { GetEntity(entityID).GetComponent<CircleCollider2DComponent>().Radius = v; RefreshColliders2D(entityID); }
 	static float CircleCollider2DComponent_GetDensity(uint64_t entityID)              { return GetEntity(entityID).GetComponent<CircleCollider2DComponent>().Density; }
-	static void CircleCollider2DComponent_SetDensity(uint64_t entityID, float v)      { GetEntity(entityID).GetComponent<CircleCollider2DComponent>().Density = v; }
+	static void CircleCollider2DComponent_SetDensity(uint64_t entityID, float v)      { GetEntity(entityID).GetComponent<CircleCollider2DComponent>().Density = v; RefreshColliders2D(entityID); }
 	static float CircleCollider2DComponent_GetFriction(uint64_t entityID)             { return GetEntity(entityID).GetComponent<CircleCollider2DComponent>().Friction; }
-	static void CircleCollider2DComponent_SetFriction(uint64_t entityID, float v)     { GetEntity(entityID).GetComponent<CircleCollider2DComponent>().Friction = v; }
+	static void CircleCollider2DComponent_SetFriction(uint64_t entityID, float v)     { GetEntity(entityID).GetComponent<CircleCollider2DComponent>().Friction = v; RefreshColliders2D(entityID); }
 	static float CircleCollider2DComponent_GetRestitution(uint64_t entityID)          { return GetEntity(entityID).GetComponent<CircleCollider2DComponent>().Restitution; }
 	static Coral::Bool32 CircleCollider2DComponent_GetIsTrigger(uint64_t entityID)    { return GetEntity(entityID).GetComponent<CircleCollider2DComponent>().IsTrigger; }
 	static void CircleCollider2DComponent_SetIsTrigger(uint64_t entityID, Coral::Bool32 v)
@@ -934,7 +1048,7 @@ namespace Lux {
 		if (collider.RuntimeFixture)
 			static_cast<b2Fixture*>(collider.RuntimeFixture)->SetSensor(v);
 	}
-	static void CircleCollider2DComponent_SetRestitution(uint64_t entityID, float v)  { GetEntity(entityID).GetComponent<CircleCollider2DComponent>().Restitution = v; }
+	static void CircleCollider2DComponent_SetRestitution(uint64_t entityID, float v)  { GetEntity(entityID).GetComponent<CircleCollider2DComponent>().Restitution = v; RefreshColliders2D(entityID); }
 
 	#pragma endregion
 
@@ -1354,21 +1468,21 @@ namespace Lux {
 	#pragma region 3D Colliders
 
 	static void BoxColliderComponent_GetHalfSize(uint64_t entityID, glm::vec3* out) { *out = GetEntity(entityID).GetComponent<BoxColliderComponent>().HalfSize; }
-	static void BoxColliderComponent_SetHalfSize(uint64_t entityID, glm::vec3* in)  { GetEntity(entityID).GetComponent<BoxColliderComponent>().HalfSize = *in; }
+	static void BoxColliderComponent_SetHalfSize(uint64_t entityID, glm::vec3* in)  { GetEntity(entityID).GetComponent<BoxColliderComponent>().HalfSize = *in; RefreshShape(entityID); }
 	static void BoxColliderComponent_GetOffset(uint64_t entityID, glm::vec3* out)   { *out = GetEntity(entityID).GetComponent<BoxColliderComponent>().Offset; }
-	static void BoxColliderComponent_SetOffset(uint64_t entityID, glm::vec3* in)    { GetEntity(entityID).GetComponent<BoxColliderComponent>().Offset = *in; }
+	static void BoxColliderComponent_SetOffset(uint64_t entityID, glm::vec3* in)    { GetEntity(entityID).GetComponent<BoxColliderComponent>().Offset = *in; RefreshShape(entityID); }
 
 	static float SphereColliderComponent_GetRadius(uint64_t entityID)          { return GetEntity(entityID).GetComponent<SphereColliderComponent>().Radius; }
-	static void SphereColliderComponent_SetRadius(uint64_t entityID, float v)  { GetEntity(entityID).GetComponent<SphereColliderComponent>().Radius = v; }
+	static void SphereColliderComponent_SetRadius(uint64_t entityID, float v)  { GetEntity(entityID).GetComponent<SphereColliderComponent>().Radius = v; RefreshShape(entityID); }
 	static void SphereColliderComponent_GetOffset(uint64_t entityID, glm::vec3* out) { *out = GetEntity(entityID).GetComponent<SphereColliderComponent>().Offset; }
-	static void SphereColliderComponent_SetOffset(uint64_t entityID, glm::vec3* in)  { GetEntity(entityID).GetComponent<SphereColliderComponent>().Offset = *in; }
+	static void SphereColliderComponent_SetOffset(uint64_t entityID, glm::vec3* in)  { GetEntity(entityID).GetComponent<SphereColliderComponent>().Offset = *in; RefreshShape(entityID); }
 
 	static float CapsuleColliderComponent_GetRadius(uint64_t entityID)             { return GetEntity(entityID).GetComponent<CapsuleColliderComponent>().Radius; }
-	static void CapsuleColliderComponent_SetRadius(uint64_t entityID, float v)     { GetEntity(entityID).GetComponent<CapsuleColliderComponent>().Radius = v; }
+	static void CapsuleColliderComponent_SetRadius(uint64_t entityID, float v)     { GetEntity(entityID).GetComponent<CapsuleColliderComponent>().Radius = v; RefreshShape(entityID); }
 	static float CapsuleColliderComponent_GetHalfHeight(uint64_t entityID)         { return GetEntity(entityID).GetComponent<CapsuleColliderComponent>().HalfHeight; }
-	static void CapsuleColliderComponent_SetHalfHeight(uint64_t entityID, float v) { GetEntity(entityID).GetComponent<CapsuleColliderComponent>().HalfHeight = v; }
+	static void CapsuleColliderComponent_SetHalfHeight(uint64_t entityID, float v) { GetEntity(entityID).GetComponent<CapsuleColliderComponent>().HalfHeight = v; RefreshShape(entityID); }
 	static void CapsuleColliderComponent_GetOffset(uint64_t entityID, glm::vec3* out) { *out = GetEntity(entityID).GetComponent<CapsuleColliderComponent>().Offset; }
-	static void CapsuleColliderComponent_SetOffset(uint64_t entityID, glm::vec3* in)  { GetEntity(entityID).GetComponent<CapsuleColliderComponent>().Offset = *in; }
+	static void CapsuleColliderComponent_SetOffset(uint64_t entityID, glm::vec3* in)  { GetEntity(entityID).GetComponent<CapsuleColliderComponent>().Offset = *in; RefreshShape(entityID); }
 
 	#pragma endregion
 
@@ -1472,6 +1586,11 @@ namespace Lux {
 
 		// 3D physics
 		RegisterManagedComponent<RigidBodyComponent>(coreAssembly);
+		RegisterManagedComponent<PolygonCollider2DComponent>(coreAssembly);
+		RegisterManagedComponent<CapsuleCollider2DComponent>(coreAssembly);
+		RegisterManagedComponent<EdgeCollider2DComponent>(coreAssembly);
+		RegisterManagedComponent<Joint2DComponent>(coreAssembly);
+		RegisterManagedComponent<JointComponent>(coreAssembly);
 		RegisterManagedComponent<CharacterControllerComponent>(coreAssembly);
 		RegisterManagedComponent<BoxColliderComponent>(coreAssembly);
 		RegisterManagedComponent<SphereColliderComponent>(coreAssembly);
@@ -1489,8 +1608,25 @@ namespace Lux {
 		LUX_ADD_INTERNAL_CALL(Application_GetWidth);
 		LUX_ADD_INTERNAL_CALL(Application_GetHeight);
 
+		LUX_ADD_INTERNAL_CALL(GameSettings_Get);
+		LUX_ADD_INTERNAL_CALL(GameSettings_Set);
+		LUX_ADD_INTERNAL_CALL(GameSettings_Save);
+		LUX_ADD_INTERNAL_CALL(GameSettings_GetResolutionCount);
+		LUX_ADD_INTERNAL_CALL(GameSettings_GetResolution);
+
 		LUX_ADD_INTERNAL_CALL(Time_Get);
 		LUX_ADD_INTERNAL_CALL(Time_SetScale);
+
+		LUX_ADD_INTERNAL_CALL(InputActions_GetValue);
+		LUX_ADD_INTERNAL_CALL(InputActions_IsDown);
+		LUX_ADD_INTERNAL_CALL(InputActions_WasPressed);
+		LUX_ADD_INTERNAL_CALL(InputActions_WasReleased);
+		LUX_ADD_INTERNAL_CALL(InputActions_GetBindings);
+		LUX_ADD_INTERNAL_CALL(InputActions_SetBindings);
+		LUX_ADD_INTERNAL_CALL(InputActions_ResetBindings);
+		LUX_ADD_INTERNAL_CALL(InputActions_Capture);
+		LUX_ADD_INTERNAL_CALL(InputActions_Save);
+		LUX_ADD_INTERNAL_CALL(SaveGame_GetFolder);
 
 		LUX_ADD_INTERNAL_CALL(Input_IsKeyDown);
 		LUX_ADD_INTERNAL_CALL(Input_IsKeyPressed);
@@ -1585,6 +1721,10 @@ namespace Lux {
 		LUX_ADD_ENTITY_CALL(SpriteRendererComponent_SetTexture);
 		LUX_ADD_ENTITY_CALL(SpriteRendererComponent_GetSpriteIndex);
 		LUX_ADD_ENTITY_CALL(SpriteRendererComponent_SetSpriteIndex);
+		LUX_ADD_ENTITY_CALL(SpriteRendererComponent_GetFlipX);
+		LUX_ADD_ENTITY_CALL(SpriteRendererComponent_SetFlipX);
+		LUX_ADD_ENTITY_CALL(SpriteRendererComponent_GetFlipY);
+		LUX_ADD_ENTITY_CALL(SpriteRendererComponent_SetFlipY);
 		LUX_ADD_ENTITY_CALL(SpriteRendererComponent_GetOrderInLayer);
 		LUX_ADD_ENTITY_CALL(SpriteRendererComponent_SetOrderInLayer);
 		LUX_ADD_ENTITY_CALL(SpriteRendererComponent_GetSortingLayer);
@@ -1621,6 +1761,8 @@ namespace Lux {
 		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_SetGravity);
 		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_GetBounce);
 		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_SetBounce);
+		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_GetTrailLength);
+		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_SetTrailLength);
 		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_GetFriction);
 		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_SetFriction);
 		LUX_ADD_ENTITY_CALL(ParticleSystemComponent_GetMass);
@@ -1762,6 +1904,7 @@ namespace Lux {
 		AudioScriptBindings::Register(coreAssembly);
 		AnimationScriptBindings::Register(coreAssembly);
 		ComponentScriptBindings::Register(coreAssembly);
+		GameplayScriptBindings::Register(coreAssembly);
 		UIScriptBindings::Register(coreAssembly);
 		coreAssembly.UploadInternalCalls();
 		UIScriptBindings::Bind(coreAssembly);

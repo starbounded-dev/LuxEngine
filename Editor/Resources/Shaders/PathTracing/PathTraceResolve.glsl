@@ -83,8 +83,7 @@ void main()
 		{
 			for (int x = -radius; x <= radius; x++)
 			{
-				// With samples in most pixels, every other tap is enough.
-				if ((x == 0 && y == 0) || (radius == 2 && ((x + y) & 1) == 0))
+				if (x == 0 && y == 0)
 					continue;
 				const ivec2 q = pixel + ivec2(x, y) * int(u_Push.StepFirstLast.x);
 				if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size)))
