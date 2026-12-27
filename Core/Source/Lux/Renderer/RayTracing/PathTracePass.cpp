@@ -50,7 +50,6 @@ namespace Lux {
 		uint32_t ReSTIRParity = 0; // which of the two reservoir sets this frame writes
 		uint64_t Signature = 0;
 		uint64_t SceneRevision = 0;
-		uint64_t ReconstructionSignature = 0;
 		uint64_t ReconstructionFrame = 0;
 		bool TracePipelineAvailable = true;
 		std::atomic<bool> ReconstructionActive{ false };
@@ -66,6 +65,11 @@ namespace Lux {
 		Ref<ComputePass> Trace;
 		RayReconstruction::Guides Guides;
 		Ref<Image2D> Input; // the traced sample, at the reconstruction's lower resolution
+		// Object motion for the guides. shortcut: rigid motion of the first MaxMoving instances; skinned deformation has none.
+		static constexpr uint32_t MaxMoving = 16384;
+		Ref<StorageBuffer> ObjectMotion;
+		std::vector<glm::mat4> PreviousTransforms; // render thread
+		std::vector<glm::vec4> MotionRows;         // render thread
 		Ref<Image2D> Output;
 		std::atomic<bool> Failed{ false };
 	};
@@ -464,6 +468,7 @@ namespace Lux {
 			pass->SetInput("o_RRDiffuseAlbedo", guides.DiffuseAlbedo);
 			pass->SetInput("o_RRSpecularAlbedo", guides.SpecularAlbedo);
 			pass->SetInput("o_RRSpecularHitDistance", guides.SpecularHitDistance);
+			pass->SetInput("RRObjectMotion", reconstruction->ObjectMotion);
 		}
 		else
 		{
@@ -551,6 +556,9 @@ namespace Lux {
 				state->Guides.SpecularAlbedo = createImage(ImageFormat::RGBA16F, "DLSS RR Specular Albedo");
 				state->Guides.SpecularHitDistance = createImage(ImageFormat::RED32F, "DLSS RR Specular Hit Distance");
 				state->Output = createImage(ImageFormat::RGBA16F, "DLSS RR Result", true);
+				StorageBufferSpecification motionSpec;
+				motionSpec.DebugName = "DLSS RR Object Motion";
+				state->ObjectMotion = StorageBuffer::Create((1u + 3u * PathTraceReconstruction::MaxMoving) * sizeof(glm::vec4), motionSpec);
 				state->Trace = CreatePathTracePass(library->Get("PathTraceReconstruction"), state.Raw());
 				if (state->Trace)
 				{
@@ -1089,8 +1097,29 @@ namespace Lux {
 					const uint64_t frame = Renderer::RT_GetFrameNumber();
 					const uint32_t sequence = static_cast<uint32_t>(frame % 1024) + 1;
 					const glm::vec2 jitter(RadicalInverse(sequence, 2) - 0.5f, RadicalInverse(sequence, 3) - 0.5f);
-					const bool reset = sceneChanged || resetRequested || state->ReconstructionSignature != signature ||
+					// Moving objects and lights keep the history (motion vectors and the network handle them);
+					// resetting on every change left one raw frame whenever anything moved.
+					const auto& traced = instanceSnapshot->GetInstances();
+					const uint32_t moving = static_cast<uint32_t>(std::min<size_t>(traced.size(), PathTraceReconstruction::MaxMoving));
+					const bool reset = resetRequested || reconstruction->PreviousTransforms.size() != traced.size() ||
 						state->ReconstructionFrame + 1 != frame;
+					reconstruction->PreviousTransforms.resize(traced.size());
+					auto& rows = reconstruction->MotionRows;
+					rows.resize(1u + 3u * moving);
+					rows[0] = glm::vec4(std::bit_cast<float>(moving), 0.0f, 0.0f, 0.0f);
+					for (uint32_t i = 0; i < moving; ++i)
+					{
+						glm::mat4& previous = reconstruction->PreviousTransforms[i];
+						const glm::mat4& current = traced[i].ObjectToWorld;
+						glm::mat4 toPrevious(1.0f);
+						if (!reset && previous != current && glm::determinant(glm::mat3(current)) != 0.0f)
+							toPrevious = glm::transpose(previous * glm::inverse(current));
+						rows[1u + 3u * i] = toPrevious[0];
+						rows[2u + 3u * i] = toPrevious[1];
+						rows[3u + 3u * i] = toPrevious[2];
+						previous = current;
+					}
+					reconstruction->ObjectMotion->RT_SetData(cb, rows.data(), static_cast<uint32_t>(rows.size() * sizeof(glm::vec4)));
 					PathTracePush sample = push;
 					sample.SizeFrameBounces.z = static_cast<uint32_t>(frame);
 					sample.Counts.z = std::bit_cast<uint32_t>(jitter.x);
@@ -1114,7 +1143,6 @@ namespace Lux {
 					Renderer::RT_EndGPUPerfMarker(cb);
 					if (evaluated)
 					{
-						state->ReconstructionSignature = signature;
 						state->ReconstructionFrame = frame;
 						state->ReconstructionActive.store(true, std::memory_order_release);
 						state->Presented.store(true, std::memory_order_release);

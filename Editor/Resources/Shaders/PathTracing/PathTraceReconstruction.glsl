@@ -15,6 +15,8 @@ layout(rgba16f, set = 1, binding = 188) uniform writeonly image2D o_RRNormals;
 layout(rgba16f, set = 1, binding = 189) uniform writeonly image2D o_RRDiffuseAlbedo;
 layout(rgba16f, set = 1, binding = 190) uniform writeonly image2D o_RRSpecularAlbedo;
 layout(r32f,    set = 1, binding = 191) uniform writeonly image2D o_RRSpecularHitDistance;
+// Per traced instance, the rows that take a world position to where it was last frame.
+layout(std430, set = 1, binding = 192) readonly buffer RRObjectMotion { uvec4 ObjectMotionCount; vec4 ObjectMotion[]; };
 
 float ReflectedHitDistance(vec3 origin, vec3 direction)
 {
@@ -70,7 +72,14 @@ void main()
 	g_ConeAngle = g_InitialConeAngle;
 	Surface surface;
 	const bool hit = TraceClosest(origin, direction, surface);
-	const vec4 previousClip = u_Camera.PreviousViewProjectionMatrix * (hit ? vec4(surface.P, 1.0) : vec4(direction, 0.0));
+	vec3 previousP = surface.P;
+	if (hit && g_HitInstance < ObjectMotionCount.x)
+	{
+		const vec4 p = vec4(surface.P, 1.0);
+		const uint row = 3u * g_HitInstance;
+		previousP = vec3(dot(ObjectMotion[row], p), dot(ObjectMotion[row + 1u], p), dot(ObjectMotion[row + 2u], p));
+	}
+	const vec4 previousClip = u_Camera.PreviousViewProjectionMatrix * (hit ? vec4(previousP, 1.0) : vec4(direction, 0.0));
 	const vec2 previousUV = previousClip.w > 0.0
 		? previousClip.xy / previousClip.w * vec2(0.5, -0.5) + 0.5 : uv;
 	imageStore(o_RRMotion, p, vec4(previousUV - uv, 0.0, 0.0));
