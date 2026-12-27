@@ -49,7 +49,8 @@ void main()
 	const vec2 jitter = vec2(uintBitsToFloat(u_Push.Counts.z), uintBitsToFloat(u_Push.Counts.w));
 	const vec2 uv = (vec2(pixel) + 0.5 + jitter) / vec2(size);
 	vec3 origin, direction;
-	GeneratePathTraceCameraRay(uv, packedOutput & 0xFFFFu, origin, direction, g_InitialConeWidth, g_InitialConeAngle);
+	// Twice the output height: NVIDIA's extra -1 mip bias, so textures stay sharp through the upscale.
+	GeneratePathTraceCameraRay(uv, (packedOutput & 0xFFFFu) * 2u, origin, direction, g_InitialConeWidth, g_InitialConeAngle);
 
 	// Every sample shares the camera ray, so the input still matches the guides and the jitter given to DLSS.
 	vec3 radiance = vec3(0.0);

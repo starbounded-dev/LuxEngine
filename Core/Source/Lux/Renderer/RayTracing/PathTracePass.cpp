@@ -1109,7 +1109,8 @@ namespace Lux {
 
 					Renderer::RT_BeginGPUPerfMarker(cb, "RTDLSSRayReconstruction");
 					const bool evaluated = reconstruction->Backend->RT_Evaluate(*cb, reconstruction->Input, reconstruction->Guides,
-						reconstruction->Output, jitter, view, projection, reset);
+						// DLSS wants the shift a jittered projection would give the picture, the opposite of where we sample.
+						reconstruction->Output, -jitter, view, projection, reset);
 					Renderer::RT_EndGPUPerfMarker(cb);
 					if (evaluated)
 					{
