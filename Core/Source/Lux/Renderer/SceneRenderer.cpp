@@ -11149,7 +11149,9 @@ namespace Lux {
 	void SceneRenderer::AreaLightPass()
 	{
 		ScopedCPUProfile cpuProfile(*this, "AreaLightPass");
-		if (!m_AreaLightPass || !m_AreaLightMaterial)
+		// Match deferred lighting. The tracer samples area lights itself and the
+		// fast path needs the diffuse bake before direct lighting is added.
+		if (!m_AreaLightPass || !m_AreaLightMaterial || PathTracerCoversRaster())
 			return;
 
 		BeginProfiledGPU("AreaLightPass");

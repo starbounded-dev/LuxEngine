@@ -7,8 +7,8 @@ The **Path Tracing** card of the Scene Renderer panel holds every ray-traced fea
 **Enable Path Tracer** replaces the normal picture with a physically based one. It starts noisy and sharpens while the camera stays still. It restarts when the camera, the scene or the lights change.
 
 - **Path Tracing Quality** sets bounces, samples and the firefly clamp at once. Pick a preset first.
-- **Fast Path Tracing** (on by default) traces one pixel in sixteen each frame and rebuilds the rest, so the picture is usable while you move. A still view ends on the same image as with it off. Dark corners need a moment to settle.
-- **Faster Noise Filter** (off by default, with Fast Path Tracing) cleans up the picture from fewer pixels. It is a little quicker and a little grainier.
+- **Fast Path Tracing** (on by default) traces one pixel in sixteen each frame and rebuilds the rest, so the picture is usable while you move. A still view ends on the same image as with it off. Dark corners need a moment to settle. With the camera still, the renderer reuses surface data and filtered lighting wherever a new sample cannot affect the result.
+- **Faster Noise Filter** (off by default, with Fast Path Tracing) uses fewer neighbours in both filter passes. Turn it on for a faster preview. Dark surfaces and glossy reflections can look grainier while the view settles. The filter leaves the accumulated samples unchanged.
 - **Max Bounces** limits how far light travels. Indoor scenes need more.
 - **Target Samples** is where the image counts as finished.
 - **DLSS Ray Reconstruction** uses NVIDIA's network to clean the image, if the DLSS SDK is in this build.
@@ -45,7 +45,11 @@ These keep the normal picture and replace one part of it with rays: **Ray-Traced
 2. Press **Bake Lightmaps** and wait for the progress bar.
 3. Press **Preview Baked Lighting**. It turns the path tracer off and applies the lightmap.
 
-Bake again after you move a light or a static object.
+The editor reloads the saved lightmap when you reopen the scene. Use **Preview Baked Lighting** for a stable view with no live path tracing. Switch **Enable Path Tracer** back on to check reflections and changes to lighting. Leave **Use Lightmaps** on with **Fast Path Tracing** to reuse diffuse bounce lighting where the live estimate agrees with the bake. Direct lights and reflections still update. Moving geometry temporarily disables the shortcut. Full path tracing ignores the bake.
+
+Bake again after you move a light or a static object. If shadows appear on unrelated faces, turn off **Use Lightmaps** and check the log for overlapping UVs. Right-click the source mesh in the Content Browser, choose **Generate Lightmap UVs**, then rebake. New bakes skip submeshes with substantial overlap. Existing atlases need a rebake.
+
+In a stationary view, Fast Path Tracing tracks each pixel in a 4 by 4 block. After two stable updates that agree with the bake, it refreshes that pixel once every four sweeps. Camera and scene changes restart the checks. Choose **Raster** or **Path Traced** in the viewport to exit a comparison and restore the previous lighting settings.
 
 ## If something looks wrong
 

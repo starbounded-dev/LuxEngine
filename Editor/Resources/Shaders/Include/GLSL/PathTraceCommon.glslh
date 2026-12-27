@@ -1452,6 +1452,8 @@ vec3 AreaLightEmission(vec3 o, vec3 d, float tMax, float bsdfPdf)
 
 // The camera position in xyz; set by PathTracePixel.glslh, which owns the camera block. Medium.w holds the table size's log2, 0 = no cache.
 vec3 g_CacheViewer = vec3(0.0);
+ivec2 g_CachePixel;
+bool g_BakeConfirmed = false;
 const uint CACHE_NONE = 0xffffffffu;
 const uint CACHE_PROBES = 4u;
 const uint CACHE_MIN_SAMPLES = 128u;   // a cell answers from this many samples on (fewer shows as light spots)
@@ -1876,7 +1878,24 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 			}
 			firstThroughput = throughput * CacheReflectance(s);
 			firstRadiance = radiance;
-			if (firstKnown && samples >= CACHE_SETTLED_SAMPLES && Rand() < 0.75)
+			// A bake is a prediction, never an extra light. Confirm it against the live
+			// indirect estimate before reducing refresh work. Stale lighting, disocclusions
+			// and emissive surfaces must not replace the traced signal.
+			float reuse = samples >= CACHE_SETTLED_SAMPLES ? 0.75 : 0.0;
+			if (firstKnown && (u_Push.Counts.w & (1u << 20u)) != 0u && s.Metal < 0.05 &&
+				s.Rough >= 0.6 && all(equal(s.Emission, vec3(0.0))))
+			{
+				const vec3 baked = texelFetch(u_ReSTIRDirect, g_CachePixel, 0).rgb;
+				const vec3 live = firstLight * CacheReflectance(s);
+				if (any(greaterThan(baked, vec3(0.0))) && all(lessThanEqual(abs(live - baked), 0.1 * live + vec3(0.005))))
+				{
+					// Keep occasional live paths even on an unchanged diffuse surface.
+					g_BakeConfirmed = true;
+					reuse = 0.9375;
+					firstLight = mix(firstLight, baked / CacheReflectance(s), 0.125);
+				}
+			}
+			if (firstKnown && reuse > 0.0 && Rand() < reuse)
 			{
 				firstSlot = CACHE_NONE;
 				alive = false;

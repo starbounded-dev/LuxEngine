@@ -117,7 +117,7 @@ before the sky fix below; the Preetham lower hemisphere changed on purpose, so a
 | GIL4 skinned meshes | CPU linear-blend skinning per instance. The acceleration-structure pass below covers BLAS refit. |
 | GIL5 probe leaks | Implemented (octahedral mean/mean-squared distance per probe, Chebyshev weights, backface probe rejection, normal bias). The `GI_Leak` scene did not isolate a measurable difference, so the gain is not demonstrated |
 | GIL6 exports | Export copies `Lightmaps/` into the runtime assets and resolves them by scene name. The Dist export check remains tracked in #226. |
-| GIL7 UV overlap / unwrapper | The baker reports overlaps. The asset registry stores the xatlas import choice. Static and skinned meshes carry the generated UV1 data through reimport and export. |
+| GIL7 UV overlap / unwrapper | The baker reports significant overlaps and omits those mappings from new atlases so the affected surfaces keep live lighting. The asset registry stores the xatlas import choice. Static and skinned meshes carry the generated UV1 data through reimport and export. |
 | GIL8 validation / Dist | Debug build with the Khronos validation layer and synchronization validation: 0 messages across the path tracer, probes + diff, RTGI and the lightmap bake on `GI_CornellBox`. A Dist build was not made (the ray-traced code compiles in every config; the shaders need the compiler, so Dist skips them) |
 | GIL9 HDR metric | Done: `PathTracerDiffPeak` scales radiance before the clamp so bright errors count |
 
@@ -279,10 +279,23 @@ path tracer interactive without changing what a still view converges to:
   per pixel (or a quarter of the target), so its small bias averages out of the finished image.
 - Refractive glass is not in the G-buffer, so with glass in the scene a ray that sees only glass instances (TLAS mask bit 1) finds it
   for the guides and the reprojection; a pixel behind glass keeps fewer samples when the camera moves.
-- `PathTraceGuides.glsl` packs normal, depth and reflectance once, so a filter tap costs two fetches.
+- `PathTraceGuides.glsl` packs normal, depth and reflectance. In a stationary view only the phase traced in each 4×4 block
+  needs a refresh. Camera motion, a scene or settings reset and a full single step refresh the complete grid.
+  Reprojection alternates the two existing RGBA32F history images. The trace, guides and raw image export follow the
+  current history. The full path tracer uses the original accumulation image.
+- The first filter pass keeps its last result where the current trace phase cannot fall inside the filter footprint.
+  The 12-tap diamond uses Manhattan distance and the 3×3 filter uses Chebyshev distance including the four corner taps.
+  The second pass always runs at full resolution. This reuse does not change ray counts or add samples to accumulation.
 - `PathTraceResolve.glsl` fills and denoises with a two-pass edge-aware a-trous filter guided by those. It fades out between 64 and
   1,024 samples per pixel, so targets below 1,024 keep a light filter and higher targets end on the plain accumulated image.
-- While the path-traced image covers the frame, GTAO, deferred lighting, pre-convolution and SSR are skipped (also with the fast mode off).
+- While the path-traced image covers the frame, GTAO, deferred lighting, area lights, pre-convolution and SSR are skipped (also with the fast mode off).
+- In fast mode, the G-buffer has already projected the lightmap into scene colour before the path tracer replaces it.
+  With the atlas active, the tracer reads this prediction through binding 109 (Counts.w bit 20), mutually exclusive with ReSTIR DI.
+  It rejects the prediction on resets, geometry changes, incompatible composites, and outside the existing cache window.
+  A non-emissive rough dielectric must have a live indirect estimate within 10% plus 0.005 per channel. The bake then
+  gets 1/8 weight in that estimate and 1/16 paths still refresh the cell. The direct term is traced separately.
+  The bake is a hint, not a visibility test. Rebake after static edits. Test with
+  `python tests/rendering/run_rt_sampling_check.py baked_fast --config release`.
 
 CPU-written storage buffers also moved from system memory to CPU-visible video memory (`DEVICE_UPLOAD`): every ray hit used to read its material
 row over PCIe. That alone took the path tracing pass from 27.8 to 16.9 ms, and it speeds up the raster G-buffer pass too.

@@ -1113,6 +1113,35 @@ def check_height_fog(config):
                 path.write_bytes(text)
 
 
+def check_baked_fast(config):
+    """Check the same diffuse bake in raster and fast tracing, including fallback on geometry changes."""
+    scene, size = "GI_CornellDark", "960x540"
+    sidecar = ROOT / "Editor/LuxSampleProject/Assets/Lightmaps/GI_CornellDark.lxlm"
+    original = sidecar.read_bytes() if sidecar.exists() else None
+    base = "PathTracer=1,PTFast=1,PTFasterFilter=1,PTCache=1,PathTracerSamples=64"
+    try:
+        capture("bf-bake", scene, "PathTracer=0,BakeLightmaps=32,Lightmaps=1,LMDenoise=1", config, 450, size=size)
+        reference = capture("bf-reference", scene, "PathTracer=1,PTFast=0,PathTracerSamples=1024,Lightmaps=0",
+                            config, 1350, size=size)
+        live = capture("bf-live", scene, f"{base},Lightmaps=0", config, 1350, size=size)
+        hybrid = capture("bf-hybrid", scene, f"{base},Lightmaps=1", config, 1350, size=size)
+        check("[Lightmap] using" in read_log("bf-hybrid", scene), "the hybrid scene reloaded the baked atlas")
+        el, eh = rmse(live, reference), rmse(hybrid, reference)
+        check(eh < 0.012 and eh <= el + 0.0005, f"baked and live GI retain reference accuracy ({el:.5f} -> {eh:.5f})")
+        moving = f"{base},MoveEntities=2"
+        a = capture("bf-moving", scene, f"{moving},Lightmaps=1", config, 300, size=size)
+        b = capture("bf-moving-live", scene, f"{moving},Lightmaps=0", config, 300, size=size)
+        check("moving 2 static-mesh entities" in read_log("bf-moving", scene), "the scene moved both test meshes")
+        check(rmse(a, b) < 0.005, "moving geometry rejects stale baked contributions")
+        for tag in ("bf-bake", "bf-reference", "bf-live", "bf-hybrid", "bf-moving", "bf-moving-live"):
+            check_validation(tag, scene)
+    finally:
+        if original is None:
+            sidecar.unlink(missing_ok=True)
+        else:
+            sidecar.write_bytes(original)
+
+
 def check_lmdenoise(config):
     """#248: lightmap denoising. A 16-sample bake with the denoiser is closer (as rendered) to a 512-sample bake than the raw 16-sample
     bake, and the denoiser does not darken the result."""
@@ -1201,7 +1230,8 @@ def check_unwrap_apply(config):
         sidecar.unlink(missing_ok=True)
         reference = capture("ua-pt", scene, "PathTracer=1,PathTracerSamples=256,PathTracerBounces=4,Bloom=0", config, spp(256))
         overlap = capture("ua-off", scene, bake_options, config, 900)
-        check(sidecar.is_file(), "the overlapping mesh produced a lightmap")
+        check("skipping this submesh" in read_log("ua-off", scene), "overlapping room surfaces fall back to live lighting")
+        check(sidecar.is_file(), "valid submeshes still produce a lightmap")
         sidecar.unlink()
         unwrapped = capture("ua-on", scene, f"{bake_options},AutoUnwrap=1", config, 900)
         check(sidecar.is_file(), "the unwrapped mesh produced a lightmap")
@@ -1454,6 +1484,12 @@ def check_fast(config):
     noisy = capture("fast-noisy", scene, f"{base},PathTracerSamples=1", config, 200, size=size)
     early = capture("fast-early", scene, f"{base},PTFast=1,PathTracerSamples=1", config, 200, size=size)
     late = capture("fast-late", scene, f"{base},PTFast=1,PathTracerSamples=256", config, 200 + 256 * 16, size=size)
+    # Cross both footprint transitions (4 and 64 samples) while reusing the sparse first pass.
+    sparse = capture("fast-sparse", scene, f"{base},PTFast=1,PTFasterFilter=1,PathTracerSamples=256",
+                     config, 200 + 256 * 16, size=size)
+    sparse_error = rmse(sparse, reference)
+    check(sparse_error < 0.012 and abs(float((sparse - reference).mean())) < 0.002,
+          f"incremental sparse filtering converges to the plain path tracer ({sparse_error:.4f} RMSE)")
     noisy_error, early_error, late_error = rmse(noisy, reference), rmse(early, reference), rmse(late, reference)
     check(early_error < noisy_error * 0.6,
           f"one fast sample per pixel is much closer to the finished image than one plain sample ({noisy_error:.4f} -> {early_error:.4f} RMSE)")
@@ -1465,7 +1501,7 @@ def check_fast(config):
     moved = capture("fast-moved", scene, f"{base},PTFast=1,PathTracerSamples=1000000,{pose}", config, 200, size=size)
     moved_error = rmse(moved, moved_reference)
     check(moved_error < noisy_error, f"the image stays clean right after the camera moved ({moved_error:.4f} RMSE)")
-    for tag in ("fast-early", "fast-late", "fast-moved"):
+    for tag in ("fast-early", "fast-late", "fast-sparse", "fast-moved"):
         check_validation(tag, scene)
     # An environment-map sky (the radiance cache must leave its intensity alone) and refractive glass, which the G-buffer guides
     # do not contain.
@@ -1478,7 +1514,7 @@ def check_fast(config):
     check_validation("fast-glass", "RigGlassRest")
 
 
-CHECKS = {"fast": check_fast, "path_tracing_settings": check_path_tracing_settings, "power": check_power, "many_lights": check_many_lights, "mesh_lights": check_mesh_lights, "glass_light": check_glass_light, "mis": check_mis, "env_sampling": check_env_sampling, "adaptive": check_adaptive, "restir_di": check_restir_di, "restir_gi": check_restir_gi, "radiance_cascades": check_radiance_cascades, "denoise": check_denoise, "rtgi_upscale": check_rtgi_upscale, "rtgi_orthographic": check_rtgi_orthographic, "nrd": check_nrd, "ray_reconstruction": check_ray_reconstruction, "compact": check_compact, "tlas": check_tlas, "refit": check_refit, "sort": check_sort, "ser": check_ser, "lobes": check_lobes, "glass": check_glass, "rough_glass": check_rough_glass, "fog": check_fog, "fog_sun": check_fog_sun, "height_fog": check_height_fog, "glass_shadow": check_glass_shadow, "fog_gi": check_fog_gi, "sss": check_sss, "reflections": check_reflections, "reflection_sky": check_reflection_sky, "rough_reflection": check_rough_reflection, "shadows": check_shadows, "rt_visibility": check_rt_visibility, "rt_area": check_rt_area, "rt_translucent": check_rt_translucent, "rt_caustic": check_rt_caustic, "debug": check_debug, "lmdenoise": check_lmdenoise, "probes": check_probes, "adaptive_probes": check_adaptive_probes, "unwrap": check_unwrap, "unwrap_apply": check_unwrap_apply, "unwrap_skinned": check_unwrap_skinned, "texlib": check_texlib, "texture_streaming": check_texture_streaming}
+CHECKS = {"baked_fast": check_baked_fast, "fast": check_fast, "path_tracing_settings": check_path_tracing_settings, "power": check_power, "many_lights": check_many_lights, "mesh_lights": check_mesh_lights, "glass_light": check_glass_light, "mis": check_mis, "env_sampling": check_env_sampling, "adaptive": check_adaptive, "restir_di": check_restir_di, "restir_gi": check_restir_gi, "radiance_cascades": check_radiance_cascades, "denoise": check_denoise, "rtgi_upscale": check_rtgi_upscale, "rtgi_orthographic": check_rtgi_orthographic, "nrd": check_nrd, "ray_reconstruction": check_ray_reconstruction, "compact": check_compact, "tlas": check_tlas, "refit": check_refit, "sort": check_sort, "ser": check_ser, "lobes": check_lobes, "glass": check_glass, "rough_glass": check_rough_glass, "fog": check_fog, "fog_sun": check_fog_sun, "height_fog": check_height_fog, "glass_shadow": check_glass_shadow, "fog_gi": check_fog_gi, "sss": check_sss, "reflections": check_reflections, "reflection_sky": check_reflection_sky, "rough_reflection": check_rough_reflection, "shadows": check_shadows, "rt_visibility": check_rt_visibility, "rt_area": check_rt_area, "rt_translucent": check_rt_translucent, "rt_caustic": check_rt_caustic, "debug": check_debug, "lmdenoise": check_lmdenoise, "probes": check_probes, "adaptive_probes": check_adaptive_probes, "unwrap": check_unwrap, "unwrap_apply": check_unwrap_apply, "unwrap_skinned": check_unwrap_skinned, "texlib": check_texlib, "texture_streaming": check_texture_streaming}
 
 
 def main():

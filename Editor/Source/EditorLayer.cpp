@@ -3053,7 +3053,9 @@ namespace Lux {
 		SceneRendererOptions* options = m_SceneRenderer ? &m_SceneRenderer->GetOptions() : nullptr;
 		if (options)
 		{
-			const char* mode = options->EnablePathTracer ? "Path Traced###render_mode" : "Raster###render_mode";
+			const char* mode = !options->EnablePathTracer ? "Raster###render_mode"
+				: options->PathTracerDiffHeatmap ? "Diff vs Raster###render_mode"
+				: options->PathTracerDebugView || options->PathTracerSampleHeatmap ? "Trace Debug###render_mode" : "Path Traced###render_mode";
 			if (place(EditorChrome::DropdownWidth(mode)) && EditorChrome::Dropdown(mode, "How the scene is rendered"))
 				openUnder("##render_mode_menu");
 			const char* colliders = !options->ShowPhysicsColliders ? "Colliders: Off###colliders"
@@ -3080,7 +3082,12 @@ namespace Lux {
 		{
 			const auto choose = [&](bool pathTraced)
 			{
-				if (options->EnablePathTracer == pathTraced)
+				const bool diagnostic = options->PathTracerDiffHeatmap || options->PathTracerDebugView || options->PathTracerSampleHeatmap;
+				if (m_SceneRendererPanel)
+					m_SceneRendererPanel->EndLightingComparison();
+				options->PathTracerDebugView = 0;
+				options->PathTracerSampleHeatmap = false;
+				if (options->EnablePathTracer == pathTraced && !diagnostic)
 					return;
 				options->EnablePathTracer = pathTraced;
 				options->PathTracerResetCounter++;
@@ -3092,7 +3099,7 @@ namespace Lux {
 			};
 			if (ImGui::MenuItem("Raster", nullptr, !options->EnablePathTracer))
 				choose(false);
-			if (ImGui::MenuItem("Path Traced", nullptr, options->EnablePathTracer, RHIDevice::SupportsRayQuery()))
+			if (ImGui::MenuItem("Path Traced", nullptr, options->EnablePathTracer && !options->PathTracerDiffHeatmap && !options->PathTracerDebugView && !options->PathTracerSampleHeatmap, RHIDevice::SupportsRayQuery()))
 				choose(true);
 			if (!RHIDevice::SupportsRayQuery())
 				ImGui::SetItemTooltip("Needs a GPU with ray queries.");
