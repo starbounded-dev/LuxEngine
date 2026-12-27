@@ -869,10 +869,10 @@ namespace Lux {
 				if (match("Reconstruction Resolution"))
 				{
 					ImGui::BeginDisabled(!SceneRenderer::HasRayReconstruction() || !options.PathTracerReconstruction);
-					const char* modeNames[] = { "Native", "Quality", "Balanced", "Performance" };
+					const char* modeNames[] = { "100%", "67%", "58%", "50%" };
 					int mode = static_cast<int>(std::min(options.PathTracerReconstructionMode, 3u));
 					if (ImGuiEx::PropertyDropdown("Reconstruction Resolution", modeNames, 4, &mode,
-						"Resolution the path tracer traces at before upscaling: Native 100%, Quality 67%, Balanced 58%, Performance 50%. Leave Render Scale at 100%."))
+						"Resolution the path tracer traces at before upscaling. Leave Render Scale at 100%."))
 					{
 						options.PathTracerReconstructionMode = static_cast<uint32_t>(mode);
 						if (pathTracing)
@@ -900,7 +900,7 @@ namespace Lux {
 					while (level < 4 && (1u << level) < options.PathTracerReconstructionSamples)
 						++level;
 					if (ImGuiEx::PropertyDropdown("Reconstruction Samples", sampleNames, 5, &level,
-						"Light samples per traced pixel. More means less noise and flicker, and costs about that many times more tracing. For sharper edges, use Reconstruction Resolution: Native."))
+						"Light samples per traced pixel. More means less noise and flicker, and costs about that many times more tracing. For sharper edges, use Reconstruction Resolution: 100%."))
 					{
 						options.PathTracerReconstructionSamples = 1u << level;
 						if (pathTracing)
