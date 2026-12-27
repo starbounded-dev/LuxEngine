@@ -3125,7 +3125,7 @@ namespace Lux {
 		// Switched-off state: an inactive entity and a disabled component must come back off.
 		childA.GetComponent<TagComponent>().Active = false;
 		childA.GetComponent<PointLightComponent>().Enabled = false;
-		src->GetPathTracingSettings() = { true, 7, 192, true, 128.0f, PathTraceQuality::k_Custom };
+		src->GetPathTracingSettings() = { true, 7, 192, true, 128.0f, PathTraceQuality::k_Custom, 3 };
 		src->GetRayTracedGISettings() = { true, true, true };
 		// Every ray tracing field away from its default, inside its range.
 		SceneRayTracingSettings::ForEachField([&](const char*, auto member, float min, float max)
