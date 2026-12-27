@@ -11,6 +11,8 @@
 #include <tracy/Tracy.hpp>
 #include <tracy/TracyC.h>
 
+#include "ProfilerRecorder.h"
+
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -62,20 +64,26 @@ namespace Lux::ProfilerCapture {
 #endif
 
 #if LUX_ENABLE_PROFILING
+	// The same zone for the in-editor profiler (ProfilerRecorder.h).
+	#define LUX_PROFILE_RECORD(name) \
+		static constexpr ::Lux::ProfilerRecorder::ZoneSite TracyConcat(lux_zone_site, TracyLine){ name, TracyFunction, TracyFile, static_cast<uint32_t>(TracyLine) }; \
+		const ::Lux::ProfilerRecorder::Scope TracyConcat(lux_zone, TracyLine)(&TracyConcat(lux_zone_site, TracyLine), LUX_PROFILE_ZONE_ACTIVE)
 	#define LUX_PROFILE_MARK_FRAME					FrameMark;
-	#define LUX_PROFILE_BEGIN_FRAME					::Lux::ProfilerCapture::BeginFrame()
+	#define LUX_PROFILE_BEGIN_FRAME					::Lux::ProfilerCapture::BeginFrame(); ::Lux::ProfilerRecorder::BeginFrame(::Lux::ProfilerCapture::RecordDetail())
 	#define LUX_PROFILE_ZONE_DEPTH					::Lux::ProfilerCapture::ZoneDepth()
 	#define LUX_PROFILE_ZONE_ACTIVE					::Lux::ProfilerCapture::RecordDetail()
-	#define LUX_PROFILE_FUNCTION(...)				ZoneNamedNS(___tracy_scoped_zone, __VA_ARGS__, LUX_PROFILE_ZONE_DEPTH, LUX_PROFILE_ZONE_ACTIVE)
+	#define LUX_PROFILE_FUNCTION(...)				ZoneNamedNS(___tracy_scoped_zone, __VA_ARGS__, LUX_PROFILE_ZONE_DEPTH, LUX_PROFILE_ZONE_ACTIVE); LUX_PROFILE_RECORD(__VA_ARGS__)
 	#define LUX_PROFILE_FUNC(...)					LUX_PROFILE_FUNCTION(__VA_ARGS__)
-	#define LUX_PROFILE_FUNCTION_COLOR(name, ...)	ZoneNamedNCS(___tracy_scoped_zone, name, __VA_ARGS__, LUX_PROFILE_ZONE_DEPTH, LUX_PROFILE_ZONE_ACTIVE) // Color is in hexadecimal
+	#define LUX_PROFILE_FUNCTION_COLOR(name, ...)	ZoneNamedNCS(___tracy_scoped_zone, name, __VA_ARGS__, LUX_PROFILE_ZONE_DEPTH, LUX_PROFILE_ZONE_ACTIVE); LUX_PROFILE_RECORD(name) // Color is in hexadecimal
 	#define LUX_PROFILE_SCOPE(...)					LUX_PROFILE_FUNCTION(__VA_ARGS__)
 	#define LUX_PROFILE_SCOPE_COLOR(name, ...)		LUX_PROFILE_FUNCTION_COLOR(name, __VA_ARGS__)
-	#define LUX_PROFILE_SCOPE_DYNAMIC(NAME)			LUX_PROFILE_FUNCTION_AUTO; ZoneName(NAME, strlen(NAME))
-	#define LUX_PROFILE_THREAD(...)					tracy::SetThreadName(__VA_ARGS__)
+	#define LUX_PROFILE_SCOPE_DYNAMIC(NAME) \
+		ZoneNamedS(___tracy_scoped_zone, LUX_PROFILE_ZONE_DEPTH, LUX_PROFILE_ZONE_ACTIVE); ZoneName(NAME, strlen(NAME)); \
+		const ::Lux::ProfilerRecorder::Scope TracyConcat(lux_zone, TracyLine)(::Lux::ProfilerRecorder::IsRecording() ? ::Lux::ProfilerRecorder::InternSite(NAME) : nullptr, LUX_PROFILE_ZONE_ACTIVE)
+	#define LUX_PROFILE_THREAD(name)				tracy::SetThreadName(name); ::Lux::ProfilerRecorder::SetThreadName(name)
 	// Auto-named zone: Tracy captures the enclosing function name/file/line from the
 	// source location, so no name string is needed. Used for broad function-level coverage.
-	#define LUX_PROFILE_FUNCTION_AUTO				ZoneNamedS(___tracy_scoped_zone, LUX_PROFILE_ZONE_DEPTH, LUX_PROFILE_ZONE_ACTIVE)
+	#define LUX_PROFILE_FUNCTION_AUTO				ZoneNamedS(___tracy_scoped_zone, LUX_PROFILE_ZONE_DEPTH, LUX_PROFILE_ZONE_ACTIVE); LUX_PROFILE_RECORD(TracyFunction)
 		#else
 #define LUX_PROFILE_MARK_FRAME
 #define LUX_PROFILE_BEGIN_FRAME

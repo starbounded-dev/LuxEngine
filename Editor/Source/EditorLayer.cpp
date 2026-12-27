@@ -78,6 +78,7 @@
 #include "Lux/Renderer/RHI/RHIDevice.h"
 #include "Lux/Physics/PhysicsScene.h"
 #include "Panels/ProfilerPanel.h"
+#include "Panels/TimelineProfilerPanel.h"
 #include "Panels/HelpPanel.h"
 #include "Panels/UndoHistoryPanel.h"
 #include "Panels/NodeCanvas/NodeCanvasPanel.h"
@@ -651,6 +652,7 @@ namespace Lux {
 		});
 		m_RendererDebuggerPanel = m_PanelManager->AddPanel<RendererDebuggerPanel>(PanelCategory::View, RENDERER_DEBUGGER_PANEL_ID, "Renderer Debugger", false);
 		m_ProfilerPanel = m_PanelManager->AddPanel<ProfilerPanel>(PanelCategory::View, "ProfilerPanel", "Profiler", false);
+		m_PanelManager->AddPanel<TimelineProfilerPanel>(PanelCategory::View, "TimelineProfilerPanel", "Timeline Profiler", false);
 
 		// The offline manual. Inspector help buttons (Core) reach it through EditorDocs.
 		m_HelpPanel = m_PanelManager->AddPanel<HelpPanel>(PanelCategory::View, HELP_PANEL_ID, "Help", false);

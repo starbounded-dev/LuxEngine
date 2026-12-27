@@ -276,6 +276,18 @@ with every size run through `ImGuiEx::Fonts::GetScale()` so it follows the edito
 
 ---
 
+## Timeline Profiler
+
+**Class:** `TimelineProfilerPanel` · `Editor/Source/Panels/TimelineProfilerPanel.{h,cpp}`, drawing in
+`ProfilerTimelineView.{h,cpp}`. **Registered as:** "Timeline Profiler", closed by default.
+
+The engine's `LUX_PROFILE_*` zones and GPU passes drawn inside the editor, in the manner of the Tracy
+client: a frame-time strip, a per-thread timeline, a flame graph and a statistics table. The data
+comes from `Core/Source/Lux/Debug/ProfilerRecorder.{h,cpp}`, not from Tracy. It records only while
+the window is visible and not paused, and keeps a bounded history.
+
+---
+
 ## Application Settings
 
 **Class:** `ApplicationSettingsPanel` · `Editor/Source/Panels/ApplicationSettingsPanel.{h,cpp}`.

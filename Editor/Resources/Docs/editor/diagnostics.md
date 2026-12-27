@@ -31,6 +31,21 @@ again. **Fit** resets that chart's range. Narrow panels show full pass names abo
 bars. Pass charts include completed positive GPU measurements only. Closing either diagnostic
 panel stops its history sampling; changing its renderer context clears the previous history.
 
+## Timeline Profiler
+
+**View → Panels → Timeline Profiler** shows where the time of a frame goes, without any other
+program. It records while the window is visible; **Pause** holds what it has.
+
+- The strip at the top has one bar per frame. Yellow frames were recorded in detail, grey ones were
+  only timed. Click a bar to stop on that frame.
+- **Timeline** shows each thread's zones, and the GPU passes placed at the start of the frame (the GPU
+  has its own clock). Wheel to zoom, drag to pan, Shift + wheel to scroll, double-click to fit.
+- **Flame Graph** and **Statistics** add up one frame, the last 60 recorded ones, or all of them.
+- The list in the toolbar sets how many frames a second are recorded in detail. It is the same
+  setting as for Tracy below. It keeps the last 600 detailed frames.
+
+It does not have Tracy's sampling, call stacks, memory or lock views. Use Tracy for those.
+
 ## Profiling with Tracy
 
 Connect the Tracy profiler to a running Debug or Release editor or game. Nothing is recorded until

@@ -365,6 +365,7 @@ namespace Lux {
 		struct QueryTimer
 		{
 			NamedTimerQueryResult* Result = nullptr;
+			const std::string* Name = nullptr; // the result's key, which is as stable as the result
 			uint32_t BeginTimestamp = 0;
 			uint32_t EndTimestamp = 0;
 		};
@@ -388,6 +389,9 @@ namespace Lux {
 		void RT_BeginQuerySegment(QuerySlot& slot, bool continueFrame);
 		void RT_EndQuerySegment(QuerySlot& slot);
 		void RT_ResolveQueries(const QuerySlot& slot);
+#if LUX_ENABLE_PROFILING
+		void SubmitProfilerZones(const QuerySlot& slot, const uint64_t* timestamps, double millisecondsPerTick) const;
+#endif
 
 		std::vector<QuerySlot> m_QuerySlots;
 		// The slot and segment of the open command list (null when it measures nothing).

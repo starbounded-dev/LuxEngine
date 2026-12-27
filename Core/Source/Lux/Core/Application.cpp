@@ -286,6 +286,7 @@ namespace Lux {
 
 	void Application::Run()
 	{
+		LUX_PROFILE_THREAD("Main Thread");
 		OnInit();
 		CrashWatchdog::SetHangDetection(true);
 		while (m_Running)

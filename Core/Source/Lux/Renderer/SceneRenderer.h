@@ -1773,6 +1773,7 @@ namespace Lux {
 			Timer ProfileTimer;
 #if LUX_ENABLE_PROFILING
 			TracyCZoneCtx ProfileZone;   // Tracy zone spanning this object's lifetime
+			std::optional<ProfilerRecorder::Scope> RecorderZone; // the same, for the in-editor profiler
 #endif
 		};
 

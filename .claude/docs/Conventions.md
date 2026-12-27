@@ -202,6 +202,7 @@ TRACY_ENABLE)` — off in Dist, and off entirely when projects were generated wi
 - `LUX_PROFILE_FUNCTION_AUTO` — zone named from the source location. The default for broad coverage.
 - `LUX_PROFILE_FUNCTION("Name")` / `LUX_PROFILE_SCOPE("Name")` — explicitly named zone.
 - `LUX_PROFILE_FUNCTION_COLOR("Name", 0x8CCBFF)` — named + colored.
+- Every `LUX_PROFILE_*` zone also feeds the editor's Timeline Profiler (`Debug/ProfilerRecorder.h`); a raw Tracy macro does not appear there.
 - `LUX_PROFILE_MARK_FRAME` — frame boundary. `LUX_PROFILE_THREAD("name")` — name a thread.
 
 All macros compile to nothing when profiling is off, so they are safe to leave in hot paths. ~570
