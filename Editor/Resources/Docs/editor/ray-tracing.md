@@ -13,7 +13,7 @@ The **Path Tracing** card of the Scene Renderer panel holds every ray-traced fea
 - **Target Samples** is where the image counts as finished.
 - **DLSS Ray Reconstruction** uses NVIDIA's network to clean and upscale the image, on an NVIDIA GPU, if the DLSS SDK is in this build. It replaces Fast Path Tracing while on.
 - **Reconstruction Preset** sets the two settings below together: Performance (50%), Balanced (67%), Quality (full resolution) or Still Image (full resolution, 16 samples, slow).
-- **Reconstruction Resolution** sets what the path tracer traces at before upscaling: Native (100%), Quality (67%, the default), Balanced (58%) or Performance (50%). Leave **Render Scale** at 100% with it.
+- **Reconstruction Resolution** sets what the path tracer traces at before upscaling: 100%, 67% (the default), 58% or 50%. Leave **Render Scale** at 100% with it.
 - **Reconstruction Samples** (1 to 16, default 1) traces more light paths per pixel before the network runs. It lowers noise and flicker, and tracing costs about that many times more.
 
 ## Lights with many sources

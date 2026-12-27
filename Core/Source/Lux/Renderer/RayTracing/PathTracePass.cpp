@@ -71,6 +71,7 @@ namespace Lux {
 		static constexpr uint32_t MaxMoving = 16384;
 		Ref<StorageBuffer> ObjectMotion;
 		std::vector<glm::mat4> PreviousTransforms; // render thread
+		std::vector<std::pair<const void*, uint32_t>> PreviousMeshes; // mesh and submesh in each slot
 		std::vector<glm::vec4> MotionRows;         // render thread
 		Ref<Image2D> Output;
 		std::atomic<bool> Failed{ false };
@@ -1130,6 +1131,7 @@ namespace Lux {
 					const bool reset = resetRequested || reconstruction->PreviousTransforms.size() != traced.size() ||
 						state->ReconstructionFrame + 1 != frame;
 					reconstruction->PreviousTransforms.resize(traced.size());
+					reconstruction->PreviousMeshes.resize(traced.size());
 					auto& rows = reconstruction->MotionRows;
 					rows.resize(1u + 3u * moving);
 					rows[0] = glm::vec4(std::bit_cast<float>(moving), 0.0f, 0.0f, 0.0f);
@@ -1138,7 +1140,10 @@ namespace Lux {
 						glm::mat4& previous = reconstruction->PreviousTransforms[i];
 						const glm::mat4& current = traced[i].ObjectToWorld;
 						glm::mat4 toPrevious(1.0f);
-						if (!reset && previous != current && glm::determinant(glm::mat3(current)) != 0.0f)
+						// The list can be reordered at the same size; a slot that now holds another mesh has no history.
+						const std::pair<const void*, uint32_t> mesh(traced[i].Source.Raw(), traced[i].Submesh);
+						const bool sameMesh = std::exchange(reconstruction->PreviousMeshes[i], mesh) == mesh;
+						if (!reset && sameMesh && previous != current && glm::determinant(glm::mat3(current)) != 0.0f)
 							toPrevious = glm::transpose(previous * glm::inverse(current));
 						rows[1u + 3u * i] = toPrevious[0];
 						rows[2u + 3u * i] = toPrevious[1];
