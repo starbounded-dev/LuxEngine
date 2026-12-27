@@ -15,7 +15,7 @@ namespace Lux {
 
 	class RenderCommandBuffer;
 
-	// Opt-in native-resolution path-tracer reconstruction. The SDK is optional in a
+	// Opt-in path-tracer reconstruction: denoises, and upscales when the input is smaller than the output. The SDK is optional in a
 	// developer build and is initialized on first use, on the existing Vulkan device.
 	class RayReconstruction final : public RefCounted
 	{

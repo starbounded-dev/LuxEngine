@@ -56,7 +56,7 @@ namespace Lux {
 					NVSDK_NGX_VULKAN_Shutdown1(Device);
 			}
 
-			NVSDK_NGX_Result Initialize(VkCommandBuffer commands, uint32_t width, uint32_t height)
+			NVSDK_NGX_Result Initialize(VkCommandBuffer commands, uint32_t width, uint32_t height, uint32_t outputWidth, uint32_t outputHeight)
 			{
 				const auto& api = RHIDevice::API();
 				auto& rhi = RHIDevice::Get();
@@ -90,15 +90,24 @@ namespace Lux {
 				}
 
 				NVSDK_NGX_DLSSD_Create_Params create{};
-				create.InWidth = create.InTargetWidth = width;
-				create.InHeight = create.InTargetHeight = height;
-				create.InPerfQualityValue = NVSDK_NGX_PerfQuality_Value_DLAA;
+				create.InWidth = width;
+				create.InHeight = height;
+				create.InTargetWidth = outputWidth;
+				create.InTargetHeight = outputHeight;
+				const float scale = static_cast<float>(width) / static_cast<float>(outputWidth);
+				create.InPerfQualityValue = scale > 0.99f ? NVSDK_NGX_PerfQuality_Value_DLAA
+					: scale > 0.62f ? NVSDK_NGX_PerfQuality_Value_MaxQuality
+					: scale > 0.54f ? NVSDK_NGX_PerfQuality_Value_Balanced
+					: NVSDK_NGX_PerfQuality_Value_MaxPerf;
 				create.InRoughnessMode = NVSDK_NGX_DLSS_Roughness_Mode_Packed;
 				create.InUseHWDepth = NVSDK_NGX_DLSS_Depth_Type_Linear;
 				create.InFeatureCreateFlags = NVSDK_NGX_DLSS_Feature_Flags_IsHDR |
 					NVSDK_NGX_DLSS_Feature_Flags_MVLowRes | NVSDK_NGX_DLSS_Feature_Flags_AutoExposure;
-				NVSDK_NGX_Parameter_SetUI(Parameters, NVSDK_NGX_Parameter_RayReconstruction_Hint_Render_Preset_DLAA,
-					NVSDK_NGX_RayReconstruction_Hint_Render_Preset_E);
+				for (const char* hint : { NVSDK_NGX_Parameter_RayReconstruction_Hint_Render_Preset_DLAA,
+					NVSDK_NGX_Parameter_RayReconstruction_Hint_Render_Preset_Quality,
+					NVSDK_NGX_Parameter_RayReconstruction_Hint_Render_Preset_Balanced,
+					NVSDK_NGX_Parameter_RayReconstruction_Hint_Render_Preset_Performance })
+					NVSDK_NGX_Parameter_SetUI(Parameters, hint, NVSDK_NGX_RayReconstruction_Hint_Render_Preset_E);
 				return NGX_VULKAN_CREATE_DLSSD_EXT1(device, commands, 1, 1, &Feature, Parameters, &create);
 			}
 		};
@@ -193,10 +202,10 @@ namespace Lux {
 			if (!m_Native)
 			{
 				auto native = Ref<NativeReconstruction>::Create();
-				result = native->Initialize(commands, width, height);
+				result = native->Initialize(commands, width, height, output->GetWidth(), output->GetHeight());
 				if (NVSDK_NGX_SUCCEED(result))
 				{
-					LUX_CORE_INFO_TAG("Renderer", "[PathTracer] DLSS Ray Reconstruction active at {}x{}", width, height);
+					LUX_CORE_INFO_TAG("Renderer", "[PathTracer] DLSS Ray Reconstruction active at {}x{} -> {}x{}", width, height, output->GetWidth(), output->GetHeight());
 					m_Native = native;
 					reset = true;
 				}

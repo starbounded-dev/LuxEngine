@@ -2422,6 +2422,7 @@ namespace Lux {
 			out << Yaml::Key << "MaxBounces" << Yaml::Value << settings.MaxBounces;
 			out << Yaml::Key << "TargetSamples" << Yaml::Value << settings.TargetSamples;
 			out << Yaml::Key << "RayReconstruction" << Yaml::Value << settings.RayReconstruction;
+			out << Yaml::Key << "ReconstructionMode" << Yaml::Value << settings.ReconstructionMode;
 			out << Yaml::Key << "FireflyClamp" << Yaml::Value << settings.FireflyClamp;
 			out << Yaml::Key << "Quality" << Yaml::Value << PathTraceQuality::Name(settings.Quality);
 			out << Yaml::EndMap;
@@ -2520,6 +2521,7 @@ namespace Lux {
 			pathTracing.MaxBounces = std::clamp(settings["MaxBounces"].as<uint32_t>(pathTracing.MaxBounces), 1u, 16u);
 			pathTracing.TargetSamples = std::clamp(settings["TargetSamples"].as<uint32_t>(pathTracing.TargetSamples), 1u, 65536u);
 			pathTracing.RayReconstruction = settings["RayReconstruction"].as<bool>(pathTracing.RayReconstruction);
+			pathTracing.ReconstructionMode = std::min(settings["ReconstructionMode"].as<uint32_t>(pathTracing.ReconstructionMode), 3u);
 			const float fireflyClamp = settings["FireflyClamp"].as<float>(pathTracing.FireflyClamp);
 			if (std::isfinite(fireflyClamp))
 				pathTracing.FireflyClamp = std::clamp(fireflyClamp, 0.0f, 65504.0f);

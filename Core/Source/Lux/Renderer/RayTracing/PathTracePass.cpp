@@ -65,6 +65,7 @@ namespace Lux {
 		Ref<RayReconstruction> Backend = Ref<RayReconstruction>::Create();
 		Ref<ComputePass> Trace;
 		RayReconstruction::Guides Guides;
+		Ref<Image2D> Input; // the traced sample, at the reconstruction's lower resolution
 		Ref<Image2D> Output;
 		std::atomic<bool> Failed{ false };
 	};
@@ -453,7 +454,7 @@ namespace Lux {
 		pass->SetInput("RTIndices", m_RayTracingScene->GetIndexBuffer());
 		pass->SetInput("RTInstances", m_RayTracingScene->GetInstanceBuffer());
 		pass->SetInput("RTLights", m_PathTraceLights);
-		pass->SetInput("o_PathTraceImage", m_PathTraceImage);
+		pass->SetInput("o_PathTraceImage", reconstruction ? reconstruction->Input : m_PathTraceImage);
 		if (reconstruction)
 		{
 			const auto& guides = reconstruction->Guides;
@@ -506,7 +507,17 @@ namespace Lux {
 				m_PathTraceReconstructionUnavailable = true;
 				return nullptr;
 			}
-			if (existing->Output->GetWidth() == m_ViewportWidth && existing->Output->GetHeight() == m_ViewportHeight)
+		}
+		// NVIDIA's standard ratios: native (DLAA), Quality, Balanced, Performance.
+		constexpr float k_TraceScales[] = { 1.0f, 2.0f / 3.0f, 0.58f, 0.5f };
+		const float traceScale = k_TraceScales[std::min(m_Options.PathTracerReconstructionMode, 3u)];
+		const uint32_t traceWidth = std::max(1u, static_cast<uint32_t>(std::lround(m_ViewportWidth * traceScale)));
+		const uint32_t traceHeight = std::max(1u, static_cast<uint32_t>(std::lround(m_ViewportHeight * traceScale)));
+		if (m_PathTraceReconstruction)
+		{
+			auto existing = m_PathTraceReconstruction.As<PathTraceReconstruction>();
+			if (existing->Output->GetWidth() == m_ViewportWidth && existing->Output->GetHeight() == m_ViewportHeight
+				&& existing->Input->GetWidth() == traceWidth && existing->Input->GetHeight() == traceHeight)
 				return existing;
 		}
 		if (HasRayReconstruction())
@@ -520,25 +531,26 @@ namespace Lux {
 			if (library->GetShaders().contains("PathTraceReconstruction"))
 			{
 				auto state = Ref<PathTraceReconstruction>::Create();
-				const auto createImage = [&](ImageFormat format, const char* label)
+				const auto createImage = [&](ImageFormat format, const char* label, bool output = false)
 				{
 					ImageSpecification spec;
 					spec.Format = format;
 					spec.Usage = ImageUsage::Storage;
-					spec.Width = m_ViewportWidth;
-					spec.Height = m_ViewportHeight;
+					spec.Width = output ? m_ViewportWidth : traceWidth;
+					spec.Height = output ? m_ViewportHeight : traceHeight;
 					spec.DebugName = label;
 					auto image = Image2D::Create(spec);
 					image->Invalidate();
 					return image;
 				};
+				state->Input = createImage(ImageFormat::RGBA16F, "DLSS RR Input");
 				state->Guides.Motion = createImage(ImageFormat::RG16F, "DLSS RR Motion");
 				state->Guides.ViewDepth = createImage(ImageFormat::RED32F, "DLSS RR View Depth");
 				state->Guides.Normals = createImage(ImageFormat::RGBA16F, "DLSS RR Normals and Roughness");
 				state->Guides.DiffuseAlbedo = createImage(ImageFormat::RGBA16F, "DLSS RR Diffuse Albedo");
 				state->Guides.SpecularAlbedo = createImage(ImageFormat::RGBA16F, "DLSS RR Specular Albedo");
 				state->Guides.SpecularHitDistance = createImage(ImageFormat::RED32F, "DLSS RR Specular Hit Distance");
-				state->Output = createImage(ImageFormat::RGBA16F, "DLSS RR Result");
+				state->Output = createImage(ImageFormat::RGBA16F, "DLSS RR Result", true);
 				state->Trace = CreatePathTracePass(library->Get("PathTraceReconstruction"), state.Raw());
 				if (state->Trace)
 				{
@@ -1082,14 +1094,20 @@ namespace Lux {
 					sample.SizeFrameBounces.z = static_cast<uint32_t>(frame);
 					sample.Counts.z = std::bit_cast<uint32_t>(jitter.x);
 					sample.Counts.w = std::bit_cast<uint32_t>(jitter.y);
+					// Texture mips follow the output's pixels, not the traced ones.
+					sample.MediumCenter.w = static_cast<float>(height);
+					const uint32_t traceWidth = reconstruction->Input->GetWidth();
+					const uint32_t traceHeight = reconstruction->Input->GetHeight();
+					sample.SizeFrameBounces.x = traceWidth;
+					sample.SizeFrameBounces.y = traceHeight;
 					Renderer::RT_BeginGPUPerfMarker(cb, "RTPathTrace");
 					reconstruction->Trace->Prepare();
-					Renderer::RT_DispatchCompute(*cb, *reconstruction->Trace, glm::uvec3((width + 7u) / 8u, (height + 7u) / 8u, 1u),
+					Renderer::RT_DispatchCompute(*cb, *reconstruction->Trace, glm::uvec3((traceWidth + 7u) / 8u, (traceHeight + 7u) / 8u, 1u),
 						Buffer(&sample, sizeof(sample)));
 					Renderer::RT_EndGPUPerfMarker(cb);
 
 					Renderer::RT_BeginGPUPerfMarker(cb, "RTDLSSRayReconstruction");
-					const bool evaluated = reconstruction->Backend->RT_Evaluate(*cb, image, reconstruction->Guides,
+					const bool evaluated = reconstruction->Backend->RT_Evaluate(*cb, reconstruction->Input, reconstruction->Guides,
 						reconstruction->Output, jitter, view, projection, reset);
 					Renderer::RT_EndGPUPerfMarker(cb);
 					if (evaluated)
