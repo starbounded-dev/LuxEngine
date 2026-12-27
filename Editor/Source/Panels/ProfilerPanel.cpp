@@ -247,6 +247,105 @@ namespace Lux {
 		}
 	}
 
+	void ProfilerPanel::UI_TracySimulation()
+	{
+		if (!ImGui::CollapsingHeader(LUX_ICON_WIFI "  Tracy (simulated)", ImGuiTreeNodeFlags_DefaultOpen))
+			return;
+
+		// The connection status is real (TracyIsConnected); the capture below is simulated
+		// and never sends anything to a Tracy client.
+		bool connected = false;
+#if LUX_ENABLE_PROFILING
+		connected = TracyIsConnected;
+#endif
+		{
+			ImGuiEx::ScopedColour muted(ImGuiCol_Text, Colors::Theme::textDarker);
+			const char* status = connected ? "Tracy client: Connected"
+#if LUX_ENABLE_PROFILING
+				: "Tracy client: Not connected";
+#else
+				: "Tracy client: Profiling is disabled in this build (Dist / --no-tracy)";
+#endif
+			ImGui::TextWrapped(status);
+		}
+
+#if LUX_ENABLE_PROFILING
+		{
+			ImGuiEx::ScopedColour muted(ImGuiCol_Text, Colors::Theme::textDarker);
+			ImGui::TextWrapped(std::format("Detailed frames: {} per second, call stacks {}",
+				ProfilerCapture::DetailedFramesPerSecond.load(),
+				ProfilerCapture::CallstacksEnabled.load() ? "on" : "off").c_str());
+		}
+#endif
+
+		if (ImGui::Button(m_SimulatingTracyCapture ? "Stop Simulated Capture" : "Simulate Capture"))
+		{
+			if (!m_SimulatingTracyCapture)
+			{
+				m_SimulatingTracyCapture = true;
+				++m_SimulatedCaptureCount;
+				m_SimulatedCaptureFrame = Application::Get().GetFrameNumber();
+			}
+			else
+				m_SimulatingTracyCapture = false;
+		}
+
+		if (!m_SimulatingTracyCapture)
+		{
+			ImGuiEx::ScopedColour muted(ImGuiCol_Text, Colors::Theme::textDarker);
+			ImGui::TextWrapped("Simulate Capture shows a Tracy-style timeline from the data this panel "
+				"already collects. It does not connect to, or send data to, a Tracy client.");
+			return;
+		}
+
+		ImGui::Text("Simulated capture #%d, started at frame %llu — simulated only",
+			m_SimulatedCaptureCount, static_cast<unsigned long long>(m_SimulatedCaptureFrame));
+		ImGui::Spacing();
+
+		// The simulated timeline: the same zones and GPU passes the rest of this panel shows,
+		// laid out as a Tracy-style list.
+		std::vector<std::pair<const char*, float>> zones;
+		float zoneMax = 0.0f;
+		for (const auto& [name, data] : Application::Get().GetProfilerPreviousFrameData())
+		{
+			zones.emplace_back(name, data.Time);
+			zoneMax = std::max(zoneMax, data.Time);
+		}
+		std::sort(zones.begin(), zones.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+		if (!zones.empty())
+		{
+			DrawProfilerRows(zones.size(), [&](size_t row)
+			{
+				TimingRow(zones[row].first, zones[row].second, zoneMax, Colors::Theme::accentTabActive);
+			});
+		}
+		else
+		{
+			ImGuiEx::ScopedColour muted(ImGuiCol_Text, Colors::Theme::textDarker);
+			ImGui::TextWrapped("No instrumented zones this frame.");
+		}
+
+		if (m_Context)
+		{
+			float passMax = 0.0f;
+			for (const SceneRenderer::PassProfile& pass : m_Context->GetStatistics().PassProfiles)
+			{
+				if (std::isfinite(pass.GPUTime) && pass.GPUTime > 0.0f)
+					passMax = std::max(passMax, pass.GPUTime);
+			}
+			if (passMax > 0.0f)
+			{
+				ImGui::Spacing();
+				DrawProfilerRows(m_Context->GetStatistics().PassProfiles.size(), [&](size_t row)
+				{
+					const SceneRenderer::PassProfile& pass = m_Context->GetStatistics().PassProfiles[row];
+					if (std::isfinite(pass.GPUTime) && pass.GPUTime > 0.0f)
+						TimingRow(pass.Name, pass.GPUTime, passMax, Colors::Theme::chartGPU);
+				});
+			}
+		}
+	}
+
 	void ProfilerPanel::OnImGuiRender(bool& isOpen)
 	{
 		LUX_PROFILE_SCOPE_NOSTACK("ProfilerPanel::OnImGuiRender");
@@ -290,6 +389,9 @@ namespace Lux {
 
 		ImGuiEx::DrawTimingPlot("profiler_history", m_TimingPlot, "main-thread work");
 		ImGui::Spacing();
+		ImGui::Spacing();
+
+		UI_TracySimulation();
 		ImGui::Spacing();
 
 		UI_CPUBreakdown(cpuMs);

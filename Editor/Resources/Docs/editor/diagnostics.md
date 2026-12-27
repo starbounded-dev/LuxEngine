@@ -37,7 +37,9 @@ Connect the Tracy profiler to a running Debug or Release editor or game. Nothing
 it connects, and Dist builds do not include it. So that a capture stays light at several hundred
 FPS, every frame is timed but only 60 frames a second are recorded in detail, without call stacks.
 
-**Application Settings → Editor → Tracy Profiler** changes both, immediately:
+**Application Settings → Editor → Tracy Profiler** changes both, immediately. The **Open Tracy Profiler** button there launches the installed Tracy app (installed by `python scripts/DevTools.py` into `bin/tools/`), so it can connect to the running editor; if it is not installed, the button is disabled and says so.
+
+The **Profiler** panel also has a **Tracy (simulated)** section. It shows whether a real Tracy client is connected, and **Simulate Capture** lays out a Tracy-style timeline from the frame zones and GPU passes the panel already collects. The simulation never connects to or sends data to a Tracy client — use the Open button for a real connection.
 
 - **Detailed Frames** sets how many frames a second are recorded. Pick **Every frame** to see inside
   a single slow frame; one that was not recorded still shows in the frame-time graph. Zone counts

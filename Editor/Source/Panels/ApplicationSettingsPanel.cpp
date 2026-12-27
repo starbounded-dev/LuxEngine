@@ -25,8 +25,10 @@
 #include <imgui/imgui.h>
 
 #include <algorithm>
+#include <filesystem>
 #include <format>
 #include <iterator>
+#include <vector>
 
 namespace Lux {
 
@@ -66,6 +68,59 @@ namespace Lux {
 
 			// Not one of the presets, so it came from the slider. Custom is the last entry.
 			return (int32_t)std::size(s_FrameRateLimitValues) - 1;
+		}
+
+		// The Tracy GUI installed by scripts/DevTools.py lives in bin/tools/tracy-<version>/.
+		// The editor runs from the Editor folder (or its build folder), so walk up from both
+		// the executable and the working directory to find the repository root.
+		std::filesystem::path FindTracyProfilerExecutable()
+		{
+			const std::string executableName =
+#ifdef LUX_PLATFORM_WINDOWS
+				"tracy-profiler.exe";
+#else
+				"tracy-profiler";
+#endif
+
+			std::vector<std::filesystem::path> roots;
+			for (const std::filesystem::path start : { FileSystem::GetExecutablePath().parent_path(), FileSystem::GetWorkingDirectory() })
+			{
+				int depth = 0;
+				for (std::filesystem::path dir = start; !dir.empty() && depth < 4; dir = dir.parent_path())
+				{
+					roots.push_back(dir);
+					++depth;
+				}
+			}
+
+			for (const std::filesystem::path& root : roots)
+			{
+				const std::filesystem::path tools = root / "bin" / "tools";
+				if (FileSystem::Exists(tools / executableName))
+					return tools / executableName;
+				if (!std::filesystem::is_directory(tools))
+					continue;
+				for (const auto& entry : std::filesystem::directory_iterator(tools))
+				{
+					if (!entry.is_directory() || entry.path().filename().string().rfind("tracy-", 0) != 0)
+						continue;
+					if (FileSystem::Exists(entry.path() / executableName))
+						return entry.path() / executableName;
+				}
+			}
+			return {};
+		}
+
+		// Launch the profiler detached, so closing the editor does not end it (the same
+		// pattern as launching an exported game). Main thread only; a click handler.
+		bool LaunchTracyProfiler(const std::filesystem::path& executable)
+		{
+#ifdef LUX_PLATFORM_LINUX
+			const std::string command = "setsid " + FileSystem::QuoteShellArgument(std::filesystem::absolute(executable)) + " >/dev/null 2>&1 &";
+			return std::system(command.c_str()) == 0;
+#else
+			return FileSystem::OpenExternally(executable);
+#endif
 		}
 	}
 
@@ -173,6 +228,27 @@ namespace Lux {
 			settings.Serialize();
 		}
 		ImGuiEx::EndPropertyGrid();
+
+		const std::filesystem::path tracyProfiler = FindTracyProfilerExecutable();
+		{
+			ImGuiEx::ScopedDisable disableMissing(tracyProfiler.empty());
+			if (ImGui::Button("Open Tracy Profiler"))
+			{
+				if (!LaunchTracyProfiler(tracyProfiler))
+					LUX_CORE_ERROR_TAG("Editor", "Could not open the Tracy Profiler at '{}'", tracyProfiler.string());
+			}
+		}
+		if (tracyProfiler.empty())
+		{
+			ImGuiEx::ScopedColour muted(ImGuiCol_Text, Colors::Theme::textDarker);
+			ImGui::TextWrapped("The Tracy Profiler app is not installed. Run python scripts/DevTools.py to install it, "
+				"then it appears here.");
+		}
+		else
+		{
+			ImGuiEx::ScopedColour muted(ImGuiCol_Text, Colors::Theme::textDarker);
+			ImGui::TextWrapped("Opens the Tracy Profiler app so it can connect to this editor and record live.");
+		}
 
 		ImGuiEx::ScopedColour muted(ImGuiCol_Text, Colors::Theme::textDarker);
 		ImGui::TextWrapped("Every frame is timed, but only this many are recorded in detail, so long captures stay light "

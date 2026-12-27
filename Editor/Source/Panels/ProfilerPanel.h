@@ -34,6 +34,7 @@ namespace Lux {
 		void UI_CPUBreakdown(float cpuFrameMs);
 		void UI_GPUBreakdown();
 		void UI_SceneAndMemory();
+		void UI_TracySimulation();
 
 	private:
 		Ref<SceneRenderer> m_Context;
@@ -41,6 +42,12 @@ namespace Lux {
 		ImGuiEx::TimingPlotState m_TimingPlot;
 		std::vector<std::pair<const char*, float>> m_SortedCPUZones;
 		std::vector<const SceneRenderer::PassProfile*> m_SortedGPUPasses;
+
+		// Simulated Tracy capture state only: it never connects to or sends data to a
+		// Tracy client. The real connection status comes from TracyIsConnected().
+		bool m_SimulatingTracyCapture = false;
+		int m_SimulatedCaptureCount = 0;
+		uint64_t m_SimulatedCaptureFrame = 0;
 	};
 
 }
