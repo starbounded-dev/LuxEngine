@@ -8,6 +8,7 @@
 #define LUX_ENABLE_PROFILING (!LUX_DIST && TRACY_ENABLE)
 
 #if LUX_ENABLE_PROFILING
+#include <optional>
 #include <tracy/Tracy.hpp>
 #include <tracy/TracyC.h>
 
@@ -62,6 +63,17 @@ namespace Lux::ProfilerCapture {
 #endif
 
 #if LUX_ENABLE_PROFILING
+	// Adjacent phases share local data. Switch only at the same nesting depth, after any
+	// child zones have closed. Static locations and depth zero avoid per-phase stack walks.
+	#define LUX_PROFILE_PHASES() std::optional<tracy::ScopedZone> luxProfilePhase
+	#define LUX_PROFILE_PHASE(label) \
+		do { \
+			static constexpr tracy::SourceLocationData location{ label, TracyFunction, TracyFile, TracyLine, 0 }; \
+			luxProfilePhase.emplace(&location, 0, LUX_PROFILE_ZONE_ACTIVE); \
+		} while (false)
+	#define LUX_PROFILE_PHASE_END() luxProfilePhase.reset()
+	#define LUX_PROFILE_SCOPE_NOSTACK(label) ZoneNamedNS(___tracy_scoped_zone, label, 0, LUX_PROFILE_ZONE_ACTIVE)
+	#define LUX_PROFILE_PLOT(label, value) do { if (LUX_PROFILE_ZONE_ACTIVE) { TracyPlot(label, value); } } while (false)
 	#define LUX_PROFILE_MARK_FRAME					FrameMark;
 	#define LUX_PROFILE_BEGIN_FRAME					::Lux::ProfilerCapture::BeginFrame()
 	#define LUX_PROFILE_ZONE_DEPTH					::Lux::ProfilerCapture::ZoneDepth()
@@ -76,7 +88,12 @@ namespace Lux::ProfilerCapture {
 	// Auto-named zone: Tracy captures the enclosing function name/file/line from the
 	// source location, so no name string is needed. Used for broad function-level coverage.
 	#define LUX_PROFILE_FUNCTION_AUTO				ZoneNamedS(___tracy_scoped_zone, LUX_PROFILE_ZONE_DEPTH, LUX_PROFILE_ZONE_ACTIVE)
-		#else
+#else
+#define LUX_PROFILE_PHASES()
+#define LUX_PROFILE_PHASE(label)
+#define LUX_PROFILE_PHASE_END()
+#define LUX_PROFILE_SCOPE_NOSTACK(label)
+#define LUX_PROFILE_PLOT(label, value)
 #define LUX_PROFILE_MARK_FRAME
 #define LUX_PROFILE_BEGIN_FRAME
 #define LUX_PROFILE_FUNCTION(...)

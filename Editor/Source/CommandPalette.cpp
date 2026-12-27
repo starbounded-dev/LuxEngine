@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Debug/Profiler.h"
 #include "CommandPalette.h"
 #include "EditorSearch.h"
 
@@ -31,6 +32,7 @@ namespace Lux {
 
 	void CommandPalette::RebuildFiltered()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("CommandPalette::RebuildFiltered");
 		m_Filtered.clear();
 
 		const std::string query = Utils::String::ToLowerCopy(std::string(m_Query));
@@ -61,6 +63,7 @@ namespace Lux {
 
 	void CommandPalette::OnImGuiRender()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("CommandPalette::OnImGuiRender");
 		if (!m_Open)
 			return;
 

@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Debug/Profiler.h"
 #include "NodeCanvasPanel.h"
 #include "AnimationGraphDocument.h"
 #include "ParticleGraphDocument.h"
@@ -56,11 +57,13 @@ namespace Lux
 
 	bool NodeCanvasPanel::OpenAsset(AssetHandle handle)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("NodeCanvasPanel::OpenAsset");
 		return OpenAsset(handle, true);
 	}
 
 	bool NodeCanvasPanel::OpenAsset(AssetHandle handle, bool requestFocus)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("NodeCanvasPanel::OpenAsset");
 		if (!Project::GetActive() || !handle)
 			return false;
 
@@ -248,6 +251,7 @@ namespace Lux
 
 	void NodeCanvasPanel::OnImGuiRender(bool& isOpen)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("NodeCanvasPanel::OnImGuiRender");
 		m_KeyboardFocus = false;
 		if (std::exchange(m_RequestFocus, false))
 			ImGui::SetNextWindowFocus();

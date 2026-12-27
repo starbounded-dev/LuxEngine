@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Debug/Profiler.h"
 #include "AudioMixerPanel.h"
 #include "Lux/Audio/AudioEngine.h"
 #include "Lux/Audio/SoundBank.h"
@@ -172,6 +173,7 @@ namespace Lux
 
 	void AudioMixerPanel::OnImGuiRender(bool& isOpen)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("AudioMixerPanel::OnImGuiRender");
 		m_IsFocused = false;
 		if (!isOpen)
 			return;

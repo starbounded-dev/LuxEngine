@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Debug/Profiler.h"
 #include "SoundGraphDocument.h"
 
 #include "Lux/Asset/AssetImporter.h"
@@ -189,6 +190,7 @@ namespace Lux
 
 	AssetHandle SoundGraphDocument::Draw()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("SoundGraphDocument::Draw");
 		auto& nodes = m_Sound->Nodes;
 		if (nodes.empty())
 		{

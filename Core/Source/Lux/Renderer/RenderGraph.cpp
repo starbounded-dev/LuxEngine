@@ -766,6 +766,7 @@ namespace Lux {
 
 	uint64_t RenderGraph::ComputeStructureHash() const
 	{
+		LUX_PROFILE_SCOPE("RenderGraph::ComputeStructureHash");
 		// FNV-1a fold over everything Compile() reads. ExecutionOrder/Lifetimes/
 		// AliasGroups depend only on pass topology (reads/writes/flags) and texture
 		// metadata — NOT on live GPU handles — so an unchanged hash means the cached

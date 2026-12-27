@@ -9,6 +9,7 @@
 #include "Lux/ImGui/Colors.h"
 #include "Lux/ImGui/PanelControls.h"
 #include "Lux/ImGui/ImGuiUtilities.h"
+#include "Lux/Debug/Profiler.h"
 #include "Lux/Renderer/Renderer.h"
 #include "Lux/Utilities/StringUtils.h"
 
@@ -248,6 +249,7 @@ namespace Lux {
 
 	void ProfilerPanel::OnImGuiRender(bool& isOpen)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ProfilerPanel::OnImGuiRender");
 		if (!isOpen)
 			return;
 

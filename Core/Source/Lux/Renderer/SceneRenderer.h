@@ -42,6 +42,7 @@
 #include "Lux/Renderer/Lightmaps/Lightmap.h"
 #include "Lux/Renderer/RayTracing/RayTracingScene.h"
 #include <memory>
+#include <memory_resource>
 #include <cstdint>
 #include <functional>
 #include <limits>
@@ -1201,7 +1202,7 @@ namespace Lux {
 			uint64_t           SkinPoseHash = 0;
 		};
 
-		using DrawCommandList = std::unordered_map<MeshKey, StaticDrawCommand, MeshKeyHasher>;
+		using DrawCommandList = std::pmr::unordered_map<MeshKey, StaticDrawCommand, MeshKeyHasher>;
 		using DrawCommandOrder = std::vector<MeshKey>;
 
 		enum class MeshPassType : uint8_t
@@ -1222,7 +1223,10 @@ namespace Lux {
 		struct MeshPassState
 		{
 			MeshPassType Type = MeshPassType::Opaque;
-			DrawCommandList DrawList;
+			// Only the submitting thread builds and clears the list. Keep raw node storage,
+			// never the draw commands or their resource references, between frames.
+			std::pmr::unsynchronized_pool_resource DrawNodes;
+			DrawCommandList DrawList{ &DrawNodes };
 			DrawCommandOrder DrawOrder;
 			// Fingerprint of the key set DrawOrder was sorted for; when the set
 			// is unchanged, last frame's sorted order is reused (DrawOrder is
@@ -2672,7 +2676,10 @@ namespace Lux {
 		uint32_t m_MeshDrawCommandCacheFrame = 0;
 
 		// GPUScene indirection for all submitted meshes this frame.
-		std::unordered_map<MeshKey, TransformMapData, MeshKeyHasher>  m_MeshTransformMap;
+		// The submitting thread owns both transform maps. Declare their pool first so
+		// it outlives the maps and the bucket arrays they allocate.
+		std::pmr::unsynchronized_pool_resource m_TransformNodes;
+		std::pmr::unordered_map<MeshKey, TransformMapData, MeshKeyHasher> m_MeshTransformMap{ &m_TransformNodes };
 		// ObjectIndices vectors of last frame's buckets, handed to this frame's new buckets so the
 		// per-frame maps do not regrow their vectors from empty every frame.
 		std::vector<std::vector<uint32_t>> m_ObjectIndexVectorPool;
@@ -2808,7 +2815,7 @@ namespace Lux {
 			TransformMapData Spot;
 			StaticDrawCommand* ShadowCommand = nullptr; // as TransformMapData::PassCommands
 		};
-		std::unordered_map<MeshKey, ShadowTransformMapData, MeshKeyHasher> m_ShadowMeshTransformMap;
+		std::pmr::unordered_map<MeshKey, ShadowTransformMapData, MeshKeyHasher> m_ShadowMeshTransformMap{ &m_TransformNodes };
 		ShadowTransformMapData& GetShadowTransformBucket(const MeshKey& key);
 		// Whether a shadow bucket may draw in a target: a cull group's lists only a candidate count.
 		static bool HasShadowCasterCandidates(const MeshKey& key, const TransformMapData& tmd);

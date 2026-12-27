@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Debug/Profiler.h"
 #include "Lux/Utilities/FileSystem.h"
 #include "TextEditorPanel.h"
 
@@ -515,6 +516,7 @@ namespace Lux
 
 	void TextEditorPanel::StartBuild()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("TextEditorPanel::StartBuild");
 		if (m_Build.IsRunning())
 			return;
 
@@ -788,6 +790,7 @@ namespace Lux
 
 	bool TextEditorPanel::SaveDocument(Document& doc)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("TextEditorPanel::SaveDocument");
 		if (!doc.Path.empty())
 			return SaveDocumentAs(doc, doc.Path);
 		const auto path = FileSystem::SaveFileDialog({{"All files", "*"}});
@@ -1383,6 +1386,7 @@ namespace Lux
 
 	void TextEditorPanel::OnImGuiRender(bool& isOpen)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("TextEditorPanel::OnImGuiRender");
 		if (m_RequestFocus)
 		{
 			ImGui::SetNextWindowFocus();

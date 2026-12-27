@@ -976,6 +976,7 @@ namespace Lux {
 
 	void SceneHierarchyPanel::FlushQueuedEntityDeletions()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("SceneHierarchyPanel::FlushQueuedEntityDeletions");
 		if (!m_Context || m_QueuedEntityDeletions.empty())
 			return;
 
@@ -1029,6 +1030,7 @@ namespace Lux {
 
 	void SceneHierarchyPanel::OnImGuiRender(bool& isOpen)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("SceneHierarchyPanel::OnImGuiRender");
 		m_IsHierarchyFocused = false;
 		if (!isOpen)
 			return;
@@ -1176,6 +1178,7 @@ namespace Lux {
 
 	void SceneHierarchyPanel::OnPropertiesImGuiRender(bool& isOpen)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("SceneHierarchyPanel::OnPropertiesImGuiRender");
 		m_IsPropertiesFocused = false;
 		PruneInvalidSelection();
 		FlushQueuedEntityDeletions();

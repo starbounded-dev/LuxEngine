@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "Collider2DTool.h"
+#include "Lux/Debug/Profiler.h"
 #include "Lux/Scene/Scene.h" // Entity's template members
 
 #include "Lux/Core/Input.h"
@@ -23,6 +24,7 @@ namespace Lux
 
 	void Collider2DTool::OnViewport(Entity selected, const EditorCamera& camera, const glm::vec2* imageBounds, bool viewportHovered)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Collider2DTool::OnViewport");
 		const bool hasCollider = selected && (selected.HasComponent<BoxCollider2DComponent>() || selected.HasComponent<CircleCollider2DComponent>()
 			|| selected.HasComponent<CapsuleCollider2DComponent>() || selected.HasComponent<PolygonCollider2DComponent>()
 			|| selected.HasComponent<EdgeCollider2DComponent>());

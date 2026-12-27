@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Debug/Profiler.h"
 #include "SoundEditorPanel.h"
 
 #include "Lux/Asset/AssetImporter.h"
@@ -394,6 +395,7 @@ namespace Lux
 
 	void SoundEditorPanel::StartAudition(Document& document, const Sound& sound)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("SoundEditorPanel::StartAudition");
 		StopAudition();
 		// A private copy, heard as authored but in 2D: there is no scene listener to place it near.
 		// Handle 0 keeps it out of the asset's instance limit, cooldown and sequence step.
@@ -438,6 +440,7 @@ namespace Lux
 
 	void SoundEditorPanel::UpdateAudition()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("SoundEditorPanel::UpdateAudition");
 		if (!m_Audition)
 			return;
 		if (!m_Audition->IsValid())
@@ -496,6 +499,7 @@ namespace Lux
 
 	void SoundEditorPanel::OnImGuiRender(bool& isOpen)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("SoundEditorPanel::OnImGuiRender");
 		m_KeyboardFocus = false;
 		if (!isOpen)
 			return;

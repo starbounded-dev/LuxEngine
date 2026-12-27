@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Debug/Profiler.h"
 #include "ParticleGraphDocument.h"
 
 #include "Lux/Asset/AssetImporter.h"
@@ -163,6 +164,7 @@ namespace Lux
 
 	AssetHandle ParticleGraphDocument::Draw()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ParticleGraphDocument::Draw");
 		if (ImGui::Button("Save"))
 			Save();
 		ImGui::SameLine();

@@ -52,16 +52,20 @@ namespace Lux
 
 	void EditorAssetSystem::WorkerThread()
 	{
+		LUX_PROFILE_THREAD("Editor Asset Worker");
 		while (m_Running)
 		{
 			AssetMetadata metadata;
 
 			{
 				std::unique_lock lock(m_LoadQueueMutex);
-				m_LoadQueueCV.wait(lock, [this]
 				{
-					return !m_LoadQueue.empty() || !m_Running;
-				});
+					LUX_PROFILE_SCOPE_NOSTACK("EditorAssets::WaitForRequest");
+					m_LoadQueueCV.wait(lock, [this]
+					{
+						return !m_LoadQueue.empty() || !m_Running;
+					});
+				}
 
 				if (!m_Running && m_LoadQueue.empty())
 					break;

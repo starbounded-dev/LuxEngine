@@ -18,6 +18,7 @@ namespace Lux
 {
 	ProcessResult Process::Run(const ProcessOptions& options)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Process::Run");
 		ProcessResult result;
 		if (options.Arguments.empty())
 		{

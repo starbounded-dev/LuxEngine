@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Debug/Profiler.h"
 #include "AnimationGraph.h"
 #include "Lux/Asset/AssetReference.h"
 
@@ -182,6 +183,7 @@ namespace Lux
 
 	std::string AnimationGraph::ToYAML() const
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("AnimationGraph::ToYAML");
 		Yaml::Writer out;
 		out << Yaml::BeginMap << Yaml::Key << "AnimationGraph" << Yaml::BeginMap;
 		const bool blends = std::ranges::any_of(States, [](const AnimationGraphState& state) { return !state.Blend.empty(); });
@@ -229,6 +231,7 @@ namespace Lux
 
 	bool AnimationGraph::FromYAML(const std::string& text)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("AnimationGraph::FromYAML");
 		try
 		{
 			const auto root = Yaml::Load(text)["AnimationGraph"];

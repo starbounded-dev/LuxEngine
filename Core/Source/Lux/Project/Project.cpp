@@ -58,6 +58,7 @@ namespace Lux
 
 	void Project::SetActive(Ref<Project> project)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Project::SetActive");
 		if (s_AssetManager)
 		{
 			s_AssetManager->Shutdown();
@@ -114,6 +115,7 @@ namespace Lux
 
 	void Project::SetActiveRuntime(Ref<Project> project, Ref<AssetPack> assetPack)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Project::SetActiveRuntime");
 		if (s_AssetManager)
 		{
 			s_AssetManager->Shutdown();
@@ -158,6 +160,7 @@ namespace Lux
 
 	Ref<Project> Project::LoadRuntime(const std::filesystem::path& path, Ref<AssetPack> assetPack)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Project::LoadRuntime");
 		Ref<Project> project = Ref<Project>::Create();
 
 		ProjectSerializer serializer(project);
@@ -184,6 +187,7 @@ namespace Lux
 
 	Ref<Project> Project::Load(const std::filesystem::path& path)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Project::Load");
 		Ref<Project> project = Ref<Project>::Create();
 
 		ProjectSerializer serializer(project);
@@ -200,6 +204,7 @@ namespace Lux
 
 	bool Project::SaveActive(const std::filesystem::path& path)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Project::SaveActive");
 		LUX_CORE_ASSERT(s_ActiveProject);
 
 		if (!s_ActiveProject->m_Config.StartScene.empty() && GetEditorAssetManager())

@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Debug/Profiler.h"
 #include "AudioDebugPanel.h"
 
 #include "Lux/Asset/AssetManager.h"
@@ -198,6 +199,7 @@ namespace Lux {
 
 	void AudioDebugPanel::CaptureReadings()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("AudioDebugPanel::CaptureReadings");
 		m_Engine = AudioEngine::GetStats();
 		m_Performance = AudioPerformance::GetStats();
 		m_Budgets = AudioPerformance::GetSettings();
@@ -310,6 +312,7 @@ namespace Lux {
 
 	void AudioDebugPanel::OnImGuiRender(bool& isOpen)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("AudioDebugPanel::OnImGuiRender");
 		m_IsFocused = false;
 		if (!isOpen)
 			return;

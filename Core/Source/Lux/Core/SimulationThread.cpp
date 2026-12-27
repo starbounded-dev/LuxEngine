@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Debug/Profiler.h"
 #include "SimulationThread.h"
 
 #include <atomic>
@@ -27,6 +28,7 @@ namespace Lux {
 	{
 		if (SimulationThread* self = t_Current)
 		{
+			LUX_PROFILE_SCOPE_NOSTACK("SimulationThread::WaitForSubmission");
 			std::unique_lock lock(self->m_Mutex);
 			self->m_CV.wait(lock, [self]() { return self->m_Submitted; });
 		}
@@ -49,6 +51,7 @@ namespace Lux {
 
 	void SimulationThread::Fork(std::function<void()> update, const std::function<void()>& submit)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("SimulationThread::Fork");
 		if (!m_Running)
 		{
 			m_Running = true;
@@ -67,6 +70,7 @@ namespace Lux {
 
 		{
 			std::unique_lock lock(m_Mutex);
+			LUX_PROFILE_SCOPE_NOSTACK("SimulationThread::WaitForUpdate");
 			m_Submitted = true;
 			m_CV.notify_all();
 			m_CV.wait(lock, [this]() { return !m_Work; });
@@ -93,12 +97,18 @@ namespace Lux {
 		std::unique_lock lock(m_Mutex);
 		for (;;)
 		{
-			m_CV.wait(lock, [this]() { return m_Work || !m_Running; });
+			{
+				LUX_PROFILE_SCOPE_NOSTACK("SimulationThread::WaitForWork");
+				m_CV.wait(lock, [this]() { return m_Work || !m_Running; });
+			}
 			if (!m_Running)
 				return;
 
 			lock.unlock();
-			m_Work(); // not replaced while it runs: Fork waits for it to be cleared
+			{
+				LUX_PROFILE_SCOPE_NOSTACK("SimulationThread::Update");
+				m_Work(); // not replaced while it runs: Fork waits for it to be cleared
+			}
 			lock.lock();
 			m_Work = nullptr;
 			m_CV.notify_all();

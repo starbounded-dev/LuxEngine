@@ -1102,6 +1102,11 @@ Use `LUX_PROFILE_*` (CPU) and `Renderer::BeginGPUPerfMarker` / `EndGPUPerfMarker
 work. `SceneRenderer::PassProfile` / `Statistics` already collect per-pass timings shown in the
 Render Stats panel; a new pass should appear there.
 
+Tracy's Graph and DrawList phases time construction on the submission thread. Replay groups
+time command batches on the executing thread from one named boundary to the next. The names
+indicate where a batch starts. A batch can contain several passes and its time includes any
+wait zones beneath it. Keep boundaries outside per-object and per-command loops.
+
 ### GPU timing has two consumers, from one call
 
 `Renderer::BeginGPUPerfMarker` / `EndGPUPerfMarker` funnel into
@@ -1255,7 +1260,8 @@ Renderer submission must go through the frame packet, not the live ECS:
   proxy **in place**: an unchanged entity costs a few compares, and meshes, bounds and the
   material-table hash are only recomputed when their inputs changed (`MaterialTable::GetRevision`).
   The compare runs against a dense record of last frame's inputs, kept in sync order, so an
-  unchanged entity never reads its proxy. A proxy keeps the `StaticMesh` / `MeshSource` objects it
+  unchanged entity never reads its proxy. An unchanged prefix stays in place until the first
+  changed or reordered record needs a new output sequence. EndSync truncates a removed tail. A proxy keeps the `StaticMesh` / `MeshSource` objects it
   resolved; on a frame where `AssetManager::GetDataGeneration()` moved (an asset reloaded or
   finished loading), every entity resolves its mesh again, so a hot-reloaded mesh replaces the old
   one the same frame. Material tables are not read per entity either: an edit

@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Debug/Profiler.h"
 #include "ApplicationSettingsPanel.h"
 
 #include "ContentBrowserPanel.h"
@@ -83,6 +84,7 @@ namespace Lux {
 
 	void ApplicationSettingsPanel::OnImGuiRender(bool& isOpen)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ApplicationSettingsPanel::OnImGuiRender");
 		m_IsFocused = false;
 		if (!isOpen)
 			return;

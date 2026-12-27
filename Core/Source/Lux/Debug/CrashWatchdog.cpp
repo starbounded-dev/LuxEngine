@@ -88,6 +88,7 @@ namespace Lux {
 
 	void CrashWatchdog::Start(std::wstring_view appName, const std::filesystem::path& reportDirectory, const std::filesystem::path& logDirectory)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("CrashWatchdog::Start");
 		if (s_Shared)
 			return;
 		if (IsDebuggerPresent())
@@ -216,6 +217,7 @@ namespace Lux {
 
 	void CrashWatchdog::Start(std::wstring_view appName, const std::filesystem::path& reportDirectory, const std::filesystem::path& logDirectory)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("CrashWatchdog::Start");
 		if (s_Pipe >= 0)
 			return;
 		if (const char* disabled = std::getenv("LUX_NO_WATCHDOG"); disabled && *disabled && *disabled != '0')

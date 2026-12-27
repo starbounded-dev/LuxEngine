@@ -50,6 +50,7 @@ namespace Lux {
 
 	void ImGuiLayer::OnAttach()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ImGuiLayer::OnAttach");
 		// Setup Dear ImGui context
 		IMGUI_CHECKVERSION();
 		ImGui::CreateContext();
@@ -299,6 +300,7 @@ namespace Lux {
 
 	void ImGuiLayer::OnDetach()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ImGuiLayer::OnDetach");
 		if (ImGui::GetCurrentContext())
 		{
 			ImGuiIO& io = ImGui::GetIO();
@@ -314,6 +316,7 @@ namespace Lux {
 
 	void ImGuiLayer::Begin()
 	{
+		LUX_PROFILE_SCOPE("ImGuiLayer::Begin");
 		LUX_CORE_ASSERT(Application::GetMainThreadID() == std::this_thread::get_id(),
 			"ImGui frame construction must run on the window-owning main thread");
 
@@ -521,6 +524,7 @@ namespace Lux {
 
 	void ImGuiLayer::End()
 	{
+		LUX_PROFILE_SCOPE("ImGuiLayer::End");
 		LUX_CORE_ASSERT(Application::GetMainThreadID() == std::this_thread::get_id(),
 			"ImGui frame finalization must run on the window-owning main thread");
 

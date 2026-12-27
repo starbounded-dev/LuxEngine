@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Debug/Profiler.h"
 #include "ProjectSettingsWindow.h"
 
 #include "Lux/Audio/AudioEngine.h"
@@ -362,6 +363,7 @@ namespace Lux {
 
 	void ProjectSettingsWindow::OnImGuiRender(bool& isOpen)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ProjectSettingsWindow::OnImGuiRender");
 		m_IsFocused = false;
 		if (!m_Project)
 		{

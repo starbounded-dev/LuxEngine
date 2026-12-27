@@ -43,6 +43,7 @@ namespace Lux {
 
 	void JoltJoints::Sync(Scene& scene, const std::function<JPH::BodyID(UUID)>& bodyOf)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("JoltJoints::Sync");
 		for (auto it = m_Joints.begin(); it != m_Joints.end();)
 		{
 			Entity entity = scene.TryGetEntityWithUUID(it->first);

@@ -237,6 +237,14 @@ namespace Lux {
 		if ((uint64_t)entityID == 0 || !inputs.StaticMeshHandle)
 			return InvalidRenderPrimitiveID;
 
+		// An empty output means all accepted records still form a prefix of the previous
+		// order. Copy that prefix only on the first change, before appending a new record.
+		auto materializePrefix = [this]()
+		{
+			if (m_SyncOrder.empty() && m_SyncedProxyCount)
+				m_SyncOrder.assign(m_PreviousSyncOrder.begin(), m_PreviousSyncOrder.begin() + m_SyncedProxyCount);
+		};
+
 		const MaterialTable* componentMaterialTable = inputs.ComponentMaterialTable ? inputs.ComponentMaterialTable->Raw() : nullptr;
 		StaticMeshRenderProxy* proxyPtr = nullptr;
 		bool created = false;
@@ -253,7 +261,11 @@ namespace Lux {
 				&& record->SkinPaletteHash == inputs.SkinPaletteHash
 				&& MatrixEquals(record->WorldTransform, inputs.WorldTransform))
 			{
-				m_SyncOrder.push_back(*record);
+				if (!m_SyncOrder.empty() || m_SyncCursor != m_SyncedProxyCount + 1)
+				{
+					materializePrefix();
+					m_SyncOrder.push_back(*record);
+				}
 				m_SyncedProxyCount++;
 				if (record->Visible)
 					m_StaticMeshProxies.push_back(record->Proxy);
@@ -394,6 +406,7 @@ namespace Lux {
 			m_ChangedPrimitives.push_back(proxy.PrimitiveID);
 		}
 		proxy.DirtyFlags = dirtyFlags;
+		materializePrefix();
 		if (proxy.LastTouchedFrame != m_FrameIndex)
 			m_SyncedProxyCount++;
 		proxy.LastTouchedFrame = m_FrameIndex;
@@ -434,11 +447,20 @@ namespace Lux {
 	void RenderScene::EndSync()
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
+		// Publish the new order before stamping survivors. With no new output, only
+		// a tail may have been removed from the previous order.
+		const size_t count = m_SyncOrder.empty() ? m_SyncedProxyCount : m_SyncOrder.size();
+		m_SameSyncOrder = m_SameSyncOrder && count == m_PreviousSyncOrder.size();
+		if (m_SyncOrder.empty())
+			m_PreviousSyncOrder.resize(count);
+		else
+			std::swap(m_SyncOrder, m_PreviousSyncOrder);
+
 		// Only walk the proxies when some were not synced this frame. Unchanged proxies were not
 		// stamped during the sync, so stamp every synced one first.
 		if (m_SyncedProxyCount < m_StaticMeshProxiesByEntity.size())
 		{
-			for (const StaticMeshSyncRecord& record : m_SyncOrder)
+			for (const StaticMeshSyncRecord& record : m_PreviousSyncOrder)
 				record.Proxy->LastTouchedFrame = m_FrameIndex;
 		}
 
@@ -458,9 +480,6 @@ namespace Lux {
 				++it;
 			}
 		}
-
-		m_SameSyncOrder = m_SameSyncOrder && m_SyncOrder.size() == m_PreviousSyncOrder.size();
-		std::swap(m_SyncOrder, m_PreviousSyncOrder);
 
 		m_GPUScene.EndSync();
 		// MaterialScene first: freeing its rows releases texture slots the TextureScene then frees.

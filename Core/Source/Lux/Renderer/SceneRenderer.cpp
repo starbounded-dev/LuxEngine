@@ -39,9 +39,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <functional>
 #include <limits>
+#include <memory_resource>
 #include <mutex>
 #include <unordered_map>
 #include <unordered_set>
@@ -4532,10 +4534,18 @@ namespace Lux {
 
 	void SceneRenderer::BuildRenderGraph(bool executable)
 	{
+		LUX_PROFILE_PHASES();
+		LUX_PROFILE_PHASE("Graph::ResetAndEnvironment");
 		m_RenderGraph.Reset();
 		const ResolvedFrameEnvironment frame = ResolveFrameEnvironment();
-		std::unordered_map<const Image2D*, RenderGraph::ResourceHandle> resourceLookup;
-		std::unordered_map<const StorageBufferSet*, RenderGraph::ResourceHandle> bufferLookup;
+		// Only these temporary indices use the arena. The graph owns its descriptors
+		// and callbacks independently. Larger graphs spill to the upstream allocator.
+		alignas(std::max_align_t) std::byte lookupStorage[8192];
+		std::pmr::monotonic_buffer_resource lookupArena(lookupStorage, sizeof(lookupStorage));
+		std::pmr::unordered_map<const Image2D*, RenderGraph::ResourceHandle> resourceLookup{ &lookupArena };
+		std::pmr::unordered_map<const StorageBufferSet*, RenderGraph::ResourceHandle> bufferLookup{ &lookupArena };
+		resourceLookup.reserve(64);
+		bufferLookup.reserve(16);
 
 		// Resource/pass names are only consumed by diagnostics and the Renderer Debugger
 		// snapshot (which builds the graph with executable=false). The per-frame executable
@@ -4772,6 +4782,7 @@ namespace Lux {
 				m_RenderGraph.AddPass(std::move(pass));
 			};
 
+		LUX_PROFILE_PHASE("Graph::BuffersAndShadows");
 		// Storage buffers passes communicate through. Invalid when a set does not exist.
 		using AccessKind = RenderGraph::AccessKind;
 		const RenderGraph::ResourceHandle visibleObjectIndexes = addBuffer("Visible Object Indexes", m_SBSVisibleObjectIndexes);
@@ -4820,6 +4831,7 @@ namespace Lux {
 		std::vector<RenderGraph::ResourceHandle> shadowOutputs = directionalShadowOutputs;
 		appendResources(shadowOutputs, spotShadowOutputs);
 
+		LUX_PROFILE_PHASE("Graph::DepthAndClusters");
 		// With cull groups the early cull (frustum and LOD) writes the prepass's instances into ObjectIndexes
 		// and its indirect args; the prepass then draws those indirect.
 		std::vector<RenderGraph::ResourceHandle> preDepthOutputs = addRenderPassResources("PreDepth", m_PreDepthPass);
@@ -4843,10 +4855,10 @@ namespace Lux {
 			{ { objectIndexes, AccessKind::StorageRead }, { visibleObjectIndexes, AccessKind::StorageWrite }, { indirectDrawCommands, AccessKind::StorageReadWrite } });
 
 		// PreIntegration's visibility pyramid is consumed only by SSR — skip the
-		// whole pass (and its per-mip dispatches) when SSR is off. The vector stays
+		// whole pass (and its per-mip dispatches) when SSR is off or the path tracer replaces it. The vector stays
 		// in scope because the SSR node below appends it as a read dependency.
 		std::vector<RenderGraph::ResourceHandle> preIntegrationOutputs;
-		if (SSRActive())
+		if (SSRActive() && !PathTracerCoversRaster())
 		{
 			preIntegrationOutputs.push_back(m_PreIntegrationVisibilityTexture.Texture ? addTexture("PreIntegration Visibility", m_PreIntegrationVisibilityTexture.Texture->GetImage()) : RenderGraph::InvalidResource);
 			addPass("PreIntegration", hzbOutputs, preIntegrationOutputs, RenderGraph::PassFlags::Compute, makeExecute(&SceneRenderer::PreIntegration));
@@ -4861,6 +4873,7 @@ namespace Lux {
 		// graph edge is a follow-up (NRI migration plan, follow-ups).
 		if (!m_Options.EnableAsyncCompute || !m_ComputeCommandBuffer)
 		{
+			LUX_PROFILE_SCOPE("RenderGraph::Clusters");
 			// Cluster build runs before light culling; it only depends on the camera projection.
 			addPass("Cluster Build", {}, {}, RenderGraph::PassFlags::Compute, makeExecute(&SceneRenderer::ClusterBuildPass),
 				{ { clusterAABBs, AccessKind::StorageWrite } });
@@ -4878,6 +4891,7 @@ namespace Lux {
 				});
 		}
 
+		LUX_PROFILE_PHASE("Graph::ParticlesAndGeometry");
 		// GPU particles move against the prepass depth, before the G-buffer (mesh particles) and the billboards.
 		const bool particlesActive = m_ParticleSimulatePass && (executable ? !m_ParticleDraws.empty() : true);
 		if (particlesActive)
@@ -4918,6 +4932,7 @@ namespace Lux {
 		appendResources(geometryOutputs, sceneColorCurrent);
 
 		{
+			LUX_PROFILE_SCOPE("RenderGraph::GBuffer");
 			// Emission lands in scene color on top of the sky, so the pass reads what is there.
 			std::vector<RenderGraph::ResourceHandle> gbufferReads = preDepthOutputs;
 			appendResources(gbufferReads, sceneColorCurrent);
@@ -4939,12 +4954,14 @@ namespace Lux {
 			}
 		}
 
+		LUX_PROFILE_PHASE("Graph::OcclusionAndLighting");
 		// GTAO runs on GBuffer depth/normals, before deferred lighting: the AO composite resolves it to a
 		// full-resolution occlusion image that lighting applies to indirect light only.
 		std::vector<RenderGraph::ResourceHandle> aoFinalOutputs;
 		std::vector<RenderGraph::ResourceHandle> aoResolvedOutputs;
 		if (m_Options.EnableGTAO)
 		{
+			LUX_PROFILE_SCOPE("RenderGraph::GTAO");
 			const RenderGraph::ResourceHandle gtaoOutput = addTexture("GTAO Output", m_GTAOOutputImage);
 			const RenderGraph::ResourceHandle gtaoDenoise = addTexture("GTAO Denoise", m_GTAODenoiseImage);
 			const RenderGraph::ResourceHandle gtaoEdges = addTexture("GTAO Edges", m_GTAOEdgesOutputImage);
@@ -4968,6 +4985,7 @@ namespace Lux {
 		}
 
 		{
+			LUX_PROFILE_SCOPE("RenderGraph::Lighting");
 			if (GetRTVisibilityFlags() != 0u)
 			{
 				std::vector<RenderGraph::ResourceHandle> shadowReads = gbufferOutputs;
@@ -5008,6 +5026,7 @@ namespace Lux {
 			appendResources(geometryOutputs, sceneColorCurrent);
 		}
 
+		LUX_PROFILE_PHASE("Graph::DebugAndGI");
 		if (UsesGBufferDebugPass(m_DebugViewMode) && m_GBufferDebugPass)
 		{
 			std::vector<RenderGraph::ResourceHandle> debugReads = gbufferOutputs;
@@ -5048,6 +5067,7 @@ namespace Lux {
 				| static_cast<uint32_t>(RenderGraph::PassFlags::NeverCull)), makeExecute(&SceneRenderer::RTGIPass));
 		}
 
+		LUX_PROFILE_PHASE("Graph::ReflectionsAndRefraction");
 		// The pre-convolved opaque scene feeds SSR and refraction; it runs when either needs it.
 		std::vector<RenderGraph::ResourceHandle> preConvolutionOutputs;
 		if (SSRActive() || m_FrameHasRefraction)
@@ -5078,11 +5098,13 @@ namespace Lux {
 			sceneColorCurrent = ssrCompositeOutputs;
 		}
 
+		LUX_PROFILE_PHASE("Graph::TransparencyAndParticles");
 		// Executable graphs skip the node entirely when nothing transparent was
 		// submitted (avoids the render-pass open/clear); non-executable (debug
 		// snapshot) graphs keep the full topology.
 		if (executable ? !GetMeshPass(MeshPassType::Transparent).DrawList.empty() : true)
 		{
+			LUX_PROFILE_SCOPE("RenderGraph::Transparency");
 			std::vector<RenderGraph::ResourceHandle> transparentReads = shadowOutputs;
 			appendResources(transparentReads, preDepthOutputs);
 			appendResources(transparentReads, sceneColorCurrent);
@@ -5118,6 +5140,7 @@ namespace Lux {
 		if (!pathTraced)
 			addParticles();
 
+		LUX_PROFILE_PHASE("Graph::RayTracing");
 		// Ray-traced reflections: smooth surfaces add the reflected ray-traced scene to scene colour (after the GI, before the path tracer).
 		if (m_Options.EnableRTReflections && RHIDevice::SupportsRayQuery())
 			addPass("RTReflections", sceneColorCurrent, sceneColorCurrent, static_cast<RenderGraph::PassFlags>(static_cast<uint32_t>(RenderGraph::PassFlags::Compute) | static_cast<uint32_t>(RenderGraph::PassFlags::UntrackedResources) | static_cast<uint32_t>(RenderGraph::PassFlags::NeverCull)), makeExecute(&SceneRenderer::RTReflectionsPass));
@@ -5148,6 +5171,7 @@ namespace Lux {
 		if (IsLightmapBaking())
 			addPass("Lightmap Bake", sceneColorCurrent, {}, static_cast<RenderGraph::PassFlags>(static_cast<uint32_t>(RenderGraph::PassFlags::Compute) | static_cast<uint32_t>(RenderGraph::PassFlags::UntrackedResources) | static_cast<uint32_t>(RenderGraph::PassFlags::NeverCull)), makeExecute(&SceneRenderer::LightmapBakePass));
 
+		LUX_PROFILE_PHASE("Graph::WireframeAndSelection");
 		const bool wireframeActive = executable
 			? ((m_Options.ShowSelectedInWireframe && !GetMeshPass(MeshPassType::Wireframe).DrawList.empty())
 				|| ((m_Options.ShowPhysicsColliders || m_Options.ShowDebugCategories) && !GetMeshPass(MeshPassType::PhysicsCollider).DrawList.empty()))
@@ -5178,6 +5202,7 @@ namespace Lux {
 
 		const PostProcessSettings& postProcessSettings = frame.PostProcess;
 
+		LUX_PROFILE_PHASE("Graph::ExposureAndBloom");
 		// Histogram auto-exposure reads the final scene color and writes the exposure state buffer,
 		// which Composite reads.
 		const RenderGraph::ResourceHandle exposureState = addBuffer("Exposure State", m_SBSExposureState);
@@ -5198,6 +5223,7 @@ namespace Lux {
 			addPass("Bloom", sceneColorCurrent, bloomOutputs, RenderGraph::PassFlags::Compute, makeExecute(&SceneRenderer::BloomCompute));
 		}
 
+		LUX_PROFILE_PHASE("Graph::CompositeAndAA");
 		std::vector<RenderGraph::ResourceHandle> compositeReads = sceneColorCurrent;
 		appendResources(compositeReads, geometryOutputs);
 		appendResources(compositeReads, ssrOutputs);
@@ -5219,6 +5245,7 @@ namespace Lux {
 			addPass("SMAA", compositeOutputs, compositeOutputs, smaaFlags, makeExecute(&SceneRenderer::SMAAPass));
 		}
 
+		LUX_PROFILE_PHASE("Graph::DepthOfFieldAndOverlays");
 		const bool compositeDOFIntoFinalTarget = CanCompositeDOFIntoFinalTarget();
 		std::vector<RenderGraph::ResourceHandle> dofOutputs = postProcessSettings.DOFEnabled
 			? addRenderPassResources("DOF", m_DOFPass)
@@ -5859,6 +5886,7 @@ namespace Lux {
 	void SceneRenderer::BeginScene(const SceneRendererCamera& camera)
 	{
 		LUX_PROFILE_FUNCTION("SceneRenderer::BeginScene");
+		LUX_PROFILE_RENDER_BATCH("Replay::SceneSetup");
 		LUX_CORE_ASSERT(m_Scene, "No scene attached to SceneRenderer");
 		LUX_CORE_ASSERT(!m_Active, "BeginScene called twice without EndScene");
 		m_Active = true;
@@ -6860,6 +6888,7 @@ namespace Lux {
 		Ref<Image2D> shadowMask = filteredVisibility ? m_RTFilteredVisibility : (visibilityFlags != 0u ? m_RTShadowMask : nullptr);
 		Renderer::Submit([deferredPass = m_DeferredLightingPass, transparentPass = m_GeometryPassTransparent, ssrPass = m_SSRPass, radianceMap, irradianceMap, ambientOcclusion, shadowMask]() mutable
 		{
+			LUX_PROFILE_SCOPE("SceneRenderer::RT_BindEnvironment");
 			if (ssrPass)
 			{
 				ssrPass->SetInput("u_EnvRadianceTex", radianceMap);
@@ -7456,6 +7485,7 @@ namespace Lux {
 
 	void SceneRenderer::CalculateShadowCasterHashes(uint64_t& outStaticDirectionalHash, uint64_t& outDynamicDirectionalHash, uint64_t& outStaticSpotHash, uint64_t& outDynamicSpotHash) const
 	{
+		LUX_PROFILE_SCOPE("SceneRenderer::CalculateShadowCasterHashes");
 		outStaticDirectionalHash = 1469598103934665603ull;
 		outDynamicDirectionalHash = 1469598103934665603ull;
 		outStaticSpotHash = 1469598103934665603ull;
@@ -8158,6 +8188,9 @@ namespace Lux {
 	void SceneRenderer::FlushDrawList()
 	{
 		LUX_PROFILE_FUNCTION("SceneRenderer::FlushDrawList");
+		LUX_PROFILE_RENDER_BATCH("Replay::DrawPreparation");
+		LUX_PROFILE_PHASES();
+		LUX_PROFILE_PHASE("DrawList::ScratchAndInputs");
 		ScopedStageProfile stageProfile(*this, "FlushDrawList");
 		// Clear lists and bail if GPU resources not ready
 		auto clearAll = [this]()
@@ -8203,6 +8236,7 @@ namespace Lux {
 		const TextureScene* submittedTextureScene = m_SubmittedRenderScene ? &m_SubmittedRenderScene->GetTextureScene() : nullptr;
 
 		std::vector<GPUTextureSlot>& gpuTextureSlots = m_ScratchTextureSlots;
+		LUX_PROFILE_PHASE("DrawList::Textures");
 		// Skip re-copying the whole texture table when the same TextureScene is
 		// submitted with an unchanged version — the scratch already holds the
 		// persistent rows (plus last frame's transients, truncated below).
@@ -8320,6 +8354,7 @@ namespace Lux {
 
 		if (fullTextureResolve)
 		{
+			LUX_PROFILE_SCOPE("SceneRenderer::ResolveTextureTable");
 			// Only the slots in use, plus any a shrunken table left behind (reset to white): the
 			// table is large, and a sweep costs an asset lookup per slot.
 			const uint32_t sweepEnd = glm::min(MaxGPUTextureSceneTextures(),
@@ -8331,6 +8366,7 @@ namespace Lux {
 		}
 		else
 		{
+			LUX_PROFILE_SCOPE("SceneRenderer::ResolvePendingTextures");
 			// Persistent pending slots (transient-region entries are re-added by
 			// the transient loop below, avoiding duplicates in the pending list).
 			for (uint32_t textureIndex : m_PendingTextureResolveScratch)
@@ -8349,6 +8385,7 @@ namespace Lux {
 			missingTextureDescriptorCount = m_MissingTextureDescriptorCount;
 		}
 		std::vector<GPUMaterialData>& gpuMaterialData = m_ScratchMaterialData;
+		LUX_PROFILE_PHASE("DrawList::Materials");
 		// Same version gate as the texture table. Unlike the texture scratch,
 		// nothing is appended to this one, so an unchanged frame skips the copy
 		// entirely and the scratch contents carry over bit-identical.
@@ -8357,6 +8394,7 @@ namespace Lux {
 			|| submittedMaterialScene->GetVersion() != m_ScratchMaterialSceneVersion;
 		if (materialTableChanged)
 		{
+			LUX_PROFILE_SCOPE("SceneRenderer::RefreshMaterialTable");
 			if (submittedMaterialScene)
 			{
 				const std::vector<GPUMaterialData>& src = submittedMaterialScene->GetMaterials();
@@ -8405,6 +8443,7 @@ namespace Lux {
 			m_BindlessTextures->SetSlot(index, texture);
 		};
 		uint64_t feedbackGeneration = 0;
+		LUX_PROFILE_PHASE("DrawList::Streaming");
 		if (m_TextureStreamingCache)
 		{
 			auto& cache = *m_TextureStreamingCache;
@@ -8423,6 +8462,7 @@ namespace Lux {
 
 		if (m_TextureStreamingCache && !m_TextureStreamingCache->Empty())
 		{
+			LUX_PROFILE_SCOPE("SceneRenderer::UpdateTextureStreaming");
 			auto& cache = *m_TextureStreamingCache;
 			cache.BeginFeedback();
 			const glm::mat4& view = m_SceneData.SceneCamera.ViewMatrix;
@@ -8474,6 +8514,7 @@ namespace Lux {
 			m_Statistics.TextureStreamingFineBytes = 0;
 			m_Statistics.VirtualTexturePages = 0;
 		}
+		LUX_PROFILE_PHASE("DrawList::BindlessAndObjectIndices");
 		// Before recording the passes that read this frame's material bindings.
 		m_BindlessTextures->Flush();
 
@@ -8552,6 +8593,7 @@ namespace Lux {
 			uploadShadowBucket(shadowTmd.Spot);
 		}
 
+		LUX_PROFILE_PHASE("DrawList::VisibilityAndIndirectDraws");
 		// Cull groups: their instances once in ObjectIndexes; after every CPU-built range, LODCount visible
 		// ranges each in VisibleObjectIndexes (late cull) and, for opaque groups, in ObjectIndexes (early
 		// cull). The GPU fills those ranges, so the buffers are sized for them but they are not uploaded.
@@ -8559,6 +8601,7 @@ namespace Lux {
 		uint32_t requiredVisibleObjectIndexCount = 0;
 		if (drawCullGroups)
 		{
+			LUX_PROFILE_SCOPE("SceneRenderer::PackCullInstances");
 			for (auto& [groupKey, group] : m_CullGroups)
 			{
 				group.ObjectIndexBase = cursor;
@@ -8615,6 +8658,7 @@ namespace Lux {
 		m_EarlyCullDrawCount = 0;
 		if (drawCullGroups)
 		{
+			LUX_PROFILE_SCOPE("SceneRenderer::BuildCullDraws");
 			for (auto& [groupKey, group] : m_CullGroups)
 			{
 				const uint32_t instanceCount = (uint32_t)group.ObjectIndices.size();
@@ -8695,6 +8739,7 @@ namespace Lux {
 		registerIndirectDraws(GetMeshPass(MeshPassType::PhysicsCollider).DrawList, GetMeshPass(MeshPassType::PhysicsCollider).DrawOrder);
 		m_MeshCullDrawCount = (uint32_t)meshCullDrawData.size();
 
+		LUX_PROFILE_PHASE("DrawList::ShadowGroups");
 		// Shadow cull groups (ShadowCulling.glsl): their records after the main view's, then the frustum
 		// planes (the CPU's own, so the GPU tests what GetDirectionalShadowCascadeMask would).
 		m_ShadowCullDrawCount = 0;
@@ -8703,6 +8748,7 @@ namespace Lux {
 		m_ShadowCullRecordBase = (uint32_t)meshCullDrawData.size();
 		if (drawCullGroups && !m_ShadowCullGroups.empty())
 		{
+			LUX_PROFILE_SCOPE("SceneRenderer::BuildShadowCullDraws");
 			// Pack moving records from the front and static records from the back. On a
 			// cache hit dispatch only the prefix. Each record carries its own output offsets.
 			m_ShadowCullDrawCount = (uint32_t)m_ShadowCullGroups.size();
@@ -8777,6 +8823,7 @@ namespace Lux {
 			std::memcpy(&meshCullDrawData[planeRecordStart], planes.data(), planes.size() * sizeof(glm::vec4));
 		}
 
+		LUX_PROFILE_PHASE("DrawList::SkinningAndShadowHashes");
 		BuildSkinnedCulling(indirectDrawData);
 
 		uint64_t staticDirectionalShadowCasterHash = 0;
@@ -8845,6 +8892,8 @@ namespace Lux {
 		m_LastStaticSpotShadowCasterHash = staticSpotShadowCasterHash;
 		m_LastDynamicSpotShadowCasterHash = dynamicSpotShadowCasterHash;
 
+		LUX_PROFILE_RENDER_BATCH("Replay::SceneUploads");
+		LUX_PROFILE_PHASE("DrawList::InstanceData");
 		// ── 2. Upload GPUScene tails, ObjectIndexes, culling data, and indirect args
 		m_UploadCommandBuffer->Begin();
 
@@ -8861,6 +8910,7 @@ namespace Lux {
 		std::vector<GPUSceneInstanceData> gpuSceneRangeRows;
 		if (submittedGPUScene)
 		{
+			LUX_PROFILE_SCOPE("SceneRenderer::PrepareInstanceUpload");
 			const std::vector<GPUSceneInstanceData>& instances = submittedGPUScene->GetInstances();
 
 			const uint32_t totalInstancesThisFrame = persistentGPUSceneInstanceCount + (uint32_t)m_TransientGPUSceneInstances.size();
@@ -8943,6 +8993,7 @@ namespace Lux {
 			}
 		}
 
+		LUX_PROFILE_PHASE("DrawList::DebugSnapshot");
 		// Built only when the Renderer Debugger panel asked for it this frame —
 		// the validation loops below are O(instances + materials) CPU work that
 		// exists purely to populate that panel.
@@ -9105,6 +9156,7 @@ namespace Lux {
 			m_GPUSceneDebugSnapshot = std::move(snapshot);
 		}
 
+		LUX_PROFILE_PHASE("DrawList::UploadSubmission");
 		if (!objectIndexData.empty()
 			|| !visibleObjectIndexData.empty()
 			|| !meshCullDrawData.empty()
@@ -9115,6 +9167,7 @@ namespace Lux {
 			|| !gpuMaterialData.empty()
 			|| !transientGPUMaterialData.empty())
 		{
+			LUX_PROFILE_SCOPE("SceneRenderer::QueueSceneUpload");
 			const uint32_t persistentSceneCount = persistentGPUSceneInstanceCount;
 			const uint32_t persistentGPUMaterialCount = persistentMaterialCount;
 			Ref<SceneRenderer> instance = this;
@@ -9138,6 +9191,7 @@ namespace Lux {
 					: std::unordered_map<GPUTextureIndex, GPUTextureIndex>{},
 				requiredObjectIndexCount, requiredVisibleObjectIndexCount,
 				persistentSceneCount, persistentGPUMaterialCount]() mutable {
+				LUX_PROFILE_SCOPE("SceneRenderer::RT_UploadSceneBuffers");
 
 				Ref<RenderCommandBuffer> cmd = instance->m_UploadCommandBuffer;
 
@@ -9261,6 +9315,7 @@ namespace Lux {
 			});
 		}
 
+		LUX_PROFILE_PHASE("DrawList::SkinningUploads");
 		// Skinning: this frame's palettes, and room for every skinned copy (the skinning pass fills it).
 		if (!m_SkinnedMeshes.empty())
 		{
@@ -9300,12 +9355,15 @@ namespace Lux {
 			});
 		}
 
+		LUX_PROFILE_PHASE("DrawList::MergeAndSubmit");
 		BuildMergedDraws();
 		UploadProbesAndDecals();
 
 		m_UploadCommandBuffer->End();
 		m_UploadCommandBuffer->Submit();
 
+		LUX_PROFILE_RENDER_BATCH("Replay::ClustersAndGraphSetup");
+		LUX_PROFILE_PHASE("DrawList::AsyncClusters");
 		// ── 2b. Async compute (cluster build + light culling) ─────────────────
 		// Depth-independent and dependent only on the camera/light UBOs uploaded
 		// above, so they run on the compute queue. Their SSBO outputs feed deferred
@@ -9327,6 +9385,7 @@ namespace Lux {
 			m_AsyncClustersPending = true;
 		}
 
+		LUX_PROFILE_PHASE("DrawList::BeginGraphics");
 		// ── 3. Execute render passes ──────────────────────────────────────────
 		m_CommandBuffer->Begin();
 		if (feedbackGeneration)
@@ -9337,6 +9396,7 @@ namespace Lux {
 		// half — is skipped while the graph's structure is unchanged. Execute() consumes
 		// only ExecutionOrder, which is a pure function of that structure, so reusing the
 		// cached result is correct even if the underlying GPU images were reallocated.
+		LUX_PROFILE_PHASE_END();
 		{
 			LUX_PROFILE_SCOPE("RenderGraph::Build");
 			BuildRenderGraph(true);
@@ -9395,10 +9455,12 @@ namespace Lux {
 		{
 			m_LastRenderGraphDiagnosticHash = 0;
 		}
+		LUX_PROFILE_RENDER_BATCH("Replay::GraphPrologue");
 		{
 			LUX_PROFILE_SCOPE("RenderGraph::Execute");
 			m_RenderGraph.Execute(renderGraphResult, m_CommandBuffer);
 		}
+		LUX_PROFILE_RENDER_BATCH("Replay::GraphSubmission");
 		if (feedbackGeneration)
 			CopyVirtualTextureFeedback(feedbackGeneration);
 
@@ -9424,6 +9486,8 @@ namespace Lux {
 			UpdateStatistics();
 		}
 
+		LUX_PROFILE_RENDER_BATCH("Replay::AfterScene");
+		LUX_PROFILE_PHASE("DrawList::ClearAndRelease");
 		// ── 6. Clear draw lists for next frame ────────────────────────────────
 		clearAll();
 	}
@@ -9481,6 +9545,7 @@ namespace Lux {
 
 	void SceneRenderer::ShadowMapPass()
 	{
+		LUX_PROFILE_RENDER_BATCH("Replay::Shadows");
 		ScopedCPUProfile cpuProfile(*this, "ShadowMapPass");
 		const auto& dirLight = m_SceneData.SceneLightEnvironment.DirectionalLights[0];
 		if (dirLight.Intensity <= 0.0f || !dirLight.CastShadows)
@@ -9869,6 +9934,7 @@ namespace Lux {
 
 	void SceneRenderer::PreDepthPass()
 	{
+		LUX_PROFILE_RENDER_BATCH("Replay::PreDepth");
 		if (UsesMeshlets())
 		{
 			PreDepthMeshletPass();
@@ -10046,6 +10112,7 @@ namespace Lux {
 
 	void SceneRenderer::HZBCompute()
 	{
+		LUX_PROFILE_RENDER_BATCH("Replay::DepthPyramid");
 		ScopedCPUProfile cpuProfile(*this, "HZB");
 		if (!m_HierarchicalDepthPass || !m_HierarchicalDepthTexture.Texture || !m_PreDepthPass || m_HZBMaterials.empty())
 			return;
@@ -10101,6 +10168,9 @@ namespace Lux {
 		const glm::uvec2 depthSize = m_PreDepthPass->GetDepthOutput()->GetSize();
 		for (const bool farPyramid : { false, true })
 		{
+		// Only GTAO and SSR read the near pyramid, and both skip a frame the path tracer replaces. Culling needs the far one.
+		if (!farPyramid && PathTracerCoversRaster())
+			continue;
 		const std::vector<Ref<Material>>& materials = farPyramid ? m_HZBFarMaterials : m_HZBMaterials;
 		if (depthSize.x > 0 && depthSize.y > 0)
 		{
@@ -10699,6 +10769,7 @@ namespace Lux {
 
 	void SceneRenderer::BuildMergedDraws()
 	{
+		LUX_PROFILE_SCOPE("SceneRenderer::BuildMergedDraws");
 		m_MergedEntries.clear();
 		for (MergedPass& pass : m_MergedPasses)
 		{
@@ -10933,6 +11004,7 @@ namespace Lux {
 
 	void SceneRenderer::GBufferPass()
 	{
+		LUX_PROFILE_RENDER_BATCH("Replay::Geometry");
 		ScopedCPUProfile cpuProfile(*this, "GBufferPass");
 		UpdateLightmapRects();
 		SyncRealtimeGI();
@@ -11014,6 +11086,7 @@ namespace Lux {
 
 	void SceneRenderer::DeferredLightingPass()
 	{
+		LUX_PROFILE_RENDER_BATCH("Replay::Lighting");
 		JoinAsyncClusters();
 		ScopedCPUProfile cpuProfile(*this, "DeferredLightingPass");
 		if (!m_DeferredLightingPass || !m_DeferredLightingMaterial)
@@ -11650,6 +11723,7 @@ namespace Lux {
 
 	void SceneRenderer::TransparentForwardPass()
 	{
+		LUX_PROFILE_RENDER_BATCH("Replay::Transparency");
 		JoinAsyncClusters();
 		ScopedCPUProfile cpuProfile(*this, "TransparentForwardPass");
 		const MeshPassState& transparentPass = GetMeshPass(MeshPassType::Transparent);
@@ -11807,6 +11881,7 @@ namespace Lux {
 
 	void SceneRenderer::GTAOCompute()
 	{
+		LUX_PROFILE_RENDER_BATCH("Replay::AmbientOcclusion");
 		ScopedCPUProfile cpuProfile(*this, "GTAO");
 		if (!m_Options.EnableGTAO || !m_GTAOComputePass || !m_GTAOOutputImage)
 			return;
@@ -12254,6 +12329,7 @@ namespace Lux {
 
 	void SceneRenderer::BloomCompute()
 	{
+		LUX_PROFILE_RENDER_BATCH("Replay::Bloom");
 		ScopedCPUProfile cpuProfile(*this, "BloomCompute");
 		Ref<Image2D> sceneColor = GetSceneColorOutput();
 		const PostProcessSettings postProcessSettings = GetResolvedPostProcessSettings();
@@ -12565,6 +12641,7 @@ namespace Lux {
 
 	void SceneRenderer::CompositePass()
 	{
+		LUX_PROFILE_RENDER_BATCH("Replay::CompositeAndOverlays");
 		ScopedCPUProfile cpuProfile(*this, "CompositePass");
 		BeginProfiledGPU("CompositePass");
 

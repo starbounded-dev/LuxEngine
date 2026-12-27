@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Debug/Profiler.h"
 #include "JobSystem.h"
 
 #include <algorithm>
@@ -30,12 +31,16 @@ namespace Lux {
 
 		void WorkerLoop()
 		{
+			LUX_PROFILE_THREAD("Job Worker");
 			for (;;)
 			{
 				std::function<void()> task;
 				{
 					std::unique_lock<std::mutex> lock(s_Data->QueueMutex);
-					s_Data->Condition.wait(lock, [] { return !s_Data->Tasks.empty() || !s_Data->Running; });
+					{
+						LUX_PROFILE_SCOPE_NOSTACK("JobSystem::WaitForTask");
+						s_Data->Condition.wait(lock, [] { return !s_Data->Tasks.empty() || !s_Data->Running; });
+					}
 
 					if (!s_Data->Running && s_Data->Tasks.empty())
 						return;
@@ -43,6 +48,7 @@ namespace Lux {
 					task = std::move(s_Data->Tasks.front());
 					s_Data->Tasks.pop();
 				}
+				LUX_PROFILE_SCOPE_NOSTACK("JobSystem::RunTask");
 				task();
 			}
 		}
@@ -51,6 +57,7 @@ namespace Lux {
 
 	void JobSystem::Init(uint32_t workerCount)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("JobSystem::Init");
 		LUX_CORE_ASSERT(s_Data == nullptr, "JobSystem already initialized");
 
 		s_WorkerCount = workerCount;
@@ -65,6 +72,7 @@ namespace Lux {
 
 	void JobSystem::Shutdown()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("JobSystem::Shutdown");
 		if (!s_Data)
 		{
 			s_WorkerCount = 0;
@@ -115,6 +123,7 @@ namespace Lux {
 
 	void JobSystem::ParallelFor(size_t count, const std::function<void(size_t)>& fn, size_t minChunk)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("JobSystem::ParallelFor");
 		if (count == 0)
 			return;
 
@@ -158,10 +167,16 @@ namespace Lux {
 			Submit([&runChunk, begin, end]() { runChunk(begin, end); });
 		}
 
-		runChunk(0, std::min(count, chunk));
+		{
+			LUX_PROFILE_SCOPE("JobSystem::CallerChunk");
+			runChunk(0, std::min(count, chunk));
+		}
 
-		std::unique_lock<std::mutex> lock(doneMutex);
-		doneCv.wait(lock, [&] { return remaining.load(std::memory_order_acquire) == 0; });
+		{
+			LUX_PROFILE_SCOPE_NOSTACK("JobSystem::WaitForWorkers");
+			std::unique_lock<std::mutex> lock(doneMutex);
+			doneCv.wait(lock, [&] { return remaining.load(std::memory_order_acquire) == 0; });
+		}
 	}
 
 }

@@ -144,6 +144,7 @@ namespace Lux {
 
 	void Input::Update()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Input::Update");
 		// Cleanup disconnected controller
 		for (auto it = s_Controllers.begin(); it != s_Controllers.end(); )
 		{
@@ -604,6 +605,7 @@ namespace Lux {
 
 	bool Input::LoadGamepadMappings(const std::filesystem::path& path)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Input::LoadGamepadMappings");
 		std::ifstream stream(path, std::ios::binary);
 		if (!stream)
 			return false;

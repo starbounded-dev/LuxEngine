@@ -1899,6 +1899,7 @@ namespace Lux {
 
 	void ScriptGlue::RegisterGlue(Coral::ManagedAssembly& coreAssembly)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ScriptGlue::RegisterGlue");
 		RegisterComponentTypes(coreAssembly);
 		RegisterInternalCalls(coreAssembly);
 		AudioScriptBindings::Register(coreAssembly);
@@ -1920,6 +1921,7 @@ namespace Lux {
 
 	void ScriptGlue::UpdateInput()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ScriptGlue::UpdateInput");
 		uint32_t connectedMask = 0;
 		for (const auto& [id, controller] : Input::GetControllers())
 			connectedMask |= 1u << id;
@@ -1963,6 +1965,7 @@ namespace Lux {
 
 	void ScriptGlue::UpdateApplication(bool paused, uint32_t width, uint32_t height)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ScriptGlue::UpdateApplication");
 		if (!s_ApplicationType || !*s_ApplicationType)
 			return;
 
@@ -2007,6 +2010,7 @@ namespace Lux {
 
 	void ScriptGlue::UpdateScheduler(float scaledDelta, float unscaledDelta)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ScriptGlue::UpdateScheduler");
 		if (s_SchedulerType && *s_SchedulerType)
 			s_SchedulerType->InvokeStaticMethod("Update", scaledDelta, unscaledDelta);
 	}

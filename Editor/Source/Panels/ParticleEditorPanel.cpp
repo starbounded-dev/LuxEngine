@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Debug/Profiler.h"
 #include "ParticleEditorPanel.h"
 
 #include "Lux/Editor/ParticleWidgets.h"
@@ -31,6 +32,7 @@ namespace Lux
 
 	void ParticleEditorPanel::OnImGuiRender(bool& isOpen)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ParticleEditorPanel::OnImGuiRender");
 		m_PanelOpen = isOpen;
 		if (!isOpen)
 			return;

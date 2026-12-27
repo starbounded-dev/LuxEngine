@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "ApplicationSettings.h"
+#include "Lux/Debug/Profiler.h"
 
 #include "Lux/Serialization/Yaml.h"
 
@@ -28,6 +29,7 @@ namespace Lux {
 
 	void ApplicationSettings::Serialize()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ApplicationSettings::Serialize");
 		Yaml::Writer out;
 		out << Yaml::BeginMap;
 		out << Yaml::Key << "Lux Application Settings" << Yaml::Value << Yaml::BeginMap;
@@ -45,6 +47,7 @@ namespace Lux {
 
 	bool ApplicationSettings::Deserialize()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ApplicationSettings::Deserialize");
 		std::ifstream stream(m_FilePath);
 		if (!stream.good())
 			return false;

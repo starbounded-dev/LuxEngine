@@ -62,6 +62,7 @@ namespace Lux
 
 	DialogueDirector::Voice DialogueDirector::Prepare(const std::string& key, UUID speaker)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("DialogueDirector::Prepare");
 		Voice voice;
 		if (m_Clearing || !m_Table || !m_ResolveSpeaker)
 		{
@@ -331,6 +332,7 @@ namespace Lux
 
 	void DialogueDirector::Update(float timestep, bool paused)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("DialogueDirector::Update");
 		m_Paused = paused;
 		if (AudioAccessibility::IsActive() && !AudioAccessibility::GetPreferences().AudioDescriptions)
 		{
@@ -377,6 +379,7 @@ namespace Lux
 
 	void DialogueDirector::Dispatch()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("DialogueDirector::Dispatch");
 		if (m_Dispatching)
 			return;
 		m_Dispatching = true;

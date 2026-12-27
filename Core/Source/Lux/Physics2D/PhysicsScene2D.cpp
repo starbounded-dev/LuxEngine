@@ -168,6 +168,7 @@ namespace Lux {
 
 	void PhysicsScene2D::Start()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("PhysicsScene2D::Start");
 		if (!m_Scene)
 			return;
 
@@ -197,6 +198,7 @@ namespace Lux {
 
 	void PhysicsScene2D::Stop()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("PhysicsScene2D::Stop");
 		delete m_PhysicsWorld; // destroys the bodies, fixtures and joints with it
 		m_PhysicsWorld = nullptr;
 		m_ContactListener.reset();
@@ -410,6 +412,7 @@ namespace Lux {
 
 	void PhysicsScene2D::RebuildTilemap(Entity entity)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("PhysicsScene2D::RebuildTilemap");
 		const auto body = m_Bodies.find(entity.GetUUID());
 		if (body == m_Bodies.end() || !entity.HasComponent<TilemapComponent>())
 			return;
@@ -655,12 +658,16 @@ namespace Lux {
 
 	void PhysicsScene2D::SimulateStep(float fixedTimestep)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("PhysicsScene2D::SimulateStep");
 		if (!m_PhysicsWorld || !m_Scene || fixedTimestep <= 0.0f)
 			return;
 
 		SyncActivity();
 
-		m_PhysicsWorld->Step(fixedTimestep, kVelocityIterations, kPositionIterations);
+		{
+			LUX_PROFILE_SCOPE_NOSTACK("Physics2D::Box2DStep");
+			m_PhysicsWorld->Step(fixedTimestep, kVelocityIterations, kPositionIterations);
+		}
 
 		auto view = m_Scene->GetAllEntitiesWith<RigidBody2DComponent>();
 		for (auto e : view)

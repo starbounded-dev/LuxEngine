@@ -82,6 +82,7 @@ namespace Lux {
 
 	bool FileSystem::WriteFileAtomically(const std::filesystem::path& path, std::string_view text, bool binary)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("FileSystem::WriteFileAtomically");
 		std::filesystem::path temporary = path;
 		temporary += ".tmp";
 		{

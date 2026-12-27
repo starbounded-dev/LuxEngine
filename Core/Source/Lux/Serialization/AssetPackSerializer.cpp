@@ -22,6 +22,7 @@ namespace Lux {
 
 	bool AssetPackSerializer::Serialize(const std::filesystem::path& path, AssetPackFile& file, Buffer appBinary, std::atomic<float>& progress, const Obfuscation::Key* key)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("AssetPackSerializer::Serialize");
 		ScopedBuffer ownedBinary(appBinary);
 		// Print Info
 		LUX_CORE_TRACE("Serializing AssetPack to {}", path.string());
@@ -129,6 +130,7 @@ namespace Lux {
 
 	bool AssetPackSerializer::DeserializeIndex(const std::filesystem::path& path, AssetPackFile& file)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("AssetPackSerializer::DeserializeIndex");
 		// Print Info
 		LUX_CORE_TRACE_TAG("Asset Pack", "Deserializing Asset Pack from {}", path.string());
 

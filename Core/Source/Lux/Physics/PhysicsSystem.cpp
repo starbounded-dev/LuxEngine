@@ -55,6 +55,7 @@ namespace Lux {
 
 	void PhysicsSystem::Init()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("PhysicsSystem::Init");
 		if (s_Data.Initialized)
 			return;
 
@@ -86,6 +87,7 @@ namespace Lux {
 
 	void PhysicsSystem::Shutdown()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("PhysicsSystem::Shutdown");
 		if (!s_Data.Initialized)
 			return;
 

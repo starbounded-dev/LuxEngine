@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "ReflectionProbeBaker.h"
+#include "Lux/Debug/Profiler.h"
 
 #include "Lux/Asset/AssetManager.h"
 #include "Lux/Project/Project.h"
@@ -61,6 +62,7 @@ namespace Lux {
 
 	void ReflectionProbeBaker::Bake(const Ref<Scene>& scene, const std::vector<UUID>& probes)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ReflectionProbeBaker::Bake");
 		if (IsBaking() || !scene || probes.empty())
 			return;
 
@@ -97,6 +99,7 @@ namespace Lux {
 
 	void ReflectionProbeBaker::Update(const Ref<Scene>& activeScene)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ReflectionProbeBaker::Update");
 		if (!IsBaking())
 			return;
 		if (activeScene != m_Scene) // another scene was opened
@@ -197,6 +200,7 @@ namespace Lux {
 
 	bool ReflectionProbeBaker::Save(UUID probeID, const Capture& capture)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ReflectionProbeBaker::Save");
 		const glm::mat4 projection = glm::perspectiveFov(glm::half_pi<float>(), float(FaceSize), float(FaceSize), NearClip, FarClip);
 		glm::mat4 viewProjection[6];
 		for (uint32_t face = 0; face < 6; face++)

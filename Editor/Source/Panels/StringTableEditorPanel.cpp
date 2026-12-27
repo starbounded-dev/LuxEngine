@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Debug/Profiler.h"
 #include "StringTableEditorPanel.h"
 
 #include "Lux/Asset/AssetManager.h"
@@ -36,6 +37,7 @@ namespace Lux
 
 	void StringTableEditorPanel::OnImGuiRender(bool& isOpen)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("StringTableEditorPanel::OnImGuiRender");
 		if (!isOpen)
 			return;
 		if (m_RequestFocus)

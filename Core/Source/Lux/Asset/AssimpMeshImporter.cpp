@@ -563,6 +563,7 @@ namespace Lux
 
 	Ref<MeshSource> AssimpMeshImporter::ImportToMeshSource(bool generateLightmapUVs, const MeshImportOptions& options)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("AssimpMeshImporter::ImportToMeshSource");
 		Ref<MeshSource> meshSource = Ref<MeshSource>::Create();
 		meshSource->m_FilePath = m_Path.string();
 

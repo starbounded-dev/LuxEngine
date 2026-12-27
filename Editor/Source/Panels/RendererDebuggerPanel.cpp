@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Debug/Profiler.h"
 #include "RendererDebuggerPanel.h"
 
 #include "Lux/Core/Application.h"
@@ -1523,6 +1524,7 @@ namespace Lux {
 
 	void RendererDebuggerPanel::OnImGuiRender(bool& isOpen)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("RendererDebuggerPanel::OnImGuiRender");
 		if (!ImGui::Begin("Renderer Debugger", &isOpen))
 		{
 			ImGui::End();

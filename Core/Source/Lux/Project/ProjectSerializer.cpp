@@ -741,6 +741,7 @@ namespace Lux
 
 	bool ProjectSerializer::Serialize(const std::filesystem::path& filepath)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ProjectSerializer::Serialize");
 		const auto& config = m_Project->GetConfig();
 		if (!config.Audio.Accessibility.Validate())
 			return false;
@@ -926,6 +927,7 @@ namespace Lux
 
 	bool ProjectSerializer::SerializeRuntime(const std::filesystem::path& filepath, const AudioBankManifest& banks)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ProjectSerializer::SerializeRuntime");
 		if (!m_Project->GetConfig().Audio.Accessibility.Validate())
 			return false;
 		ProjectInfo projectInfo;
@@ -1058,6 +1060,7 @@ namespace Lux
 
 	bool ProjectSerializer::Deserialize(const std::filesystem::path& filepath)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ProjectSerializer::Deserialize");
 		auto& config = m_Project->GetConfig();
 
 		Yaml::Node data;
@@ -1290,6 +1293,7 @@ namespace Lux
 
 	bool ProjectSerializer::DeserializeRuntime(const std::filesystem::path& filepath)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ProjectSerializer::DeserializeRuntime");
 		FileStreamReader stream(filepath);
 		if (!stream.IsStreamGood())
 			return false;

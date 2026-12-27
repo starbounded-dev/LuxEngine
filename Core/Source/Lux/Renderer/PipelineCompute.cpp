@@ -4,6 +4,7 @@
 #include "lpch.h"
 
 #include <chrono>
+#include <string_view>
 #include "PipelineCompute.h"
 
 #include "Lux/Renderer/RHI/RHIShader.h"
@@ -43,65 +44,73 @@ namespace Lux {
 			return "UnknownStage";
 		}
 
-		void AppendAccessFlag(std::string& result, ResourceAccessFlags flags, ResourceAccessFlags flag, const char* name)
-		{
-			if ((static_cast<uint32_t>(flags) & static_cast<uint32_t>(flag)) == 0)
-				return;
-
-			if (!result.empty())
-				result += "|";
-			result += name;
-		}
-
-		std::string ResourceAccessFlagsToString(ResourceAccessFlags flags)
+		void AppendAccessFlags(std::string& result, ResourceAccessFlags flags)
 		{
 			if (flags == ResourceAccessFlags::None)
-				return "None";
+			{
+				result += "None";
+				return;
+			}
 
-			std::string result;
-			AppendAccessFlag(result, flags, ResourceAccessFlags::IndirectCommandRead, "IndirectRead");
-			AppendAccessFlag(result, flags, ResourceAccessFlags::IndexRead, "IndexRead");
-			AppendAccessFlag(result, flags, ResourceAccessFlags::VertexAttributeRead, "VertexRead");
-			AppendAccessFlag(result, flags, ResourceAccessFlags::UniformRead, "UniformRead");
-			AppendAccessFlag(result, flags, ResourceAccessFlags::InputAttachmentRead, "InputAttachmentRead");
-			AppendAccessFlag(result, flags, ResourceAccessFlags::ShaderRead, "ShaderRead");
-			AppendAccessFlag(result, flags, ResourceAccessFlags::ShaderWrite, "ShaderWrite");
-			AppendAccessFlag(result, flags, ResourceAccessFlags::ColorAttachmentRead, "ColorRead");
-			AppendAccessFlag(result, flags, ResourceAccessFlags::ColorAttachmentWrite, "ColorWrite");
-			AppendAccessFlag(result, flags, ResourceAccessFlags::DepthStencilAttachmentRead, "DepthRead");
-			AppendAccessFlag(result, flags, ResourceAccessFlags::DepthStencilAttachmentWrite, "DepthWrite");
-			AppendAccessFlag(result, flags, ResourceAccessFlags::TransferRead, "TransferRead");
-			AppendAccessFlag(result, flags, ResourceAccessFlags::TransferWrite, "TransferWrite");
-			AppendAccessFlag(result, flags, ResourceAccessFlags::HostRead, "HostRead");
-			AppendAccessFlag(result, flags, ResourceAccessFlags::HostWrite, "HostWrite");
-			AppendAccessFlag(result, flags, ResourceAccessFlags::MemoryRead, "MemoryRead");
-			AppendAccessFlag(result, flags, ResourceAccessFlags::MemoryWrite, "MemoryWrite");
-			return result.empty() ? "UnknownAccess" : result;
+			const size_t start = result.size();
+			auto append = [&](ResourceAccessFlags flag, const char* name)
+			{
+				if ((static_cast<uint32_t>(flags) & static_cast<uint32_t>(flag)) == 0)
+					return;
+				if (result.size() != start)
+					result += '|';
+				result += name;
+			};
+			append(ResourceAccessFlags::IndirectCommandRead, "IndirectRead");
+			append(ResourceAccessFlags::IndexRead, "IndexRead");
+			append(ResourceAccessFlags::VertexAttributeRead, "VertexRead");
+			append(ResourceAccessFlags::UniformRead, "UniformRead");
+			append(ResourceAccessFlags::InputAttachmentRead, "InputAttachmentRead");
+			append(ResourceAccessFlags::ShaderRead, "ShaderRead");
+			append(ResourceAccessFlags::ShaderWrite, "ShaderWrite");
+			append(ResourceAccessFlags::ColorAttachmentRead, "ColorRead");
+			append(ResourceAccessFlags::ColorAttachmentWrite, "ColorWrite");
+			append(ResourceAccessFlags::DepthStencilAttachmentRead, "DepthRead");
+			append(ResourceAccessFlags::DepthStencilAttachmentWrite, "DepthWrite");
+			append(ResourceAccessFlags::TransferRead, "TransferRead");
+			append(ResourceAccessFlags::TransferWrite, "TransferWrite");
+			append(ResourceAccessFlags::HostRead, "HostRead");
+			append(ResourceAccessFlags::HostWrite, "HostWrite");
+			append(ResourceAccessFlags::MemoryRead, "MemoryRead");
+			append(ResourceAccessFlags::MemoryWrite, "MemoryWrite");
+			if (result.size() == start)
+				result += "UnknownAccess";
 		}
 
-		std::string GetImageDebugName(const Ref<Image2D>& image)
+		std::string_view GetImageDebugName(const Ref<Image2D>& image)
 		{
 			if (!image)
 				return "NullImage";
 
 			const auto& spec = image->GetSpecification();
-			return spec.DebugName.empty() ? "Image2D" : spec.DebugName;
+			return spec.DebugName.empty() ? "Image2D" : std::string_view(spec.DebugName);
 		}
 
-		std::string GetStorageBufferDebugName(const Ref<StorageBuffer>& storageBuffer)
+		std::string_view GetStorageBufferDebugName(const Ref<StorageBuffer>& storageBuffer)
 		{
 			if (!storageBuffer)
 				return "NullStorageBuffer";
 
 			const auto& spec = storageBuffer->GetSpecification();
-			return spec.DebugName.empty() ? "StorageBuffer" : spec.DebugName;
+			return spec.DebugName.empty() ? "StorageBuffer" : std::string_view(spec.DebugName);
 		}
 
-		std::string BuildBarrierMarkerName(const char* resourceType, const std::string& passName, const std::string& resourceName, PipelineStage fromStage, ResourceAccessFlags fromAccess, PipelineStage toStage, ResourceAccessFlags toAccess)
+		std::string BuildBarrierMarkerName(std::string_view resourceType, std::string_view passName, std::string_view resourceName, PipelineStage fromStage, ResourceAccessFlags fromAccess, PipelineStage toStage, ResourceAccessFlags toAccess)
 		{
-			return std::string("Barrier ") + resourceType + " [" + passName + "] " + resourceName + ": "
-				+ PipelineStageToString(fromStage) + "/" + ResourceAccessFlagsToString(fromAccess)
-				+ " -> " + PipelineStageToString(toStage) + "/" + ResourceAccessFlagsToString(toAccess);
+			std::string result;
+			// Allow space for the stages, common access masks and punctuation.
+			result.reserve(resourceType.size() + passName.size() + resourceName.size() + 96);
+			result.append("Barrier ").append(resourceType).append(" [").append(passName).append("] ").append(resourceName);
+			result.append(": ").append(PipelineStageToString(fromStage)).append("/");
+			AppendAccessFlags(result, fromAccess);
+			result.append(" -> ").append(PipelineStageToString(toStage)).append("/");
+			AppendAccessFlags(result, toAccess);
+			return result;
 		}
 	}
 
@@ -449,8 +458,8 @@ namespace Lux {
 	void PipelineCompute::BufferMemoryBarrier(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<StorageBuffer> storageBuffer, PipelineStage fromStage, ResourceAccessFlags fromAccess, PipelineStage toStage, ResourceAccessFlags toAccess)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
-		const std::string markerName = BuildBarrierMarkerName("Buffer", m_Shader ? m_Shader->GetName() : "PipelineCompute", GetStorageBufferDebugName(storageBuffer), fromStage, fromAccess, toStage, toAccess);
-		Renderer::Submit([renderCommandBuffer, storageBuffer, toAccess, markerName]() mutable
+		std::string markerName = BuildBarrierMarkerName("Buffer", m_Shader ? std::string_view(m_Shader->GetName()) : "PipelineCompute", GetStorageBufferDebugName(storageBuffer), fromStage, fromAccess, toStage, toAccess);
+		Renderer::Submit([renderCommandBuffer, storageBuffer, toAccess, markerName = std::move(markerName)]() mutable
 			{
 				RT_BufferMemoryBarrier(renderCommandBuffer, storageBuffer, toAccess, markerName);
 			});
@@ -465,8 +474,8 @@ namespace Lux {
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		LUX_CORE_VERIFY(storageBuffers);
-		const std::string passName = m_Shader ? m_Shader->GetName() : "PipelineCompute";
-		Renderer::Submit([renderCommandBuffer, storageBuffers, fromStage, fromAccess, toStage, toAccess, passName]() mutable
+		std::string passName = m_Shader ? m_Shader->GetName() : "PipelineCompute";
+		Renderer::Submit([renderCommandBuffer, storageBuffers, fromStage, fromAccess, toStage, toAccess, passName = std::move(passName)]() mutable
 		{
 			Ref<StorageBuffer> storageBuffer = storageBuffers->RT_Get();
 			const std::string markerName = BuildBarrierMarkerName("Buffer", passName, GetStorageBufferDebugName(storageBuffer), fromStage, fromAccess, toStage, toAccess);
@@ -498,8 +507,8 @@ namespace Lux {
 	void PipelineCompute::ImageMemoryBarrier(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<Image2D> image, PipelineStage fromStage, ResourceAccessFlags fromAccess, PipelineStage toStage, ResourceAccessFlags toAccess)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
-		const std::string markerName = BuildBarrierMarkerName("Image", m_Shader ? m_Shader->GetName() : "PipelineCompute", GetImageDebugName(image), fromStage, fromAccess, toStage, toAccess);
-		Renderer::Submit([renderCommandBuffer, image, toAccess, markerName]() mutable
+		std::string markerName = BuildBarrierMarkerName("Image", m_Shader ? std::string_view(m_Shader->GetName()) : "PipelineCompute", GetImageDebugName(image), fromStage, fromAccess, toStage, toAccess);
+		Renderer::Submit([renderCommandBuffer, image, toAccess, markerName = std::move(markerName)]() mutable
 			{
 				// During a viewport/window resize the image can be mid-recreation: RT_Invalidate()
 				// calls Release() before allocating the new texture, so it momentarily has none. A

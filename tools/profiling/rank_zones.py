@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[2].as_posix().lower() + "/"
 # One zone per main-loop iteration (Application::Run), used as the frame counter.
 FRAME_ZONE = ("Wait", "Application.cpp")
 WAIT_PATTERN = re.compile(
+	r"^(?:JobSystem|SimulationThread|EditorAssets|RuntimeAssets)::WaitFor|"
 	r"^Wait$|BlockUntil|WaitAndSet|RenderThread::Wait|ThreadSignal::Wait|WaitIdle|WaitForFrame|"
 	r"LimitFrameRate|Present|AcquireNextImage|RHISwapChain::BeginFrame|RT_BeginFrame|GPUDeletionQueue::Wait|"
 	r"RHIQueueTimeline::Wait|WorkerLoop|WorkerThread|Sleep",

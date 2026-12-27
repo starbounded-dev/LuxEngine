@@ -142,6 +142,7 @@ namespace Lux
 
 	Ref<Scene> AssetPack::LoadScene(AssetHandle sceneHandle)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("AssetPack::LoadScene");
 		auto it = m_File.Index.Scenes.find(sceneHandle);
 		if (it == m_File.Index.Scenes.end())
 			return nullptr;
@@ -155,6 +156,7 @@ namespace Lux
 
 	Ref<Asset> AssetPack::LoadAsset(AssetHandle sceneHandle, AssetHandle assetHandle)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("AssetPack::LoadAsset");
 		const AssetPackFile::AssetInfo* assetInfo = FindAssetInfo(m_File.Index, sceneHandle, assetHandle);
 		if (!assetInfo)
 			return nullptr;
@@ -257,6 +259,7 @@ namespace Lux
 
 	Ref<AssetPack> AssetPack::CreateFromActiveProject(std::atomic<float>& progress)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("AssetPack::CreateFromActiveProject");
 		AssetPackFile assetPackFile;
 		assetPackFile.Header.BuildVersion = Platform::GetCurrentDateTimeU64();
 		progress = 0.0f;
@@ -395,6 +398,7 @@ namespace Lux
 
 	Ref<AssetPack> AssetPack::Load(const std::filesystem::path& path)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("AssetPack::Load");
 		Ref<AssetPack> assetPack = Ref<AssetPack>::Create();
 		assetPack->m_Path = path;
 

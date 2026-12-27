@@ -363,6 +363,7 @@ namespace Lux
 
 	bool AudioAccessibility::ApplyPreferences(const AudioAccessibilityPreferences& preferences)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("AudioAccessibility::ApplyPreferences");
 		if (!s_Owner || !preferences.Validate())
 			return false;
 		if (!s_Mixer.Apply(preferences, s_Describing))

@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Debug/Profiler.h"
 #include "ParticleGraph.h"
 
 #include "Lux/Serialization/Yaml.h"
@@ -310,6 +311,7 @@ namespace Lux::Particles
 
 	bool Graph::Compile(std::string* error)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Graph::Compile");
 		auto compiled = std::make_shared<CompiledGraph>();
 		bool fits = true;
 		if (const auto output = std::ranges::find(Nodes, std::string("Output"), &GraphNode::Type); output != Nodes.end())

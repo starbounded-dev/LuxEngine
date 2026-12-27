@@ -313,8 +313,12 @@ namespace Lux {
 			m_Profiler->Clear();
 
 			// Layer work that needs the render thread idle, in every build (not only those with ImGui).
-			for (Layer* layer : m_LayerStack)
-				layer->OnRenderThreadIdle();
+			LUX_PROFILE_RENDER_BATCH("Replay::IdleAndUISetup");
+			{
+				LUX_PROFILE_SCOPE_NOSTACK("Application::RenderThreadIdleHooks");
+				for (Layer* layer : m_LayerStack)
+					layer->OnRenderThreadIdle();
+			}
 
 			// Dear ImGui's GLFW backend performs native window operations that must run on
 			// the thread that owns the window. Build and snapshot the UI while the render
@@ -336,6 +340,7 @@ namespace Lux {
 				// On Render thread. Present() below skips itself when this acquire fails; the result is
 				// not passed through a local here because these lambdas run during the NEXT loop
 				// iteration, after any local captured by reference has gone out of scope.
+				LUX_PROFILE_RENDER_BATCH("Replay::FrameAcquire");
 				Renderer::Submit([&]()
 					{
 						Renderer::RT_BeginFrame();
@@ -347,9 +352,12 @@ namespace Lux {
 				// Replay GPU work that background threads (e.g. the asset worker loading streamed
 				// textures/meshes) deferred, now that we're on the main thread building this frame's
 				// queue. Done before layer updates so the resources exist before any draw that uses them.
+				LUX_PROFILE_RENDER_BATCH("Replay::BackgroundUploads");
 				Renderer::ExecuteBackgroundThreadSubmits();
 
 				{
+					LUX_PROFILE_RENDER_BATCH("Replay::Layers");
+					LUX_PROFILE_SCOPE("Application::UpdateLayers");
 					LUX_SCOPE_PERF("Application Layer::OnUpdate");
 					for (Layer* layer : m_LayerStack)
 						layer->OnUpdate(m_TimeStep);
@@ -369,11 +377,13 @@ namespace Lux {
 					m_PerformanceTimers.PhysicsStepTime = activeScene->GetPerformanceTimers().PhysicsStep;
 				}*/
 
+				LUX_PROFILE_RENDER_BATCH("Replay::ImGui");
 				if (m_Specification.EnableImGui)
 					m_ImGuiLayer->SubmitDrawData();
 				Renderer::EndFrame();
 
 				// On Render thread
+				LUX_PROFILE_RENDER_BATCH("Replay::SwapChain");
 				Renderer::Submit([&]()
 					{
 						m_Window->Present();
@@ -490,6 +500,7 @@ namespace Lux {
 
 	void Application::ProcessEvents()
 	{
+		LUX_PROFILE_SCOPE("Application::ProcessEvents");
 		Input::TransitionPressedKeys();
 		Input::TransitionPressedButtons();
 
@@ -500,6 +511,7 @@ namespace Lux {
 		// lock. Events queued while these run are processed on the next call.
 		std::deque<std::pair<bool, std::function<void()>>> readyEvents;
 		{
+			LUX_PROFILE_SCOPE("Events::TakeReady");
 			std::scoped_lock<std::mutex> lock(m_EventQueueMutex);
 			while (!m_EventQueue.empty() && m_EventQueue.front().first)
 			{
@@ -508,8 +520,11 @@ namespace Lux {
 			}
 		}
 
-		for (auto& entry : readyEvents)
-			entry.second();
+		{
+			LUX_PROFILE_SCOPE_NOSTACK("Events::DispatchReady");
+			for (auto& entry : readyEvents)
+				entry.second();
+		}
 	}
 
 	void Application::OnEvent(Event& event)

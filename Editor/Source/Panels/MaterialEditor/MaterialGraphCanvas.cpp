@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Debug/Profiler.h"
 #include "MaterialGraphCanvas.h"
 
 #include "Lux/Asset/AssetManager.h"
@@ -125,6 +126,7 @@ namespace Lux {
 
 	void MaterialGraphCanvas::UpdatePreview(const Ref<MaterialAsset>& material, const MaterialGraph& graph)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("MaterialGraphCanvas::UpdatePreview");
 		const MaterialGraphNode* node = m_PreviewNode ? graph.FindNode(m_PreviewNode) : nullptr;
 		if (!node || MaterialGraph::GetPins(*node).Outputs.empty())
 		{
@@ -211,6 +213,7 @@ namespace Lux {
 
 	void MaterialGraphCanvas::Draw(const Ref<MaterialAsset>& material, const UndoPushFn& pushUndo)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("MaterialGraphCanvas::Draw");
 		Ref<MaterialGraph> graph = material ? material->GetGraph() : nullptr;
 		if (!graph)
 			return;

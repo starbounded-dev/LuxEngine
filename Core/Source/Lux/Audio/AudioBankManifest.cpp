@@ -72,6 +72,7 @@ namespace Lux
 
 	bool AudioBankManifest::Deserialize(StreamReader& stream)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("AudioBankManifest::Deserialize");
 		AudioBankManifest result;
 		std::string directory;
 		uint8_t liveUpdate = 0;

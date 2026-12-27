@@ -204,6 +204,15 @@ TRACY_ENABLE)` — off in Dist, and off entirely when projects were generated wi
 - `LUX_PROFILE_FUNCTION_COLOR("Name", 0x8CCBFF)` — named + colored.
 - `LUX_PROFILE_MARK_FRAME` — frame boundary. `LUX_PROFILE_THREAD("name")` — name a thread.
 
+- `LUX_PROFILE_SCOPE_NOSTACK("Name")` gives a frequent batch a static zone without a stack walk.
+- `LUX_PROFILE_PHASES();` declares one local tracker. Each `LUX_PROFILE_PHASE("Name");`
+  replaces its previous zone. Switch at the same nesting depth after child scopes have closed.
+  Use `LUX_PROFILE_PHASE_END();` to stop before the tracker leaves scope.
+- `LUX_PROFILE_PLOT("Name", value)` records a numeric counter. Use a static name and sample
+  existing data outside real-time callbacks.
+- `LUX_PROFILE_RENDER_BATCH("Replay::Name")` in `Renderer.h` starts a command group at the
+  current submission position. Its CPU timing is recorded during replay (see `Threading.md`).
+
 All macros compile to nothing when profiling is off, so they are safe to leave in hot paths. ~570
 call sites exist; match the surrounding density rather than instrumenting every new function.
 

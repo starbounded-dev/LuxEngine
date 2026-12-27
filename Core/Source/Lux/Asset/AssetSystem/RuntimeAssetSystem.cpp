@@ -31,6 +31,7 @@ namespace Lux
 
 	void RuntimeAssetSystem::AssetThreadFunc()
 	{
+		LUX_PROFILE_THREAD("Runtime Asset Worker");
 		while (m_Running)
 		{
 			bool queueEmptyOrStop = false;
@@ -61,6 +62,7 @@ namespace Lux
 			std::unique_lock<std::mutex> lock(m_AssetLoadingQueueMutex);
 			if (m_AssetLoadingQueue.empty() && m_Running)
 			{
+				LUX_PROFILE_SCOPE_NOSTACK("RuntimeAssets::WaitForRequest");
 				m_AssetLoadingQueueCV.wait(lock, [this]
 				{
 					return !m_Running || !m_AssetLoadingQueue.empty();
@@ -71,6 +73,7 @@ namespace Lux
 
 	Ref<Asset> RuntimeAssetSystem::TryLoadData(const RuntimeAssetLoadRequest& request)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("RuntimeAssets::LoadRequest");
 		if (!m_AssetPack)
 			return nullptr;
 

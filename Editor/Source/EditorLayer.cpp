@@ -1668,7 +1668,10 @@ namespace Lux {
 			if (m_FocusSceneViewRequested)
 				m_PanelManager->SetOpen(Hash::GenerateFNVHash("SceneViewPanel"), true);
 			Application::Get().GetImGuiLayer()->AllowInputEvents(false);
-			m_PanelManager->OnImGuiRender();
+			{
+				LUX_PROFILE_SCOPE("EditorLayer::Panels");
+				m_PanelManager->OnImGuiRender();
+			}
 
 			// After the panels have drawn (and possibly signalled an edit), decide whether to record
 			// an undo snapshot. Runs here so it sees this frame's edits and the final active-item state.
@@ -1714,6 +1717,7 @@ namespace Lux {
 
 	void EditorLayer::UI_DrawSceneView(bool& open)
 	{
+		LUX_PROFILE_SCOPE("EditorLayer::SceneView");
 		// Scene View panel
 		if (m_FocusSceneViewRequested)
 		{
@@ -2210,6 +2214,7 @@ namespace Lux {
 
 	void EditorLayer::UI_DrawMenubar()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorLayer::UI_DrawMenubar");
 		const ImVec2 menuBarMin = ImGui::GetCursorPos();
 		const ImRect menuBarRect = { menuBarMin, { ImGui::GetContentRegionAvail().x + ImGui::GetCursorScreenPos().x, menuBarMin.y + ImGui::GetFrameHeightWithSpacing() } };
 
@@ -2425,6 +2430,7 @@ namespace Lux {
 
 	void EditorLayer::UI_DrawTitlebar()
 	{
+		LUX_PROFILE_SCOPE("EditorLayer::Titlebar");
 		ImGuiWindow* window = ImGui::GetCurrentWindow();
 		ImDrawList* drawList = ImGui::GetWindowDrawList();
 		const ImVec2 windowPos = window->Pos;
@@ -2879,6 +2885,7 @@ namespace Lux {
 
 	void EditorLayer::UI_StatusBar(float height)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorLayer::UI_StatusBar");
 		EditorChrome::Status status;
 		if (m_SceneState == SceneState::Play)
 			status.Mode = "Playing";
@@ -3678,6 +3685,7 @@ namespace Lux {
 	// whether it is, in which case selection and the gizmo step aside. Edit state only.
 	bool EditorLayer::UpdateTerrainSculpting(float deltaTime)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorLayer::UpdateTerrainSculpting");
 		m_TerrainBrushVisible = false;
 		Entity selected = m_SceneHierarchyPanel ? m_SceneHierarchyPanel->GetSelectedEntity() : Entity{};
 		Ref<Terrain> terrain;
@@ -3794,6 +3802,7 @@ namespace Lux {
 	// selection and the gizmo step aside. Edit state only: playing scenes keep their tiles.
 	bool EditorLayer::UpdateTilePainting()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorLayer::UpdateTilePainting");
 		if (!m_TilePalettePanel || !m_ActiveScene || !m_EditorViewport)
 			return false;
 
@@ -4628,6 +4637,7 @@ namespace Lux {
 
 		if (m_ShowEntityIcons)
 		{
+			LUX_PROFILE_SCOPE("EditorLayer::EntityIcons");
 			auto drawIconForView = [this](auto view, const Ref<Texture2D>& iconTexture)
 				{
 					if (!iconTexture)
@@ -4753,6 +4763,7 @@ namespace Lux {
 
 	void EditorLayer::DrawCameraAndLightVolumes()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorLayer::DrawCameraAndLightVolumes");
 		if (m_CameraFrustumMode == OverlayVolumeMode::Off && m_LightVolumeMode == OverlayVolumeMode::Off)
 			return;
 
@@ -4951,6 +4962,7 @@ namespace Lux {
 	// Runs inside OnOverlayRender's BeginScene/EndScene, so it must not open its own scene.
 	void EditorLayer::DrawAudioVisualisation(const glm::mat4& view)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorLayer::DrawAudioVisualisation");
 		if (!m_AudioDebugPanel || !m_ActiveScene)
 			return;
 		const AudioVisualisationSettings& settings = m_AudioDebugPanel->GetVisualisationSettings();
@@ -5520,6 +5532,7 @@ namespace Lux {
 
 	void EditorLayer::OpenProject(const std::filesystem::path& path)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorLayer::OpenProject");
 		// A project made by another Lux: refuse a newer one, offer to upgrade an older one (with a backup), before anything is loaded.
 		const ProjectUpgradeReport upgrade = ProjectUpgrade::Inspect(path);
 		if (upgrade.Result == ProjectUpgradeReport::State::Newer)
@@ -5577,6 +5590,7 @@ namespace Lux {
 
 	bool EditorLayer::OpenProject()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorLayer::OpenProject");
 		std::string filepath = FileDialogs::OpenFile("Lux Project (*.luxproj)\0*.luxproj\0");
 		if (filepath.empty())
 			return false;
@@ -5768,6 +5782,7 @@ namespace Lux {
 
 	void EditorLayer::CloseProject()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorLayer::CloseProject");
 		if (!Project::GetActive())
 			return;
 
@@ -5785,6 +5800,7 @@ namespace Lux {
 
 	void EditorLayer::SaveProject()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorLayer::SaveProject");
 		if (!Project::GetActive())
 			return;
 
@@ -6184,6 +6200,7 @@ namespace Lux {
 
 	void EditorLayer::ExportRuntimeNow(const std::filesystem::path& targetFolder, bool runWhenDone)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorLayer::ExportRuntimeNow");
 		m_RuntimeExportError.clear();
 		m_LastRuntimeExportRoot.clear();
 		m_LastRuntimeExportExecutable.clear();
@@ -6296,6 +6313,7 @@ namespace Lux {
 
 	bool EditorLayer::RunRuntimeExportStep(PendingRuntimeExport& pending, RuntimeExportStep step)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorLayer::RunRuntimeExportStep");
 		static_assert(std::size(s_RuntimeExportStepLabels) == static_cast<size_t>(RuntimeExportStep::Count), "one label per runtime export step");
 
 		std::error_code ec;
@@ -6671,6 +6689,7 @@ namespace Lux {
 
 	void EditorLayer::NewScene()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorLayer::NewScene");
 		m_EditorScene = CreateRef<Scene>();
 		m_ActiveScene = m_EditorScene;
 		m_PanelManager->SetSceneContext(m_ActiveScene);
@@ -6697,10 +6716,12 @@ namespace Lux {
 
 	void EditorLayer::OpenScene()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorLayer::OpenScene");
 	}
 
 	void EditorLayer::OpenScene(AssetHandle handle)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorLayer::OpenScene");
 		LUX_CORE_ASSERT(handle);
 		Timer openTimer;
 
@@ -6735,6 +6756,7 @@ namespace Lux {
 
 	void EditorLayer::ApplyEditorScene(Ref<Scene> scene, const std::filesystem::path& path)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorLayer::ApplyEditorScene");
 		m_EditorScene = scene;
 		m_ActiveScene = m_EditorScene;
 		m_PanelManager->SetSceneContext(m_EditorScene);
@@ -6761,6 +6783,7 @@ namespace Lux {
 
 	void EditorLayer::EnterPrefabEditMode(AssetHandle prefabHandle)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorLayer::EnterPrefabEditMode");
 		if (m_PrefabEditMode)   // no nesting for now
 			return;
 		if (m_SceneState != SceneState::Edit)
@@ -6840,6 +6863,7 @@ namespace Lux {
 
 	void EditorLayer::ExitPrefabEditMode(bool save)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorLayer::ExitPrefabEditMode");
 		if (!m_PrefabEditMode)
 			return;
 
@@ -7056,6 +7080,7 @@ namespace Lux {
 
 	void EditorLayer::PollSceneEditForUndo()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorLayer::PollSceneEditForUndo");
 		if (EditorStack::Get().ConsumeSceneEdit())
 		{
 			m_UndoCommitPending = true;
@@ -7083,6 +7108,7 @@ namespace Lux {
 
 	void EditorLayer::UndoSceneEdit()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorLayer::UndoSceneEdit");
 		std::vector<UndoCommand>& undoStack = ActiveUndoStack();   // edit or play stack, per SceneState
 		std::vector<UndoCommand>& redoStack = ActiveRedoStack();
 		if (undoStack.empty())
@@ -7126,6 +7152,7 @@ namespace Lux {
 
 	void EditorLayer::RedoSceneEdit()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorLayer::RedoSceneEdit");
 		std::vector<UndoCommand>& undoStack = ActiveUndoStack();
 		std::vector<UndoCommand>& redoStack = ActiveRedoStack();
 		if (redoStack.empty())
@@ -7289,6 +7316,7 @@ namespace Lux {
 
 	void EditorLayer::ReloadScriptsWithFeedback()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorLayer::ReloadScriptsWithFeedback");
 		if (!Project::GetActive())
 			return;
 
@@ -7569,6 +7597,7 @@ namespace Lux {
 
 	void EditorLayer::UpdateAutosave()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorLayer::UpdateAutosave");
 		if (!m_SceneChangedSinceAutosave || !Project::GetActive())
 			return;
 		const ProjectConfig& config = Project::GetActive()->GetConfig();
@@ -7825,6 +7854,7 @@ namespace Lux {
 
 	void EditorLayer::SaveScene()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorLayer::SaveScene");
 		// Not while Recover is still unanswered: saving would delete the copy being offered.
 		if (m_RecoveryOffer)
 			return;
@@ -7858,6 +7888,7 @@ namespace Lux {
 
 	bool EditorLayer::SerializeScene(Ref<Scene> scene, const std::filesystem::path& path)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorLayer::SerializeScene");
 		SceneSerializer serializer(scene);
 		if (!serializer.Serialize(Project::GetActiveAssetDirectory() / path))
 		{
@@ -8047,6 +8078,7 @@ namespace Lux {
 
 	void EditorLayer::OnScenePlay()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorLayer::OnScenePlay");
 		if (m_PrefabEditMode)   // no play while editing a prefab in isolation
 			return;
 		if (m_SceneState == SceneState::Simulate)
@@ -8092,6 +8124,7 @@ namespace Lux {
 
 	void EditorLayer::OnSceneSimulate()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorLayer::OnSceneSimulate");
 		if (m_PrefabEditMode)   // no simulate while editing a prefab in isolation
 			return;
 		if (m_SceneState == SceneState::Play)
@@ -8124,6 +8157,7 @@ namespace Lux {
 
 	void EditorLayer::OnSceneStop()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorLayer::OnSceneStop");
 		LUX_CORE_ASSERT(m_SceneState == SceneState::Play || m_SceneState == SceneState::Simulate);
 
 		const bool restoreDebugViews = m_SceneState == SceneState::Play;

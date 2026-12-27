@@ -112,6 +112,7 @@ namespace Lux
 
 	bool RuntimeAssetManager::ReloadData(AssetHandle assetHandle)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("RuntimeAssetManager::ReloadData");
 		if (!m_AssetPack || !IsAssetHandleValid(assetHandle))
 			return false;
 
@@ -267,6 +268,7 @@ namespace Lux
 
 	void RuntimeAssetManager::SyncWithAssetThread()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("RuntimeAssetManager::SyncWithAssetThread");
 		// Nothing is committed while the game update and render submission overlap; the next sync does it.
 		if (SimulationThread::IsForked())
 			return;
@@ -376,6 +378,7 @@ namespace Lux
 
 	Ref<Scene> RuntimeAssetManager::LoadScene(AssetHandle handle)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("RuntimeAssetManager::LoadScene");
 		if (!m_AssetPack)
 			return nullptr;
 

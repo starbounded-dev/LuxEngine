@@ -8,6 +8,7 @@ The **Path Tracing** card of the Scene Renderer panel holds every ray-traced fea
 
 - **Path Tracing Quality** sets bounces, samples and the firefly clamp at once. Pick a preset first.
 - **Fast Path Tracing** (on by default) traces one pixel in sixteen each frame and rebuilds the rest, so the picture is usable while you move. A still view ends on the same image as with it off. Dark corners need a moment to settle.
+- **Faster Noise Filter** (off by default, with Fast Path Tracing) cleans up the picture from fewer pixels. It is a little quicker and a little grainier.
 - **Max Bounces** limits how far light travels. Indoor scenes need more.
 - **Target Samples** is where the image counts as finished.
 - **DLSS Ray Reconstruction** uses NVIDIA's network to clean the image, if the DLSS SDK is in this build.

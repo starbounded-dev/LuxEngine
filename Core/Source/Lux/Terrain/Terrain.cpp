@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Debug/Profiler.h"
 #include "Terrain.h"
 
 #include "Lux/Asset/AssetReference.h"
@@ -201,6 +202,7 @@ namespace Lux {
 
 	TerrainRect Terrain::ApplyBrush(const TerrainBrush& brush, float x, float z, float deltaTime)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Terrain::ApplyBrush");
 		const float spacing = GetSpacing();
 		const float radius = std::max(brush.Radius, spacing);
 		const float gridX = (x + 0.5f * m_Size) / spacing;
@@ -373,6 +375,7 @@ namespace Lux {
 
 	void Terrain::Serialize(StreamWriter& stream) const
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Terrain::Serialize");
 		stream.WriteRaw<uint32_t>(k_Magic);
 		stream.WriteRaw<uint32_t>(k_Version);
 		stream.WriteRaw<uint32_t>(m_Resolution);
@@ -392,6 +395,7 @@ namespace Lux {
 
 	bool Terrain::Deserialize(StreamReader& stream, uint64_t size)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Terrain::Deserialize");
 		constexpr uint64_t headerBytes = 5 * sizeof(uint32_t);
 		constexpr uint64_t layerFloatBytes = 5 * sizeof(float);
 		uint32_t magic = 0, version = 0, resolution = 0;

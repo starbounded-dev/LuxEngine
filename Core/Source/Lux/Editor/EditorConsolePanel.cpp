@@ -172,6 +172,7 @@ namespace Lux {
 
 	void EditorConsolePanel::OnImGuiRender(bool& isOpen)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorConsolePanel::OnImGuiRender");
 		m_IsFocused = false;
 		// Closed panels retain the bounded pending queue until PanelManager renders them again.
 		DrainPendingMessages();
@@ -410,6 +411,7 @@ namespace Lux {
 
 	void EditorConsolePanel::RebuildVisibleMessages()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorConsolePanel::RebuildVisibleMessages");
 		if (!m_VisibleMessagesDirty)
 			return;
 

@@ -260,6 +260,7 @@ namespace Lux {
 
 	void ImGuiRenderer::ProcessTextures()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ImGuiRenderer::ProcessTextures");
 		for (ImTextureData* tex : ImGui::GetPlatformIO().Textures)
 		{
 			switch (tex->Status)
@@ -543,6 +544,7 @@ namespace Lux {
 
 		if (m_RenderCommandBuffer->RT_BeginNRIRenderPass(passDesc, "ImGui", viewport, scissor, {}))
 		{
+			LUX_PROFILE_SCOPE("ImGuiRenderer::RecordDrawLists");
 			const ImVec2 clipOffset = drawData->DisplayPos;
 			const ImVec2 clipScale = drawData->FramebufferScale;
 			int vertexOffset = 0;
@@ -740,6 +742,7 @@ namespace Lux {
 
 	bool ImGuiRenderer::UpdateGeometry(FrameResources& frame, ImDrawData* drawData)
 	{
+		LUX_PROFILE_SCOPE("ImGuiRenderer::UpdateGeometry");
 		const size_t vertexBytes = static_cast<size_t>(drawData->TotalVtxCount) * sizeof(ImDrawVert);
 		const size_t indexBytes = static_cast<size_t>(drawData->TotalIdxCount) * sizeof(ImDrawIdx);
 
@@ -901,6 +904,7 @@ namespace Lux {
 
 	void ImGuiRenderer::PrepareGlassBackdrops(ImGuiDrawDataSnapshot& snapshot)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ImGuiRenderer::PrepareGlassBackdrops");
 		ImDrawData* drawData = snapshot.GetDrawData();
 		if (snapshot.GetGlassBackdropCount() == 0 || !drawData)
 			return;

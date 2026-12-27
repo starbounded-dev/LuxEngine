@@ -107,6 +107,7 @@ namespace Lux {
 
 	void EditorCamera::OnUpdate(const Timestep ts)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorCamera::OnUpdate");
 		glm::vec2 mouse{ Input::GetMouseX(), Input::GetMouseY() };
 		const bool rightMouseDown = Input::IsMouseButtonDown(MouseButton::Right);
 		const bool altDown = Input::IsKeyDown(KeyCode::LeftAlt);

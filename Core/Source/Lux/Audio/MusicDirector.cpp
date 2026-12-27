@@ -16,6 +16,7 @@ namespace Lux
 
 	Ref<AudioEventInstance> MusicDirector::Prepare(const std::string& reference, bool oneShot)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("MusicDirector::Prepare");
 		auto instance = AudioEventInstance::Create(reference);
 		if (!instance)
 			return nullptr;

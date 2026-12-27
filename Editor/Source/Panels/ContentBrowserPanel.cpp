@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Debug/Profiler.h"
 #include "Lux/Animation/AnimationGraph.h"
 #include "Lux/Particles/ParticleGraph.h"
 #include "Lux/Audio/AudioSurfaceTable.h"
@@ -181,6 +182,7 @@ namespace Lux {
 
 	void ContentBrowserPanel::OnImGuiRender(bool& isOpen)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ContentBrowserPanel::OnImGuiRender");
 		if (!isOpen)
 			return;
 
@@ -378,6 +380,7 @@ namespace Lux {
 
 	bool ContentBrowserPanel::ImportDroppedFile(const std::filesystem::path& source)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ContentBrowserPanel::ImportDroppedFile");
 		std::error_code error;
 		if (!std::filesystem::is_regular_file(source, error))
 		{
@@ -549,6 +552,7 @@ namespace Lux {
 
 	void ContentBrowserPanel::RebuildItems()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ContentBrowserPanel::RebuildItems");
 		m_CurrentItems.Items.clear();
 
 		if (strlen(m_SearchBuffer) == 0)
@@ -927,6 +931,7 @@ namespace Lux {
 
 	void ContentBrowserPanel::RenderItems()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ContentBrowserPanel::RenderItems");
 		m_IsAnyItemHovered = false;
 		m_VisibleItems = 0;
 
@@ -1190,6 +1195,7 @@ namespace Lux {
 
 	void ContentBrowserPanel::Refresh()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ContentBrowserPanel::Refresh");
 		if (!m_Project)
 			return;
 

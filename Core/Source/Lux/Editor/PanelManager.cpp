@@ -114,6 +114,7 @@ namespace Lux {
 
 	void PanelManager::OnProjectChanged(const Ref<Project>& project)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("PanelManager::OnProjectChanged");
 		for (auto& panelMap : m_Panels)
 		{
 			for (auto& [id, panelData] : panelMap)
@@ -130,6 +131,7 @@ namespace Lux {
 
 	void PanelManager::Serialize(const std::filesystem::path& path) const
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("PanelManager::Serialize");
 		if (path.empty() && m_WorkspaceManaged)
 			return;
 		if (FileSystem::WriteFileAtomically(path.empty() ? FileSystem::GetPersistentStoragePath() / "EditorLayout.yaml" : path, CaptureState()))
@@ -174,6 +176,7 @@ namespace Lux {
 
 	void PanelManager::Deserialize(const std::filesystem::path& path)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("PanelManager::Deserialize");
 		m_LayoutLoaded = true;
 		const std::filesystem::path layoutPath = path.empty() ? FileSystem::GetPersistentStoragePath() / "EditorLayout.yaml" : path;
 		if (!FileSystem::Exists(layoutPath))
@@ -201,6 +204,7 @@ namespace Lux {
 
 	bool PanelManager::ApplyState(const std::string& text)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("PanelManager::ApplyState");
 		try
 		{
 			const Yaml::Node data = Yaml::Load(text);

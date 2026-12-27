@@ -93,6 +93,7 @@ namespace Lux
 
 	void EditorWorkspaceManager::Load(const std::string& text)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorWorkspaceManager::Load");
 		const auto data = Yaml::Load(text);
 		if (data["Version"].as<uint32_t>(0) != 1)
 		{
@@ -169,6 +170,7 @@ namespace Lux
 
 	void EditorWorkspaceManager::Initialize(PanelManager& panels, bool simple)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorWorkspaceManager::Initialize");
 		m_Panels = &panels;
 		const std::string registered = panels.CaptureState();
 		if (!m_MigrationComplete && !m_ReadOnly)
@@ -249,6 +251,7 @@ namespace Lux
 
 	std::string EditorWorkspaceManager::CaptureIni() const
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorWorkspaceManager::CaptureIni");
 		size_t count = 0;
 		const char* ini = ImGui::SaveIniSettingsToMemory(&count);
 		std::unordered_set<std::string> windows;
@@ -493,6 +496,7 @@ namespace Lux
 
 	void EditorWorkspaceManager::BuildDefault(const std::string& id, ImGuiID root, ImVec2 size)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorWorkspaceManager::BuildDefault");
 		ImGui::DockBuilderRemoveNode(root);
 		ImGui::DockBuilderAddNode(root, ImGuiDockNodeFlags_DockSpace);
 		ImGui::DockBuilderSetNodeSize(root, size);
@@ -639,6 +643,7 @@ namespace Lux
 
 	void EditorWorkspaceManager::DrawDockSpace(ImGuiID root, ImVec2 size)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorWorkspaceManager::DrawDockSpace");
 		m_Root = root;
 		if (size.x < 2.0f || size.y < 2.0f)
 			return;

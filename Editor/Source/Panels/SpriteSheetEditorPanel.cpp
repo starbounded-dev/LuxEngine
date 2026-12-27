@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Debug/Profiler.h"
 #include "SpriteSheetEditorPanel.h"
 
 #include "Lux/Asset/AssetImporter.h"
@@ -108,6 +109,7 @@ namespace Lux
 
 	void SpriteSheetEditorPanel::OnImGuiRender(bool& isOpen)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("SpriteSheetEditorPanel::OnImGuiRender");
 		if (!isOpen)
 			return;
 		if (m_RequestFocus)

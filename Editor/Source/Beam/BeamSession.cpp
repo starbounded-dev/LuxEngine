@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Debug/Profiler.h"
 #include "BeamSession.h"
 
 #include "Lux/Utilities/FileSystem.h"
@@ -70,6 +71,7 @@ namespace Lux
 
 	bool BeamSession::Save(const std::filesystem::path& directory, const BeamSessionData& data)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("BeamSession::Save");
 		if (!EnsureDirectory(directory))
 			return false;
 		std::string text = std::string(k_Header) + "\nACTIVE\t" + std::to_string(data.Active) + "\n";
@@ -83,6 +85,7 @@ namespace Lux
 
 	bool BeamSession::Load(const std::filesystem::path& directory, BeamSessionData& data)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("BeamSession::Load");
 		std::ifstream file(directory / k_SessionFile, std::ios::binary);
 		if (!file)
 			return false;

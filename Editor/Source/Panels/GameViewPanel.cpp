@@ -72,6 +72,7 @@ namespace Lux {
 
 	bool GameViewPanel::PrepareFrame()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("GameViewPanel::PrepareFrame");
 		m_Open = m_DrawnThisFrame;
 		m_DrawnThisFrame = false;
 
@@ -144,6 +145,7 @@ namespace Lux {
 
 	void GameViewPanel::OnImGuiRender(bool& isOpen)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("GameViewPanel::OnImGuiRender");
 		m_DrawnThisFrame = true;
 
 		if (m_FocusRequested)
@@ -266,6 +268,7 @@ namespace Lux {
 
 	void GameViewPanel::DrawUIEditing(const glm::vec2& imageMin, const glm::vec2& imageMax)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("GameViewPanel::DrawUIEditing");
 		// One undo step per finished drag.
 		const auto record = [](const UI::EditOutput& result)
 		{

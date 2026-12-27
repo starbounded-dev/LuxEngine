@@ -2606,6 +2606,7 @@ namespace Lux {
 
 	void SceneSerializer::SerializeToYAML(Yaml::Writer& out)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("SceneSerializer::SerializeToYAML");
 		out << Yaml::BeginMap;
 		SerializeSceneMetadata(out, m_Scene);
 
@@ -2744,6 +2745,7 @@ namespace Lux {
 
 	bool SceneSerializer::DeserializeFromSnapshots(const std::string& meta, const std::vector<std::string>& entityBlocks)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("SceneSerializer::DeserializeFromSnapshots");
 		// Rebuild the whole scene from the metadata + entity blocks, through the same metadata and
 		// entity deserializers a file load uses — restore never touches entities in place, so it
 		// can't corrupt the two-way parent/child links.
@@ -3253,6 +3255,7 @@ namespace Lux {
 
 	bool SceneSerializer::Serialize(const std::filesystem::path& filepath)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("SceneSerializer::Serialize");
 		// Only the scene file stores paths; snapshots, undo diffs and packs stay numeric.
 		AssetReference::PathModeScope pathMode;
 		Yaml::Writer out;
@@ -3269,6 +3272,7 @@ namespace Lux {
 
 	bool SceneSerializer::DeserializeFromYAML(const std::string& yamlString)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("SceneSerializer::DeserializeFromYAML");
 		Yaml::Node data;
 		try
 		{
@@ -3307,6 +3311,7 @@ namespace Lux {
 
 	bool SceneSerializer::Deserialize(const std::filesystem::path& filepath)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("SceneSerializer::Deserialize");
 		std::ifstream stream(filepath);
 		if (!stream.is_open())
 			return false;
@@ -3353,6 +3358,7 @@ namespace Lux {
 
 	bool SceneSerializer::SerializeToAssetPack(FileStreamWriter& stream, AssetSerializationInfo& outInfo)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("SceneSerializer::SerializeToAssetPack");
 		Yaml::Writer out;
 		SerializeToYAML(out);
 

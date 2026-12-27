@@ -69,6 +69,18 @@ namespace Lux {
 		Rate4x4
 	};
 	
+#if LUX_ENABLE_PROFILING
+	// The queue can execute next frame. Decide whether to record zones at replay time.
+	#define LUX_PROFILE_RENDER_BATCH(label) \
+		do { \
+			static constexpr tracy::SourceLocationData location{ label, TracyFunction, TracyFile, TracyLine, 0 }; \
+			if (TracyIsConnected) \
+				::Lux::Renderer::BeginProfileBatch(&location); \
+		} while (false)
+#else
+	#define LUX_PROFILE_RENDER_BATCH(label)
+#endif
+
 	class Renderer
 	{
 	public:
@@ -399,6 +411,9 @@ namespace Lux {
 		// Render command queue usage of the last executed frame, with the high-water marks of both
 		// queues. Any thread.
 		static RenderCommandQueueStats GetRenderCommandQueueStats();
+#if LUX_ENABLE_PROFILING
+		static void BeginProfileBatch(const tracy::SourceLocationData* location);
+#endif
 	private:
 		static RenderCommandQueue& GetRenderCommandQueue();
 	};

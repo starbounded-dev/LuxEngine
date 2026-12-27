@@ -244,6 +244,7 @@ namespace Lux {
 
 	Ref<Scene> Scene::Copy(Ref<Scene> other)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Scene::Copy");
 		Ref<Scene> newScene = Ref<Scene>::Create();
 		newScene->Handle = other->Handle;
 		newScene->m_Name = other->m_Name;
@@ -291,6 +292,7 @@ namespace Lux {
 
 	Ref<Scene> Scene::LoadForPlay(AssetHandle handle)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Scene::LoadForPlay");
 		if (!handle)
 			return nullptr;
 
@@ -419,6 +421,7 @@ namespace Lux {
 
 	bool Scene::AddScene(AssetHandle handle)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Scene::AddScene");
 		Ref<Scene> source = LoadForPlay(handle);
 		if (!source || source.Raw() == this)
 			return false;
@@ -493,6 +496,7 @@ namespace Lux {
 
 	void Scene::UnloadAddedScene(AssetHandle handle)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Scene::UnloadAddedScene");
 		size_t unloaded = 0;
 		for (size_t i = 0; i < m_AdditiveScenes.size();)
 		{
@@ -738,6 +742,7 @@ namespace Lux {
 
 	void Scene::UpdateAudioZones(float timestep, bool raytracedReverbValid)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Scene::UpdateAudioZones");
 		if (!m_IsPaused)
 			m_AudioZoneRaytracedValid = raytracedReverbValid;
 		m_AudioZoneInputs.clear();
@@ -864,6 +869,7 @@ namespace Lux {
 
 	void Scene::OnRuntimeStart()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Scene::OnRuntimeStart");
 		m_Dialogue.Clear();
 		m_Music.Clear();
 		m_MusicOwner = 0;
@@ -1083,6 +1089,7 @@ namespace Lux {
 
 	void Scene::OnRuntimeStop()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Scene::OnRuntimeStop");
 		m_IsRunning = false;
 		// In the editor a script's choices last one Play session.
 		if (!Application::IsRuntime())
@@ -1172,6 +1179,7 @@ namespace Lux {
 
 		void AdvanceAnimators(entt::registry& registry, float ts, bool play, bool paused, bool onlyMissingPose = false, const AnimationEventSink& onEvent = {})
 		{
+			LUX_PROFILE_SCOPE_NOSTACK("Animation::AdvanceAnimators");
 			auto skeletonView = registry.view<SkeletonComponent>();
 			for (auto entity : skeletonView)
 			{
@@ -1303,6 +1311,7 @@ namespace Lux {
 
 	void Scene::OnUpdateRuntime(Timestep ts)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Scene::OnUpdateRuntime");
 		// `ts` is real time (audio, dialogue, accessibility); scripts, physics and animation get the scaled step.
 		ScriptGlue::UpdateApplication(m_IsPaused, m_ViewportWidth, m_ViewportHeight);
 		const bool simulating = !m_IsPaused || m_StepFrames > 0;
@@ -1351,6 +1360,7 @@ namespace Lux {
 
 			// Update scripts
 			{
+				LUX_PROFILE_SCOPE_NOSTACK("Scripts::UpdateInstances");
 				ScriptEngine& scriptEngine = ScriptEngine::GetMutable();
 				auto view = m_Registry.view<ScriptComponent>();
 				for (auto e : view)
@@ -1403,6 +1413,8 @@ namespace Lux {
 			UpdatePhysicsAudio(static_cast<float>(ts)); // drains this frame's contact events
 			DispatchCollisionEvents();
 
+			LUX_PROFILE_PHASES();
+			LUX_PROFILE_PHASE("Audio::SyncSources");
 			SyncAudioListeners(m_IsPaused ? 0.0f : static_cast<float>(ts));
 
 			for (auto handle : m_Registry.view<TransformComponent, AudioSourceComponent>())
@@ -1417,6 +1429,7 @@ namespace Lux {
 			}
 
 			SyncAudioGeometry();
+			LUX_PROFILE_PHASE("Audio::ZonesAndAcoustics");
 			// Soundwave's reverb from the previous update; zones layer over it.
 			UpdateAudioZones(static_cast<float>(ts), m_SceneAcoustics.GetKernel().GetReverb() != nullptr);
 
@@ -1429,6 +1442,7 @@ namespace Lux {
 			AudioPerformance::SubmitScene(acousticsTimer.ElapsedMillis(), GetCulledAudioSourceCount(), true);
 			if (m_SceneAcoustics.GetKernel().IsRaycastComparisonEnabled())
 				UpdateAudioOcclusion(static_cast<float>(ts), acousticListener);
+			LUX_PROFILE_PHASE("Audio::ApplyAcoustics");
 			float reverbSend = m_SceneAcoustics.GetKernel().GetReverbSend();
 			float zoneWeight = 0.0f, zoneSend = 0.0f;
 			for (const auto& zone : m_AudioZoneInputs)
@@ -1546,6 +1560,7 @@ namespace Lux {
 
 	void Scene::GatherParticleColliders()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Scene::GatherParticleColliders");
 		// shortcut: the first 128 of each kind, box/sphere/capsule only (mesh colliders are left to the GPU's screen collision);
 		// cull by distance to the systems if a level needs more.
 		constexpr size_t kMax = 128;
@@ -1682,6 +1697,7 @@ namespace Lux {
 
 	void Scene::OnUpdateSimulation(Timestep ts)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Scene::OnUpdateSimulation");
 		AdvanceAnimators(m_Registry, ts, true, m_IsPaused, false, [this](entt::entity e, const FiredAnimationEvent& event) { DispatchAnimationEvent(Entity{ e, this }, event); });
 		ApplyBoneAttachments();
 		RefreshInactiveEntities();
@@ -1704,6 +1720,7 @@ namespace Lux {
 
 	void Scene::OnUpdateEditor(Timestep ts, EditorCamera& camera)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Scene::OnUpdateEditor");
 		AdvanceAnimators(m_Registry, ts, false, false);
 		UpdateParticles(ts, true);
 		// Render 2D
@@ -2408,6 +2425,7 @@ namespace Lux {
 
 	void Scene::SyncAllPrefabInstances()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Scene::SyncAllPrefabInstances");
 		// Unlinked instances first (loading every prefab asset only when there are some).
 		bool anyUnlinked = false;
 		for (auto handle : GetAllEntitiesWith<PrefabComponent>())
@@ -2770,6 +2788,7 @@ namespace Lux {
 
 	void Scene::RefreshInactiveEntities() const
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Scene::RefreshInactiveEntities");
 		m_InactiveEntities.clear();
 		auto view = m_Registry.view<const TagComponent>();
 		for (auto e : view)
@@ -2788,6 +2807,7 @@ namespace Lux {
 
 	void Scene::CopyTo(Ref<Scene>& target)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Scene::CopyTo");
 		if (!target)
 			target = Ref<Scene>::Create();
 
@@ -2905,6 +2925,7 @@ namespace Lux {
 
 	void Scene::OnAcousticsStart()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Scene::OnAcousticsStart");
 		const auto project = Project::GetActive();
 		const AcousticMaterialSettings materials = project ? project->GetConfig().Audio.AcousticMaterials : AcousticMaterialSettings{};
 		const AudioOcclusionSettings occlusion = project ? project->GetConfig().Audio.Occlusion : AudioOcclusionSettings{};
@@ -2972,6 +2993,7 @@ namespace Lux {
 
 	void Scene::UpdateAudioOcclusion(float timestep, const glm::vec3& listener)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Scene::UpdateAudioOcclusion");
 		m_AudioOcclusion.SetGeometry(m_AudioGeometryInputs, {});
 
 		m_AudioOcclusionSources.clear();
@@ -3018,6 +3040,7 @@ namespace Lux {
 
 	void Scene::StepPhysics(Timestep ts, bool runScripts)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Scene::StepPhysics");
 		// One fixed clock for both worlds, the 3D scene's when there is one and the 2D scene's otherwise (both
 		// read the project's fixed timestep). A script's OnFixedUpdate runs once per step, before either world steps.
 		uint32_t steps = 0;
@@ -3052,6 +3075,7 @@ namespace Lux {
 
 	void Scene::DispatchCollisionEvents()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Scene::DispatchCollisionEvents");
 		if (m_PhysicsScene)
 			m_PhysicsScene->DrainCharacterContactEvents(m_CharacterContactEvents);
 		else
@@ -3111,6 +3135,7 @@ namespace Lux {
 
 	void Scene::ApplyBoneAttachments()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Scene::ApplyBoneAttachments");
 		for (auto e : m_Registry.view<SkeletonComponent>())
 		{
 			SkeletonComponent& component = m_Registry.get<SkeletonComponent>(e);
@@ -3262,6 +3287,7 @@ namespace Lux {
 
 	LightEnvironment Scene::CollectLightEnvironment() const
 	{
+		LUX_PROFILE_SCOPE("Scene::CollectLightEnvironment");
 		LightEnvironment lightEnv;
 
 		// Collect directional lights
@@ -3505,6 +3531,7 @@ namespace Lux {
 
 	Ref<::Lux::RenderScene> Scene::SyncRenderSceneMirror(Ref<::Lux::RenderScene>& renderScene, const std::function<bool(Entity)>& isSelected) const
 	{
+		LUX_PROFILE_SCOPE("Scene::SyncRenderSceneMirror");
 		// The skin palette of a mesh entity with a SkeletonComponent, or false when it cannot be skinned (the
 		// mesh has no skin data, or the mesh or skeleton has not loaded yet: it draws unskinned meanwhile).
 		// A bone the skeleton lacks gets the identity (BuildSkinPalette).
@@ -3592,38 +3619,41 @@ namespace Lux {
 			return index;
 		};
 
-		auto view = m_Registry.view<const TransformComponent, const StaticMeshComponent, const IDComponent>();
-		skinPalettes.reserve(m_Registry.view<const StaticMeshComponent>().size());
-		for (auto e : view)
 		{
-			const auto& meshComp = view.get<const StaticMeshComponent>(e);
-			if (!meshComp.StaticMesh)
-				continue;
-
-			StaticMeshSyncItem& syncItem = syncItems.emplace_back();
-			syncItem.EntityID = view.get<const IDComponent>(e).ID;
-			syncItem.Inputs.StaticMeshHandle = meshComp.StaticMesh;
-			syncItem.Inputs.ComponentMaterialTable = &meshComp.MaterialTable;
-			syncItem.Inputs.Visible = meshComp.Visible && !IsInactive(e);
-			syncItem.Inputs.Selected = isSelected ? isSelected(Entity{ e, const_cast<Scene*>(this) }) : false;
-			if (const auto* skeleton = m_Registry.try_get<SkeletonComponent>(e); skeleton && skeleton->Enabled && skeleton->SkeletonAsset)
+			LUX_PROFILE_SCOPE("Scene::GatherStaticMeshes");
+			auto view = m_Registry.view<const TransformComponent, const StaticMeshComponent, const IDComponent>();
+			skinPalettes.reserve(m_Registry.view<const StaticMeshComponent>().size());
+			for (auto e : view)
 			{
-				std::vector<glm::mat4>& palette = skinPalettes.emplace_back();
-				if (buildSkinPalette(*skeleton, meshComp.StaticMesh, palette))
-				{
-					syncItem.Inputs.SkinPalette = &palette;
-					syncItem.Inputs.SkinPaletteHash = hashSkinPalette(palette);
-				}
-				else
-				{
-					skinPalettes.pop_back();
-				}
-			}
+				const auto& meshComp = view.get<const StaticMeshComponent>(e);
+				if (!meshComp.StaticMesh)
+					continue;
 
-			// Defer the world transform to the parallel pass below; only the parent's matrix is resolved here.
-			syncItem.Transform = &view.get<const TransformComponent>(e);
-			if (const auto* relationship = m_Registry.try_get<RelationshipComponent>(e); relationship && relationship->ParentHandle != 0)
-				syncItem.ParentIndex = resolveParent(relationship->ParentHandle);
+				StaticMeshSyncItem& syncItem = syncItems.emplace_back();
+				syncItem.EntityID = view.get<const IDComponent>(e).ID;
+				syncItem.Inputs.StaticMeshHandle = meshComp.StaticMesh;
+				syncItem.Inputs.ComponentMaterialTable = &meshComp.MaterialTable;
+				syncItem.Inputs.Visible = meshComp.Visible && !IsInactive(e);
+				syncItem.Inputs.Selected = isSelected ? isSelected(Entity{ e, const_cast<Scene*>(this) }) : false;
+				if (const auto* skeleton = m_Registry.try_get<SkeletonComponent>(e); skeleton && skeleton->Enabled && skeleton->SkeletonAsset)
+				{
+					std::vector<glm::mat4>& palette = skinPalettes.emplace_back();
+					if (buildSkinPalette(*skeleton, meshComp.StaticMesh, palette))
+					{
+						syncItem.Inputs.SkinPalette = &palette;
+						syncItem.Inputs.SkinPaletteHash = hashSkinPalette(palette);
+					}
+					else
+					{
+						skinPalettes.pop_back();
+					}
+				}
+
+				// Defer the world transform to the parallel pass below; only the parent's matrix is resolved here.
+				syncItem.Transform = &view.get<const TransformComponent>(e);
+				if (const auto* relationship = m_Registry.try_get<RelationshipComponent>(e); relationship && relationship->ParentHandle != 0)
+					syncItem.ParentIndex = resolveParent(relationship->ParentHandle);
+			}
 		}
 
 		// Bind the calling thread's vector explicitly: a lambda never captures a
@@ -3671,12 +3701,18 @@ namespace Lux {
 		// own syncItem, so the indices are disjoint and safe to process concurrently. The minimum chunk
 		// keeps small scenes on the calling thread (JobSystem runs inline when single-threaded anyway).
 		constexpr size_t parallelTransformThreshold = 512;
-		JobSystem::ParallelFor(syncItems.size(), computeItem, parallelTransformThreshold);
+		{
+			LUX_PROFILE_SCOPE("Scene::ComputeWorldTransforms");
+			JobSystem::ParallelFor(syncItems.size(), computeItem, parallelTransformThreshold);
+		}
 
 		// The render scene compares each entity with its retained proxy in place; an unchanged one
 		// costs a few compares. Mesh resolution and bounds happen there, only when they changed.
-		for (const StaticMeshSyncItem& syncItem : syncItems)
-			renderScene->SyncStaticMesh(syncItem.EntityID, syncItem.Inputs);
+		{
+			LUX_PROFILE_SCOPE("Scene::SyncStaticMeshProxies");
+			for (const StaticMeshSyncItem& syncItem : syncItems)
+				renderScene->SyncStaticMesh(syncItem.EntityID, syncItem.Inputs);
+		}
 
 		syncItems.clear();
 		skinPalettes.clear();
@@ -3851,6 +3887,7 @@ namespace Lux {
 
 	void Scene::SyncProbesAndDecals(::Lux::RenderScene& renderScene) const
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Scene::SyncProbesAndDecals");
 		std::vector<SceneReflectionProbe> probes;
 		for (auto entity : m_Registry.view<const TransformComponent, const ReflectionProbeComponent>())
 		{
@@ -3934,10 +3971,13 @@ namespace Lux {
 		packet.MeshSyncMs = meshSyncTimer.ElapsedMillis();
 		CaptureDraw2D(packet);
 		CaptureParticles(packet);
-		CaptureColliderDebug(packet, renderer, isSelected);
-		CaptureAudioZones(packet, isSelected);
-		CaptureSkeletonLines(packet, isSelected);
-		CaptureScriptDebugLines(packet);
+		{
+			LUX_PROFILE_SCOPE("Scene::CaptureDebugGeometry");
+			CaptureColliderDebug(packet, renderer, isSelected);
+			CaptureAudioZones(packet, isSelected);
+			CaptureSkeletonLines(packet, isSelected);
+			CaptureScriptDebugLines(packet);
+		}
 
 		packet.Valid = true;
 	}
@@ -4108,6 +4148,7 @@ namespace Lux {
 
 	void Scene::UpdateUI(Timestep ts)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Scene::UpdateUI");
 		m_UIEvents = std::move(m_UIQueued);
 		m_UIQueued.clear();
 		if (m_Registry.view<UICanvasComponent>().empty())
@@ -4154,6 +4195,7 @@ namespace Lux {
 
 	void Scene::CaptureDraw2D(FrameRenderPacket& packet)
 	{
+		LUX_PROFILE_SCOPE("Scene::CaptureDraw2D");
 		using Draw2DItem = FrameRenderPacket::Draw2DItem;
 
 		// A 2D camera's solid background is the first item, so everything else draws over it. It is the
@@ -4401,6 +4443,7 @@ namespace Lux {
 
 	void Scene::CaptureParticles(FrameRenderPacket& packet)
 	{
+		LUX_PROFILE_SCOPE("Scene::CaptureParticles");
 		packet.ParticleColliders = m_ParticleColliders;
 		auto view = m_Registry.view<TransformComponent, ParticleSystemComponent>();
 		if (view.empty())
@@ -4658,6 +4701,7 @@ namespace Lux {
 
 	bool Scene::BuildRenderPacketRuntime(FrameRenderPacket& packet, Ref<SceneRenderer> renderer)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Scene::BuildRenderPacketRuntime");
 		// Find the primary camera entity
 		Entity cameraEntity = GetPrimaryCameraEntity();
 

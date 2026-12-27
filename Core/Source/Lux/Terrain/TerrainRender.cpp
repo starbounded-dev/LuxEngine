@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Debug/Profiler.h"
 #include "Terrain.h"
 
 #include "Lux/Asset/AssetManager.h"
@@ -63,6 +64,7 @@ namespace Lux {
 
 	void Terrain::UpdateRenderData()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Terrain::UpdateRenderData");
 		const Buffer weights(m_Weights.data(), (uint64_t)m_Weights.size() * sizeof(uint32_t));
 		if (!m_WeightTexture)
 		{

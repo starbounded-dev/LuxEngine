@@ -111,6 +111,7 @@ namespace Lux {
 
 	size_t EditorToolHost::ProcessQueue(size_t maxRequests)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorToolHost::ProcessQueue");
 		size_t processed = 0;
 		while (processed < maxRequests)
 		{
@@ -131,6 +132,7 @@ namespace Lux {
 
 	ToolResult EditorToolHost::Run(Request& request)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorToolHost::Run");
 		const auto it = m_Commands.find(request.Command);
 		if (it == m_Commands.end())
 			return MakeResult(request.ID, ToolOutcome::Rejected, std::format("Unknown command '{}'. tools.list lists them.", request.Command));

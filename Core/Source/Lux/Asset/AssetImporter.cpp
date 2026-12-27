@@ -69,6 +69,7 @@ namespace Lux
 
 	void AssetImporter::Init()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("AssetImporter::Init");
 		EnsureInitialized();
 	}
 
@@ -117,6 +118,7 @@ namespace Lux
 
 	bool AssetImporter::TryLoadData(const AssetMetadata& metadata, Ref<Asset>& asset)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("AssetImporter::TryLoadData");
 		EnsureInitialized();
 
 		auto serializerIt = s_Serializers.find(metadata.Type);
@@ -129,6 +131,7 @@ namespace Lux
 
 	bool AssetImporter::TryLoadDataOffThread(const AssetMetadata& metadata, Ref<Asset>& asset)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("AssetImporter::TryLoadDataOffThread");
 		EnsureInitialized();
 
 		auto serializerIt = s_Serializers.find(metadata.Type);
@@ -150,6 +153,7 @@ namespace Lux
 
 	Ref<Asset> AssetImporter::ImportAsset(AssetHandle handle, const AssetMetadata& metadata)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("AssetImporter::ImportAsset");
 		AssetMetadata metadataWithHandle = metadata;
 		if (!metadataWithHandle.Handle)
 			metadataWithHandle.Handle = handle;
@@ -166,6 +170,7 @@ namespace Lux
 
 	bool AssetImporter::SerializeToAssetPack(AssetHandle handle, FileStreamWriter& stream, AssetSerializationInfo& outInfo)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("AssetImporter::SerializeToAssetPack");
 		EnsureInitialized();
 		outInfo = {};
 
@@ -185,6 +190,7 @@ namespace Lux
 
 	Ref<Asset> AssetImporter::DeserializeFromAssetPack(FileStreamReader& stream, const AssetPackFile::AssetInfo& assetInfo)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("AssetImporter::DeserializeFromAssetPack");
 		EnsureInitialized();
 
 		const AssetType assetType = (AssetType)assetInfo.Type;
@@ -207,6 +213,7 @@ namespace Lux
 
 	Ref<Scene> AssetImporter::DeserializeSceneFromAssetPack(FileStreamReader& stream, const AssetPackFile::SceneInfo& sceneInfo)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("AssetImporter::DeserializeSceneFromAssetPack");
 		EnsureInitialized();
 
 		auto serializerIt = s_Serializers.find(AssetType::Scene);

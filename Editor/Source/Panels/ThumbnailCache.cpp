@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Debug/Profiler.h"
 #include "ThumbnailCache.h"
 
 #include "Lux/Asset/AssetManager.h"
@@ -206,6 +207,7 @@ namespace Lux {
 
 	void ThumbnailCache::OnUpdate()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ThumbnailCache::OnUpdate");
 		while (!m_Queue.empty())
 		{
 			const auto& info = m_Queue.front();

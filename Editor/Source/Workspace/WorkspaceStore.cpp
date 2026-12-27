@@ -21,6 +21,7 @@ namespace Lux
 
 	std::string WorkspaceStore::Read(const std::filesystem::path& path)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("WorkspaceStore::Read");
 		if (!FileSystem::Exists(path))
 			return {};
 		std::ifstream file(path, std::ios::binary | std::ios::ate);
@@ -75,6 +76,7 @@ namespace Lux
 
 	void WorkspaceStore::Write(const std::string& text)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("WorkspaceStore::Write");
 		if (text.size() > k_MaxStoreBytes)
 			throw std::runtime_error("Personal layouts exceed the 8 MiB storage limit");
 		auto lock = FileSystem::TryLockFile(m_Path.string() + ".lock");

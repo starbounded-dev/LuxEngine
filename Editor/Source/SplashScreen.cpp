@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Debug/Profiler.h"
 #include "SplashScreen.h"
 #include "ScriptTemplate.h"
 
@@ -321,6 +322,7 @@ namespace Lux {
 
 	void SplashScreen::OnImGuiRender(float topInset)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("SplashScreen::OnImGuiRender");
 		const bool projectOpen = !m_Callbacks.IsProjectOpen || m_Callbacks.IsProjectOpen();
 		if (!projectOpen)
 			Open();   // nothing to go back to without a project

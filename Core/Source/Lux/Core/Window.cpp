@@ -51,6 +51,7 @@ namespace Lux {
 
 	void Window::Init()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Window::Init");
 		m_Data.Title = m_Specification.Title;
 		m_Data.Width = m_Specification.Width;
 		m_Data.Height = m_Specification.Height;
@@ -426,6 +427,7 @@ namespace Lux {
 
 	void Window::CreateRHIDevice(bool enableValidation)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Window::CreateRHIDevice");
 		const auto* vulkanDeviceManager = static_cast<VulkanDevice*>(m_DeviceManager);
 		const VulkanDevice::QueueFamilyIndices& families = vulkanDeviceManager->GetQueueFamilyIndices();
 
@@ -460,6 +462,7 @@ namespace Lux {
 
 	void Window::Shutdown()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("Window::Shutdown");
 		// Before the window: the swapchain owns the window's surface.
 		m_SwapChain.reset();
 
@@ -493,7 +496,11 @@ namespace Lux {
 
 	void Window::ProcessEvents()
 	{
-		glfwPollEvents();
+		LUX_PROFILE_SCOPE_NOSTACK("Window::ProcessEvents");
+		{
+			LUX_PROFILE_SCOPE_NOSTACK("Window::PollEvents");
+			glfwPollEvents();
+		}
 		Input::Update();
 
 		// Recreate the swapchain here — this runs only after BlockUntilRenderComplete(), so both

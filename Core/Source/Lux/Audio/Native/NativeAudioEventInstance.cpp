@@ -864,6 +864,7 @@ namespace Lux {
 
 	void NativeInternal::PollVoices()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("NativeInternal::PollVoices");
 		for (NativeVoice* voice : s_Voices)
 		{
 			if (voice->Live() && voice->Started && AllAtEnd(*voice))
@@ -886,6 +887,7 @@ namespace Lux {
 
 	int NativeInternal::ApplyVoiceBudget(uint32_t realVoices)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("NativeInternal::ApplyVoiceBudget");
 		ma_engine* engine = NativeInternal::GetEngine();
 		if (!engine)
 			return 0;
@@ -978,6 +980,7 @@ namespace Lux {
 
 	void NativeInternal::ReleaseVoices()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("NativeInternal::ReleaseVoices");
 		for (NativeVoice* voice : s_Voices)
 		{
 			ReleaseLeaves(*voice);
@@ -1146,6 +1149,7 @@ namespace Lux {
 
 	std::vector<AudioEventNotification> AudioEventInstance::DrainNotifications()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("AudioEventInstance::DrainNotifications");
 		std::vector<AudioEventNotification> result;
 		result.swap(s_Notifications);
 		if (s_DroppedNotifications)

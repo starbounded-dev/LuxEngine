@@ -71,6 +71,7 @@ namespace Lux {
 
 	bool LuxOpticConfig::Load(const std::filesystem::path& path)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("LuxOpticConfig::Load");
 		if (!FileSystem::Exists(path))
 			return false;
 
@@ -182,6 +183,7 @@ namespace Lux {
 
 	bool LuxOpticConfig::Save(const std::filesystem::path& path) const
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("LuxOpticConfig::Save");
 		Yaml::Writer out;
 		out << Yaml::BeginMap;
 		out << Yaml::Key << kRootKey << Yaml::Value << Yaml::BeginMap;

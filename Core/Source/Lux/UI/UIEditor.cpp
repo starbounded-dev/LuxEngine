@@ -68,6 +68,7 @@ namespace Lux::UI
 
 	EditOutput EditSession::Update(const std::vector<ResolvedCanvas>& canvases, const EditInput& input)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditSession::Update");
 		EditOutput output;
 
 		// The element being edited: the dragged one, else the selected one if it is in a canvas.

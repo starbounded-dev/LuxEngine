@@ -10,6 +10,7 @@
 #version 460 core
 #pragma stage : comp
 #extension GL_EXT_samplerless_texture_functions : require
+#extension GL_EXT_control_flow_attributes : require
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
@@ -22,7 +23,7 @@ layout(set = 1, binding = 220) uniform texture2D u_PTFReflectance;
 
 layout(push_constant) uniform PathTraceResolvePush
 {
-	uvec4 StepFirstLast; // x: distance between taps, y: first iteration, z: last iteration
+	uvec4 StepFirstLast; // x: distance between taps, y: first iteration, z: last iteration, w: faster filter
 } u_Push;
 
 // From here on the filter fades out; at the second count a pixel shows only its own samples.
@@ -73,6 +74,8 @@ void main()
 		// The noise left in a mean falls with the square root of its sample count.
 		const float sigma = 6.0 * (ownLum + 0.02) / sqrt(max(centre.a, 1.0));
 		const int radius = first && centre.a < 4.0 ? 3 : (centre.a < PTF_FADE_START ? 2 : 1);
+		// The faster filter reads a diamond of 12 pixels instead of the first pass's 5x5, its most expensive part.
+		const bool sparse = first && radius == 2 && u_Push.StepFirstLast.w != 0u;
 		vec3 sum = vec3(0.0);
 		float weightSum = 0.0;
 		// Limit an isolated bright neighbour before it spreads to an entire block.
@@ -81,18 +84,18 @@ void main()
 		float peakWeight = 0.0, peakLum = 0.0;
 		for (int y = -radius; y <= radius; y++)
 		{
-			for (int x = -radius; x <= radius; x++)
+			// Expose independent texture fetches across each row without changing tap order.
+			const int rowRadius = sparse ? radius - abs(y) : radius;
+			[[unroll]] for (int x = -3; x <= 3; x++)
 			{
-				if (x == 0 && y == 0)
+				if (abs(x) > rowRadius || (x == 0 && y == 0))
 					continue;
 				const ivec2 q = pixel + ivec2(x, y) * int(u_Push.StepFirstLast.x);
 				if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size)))
 					continue;
 				const vec4 tap = texelFetch(u_PTFInput, q, 0);
-				if (tap.a <= 0.0)
-					continue;
 				const vec4 tapGuide = texelFetch(u_PTFGuide, q, 0);
-				if (sky != (tapGuide.w <= 0.0))
+				if (tap.a <= 0.0 || sky != (tapGuide.w <= 0.0))
 					continue;
 				float falloff = float(x * x + y * y) / (0.5 * float(radius * radius));
 				float facing = 1.0;

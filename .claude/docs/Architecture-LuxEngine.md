@@ -3114,6 +3114,11 @@ add the type, declare the class with the event macros, handle it in the relevant
 configs), `LUX_PROFILE_*` (Tracy, off in Dist / `--no-tracy`). Details in
 `.claude/docs/Conventions.md`.
 
+CPU replay groups follow the submission queue. Renderer::BeginProfileBatch forwards a static
+location from the submission owner to RenderCommandQueue. Execute divides each page at those
+offsets while a group may span pages. The queue retains boundary capacity and drops the entries
+after replay. The metadata and calls compile out with Tracy disabled. See Threading.md.
+
 GPU work is profiled separately: `VulkanDevice` owns a `VulkanGPUProfiler`, Tracy's `TracyVkCtx`
 (created in `CreateDevice`, destroyed in `DestroyDevice`, exposed by `GetGPUProfilerContext()`), and
 `RenderCommandBuffer::RT_BeginTimerQuery` / `RT_EndTimerQuery` emit a Tracy GPU zone alongside the

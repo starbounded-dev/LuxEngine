@@ -119,6 +119,15 @@ Two consequences worth internalising:
 
 ---
 
+### Profiling command replay
+
+While Tracy is connected, the submission owner records static source locations and page offsets
+in the same queue as the commands. Inline and background submissions cannot insert boundaries.
+The render thread (or main in Single mode) opens each Replay zone at the recorded offset and
+closes it at the next boundary or queue end. Empty groups at the same position coalesce.
+A group includes all intervening commands, including nested work and payload destruction.
+Only compare these CPU batches with other replay batches. GPU markers time a different interval.
+
 ## `Renderer::Submit` — three paths, picked automatically
 
 `Renderer::Submit(lambda)` (`Renderer/Renderer.h`) is thread-aware, and the branch it takes matters:

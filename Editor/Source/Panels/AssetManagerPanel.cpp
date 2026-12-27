@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Debug/Profiler.h"
 #include "AssetManagerPanel.h"
 
 #include "Lux/Asset/AssetManager.h"
@@ -77,6 +78,7 @@ namespace Lux {
 
 	void AssetManagerPanel::OnImGuiRender(bool& isOpen)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("AssetManagerPanel::OnImGuiRender");
 		m_IsFocused = false;
 		if (!isOpen)
 			return;

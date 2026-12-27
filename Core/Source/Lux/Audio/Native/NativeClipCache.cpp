@@ -106,6 +106,7 @@ namespace Lux
 
 	int NativeInternal::UseClip(const std::filesystem::path& file, bool stream, uint64_t soundHandle, std::string& outError)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("NativeInternal::UseClip");
 		ClipEntry& entry = s_Clips[file];
 #ifdef LUX_DEBUG
 		// A clip no bank holds decodes (or opens) on the main thread when it first plays.
@@ -170,6 +171,7 @@ namespace Lux
 
 	bool AudioEngine::LoadSoundBank(UUID handle)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("AudioEngine::LoadSoundBank");
 		if (!NativeInternal::GetEngine())
 			return false;
 		if (const auto it = s_Banks.find(static_cast<uint64_t>(handle)); it != s_Banks.end())
@@ -222,6 +224,7 @@ namespace Lux
 
 	void AudioEngine::UnloadSoundBank(UUID handle)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("AudioEngine::UnloadSoundBank");
 		const auto it = s_Banks.find(static_cast<uint64_t>(handle));
 		if (it == s_Banks.end() || it->second.Resident || --it->second.Loads > 0)
 			return;

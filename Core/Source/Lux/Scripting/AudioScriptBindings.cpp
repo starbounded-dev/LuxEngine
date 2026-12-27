@@ -960,6 +960,7 @@ namespace Lux
 
 	void AudioScriptBindings::Update(bool paused)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("AudioScriptBindings::Update");
 		if (auto scene = ScriptEngine::GetInstance().GetCurrentScene(); scene && scene->IsRunning())
 		{
 			AudioAccessibility::SetScriptSoundCallback([](const SoundEvent& cue)

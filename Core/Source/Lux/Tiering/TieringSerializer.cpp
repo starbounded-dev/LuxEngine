@@ -23,6 +23,7 @@ namespace Lux
 
 	bool TieringSerializer::Serialize(const Tiering::TieringSettings& tieringSettings, const std::filesystem::path& filepath)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("TieringSerializer::Serialize");
 		using namespace Tiering::Renderer;
 
 		Yaml::Writer out;
@@ -55,6 +56,7 @@ namespace Lux
 
 	bool TieringSerializer::Deserialize(Tiering::TieringSettings& outTieringSettings, const std::filesystem::path& filepath)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("TieringSerializer::Deserialize");
 		using namespace Tiering::Renderer;
 
 		std::ifstream stream(filepath);

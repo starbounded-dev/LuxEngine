@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "RuntimeLayer.h"
+#include "Lux/Debug/Profiler.h"
 
 #include "Lux/Core/PlayerSettings.h"
 #include "RuntimeSplash.h"
@@ -64,6 +65,7 @@ namespace Lux
 
 	void RuntimeLayer::OnAttach()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("RuntimeLayer::OnAttach");
 		if (FileSystem::HasEnvironmentVariable("LUX_RUNTIME_AUDIO_REPORT"))
 			m_AudioVerificationPath = FileSystem::GetEnvironmentVariable("LUX_RUNTIME_AUDIO_REPORT");
 		if (FileSystem::HasEnvironmentVariable("LUX_RUNTIME_CAPTURE"))
@@ -120,6 +122,7 @@ namespace Lux
 
 	void RuntimeLayer::OnDetach()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("RuntimeLayer::OnDetach");
 		// Stops the tracker thread.
 		m_VRSession = nullptr;
 
@@ -241,6 +244,7 @@ namespace Lux
 
 	void RuntimeLayer::OnScenePlay()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("RuntimeLayer::OnScenePlay");
 		if (!m_RuntimeScene || m_SceneRunning)
 			return;
 
@@ -250,6 +254,7 @@ namespace Lux
 
 	void RuntimeLayer::OnSceneStop()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("RuntimeLayer::OnSceneStop");
 		if (!m_RuntimeScene || !m_SceneRunning)
 			return;
 
@@ -368,6 +373,7 @@ namespace Lux
 
 	void RuntimeLayer::OnImGuiRender()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("RuntimeLayer::OnImGuiRender");
 		// Screen-space UI drawn over the image would sit flat, undistorted and at the same place in
 		// both eyes of the headset. VR UI belongs in the world (docs/VR_PLAN.md follow-ups).
 		if (m_VRSession)
@@ -395,6 +401,7 @@ namespace Lux
 
 	void RuntimeLayer::OnUpdate(Timestep ts)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("RuntimeLayer::OnUpdate");
 		// The game is drawing: show its window in place of the startup splash. A few frames in, and with nothing
 		// left compiling, so the first image the player sees is complete.
 		if (m_RuntimeScene && m_SceneRenderer && !m_Loading && !m_WindowShown
@@ -595,6 +602,7 @@ namespace Lux
 
 	void RuntimeLayer::SubmitFinalImageToSwapChain()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("RuntimeLayer::SubmitFinalImageToSwapChain");
 		if (!m_CommandBuffer || !m_SwapChainRenderPass || !m_SwapChainMaterial)
 			return;
 
@@ -624,6 +632,7 @@ namespace Lux
 
 	void RuntimeLayer::DrawRuntimeOverlay()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("RuntimeLayer::DrawRuntimeOverlay");
 		const bool showVRStats = m_VRSession && m_VRSession->IsStatsVisible();
 		if (!m_Renderer2D || (!m_ShowDebugDisplay && !showVRStats && !ShouldShowIntroVersion()))
 			return;

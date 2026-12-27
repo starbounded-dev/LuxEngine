@@ -118,6 +118,7 @@ namespace Lux {
 
 	void ScriptEngine::InitializeHost()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ScriptEngine::InitializeHost");
 		UseBundledDotNetRuntime(std::filesystem::absolute(FileSystem::GetWorkingDirectory() / "DotNet"));
 		m_Host = std::make_unique<Coral::HostInstance>();
 
@@ -149,6 +150,7 @@ namespace Lux {
 
 	void ScriptEngine::ShutdownHost()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ScriptEngine::ShutdownHost");
 		if (!m_Host)
 			return;
 
@@ -163,6 +165,7 @@ namespace Lux {
 
 	void ScriptEngine::Initialize(Ref<Project> project)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ScriptEngine::Initialize");
 		if (!m_Host)
 			return;
 
@@ -186,6 +189,7 @@ namespace Lux {
 
 	void ScriptEngine::Shutdown()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ScriptEngine::Shutdown");
 		AudioScriptBindings::Shutdown();
 		ScriptGlue::ShutdownInput();
 		m_ManagedObjects.clear();
@@ -242,6 +246,7 @@ namespace Lux {
 
 	void ScriptEngine::LoadProjectAssembly()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ScriptEngine::LoadProjectAssembly");
 		m_AppAssemblyData.reset();
 
 		auto original = std::filesystem::absolute(Project::GetActiveScriptModuleFilePath());
@@ -272,6 +277,7 @@ namespace Lux {
 
 	void ScriptEngine::LoadProjectAssemblyRuntime(Buffer data)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ScriptEngine::LoadProjectAssemblyRuntime");
 		m_AppAssemblyData.reset();
 		m_AppAssemblyData = CreateScope<AssemblyData>();
 
@@ -322,6 +328,7 @@ namespace Lux {
 
 	void ScriptEngine::ReloadAppAssembly()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ScriptEngine::ReloadAppAssembly");
 		if (!m_Host || !m_LoadContext)
 			return;
 
@@ -399,6 +406,7 @@ namespace Lux {
 
 	void ScriptEngine::BuildAssemblyCache(AssemblyData* assemblyData)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("ScriptEngine::BuildAssemblyCache");
 		const std::vector<Coral::Type>& types = assemblyData->Assembly->GetLocalTypes();
 
 		// Lux.Entity lives in ScriptCore, so resolve the base type from the CORE assembly, not

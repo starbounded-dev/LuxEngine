@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Debug/Profiler.h"
 #include "Localization.h"
 
 #include "Lux/Asset/AssetManager.h"
@@ -124,6 +125,7 @@ namespace Lux
 
 	std::string StringTable::ToCSV() const
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("StringTable::ToCSV");
 		std::string out = "key";
 		for (const std::string& language : Languages)
 			out += ',' + language;
@@ -144,6 +146,7 @@ namespace Lux
 
 	bool StringTable::FromCSV(std::string_view text, std::string& error)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("StringTable::FromCSV");
 		if (text.starts_with("\xEF\xBB\xBF"))
 			text.remove_prefix(3);
 		if (text.size() > MaxBytes || text.find('\0') != std::string_view::npos)

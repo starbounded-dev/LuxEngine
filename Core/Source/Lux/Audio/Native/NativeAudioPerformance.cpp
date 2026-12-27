@@ -54,9 +54,12 @@ namespace Lux
 
 	void AudioPerformance::Update()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("AudioPerformance::Update");
 		// The budget virtualizes what does not fit, so demand is the real and virtual voices together.
 		s_Stats.VirtualVoices = NativeInternal::ApplyVoiceBudget(s_Settings.RealVoices);
 		s_Stats.RealVoices = NativeInternal::CountPlayingVoices() - s_Stats.VirtualVoices;
+		LUX_PROFILE_PLOT("Audio real voices", static_cast<int64_t>(s_Stats.RealVoices));
+		LUX_PROFILE_PLOT("Audio virtual voices", static_cast<int64_t>(s_Stats.VirtualVoices));
 		const int demand = s_Stats.RealVoices + s_Stats.VirtualVoices;
 		s_Stats.VoicesExceeded = demand > static_cast<int>(s_Settings.RealVoices);
 		s_Stats.RaytracingExceeded = s_Stats.RaytracingAvailable && s_Stats.RaytracingMilliseconds > s_Settings.RaytracingMilliseconds;
@@ -64,6 +67,7 @@ namespace Lux
 		float load = 0.0f;
 		s_Stats.MixerAvailable = NativeInternal::ReadAudioLoad(load);
 		s_Stats.CPUPercent = s_Stats.MixerAvailable ? load : 0.0f;
+		LUX_PROFILE_PLOT("Audio mixer CPU percent", s_Stats.CPUPercent);
 		s_Stats.CPUExceeded = s_Stats.MixerAvailable && s_Stats.CPUPercent > s_Settings.CPUPercent;
 		s_Stats.MemoryAvailable = true;
 		s_Stats.MemoryMiB = static_cast<double>(NativeInternal::GetClipMemoryBytes()) / (1024.0 * 1024.0);
@@ -83,6 +87,8 @@ namespace Lux
 			s_WarnedVoices = true;
 			LUX_CORE_WARN_TAG("Audio", "Voice demand budget exceeded: {} (budget {}); the lowest-priority voices are virtual", demand, s_Settings.RealVoices);
 		}
+		LUX_PROFILE_PHASES();
+		LUX_PROFILE_PHASE("Audio::ReadBusMeters");
 		for (size_t i = 0; i < s_Buses.size(); ++i)
 		{
 			// Inclusive counts: a parent counts the voices of the buses below it.
@@ -96,6 +102,7 @@ namespace Lux
 				LUX_CORE_WARN_TAG("Audio", "Bus '{}' voice budget exceeded: {} (budget {})", meter.Path, meter.Voices, meter.Limit);
 			}
 		}
+		LUX_PROFILE_PHASE_END();
 		if (s_Stats.RaytracingExceeded && !s_WarnedRaytracing)
 		{
 			s_WarnedRaytracing = true;

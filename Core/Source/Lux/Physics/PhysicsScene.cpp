@@ -763,6 +763,7 @@ namespace Lux {
 
 	void PhysicsScene::Start()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("PhysicsScene::Start");
 		if (!m_Scene)
 			return;
 
@@ -890,6 +891,7 @@ namespace Lux {
 
 	void PhysicsScene::Stop()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("PhysicsScene::Stop");
 		if (!m_Impl)
 			return;
 
@@ -951,9 +953,12 @@ namespace Lux {
 
 	void PhysicsScene::SimulateStep(float fixedTimestep)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("PhysicsScene::SimulateStep");
 		if (!m_Impl || !m_Scene)
 			return;
 
+		LUX_PROFILE_PHASES();
+		LUX_PROFILE_PHASE("Physics3D::SyncColliders");
 		// Entity.Active and collider Enabled flags take effect here, so scripts can flip them during Play.
 		for (auto it = m_Impl->ColliderMasks.begin(); it != m_Impl->ColliderMasks.end();)
 		{
@@ -971,6 +976,7 @@ namespace Lux {
 			++it;
 		}
 
+		LUX_PROFILE_PHASE("Physics3D::PreSimulate");
 		// Kinematic targets first, so a platform's velocity is set before characters read it.
 		PreSimulate(m_Scene, *m_Impl, fixedTimestep);
 		const auto isOn = [this](UUID id) { Entity entity = m_Scene->TryGetEntityWithUUID(id); return entity && m_Scene->IsEntityActiveInHierarchy(entity); };
@@ -984,8 +990,10 @@ namespace Lux {
 			return it == m_Impl->Bodies.end() ? JPH::BodyID() : it->second.BodyID;
 		});
 
+		LUX_PROFILE_PHASE("Physics3D::JoltStep");
 		m_Impl->System.Update(fixedTimestep, 1, PhysicsSystem::GetTempAllocator(), PhysicsSystem::GetJobSystem());
 
+		LUX_PROFILE_PHASE("Physics3D::PostSimulate");
 		for (auto& [entityID, controller] : m_Impl->CharacterControllers)
 			if (isOn(entityID))
 				controller->PostSimulate();

@@ -43,6 +43,7 @@ namespace Lux {
 
 	void VRSession::OnUpdate()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("VRSession::OnUpdate");
 		// Decided once per frame: the tracker thread can connect or drop at any moment, and a source
 		// switching between here and Render would show one frame of the other source's pose.
 		const bool trackerConnected = m_Tracker->IsConnected();

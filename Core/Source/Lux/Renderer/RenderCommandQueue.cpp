@@ -97,11 +97,27 @@ namespace Lux {
 		return reinterpret_cast<void*>(payload);
 	}
 
+#if LUX_ENABLE_PROFILING
+	void RenderCommandQueue::BeginProfileBatch(const tracy::SourceLocationData* location)
+	{
+		const size_t offset = m_Pages[m_CurrentPage].Used;
+		if (!m_ProfileBatches.empty() && m_ProfileBatches.back().PageIndex == m_CurrentPage && m_ProfileBatches.back().Offset == offset)
+			m_ProfileBatches.back().Location = location;
+		else
+			m_ProfileBatches.push_back({ m_CurrentPage, offset, location });
+	}
+#endif
+
 	void RenderCommandQueue::Execute()
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		ExecutionScope execution;
 
+#if LUX_ENABLE_PROFILING
+		const bool recordBatches = LUX_PROFILE_ZONE_ACTIVE;
+		std::optional<tracy::ScopedZone> batchZone;
+		size_t nextBatch = 0;
+#endif
 		uint64_t bytes = 0;
 		const uint32_t pageCount = m_CommandCount > 0 ? m_CurrentPage + 1 : 0;
 		for (uint32_t pageIndex = 0; pageIndex < pageCount; pageIndex++)
@@ -111,17 +127,35 @@ namespace Lux {
 			// Commands start at the first aligned header, which may not be the page's first byte.
 			cursor = reinterpret_cast<uint8_t*>(AlignAddress(reinterpret_cast<uintptr_t>(cursor), alignof(CommandHeader)));
 			uint8_t* const end = page.Data.get() + page.Used;
-			while (cursor < end)
+			auto replayUntil = [&](const uint8_t* limit)
 			{
-				const CommandHeader* command = reinterpret_cast<const CommandHeader*>(cursor);
-				command->Function(cursor + command->PayloadOffset);
-				cursor += command->NextOffset;
+				while (cursor < limit)
+				{
+					const CommandHeader* command = reinterpret_cast<const CommandHeader*>(cursor);
+					command->Function(cursor + command->PayloadOffset);
+					cursor += command->NextOffset;
+				}
+			};
+
+#if LUX_ENABLE_PROFILING
+			// A batch can span multiple pages. Split only at recorded offsets, never per command.
+			while (recordBatches && nextBatch < m_ProfileBatches.size() && m_ProfileBatches[nextBatch].PageIndex == pageIndex)
+			{
+				const ProfileBatch& batch = m_ProfileBatches[nextBatch++];
+				replayUntil(page.Data.get() + batch.Offset);
+				batchZone.emplace(batch.Location, 0);
 			}
+#endif
+			replayUntil(end);
 
 			bytes += page.Used;
 			page.Used = 0;
 		}
 
+#if LUX_ENABLE_PROFILING
+		batchZone.reset();
+		m_ProfileBatches.clear();
+#endif
 		m_LastCommandCount.store(m_CommandCount, std::memory_order_relaxed);
 		m_LastBytes.store(bytes, std::memory_order_relaxed);
 		m_LastPageCount.store(pageCount, std::memory_order_relaxed);

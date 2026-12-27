@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Debug/Profiler.h"
 #include "WaveformThumbnailer.h"
 
 #include "Panels/ThumbnailCache.h"
@@ -72,6 +73,7 @@ namespace Lux
 
 	void WaveformThumbnailer::OnUpdate(ThumbnailCache& cache)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("WaveformThumbnailer::OnUpdate");
 		if (m_Job)
 		{
 			if (m_Job->Done.load(std::memory_order_acquire))

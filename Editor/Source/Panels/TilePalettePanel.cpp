@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Debug/Profiler.h"
 #include "TilePalettePanel.h"
 
 #include "Lux/Asset/AssetManager.h"
@@ -63,6 +64,7 @@ namespace Lux
 
 	void TilePalettePanel::OnImGuiRender(bool& isOpen)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("TilePalettePanel::OnImGuiRender");
 		m_PanelOpen = isOpen;
 		if (!isOpen)
 		{

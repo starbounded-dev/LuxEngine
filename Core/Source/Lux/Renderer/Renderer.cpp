@@ -2102,6 +2102,16 @@ namespace Lux {
 		return s_Data->DefaultEnvironment ? s_Data->DefaultEnvironment : GetEmptyEnvironment();
 	}
 
+#if LUX_ENABLE_PROFILING
+	void Renderer::BeginProfileBatch(const tracy::SourceLocationData* location)
+	{
+		if (RenderCommandQueue::IsExecuting() || RenderThread::IsCurrentThreadRT())
+			return;
+		if (Application::IsMainThread() || SimulationThread::OwnsSubmission())
+			GetRenderCommandQueue().BeginProfileBatch(location);
+	}
+#endif
+
 	RenderCommandQueue& Renderer::GetRenderCommandQueue()
 	{
 		return *s_CommandQueue[s_RenderCommandQueueSubmissionIndex];

@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Debug/Profiler.h"
 #include "AnimationGraphDocument.h"
 
 #include "Lux/Animation/Animation.h"
@@ -249,6 +250,7 @@ namespace Lux
 
 	AssetHandle AnimationGraphDocument::Draw()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("AnimationGraphDocument::Draw");
 		const float font = ImGui::GetFontSize();
 		const auto split = ImGuiEx::PanelSplitWidths(ImGui::GetContentRegionAvail().x, 0.65f, font * 23.0f, font * 19.0f);
 		using ImGuiEx::PanelAction;

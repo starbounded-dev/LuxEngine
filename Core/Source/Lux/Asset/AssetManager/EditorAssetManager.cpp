@@ -198,6 +198,7 @@ namespace Lux
 
 	bool EditorAssetManager::ReloadData(AssetHandle assetHandle)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorAssetManager::ReloadData");
 		if (IsMemoryAsset(assetHandle))
 			return GetMemoryAsset(assetHandle) != nullptr;
 
@@ -316,6 +317,7 @@ namespace Lux
 
 	void EditorAssetManager::PollSourceFiles()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorAssetManager::PollSourceFiles");
 		const auto now = std::chrono::steady_clock::now();
 		if (now < m_NextSourceFilePoll)
 			return;
@@ -575,6 +577,7 @@ namespace Lux
 
 	void EditorAssetManager::SyncWithAssetThread()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorAssetManager::SyncWithAssetThread");
 		// Nothing is committed while the game update and render submission overlap; the next sync does it.
 		if (!m_AssetThread || SimulationThread::IsForked())
 			return;
@@ -997,6 +1000,7 @@ namespace Lux
 
 	void EditorAssetManager::LoadAssetRegistry()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorAssetManager::LoadAssetRegistry");
 		std::unique_lock lock(m_AssetRegistryMutex);
 		m_AssetRegistry.Clear();
 		lock.unlock();
@@ -1114,6 +1118,7 @@ namespace Lux
 
 	void EditorAssetManager::ReloadAssets()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorAssetManager::ReloadAssets");
 		std::filesystem::path assetDirectory = Project::GetActiveAssetDirectory();
 		if (!FileSystem::Exists(assetDirectory))
 			return;
@@ -1124,6 +1129,7 @@ namespace Lux
 
 	bool EditorAssetManager::WriteRegistryToFile()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("EditorAssetManager::WriteRegistryToFile");
 		std::scoped_lock writeLock(m_AssetRegistryWriteMutex);
 		if (!Project::GetActive())
 			return false;

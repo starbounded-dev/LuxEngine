@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Debug/Profiler.h"
 #include "BeamSearch.h"
 
 #include <algorithm>
@@ -149,6 +150,7 @@ namespace Lux
 
 	void BeamSearch::Run(BeamSearchOptions options, uint64_t generation)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("BeamSearch::Run");
 		LUX_PROFILE_THREAD("BeamSearch");
 		const auto stale = [&]() { return m_Generation.load(std::memory_order_acquire) != generation; };
 

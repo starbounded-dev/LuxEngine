@@ -4,6 +4,7 @@
 #pragma once
 
 #include "Lux/Core/Base.h"
+#include "Lux/Debug/Profiler.h"
 
 #include <atomic>
 #include <vector>
@@ -34,6 +35,9 @@ namespace Lux {
 		void* Allocate(RenderCommandFn func, uint32_t size, uint32_t alignment);
 
 		void Execute();
+#if LUX_ENABLE_PROFILING
+		void BeginProfileBatch(const tracy::SourceLocationData* location);
+#endif
 		// Execution context, including Single mode and shutdown drains on the main thread.
 		static bool IsExecuting();
 		bool IsEmpty() const { return m_CommandCount == 0; }
@@ -50,6 +54,15 @@ namespace Lux {
 
 		Page& AddPage(size_t minimumCapacity);
 	private:
+#if LUX_ENABLE_PROFILING
+		struct ProfileBatch
+		{
+			uint32_t PageIndex;
+			size_t Offset;
+			const tracy::SourceLocationData* Location;
+		};
+		std::vector<ProfileBatch> m_ProfileBatches;
+#endif
 		std::vector<Page> m_Pages;
 		uint32_t m_CurrentPage = 0;
 		uint32_t m_CommandCount = 0;

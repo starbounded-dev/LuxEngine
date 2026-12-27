@@ -234,6 +234,7 @@ namespace Lux
 	SceneAudioAcoustics::~SceneAudioAcoustics() = default;
 	bool SceneAudioAcoustics::Start(const AcousticMaterialSettings& materials, const AudioOcclusionSettings& settings)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("SceneAudioAcoustics::Start");
 		Clear();
 		m_Configured = m_Kernel.Configure(materials, settings);
 		if (m_Configured)
@@ -483,6 +484,7 @@ namespace Lux
 	}
 	void SceneAudioAcoustics::Update(Scene& scene, float timestep, Soundwave::Position listener)
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("SceneAudioAcoustics::Update");
 		if (!m_Configured)
 			return;
 		if (std::isfinite(timestep) && timestep >= 0)
@@ -504,6 +506,7 @@ namespace Lux
 	}
 	void SceneAudioAcoustics::Clear()
 	{
+		LUX_PROFILE_SCOPE_NOSTACK("SceneAudioAcoustics::Clear");
 		m_Kernel.Clear();
 		m_Kernel.SetReverbBackend(nullptr); // GPU buffers retire with the scene's acoustics
 		m_Data->Entries.clear();
