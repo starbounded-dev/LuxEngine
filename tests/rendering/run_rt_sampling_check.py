@@ -446,11 +446,11 @@ def check_nrd(config):
 
 
 def check_ray_reconstruction(config):
-    """#231: native Ray Reconstruction from real path trace guides, including motion."""
+    """#231: Ray Reconstruction from real path trace guides, including motion."""
     scene = "GI_GlossyArea"
     size = "961x541"
     base = "PathTracer=1,PathTracerBounces=3,Bloom=0,DOF=0"
-    rr = f"{base},PTRayReconstruction=1"
+    rr = f"{base},PTRayReconstruction=1,PTReconstructionMode=0"
     reconstructed = capture("dlss-rr", scene, rr, config, 240, size=size, perf_frames=40)
     log = read_log("dlss-rr", scene)
     path = ROOT / "bin/golden/rt-check-dlss-rr" / f"{scene}.perf.json"
@@ -477,6 +477,11 @@ def check_ray_reconstruction(config):
     motion_error = rmse(moved, reference)
     check(np.isfinite(moved).all() and motion_error < raw_error * 0.9,
           f"Ray Reconstruction preserves glossy detail after camera movement ({raw_error:.4f} -> {motion_error:.4f} RMSE)")
+    upscaled = capture("dlss-upscale", scene, f"{base},PTRayReconstruction=1,PTReconstructionMode=1", config, 240, size=size)
+    check_validation("dlss-upscale", scene)
+    upscale_error = rmse(upscaled, reference)
+    check("active at 641x361 -> 961x541" in read_log("dlss-upscale", scene) and upscale_error < raw_error * 0.9,
+          f"Ray Reconstruction upscales from the Quality trace size ({raw_error:.4f} -> {upscale_error:.4f} RMSE)")
 
 
 def rt_lines(tag, scene):

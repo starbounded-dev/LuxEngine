@@ -154,8 +154,8 @@ Six frames after a camera sway, RMSE against the settled image fell from 0.0061 
 0.0009. The denoised Cornell Box reduced RMSE against the path tracer from 0.0719 to
 0.0315 versus raster. The optional Windows library adds 4.95 MiB to the package.
 
-**DLSS Ray Reconstruction.** The Windows opt-in reconstructs one native-resolution
-path-traced sample per frame. Its guides come from the primary surface and the first
+**DLSS Ray Reconstruction.** The Windows opt-in reconstructs one path-traced sample per frame,
+upscaling it from 67%, 58% or 50% of the viewport if asked (the figures below are native resolution). Its guides come from the primary surface and the first
 reflected intersection, and it retains history under camera motion. At 961×541 on the
 RTX 4070 Ti, preset E took 1.445 ms. It reduced glossy-scene RMSE against the
 512-sample path tracer from 0.0977 to 0.0060, with 0.0066 six frames after camera

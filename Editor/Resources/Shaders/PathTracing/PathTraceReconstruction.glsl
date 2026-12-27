@@ -46,7 +46,7 @@ void main()
 	const vec2 jitter = vec2(uintBitsToFloat(u_Push.Counts.z), uintBitsToFloat(u_Push.Counts.w));
 	const vec2 uv = (vec2(pixel) + 0.5 + jitter) / vec2(size);
 	vec3 origin, direction;
-	GeneratePathTraceCameraRay(uv, size.y, origin, direction, g_InitialConeWidth, g_InitialConeAngle);
+	GeneratePathTraceCameraRay(uv, uint(u_Push.MediumCenter.w), origin, direction, g_InitialConeWidth, g_InitialConeAngle);
 
 	const vec3 radiance = FinishPathTraceSample(TracePath(origin, direction, u_Push.SizeFrameBounces.w));
 	const ivec2 p = ivec2(pixel);
