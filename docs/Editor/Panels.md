@@ -284,7 +284,8 @@ with every size run through `ImGuiEx::Fonts::GetScale()` so it follows the edito
 The engine's `LUX_PROFILE_*` zones and GPU passes drawn inside the editor, in the manner of the Tracy
 client: a frame-time strip, a per-thread timeline, a flame graph and a statistics table. The data
 comes from `Core/Source/Lux/Debug/ProfilerRecorder.{h,cpp}`, not from Tracy. It records only while
-the window is visible and not paused, and keeps a bounded history.
+the window is visible and not paused, and keeps a bounded history. **Open Tracy** launches the real
+Tracy program on the editor, offering to install it first (`Editor/Source/Tools/TracyViewer.{h,cpp}`).
 
 ---
 

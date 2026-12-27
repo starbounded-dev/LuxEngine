@@ -6,6 +6,9 @@
 #include "Lux/Editor/EditorPanel.h"
 #include "ProfilerTimelineView.h"
 
+#include <future>
+#include <string>
+
 namespace Lux {
 
 	// The engine's zones drawn inside the editor, so reading them needs no separate Tracy program.
@@ -18,7 +21,12 @@ namespace Lux {
 		void OnClose() override;
 
 	private:
+		// The toolbar button for the real Tracy program, and the offer to install it.
+		void OpenTracyButton();
+
 		ProfilerTimelineView m_View;
+		std::future<std::string> m_TracyInstall; // an error, or empty when it worked
+		std::string m_TracyError;
 	};
 
 }
