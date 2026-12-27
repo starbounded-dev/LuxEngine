@@ -13,6 +13,7 @@ The **Path Tracing** card of the Scene Renderer panel holds every ray-traced fea
 - **Target Samples** is where the image counts as finished.
 - **DLSS Ray Reconstruction** uses NVIDIA's network to clean and upscale the image, on an NVIDIA GPU, if the DLSS SDK is in this build. It replaces Fast Path Tracing while on.
 - **Reconstruction Resolution** sets what the path tracer traces at before upscaling: Native (100%), Quality (67%, the default), Balanced (58%) or Performance (50%). Leave **Render Scale** at 100% with it.
+- **DLSS 5** neural rendering is shown greyed out. NVIDIA has no public developer plugin for it yet, and lists RTX 50 Series GPUs only.
 
 ## Lights with many sources
 
