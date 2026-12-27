@@ -935,6 +935,7 @@ namespace Lux {
 		const float furnaceRadiance = m_Options.PathTracerFurnaceRadiance;
 		const uint32_t width = m_ViewportWidth;
 		const uint32_t height = m_ViewportHeight;
+		const uint32_t reconstructionSamples = std::clamp(m_Options.PathTracerReconstructionSamples, 1u, 16u);
 		const auto view = m_SceneData.SceneCamera.ViewMatrix;
 		const glm::mat4 projection = m_SceneData.SceneCamera.Camera.GetProjectionMatrix();
 		const bool wantsReconstruction = m_Options.PathTracerReconstruction && !paused && !raySort && !serPass && !restirDI &&
@@ -1121,7 +1122,7 @@ namespace Lux {
 					sample.Counts.z = std::bit_cast<uint32_t>(jitter.x);
 					sample.Counts.w = std::bit_cast<uint32_t>(jitter.y);
 					// Texture mips follow the output's pixels, not the traced ones.
-					sample.MediumCenter.w = static_cast<float>(height);
+					sample.MediumCenter.w = static_cast<float>(height | (reconstructionSamples << 16u));
 					const uint32_t traceWidth = reconstruction->Input->GetWidth();
 					const uint32_t traceHeight = reconstruction->Input->GetHeight();
 					sample.SizeFrameBounces.x = traceWidth;
