@@ -763,9 +763,9 @@ namespace Lux {
 				// Overlapping lightmap UVs make several surfaces share texels and light each other wrongly: say so.
 				if (overlappedTexels > 16 && overlappedTexels * 20 > coveredTexels)
 				{
-					LUX_CORE_WARN_TAG("Core", "[Lightmap] submesh {} of '{}' has overlapping lightmap UVs ({} of {} texels shared). Unwrap it with a non-overlapping second UV set (UV1), or turn on Auto-Unwrap Lightmap UVs and reimport the mesh; the bake used the first triangle at each texel.",
+					LUX_CORE_WARN_TAG("Core", "[Lightmap] submesh {} of '{}' has overlapping lightmap UVs ({} of {} texels shared). Unwrap it with a non-overlapping second UV set (UV1), or choose Generate Lightmap UVs in the Content Browser and rebake; skipping this submesh so it uses live lighting.",
 						instance.Submesh, std::filesystem::path(instance.Source->GetFilePath()).filename().string(), overlappedTexels, coveredTexels + overlappedTexels);
-					bake.Status = "overlapping UVs";
+					bake.Status = "skipping overlapping UVs";
 					if (m_Options.LightmapUnwrapReport)
 					{
 						// What an automatic unwrap of this submesh would give (xatlas): the report the mesh rewrite would be based on.
@@ -773,6 +773,14 @@ namespace Lux {
 						LUX_CORE_INFO_TAG("Core", "[Lightmap] unwrap of submesh {}: {} -> {} vertices, {} charts, {:.0f}% of a {}x{} atlas used, {} triangles", instance.Submesh,
 							instance.Source->GetSubmeshes()[instance.Submesh].VertexCount, unwrap.UV.size(), unwrap.ChartCount, unwrap.Utilization * 100.0f, unwrap.AtlasSize, unwrap.AtlasSize, unwrap.Indices.size() / 3);
 					}
+					// Omit the mapping as well as the texels. Otherwise the atlas can
+					// darken unrelated faces and contaminate the fast tracer's prediction.
+					for (uint32_t y = 0; y < instance.Side; ++y)
+					{
+						const size_t start = static_cast<size_t>(instance.Y + y) * size + instance.X;
+						std::fill_n(texels.data() + start, instance.Side, BakeTexel{ glm::vec4(0.0f), glm::vec4(0.0f) });
+					}
+					continue;
 				}
 				LightmapData::Entry entry;
 				entry.EntityID = instance.EntityID;
@@ -781,6 +789,9 @@ namespace Lux {
 				entry.Rect = glm::vec4(instance.Side * inv, instance.Side * inv, instance.X * inv, instance.Y * inv);
 				bake.Entries.push_back(entry);
 			}
+
+			if (bake.Entries.empty())
+				return fail("no usable lightmap UVs. Choose Generate Lightmap UVs in the Content Browser and rebake");
 
 			// GPU resources for this bake.
 			if (!m_RayTracingScene)

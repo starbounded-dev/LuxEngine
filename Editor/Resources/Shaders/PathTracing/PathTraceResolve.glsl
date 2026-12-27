@@ -22,7 +22,7 @@ layout(set = 1, binding = 220) uniform texture2D u_PTFReflectance;
 
 layout(push_constant) uniform PathTraceResolvePush
 {
-	uvec4 StepFirstLast; // x: distance between taps, y: first iteration, z: last iteration, w: faster filter
+	uvec4 StepFirstLast; // x: distance between taps, y: first iteration, z: last iteration, w: bit 0 faster filter, bits 8-19 trace grid
 } u_Push;
 
 // From here on the filter fades out; at the second count a pixel shows only its own samples.
@@ -49,6 +49,23 @@ void main()
 
 	const vec4 centre = texelFetch(u_PTFInput, pixel, 0);
 	const vec3 own = centre.rgb;
+	// Only one phase in each 4x4 block changed. Keep the previous first-pass
+	// result when none of its taps can reach that phase. Reprojection and
+	// resets send a zero grid and always rebuild every pixel.
+	const uint grid = u_Push.StepFirstLast.w;
+	if (first && bitfieldExtract(grid, 8, 4) == 4u && centre.a >= 4.0)
+	{
+		const ivec2 phase = ivec2(bitfieldExtract(grid, 12, 4), bitfieldExtract(grid, 16, 4));
+		const ivec2 distanceToPhase = abs(((pixel - phase + 2) & 3) - 2);
+		if (centre.a >= PTF_KEEP_EDGES)
+		{
+			// The radius-one square includes the four local luminance taps.
+			if (max(distanceToPhase.x, distanceToPhase.y) > 1)
+				return;
+		}
+		else if ((grid & 1u) != 0u && distanceToPhase.x + distanceToPhase.y > 2)
+			return;
+	}
 	vec3 result = own;
 	float samples = centre.a;
 	if (centre.a < PTF_FADE_END)
@@ -73,8 +90,8 @@ void main()
 		// The noise left in a mean falls with the square root of its sample count.
 		const float sigma = 6.0 * (ownLum + 0.02) / sqrt(max(centre.a, 1.0));
 		const int radius = first && centre.a < 4.0 ? 3 : (centre.a < PTF_FADE_START ? 2 : 1);
-		// The faster filter reads a diamond of 12 pixels instead of the first pass's 5x5, its most expensive part.
-		const bool sparse = first && radius == 2 && u_Push.StepFirstLast.w != 0u;
+		// The faster filter reads a diamond of 12 pixels instead of a square. The second pass uses four taps at radius one.
+		const bool sparse = (radius == 2 || (!first && radius == 1)) && (u_Push.StepFirstLast.w & 1u) != 0u;
 		vec3 sum = vec3(0.0);
 		float weightSum = 0.0;
 		// Limit an isolated bright neighbour before it spreads to an entire block.
