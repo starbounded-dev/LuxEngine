@@ -704,7 +704,7 @@ namespace Lux {
 		}
 
 		// ---- Path Tracing --------------------------------------------------------------------
-		if (CardHasMatch(query, "Path Tracing", { "Enable Path Tracer", "Path Tracing Quality", "Fast Path Tracing", "DLSS Ray Reconstruction", "Reconstruction Resolution", "DLSS 5 Neural Rendering", "Uniform Environment (furnace test)", "Diff vs Raster (heat map)", "Diff Scale", "Diff Peak (HDR)", "Max Bounces", "Target Samples", "Firefly Clamp", "Pause Accumulation", "Step Sample", "Reset Accumulation", "Use Lightmaps", "Bake Lightmaps", "Diff Lightmap", "Realtime GI", "GI Rays Per Probe", "Adaptive Probe Placement", "GI Bounces", "Diff Realtime GI", "Ray-Traced GI", "RTGI Bounces", "Diff RTGI", "Power Light Sampling", "Sample Emissive Meshes", "Multiple Importance Sampling", "Adaptive Threshold", "Sample Count Heat Map", "ReSTIR DI (biased)", "Ray Sorting (experimental, slower)", "Shader Execution Reordering", "RTGI History", "ReSTIR GI Reuse (biased)", "Radiance Cascades", "Cascade Levels", "Cascade Probe Spacing", "Cascade Range", "RTGI Denoiser", "NVIDIA NRD", "Half-Resolution RTGI", "Compact BLASes", "Refit Skinned BLASes", "Refit TLAS", "Lobes (clearcoat, sheen, anisotropy)", "Glass (refraction)", "Subsurface Scattering", "Fog Density", "Fog Albedo", "Fog Anisotropy", "Fog Radius", "Fog Center", "Ray-Traced Reflections", "Reflection Roughness Cutoff", "Reflection Rays", "Adaptive Reflection Rays", "Reflection Denoiser", "Reflections Replace Sky", "Ray-Traced Shadows", "RT Translucent Shadows", "RT Caustics", "Caustic Photons", "RT Area-Light Shadows", "Area Shadow Rays", "RT Contact Shadows", "Contact Shadow Distance", "RT Ambient Occlusion", "Ambient Occlusion Radius", "Ambient Occlusion Rays", "Shadow Light Radius", "Shadow Rays", "Debug View", "Probe Spacing" }))
+		if (CardHasMatch(query, "Path Tracing", { "Enable Path Tracer", "Path Tracing Quality", "Fast Path Tracing", "DLSS Ray Reconstruction", "Reconstruction Resolution", "Reconstruction Samples", "DLSS 5 Neural Rendering", "Uniform Environment (furnace test)", "Diff vs Raster (heat map)", "Diff Scale", "Diff Peak (HDR)", "Max Bounces", "Target Samples", "Firefly Clamp", "Pause Accumulation", "Step Sample", "Reset Accumulation", "Use Lightmaps", "Bake Lightmaps", "Diff Lightmap", "Realtime GI", "GI Rays Per Probe", "Adaptive Probe Placement", "GI Bounces", "Diff Realtime GI", "Ray-Traced GI", "RTGI Bounces", "Diff RTGI", "Power Light Sampling", "Sample Emissive Meshes", "Multiple Importance Sampling", "Adaptive Threshold", "Sample Count Heat Map", "ReSTIR DI (biased)", "Ray Sorting (experimental, slower)", "Shader Execution Reordering", "RTGI History", "ReSTIR GI Reuse (biased)", "Radiance Cascades", "Cascade Levels", "Cascade Probe Spacing", "Cascade Range", "RTGI Denoiser", "NVIDIA NRD", "Half-Resolution RTGI", "Compact BLASes", "Refit Skinned BLASes", "Refit TLAS", "Lobes (clearcoat, sheen, anisotropy)", "Glass (refraction)", "Subsurface Scattering", "Fog Density", "Fog Albedo", "Fog Anisotropy", "Fog Radius", "Fog Center", "Ray-Traced Reflections", "Reflection Roughness Cutoff", "Reflection Rays", "Adaptive Reflection Rays", "Reflection Denoiser", "Reflections Replace Sky", "Ray-Traced Shadows", "RT Translucent Shadows", "RT Caustics", "Caustic Photons", "RT Area-Light Shadows", "Area Shadow Rays", "RT Contact Shadows", "Contact Shadow Distance", "RT Ambient Occlusion", "Ambient Occlusion Radius", "Ambient Occlusion Rays", "Shadow Light Radius", "Shadow Rays", "Debug View", "Probe Spacing" }))
 		{
 			if (BeginSettingsCard("card_pathtracing", LUX_ICON_CUBE, "Path Tracing", m_CardPathTracing, searching))
 			{
@@ -866,6 +866,25 @@ namespace Lux {
 					bool enabled = false;
 					ImGuiEx::Property("DLSS 5 (unavailable)", enabled,
 						"DLSS 5 neural rendering is not in this engine: NVIDIA has no public developer plugin for it yet, and lists RTX 50 Series GPUs only.", false);
+					ImGui::EndDisabled();
+				}
+				if (match("Reconstruction Samples"))
+				{
+					ImGui::BeginDisabled(!SceneRenderer::HasRayReconstruction() || !options.PathTracerReconstruction);
+					const char* sampleNames[] = { "1", "2", "4", "8", "16" };
+					int level = 0;
+					while (level < 4 && (1u << level) < options.PathTracerReconstructionSamples)
+						++level;
+					if (ImGuiEx::PropertyDropdown("Reconstruction Samples", sampleNames, 5, &level,
+						"Light samples per traced pixel. More means less noise and flicker, and costs about that many times more tracing. For sharper edges, use Reconstruction Resolution: Native."))
+					{
+						options.PathTracerReconstructionSamples = 1u << level;
+						if (pathTracing)
+						{
+							pathTracing->ReconstructionSamples = options.PathTracerReconstructionSamples;
+							sceneSettingsChanged = true;
+						}
+					}
 					ImGui::EndDisabled();
 				}
 				if (sceneSettingsChanged)

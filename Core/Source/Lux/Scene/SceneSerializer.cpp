@@ -2423,6 +2423,7 @@ namespace Lux {
 			out << Yaml::Key << "TargetSamples" << Yaml::Value << settings.TargetSamples;
 			out << Yaml::Key << "RayReconstruction" << Yaml::Value << settings.RayReconstruction;
 			out << Yaml::Key << "ReconstructionMode" << Yaml::Value << settings.ReconstructionMode;
+			out << Yaml::Key << "ReconstructionSamples" << Yaml::Value << settings.ReconstructionSamples;
 			out << Yaml::Key << "FireflyClamp" << Yaml::Value << settings.FireflyClamp;
 			out << Yaml::Key << "Quality" << Yaml::Value << PathTraceQuality::Name(settings.Quality);
 			out << Yaml::EndMap;
@@ -2522,6 +2523,7 @@ namespace Lux {
 			pathTracing.TargetSamples = std::clamp(settings["TargetSamples"].as<uint32_t>(pathTracing.TargetSamples), 1u, 65536u);
 			pathTracing.RayReconstruction = settings["RayReconstruction"].as<bool>(pathTracing.RayReconstruction);
 			pathTracing.ReconstructionMode = std::min(settings["ReconstructionMode"].as<uint32_t>(pathTracing.ReconstructionMode), 3u);
+			pathTracing.ReconstructionSamples = std::clamp(settings["ReconstructionSamples"].as<uint32_t>(pathTracing.ReconstructionSamples), 1u, 16u);
 			const float fireflyClamp = settings["FireflyClamp"].as<float>(pathTracing.FireflyClamp);
 			if (std::isfinite(fireflyClamp))
 				pathTracing.FireflyClamp = std::clamp(fireflyClamp, 0.0f, 65504.0f);
@@ -3123,7 +3125,7 @@ namespace Lux {
 		// Switched-off state: an inactive entity and a disabled component must come back off.
 		childA.GetComponent<TagComponent>().Active = false;
 		childA.GetComponent<PointLightComponent>().Enabled = false;
-		src->GetPathTracingSettings() = { true, 7, 192, true, 128.0f, PathTraceQuality::k_Custom, 3 };
+		src->GetPathTracingSettings() = { true, 7, 192, true, 128.0f, PathTraceQuality::k_Custom, 3, 4 };
 		src->GetRayTracedGISettings() = { true, true, true };
 		// Every ray tracing field away from its default, inside its range.
 		SceneRayTracingSettings::ForEachField([&](const char*, auto member, float min, float max)

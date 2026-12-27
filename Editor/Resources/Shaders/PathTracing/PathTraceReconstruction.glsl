@@ -42,13 +42,24 @@ void main()
 		return;
 
 	const uint frame = u_Push.SizeFrameBounces.z;
+	// MediumCenter.w packs the output height (low 16 bits) and the light samples per pixel.
+	const uint packedOutput = uint(u_Push.MediumCenter.w);
+	const uint samples = max(packedOutput >> 16u, 1u);
 	g_Rng = PCG(pixel.x + PCG(pixel.y + PCG(frame * 9781u + 1u)));
 	const vec2 jitter = vec2(uintBitsToFloat(u_Push.Counts.z), uintBitsToFloat(u_Push.Counts.w));
 	const vec2 uv = (vec2(pixel) + 0.5 + jitter) / vec2(size);
 	vec3 origin, direction;
-	GeneratePathTraceCameraRay(uv, uint(u_Push.MediumCenter.w), origin, direction, g_InitialConeWidth, g_InitialConeAngle);
+	GeneratePathTraceCameraRay(uv, packedOutput & 0xFFFFu, origin, direction, g_InitialConeWidth, g_InitialConeAngle);
 
-	const vec3 radiance = FinishPathTraceSample(TracePath(origin, direction, u_Push.SizeFrameBounces.w));
+	// Every sample shares the camera ray, so the input still matches the guides and the jitter given to DLSS.
+	vec3 radiance = vec3(0.0);
+	for (uint i = 0u; i < samples; ++i)
+	{
+		g_ConeWidth = g_InitialConeWidth;
+		g_ConeAngle = g_InitialConeAngle;
+		radiance += FinishPathTraceSample(TracePath(origin, direction, u_Push.SizeFrameBounces.w));
+	}
+	radiance /= float(samples);
 	const ivec2 p = ivec2(pixel);
 	imageStore(o_PathTraceImage, p, vec4(min(radiance, vec3(65504.0)), 1.0));
 
