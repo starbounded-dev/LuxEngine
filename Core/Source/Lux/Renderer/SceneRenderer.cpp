@@ -4185,8 +4185,6 @@ namespace Lux {
 		// pass already wraps itself in a ScopedCPUProfile, this single chokepoint makes
 		// the entire render pipeline visible in a Tracy capture (no per-pass edits).
 		ProfileZone = {};
-		if (ProfilerRecorder::IsRecording())
-			RecorderZone.emplace(ProfilerRecorder::InternSite(name), LUX_PROFILE_ZONE_ACTIVE);
 		if (LUX_PROFILE_ZONE_ACTIVE)
 		{
 			const uint64_t srcloc = ___tracy_alloc_srcloc_name(

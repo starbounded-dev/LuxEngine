@@ -1035,11 +1035,6 @@ namespace Lux {
 				m_LastPipelineStatistics.store(statistics, std::memory_order_relaxed);
 		}
 
-#if LUX_ENABLE_PROFILING
-		if (ProfilerRecorder::IsRecording() && ProfilerCapture::RecordDetail() && !slot.Timers.empty())
-			SubmitProfilerZones(slot, timestamps, millisecondsPerTick);
-#endif
-
 		// A timer used more than once in the frame reports its total.
 		if (!slot.Timers.empty())
 		{
@@ -1066,36 +1061,6 @@ namespace Lux {
 
 		api.UnmapBuffer(*slot.Results);
 	}
-
-#if LUX_ENABLE_PROFILING
-	// The frame's GPU passes for the in-editor profiler, timed from the first of them.
-	void RenderCommandBuffer::SubmitProfilerZones(const QuerySlot& slot, const uint64_t* timestamps, double millisecondsPerTick) const
-	{
-		uint64_t first = UINT64_MAX;
-		for (const QueryTimer& timer : slot.Timers)
-			first = std::min(first, timestamps[timer.BeginTimestamp]);
-
-		const double nanosecondsPerTick = millisecondsPerTick * 1'000'000.0;
-		auto since = [&](uint32_t index) { return static_cast<uint64_t>(static_cast<double>(timestamps[index] - first) * nanosecondsPerTick); };
-
-		std::vector<ProfilerRecorder::Zone> zones;
-		zones.reserve(slot.Timers.size());
-		for (const QueryTimer& timer : slot.Timers)
-			zones.push_back({ ProfilerRecorder::InternSite(*timer.Name), since(timer.BeginTimestamp), since(timer.EndTimestamp) });
-
-		// Timers are stored as they end; a pass nests inside the ones that were open when it began.
-		std::sort(zones.begin(), zones.end(), [](const auto& a, const auto& b) { return a.Begin != b.Begin ? a.Begin < b.Begin : a.End > b.End; });
-		std::vector<uint64_t> open;
-		for (ProfilerRecorder::Zone& zone : zones)
-		{
-			while (!open.empty() && open.back() <= zone.Begin)
-				open.pop_back();
-			zone.Depth = static_cast<uint16_t>(open.size());
-			open.push_back(zone.End);
-		}
-		ProfilerRecorder::SubmitGpuZones(m_DebugName, std::move(zones));
-	}
-#endif
 
 	void RenderCommandBuffer::RT_BeginTimerQuery(std::string_view name)
 	{
@@ -1173,7 +1138,7 @@ namespace Lux {
 		QuerySlot& slot = *m_ActiveQuerySlot;
 		const uint32_t end = slot.TimestampCount++;
 		RHIDevice::API().CmdEndQuery(*m_NRICommandBuffer, *slot.Timestamps, end);
-		slot.Timers.push_back({ &entry->second, &entry->first, begin, end });
+		slot.Timers.push_back({ &entry->second, begin, end });
 	}
 
 	float RenderCommandBuffer::GetTimerQueryTime(std::string_view name) const

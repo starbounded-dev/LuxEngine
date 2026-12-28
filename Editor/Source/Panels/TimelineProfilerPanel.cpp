@@ -7,7 +7,10 @@
 #include "../Tools/TracyViewer.h"
 
 #include "Lux/Core/Application.h"
+#include "Lux/Editor/FontAwesome.h"
 #include "Lux/ImGui/PanelControls.h"
+
+#include "Lux/Utilities/FileSystem.h"
 
 #include <imgui/imgui.h>
 
@@ -15,6 +18,8 @@ namespace Lux {
 
 #if LUX_ENABLE_PROFILING
 	namespace {
+
+		enum Action { kRecord = 1, kOpen, kSave, kClear, kTracy };
 
 		// The same setting as Application Settings > Tracy Profiler: both profilers record the same frames.
 		void DetailedFramesCombo()
@@ -43,48 +48,124 @@ namespace Lux {
 	}
 #endif
 
+	const char* TimelineProfilerPanel::GetWindowName() const
+	{
+		return LUX_ICON_AREA_CHART "  Timeline Profiler";
+	}
+
 	void TimelineProfilerPanel::OnImGuiRender(bool& isOpen)
 	{
 		ImGuiEx::SetNextPanelSize(900.0f, 500.0f);
 		const bool visible = ImGui::Begin(GetWindowName(), &isOpen);
-		ProfilerRecorder::SetRecording(visible && isOpen && !m_View.IsPaused());
+#if LUX_ENABLE_PROFILING
+		// Also while hidden: a recording goes on behind another tab.
+		m_Session.Update();
 		if (visible)
 		{
-#if LUX_ENABLE_PROFILING
-			m_View.Draw([this]()
+			Toolbar();
+			TracyInstall();
+
+			const std::string& error = m_Error.empty() ? m_Session.Error() : m_Error;
+			if (!error.empty())
+				ImGuiEx::PanelMessage("Profiler", error.c_str(), true);
+
+			const auto state = m_Session.GetState();
+			if (m_Session.HasFrames())
+				m_View.Draw(m_Session);
+			else if (state == TracySession::State::Connecting || state == TracySession::State::Recording)
+				ImGuiEx::PanelEmptyState("##profiler_waiting", "Waiting for frames", "Connecting to the editor's Tracy client.");
+			else if (state == TracySession::State::Opening)
+				ImGuiEx::PanelEmptyState("##profiler_opening", "Opening capture", m_Session.Source().c_str());
+			else
 			{
-				DetailedFramesCombo();
-				ImGui::SameLine();
-				OpenTracyButton();
-			});
-#else
-			ImGui::TextDisabled("This build was made without profiling (--no-tracy).");
-#endif
+				const ImGuiEx::PanelAction actions[] = {
+					{ .ID = kRecord, .Label = "Record", .Icon = LUX_ICON_CIRCLE, .Primary = true },
+					{ .ID = kOpen, .Label = "Open capture", .Icon = LUX_ICON_FOLDER_OPEN },
+				};
+				const int action = ImGuiEx::PanelEmptyState("##profiler_empty", "No capture",
+					"Record what the editor and a running scene do, or open a .tracy file.", actions);
+				if (action == kRecord)
+					m_Session.Record();
+				else if (action == kOpen)
+				{
+					if (const auto path = FileSystem::OpenFileDialog({ { "Tracy capture", "tracy" } }); !path.empty())
+						m_Session.Open(path);
+				}
+			}
 		}
+#else
+		if (visible)
+			ImGuiEx::PanelEmptyState("##profiler_disabled", "No profiling", "This build was made without profiling (--no-tracy).");
+#endif
 		ImGui::End();
 	}
 
 #if LUX_ENABLE_PROFILING
-	void TimelineProfilerPanel::OpenTracyButton()
+	void TimelineProfilerPanel::Toolbar()
 	{
-		const bool installing = m_TracyInstall.valid();
-		if (installing && m_TracyInstall.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+		const auto state = m_Session.GetState();
+		const bool recording = state == TracySession::State::Connecting || state == TracySession::State::Recording;
+		const bool busy = state == TracySession::State::Stopping || state == TracySession::State::Opening;
+		const ImGuiEx::PanelAction actions[] = {
+			{ .ID = kRecord, .Label = recording ? "Stop" : "Record", .Icon = recording ? LUX_ICON_STOP : LUX_ICON_CIRCLE,
+				.Enabled = !busy, .Selected = recording, .Primary = true },
+			{ .ID = kOpen, .Label = "Open", .Icon = LUX_ICON_FOLDER_OPEN, .Enabled = !busy && !recording },
+			{ .ID = kSave, .Label = "Save", .Icon = LUX_ICON_FLOPPY_O, .Enabled = state == TracySession::State::Stopped },
+			{ .ID = kClear, .Label = "Clear", .Icon = LUX_ICON_TRASH, .Enabled = !busy && state != TracySession::State::Empty },
+			{ .ID = kTracy, .Label = m_TracyInstall.valid() ? "Installing Tracy..." : "Open Tracy", .Icon = LUX_ICON_EXTERNAL_LINK,
+				.Enabled = !m_TracyInstall.valid() },
+		};
+		const int action = ImGuiEx::PanelActionBar("##profiler_actions", actions, true);
+		if (action > 0)
+			m_Error.clear();
+		switch (action)
 		{
-			m_TracyError = m_TracyInstall.get();
-			if (m_TracyError.empty())
-				m_TracyError = TracyViewer::Launch(TracyViewer::Find());
+			case kRecord:
+				if (recording)
+					m_Session.Stop();
+				else
+					m_Session.Record();
+				break;
+			case kOpen:
+				if (const auto path = FileSystem::OpenFileDialog({ { "Tracy capture", "tracy" } }); !path.empty())
+					m_Session.Open(path);
+				break;
+			case kSave:
+				if (const auto path = FileSystem::SaveFileDialog({ { "Tracy capture", "tracy" } }); !path.empty())
+					m_Error = m_Session.Save(path);
+				break;
+			case kClear:
+				m_Session.Clear();
+				break;
+			case kTracy:
+				OpenTracy();
+				break;
+			default:
+				break;
 		}
+		ImGui::SameLine();
+		DetailedFramesCombo();
+	}
 
-		ImGui::BeginDisabled(m_TracyInstall.valid());
-		const bool clicked = ImGui::Button(m_TracyInstall.valid() ? "Installing Tracy..." : "Open Tracy");
-		ImGui::EndDisabled();
-		if (clicked)
+	void TimelineProfilerPanel::OpenTracy()
+	{
+		if (const auto executable = TracyViewer::Find(); !executable.empty())
 		{
-			m_TracyError.clear();
-			if (const auto executable = TracyViewer::Find(); !executable.empty())
-				m_TracyError = TracyViewer::Launch(executable);
-			else
-				ImGui::OpenPopup("Install Tracy");
+			// Tracy serves one viewer at a time: hand it over, keeping what was recorded here.
+			m_Session.Stop();
+			m_Error = TracyViewer::Launch(executable);
+		}
+		else
+			ImGui::OpenPopup("Install Tracy");
+	}
+
+	void TimelineProfilerPanel::TracyInstall()
+	{
+		if (m_TracyInstall.valid() && m_TracyInstall.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+		{
+			m_Error = m_TracyInstall.get();
+			if (m_Error.empty())
+				OpenTracy();
 		}
 
 		if (ImGui::BeginPopupModal("Install Tracy", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
@@ -114,18 +195,12 @@ namespace Lux {
 				ImGui::CloseCurrentPopup();
 			ImGui::EndPopup();
 		}
-
-		if (!m_TracyError.empty())
-		{
-			ImGui::SameLine();
-			ImGui::TextColored(ImVec4(0.9f, 0.4f, 0.4f, 1.0f), "%s", m_TracyError.c_str());
-		}
 	}
 #endif
 
 	void TimelineProfilerPanel::OnClose()
 	{
-		ProfilerRecorder::SetRecording(false);
+		m_Session.Stop();
 	}
 
 }

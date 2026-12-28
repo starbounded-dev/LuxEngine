@@ -77,3 +77,43 @@ project "Tracy"
 			"TRACY_ENABLE",
 			"TRACY_ON_DEMAND"
 		}
+
+-- The receiving half of Tracy, linked into the editor only (Editor/Source/Tools/TracySession.cpp).
+-- It shares the sockets and LZ4 already in the client library above.
+project "TracyServer"
+	kind "StaticLib"
+	language "C++"
+	cppdialect "C++20"
+	staticruntime "Off"
+
+	targetdir ("bin/" .. outputdir .. "/%{prj.name}")
+	objdir ("bin-int/" .. outputdir .. "/%{prj.name}")
+
+	files
+	{
+		"tracy/server/**.hpp",
+		"tracy/server/**.cpp",
+		"stubs/*.h",
+	}
+
+	includedirs { "stubs", "tracy/public/", "tracy/server", "../zstd/zstd/lib" }
+
+	-- Changes the layout of Worker, so whoever includes its header defines it too (Editor/premake5.lua).
+	defines { "TRACY_NO_STATISTICS" }
+
+	filter "system:windows"
+		systemversion "latest"
+		defines { "NOMINMAX", "_CRT_SECURE_NO_WARNINGS" }
+		buildoptions { "/bigobj" }
+
+	filter "configurations:Debug or configurations:Debug-AS"
+		runtime "Debug"
+		symbols "On"
+
+	filter "configurations:Release"
+		runtime "Release"
+		optimize "On"
+
+	filter "configurations:Dist"
+		runtime "Release"
+		optimize "Full"

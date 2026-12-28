@@ -3,38 +3,37 @@
 
 #pragma once
 
-#include "Lux/Debug/ProfilerAnalysis.h"
+#include "../Tools/TracySession.h"
 
-#include <functional>
 #include <optional>
 #include <string>
 
 namespace Lux {
 
-	// Draws what ProfilerRecorder holds, the way the Tracy client does: a strip of frame times, a
-	// zoomable timeline of one frame, a flame graph and a statistics table. Needs only Dear ImGui.
+	// Draws the capture a TracySession holds, the way the Tracy client does: a strip of frame times, a
+	// zoomable timeline of one frame, a flame graph and a statistics table.
 	class ProfilerTimelineView
 	{
 	public:
-		// Draws into the current window. `toolbarExtra` is appended to the toolbar row.
-		void Draw(const std::function<void()>& toolbarExtra = {});
-		bool IsPaused() const { return m_Paused; }
+		// Draws into the current window. The session must have frames.
+		void Draw(const TracySession& session);
 
 	private:
 		enum class Range { SelectedFrame, RecentFrames, AllFrames };
 
-		void Toolbar(const std::function<void()>& toolbarExtra);
-		void FrameStrip(const ProfilerRecorder::History& history);
-		void Timeline(const ProfilerRecorder::History& history);
-		void FlameGraph(const ProfilerRecorder::History& history);
-		void Statistics(const ProfilerRecorder::History& history);
-		void UpdateShownFrame(const ProfilerRecorder::History& history);
+		void Header(const TracySession& session);
+		void FrameStrip(const TracySession& session);
+		void Timeline(const TracySession& session);
+		void FlameGraph(const TracySession& session);
+		void Statistics(const TracySession& session);
+		void UpdateShownFrame(const TracySession& session);
 		void RangeCombo();
-		void UpdateSummary(const ProfilerRecorder::History& history);
+		void UpdateSummary(const TracySession& session);
 
-		bool m_Paused = false;
-		std::optional<uint64_t> m_SelectedFrame; // Frame::Index; empty follows the newest
-		ProfilerRecorder::Frame m_Shown;          // a copy, so trimming cannot pull it away
+		std::optional<size_t> m_SelectedFrame; // empty follows the newest
+		ProfilerData::Frame m_Shown;
+		uint32_t m_Generation = 0; // the capture m_Shown came from
+		float m_StripStart = 0.0f; // first frame drawn in the strip, when not following
 		double m_NextRefresh = 0.0;
 
 		// Timeline view, in nanoseconds from the shown frame's start.

@@ -43,3 +43,6 @@
 	path = Core/vendor/NRD
 	url = https://github.com/sheazywi/NRD
 	branch = lux
+[submodule "Core/vendor/zstd/zstd"]
+	path = Core/vendor/zstd/zstd
+	url = https://github.com/facebook/zstd

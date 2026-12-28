@@ -6,7 +6,8 @@ project "Editor"
 	targetdir ("../bin/" .. outputdir .. "/%{prj.name}")
 	objdir ("../bin-int/" .. outputdir .. "/%{prj.name}")
 
-	links { "Core" }
+	-- TracyServer before Core: it uses the Tracy client that Core links.
+	links { "TracyServer", "zstd", "Core" }
 	StageNrdSdk()
 	StageDlssSdk()
 
@@ -15,7 +16,8 @@ project "Editor"
 		dependson { "Lux-Watchdog" }
 	end
 
-	defines { "GLM_FORCE_DEPTH_ZERO_TO_ONE", }
+	-- TRACY_NO_STATISTICS matches the TracyServer library (Core/vendor/tracy/premake5.lua).
+	defines { "GLM_FORCE_DEPTH_ZERO_TO_ONE", "TRACY_NO_STATISTICS" }
 
 	if _OPTIONS["discord"] then
 		defines { "LUX_ENABLE_DISCORD" }
@@ -39,7 +41,11 @@ project "Editor"
 		"Source/",
 
 		"../Core/Source/",
-		"../Core/vendor/"
+		"../Core/vendor/",
+
+		-- The timeline profiler reads captures with Tracy's own server code (Tools/TracySession.cpp).
+		"../Core/vendor/tracy/tracy/server",
+		"../Core/vendor/zstd/zstd/lib"
 	}
 
 	-- EditorLayer.cpp has outgrown MSVC's default object-file section limit in Debug (error C1128).

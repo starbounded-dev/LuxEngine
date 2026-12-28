@@ -4,6 +4,9 @@
 #include "lpch.h"
 #include "ProfilerTimelineView.h"
 
+#include "Lux/Editor/FontAwesome.h"
+#include "Lux/ImGui/Colors.h"
+
 #include <imgui/imgui.h>
 
 #include <algorithm>
@@ -14,15 +17,15 @@
 
 namespace Lux {
 
-	using ProfilerRecorder::Frame;
-	using ProfilerRecorder::History;
-	using ProfilerRecorder::Zone;
-	using ProfilerRecorder::ZoneSite;
+	using ProfilerData::Frame;
+	using ProfilerData::Zone;
+	using ProfilerData::ZoneSite;
 
 	namespace {
 
 		constexpr double kMilliseconds = 1.0 / 1'000'000.0;
 		constexpr size_t kRecentFrames = 60;
+		constexpr size_t kMaxSummaryFrames = 600;
 
 		void Duration(char (&out)[32], double nanoseconds)
 		{
@@ -68,101 +71,123 @@ namespace Lux {
 				ImGui::TextDisabled("%s:%u", site->File, site->Line);
 		}
 
-		const Frame* FindFrame(const History& history, uint64_t index)
-		{
-			const auto found = std::lower_bound(history.Frames.begin(), history.Frames.end(), index,
-				[](const Frame& frame, uint64_t value) { return frame.Index < value; });
-			return found != history.Frames.end() && found->Index == index ? &*found : nullptr;
-		}
-
 	}
 
-	void ProfilerTimelineView::Draw(const std::function<void()>& toolbarExtra)
+	void ProfilerTimelineView::Draw(const TracySession& session)
 	{
-		const History& history = ProfilerRecorder::GetHistory();
-		UpdateShownFrame(history);
-		Toolbar(toolbarExtra);
-		if (history.Frames.empty())
+		if (m_Generation != session.Generation())
 		{
-			ImGui::TextDisabled("Waiting for frames...");
-			return;
+			m_Generation = session.Generation();
+			m_SelectedFrame.reset();
+			m_Shown = {};
+			m_Summary = {};
+			m_SummaryKey = 0;
+			m_NextRefresh = 0.0;
+			m_ViewStart = m_ViewSpan = 0.0;
+			m_StripStart = 0.0f;
 		}
-		FrameStrip(history);
+		// A capture that is over is looked at one frame at a time: start on the last one with zones.
+		const auto& frames = session.Frames();
+		if (!m_SelectedFrame && session.GetState() == TracySession::State::Stopped)
+		{
+			for (size_t i = frames.size(); i-- > 0;)
+			{
+				if (frames[i].Detailed)
+				{
+					m_SelectedFrame = i;
+					m_StripStart = static_cast<float>(frames.size()); // the strip clamps it to its end
+					break;
+				}
+			}
+		}
+
+		UpdateShownFrame(session);
+		Header(session);
+		FrameStrip(session);
 
 		if (ImGui::BeginTabBar("##profiler_views"))
 		{
 			if (ImGui::BeginTabItem("Timeline"))
 			{
-				Timeline(history);
+				Timeline(session);
 				ImGui::EndTabItem();
 			}
 			if (ImGui::BeginTabItem("Flame Graph"))
 			{
-				FlameGraph(history);
+				FlameGraph(session);
 				ImGui::EndTabItem();
 			}
 			if (ImGui::BeginTabItem("Statistics"))
 			{
-				Statistics(history);
+				Statistics(session);
 				ImGui::EndTabItem();
 			}
 			ImGui::EndTabBar();
 		}
 	}
 
-	void ProfilerTimelineView::UpdateShownFrame(const History& history)
+	void ProfilerTimelineView::UpdateShownFrame(const TracySession& session)
 	{
 		if (m_SelectedFrame)
 		{
-			if (m_Shown.Index != *m_SelectedFrame)
-			{
-				if (const Frame* frame = FindFrame(history, *m_SelectedFrame))
-					m_Shown = *frame;
-			}
+			if (!m_Shown.End || m_Shown.Index != *m_SelectedFrame)
+				m_Shown = session.Load(*m_SelectedFrame);
 			return;
 		}
 
 		// Following: a few times a second, or the picture changes too fast to read.
 		if (ImGui::GetTime() < m_NextRefresh)
 			return;
-		for (auto it = history.Frames.rbegin(); it != history.Frames.rend(); ++it)
+		const auto& frames = session.Frames();
+		for (size_t i = frames.size(); i-- > 0;)
 		{
-			if (!it->Detailed)
+			if (!frames[i].Detailed)
 				continue;
-			m_Shown = *it;
+			m_Shown = session.Load(i);
 			m_NextRefresh = ImGui::GetTime() + 0.25;
 			break;
 		}
 	}
 
-	void ProfilerTimelineView::Toolbar(const std::function<void()>& toolbarExtra)
+	void ProfilerTimelineView::Header(const TracySession& session)
 	{
-		if (ImGui::Button(m_Paused ? "Record" : "Pause"))
+		// The same label and value chips as the Profiler panel.
+		const auto chip = [](const char* label, const char* value)
 		{
-			m_Paused = !m_Paused;
-			if (!m_Paused)
-				m_SelectedFrame.reset();
-			else if (m_Shown.End)
-				m_SelectedFrame = m_Shown.Index;
-		}
-		ImGui::SameLine();
-		if (ImGui::Button("Fit"))
-			m_ViewStart = m_ViewSpan = 0.0;
-		if (m_Shown.End)
+			ImGui::TableNextColumn();
+			ImGui::TextDisabled("%s", label);
+			ImGui::SameLine();
+			ImGui::TextUnformatted(value);
+		};
+
+		if (ImGui::BeginTable("##profiler_header", 4, ImGuiTableFlags_SizingStretchProp))
 		{
+			char value[64];
+			chip("Source", session.Source().c_str());
+			std::snprintf(value, sizeof(value), "%zu", session.Frames().size());
+			chip("Frames", value);
 			const double frameMs = static_cast<double>(m_Shown.End - m_Shown.Begin) * kMilliseconds;
-			ImGui::SameLine();
-			ImGui::AlignTextToFramePadding();
-			ImGui::Text("Frame %llu  %.2f ms  (%.0f fps)", static_cast<unsigned long long>(m_Shown.Index), frameMs, frameMs > 0.0 ? 1000.0 / frameMs : 0.0);
+			if (m_Shown.End)
+				std::snprintf(value, sizeof(value), "%llu  %.2f ms", static_cast<unsigned long long>(m_Shown.Index), frameMs);
+			else
+				std::snprintf(value, sizeof(value), "-");
+			chip("Shown", value);
+			std::snprintf(value, sizeof(value), "%.0f", frameMs > 0.0 ? 1000.0 / frameMs : 0.0);
+			chip("FPS", value);
+			ImGui::EndTable();
 		}
-		if (toolbarExtra)
+
+		if (ImGui::Button(LUX_ICON_ARROWS_H "  Fit"))
+			m_ViewStart = m_ViewSpan = 0.0;
+		if (m_SelectedFrame && session.GetState() == TracySession::State::Recording)
 		{
 			ImGui::SameLine();
-			toolbarExtra();
+			if (ImGui::Button(LUX_ICON_FAST_FORWARD "  Follow newest"))
+				m_SelectedFrame.reset();
 		}
 	}
 
-	void ProfilerTimelineView::FrameStrip(const History& history)
+	void ProfilerTimelineView::FrameStrip(const TracySession& session)
 	{
 		const float width = ImGui::GetContentRegionAvail().x;
 		const float height = ImGui::GetTextLineHeight() * 3.0f;
@@ -173,22 +198,33 @@ namespace Lux {
 		const ImVec2 origin = ImGui::GetCursorScreenPos();
 		ImGui::InvisibleButton("##frames", ImVec2(width, height));
 		ImDrawList* draw = ImGui::GetWindowDrawList();
-		draw->AddRectFilled(origin, ImVec2(origin.x + width, origin.y + height), ImGui::GetColorU32(ImGuiCol_FrameBg));
+		draw->AddRectFilled(origin, ImVec2(origin.x + width, origin.y + height), Colors::Theme::backgroundDark, 3.0f);
 
-		const size_t count = std::min(history.Frames.size(), static_cast<size_t>(width / barWidth));
-		const size_t first = history.Frames.size() - count;
+		// The newest frames while following; otherwise the wheel scrolls through the whole capture.
+		const auto& frames = session.Frames();
+		const size_t count = std::min(frames.size(), static_cast<size_t>(width / barWidth));
+		const size_t last = frames.size() - count;
+		if (!m_SelectedFrame)
+			m_StripStart = static_cast<float>(last);
+		if (ImGui::IsItemHovered())
+		{
+			ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);
+			m_StripStart -= ImGui::GetIO().MouseWheel * static_cast<float>(count) / 8.0f;
+		}
+		m_StripStart = std::clamp(m_StripStart, 0.0f, static_cast<float>(last));
+		const auto first = static_cast<size_t>(m_StripStart);
 
 		uint64_t longest = 1;
-		for (size_t i = first; i < history.Frames.size(); i++)
-			longest = std::max(longest, history.Frames[i].End - history.Frames[i].Begin);
+		for (size_t i = first; i < first + count; i++)
+			longest = std::max(longest, frames[i].End - frames[i].Begin);
 
 		for (size_t i = 0; i < count; i++)
 		{
-			const Frame& frame = history.Frames[first + i];
+			const TracySession::FrameInfo& frame = frames[first + i];
 			const float bar = std::max(1.0f, height * static_cast<float>(frame.End - frame.Begin) / static_cast<float>(longest));
 			const float x = origin.x + static_cast<float>(i) * barWidth;
-			const bool selected = m_Shown.End && frame.Index == m_Shown.Index;
-			const ImU32 color = selected ? IM_COL32_WHITE : ImGui::GetColorU32(frame.Detailed ? ImGuiCol_PlotHistogram : ImGuiCol_TextDisabled);
+			const bool selected = m_Shown.End && first + i == m_Shown.Index;
+			const ImU32 color = selected ? Colors::Theme::textBrighter : frame.Detailed ? Colors::Theme::selectionMuted : Colors::Theme::textDarker;
 			draw->AddRectFilled(ImVec2(x, origin.y + height - bar), ImVec2(x + barWidth - 1.0f, origin.y + height), color);
 		}
 
@@ -206,12 +242,12 @@ namespace Lux {
 		// At hundreds of frames a second most frames are timing only, so land on a recorded neighbour,
 		// unless this one is a spike that the neighbour would hide.
 		size_t target = clicked;
-		const uint64_t length = history.Frames[clicked].End - history.Frames[clicked].Begin;
+		const uint64_t length = frames[clicked].End - frames[clicked].Begin;
 		for (size_t distance = 0; distance <= 10; distance++)
 		{
 			const auto usable = [&](size_t i)
 			{
-				return i < history.Frames.size() && history.Frames[i].Detailed && (history.Frames[i].End - history.Frames[i].Begin) * 3 / 2 >= length;
+				return i < frames.size() && frames[i].Detailed && (frames[i].End - frames[i].Begin) * 3 / 2 >= length;
 			};
 			if (usable(clicked - distance))
 				target = clicked - distance;
@@ -221,18 +257,17 @@ namespace Lux {
 				continue;
 			break;
 		}
-		const Frame& frame = history.Frames[target];
-		ImGui::SetTooltip("Frame %llu: %.2f ms%s", static_cast<unsigned long long>(frame.Index),
+		const TracySession::FrameInfo& frame = frames[target];
+		ImGui::SetTooltip("Frame %zu: %.2f ms%s", target,
 			static_cast<double>(frame.End - frame.Begin) * kMilliseconds, frame.Detailed ? "" : " (timing only)");
 		if (ImGui::IsMouseDown(ImGuiMouseButton_Left))
 		{
-			m_Paused = true;
-			m_SelectedFrame = frame.Index;
-			m_Shown = frame;
+			m_SelectedFrame = target;
+			m_Shown = session.Load(target);
 		}
 	}
 
-	void ProfilerTimelineView::Timeline(const History& history)
+	void ProfilerTimelineView::Timeline(const TracySession& session)
 	{
 		if (!m_Shown.End)
 			return;
@@ -345,9 +380,9 @@ namespace Lux {
 			}
 		};
 
-		lanes(m_Shown.Zones, history.Threads, "", m_Shown.Begin);
+		lanes(m_Shown.Zones, session.Threads(), "", m_Shown.Begin);
 		// The GPU clock is its own, so its passes are placed at the start of the frame.
-		lanes(m_Shown.GpuZones, history.GpuLanes, "GPU: ", 0);
+		lanes(m_Shown.GpuZones, session.GpuLanes(), "GPU: ", 0);
 
 		if (hovered && ImGui::BeginTooltip())
 		{
@@ -362,43 +397,47 @@ namespace Lux {
 
 	void ProfilerTimelineView::RangeCombo()
 	{
-		static const char* s_Ranges[] = { "Selected frame", "Last 60 recorded frames", "All recorded frames" };
+		static const char* s_Ranges[] = { "Selected frame", "Last 60 recorded frames", "Last 600 recorded frames" };
 		int range = static_cast<int>(m_Range);
 		ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14.0f);
 		if (ImGui::Combo("##range", &range, s_Ranges, 3))
 			m_Range = static_cast<Range>(range);
 	}
 
-	void ProfilerTimelineView::UpdateSummary(const History& history)
+	void ProfilerTimelineView::UpdateSummary(const TracySession& session)
 	{
-		const uint64_t newest = history.Frames.empty() ? 0 : history.Frames.back().Index;
-		const uint64_t subject = m_Range == Range::SelectedFrame ? m_Shown.Index : newest;
+		const bool live = session.GetState() == TracySession::State::Recording;
+		const uint64_t subject = m_Range == Range::SelectedFrame ? m_Shown.Index : session.Frames().size();
 		const uint64_t key = (subject << 2 | static_cast<uint64_t>(m_Range)) + 1;
-		if (key == m_SummaryKey || (!m_Paused && ImGui::GetTime() < m_NextSummary))
+		if (key == m_SummaryKey || (live && !m_SelectedFrame && ImGui::GetTime() < m_NextSummary))
 			return;
 		m_SummaryKey = key;
-		// Going through everything takes milliseconds, which would show in what is being measured.
+		// Going through many frames takes milliseconds, which would show in what is being measured.
 		m_NextSummary = ImGui::GetTime() + (m_Range == Range::AllFrames ? 2.0 : 0.5);
 
+		std::vector<Frame> loaded;
+		if (m_Range != Range::SelectedFrame)
+		{
+			const size_t limit = m_Range == Range::RecentFrames ? kRecentFrames : kMaxSummaryFrames;
+			loaded.reserve(limit);
+			for (size_t i = session.Frames().size(); i-- > 0 && loaded.size() < limit;)
+			{
+				if (session.Frames()[i].Detailed)
+					loaded.push_back(session.Load(i));
+			}
+		}
 		std::vector<const Frame*> frames;
 		if (m_Range == Range::SelectedFrame)
 			frames.push_back(&m_Shown);
-		else
-		{
-			const size_t limit = m_Range == Range::RecentFrames ? kRecentFrames : ProfilerRecorder::MaxFrames;
-			for (auto it = history.Frames.rbegin(); it != history.Frames.rend() && frames.size() < limit; ++it)
-			{
-				if (it->Detailed)
-					frames.push_back(&*it);
-			}
-		}
+		for (const Frame& frame : loaded)
+			frames.push_back(&frame);
 		m_Summary = ProfilerAnalysis::Summarize(frames);
 	}
 
-	void ProfilerTimelineView::FlameGraph(const History& history)
+	void ProfilerTimelineView::FlameGraph(const TracySession& session)
 	{
 		RangeCombo();
-		UpdateSummary(history);
+		UpdateSummary(session);
 		if (!ImGui::BeginChild("##flame"))
 		{
 			ImGui::EndChild();
@@ -418,7 +457,7 @@ namespace Lux {
 			const ProfilerAnalysis::FlameNode& lane = nodes[laneIndex];
 			if (!lane.Total)
 				continue;
-			ImGui::TextUnformatted(lane.Lane < history.Threads.size() ? history.Threads[lane.Lane].c_str() : "Thread");
+			ImGui::TextUnformatted(lane.Lane < session.Threads().size() ? session.Threads()[lane.Lane].c_str() : "Thread");
 
 			const ImVec2 origin = ImGui::GetCursorScreenPos();
 			uint32_t deepest = 0;
@@ -460,7 +499,7 @@ namespace Lux {
 		ImGui::EndChild();
 	}
 
-	void ProfilerTimelineView::Statistics(const History& history)
+	void ProfilerTimelineView::Statistics(const TracySession& session)
 	{
 		RangeCombo();
 		ImGui::SameLine();
@@ -469,7 +508,7 @@ namespace Lux {
 		ImGui::SetNextItemWidth(-FLT_MIN);
 		if (ImGui::InputTextWithHint("##filter", "Filter zones", filter, sizeof(filter)))
 			m_Filter = filter;
-		UpdateSummary(history);
+		UpdateSummary(session);
 
 		constexpr ImGuiTableFlags flags = ImGuiTableFlags_Sortable | ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable;
 		if (!ImGui::BeginTable("##statistics", 6, flags))

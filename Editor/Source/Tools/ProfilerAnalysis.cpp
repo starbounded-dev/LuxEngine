@@ -11,7 +11,7 @@ namespace Lux::ProfilerAnalysis {
 
 	namespace {
 
-		uint32_t Child(std::vector<FlameNode>& nodes, uint32_t parent, const ProfilerRecorder::ZoneSite* site, uint16_t lane)
+		uint32_t Child(std::vector<FlameNode>& nodes, uint32_t parent, const ProfilerData::ZoneSite* site, uint16_t lane)
 		{
 			for (uint32_t index : nodes[parent].Children)
 			{
@@ -26,32 +26,32 @@ namespace Lux::ProfilerAnalysis {
 
 	}
 
-	Summary Summarize(std::span<const ProfilerRecorder::Frame* const> frames)
+	Summary Summarize(std::span<const ProfilerData::Frame* const> frames)
 	{
 		struct Open
 		{
-			const ProfilerRecorder::Zone* Zone;
+			const ProfilerData::Zone* Zone;
 			uint32_t Node;
 			size_t Stats;
 		};
 
 		Summary summary;
-		std::unordered_map<const ProfilerRecorder::ZoneSite*, size_t> statsIndex;
+		std::unordered_map<const ProfilerData::ZoneSite*, size_t> statsIndex;
 		std::vector<Open> stack;
 
-		for (const ProfilerRecorder::Frame* frame : frames)
+		for (const ProfilerData::Frame* frame : frames)
 		{
 			if (!frame->Detailed)
 				continue;
 			summary.Frames++;
 			stack.clear();
 
-			for (const ProfilerRecorder::Zone& zone : frame->Zones)
+			for (const ProfilerData::Zone& zone : frame->Zones)
 			{
 				// Zones arrive by lane then start time, so the enclosing ones are on the stack.
 				while (!stack.empty())
 				{
-					const ProfilerRecorder::Zone& top = *stack.back().Zone;
+					const ProfilerData::Zone& top = *stack.back().Zone;
 					if (top.Lane == zone.Lane && top.Depth < zone.Depth && zone.End <= top.End)
 						break;
 					stack.pop_back();

@@ -1571,7 +1571,7 @@ Split between engine-owned framework (`Core/Source/Lux/Editor/`) and the editor 
   The vendored Find/Replace view wraps and sizes to its content within the editor, retaining its
   existing search/undo model. Native file dialogs decode NFD's UTF-8 results explicitly; atomic text
   saves append the temporary suffix as a native path rather than through the Windows code page.
-- **Timeline Profiler.** `LUX_PROFILE_*` zones also go to `Debug/ProfilerRecorder` while the panel is visible: per-thread single-writer rings, drained into a bounded frame history by the main thread at `LUX_PROFILE_BEGIN_FRAME`, which runs with the render thread idle. GPU passes arrive from `RenderCommandBuffer::RT_ResolveQueries` on the GPU's own clock. Only the main thread reads the history.
+- **Timeline Profiler.** The editor is also its own Tracy viewer. `Tools/TracySession` runs a `tracy::Worker` (the `TracyServer` library, `Core/vendor/tracy/premake5.lua`, with stubs for Capstone and PPQSort, plus vendored zstd) connected over localhost to the editor's own Tracy client, so no profiling code exists besides `LUX_PROFILE_*`. Only the Editor links it. The Worker fills its data on its own threads; the main thread reads it under `GetDataLock()`. A client serves one viewer, so the recording stops before the Tracy program is launched.
 - **Diagnostic plots.** Profiler and Renderer Debugger each own a `TimingPlotState` from
   `Core/ImGui/DiagnosticPlot.h`. A fixed ring samples existing published timings only while the
   panel is visible and history is recording. These are presentation samples, not timestamped
