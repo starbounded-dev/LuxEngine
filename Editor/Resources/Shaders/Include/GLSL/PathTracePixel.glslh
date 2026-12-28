@@ -1,3 +1,7 @@
+#ifndef LUX_PATH_TRACE_RECONSTRUCTION
+// First-hit ReSTIR direct light or baked diffuse (Counts.w bit 20), mutually exclusive.
+layout(set = 1, binding = 109) uniform texture2D u_ReSTIRDirect;
+#endif
 #include <PathTraceCommon.glslh>
 
 #include <PathTraceCamera.glslh>
@@ -5,7 +9,6 @@
 layout(rgba16f, set = 1, binding = 66) uniform writeonly image2D o_PathTraceImage;
 #ifndef LUX_PATH_TRACE_RECONSTRUCTION
 layout(rgba32f, set = 1, binding = 65) uniform image2D o_PathTraceAccum;
-layout(set = 1, binding = 109) uniform texture2D u_ReSTIRDirect; // first-hit direct light from ReSTIR DI (read only when FLAG_RESTIR_DI is set)
 layout(rgba32f, set = 1, binding = 98) uniform image2D o_PathTraceMoments; // x = mean luminance, y = sum of squared deviations
 
 float RelativeLuminanceError(vec2 moments, float sampleCount)
@@ -54,6 +57,21 @@ void PathTracePixel(uvec2 pixel)
 	if (adaptiveThreshold > 0.0 && n >= 16.0 && RelativeLuminanceError(moments, n) < adaptiveThreshold)
 		return;
 
+	#ifdef LUX_PATH_TRACE_CACHE
+	// One invocation owns a 4x4 tile. Two 16-bit masks record consecutive
+	// confirmations independently for each phase, including partial edge tiles.
+	const uint age = u_Push.Counts.w >> 21u;
+	const ivec2 tile = ivec2(pixel >> 2u);
+	const uint bit = 1u << ((pixel.x & 3u) + 4u * (pixel.y & 3u));
+	uvec2 stable = uvec2(0);
+	if (age > 16u)
+	{
+		stable = uvec2(imageLoad(o_PathTraceMoments, tile).xy);
+		// Stagger live probes by tile. Skipped pixels keep their true sample count.
+		if ((stable.y & bit) != 0u && (((age - 1u) / 16u + PCG(uint(tile.x) + 65537u * uint(tile.y))) & 3u) != 0u)
+			return;
+	}
+#endif
 	// Primary ray with a box-filtered sub-pixel jitter.
 	// ReSTIR DI shades the pixel-centre surface, so that mode traces from the centre too.
 	const bool restir = (u_Push.Counts.y & FLAG_RESTIR_DI) != 0u;
@@ -67,11 +85,22 @@ void PathTracePixel(uvec2 pixel)
 	}
 #ifdef LUX_PATH_TRACE_CACHE
 	g_CacheViewer = u_Camera.InverseViewMatrix[3].xyz;
+	g_CachePixel = ivec2(pixel);
 #endif
 	const vec3 radiance = FinishPathTraceSample(TracePath(origin, dir, u_Push.SizeFrameBounces.w));
 
 	vec3 mean = (previous * n + radiance) / (n + 1.0);
 	imageStore(o_PathTraceAccum, ivec2(pixel), vec4(mean, n + 1.0));
+#ifdef LUX_PATH_TRACE_CACHE
+	if (age != 0u)
+	{
+		const bool confirmed = n >= 12.0 && g_BakeConfirmed &&
+			all(lessThanEqual(abs(mean - previous), 0.005 * previous + vec3(0.0005)));
+		stable.y = (stable.y & ~bit) | (confirmed ? stable.x & bit : 0u);
+		stable.x = (stable.x & ~bit) | (confirmed ? bit : 0u);
+		imageStore(o_PathTraceMoments, tile, vec4(stable, 0.0, 0.0));
+	}
+#endif
 	if (trackVariance)
 	{
 		const float luminance = dot(radiance, vec3(0.2126, 0.7152, 0.0722));

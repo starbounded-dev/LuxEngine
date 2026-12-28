@@ -558,6 +558,20 @@ namespace Lux
 			SceneRendererPanel panel;
 			panel.SetContext(renderer);
 			panel.SetSceneContext(Ref<Scene>::Create());
+			{
+				auto& preview = renderer->GetOptions();
+				const auto saved = preview;
+				panel.m_LightingPreview = { true, saved.EnableRTGI, saved.EnableLightmaps, saved.EnableRealtimeGI };
+				preview.EnableRTGI = !saved.EnableRTGI;
+				preview.EnableLightmaps = !saved.EnableLightmaps;
+				preview.EnableRealtimeGI = !saved.EnableRealtimeGI;
+				preview.PathTracerDiffHeatmap = true;
+				panel.EndLightingComparison();
+				Require(!preview.PathTracerDiffHeatmap && !panel.m_LightingPreview.Active &&
+						preview.EnableRTGI == saved.EnableRTGI && preview.EnableLightmaps == saved.EnableLightmaps &&
+						preview.EnableRealtimeGI == saved.EnableRealtimeGI, "Comparison leaked temporary lighting into raster mode");
+				preview = saved;
+			}
 			const std::string sceneBefore = SceneSerializer(panel.m_Scene).SerializeToString();
 			ProjectSceneRendererSettings before;
 			renderer->WriteProjectSettings(before);
