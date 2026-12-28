@@ -25,7 +25,9 @@ struct LMTexel
 };
 
 layout(std430, set = 1, binding = 80) readonly buffer LMTexels { LMTexel Texels[]; };
-layout(std430, set = 1, binding = 81) buffer LMAccum { vec4 Accum[]; }; // rgb running mean, a unused
+// Two running means per texel: [2i] = radiance, a = share of rays that first hit a back face;
+// [2i + 1] = luminance-weighted ray direction, w = luminance.
+layout(std430, set = 1, binding = 81) buffer LMAccum { vec4 Accum[]; };
 
 void main()
 {
@@ -49,11 +51,19 @@ void main()
 	float phi = 2.0 * PI * u2;
 	vec3 dir = normalize(t * (r * cos(phi)) + b * (r * sin(phi)) + n * sqrt(max(1.0 - u1, 0.0)));
 
-	vec3 incident = TracePath(texel.Position.xyz + n * 2e-3, dir, u_Push.SizeFrameBounces.w);
+	const vec3 origin = texel.Position.xyz + n * 2e-3;
+	float hitDistance;
+	bool backface;
+	const float buried = TraceDistance(origin, dir, 65504.0, hitDistance, backface) && backface ? 1.0 : 0.0;
+	vec3 incident = TracePath(origin, dir, u_Push.SizeFrameBounces.w);
 	float peak = max(incident.r, max(incident.g, incident.b));
 	if (peak > 64.0)
 		incident *= 64.0 / peak;
 
-	vec3 previous = frame == 0u ? vec3(0.0) : Accum[index].rgb;
-	Accum[index] = vec4((previous * float(frame) + incident) / float(frame + 1u), 1.0);
+	const float luminance = dot(incident, vec3(0.2126, 0.7152, 0.0722));
+	const float weight = 1.0 / float(frame + 1u);
+	const vec4 light = frame == 0u ? vec4(0.0) : Accum[2u * index];
+	const vec4 weighted = frame == 0u ? vec4(0.0) : Accum[2u * index + 1u];
+	Accum[2u * index] = mix(light, vec4(incident, buried), weight);
+	Accum[2u * index + 1u] = mix(weighted, vec4(dir * luminance, luminance), weight);
 }

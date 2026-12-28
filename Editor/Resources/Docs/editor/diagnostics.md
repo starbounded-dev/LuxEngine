@@ -112,7 +112,7 @@ use a GPU without ray-query support.
 2. Prepare visible static meshes with a non-overlapping second UV channel (UV1). For a mesh that
    needs one, right-click its mesh source in the Content Browser, choose **Generate Lightmap UVs**,
    and wait for reimport. Skinned meshes are excluded from the bake.
-3. Open **Scene Renderer → Path Tracing**, scroll to **Lightmaps**, and click **Bake Lightmaps**.
+3. Open **Scene Renderer → Path Tracing**, scroll to **Lightmaps**, choose a **Bake Quality**, and click **Bake Lightmaps**.
    Wait for the progress bar to finish. Confirm that `Assets/Lightmaps/<scene name>.lxlm` was
    saved. Check the Log for overlapping UVs or save errors if the bake looks wrong or the file
    is missing.

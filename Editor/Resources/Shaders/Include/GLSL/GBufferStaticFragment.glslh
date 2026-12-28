@@ -44,17 +44,34 @@ layout(push_constant) uniform PushConstants
 layout(std430, set = 2, binding = 71) readonly buffer LightmapRects { vec4 u_LightmapRects[]; };
 layout(std430, set = 2, binding = 72) readonly buffer LightmapAtlas { uvec2 u_LightmapTexels[]; };
 
-vec3 FetchLightmapTexel(ivec2 texel, ivec2 size)
+// The atlas alpha holds the mean light direction (LightmapData::EncodeDirection).
+vec3 DecodeLightmapDirection(uint bits)
 {
-	texel = clamp(texel, ivec2(0), size - ivec2(1));
-	uint texelIndex = uint(texel.y * size.x + texel.x);
+	float strength = float(bits >> 12) / 15.0;
+	if (strength == 0.0)
+		return vec3(0.0);
+	vec2 e = vec2((bits >> 6) & 63u, bits & 63u) / 63.0 * 2.0 - 1.0;
+	vec3 v = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+	if (v.z < 0.0)
+		v.xy = (1.0 - abs(v.yx)) * vec2(v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0);
+	return normalize(v) * strength;
+}
+
+// The baked radiance was gathered around the geometric normal; a normal map turns it towards or away from
+// where that light came from. Exactly 1 where the two normals match.
+vec3 FetchLightmapTexel(ivec2 texel, vec3 geometricNormal, vec3 shadingNormal)
+{
+	uint texelIndex = uint(texel.y * int(u_LightmapRects[0].x) + texel.x);
 	if (texelIndex >= uint(u_LightmapTexels.length()))
 		return vec3(0.0);
 	uvec2 packedTexel = u_LightmapTexels[texelIndex];
-	return vec3(unpackHalf2x16(packedTexel.x), unpackHalf2x16(packedTexel.y).x);
+	vec3 direction = DecodeLightmapDirection(packedTexel.y >> 16);
+	float facing = (0.5 * dot(shadingNormal, direction) + 0.5) / max(0.5 * dot(geometricNormal, direction) + 0.5, 0.25);
+	return vec3(unpackHalf2x16(packedTexel.x), unpackHalf2x16(packedTexel.y).x) * clamp(facing, 0.0, 2.0);
 }
 
-vec3 SampleLightmap(uint objectIndex, vec2 uv)
+// Bicubic (B-spline) filtering, kept inside the instance's own rectangle.
+vec3 SampleLightmap(uint objectIndex, vec2 uv, vec3 geometricNormal, vec3 shadingNormal)
 {
 	uint rectIndex = 1u + GetInstanceGPUSceneID(objectIndex);
 	if (rectIndex >= uint(u_LightmapRects.length()))
@@ -62,13 +79,22 @@ vec3 SampleLightmap(uint objectIndex, vec2 uv)
 	vec4 rect = u_LightmapRects[rectIndex];
 	if (!(rect.x > 0.0 && rect.x <= 1.0 && rect.y > 0.0 && rect.y <= 1.0))
 		return vec3(0.0);
-	ivec2 size = ivec2(u_LightmapRects[0].xy);
-	vec2 atlasPosition = (rect.zw + rect.xy * uv) * vec2(size) - 0.5;
+	vec2 size = u_LightmapRects[0].xy;
+	ivec2 first = ivec2(round(rect.zw * size));
+	ivec2 last = first + ivec2(round(rect.xy * size)) - 1;
+	vec2 atlasPosition = (rect.zw + rect.xy * uv) * size - 0.5;
 	ivec2 base = ivec2(floor(atlasPosition));
 	vec2 f = atlasPosition - vec2(base);
-	vec3 a = mix(FetchLightmapTexel(base, size), FetchLightmapTexel(base + ivec2(1, 0), size), f.x);
-	vec3 b = mix(FetchLightmapTexel(base + ivec2(0, 1), size), FetchLightmapTexel(base + ivec2(1, 1), size), f.x);
-	return mix(a, b, f.y);
+	vec2 w[4];
+	w[0] = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
+	w[1] = (3.0 * f * f * f - 6.0 * f * f + 4.0) / 6.0;
+	w[3] = f * f * f / 6.0;
+	w[2] = 1.0 - w[0] - w[1] - w[3];
+	vec3 sum = vec3(0.0);
+	for (int y = 0; y < 4; ++y)
+		for (int x = 0; x < 4; ++x)
+			sum += w[x].x * w[y].y * FetchLightmapTexel(clamp(base + ivec2(x - 1, y - 1), first, last), geometricNormal, shadingNormal);
+	return sum;
 }
 
 // Realtime GI probe volume (GIProbeUpdate.glsl): [0] = (origin, 1 when valid), [1] = (cell size), [2] = (dims),
@@ -319,7 +345,7 @@ void main()
 	LuxApplyDecals(Input.WorldPosition, normalize(vertexNormal), materialMipBias, baseColor, metalness, roughness, worldNormal, emissive);
 
 	// Baked indirect diffuse: the lightmap's incident radiance, reflected by the diffuse albedo.
-	emissive += (SampleLightmap(InputObjectIndex, InputTexCoord1) + SampleGIProbes(Input.WorldPosition, worldNormal)) * baseColor * (1.0 - metalness);
+	emissive += (SampleLightmap(InputObjectIndex, InputTexCoord1, normalize(vertexNormal), worldNormal) + SampleGIProbes(Input.WorldPosition, worldNormal)) * baseColor * (1.0 - metalness);
 
 	o_Emissive = vec4(emissive, 1.0);
 

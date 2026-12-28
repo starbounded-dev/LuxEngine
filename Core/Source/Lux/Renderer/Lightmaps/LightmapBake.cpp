@@ -139,7 +139,7 @@ namespace Lux {
 		// Edge-aware a-trous filter over the baked atlas (covered texels only): four 5x5 iterations, taps 1, 2, 4 and 8 texels apart, weighted by
 		// the texel's world normal and position (so it never blurs across geometry or UV seams) and by luminance relative to its own level
 		// (so shadow edges survive). Run on the CPU once, after the bake is read back.
-		void DilateLightmapGutters(std::vector<glm::vec3>& radiance, std::vector<uint8_t>& covered, uint32_t size)
+		void DilateLightmapGutters(std::vector<glm::vec3>& radiance, std::vector<glm::vec3>& direction, std::vector<uint8_t>& covered, uint32_t size)
 		{
 			const int dimension = static_cast<int>(size);
 			// Each new gutter stores its pass bit. Read only original coverage and earlier passes.
@@ -161,7 +161,7 @@ namespace Lux {
 
 						const int firstX = std::max(0, x - 1);
 						const int lastX = std::min(dimension - 1, x + 1);
-						glm::vec3 sum(0.0f);
+						glm::vec3 sum(0.0f), directionSum(0.0f);
 						int count = 0;
 						for (int ny = firstY; ny <= lastY; ny++)
 						{
@@ -173,6 +173,7 @@ namespace Lux {
 								if ((coverage & readMask) != 0)
 								{
 									sum += radiance[neighbour];
+									directionSum += direction[neighbour];
 									count++;
 								}
 							}
@@ -180,6 +181,7 @@ namespace Lux {
 						if (count > 0)
 						{
 							radiance[index] = sum / static_cast<float>(count);
+							direction[index] = directionSum / static_cast<float>(count);
 							covered[index] = writtenBit;
 							filled = true;
 						}
@@ -190,11 +192,11 @@ namespace Lux {
 			}
 		}
 
-		void DenoiseLightmap(std::vector<glm::vec3>& radiance, const std::vector<uint8_t>& covered, const BakeTexel* texels, uint32_t size)
+		void DenoiseLightmap(std::vector<glm::vec3>& radiance, std::vector<glm::vec3>& direction, const std::vector<uint8_t>& covered, const BakeTexel* texels, uint32_t size)
 		{
 			const auto luminance = [](const glm::vec3& c) { return 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b; };
 			const float kernel[5] = { 1.0f / 16.0f, 4.0f / 16.0f, 6.0f / 16.0f, 4.0f / 16.0f, 1.0f / 16.0f };
-			std::vector<glm::vec3> next(radiance.size());
+			std::vector<glm::vec3> next(radiance.size()), nextDirection(direction);
 			std::vector<float> luminances(radiance.size());
 			struct TapRange
 			{
@@ -249,12 +251,13 @@ namespace Lux {
 						if (!covered[index])
 						{
 							next[index] = radiance[index];
+							nextDirection[index] = direction[index];
 							continue;
 						}
 						const glm::vec3 p0 = glm::vec3(texels[index].Position);
 						const glm::vec3 n0 = glm::vec3(texels[index].Normal);
 						const float l0 = luminances[index];
-						glm::vec3 sum(0.0f);
+						glm::vec3 sum(0.0f), directionSum(0.0f);
 						float weightSum = 0.0f;
 						for (int dy = tapRanges[y].First; dy <= tapRanges[y].Last; dy++)
 						{
@@ -273,13 +276,16 @@ namespace Lux {
 								const float wL = std::exp(-std::abs(l0 - l1) / (0.5f * std::max(l0, l1) + 0.02f));
 								const float w = kernel[dx + 2] * kernel[dy + 2] * wN * wP * wL;
 								sum += radiance[other] * w;
+								directionSum += direction[other] * w;
 								weightSum += w;
 							}
 						}
 						next[index] = weightSum > 1e-6f ? sum / weightSum : radiance[index];
+						nextDirection[index] = weightSum > 1e-6f ? directionSum / weightSum : direction[index];
 					}
 				}
 				radiance.swap(next);
+				direction.swap(nextDirection);
 			}
 		}
 
@@ -790,7 +796,7 @@ namespace Lux {
 			spec.DebugName = "Lightmap Texels";
 			m_LightmapBakeTexels = StorageBuffer::Create(static_cast<uint32_t>(texels.size() * sizeof(BakeTexel)), spec, texels.data());
 			spec.DebugName = "Lightmap Accum";
-			m_LightmapBakeAccum = StorageBuffer::Create(static_cast<uint32_t>(texels.size() * sizeof(glm::vec4)), spec);
+			m_LightmapBakeAccum = StorageBuffer::Create(static_cast<uint32_t>(texels.size() * sizeof(glm::vec4) * 2), spec);
 			EnsurePathTraceLights();
 
 			ComputePassSpecification passSpec;
@@ -895,34 +901,39 @@ namespace Lux {
 				return fail("could not read the bake results back");
 
 			std::vector<glm::vec3> radiance(texelCount, glm::vec3(0.0f));
+			std::vector<glm::vec3> direction(texelCount, glm::vec3(0.0f));
 			std::vector<uint8_t> covered(texelCount, 0);
 			for (size_t i = 0; i < texelCount; i++)
 			{
-				if (bake.Texels[i].Normal.w > 0.5f)
+				const glm::vec4& light = accumulation[2 * i];
+				const glm::vec4& weighted = accumulation[2 * i + 1]; // xyz: luminance * ray direction, w: luminance
+				// A texel whose rays mostly hit back faces is inside other geometry: fill it from its neighbours instead.
+				if (bake.Texels[i].Normal.w > 0.5f && light.a < 0.5f)
 				{
-					radiance[i] = glm::vec3(accumulation[i]);
+					radiance[i] = glm::vec3(light);
+					if (weighted.w > 1e-6f)
+						direction[i] = glm::vec3(weighted) / weighted.w;
 					covered[i] = 1;
 				}
 			}
 			copy.Buffer.Unmap();
 			if (m_Options.LightmapDenoise)
-				DenoiseLightmap(radiance, covered, bake.Texels.data(), size);
+				DenoiseLightmap(radiance, direction, covered, bake.Texels.data(), size);
 
 			// Fill gutters so bilinear samples next to chart edges stay lit.
-			DilateLightmapGutters(radiance, covered, size);
+			DilateLightmapGutters(radiance, direction, covered, size);
 
 			Ref<LightmapData> result = Ref<LightmapData>::Create();
 			result->Width = size;
 			result->Height = size;
 			result->Entries = std::move(bake.Entries);
 			result->Texels.resize(texelCount * 4);
-			const uint16_t opaqueAlpha = glm::packHalf1x16(1.0f);
 			for (size_t i = 0; i < texelCount; i++)
 			{
 				result->Texels[i * 4 + 0] = PackLightmapHalf(radiance[i].r);
 				result->Texels[i * 4 + 1] = PackLightmapHalf(radiance[i].g);
 				result->Texels[i * 4 + 2] = PackLightmapHalf(radiance[i].b);
-				result->Texels[i * 4 + 3] = opaqueAlpha;
+				result->Texels[i * 4 + 3] = LightmapData::EncodeDirection(direction[i]);
 			}
 
 			const std::filesystem::path path = m_Scene ? LightmapData::SavePathForScene(m_Scene->GetName()) : std::filesystem::path();
