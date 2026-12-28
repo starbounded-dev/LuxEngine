@@ -827,6 +827,9 @@ namespace Lux {
 				toggle("Pause Accumulation", options.PathTracerPaused, "Freezes the image as it is.");
 				ImGui::EndDisabled();
 				toggle("Fast Path Tracing", options.PathTracerFast, "Trace one pixel in each 4 by 4 block per frame and reconstruct the rest from geometry and previous frames. Dark areas take time to settle.");
+				ImGui::BeginDisabled(!options.PathTracerFast);
+				toggle("Faster Noise Filter", options.PathTracerFasterFilter, "Fast Path Tracing only. Cleans up the picture by reading half as many pixels: quicker, with a little more noise until a view settles.");
+				ImGui::EndDisabled();
 				if (match("DLSS Ray Reconstruction"))
 				{
 					ImGui::BeginDisabled(!SceneRenderer::HasRayReconstruction());

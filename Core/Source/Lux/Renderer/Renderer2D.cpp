@@ -13,8 +13,8 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include "Lux/Renderer/UI/MSDFData.h"
+#include <imgui_internal.h>
 
-#include <codecvt>
 
 namespace Lux {
 
@@ -1446,15 +1446,20 @@ namespace Lux {
 		DrawString(string, font, glm::translate(glm::mat4(1.0f), position), maxWidth, color);
 	}
 
-#pragma warning(disable : 4996)
-
+	// Runs for every string every frame: std::wstring_convert built a locale (several allocations) per call.
 	static std::u32string To_UTF32(const std::string& s)
 	{
-		std::wstring_convert<std::codecvt_utf8<char32_t>, char32_t> conv;
-		return conv.from_bytes(s);
+		std::u32string result;
+		result.reserve(s.size());
+		const char* end = s.data() + s.size();
+		for (const char* it = s.data(); it < end;)
+		{
+			unsigned int character = 0;
+			it += ImTextCharFromUtf8(&character, it, end);
+			result += static_cast<char32_t>(character);
+		}
+		return result;
 	}
-
-#pragma warning(default : 4996)
 
 	void Renderer2D::DrawString(const std::string& string, const Ref<Font>& font, const glm::mat4& transform, float maxWidth, const glm::vec4& color, float lineHeightOffset, float kerningOffset)
 	{
