@@ -4528,6 +4528,7 @@ namespace Lux {
 				renderer->SubmitPhysicsStaticDebugMesh(collider.Mesh, collider.Source, collider.Transform, collider.SimpleCollider, collider.DebugCategory);
 		}
 
+		renderer->SetClouds(packet.Clouds);
 		renderer->SetParticleColliders(packet.ParticleColliders);
 		for (const SceneRendererParticleBatch& batch : packet.ParticleBatches)
 			renderer->SubmitParticles(batch);

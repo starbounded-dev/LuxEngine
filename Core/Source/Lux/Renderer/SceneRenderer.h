@@ -4,6 +4,7 @@
 #pragma once
 
 #include "Lux/Renderer/SceneProbes.h"
+#include "Lux/Renderer/Clouds/CloudRenderer.h"
 #include "Lux/Core/Base.h"
 #include "Lux/Renderer/Camera.h"
 #include "Lux/Renderer/RenderCommandBuffer.h"
@@ -260,6 +261,7 @@ namespace Lux {
 	// The ray tracing options that belong to the scene are inherited from SceneRayTracingSettings (Scene/Scene.h).
 	struct SceneRendererOptions : SceneRayTracingSettings
 	{
+		CloudRenderSettings Clouds;
 		// Set on the renderer capturing a reflection probe's first bounce: no probes, and surfaces get no sky light.
 		bool ProbeCaptureFirstBounce = false;
 		uint32_t TextureStreamingBudgetMiB = 64;
@@ -915,6 +917,10 @@ namespace Lux {
 		// Overlay: a 2D system, drawn by DrawOverlayParticles inside the 2D pass instead of with the 3D ones.
 		// Returns the draw's index, or -1 when it was not accepted.
 		int32_t SubmitParticles(const SceneRendererParticleBatch& batch, bool overlay = false);
+		// This frame's clouds, from FrameRenderPacket.
+		void SetClouds(const std::vector<SceneRendererCloud>& clouds) { m_Clouds = clouds; }
+		// Null while the scene has no cloud.
+		const Ref<CloudRenderer>& GetClouds() const { return m_Clouds.empty() ? m_NoCloudRenderer : m_CloudRenderer; }
 		void SetParticleColliders(std::shared_ptr<const std::vector<Particles::Collider>> colliders) { m_ParticleColliders = std::move(colliders); }
 		// Records one overlay draw into the 2D renderer's command buffer, over the composite target.
 		void DrawOverlayParticles(const Ref<RenderCommandBuffer>& commandBuffer, int32_t draw, const glm::mat4& viewProjection, const glm::mat4& view);
@@ -2924,6 +2930,17 @@ namespace Lux {
 		SSROptionsUB m_SSROptions;
 
 		SceneRendererOptions m_Options;
+		std::vector<SceneRendererCloud> m_Clouds;
+		Ref<CloudRenderer> m_CloudRenderer;
+		const Ref<CloudRenderer> m_NoCloudRenderer;
+		void UpdateClouds();
+		bool CloudPassActive() const;
+		void CloudsPass();
+		Ref<ComputePass> m_CloudMarchPass;
+		Ref<ComputePass> m_CloudCompositePass;
+		Ref<Image2D> m_CloudColorImage;    // quarter resolution: radiance, transmittance
+		Ref<Image2D> m_CloudDistanceImage; // quarter resolution: mean hit distance
+		Ref<Image2D> m_CloudCompositeImage;
 		Statistics           m_Statistics;
 		std::vector<RenderCommandBuffer::TimerQueryReadback> m_GPUProfileReads;
 		Ref<ClusterCounterReadback> m_ClusterCounterReadback = Ref<ClusterCounterReadback>::Create();

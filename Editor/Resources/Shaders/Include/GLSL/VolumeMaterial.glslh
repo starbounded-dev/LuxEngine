@@ -1,0 +1,22 @@
+#ifndef LUX_VOLUME_MATERIAL_GLSLH
+#define LUX_VOLUME_MATERIAL_GLSLH
+
+// How a participating medium treats light, shared by every volume type and both renderers.
+// Coefficients are per metre at a sampled density of 1; mirrors Lux::VolumeMaterial.
+struct VolumeMaterial
+{
+	vec3 Scattering; // sigma_s
+	vec3 Absorption; // sigma_a
+	vec3 Emission;
+	float Anisotropy; // Henyey-Greenstein g, within +-0.95
+};
+
+// Normalized over the sphere. cosTheta is the dot of the directions of travel before and after scattering.
+float VolumePhaseHG(float cosTheta, float g)
+{
+	const float g2 = g * g;
+	const float denominator = max(1.0 + g2 - 2.0 * g * cosTheta, 1e-4);
+	return (1.0 - g2) / (4.0 * 3.14159265359 * denominator * sqrt(denominator));
+}
+
+#endif

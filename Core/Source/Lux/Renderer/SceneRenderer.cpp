@@ -5080,6 +5080,12 @@ namespace Lux {
 			sceneColorCurrent = ssrCompositeOutputs;
 		}
 
+		// Clouds go over the opaque scene and under the transparent meshes and particles. Absent with no cloud.
+		if (CloudPassActive())
+			addPass("Volumetric Clouds", sceneColorCurrent, sceneColorCurrent, static_cast<RenderGraph::PassFlags>(
+				static_cast<uint32_t>(RenderGraph::PassFlags::Compute) | static_cast<uint32_t>(RenderGraph::PassFlags::UntrackedResources)
+				| static_cast<uint32_t>(RenderGraph::PassFlags::NeverCull)), makeExecute(&SceneRenderer::CloudsPass));
+
 		// Executable graphs skip the node entirely when nothing transparent was
 		// submitted (avoids the render-pass open/clear); non-executable (debug
 		// snapshot) graphs keep the full topology.
@@ -9331,6 +9337,7 @@ namespace Lux {
 
 		// ── 3. Execute render passes ──────────────────────────────────────────
 		m_CommandBuffer->Begin();
+		UpdateClouds();
 		if (feedbackGeneration)
 			PrepareVirtualTextureFeedback();
 
@@ -12405,6 +12412,129 @@ namespace Lux {
 				cb->RT_EndNRISegment();
 				state->FrameGenerations[frame] = generation;
 			}
+		});
+	}
+
+	void SceneRenderer::UpdateClouds()
+	{
+		if (m_Clouds.empty())
+		{
+			// The last cloud went away: release its buffers, volumes, targets and pipelines.
+			m_CloudRenderer = nullptr;
+			m_CloudMarchPass = nullptr;
+			m_CloudCompositePass = nullptr;
+			m_CloudColorImage = nullptr;
+			m_CloudDistanceImage = nullptr;
+			m_CloudCompositeImage = nullptr;
+			return;
+		}
+		if (!m_CloudRenderer)
+			m_CloudRenderer = Ref<CloudRenderer>::Create();
+		const bool frozen = m_Options.EnablePathTracer && RHIDevice::SupportsRayQuery() && !m_Options.Clouds.PathTraceWind;
+		m_CloudRenderer->Update(m_CommandBuffer, m_Clouds, frozen ? 0.0f : m_RendererDataUB.Time);
+	}
+
+	bool SceneRenderer::CloudPassActive() const
+	{
+		// The path tracer draws its own clouds; orthographic cameras are not supported.
+		return GetClouds() && GetClouds()->IsValid() && !PathTracerCoversRaster()
+			&& m_CameraUB.IsOrthographic == 0;
+	}
+
+	void SceneRenderer::CloudsPass()
+	{
+		ScopedCPUProfile cpuProfile(*this, "VolumetricClouds");
+		const Ref<Image2D> sceneColour = GetSceneColorOutput();
+		const Ref<Image2D> depth = m_PreDepthPass->GetDepthOutput();
+		if (!sceneColour || !depth)
+			return;
+		constexpr uint32_t downscale = static_cast<uint32_t>(SceneRendererOptions::EffectResolutionScale::Quarter);
+		const uint32_t width = sceneColour->GetWidth();
+		const uint32_t height = sceneColour->GetHeight();
+		const uint32_t lowWidth = (width + downscale - 1u) / downscale;
+		const uint32_t lowHeight = (height + downscale - 1u) / downscale;
+
+		const auto ensureImage = [](Ref<Image2D>& image, const char* name, ImageFormat format, uint32_t w, uint32_t h)
+		{
+			if (!image)
+			{
+				ImageSpecification spec;
+				spec.DebugName = name;
+				spec.Format = format;
+				spec.Usage = ImageUsage::Storage;
+				spec.Width = w;
+				spec.Height = h;
+				image = Image2D::Create(spec);
+				image->Invalidate();
+			}
+			else if (image->GetWidth() != w || image->GetHeight() != h)
+				image->Resize(w, h);
+		};
+		ensureImage(m_CloudColorImage, "CloudColor", ImageFormat::RGBA16F, lowWidth, lowHeight);
+		ensureImage(m_CloudDistanceImage, "CloudDistance", ImageFormat::RED32F, lowWidth, lowHeight);
+		ensureImage(m_CloudCompositeImage, "CloudComposite", ImageFormat::RGBA16F, width, height);
+
+		if (!m_CloudMarchPass)
+		{
+			auto library = Renderer::GetShaderLibrary();
+			if (!library->GetShaders().contains("VolumetricClouds") || !library->GetShaders().contains("VolumetricCloudComposite"))
+				return;
+			ComputePassSpecification spec;
+			spec.DebugName = "VolumetricClouds";
+			spec.Pipeline = PipelineCompute::Create(library->Get("VolumetricClouds"));
+			auto march = ComputePass::Create(spec);
+			march->SetInput("Camera", m_UBSCamera);
+			m_CloudRenderer->Bind(march);
+			march->SetInput("u_CloudSceneDepth", depth);
+			march->SetInput("o_CloudColor", m_CloudColorImage);
+			march->SetInput("o_CloudDistance", m_CloudDistanceImage);
+			spec.DebugName = "VolumetricCloudComposite";
+			spec.Pipeline = PipelineCompute::Create(library->Get("VolumetricCloudComposite"));
+			auto composite = ComputePass::Create(spec);
+			composite->SetInput("Camera", m_UBSCamera);
+			composite->SetInput("u_CloudSceneDepth", depth);
+			composite->SetInput("u_CloudColor", m_CloudColorImage);
+			composite->SetInput("u_CloudSceneColor", sceneColour);
+			composite->SetInput("o_CloudComposite", m_CloudCompositeImage);
+			if (!march->Validate() || !composite->Validate())
+			{
+				LUX_CORE_ERROR_TAG("Renderer", "Cloud shader inputs do not match their compute passes");
+				return;
+			}
+			march->Bake();
+			composite->Bake();
+			m_CloudMarchPass = march;
+			m_CloudCompositePass = composite;
+		}
+		else
+		{
+			m_CloudMarchPass->SetInput("u_CloudSceneDepth", depth);
+			m_CloudCompositePass->SetInput("u_CloudSceneDepth", depth);
+			m_CloudCompositePass->SetInput("u_CloudSceneColor", sceneColour);
+		}
+
+		const CloudRenderSettings& settings = m_Options.Clouds;
+		const struct
+		{
+			glm::vec4 Steps;
+			glm::uvec4 View;
+			glm::vec4 Debug;
+		} march = {
+			{ std::max(settings.MinStep, 0.1f), std::max(settings.MaxStep, settings.MinStep), std::max(settings.FarStepScale, 0.0f), static_cast<float>(settings.MaxSteps) },
+			{ static_cast<uint32_t>(settings.DebugView), downscale, 0u, 0u },
+			{ settings.DebugSlice, 0.0f, 0.0f, 0.0f }
+		};
+		GetOrCreatePassProfile("VolumetricClouds").GPUActive = true;
+		Renderer::Submit([cb = m_CommandBuffer, marchPass = m_CloudMarchPass, compositePass = m_CloudCompositePass,
+			result = m_CloudCompositeImage, sceneColour, march, width, height, lowWidth, lowHeight]() mutable
+		{
+			Renderer::RT_BeginGPUPerfMarker(cb, "VolumetricClouds");
+			marchPass->Prepare();
+			Renderer::RT_DispatchCompute(*cb, *marchPass, glm::uvec3((lowWidth + 7u) / 8u, (lowHeight + 7u) / 8u, 1u), Buffer(&march, sizeof(march)));
+			compositePass->Prepare();
+			Renderer::RT_DispatchCompute(*cb, *compositePass, glm::uvec3((width + 7u) / 8u, (height + 7u) / 8u, 1u), Buffer(&march.View, sizeof(march.View)));
+			Renderer::RT_EndGPUPerfMarker(cb);
+			Renderer::RT_CopyImage(cb, result, sceneColour);
 		});
 	}
 

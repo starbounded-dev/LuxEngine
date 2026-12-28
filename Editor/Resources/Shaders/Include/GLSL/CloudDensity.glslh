@@ -1,0 +1,115 @@
+#ifndef LUX_CLOUD_DENSITY_GLSLH
+#define LUX_CLOUD_DENSITY_GLSLH
+
+// The one cloud density function, used by the raster passes and the path tracer. Mirrors
+// Renderer/Clouds/CloudGPUData.h. Bind CloudData, CloudEllipsoidData, u_CloudNoise and r_RepeatSampler.
+
+#include <Samplers.glslh>
+#include <VolumeMaterial.glslh>
+
+struct GPUCloud
+{
+	mat4 WorldToLocal;
+	vec4 ExtentsSoftness;
+	vec4 ScatteringAnisotropy;
+	vec4 AbsorptionErosion;
+	vec4 EmissionNoiseScale;
+	vec4 WindOffsetShadowScale;
+	uvec4 Range; // first ellipsoid, count, light-volume slot, density source (0 ellipsoids)
+};
+
+struct GPUCloudEllipsoid
+{
+	vec4 Center;
+	vec4 InvRadii;
+};
+
+layout(std430, set = 1, binding = 240) readonly buffer CloudData
+{
+	uvec4 Count; // x: clouds
+	GPUCloud Clouds[];
+} u_CloudData;
+
+layout(std430, set = 1, binding = 241) readonly buffer CloudEllipsoidData
+{
+	GPUCloudEllipsoid Ellipsoids[];
+} u_CloudEllipsoidData;
+
+layout(set = 1, binding = 242) uniform texture3D u_CloudNoise; // tiling fBm, mean about 0.5
+
+const float CloudNoiseMean = 0.5;
+
+VolumeMaterial GetCloudMaterial(uint cloudIndex)
+{
+	const GPUCloud cloud = u_CloudData.Clouds[cloudIndex];
+	return VolumeMaterial(cloud.ScatteringAnisotropy.rgb, cloud.AbsorptionErosion.rgb,
+		cloud.EmissionNoiseScale.rgb, cloud.ScatteringAnisotropy.w);
+}
+
+// One ellipsoid's soft falloff, 0..1. Overlapping ellipsoids take the maximum.
+float CloudEllipsoidShape(uint ellipsoidIndex, float softness, vec3 localPosition)
+{
+	const GPUCloudEllipsoid ellipsoid = u_CloudEllipsoidData.Ellipsoids[ellipsoidIndex];
+	const float q = length((localPosition - ellipsoid.Center.xyz) * ellipsoid.InvRadii.xyz);
+	return 1.0 - smoothstep(1.0 - softness, 1.0, q);
+}
+
+// The smooth ellipsoid union at a cloud-local position.
+float CloudShapeAt(uint cloudIndex, vec3 localPosition)
+{
+	const uvec2 range = u_CloudData.Clouds[cloudIndex].Range.xy;
+	const float softness = u_CloudData.Clouds[cloudIndex].ExtentsSoftness.w;
+	float shape = 0.0;
+	for (uint i = range.x; i < range.x + range.y; i++)
+		shape = max(shape, CloudEllipsoidShape(i, softness, localPosition));
+	return shape;
+}
+
+// The density a shape becomes once the wind-driven noise has eroded it. The march calls this with the
+// shape of only the ellipsoids it knows cover the point.
+float CloudErode(uint cloudIndex, float shape, vec3 localPosition)
+{
+	if (shape <= 0.0)
+		return 0.0;
+	const GPUCloud cloud = u_CloudData.Clouds[cloudIndex];
+	const vec3 uvw = (localPosition + cloud.WindOffsetShadowScale.xyz) / cloud.EmissionNoiseScale.w;
+	const float noise = textureLod(sampler3D(u_CloudNoise, r_RepeatSampler), uvw, 0.0).r;
+	return clamp(shape - cloud.AbsorptionErosion.w * (1.0 - noise), 0.0, 1.0);
+}
+
+float SampleCloudDensityLocal(uint cloudIndex, vec3 localPosition)
+{
+	return CloudErode(cloudIndex, CloudShapeAt(cloudIndex, localPosition), localPosition);
+}
+
+// Density 0..1 at a world position.
+float SampleCloudDensity(uint cloudIndex, vec3 worldPosition)
+{
+	return SampleCloudDensityLocal(cloudIndex, (u_CloudData.Clouds[cloudIndex].WorldToLocal * vec4(worldPosition, 1.0)).xyz);
+}
+
+// The same with the noise at its average, for caches that must not follow the wind (the light volume).
+float SampleCloudDensitySmoothLocal(uint cloudIndex, vec3 localPosition)
+{
+	return clamp(CloudShapeAt(cloudIndex, localPosition)
+		- u_CloudData.Clouds[cloudIndex].AbsorptionErosion.w * (1.0 - CloudNoiseMean), 0.0, 1.0);
+}
+
+// Entry and exit of a world-space ray with a cloud's box, clipped to [0, tMax].
+bool CloudBoxInterval(uint cloudIndex, vec3 origin, vec3 direction, float tMax, out float entry, out float exit)
+{
+	const mat4 worldToLocal = u_CloudData.Clouds[cloudIndex].WorldToLocal;
+	const vec3 extents = u_CloudData.Clouds[cloudIndex].ExtentsSoftness.xyz;
+	const vec3 o = (worldToLocal * vec4(origin, 1.0)).xyz;
+	const vec3 d = mat3(worldToLocal) * direction; // not normalized: t stays in world metres
+	const vec3 inverseD = 1.0 / mix(d, vec3(1e-8), lessThan(abs(d), vec3(1e-8)));
+	const vec3 t0 = (-extents - o) * inverseD;
+	const vec3 t1 = (extents - o) * inverseD;
+	const vec3 tNear = min(t0, t1);
+	const vec3 tFar = max(t0, t1);
+	entry = max(max(max(tNear.x, tNear.y), tNear.z), 0.0);
+	exit = min(min(min(tFar.x, tFar.y), tFar.z), tMax);
+	return exit > entry;
+}
+
+#endif
