@@ -4,6 +4,7 @@
     python tools/profiling/flamegraph.py --csvexport <exe> --out flame.html "Raster=raster.tracy" "Path traced=pt.tracy"
 
 Calls with the same stack are merged, so width is total time per frame, not a timeline.
+Use the csvexport built from the same Tracy version that recorded the capture.
 """
 
 import argparse
