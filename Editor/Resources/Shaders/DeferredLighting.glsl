@@ -46,6 +46,7 @@ layout(set = 1, binding = 16) uniform texture2D u_AmbientOcclusion;
 layout(set = 1, binding = 17) uniform texture2D u_DepthTexture;
 // The ray-traced directional shadow mask (r: visibility), white while RTShadows is off.
 layout(set = 1, binding = 18) uniform texture2D u_RTShadowMask;
+layout(set = 1, binding = 253) uniform texture2D u_CloudShadowMask; // CloudShadow.glsl; white with no cloud
 
 layout(set = 3, binding = 5) uniform texture2D u_BRDFLUTTexture;
 
@@ -84,6 +85,11 @@ vec3 IBL(vec3 F0, vec3 Lr, float ao)
 
 // `normal` is the side of the surface the receiver bias offsets toward: the shading normal for
 // reflected light, the back face for transmitted light.
+float CloudShadow()
+{
+	return texture(sampler2D(u_CloudShadowMask, r_PointSampler), v_TexCoord).r;
+}
+
 vec3 CalculateDirectionalShadow(vec3 worldPosition, vec3 viewPosition, vec3 normal)
 {
 	if (u_Scene.DirectionalLights.Multiplier <= 0.0)
@@ -187,7 +193,7 @@ vec3 CalculateDirLightTransmission(vec3 worldPosition, vec3 viewPosition)
 
 	vec3 Lradiance = u_Scene.DirectionalLights.Radiance * u_Scene.DirectionalLights.Multiplier;
 	return LuxDiffuseTransmissionLobe(m_Params.Normal, Li) * Lradiance *
-		DirectionalFogTransmittance(worldPosition, Li) * CalculateDirectionalShadow(worldPosition, viewPosition, -m_Params.Normal);
+		DirectionalFogTransmittance(worldPosition, Li) * CloudShadow() * CalculateDirectionalShadow(worldPosition, viewPosition, -m_Params.Normal);
 }
 
 vec3 DebugGradient(float value)
@@ -270,7 +276,7 @@ void main()
 	// (faces turned away from it, or no sun).
 	vec3 directLighting = CalculateDirLights(F0, worldPosition);
 	if (any(greaterThan(directLighting, vec3(0.0))))
-		directLighting *= CalculateDirectionalShadow(worldPosition, viewPosition, m_Params.Normal);
+		directLighting *= CloudShadow() * CalculateDirectionalShadow(worldPosition, viewPosition, m_Params.Normal);
 	if (diffuseTransmission > 0.0)
 		directLighting += CalculateDirLightTransmission(worldPosition, viewPosition);
 	directLighting += CalculatePointLightsShadowed(F0, worldPosition, u_SpotShadowTexture);

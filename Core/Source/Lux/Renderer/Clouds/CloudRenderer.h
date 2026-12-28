@@ -10,6 +10,7 @@
 #include "Lux/Renderer/RenderCommandBuffer.h"
 #include "Lux/Renderer/StorageBufferSet.h"
 
+#include <array>
 #include <span>
 
 namespace Lux {
@@ -21,12 +22,16 @@ namespace Lux {
 	public:
 		CloudRenderer();
 
-		// Main thread, once per frame before any pass that reads the data. windTime is seconds of wind drift.
-		void Update(Ref<RenderCommandBuffer> commandBuffer, const std::vector<SceneRendererCloud>& clouds, float windTime);
+		// Main thread, once per frame before any pass that reads the data. windTime is seconds of wind drift;
+		// sunDirection points toward the sun. Rebuilds the light volumes whose inputs changed, this frame.
+		void Update(Ref<RenderCommandBuffer> commandBuffer, const std::vector<SceneRendererCloud>& clouds, float windTime,
+			const glm::vec3& sunDirection, uint32_t lightVolumeSize);
 
 		// Binds CloudData, CloudEllipsoidData, u_CloudNoise and r_RepeatSampler (CloudDensity.glslh).
 		void Bind(Ref<ComputePass> pass) const;
 
+		// Optical depth toward the sun, MaxClouds volumes stacked along z (CloudSunlight.glslh).
+		const Ref<Image2D>& GetLightVolume() const { return m_LightVolume; }
 		bool IsValid() const { return m_Valid; }
 		uint32_t GetCloudCount() const { return m_CloudCount; }
 		const Ref<Image2D>& GetNoiseVolume() const { return m_NoiseVolume; }
@@ -40,6 +45,9 @@ namespace Lux {
 		Ref<StorageBufferSet> m_EllipsoidBuffer;
 		Ref<Image2D> m_NoiseVolume;
 		Ref<ComputePass> m_NoiseBakePass;
+		Ref<Image2D> m_LightVolume;
+		Ref<ComputePass> m_LightBakePass;
+		std::array<uint64_t, MaxClouds> m_LightHashes{}; // the inputs each volume was baked from
 		std::vector<uint8_t> m_SignatureData;
 		uint32_t m_CloudCount = 0;
 		float m_WindTime = 0.0f;

@@ -54,7 +54,7 @@ namespace Lux
 	{
 		// Mirrors PlayerSettings::Option.
 		private const int FullscreenOption = 0, WidthOption = 1, HeightOption = 2, VSyncOption = 3, FrameRateOption = 4, FirstQualityOption = 5;
-		private const int CategoryCount = 7;
+		private const int CategoryCount = 8;
 
 		private static int Get(int option) => InternalCalls.GameSettings_Get(option);
 

@@ -2482,6 +2482,7 @@ namespace Lux {
 			m_DeferredLightingPass->SetInput("u_DepthTexture", m_PreDepthPass->GetDepthOutput());
 			// Rebound every frame in BeginScene: the resolved GTAO image, or white when GTAO is off.
 			m_DeferredLightingPass->SetInput("u_AmbientOcclusion", Renderer::GetWhiteTexture());
+			m_DeferredLightingPass->SetInput("u_CloudShadowMask", Renderer::GetWhiteTexture());
 			m_DeferredLightingPass->SetInput("u_RTShadowMask", Renderer::GetWhiteTexture()); // the ray-traced directional shadow mask while that option is on
 			m_DeferredLightingPass->SetInput("r_PointSampler", Renderer::GetPointSampler());
 			m_DeferredLightingPass->SetInput("r_LinearSampler", Renderer::GetClampSampler());
@@ -5003,6 +5004,8 @@ namespace Lux {
 				appendResources(shadowReads, preDepthOutputs);
 				addPass("RTShadows", shadowReads, {}, static_cast<RenderGraph::PassFlags>(static_cast<uint32_t>(RenderGraph::PassFlags::Compute) | static_cast<uint32_t>(RenderGraph::PassFlags::UntrackedResources) | static_cast<uint32_t>(RenderGraph::PassFlags::NeverCull)), makeExecute(&SceneRenderer::RTShadowsPass));
 			}
+			if (CloudPassActive())
+				addPass("Cloud Shadows", preDepthOutputs, {}, static_cast<RenderGraph::PassFlags>(static_cast<uint32_t>(RenderGraph::PassFlags::Compute) | static_cast<uint32_t>(RenderGraph::PassFlags::UntrackedResources) | static_cast<uint32_t>(RenderGraph::PassFlags::NeverCull)), makeExecute(&SceneRenderer::CloudShadowsPass));
 			std::vector<RenderGraph::ResourceHandle> deferredReads = gbufferOutputs;
 			appendResources(deferredReads, preDepthOutputs);
 			appendResources(deferredReads, shadowOutputs);
@@ -12444,6 +12447,9 @@ namespace Lux {
 
 	void SceneRenderer::UpdateClouds()
 	{
+		// White until CloudShadowsPass writes this frame's mask.
+		if (m_DeferredLightingPass)
+			m_DeferredLightingPass->SetInput("u_CloudShadowMask", Renderer::GetWhiteTexture());
 		if (m_Clouds.empty())
 		{
 			// The last cloud went away: release its buffers, volumes, targets and pipelines.
@@ -12453,12 +12459,17 @@ namespace Lux {
 			m_CloudColorImage = nullptr;
 			m_CloudDistanceImage = nullptr;
 			m_CloudCompositeImage = nullptr;
+			m_CloudShadowPass = nullptr;
+			m_CloudDenoisePass = nullptr;
+			m_CloudShadowImage = nullptr;
+			m_CloudDenoisedImage = nullptr;
 			return;
 		}
 		if (!m_CloudRenderer)
 			m_CloudRenderer = Ref<CloudRenderer>::Create();
 		const bool frozen = m_Options.EnablePathTracer && RHIDevice::SupportsRayQuery() && !m_Options.Clouds.PathTraceWind;
-		m_CloudRenderer->Update(m_CommandBuffer, m_Clouds, frozen ? 0.0f : m_RendererDataUB.Time);
+		m_CloudRenderer->Update(m_CommandBuffer, m_Clouds, frozen ? 0.0f : m_RendererDataUB.Time,
+			m_SceneData.SceneLightEnvironment.DirectionalLights[0].Direction, m_Options.Clouds.LightVolumeSize);
 	}
 
 	bool SceneRenderer::CloudPassActive() const
@@ -12466,6 +12477,70 @@ namespace Lux {
 		// The path tracer draws its own clouds; orthographic cameras are not supported.
 		return GetClouds() && GetClouds()->IsValid() && !PathTracerCoversRaster()
 			&& m_CameraUB.IsOrthographic == 0;
+	}
+
+	void SceneRenderer::CloudShadowsPass()
+	{
+		ScopedCPUProfile cpuProfile(*this, "CloudShadows");
+		const Ref<Image2D> depth = m_PreDepthPass->GetDepthOutput();
+		if (!depth)
+			return;
+		const uint32_t width = depth->GetWidth();
+		const uint32_t height = depth->GetHeight();
+		if (!m_CloudShadowImage)
+		{
+			ImageSpecification spec;
+			spec.DebugName = "CloudShadow";
+			spec.Format = ImageFormat::RED8UN;
+			spec.Usage = ImageUsage::Storage;
+			spec.Width = width;
+			spec.Height = height;
+			m_CloudShadowImage = Image2D::Create(spec);
+			m_CloudShadowImage->Invalidate();
+		}
+		else if (m_CloudShadowImage->GetWidth() != width || m_CloudShadowImage->GetHeight() != height)
+			m_CloudShadowImage->Resize(width, height);
+
+		if (!m_CloudShadowPass)
+		{
+			auto library = Renderer::GetShaderLibrary();
+			if (!library->GetShaders().contains("CloudShadow"))
+				return;
+			ComputePassSpecification spec;
+			spec.DebugName = "CloudShadow";
+			spec.Pipeline = PipelineCompute::Create(library->Get("CloudShadow"));
+			auto pass = ComputePass::Create(spec);
+			pass->SetInput("Camera", m_UBSCamera);
+			pass->SetInput("SceneData", m_UBSScene);
+			m_CloudRenderer->Bind(pass);
+			pass->SetInput("u_CloudLightVolume", m_CloudRenderer->GetLightVolume());
+			pass->SetInput("u_CloudSceneDepth", depth);
+			pass->SetInput("o_CloudShadow", m_CloudShadowImage);
+			if (!pass->Validate())
+			{
+				LUX_CORE_ERROR_TAG("Renderer", "Cloud shadow shader inputs do not match the compute pass");
+				return;
+			}
+			pass->Bake();
+			m_CloudShadowPass = pass;
+		}
+		else
+		{
+			m_CloudShadowPass->SetInput("u_CloudLightVolume", m_CloudRenderer->GetLightVolume());
+			m_CloudShadowPass->SetInput("u_CloudSceneDepth", depth);
+		}
+		// Until the pipeline has compiled the mask holds nothing, so deferred lighting keeps the white one.
+		if (m_CloudShadowPass->GetPipeline()->IsNRIPipelinePending())
+			return;
+		m_DeferredLightingPass->SetInput("u_CloudShadowMask", m_CloudShadowImage);
+		GetOrCreatePassProfile("CloudShadows").GPUActive = true;
+		Renderer::Submit([cb = m_CommandBuffer, pass = m_CloudShadowPass, width, height]() mutable
+		{
+			Renderer::RT_BeginGPUPerfMarker(cb, "CloudShadows");
+			pass->Prepare();
+			Renderer::RT_DispatchCompute(*cb, *pass, glm::uvec3((width + 7u) / 8u, (height + 7u) / 8u, 1u), Buffer());
+			Renderer::RT_EndGPUPerfMarker(cb);
+		});
 	}
 
 	void SceneRenderer::CloudsPass()
@@ -12499,12 +12574,13 @@ namespace Lux {
 		};
 		ensureImage(m_CloudColorImage, "CloudColor", ImageFormat::RGBA16F, lowWidth, lowHeight);
 		ensureImage(m_CloudDistanceImage, "CloudDistance", ImageFormat::RED32F, lowWidth, lowHeight);
+		ensureImage(m_CloudDenoisedImage, "CloudDenoised", ImageFormat::RGBA16F, lowWidth, lowHeight);
 		ensureImage(m_CloudCompositeImage, "CloudComposite", ImageFormat::RGBA16F, width, height);
 
 		if (!m_CloudMarchPass)
 		{
 			auto library = Renderer::GetShaderLibrary();
-			if (!library->GetShaders().contains("VolumetricClouds") || !library->GetShaders().contains("VolumetricCloudComposite"))
+			if (!library->GetShaders().contains("VolumetricClouds") || !library->GetShaders().contains("CloudDenoise") || !library->GetShaders().contains("VolumetricCloudComposite"))
 				return;
 			ComputePassSpecification spec;
 			spec.DebugName = "VolumetricClouds";
@@ -12515,27 +12591,42 @@ namespace Lux {
 			march->SetInput("u_CloudSceneDepth", depth);
 			march->SetInput("o_CloudColor", m_CloudColorImage);
 			march->SetInput("o_CloudDistance", m_CloudDistanceImage);
+			march->SetInput("SceneData", m_UBSScene);
+			march->SetInput("u_EnvIrradianceTex", GetEnvironmentIrradianceMap(m_FrameEnvironment.Environment));
+			march->SetInput("u_CloudLightVolume", m_CloudRenderer->GetLightVolume());
+			spec.DebugName = "CloudDenoise";
+			spec.Pipeline = PipelineCompute::Create(library->Get("CloudDenoise"));
+			auto denoise = ComputePass::Create(spec);
+			denoise->SetInput("Camera", m_UBSCamera);
+			denoise->SetInput("u_CloudSceneDepth", depth);
+			denoise->SetInput("u_CloudColor", m_CloudColorImage);
+			denoise->SetInput("o_CloudDenoised", m_CloudDenoisedImage);
 			spec.DebugName = "VolumetricCloudComposite";
 			spec.Pipeline = PipelineCompute::Create(library->Get("VolumetricCloudComposite"));
 			auto composite = ComputePass::Create(spec);
 			composite->SetInput("Camera", m_UBSCamera);
 			composite->SetInput("u_CloudSceneDepth", depth);
-			composite->SetInput("u_CloudColor", m_CloudColorImage);
+			composite->SetInput("u_CloudColor", m_CloudDenoisedImage);
 			composite->SetInput("u_CloudSceneColor", sceneColour);
 			composite->SetInput("o_CloudComposite", m_CloudCompositeImage);
-			if (!march->Validate() || !composite->Validate())
+			if (!march->Validate() || !denoise->Validate() || !composite->Validate())
 			{
 				LUX_CORE_ERROR_TAG("Renderer", "Cloud shader inputs do not match their compute passes");
 				return;
 			}
 			march->Bake();
+			denoise->Bake();
 			composite->Bake();
+			m_CloudDenoisePass = denoise;
 			m_CloudMarchPass = march;
 			m_CloudCompositePass = composite;
 		}
 		else
 		{
 			m_CloudMarchPass->SetInput("u_CloudSceneDepth", depth);
+			m_CloudMarchPass->SetInput("u_EnvIrradianceTex", GetEnvironmentIrradianceMap(m_FrameEnvironment.Environment));
+			m_CloudMarchPass->SetInput("u_CloudLightVolume", m_CloudRenderer->GetLightVolume());
+			m_CloudDenoisePass->SetInput("u_CloudSceneDepth", depth);
 			m_CloudCompositePass->SetInput("u_CloudSceneDepth", depth);
 			m_CloudCompositePass->SetInput("u_CloudSceneColor", sceneColour);
 		}
@@ -12546,18 +12637,25 @@ namespace Lux {
 			glm::vec4 Steps;
 			glm::uvec4 View;
 			glm::vec4 Debug;
+			glm::vec4 Octaves;
 		} march = {
 			{ std::max(settings.MinStep, 0.1f), std::max(settings.MaxStep, settings.MinStep), std::max(settings.FarStepScale, 0.0f), static_cast<float>(settings.MaxSteps) },
 			{ static_cast<uint32_t>(settings.DebugView), downscale, 0u, 0u },
-			{ settings.DebugSlice, 0.0f, 0.0f, 0.0f }
+			{ settings.DebugSlice, 0.0f, 0.0f, 0.0f },
+			{ static_cast<float>(std::clamp(settings.Octaves, 1u, 4u)), std::clamp(settings.OctaveContribution, 0.0f, settings.OctaveExtinction),
+				std::clamp(settings.OctaveExtinction, 0.0f, 1.0f), std::clamp(settings.OctaveAnisotropy, 0.0f, 1.0f) }
 		};
+		// Debug views show the march as it is.
+		const glm::vec4 denoise(settings.DebugView == CloudDebugView::Off ? settings.DenoiseStrength : 0.0f, static_cast<float>(downscale), 0.0f, 0.0f);
 		GetOrCreatePassProfile("VolumetricClouds").GPUActive = true;
 		Renderer::Submit([cb = m_CommandBuffer, marchPass = m_CloudMarchPass, compositePass = m_CloudCompositePass,
-			result = m_CloudCompositeImage, sceneColour, march, width, height, lowWidth, lowHeight]() mutable
+			result = m_CloudCompositeImage, sceneColour, march, denoisePass = m_CloudDenoisePass, denoise, width, height, lowWidth, lowHeight]() mutable
 		{
 			Renderer::RT_BeginGPUPerfMarker(cb, "VolumetricClouds");
 			marchPass->Prepare();
 			Renderer::RT_DispatchCompute(*cb, *marchPass, glm::uvec3((lowWidth + 7u) / 8u, (lowHeight + 7u) / 8u, 1u), Buffer(&march, sizeof(march)));
+			denoisePass->Prepare();
+			Renderer::RT_DispatchCompute(*cb, *denoisePass, glm::uvec3((lowWidth + 7u) / 8u, (lowHeight + 7u) / 8u, 1u), Buffer(&denoise, sizeof(denoise)));
 			compositePass->Prepare();
 			Renderer::RT_DispatchCompute(*cb, *compositePass, glm::uvec3((width + 7u) / 8u, (height + 7u) / 8u, 1u), Buffer(&march.View, sizeof(march.View)));
 			Renderer::RT_EndGPUPerfMarker(cb);
