@@ -51,13 +51,43 @@ def noise(patch):
     return float((centre - local).std())
 
 
+def cloud_checks(args, labels):
+    # Clouds. Captures are the linear accumulation (PTRawHDR) under a uniform sky of radiance 1, with nothing else in
+    # the scene, so an absorbing cloud shows its own transmittance. PT_CloudAbsorbDouble is PT_CloudAbsorb with twice the
+    # absorption strength: exp(-2 sigma d) = exp(-sigma d)^2 whatever the shape.
+    def cloud(label, scene, samples, frame, extra=""):
+        labels.append(label)
+        return capture(label, scene, f"PathTracer=1,PathTracerFurnace=1,PTFurnaceL=1,PTRawHDR=1,PathTracerSamples={samples}{extra}",
+                       args.config, frame)
+    single = cloud("gi-check-cloud-t1", "PT_CloudAbsorb", 1024, 1100).mean(axis=2)
+    double = cloud("gi-check-cloud-t2", "PT_CloudAbsorbDouble", 1024, 1100).mean(axis=2)
+    inside = (single > 0.1) & (single < 0.9)
+    check(inside.mean() > 0.05, f"the absorbing cloud covers part of the frame ({inside.mean():.3f})")
+    error = float(double[inside].mean() / (single[inside] ** 2).mean())
+    # Edge pixels average several path lengths, which raises E[T^2] slightly over E[T]^2.
+    check(0.95 <= error <= 1.08, f"doubling the absorption squares the transmittance (ratio {error:.3f})")
+    furnace = cloud("gi-check-cloud-furnace", "PT_CloudFurnace", 1024, 1100, ",PTCloudScatters=4096")
+    worst = float(np.abs(furnace.mean(axis=2) - 1.0).mean())
+    check(abs(float(furnace.mean()) - 1.0) < 0.01 and worst < 0.05,
+          f"a non-absorbing cloud vanishes into a uniform sky (mean {float(furnace.mean()):.4f}, mean error {worst:.4f})")
+    few = cloud("gi-check-cloud-n16", "PT_CloudFurnace", 16, 150)
+    many = cloud("gi-check-cloud-n256", "PT_CloudFurnace", 256, 330)
+    check(np.isfinite(many).all() and noise(many) < noise(few) * 0.6, f"cloud noise falls with samples ({noise(few):.4f} -> {noise(many):.4f})")
+    foggy = cloud("gi-check-cloud-fog", "PT_CloudFurnace", 256, 330, ",PTFog=0.01:0:0:1,PTCloudScatters=4096")
+    check(np.isfinite(foggy).all() and float(foggy.min()) >= 0.0, "fog and cloud together give finite, positive radiance")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default="release")
     parser.add_argument("--keep", action="store_true")
+    parser.add_argument("--clouds", action="store_true", help="run only the cloud checks")
     args = parser.parse_args()
     labels = []
     try:
+        if args.clouds:
+            cloud_checks(args, labels)
+            return
         # 1. Cornell box: red wall on the left, green on the right; their bounce tints the floor and boxes.
         labels.append("gi-check-cornell")
         cornell = capture(labels[-1], "GI_CornellBox", "PathTracer=1,PathTracerSamples=256", args.config, 330)
@@ -172,29 +202,7 @@ def main():
         h, w = hdr.shape[:2]
         sky = hdr[int(h * 0.05):int(h * 0.40), int(w * 0.05):int(w * 0.95)]
         check(float(sky.std()) > 0.08, f"the HDR sky has structure in the path tracer (std {float(sky.std()):.3f})")
-        # 12. Clouds. Captures are the linear accumulation (PTRawHDR) under a uniform sky of radiance 1, with nothing else in
-        # the scene, so an absorbing cloud shows its own transmittance. PT_CloudAbsorbDouble is PT_CloudAbsorb with twice the
-        # absorption strength: exp(-2 sigma d) = exp(-sigma d)^2 whatever the shape.
-        def cloud(label, scene, samples, frame, extra=""):
-            labels.append(label)
-            return capture(label, scene, f"PathTracer=1,PathTracerFurnace=1,PTFurnaceL=1,PTRawHDR=1,PathTracerSamples={samples}{extra}",
-                           args.config, frame)
-        single = cloud("gi-check-cloud-t1", "PT_CloudAbsorb", 1024, 1100).mean(axis=2)
-        double = cloud("gi-check-cloud-t2", "PT_CloudAbsorbDouble", 1024, 1100).mean(axis=2)
-        inside = (single > 0.1) & (single < 0.9)
-        check(inside.mean() > 0.05, f"the absorbing cloud covers part of the frame ({inside.mean():.3f})")
-        error = float(double[inside].mean() / (single[inside] ** 2).mean())
-        # Edge pixels average several path lengths, which raises E[T^2] slightly over E[T]^2.
-        check(0.95 <= error <= 1.08, f"doubling the absorption squares the transmittance (ratio {error:.3f})")
-        furnace = cloud("gi-check-cloud-furnace", "PT_CloudFurnace", 1024, 1100, ",PTCloudScatters=4096")
-        worst = float(np.abs(furnace.mean(axis=2) - 1.0).mean())
-        check(abs(float(furnace.mean()) - 1.0) < 0.01 and worst < 0.05,
-              f"a non-absorbing cloud vanishes into a uniform sky (mean {float(furnace.mean()):.4f}, mean error {worst:.4f})")
-        few = cloud("gi-check-cloud-n16", "PT_CloudFurnace", 16, 150)
-        many = cloud("gi-check-cloud-n256", "PT_CloudFurnace", 256, 330)
-        check(np.isfinite(many).all() and noise(many) < noise(few) * 0.6, f"cloud noise falls with samples ({noise(few):.4f} -> {noise(many):.4f})")
-        foggy = cloud("gi-check-cloud-fog", "PT_CloudFurnace", 256, 330, ",PTFog=0.01:0:0:1,PTCloudScatters=4096")
-        check(np.isfinite(foggy).all() and float(foggy.min()) >= 0.0, "fog and cloud together give finite, positive radiance")
+        cloud_checks(args, labels)
         print("All path tracer checks passed")
     finally:
         if not args.keep:
