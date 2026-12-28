@@ -97,6 +97,7 @@ namespace Lux {
 		Textures,
 		ResolutionScale,
 		PostProcessing,
+		Atmosphere,
 		COUNT
 	};
 
@@ -111,6 +112,7 @@ namespace Lux {
 		QualityPreset Textures = QualityPreset::Medium;
 		QualityPreset ResolutionScale = QualityPreset::Medium;
 		QualityPreset PostProcessing = QualityPreset::Medium;
+		QualityPreset Atmosphere = QualityPreset::Medium;
 
 		QualityPreset& Get(QualityCategory category);
 		QualityPreset Get(QualityCategory category) const;
@@ -891,6 +893,7 @@ namespace Lux {
 		void ApplyTextureQuality(QualityPreset level);
 		void ApplyResolutionScaleQuality(QualityPreset level);
 		void ApplyPostProcessQuality(QualityPreset level);
+		void ApplyAtmosphereQuality(QualityPreset level);
 
 		// Recomputes the derived SSR/GTAO scratch values the appliers feed into, and
 		// refreshes m_Options.Quality from the category tiers.

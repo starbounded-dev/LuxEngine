@@ -723,6 +723,7 @@ namespace Lux {
 			case QualityCategory::Textures:         return Textures;
 			case QualityCategory::ResolutionScale:  return ResolutionScale;
 			case QualityCategory::PostProcessing:   return PostProcessing;
+			case QualityCategory::Atmosphere:       return Atmosphere;
 			default: break;
 		}
 
@@ -779,6 +780,7 @@ namespace Lux {
 			case QualityCategory::Textures:         return "Textures";
 			case QualityCategory::ResolutionScale:  return "Resolution Scale";
 			case QualityCategory::PostProcessing:   return "Post-Processing";
+			case QualityCategory::Atmosphere:       return "Atmosphere";
 			default: break;
 		}
 
@@ -1194,8 +1196,24 @@ namespace Lux {
 		ApplyTextureQuality(m_Options.QualityCategories.Textures);
 		ApplyResolutionScaleQuality(m_Options.QualityCategories.ResolutionScale);
 		ApplyPostProcessQuality(m_Options.QualityCategories.PostProcessing);
+		ApplyAtmosphereQuality(m_Options.QualityCategories.Atmosphere);
 
 		FinalizeQualityChange();
+	}
+
+	void SceneRenderer::ApplyAtmosphereQuality(QualityPreset level)
+	{
+		if (level == QualityPreset::Custom)
+			return;
+
+		// Low, Medium, High, Ultra, Cinematic.
+		struct Tier { uint32_t Steps, Octaves, LightVolume, PathScatters; };
+		constexpr Tier tiers[] = { { 32, 2, 12, 16 }, { 48, 2, 16, 32 }, { 64, 3, 20, 64 }, { 96, 3, 32, 128 }, { 128, 4, 48, 512 } };
+		const Tier& tier = tiers[std::min(static_cast<uint32_t>(level), 4u)];
+		m_Options.Clouds.MaxSteps = tier.Steps;
+		m_Options.Clouds.Octaves = tier.Octaves;
+		m_Options.Clouds.LightVolumeSize = tier.LightVolume;
+		m_Options.Clouds.PathTraceMaxScatters = tier.PathScatters;
 	}
 
 	void SceneRenderer::SetCategoryQuality(QualityCategory category, QualityPreset level)
@@ -1212,6 +1230,7 @@ namespace Lux {
 			case QualityCategory::Textures:         ApplyTextureQuality(level); break;
 			case QualityCategory::ResolutionScale:  ApplyResolutionScaleQuality(level); break;
 			case QualityCategory::PostProcessing:   ApplyPostProcessQuality(level); break;
+			case QualityCategory::Atmosphere:       ApplyAtmosphereQuality(level); break;
 			default: break;
 		}
 
@@ -1283,6 +1302,10 @@ namespace Lux {
 			m_Options.QualityCategories.Get(static_cast<QualityCategory>(i)) = SanitizeQualityPreset(settings.QualityCategories[i]);
 		m_Options.Quality = m_Options.QualityCategories.Unified();
 		m_Options.EnableFrustumCulling = settings.EnableFrustumCulling;
+		m_Options.Clouds.MaxSteps = std::clamp(settings.CloudMaxSteps, 8u, 256u);
+		m_Options.Clouds.Octaves = std::clamp(settings.CloudOctaves, 1u, 4u);
+		m_Options.Clouds.LightVolumeSize = std::clamp(settings.CloudLightVolumeSize, 8u, 64u);
+		m_Options.Clouds.PathTraceMaxScatters = std::clamp(settings.CloudPathTraceMaxScatters, 1u, 1024u);
 		m_Options.EnableOcclusionCulling = settings.EnableOcclusionCulling;
 		m_Options.OcclusionDepthBias = std::clamp(settings.OcclusionDepthBias, 0.0f, 0.1f);
 		m_Options.OcclusionBoundsScale = std::clamp(settings.OcclusionBoundsScale, 1.0f, 2.0f);
@@ -1396,6 +1419,10 @@ namespace Lux {
 		for (uint32_t i = 0; i < ProjectSceneRendererSettings::QualityCategoryCount; i++)
 			settings.QualityCategories[i] = static_cast<uint32_t>(m_Options.QualityCategories.Get(static_cast<QualityCategory>(i)));
 		settings.EnableFrustumCulling = m_Options.EnableFrustumCulling;
+		settings.CloudMaxSteps = m_Options.Clouds.MaxSteps;
+		settings.CloudOctaves = m_Options.Clouds.Octaves;
+		settings.CloudLightVolumeSize = m_Options.Clouds.LightVolumeSize;
+		settings.CloudPathTraceMaxScatters = m_Options.Clouds.PathTraceMaxScatters;
 		settings.EnableOcclusionCulling = m_Options.EnableOcclusionCulling;
 		settings.OcclusionDepthBias = m_Options.OcclusionDepthBias;
 		settings.OcclusionBoundsScale = m_Options.OcclusionBoundsScale;

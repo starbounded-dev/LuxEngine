@@ -497,6 +497,8 @@ namespace Lux {
 		bool BuildRenderPacketRuntime(FrameRenderPacket& packet, Ref<SceneRenderer> renderer);
 		void SubmitRenderPacket(Ref<SceneRenderer> renderer, const FrameRenderPacket& packet) const;
 		void CaptureDraw2D(FrameRenderPacket& packet);
+		// The enabled clouds; their shapes are generated once and kept while the parameters stay the same.
+		void CaptureClouds(FrameRenderPacket& packet);
 		// The 3D particle systems' particles (the packet's camera must be set), nearest system last.
 		void CaptureParticles(FrameRenderPacket& packet);
 		void UpdateUI(Timestep ts);
@@ -576,6 +578,12 @@ namespace Lux {
 		void RenderProbeView(Ref<SceneRenderer> renderer, const SceneRendererCamera& camera);
 	private:
 		Ref<::Lux::RenderScene> m_ProbeRenderScene;
+		struct CloudShapeCache
+		{
+			CloudShapeParams Params;
+			std::shared_ptr<const std::vector<CloudEllipsoid>> Ellipsoids;
+		};
+		std::unordered_map<entt::entity, CloudShapeCache> m_CloudShapes;
 		// Hands the render scene this frame's reflection probes and decals.
 		void SyncProbesAndDecals(::Lux::RenderScene& renderScene) const;
 		Ref<::Lux::RenderScene> SyncRenderSceneMirror(Ref<::Lux::RenderScene>& renderScene, const std::function<bool(Entity)>& isSelected) const;

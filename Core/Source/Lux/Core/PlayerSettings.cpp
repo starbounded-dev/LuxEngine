@@ -16,7 +16,7 @@ namespace Lux::PlayerSettings {
 		constexpr std::array<const char*, Count> s_Keys = {
 			"Fullscreen", "Width", "Height", "VSync", "FrameRateLimit",
 			"ShadowQuality", "AmbientOcclusionQuality", "ReflectionQuality", "AntiAliasingQuality",
-			"TextureQuality", "ResolutionScaleQuality", "PostProcessingQuality"
+			"TextureQuality", "ResolutionScaleQuality", "PostProcessingQuality", "AtmosphereQuality"
 		};
 
 		std::array<std::optional<uint32_t>, Count> s_Values;
