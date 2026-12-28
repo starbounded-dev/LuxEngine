@@ -767,10 +767,13 @@ namespace Lux {
 					}
 				}
 				// Overlapping lightmap UVs make several surfaces share texels and light each other wrongly: say so.
+				// Stacked well past twice (tiled texture UVs), the result is only blotches and leaks, so bake nothing for it.
+				const bool unusable = overlappedTexels > 16 && overlappedTexels * 4 > coveredTexels * 5;
 				if (overlappedTexels > 16 && overlappedTexels * 20 > coveredTexels)
 				{
-					LUX_CORE_WARN_TAG("Core", "[Lightmap] submesh {} of '{}' has overlapping lightmap UVs ({} of {} texels shared). Unwrap it with a non-overlapping second UV set (UV1), or turn on Auto-Unwrap Lightmap UVs and reimport the mesh; the bake used the first triangle at each texel.",
-						instance.Submesh, std::filesystem::path(instance.Source->GetFilePath()).filename().string(), overlappedTexels, coveredTexels + overlappedTexels);
+					LUX_CORE_WARN_TAG("Core", "[Lightmap] submesh {} of '{}' has overlapping lightmap UVs ({} of {} texels shared). Unwrap it with a non-overlapping second UV set (UV1), or turn on Generate Lightmap UVs for the mesh source and reimport it; {}.",
+						instance.Submesh, std::filesystem::path(instance.Source->GetFilePath()).filename().string(), overlappedTexels, coveredTexels + overlappedTexels,
+						unusable ? "it was left out of the bake" : "the bake used the first triangle at each texel");
 					bake.Status = "overlapping UVs";
 					if (m_Options.LightmapUnwrapReport)
 					{
@@ -780,6 +783,15 @@ namespace Lux {
 							instance.Source->GetSubmeshes()[instance.Submesh].VertexCount, unwrap.UV.size(), unwrap.ChartCount, unwrap.Utilization * 100.0f, unwrap.AtlasSize, unwrap.AtlasSize, unwrap.Indices.size() / 3);
 					}
 				}
+				if (unusable)
+				{
+					for (uint32_t y = 0; y < instance.Side; y++)
+					{
+						const auto row = texels.begin() + static_cast<size_t>(instance.Y + y) * size + instance.X;
+						std::fill(row, row + instance.Side, BakeTexel{ glm::vec4(0.0f), glm::vec4(0.0f) });
+					}
+					continue;
+				}
 				LightmapData::Entry entry;
 				entry.EntityID = instance.EntityID;
 				entry.Submesh = instance.Submesh;
@@ -787,6 +799,9 @@ namespace Lux {
 				entry.Rect = glm::vec4(instance.Side * inv, instance.Side * inv, instance.X * inv, instance.Y * inv);
 				bake.Entries.push_back(entry);
 			}
+
+			if (bake.Entries.empty())
+				return fail("every mesh has heavily overlapping lightmap UVs: turn on Generate Lightmap UVs for the mesh (Content Browser) and bake again");
 
 			// GPU resources for this bake.
 			if (!m_RayTracingScene)
