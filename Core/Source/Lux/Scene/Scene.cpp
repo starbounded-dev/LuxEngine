@@ -1812,7 +1812,7 @@ namespace Lux {
 			NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 			RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 			MeshComponent, MeshTagComponent, PrefabComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent,
+			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, VolumetricCloudComponent,
 			AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent,
 			FolderComponent>;
 
@@ -1902,7 +1902,7 @@ namespace Lux {
 		NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 		RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 		MeshComponent, MeshTagComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent,
+		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, VolumetricCloudComponent,
 		AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent, FolderComponent>;
 
 	Entity Scene::ClonePrefabEntity(Entity source, UUID uuid)
@@ -2098,7 +2098,7 @@ namespace Lux {
 			NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 			RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 			MeshComponent, MeshTagComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent,
+			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, VolumetricCloudComponent,
 			AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent, FolderComponent>;
 
 		ReconcileComponents(PrefabSyncComponents{}, destination, source);
@@ -3908,6 +3908,36 @@ namespace Lux {
 		SubmitRenderPacket(renderer, packet);
 	}
 
+	void Scene::CaptureClouds(FrameRenderPacket& packet)
+	{
+		for (auto entity : m_Registry.view<const TransformComponent, const VolumetricCloudComponent>())
+		{
+			const auto& component = m_Registry.get<VolumetricCloudComponent>(entity);
+			if (!component.Enabled || IsInactive(entity))
+				continue;
+			if (packet.Clouds.size() == MaxClouds)
+				break;
+
+			CloudShapeCache& cache = m_CloudShapes[entity];
+			if (!cache.Ellipsoids || cache.Params != component.Shape)
+				cache = { component.Shape, std::make_shared<const std::vector<CloudEllipsoid>>(GenerateCloudShape(component.Shape)) };
+
+			const Entity wrapped{ entity, this };
+			SceneRendererCloud cloud;
+			cloud.Transform = GetWorldSpaceTransformMatrix(wrapped);
+			cloud.Extents = glm::max(component.Shape.Extents, glm::vec3(0.1f));
+			cloud.Ellipsoids = cache.Ellipsoids;
+			cloud.Softness = component.Softness;
+			cloud.Erosion = component.Erosion;
+			cloud.NoiseScale = component.NoiseScale;
+			cloud.Wind = component.Wind;
+			cloud.Material = component.Material;
+			cloud.ShadowDensityScale = component.ShadowDensityScale;
+			cloud.EntityID = static_cast<uint64_t>(m_Registry.get<IDComponent>(entity).ID);
+			packet.Clouds.push_back(std::move(cloud));
+		}
+	}
+
 	void Scene::BuildRenderPacketEditor(FrameRenderPacket& packet, const EditorCamera& camera,
 		Ref<SceneRenderer> renderer, const std::function<bool(Entity)>& isSelected)
 	{
@@ -3933,6 +3963,7 @@ namespace Lux {
 		packet.Meshes = SyncRenderScene(isSelected);
 		packet.MeshSyncMs = meshSyncTimer.ElapsedMillis();
 		CaptureDraw2D(packet);
+		CaptureClouds(packet);
 		CaptureParticles(packet);
 		CaptureColliderDebug(packet, renderer, isSelected);
 		CaptureAudioZones(packet, isSelected);
@@ -4704,6 +4735,7 @@ namespace Lux {
 		packet.Meshes = SyncRenderSceneMirror(m_RuntimeRenderScene, nullptr);
 		packet.MeshSyncMs = meshSyncTimer.ElapsedMillis();
 		CaptureDraw2D(packet);
+		CaptureClouds(packet);
 		CaptureParticles(packet);
 		{
 			const glm::vec2 screen{ (float)m_ViewportWidth, (float)m_ViewportHeight };
@@ -5502,6 +5534,11 @@ namespace Lux {
 
 	template<>
 	void Scene::OnComponentAdded<ReflectionProbeComponent>(Entity entity, ReflectionProbeComponent& component)
+	{
+	}
+
+	template<>
+	void Scene::OnComponentAdded<VolumetricCloudComponent>(Entity entity, VolumetricCloudComponent& component)
 	{
 	}
 

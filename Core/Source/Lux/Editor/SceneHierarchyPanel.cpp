@@ -20,6 +20,7 @@
 #include "Lux/Core/Events/KeyEvent.h"
 #include "Lux/Core/Events/MouseEvent.h"
 #include "Lux/Core/Input.h"
+#include "Lux/Editor/CloudPresets.h"
 #include "Lux/Editor/ComponentDocs.h"
 #include "Lux/Editor/EditorDocs.h"
 #include "Lux/Editor/EditorResources.h"
@@ -280,6 +281,7 @@ namespace Lux {
 			if (entity.HasComponent<SkyLightComponent>())         return { LUX_ICON_SUN_O, warm };
 			if (entity.HasComponent<ReflectionProbeComponent>())  return { LUX_ICON_CUBE, cool };
 			if (entity.HasComponent<DecalComponent>())            return { LUX_ICON_PICTURE_O, cool };
+			if (entity.HasComponent<VolumetricCloudComponent>())  return { LUX_ICON_CLOUD, neutral };
 			if (entity.HasComponent<StaticMeshComponent>() ||
 			    entity.HasComponent<MeshComponent>())             return { LUX_ICON_CUBE, neutral };
 			if (entity.HasComponent<TextComponent>())             return { LUX_ICON_FONT, neutral };
@@ -1485,6 +1487,9 @@ namespace Lux {
 					entity.AddComponent<ReflectionProbeComponent>();
 				}
 
+				if (ImGui::MenuItem("Cloud"))
+					createEntity("Cloud").AddComponent<VolumetricCloudComponent>();
+
 				if (ImGui::MenuItem("Decal"))
 				{
 					Entity entity = createEntity("Decal");
@@ -2420,6 +2425,7 @@ namespace Lux {
 				const bool canAddSkyLight = canAddComponent.template operator()<SkyLightComponent>();
 				const bool canAddReflectionProbe = canAddComponent.template operator()<ReflectionProbeComponent>();
 				const bool canAddDecal = canAddComponent.template operator()<DecalComponent>();
+				const bool canAddCloud = canAddComponent.template operator()<VolumetricCloudComponent>();
 
 				if (canAddCamera || canAddScript || canAddNativeScript)
 					addCategoryHeader("General");
@@ -2931,7 +2937,7 @@ namespace Lux {
 					});
 				}
 
-				if (canAddDirectionalLight || canAddPointLight || canAddSpotLight || canAddAreaLight || canAddSkyLight || canAddReflectionProbe || canAddDecal)
+				if (canAddDirectionalLight || canAddPointLight || canAddSpotLight || canAddAreaLight || canAddSkyLight || canAddReflectionProbe || canAddDecal || canAddCloud)
 					addCategoryHeader("Lighting");
 
 				if (canAddDirectionalLight)
@@ -2995,6 +3001,19 @@ namespace Lux {
 							Entity entity = m_Context->GetEntityByUUID(entityID);
 							if (entity && !entity.HasComponent<ReflectionProbeComponent>())
 								entity.AddComponent<ReflectionProbeComponent>();
+						}
+					});
+				}
+
+				if (canAddCloud)
+				{
+					addComponentRow("Volumetric Cloud", EditorResources::SkyLightIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<VolumetricCloudComponent>())
+								entity.AddComponent<VolumetricCloudComponent>();
 						}
 					});
 				}
@@ -3181,6 +3200,7 @@ namespace Lux {
 						row.operator()<SkyLightComponent>("SkyLightComponent", "Sky Light");
 						row.operator()<ReflectionProbeComponent>("ReflectionProbeComponent", "Reflection Probe");
 						row.operator()<DecalComponent>("DecalComponent", "Decal");
+						row.operator()<VolumetricCloudComponent>("VolumetricCloudComponent", "Volumetric Cloud");
 						row.operator()<RigidBodyComponent>("RigidBodyComponent", "Rigid Body");
 						row.operator()<JointComponent>("JointComponent", "Joint");
 						row.operator()<CharacterControllerComponent>("CharacterControllerComponent", "Character Controller");
@@ -6277,6 +6297,70 @@ namespace Lux {
 				if (ImGuiEx::Property("Sort Order", first.SortOrder, -1000, 1000, "Higher draws on top"))
 					apply(&DecalComponent::SortOrder);
 				ImGuiEx::EndPropertyGrid();
+			});
+
+		DrawComponentSection<VolumetricCloudComponent>(m_Context, entityIDs, "Volumetric Cloud", EditorResources::SkyLightIcon,
+			[this](VolumetricCloudComponent& first, const std::vector<UUID>& selectedEntities, bool)
+			{
+				// Writes one value of the first selected cloud to the whole selection.
+				const auto apply = [&](auto&& get)
+				{
+					ApplyToSelection<VolumetricCloudComponent>(m_Context, selectedEntities, [&first, &get](VolumetricCloudComponent& component, Entity)
+					{
+						get(component) = get(first);
+					});
+				};
+#define LUX_APPLY_CLOUD(member) apply([](VolumetricCloudComponent& c) -> auto& { return c.member; })
+
+				ImGuiEx::BeginPropertyGrid();
+				static const char* presets[] = { "Apply...", "Fair Weather", "Towering", "Stratocumulus", "Wisp", "Storm" };
+				int32_t preset = 0;
+				if (ImGuiEx::PropertyDropdown("Preset", presets, IM_ARRAYSIZE(presets), &preset, "Replaces the shape and material; keeps the seed and wind") && preset > 0)
+				{
+					const VolumetricCloudComponent values = MakeCloudPreset(static_cast<CloudPreset>(preset - 1));
+					ApplyToSelection<VolumetricCloudComponent>(m_Context, selectedEntities, [&values](VolumetricCloudComponent& component, Entity)
+					{
+						const bool enabled = component.Enabled;
+						const uint32_t seed = component.Shape.Seed;
+						const glm::vec3 wind = component.Wind;
+						component = values;
+						component.Enabled = enabled;
+						component.Shape.Seed = seed;
+						component.Wind = wind;
+					});
+				}
+				if (ImGuiEx::Property("Seed", first.Shape.Seed, 0u, 1000000u, "The same seed and shape settings give the same cloud"))
+					LUX_APPLY_CLOUD(Shape.Seed);
+				if (ImGuiEx::Property("Ellipsoids", first.Shape.EllipsoidCount, 1u, MaxCloudEllipsoids, "Before the hidden ones are dropped"))
+					LUX_APPLY_CLOUD(Shape.EllipsoidCount);
+				if (ImGuiEx::Property("Extents", first.Shape.Extents, 1.0f, 1.0f, 5000.0f, "Half size of the bounds in metres"))
+					LUX_APPLY_CLOUD(Shape.Extents);
+				if (ImGuiEx::Property("Drop Core", first.Shape.DropCoreEllipsoids, "Drop ellipsoids near the centre to march faster"))
+					LUX_APPLY_CLOUD(Shape.DropCoreEllipsoids);
+				if (ImGuiEx::Property("Softness", first.Softness, 0.005f, 0.01f, 1.0f, "Fraction of each ellipsoid's radius that fades out"))
+					LUX_APPLY_CLOUD(Softness);
+				if (ImGuiEx::Property("Erosion", first.Erosion, 0.005f, 0.0f, 1.0f, "How much noise eats into the shape"))
+					LUX_APPLY_CLOUD(Erosion);
+				if (ImGuiEx::Property("Noise Scale", first.NoiseScale, 1.0f, 1.0f, 2000.0f, "Metres covered by one tile of the noise"))
+					LUX_APPLY_CLOUD(NoiseScale);
+				if (ImGuiEx::Property("Wind", first.Wind, 0.1f, -200.0f, 200.0f, "World metres per second. It moves the noise, not the entity."))
+					LUX_APPLY_CLOUD(Wind);
+				if (ImGuiEx::Property("Density Scale", first.Material.DensityScale, 0.01f, 0.0f, 10.0f, "Multiplies the density"))
+					LUX_APPLY_CLOUD(Material.DensityScale);
+				if (ImGuiEx::PropertyColor("Scattering", first.Material.ScatteringColor, "Colour of the scattered light"))
+					LUX_APPLY_CLOUD(Material.ScatteringColor);
+				if (ImGuiEx::Property("Scattering Strength", first.Material.ScatteringStrength, 0.001f, 0.0f, 1.0f, "Per metre; makes the cloud white"))
+					LUX_APPLY_CLOUD(Material.ScatteringStrength);
+				if (ImGuiEx::PropertyColor("Absorption", first.Material.AbsorptionColor, "Colour of the absorbed light"))
+					LUX_APPLY_CLOUD(Material.AbsorptionColor);
+				if (ImGuiEx::Property("Absorption Strength", first.Material.AbsorptionStrength, 0.001f, 0.0f, 1.0f, "Per metre; darkens. Near zero for clouds"))
+					LUX_APPLY_CLOUD(Material.AbsorptionStrength);
+				if (ImGuiEx::Property("Anisotropy", first.Material.Anisotropy, 0.005f, -0.95f, 0.95f, "-1 scatters backward, 0 evenly, 1 forward"))
+					LUX_APPLY_CLOUD(Material.Anisotropy);
+				if (ImGuiEx::Property("Shadow Density", first.ShadowDensityScale, 0.01f, 0.0f, 4.0f, "Raster only. 1 matches the path tracer; lower brightens the inside"))
+					LUX_APPLY_CLOUD(ShadowDensityScale);
+				ImGuiEx::EndPropertyGrid();
+#undef LUX_APPLY_CLOUD
 			});
 
 		DrawComponentSection<SkyLightComponent>(m_Context, entityIDs, "Sky Light", EditorResources::SkyLightIcon,

@@ -22,7 +22,7 @@ namespace Lux::PlayerSettings {
 		VSync,
 		FrameRateLimit, // 0 is unlimited
 		FirstQuality,   // one per QualityCategory, in its order, with values Low (0) to Cinematic (4)
-		Count = FirstQuality + 7
+		Count = FirstQuality + 8
 	};
 
 	// The file of a game, in the user's persistent storage.

@@ -810,6 +810,34 @@ namespace Lux {
 				out << Yaml::EndMap;
 			}
 
+			if (entity.HasComponent<VolumetricCloudComponent>())
+			{
+				const auto& cloud = entity.GetComponent<VolumetricCloudComponent>();
+				out << Yaml::Key << "VolumetricCloudComponent";
+				out << Yaml::BeginMap;
+				if (!cloud.Enabled)
+					out << Yaml::Key << "Enabled" << Yaml::Value << cloud.Enabled;
+				out << Yaml::Key << "Seed" << Yaml::Value << cloud.Shape.Seed;
+				out << Yaml::Key << "EllipsoidCount" << Yaml::Value << cloud.Shape.EllipsoidCount;
+				out << Yaml::Key << "Extents" << Yaml::Value << cloud.Shape.Extents;
+				out << Yaml::Key << "DropCoreEllipsoids" << Yaml::Value << cloud.Shape.DropCoreEllipsoids;
+				out << Yaml::Key << "Softness" << Yaml::Value << cloud.Softness;
+				out << Yaml::Key << "Erosion" << Yaml::Value << cloud.Erosion;
+				out << Yaml::Key << "NoiseScale" << Yaml::Value << cloud.NoiseScale;
+				out << Yaml::Key << "Wind" << Yaml::Value << cloud.Wind;
+				out << Yaml::Key << "Material" << Yaml::Value << Yaml::BeginMap;
+				out << Yaml::Key << "DensityScale" << Yaml::Value << cloud.Material.DensityScale;
+				out << Yaml::Key << "ScatteringColor" << Yaml::Value << cloud.Material.ScatteringColor;
+				out << Yaml::Key << "ScatteringStrength" << Yaml::Value << cloud.Material.ScatteringStrength;
+				out << Yaml::Key << "AbsorptionColor" << Yaml::Value << cloud.Material.AbsorptionColor;
+				out << Yaml::Key << "AbsorptionStrength" << Yaml::Value << cloud.Material.AbsorptionStrength;
+				out << Yaml::Key << "Anisotropy" << Yaml::Value << cloud.Material.Anisotropy;
+				out << Yaml::Key << "Emission" << Yaml::Value << cloud.Material.Emission;
+				out << Yaml::EndMap;
+				out << Yaml::Key << "ShadowDensityScale" << Yaml::Value << cloud.ShadowDensityScale;
+				out << Yaml::EndMap;
+			}
+
 			if (entity.HasComponent<SkyLightComponent>())
 			{
 				const auto& skyLight = entity.GetComponent<SkyLightComponent>();
@@ -1820,6 +1848,32 @@ namespace Lux {
 					component.AffectSurface = decal["AffectSurface"].as<bool>(true);
 					component.AngleLimit = decal["AngleLimit"].as<float>(70.0f);
 					component.SortOrder = decal["SortOrder"].as<int32_t>(0);
+				}
+
+				if (const auto cloud = entity["VolumetricCloudComponent"])
+				{
+					auto& component = deserializedEntity.AddComponent<VolumetricCloudComponent>();
+					component.Enabled = cloud["Enabled"].as<bool>(true);
+					component.Shape.Seed = cloud["Seed"].as<uint32_t>(component.Shape.Seed);
+					component.Shape.EllipsoidCount = std::min(cloud["EllipsoidCount"].as<uint32_t>(component.Shape.EllipsoidCount), MaxCloudEllipsoids);
+					component.Shape.Extents = glm::max(cloud["Extents"].as<glm::vec3>(component.Shape.Extents), glm::vec3(0.1f));
+					component.Shape.DropCoreEllipsoids = cloud["DropCoreEllipsoids"].as<bool>(false);
+					component.Softness = cloud["Softness"].as<float>(component.Softness);
+					component.Erosion = cloud["Erosion"].as<float>(component.Erosion);
+					component.NoiseScale = cloud["NoiseScale"].as<float>(component.NoiseScale);
+					component.Wind = cloud["Wind"].as<glm::vec3>(component.Wind);
+					if (const auto material = cloud["Material"])
+					{
+						VolumeMaterial& target = component.Material;
+						target.DensityScale = material["DensityScale"].as<float>(target.DensityScale);
+						target.ScatteringColor = material["ScatteringColor"].as<glm::vec3>(target.ScatteringColor);
+						target.ScatteringStrength = material["ScatteringStrength"].as<float>(target.ScatteringStrength);
+						target.AbsorptionColor = material["AbsorptionColor"].as<glm::vec3>(target.AbsorptionColor);
+						target.AbsorptionStrength = material["AbsorptionStrength"].as<float>(target.AbsorptionStrength);
+						target.Anisotropy = material["Anisotropy"].as<float>(target.Anisotropy);
+						target.Emission = material["Emission"].as<glm::vec3>(target.Emission);
+					}
+					component.ShadowDensityScale = cloud["ShadowDensityScale"].as<float>(component.ShadowDensityScale);
 				}
 
 				if (const auto skyLight = entity["SkyLightComponent"])

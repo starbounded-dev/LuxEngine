@@ -1,0 +1,52 @@
+FormatVersion: 1
+Scene: PT_CloudAbsorb
+Entities:
+  - Entity: 17500000000000001
+    TagComponent:
+      Tag: Cloud Camera
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0, 450]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    CameraComponent:
+      Camera:
+        ProjectionType: 0
+        PerspectiveFOV: 40
+        PerspectiveNear: 0.5
+        PerspectiveFar: 3000
+        OrthographicSize: 10
+        OrthographicNear: -1
+        OrthographicFar: 1
+      Primary: true
+      FixedAspectRatio: false
+  - Entity: 17500000000000002
+    TagComponent:
+      Tag: Cloud
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    VolumetricCloudComponent:
+      Seed: 1
+      EllipsoidCount: 35
+      Extents: [120, 60, 120]
+      DropCoreEllipsoids: false
+      Softness: 0.35
+      Erosion: 0
+      NoiseScale: 120
+      Wind: [0, 0, 0]
+      Material:
+        DensityScale: 1
+        ScatteringColor: [1, 1, 1]
+        ScatteringStrength: 0
+        AbsorptionColor: [1, 1, 1]
+        AbsorptionStrength: 0.02
+        Anisotropy: 0.6
+        Emission: [0, 0, 0]
+      ShadowDensityScale: 1

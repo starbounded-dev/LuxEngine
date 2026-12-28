@@ -39,7 +39,9 @@ namespace Lux
 		/// <summary>Render resolution.</summary>
 		ResolutionScale,
 		/// <summary>Post-processing effects.</summary>
-		PostProcessing
+		PostProcessing,
+		/// <summary>Volumetric clouds.</summary>
+		Atmosphere
 	}
 
 	/// <summary>

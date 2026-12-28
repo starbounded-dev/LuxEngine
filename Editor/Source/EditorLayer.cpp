@@ -73,6 +73,7 @@
 #include "Panels/TextureLibraryPanel.h"
 #include "Panels/RendererDebuggerPanel.h"
 #include "Panels/AudioDebugPanel.h"
+#include "Panels/CloudDebugPanel.h"
 #include "Panels/GameViewPanel.h"
 #include "Lux/Renderer/UI/Font.h"
 #include "Lux/Renderer/DebugPalette.h"
@@ -652,6 +653,7 @@ namespace Lux {
 		});
 		m_RendererDebuggerPanel = m_PanelManager->AddPanel<RendererDebuggerPanel>(PanelCategory::View, RENDERER_DEBUGGER_PANEL_ID, "Renderer Debugger", false);
 		m_ProfilerPanel = m_PanelManager->AddPanel<ProfilerPanel>(PanelCategory::View, "ProfilerPanel", "Profiler", false);
+		m_CloudDebugPanel = m_PanelManager->AddPanel<CloudDebugPanel>(PanelCategory::View, "CloudDebugPanel", "Cloud Debug", false);
 
 		// The offline manual. Inspector help buttons (Core) reach it through EditorDocs.
 		m_HelpPanel = m_PanelManager->AddPanel<HelpPanel>(PanelCategory::View, HELP_PANEL_ID, "Help", false);
@@ -922,6 +924,8 @@ namespace Lux {
 			m_RendererDebuggerPanel->SetContext(m_SceneRenderer);
 		if (m_ProfilerPanel)
 			m_ProfilerPanel->SetContext(m_SceneRenderer);
+		if (m_CloudDebugPanel)
+			m_CloudDebugPanel->SetContext(m_SceneRenderer);
 
 		m_PanelManager->SetSceneContext(m_EditorScene);
 		m_PanelManager->OnProjectChanged(Project::GetActive());
@@ -1351,6 +1355,7 @@ namespace Lux {
 		m_SceneRenderer.reset();
 		m_RendererDebuggerPanel.reset();
 		m_ProfilerPanel.reset();
+		m_CloudDebugPanel.reset();
 		EditorDocs::SetOpenTopicHandler(nullptr);
 		m_HelpPanel.reset();
 		m_AudioDebugPanel.reset();
@@ -4731,6 +4736,7 @@ namespace Lux {
 			drawIconForView(m_ActiveScene->GetAllEntitiesWith<TransformComponent, AreaLightComponent>(), EditorResources::PointLightIcon);
 			drawIconForView(m_ActiveScene->GetAllEntitiesWith<TransformComponent, ReflectionProbeComponent>(), EditorResources::SkyLightIcon);
 			drawIconForView(m_ActiveScene->GetAllEntitiesWith<TransformComponent, DecalComponent>(), EditorResources::SpriteIcon);
+			drawIconForView(m_ActiveScene->GetAllEntitiesWith<TransformComponent, VolumetricCloudComponent>(), EditorResources::SkyLightIcon);
 
 			// The boxes of selected probes and decals (their size; a decal also shows where it projects).
 			{
@@ -4758,6 +4764,31 @@ namespace Lux {
 					{
 						glm::vec3 scale;
 						drawBox(RigidTransform(transform, scale), entity.GetComponent<ReflectionProbeComponent>().Size, { 0.4f, 0.8f, 1.0f, 1.0f });
+					}
+					if (entity.HasComponent<VolumetricCloudComponent>())
+					{
+						// The bounds and three rings per ellipsoid.
+						const CloudShapeParams& shape = entity.GetComponent<VolumetricCloudComponent>().Shape;
+						drawBox(transform, glm::max(shape.Extents, glm::vec3(0.1f)) * 2.0f, { 0.8f, 0.85f, 1.0f, 1.0f });
+						constexpr uint32_t segments = 16;
+						for (const CloudEllipsoid& ellipsoid : GenerateCloudShape(shape))
+						{
+							for (int axis = 0; axis < 3; axis++)
+							{
+								glm::vec3 previous{};
+								for (uint32_t i = 0; i <= segments; i++)
+								{
+									const float angle = glm::two_pi<float>() * static_cast<float>(i) / static_cast<float>(segments);
+									glm::vec3 offset{ 0.0f };
+									offset[axis] = std::cos(angle);
+									offset[(axis + 1) % 3] = std::sin(angle);
+									const glm::vec3 point = glm::vec3(transform * glm::vec4(ellipsoid.Center + offset * ellipsoid.Radii, 1.0f));
+									if (i > 0)
+										m_Renderer2D->DrawLine(previous, point, { 0.55f, 0.65f, 0.9f, 0.6f });
+									previous = point;
+								}
+							}
+						}
 					}
 					if (entity.HasComponent<DecalComponent>())
 					{
@@ -6775,6 +6806,8 @@ namespace Lux {
 			m_RendererDebuggerPanel->SetContext(m_SceneRenderer);
 		if (m_ProfilerPanel)
 			m_ProfilerPanel->SetContext(m_SceneRenderer);
+		if (m_CloudDebugPanel)
+			m_CloudDebugPanel->SetContext(m_SceneRenderer);
 	}
 
 	void EditorLayer::OpenScene()
@@ -6836,6 +6869,8 @@ namespace Lux {
 			m_RendererDebuggerPanel->SetContext(m_SceneRenderer);
 		if (m_ProfilerPanel)
 			m_ProfilerPanel->SetContext(m_SceneRenderer);
+		if (m_CloudDebugPanel)
+			m_CloudDebugPanel->SetContext(m_SceneRenderer);
 
 		ResetUndoHistory();
 		m_EntityBookmarks.clear();   // bookmarks are per-scene UUIDs
@@ -7480,6 +7515,8 @@ namespace Lux {
 			m_RendererDebuggerPanel->SetContext(m_SceneRenderer);
 		if (m_ProfilerPanel)
 			m_ProfilerPanel->SetContext(m_SceneRenderer);
+		if (m_CloudDebugPanel)
+			m_CloudDebugPanel->SetContext(m_SceneRenderer);
 
 		// Keep the settings baseline aligned with the (unchanged) renderer after a scene restore, so a
 		// scene undo/redo never looks like a settings change.
@@ -7634,6 +7671,8 @@ namespace Lux {
 			m_RendererDebuggerPanel->SetContext(m_SceneRenderer);
 		if (m_ProfilerPanel)
 			m_ProfilerPanel->SetContext(m_SceneRenderer);
+		if (m_CloudDebugPanel)
+			m_CloudDebugPanel->SetContext(m_SceneRenderer);
 	}
 
 	std::filesystem::path EditorLayer::RecoveryPath(const std::filesystem::path& scenePath) const
@@ -8162,6 +8201,8 @@ namespace Lux {
 			m_RendererDebuggerPanel->SetContext(m_SceneRenderer);
 		if (m_ProfilerPanel)
 			m_ProfilerPanel->SetContext(m_SceneRenderer);
+		if (m_CloudDebugPanel)
+			m_CloudDebugPanel->SetContext(m_SceneRenderer);
 
 		// The game is played in the Game View: open it if it was closed and bring it to the front.
 		if (PanelData* gameViewData = m_PanelManager->GetPanelData(Hash::GenerateFNVHash(GAME_VIEW_PANEL_ID)))
@@ -8200,6 +8241,8 @@ namespace Lux {
 			m_RendererDebuggerPanel->SetContext(m_SceneRenderer);
 		if (m_ProfilerPanel)
 			m_ProfilerPanel->SetContext(m_SceneRenderer);
+		if (m_CloudDebugPanel)
+			m_CloudDebugPanel->SetContext(m_SceneRenderer);
 
 		BeginPlayUndoHistory();   // transient play-mode undo, over the runtime scene
 	}
@@ -8247,6 +8290,8 @@ namespace Lux {
 			m_RendererDebuggerPanel->SetContext(m_SceneRenderer);
 		if (m_ProfilerPanel)
 			m_ProfilerPanel->SetContext(m_SceneRenderer);
+		if (m_CloudDebugPanel)
+			m_CloudDebugPanel->SetContext(m_SceneRenderer);
 	}
 
 	void EditorLayer::OnScenePause()
