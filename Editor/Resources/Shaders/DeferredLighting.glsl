@@ -64,6 +64,9 @@ bool ReconstructPositionFromDepth(float deviceDepth, out vec3 worldPosition, out
 	return true;
 }
 
+// Set for pixels whose sky light comes from somewhere with visibility: ray-traced GI or a lightmap.
+bool g_AmbientDiffuseReplaced = false;
+
 vec3 IBL(vec3 F0, vec3 Lr, float ao)
 {
 	return LuxEvaluateImageBasedLighting(
@@ -72,8 +75,8 @@ vec3 IBL(vec3 F0, vec3 Lr, float ao)
 		u_BRDFLUTTexture,
 		m_Params.Normal,
 		Lr,
-		// Ray-traced GI traces the sky itself, with visibility: the unoccluded ambient diffuse would add it again.
-		(u_RendererData.RTShadows & 8u) != 0u ? vec3(0.0) : m_Params.Albedo,
+		// Ray-traced GI and lightmaps hold the sky light already, with visibility: the unoccluded ambient diffuse would add it again.
+		g_AmbientDiffuseReplaced ? vec3(0.0) : m_Params.Albedo,
 		m_Params.Roughness,
 		m_Params.Metalness,
 		m_Params.NdotV,
@@ -233,6 +236,7 @@ void main()
 	m_Params.Normal = worldNormal;
 	m_Params.View = GetViewDirection(worldPosition);
 	m_Params.NdotV = max(dot(m_Params.Normal, m_Params.View), 0.0);
+	g_AmbientDiffuseReplaced = (u_RendererData.RTShadows & 8u) != 0u || gbuffer.Baked;
 
 	vec3 F0 = mix(LuxDielectricF0(gbuffer.Specular), m_Params.Albedo, m_Params.Metalness);
 
@@ -285,13 +289,13 @@ void main()
 	vec3 iblLighting = LuxApplyLobesIBL(IBL(F0, Lr, ambientOcclusion), u_EnvRadianceTex, u_EnvIrradianceTex,
 		m_Params.Normal, m_Params.View, u_Scene.EnvironmentMapRotation, ambientOcclusion) * u_Scene.EnvironmentMapIntensity;
 	// Ambient light arriving at the back face, from the irradiance about -N.
-	if (diffuseTransmission > 0.0)
+	if (diffuseTransmission > 0.0 && !gbuffer.Baked)
 	{
 		vec3 backIrradiance = SampleLinear(u_EnvIrradianceTex, RotateVectorAboutY(u_Scene.EnvironmentMapRotation, -m_Params.Normal)).rgb;
 		iblLighting += g_DiffuseTransmission * backIrradiance * ambientOcclusion * u_Scene.EnvironmentMapIntensity;
 	}
 	iblLighting = LuxApplyReflectionProbes(iblLighting, u_BRDFLUTTexture, worldPosition, m_Params.Normal, m_Params.View, Lr,
-		(u_RendererData.RTShadows & 8u) != 0u ? vec3(0.0) : m_Params.Albedo, m_Params.Roughness, m_Params.Metalness,
+		g_AmbientDiffuseReplaced ? vec3(0.0) : m_Params.Albedo, m_Params.Roughness, m_Params.Metalness,
 		m_Params.NdotV, F0, ambientOcclusion, diffuseTransmission > 0.0 ? g_DiffuseTransmission : vec3(0.0));
 	// Emission is already in scene color (the G-buffer pass writes it); this pass blends additively
 	// on top of it, so it outputs lighting only.

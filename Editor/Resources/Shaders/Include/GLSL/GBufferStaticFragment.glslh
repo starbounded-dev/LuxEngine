@@ -71,14 +71,16 @@ vec3 FetchLightmapTexel(ivec2 texel, vec3 geometricNormal, vec3 shadingNormal)
 }
 
 // Bicubic (B-spline) filtering, kept inside the instance's own rectangle.
-vec3 SampleLightmap(uint objectIndex, vec2 uv, vec3 geometricNormal, vec3 shadingNormal)
+vec3 SampleLightmap(uint objectIndex, vec2 uv, vec3 geometricNormal, vec3 shadingNormal, out bool baked)
 {
+	baked = false;
 	uint rectIndex = 1u + GetInstanceGPUSceneID(objectIndex);
 	if (rectIndex >= uint(u_LightmapRects.length()))
 		return vec3(0.0);
 	vec4 rect = u_LightmapRects[rectIndex];
 	if (!(rect.x > 0.0 && rect.x <= 1.0 && rect.y > 0.0 && rect.y <= 1.0))
 		return vec3(0.0);
+	baked = true;
 	vec2 size = u_LightmapRects[0].xy;
 	ivec2 first = ivec2(round(rect.zw * size));
 	ivec2 last = first + ivec2(round(rect.xy * size)) - 1;
@@ -344,8 +346,12 @@ void main()
 
 	LuxApplyDecals(Input.WorldPosition, normalize(vertexNormal), materialMipBias, baseColor, metalness, roughness, worldNormal, emissive);
 
-	// Baked indirect diffuse: the lightmap's incident radiance, reflected by the diffuse albedo.
-	emissive += (SampleLightmap(InputObjectIndex, InputTexCoord1, normalize(vertexNormal), worldNormal) + SampleGIProbes(Input.WorldPosition, worldNormal)) * baseColor * (1.0 - metalness);
+	// Indirect diffuse from the lightmap, or from the probes on surfaces without one; never both.
+	bool lightmapped;
+	vec3 indirect = SampleLightmap(InputObjectIndex, InputTexCoord1, normalize(vertexNormal), worldNormal, lightmapped);
+	if (!lightmapped)
+		indirect = SampleGIProbes(Input.WorldPosition, worldNormal);
+	emissive += indirect * baseColor * (1.0 - metalness);
 
 	o_Emissive = vec4(emissive, 1.0);
 
@@ -372,6 +378,7 @@ void main()
 	gbuffer.Specular = specular;
 	gbuffer.MaterialID = GetInstanceMaterialIndex(InputObjectIndex);
 	gbuffer.ObjectID = GetInstancePrimitiveID(InputObjectIndex);
+	gbuffer.Baked = lightmapped;
 
 	EncodeGBuffer(gbuffer, o_GBufferBaseColor, o_GBufferViewNormal, o_GBufferMetalRoughAO, o_GBufferMaterialObjectID);
 }

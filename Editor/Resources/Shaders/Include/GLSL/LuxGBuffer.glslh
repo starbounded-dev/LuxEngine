@@ -16,6 +16,8 @@ struct LuxGBufferData
 	float Specular;
 	uint MaterialID;
 	uint ObjectID;
+	// The surface has a lightmap, which already holds its sky and bounce light. Stored in the top bit of the object ID.
+	bool Baked;
 };
 
 void EncodeGBuffer(
@@ -32,7 +34,7 @@ void EncodeGBuffer(
 		clamp(data.Roughness, 0.0, 1.0),
 		clamp(data.AmbientOcclusion, 0.0, 1.0),
 		clamp(data.Specular, 0.0, 1.0));
-	outMaterialObjectID = uvec2(data.MaterialID, data.ObjectID);
+	outMaterialObjectID = uvec2(data.MaterialID, data.ObjectID | (data.Baked ? 0x80000000u : 0u));
 }
 
 LuxGBufferData DecodeGBuffer(
@@ -57,7 +59,8 @@ LuxGBufferData DecodeGBuffer(
 	data.Specular = metalRoughAO.w;
 	uvec2 materialObjectID = texture(usampler2D(gBufferMaterialObjectID, r_PointSampler), uv).rg;
 	data.MaterialID = materialObjectID.x;
-	data.ObjectID = materialObjectID.y;
+	data.ObjectID = materialObjectID.y & 0x7fffffffu;
+	data.Baked = (materialObjectID.y & 0x80000000u) != 0u;
 
 	return data;
 }
