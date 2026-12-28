@@ -331,8 +331,8 @@ namespace Lux {
 		// the project, off by default, and the raster renderer is untouched while it is off (RayTracing/PathTracePass.cpp).
 		bool     EnablePathTracer = false;
 		bool     PathTracerReconstruction = false;
-		uint32_t PathTracerReconstructionMode = 1; // trace resolution: 0 native, 1 Quality, 2 Balanced, 3 Performance
-		uint32_t PathTracerReconstructionSamples = 1; // light samples per traced pixel, 1 to 16
+		uint32_t PathTracerReconstructionMode = 0; // trace resolution: 0 native, 1 Quality, 2 Balanced, 3 Performance
+		uint32_t PathTracerReconstructionSamples = 4; // light samples per traced pixel, 1 to 16
 		// The fast mode ends paths in a world-space radiance cache (RadianceHash.glslh) until a still view has gathered enough samples.
 		bool     PathTracerRadianceCache = true;
 		// Use the scene's baked lightmap (a sidecar written by the baker) as indirect diffuse. No effect without one.

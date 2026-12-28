@@ -12,9 +12,9 @@ The **Path Tracing** card of the Scene Renderer panel holds every ray-traced fea
 - **Max Bounces** limits how far light travels. Indoor scenes need more.
 - **Target Samples** is where the image counts as finished.
 - **DLSS Ray Reconstruction** uses NVIDIA's network to clean and upscale the image, on an NVIDIA GPU, if the DLSS SDK is in this build. It replaces Fast Path Tracing while on.
-- **Reconstruction Preset** sets the two settings below together: Performance (50%), Balanced (67%), Quality (full resolution) or Still Image (full resolution, 16 samples, slow).
-- **Reconstruction Resolution** sets what the path tracer traces at before upscaling: 100%, 67% (the default), 58% or 50%. Leave **Render Scale** at 100% with it.
-- **Reconstruction Samples** (1 to 16, default 1) traces more light paths per pixel before the network runs. It lowers noise and flicker, and tracing costs about that many times more.
+- **Reconstruction Preset** sets the two settings below together: Performance (50%, 1 sample), Balanced (67%, 1 sample), Quality (full resolution, 4 samples, the default) or Still Image (full resolution, 16 samples, slow).
+- **Reconstruction Resolution** sets what the path tracer traces at before upscaling: 100% (the default), 67%, 58% or 50%. Leave **Render Scale** at 100% with it.
+- **Reconstruction Samples** (1 to 16, default 4) traces more light paths per pixel before the network runs. It lowers noise and flicker, and tracing costs about that many times more.
 
 ## Lights with many sources
 

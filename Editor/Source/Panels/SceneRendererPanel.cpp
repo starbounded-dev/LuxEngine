@@ -886,14 +886,14 @@ namespace Lux {
 				{
 					// Shortcuts for the two settings below; nothing of its own is saved.
 					struct Preset { uint32_t Mode, Samples; };
-					constexpr Preset presets[] = { { 3, 1 }, { 1, 1 }, { 0, 1 }, { 0, 16 } };
+					constexpr Preset presets[] = { { 3, 1 }, { 1, 1 }, { 0, 4 }, { 0, 16 } };
 					const char* presetNames[] = { "Performance", "Balanced", "Quality", "Still Image", "Custom" };
 					int preset = 0;
 					while (preset < 4 && (presets[preset].Mode != options.PathTracerReconstructionMode || presets[preset].Samples != options.PathTracerReconstructionSamples))
 						++preset;
 					ImGui::BeginDisabled(!SceneRenderer::HasRayReconstruction() || !options.PathTracerReconstruction);
 					if (ImGuiEx::PropertyDropdown("Reconstruction Preset", presetNames, 5, &preset,
-						"Performance traces at 50%, Balanced at 67%, Quality at full resolution. Still Image adds 16 samples per pixel and is slow.") && preset < 4)
+						"Performance traces at 50% and Balanced at 67%, both with 1 sample. Quality (the default) is full resolution with 4 samples. Still Image uses 16 and is slow.") && preset < 4)
 					{
 						options.PathTracerReconstructionMode = presets[preset].Mode;
 						options.PathTracerReconstructionSamples = presets[preset].Samples;
