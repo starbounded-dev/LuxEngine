@@ -96,7 +96,7 @@ end
 
 workspace "Lux"
 	configurations { "Debug", "Debug-AS", "Release", "Dist" }
-	startproject "Core"
+	startproject "Editor"
     conformancemode "On"
 
 	language "C++"
