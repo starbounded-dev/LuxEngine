@@ -112,8 +112,7 @@ namespace Lux::SpriteAtlas
 			return false;
 		}
 
-		// Decode top row first, the order of the atlas rows; the texture importer sets its own flag per load.
-		stbi_set_flip_vertically_on_load(0);
+		// stb decodes top row first, the order of the atlas rows. Never set its flip flag: it is global.
 		std::vector<DecodedImage> images;
 		images.reserve(sources.size());
 		std::vector<glm::ivec2> sizes;

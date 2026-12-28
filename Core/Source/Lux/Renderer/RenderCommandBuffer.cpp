@@ -1103,7 +1103,7 @@ namespace Lux {
 				uint32_t(__LINE__), __FILE__, std::strlen(__FILE__),
 				m_DebugName.c_str(), m_DebugName.size(),
 				name.data(), name.size(),
-				vkCommandBuffer, true));
+				vkCommandBuffer, LUX_PROFILE_ZONE_ACTIVE));
 		}
 #endif
 

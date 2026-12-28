@@ -115,7 +115,14 @@ and walks the render-graph alias plan), so memory numbers lag.
 
 ### 3b. Tracy (CPU timeline + GPU zones)
 
-Tracy is built with `TRACY_ENABLE`, `TRACY_ON_DEMAND`, `TRACY_CALLSTACK=10` (`premake5.lua`).
+Tracy is built with `TRACY_ENABLE`, `TRACY_ON_DEMAND` (`premake5.lua`).
+
+- **Not every frame has zones.** To stay light at several hundred FPS, only 60 frames per second are
+  recorded in detail; every frame is still marked. Call stacks are off. Both are under **Application
+  Settings → Editor → Tracy Profiler**. To chase a single slow frame, pick **Every frame**. Per-zone
+  totals and counts cover the recorded frames only, so use per-call times when comparing captures
+  (`Core/Source/Lux/Debug/Profiler.h`).
+- **Zones must go through the `LUX_PROFILE_*` macros**; a raw `ZoneScoped` ignores both settings.
 
 - **The profiler must match the client version.** The client is the `Core/vendor/tracy/tracy`
   submodule; read `public/common/TracyVersion.hpp` (currently **0.13.1**) and use the matching

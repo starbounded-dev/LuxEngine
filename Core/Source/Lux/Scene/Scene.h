@@ -73,6 +73,8 @@ namespace Lux {
 		float FireflyClamp = 64.0f;
 		// PathTraceQuality tier (2 = High = the values above). Custom (5) when MaxBounces, TargetSamples and FireflyClamp are the scene's own.
 		uint32_t Quality = 2;
+		uint32_t ReconstructionMode = 0; // trace resolution: 0 native, 1 Quality, 2 Balanced, 3 Performance
+		uint32_t ReconstructionSamples = 4; // light samples per traced pixel, 1 to 16
 
 		bool operator==(const ScenePathTracingSettings&) const = default;
 	};

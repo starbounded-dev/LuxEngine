@@ -635,6 +635,8 @@ namespace Lux {
 		m_Options.PathTracerMaxBounces = settings.MaxBounces;
 		m_Options.PathTracerTargetSamples = settings.TargetSamples;
 		m_Options.PathTracerReconstruction = settings.RayReconstruction;
+		m_Options.PathTracerReconstructionMode = settings.ReconstructionMode;
+		m_Options.PathTracerReconstructionSamples = settings.ReconstructionSamples;
 		m_Options.PathTracerFireflyClamp = settings.FireflyClamp;
 		m_Options.PathTracerQuality = settings.Quality;
 		// A named tier wins over stray values (a hand-edited file): the three fields are exactly the preset's.
@@ -4184,11 +4186,15 @@ namespace Lux {
 		// Open a Tracy zone whose name is the pass name. Because every SceneRenderer
 		// pass already wraps itself in a ScopedCPUProfile, this single chokepoint makes
 		// the entire render pipeline visible in a Tracy capture (no per-pass edits).
-		const uint64_t srcloc = ___tracy_alloc_srcloc_name(
-			(uint32_t)__LINE__, __FILE__, sizeof(__FILE__) - 1,
-			"SceneRenderer::Pass", 19,
-			name, std::strlen(name), 0);
-		ProfileZone = ___tracy_emit_zone_begin_alloc(srcloc, 1);
+		ProfileZone = {};
+		if (LUX_PROFILE_ZONE_ACTIVE)
+		{
+			const uint64_t srcloc = ___tracy_alloc_srcloc_name(
+				(uint32_t)__LINE__, __FILE__, sizeof(__FILE__) - 1,
+				"SceneRenderer::Pass", 19,
+				name, std::strlen(name), 0);
+			ProfileZone = ___tracy_emit_zone_begin_alloc_callstack(srcloc, LUX_PROFILE_ZONE_DEPTH, 1);
+		}
 #endif
 	}
 

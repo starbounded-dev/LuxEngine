@@ -16,6 +16,17 @@
 
 namespace Lux {
 	namespace {
+		// Flipping here, not with stbi_set_flip_vertically_on_load: that flag is global, and textures decode on
+		// several threads, so one load's setting turned another's image upside down.
+		void CopyRows(Buffer& destination, const void* source, int rows, bool flipVertically)
+		{
+			const size_t rowSize = destination.Size / rows;
+			for (int row = 0; row < rows; row++)
+			{
+				memcpy(static_cast<byte*>(destination.Data) + row * rowSize,
+					static_cast<const byte*>(source) + (flipVertically ? rows - 1 - row : row) * rowSize, rowSize);
+			}
+		}
 		constexpr uint32_t FourCC(char a, char b, char c, char d)
 		{
 			return uint32_t(a) | (uint32_t(b) << 8) | (uint32_t(c) << 16) | (uint32_t(d) << 24);
@@ -157,7 +168,6 @@ namespace Lux {
 		void* tmp;
 		size_t size = 0;
 
-		stbi_set_flip_vertically_on_load(flipVertically ? 1 : 0);
 		if (stbi_is_hdr(pathString.c_str()))
 		{
 			tmp = stbi_loadf(pathString.c_str(), &width, &height, &channels, 4);
@@ -185,7 +195,7 @@ namespace Lux {
 		LUX_CORE_ASSERT(size > 0);
 		imageBuffer.Data = new byte[size]; // avoid `malloc+delete[]` mismatch.
 		imageBuffer.Size = size;
-		memcpy(imageBuffer.Data, tmp, size);
+		CopyRows(imageBuffer, tmp, height, flipVertically);
 		stbi_image_free(tmp);
 
 		outWidth = width;
@@ -208,7 +218,6 @@ namespace Lux {
 		void* tmp;
 		size_t size = 0;
 
-		stbi_set_flip_vertically_on_load(flipVertically ? 1 : 0);
 		if (stbi_is_hdr_from_memory((const stbi_uc*)buffer.Data, (int)buffer.Size))
 		{
 			tmp = (byte*)stbi_loadf_from_memory((const stbi_uc*)buffer.Data, (int)buffer.Size, &width, &height, &channels, STBI_rgb_alpha);
@@ -233,7 +242,7 @@ namespace Lux {
 
 		imageBuffer.Data = new byte[size]; // avoid `malloc+delete[]` mismatch.
 		imageBuffer.Size = size;
-		memcpy(imageBuffer.Data, tmp, size);
+		CopyRows(imageBuffer, tmp, height, flipVertically);
 		stbi_image_free(tmp);
 
 		outWidth = width;
