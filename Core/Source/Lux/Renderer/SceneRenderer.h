@@ -2937,6 +2937,11 @@ namespace Lux {
 		void UpdateClouds();
 		bool CloudPassActive() const;
 		void CloudsPass();
+		void CloudShadowsPass();
+		Ref<ComputePass> m_CloudShadowPass;
+		Ref<ComputePass> m_CloudDenoisePass;
+		Ref<Image2D> m_CloudShadowImage;    // sunlight reaching each opaque surface through the clouds
+		Ref<Image2D> m_CloudDenoisedImage;
 		Ref<ComputePass> m_CloudMarchPass;
 		Ref<ComputePass> m_CloudCompositePass;
 		Ref<Image2D> m_CloudColorImage;    // quarter resolution: radiance, transmittance

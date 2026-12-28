@@ -7,8 +7,10 @@
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
 #include <Buffers.glslh>
-#include <CloudDensity.glslh>
+#include <Common.glslh>
+#include <CloudSunlight.glslh>
 
+layout(set = 1, binding = 1) uniform textureCube u_EnvIrradianceTex;
 layout(set = 1, binding = 245) uniform texture2D u_CloudSceneDepth;
 layout(rgba16f, set = 1, binding = 246) uniform writeonly image2D o_CloudColor; // rgb radiance, a transmittance
 layout(r32f, set = 1, binding = 247) uniform writeonly image2D o_CloudDistance;
@@ -18,6 +20,7 @@ layout(push_constant) uniform CloudMarchSettings
 	vec4 Steps;    // minimum step, maximum step (metres), extra step per metre of distance, maximum steps
 	uvec4 View;    // debug view (Lux::CloudDebugView), depth downscale
 	vec4 Debug;    // x: slice 0..1
+	vec4 Octaves;  // count, contribution, extinction, anisotropy factors
 } u_March;
 
 // shortcut: the nearest 96 ellipsoid hits along the ray; raise it if dense cloud groups lose their far side.
@@ -118,6 +121,14 @@ void main()
 		cursor = max(cursor, hitExit[i]);
 	}
 
+	const vec3 sunDirection = u_Scene.DirectionalLights.Direction;
+	const vec3 sunIlluminance = u_Scene.DirectionalLights.Radiance * u_Scene.DirectionalLights.Multiplier;
+	const float cosSun = dot(direction, sunDirection);
+	// The sky's mean radiance around a point. The irradiance map holds irradiance / pi.
+	const vec3 ambient = 0.5 * u_Scene.EnvironmentMapIntensity *
+		(textureLod(samplerCube(u_EnvIrradianceTex, r_LinearSampler), vec3(0.0, 1.0, 0.0), 0.0).rgb +
+		 textureLod(samplerCube(u_EnvIrradianceTex, r_LinearSampler), vec3(0.0, -1.0, 0.0), 0.0).rgb);
+
 	const float maxSteps = max(u_March.Steps.w, 1.0);
 	const float jitter = InterleavedGradientNoise(vec2(pixel));
 
@@ -173,6 +184,8 @@ void main()
 			vec3 scattering = vec3(0.0);
 			vec3 absorption = vec3(0.0);
 			vec3 source = vec3(0.0);
+			float g = 0.0;
+			float gWeight = 0.0;
 			while (present != 0u)
 			{
 				const uint cloudIndex = uint(findLSB(present));
@@ -183,6 +196,13 @@ void main()
 				scattering += material.Scattering * density;
 				absorption += material.Absorption * density;
 				source += material.Emission * density;
+				// Multiple scattering as octaves of single scattering: each is weaker, reaches deeper and is more even.
+				const float scatteringDensity = dot(material.Scattering, vec3(1.0 / 3.0)) * density;
+				if (scatteringDensity > 0.0)
+				{
+					g += material.Anisotropy * scatteringDensity;
+					gWeight += scatteringDensity;
+				}
 			}
 
 			// One channel of extinction drives the transmittance: clouds are close to grey.
@@ -191,8 +211,20 @@ void main()
 			if (extinction <= 0.0)
 				continue;
 			const float stepTransmittance = exp(-extinction * ds);
-			// Unlit until the light volume: the medium's albedo under a flat white sky.
-			source += scattering;
+			float sunScattering = 0.0;
+			if (gWeight > 0.0)
+			{
+				const float tau = CloudSunOpticalDepth(origin + direction * sampleT, sunDirection);
+				float a = 1.0, b = 1.0, c = 1.0;
+				for (int octave = 0; octave < int(u_March.Octaves.x); octave++)
+				{
+					sunScattering += a * exp(-tau * b) * VolumePhaseHG(cosSun, g / gWeight * c);
+					a *= u_March.Octaves.y;
+					b *= u_March.Octaves.z;
+					c *= u_March.Octaves.w;
+				}
+			}
+			source += scattering * (sunIlluminance * sunScattering + ambient);
 			radiance += transmittance * source * (1.0 - stepTransmittance) / extinction;
 			const float absorbed = transmittance * (1.0 - stepTransmittance);
 			weightedDistance += sampleT * absorbed;
@@ -215,6 +247,14 @@ void main()
 		result = vec4(mix(vec3(0.0, 0.2, 0.0), vec3(1.0, 0.0, 0.0), clamp(float(steps) / maxSteps, 0.0, 1.0)), 0.0);
 	else if (view == 4u) // mean hit distance, white near
 		result = vec4(vec3(weight > 0.0 ? exp(-meanDistance / 1000.0) : 0.0), 0.0);
+	else if (view == 5u) // light volume slice of the first cloud: transmittance to the sun
+	{
+		const vec3 atlas = vec3(textureSize(sampler3D(u_CloudLightVolume, r_LinearSampler), 0));
+		const vec2 st = vec2(pixel) / float(size.y);
+		const float tau = textureLod(sampler3D(u_CloudLightVolume, r_LinearSampler),
+			vec3(st.x, 1.0 - st.y, clamp(u_March.Debug.x * atlas.x, 0.5, atlas.x - 0.5) / atlas.z), 0.0).r;
+		result = vec4(vec3(all(lessThan(st, vec2(1.0))) ? exp(-tau) : 0.0), 0.0);
+	}
 	else if (view == 6u) // noise slice, two tiles across to show the wrap
 		result = vec4(vec3(textureLod(sampler3D(u_CloudNoise, r_RepeatSampler),
 			vec3(vec2(pixel) / float(size.y) * 2.0, u_March.Debug.x), 0.0).r), 0.0);
