@@ -1010,7 +1010,7 @@ vec3 SamplePhaseHG(vec3 d, float g)
 
 // Appended to a transmittance or radiance; nothing without clouds.
 #ifdef LUX_CLOUDS
-#define PT_CLOUD_SHADOW(o, d, t) * CloudTransmittance(o, d, t)
+#define PT_CLOUD_SHADOW(o, d, t) * CloudShadowRay(o, d, t)
 #define PT_OR_CLOUD_SCATTERED || cloudScattered
 #define PT_AND_NO_CLOUD_SCATTERED && !cloudScattered
 #else
@@ -1471,7 +1471,12 @@ vec3 AreaLightEmission(vec3 o, vec3 d, float tMax, float bsdfPdf)
 		const float pmf = LightPmf(index);
 		const float pLight = pmf * t * t / (area * max(cosLight, 1e-4));
 		const float weight = bsdfPdf == PT_UNOPPOSED_PDF ? 1.0 : PowerHeuristic(bsdfPdf, pLight);
-		sum += b.rgb PT_CLOUD_SHADOW(o, d, t) * AreaLightWindow(o, a.xyz, b.a) * FogTransmittance(o, d, t) * weight;
+#ifdef LUX_CLOUDS
+		CloudShadowRay(o, d, t);
+		QueueCloudLight(g_CloudThroughput * b.rgb * AreaLightWindow(o, a.xyz, b.a) * FogTransmittance(o, d, t) * weight);
+#else
+		sum += b.rgb * AreaLightWindow(o, a.xyz, b.a) * FogTransmittance(o, d, t) * weight;
+#endif
 	}
 	return sum;
 }
@@ -1604,6 +1609,9 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 
 	for (uint bounce = firstBounce; bounce <= lastBounce; bounce++)
 	{
+#ifdef LUX_CLOUDS
+		FlushCloudLights(radiance); // the previous segment's light
+#endif
 		Surface s;
 		const bool hit = TraceClosest(origin, dir, s);
 		const float segmentLength = hit ? length(s.P - origin) : 1.0e30;
@@ -1653,7 +1661,10 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 		// The clouds along the segment, up to where the fog scattered. Area lights are gathered over the whole segment first:
 		// their own transmittance already accounts for fog and clouds.
 		if (mis && (cloudScattered || bounce > (g_UseExternalDirect ? 1u : 0u)))
-			radiance += throughput * AreaLightEmission(origin, dir, segmentLength, prevPdf);
+		{
+			g_CloudThroughput = throughput;
+			AreaLightEmission(origin, dir, segmentLength, prevPdf); // queues what it finds
+		}
 		vec3 cloudWeight = vec3(1.0);
 		CloudCollision cloud;
 		if (!inObject && TrackClouds(origin, dir, rayEnd, cloudWeight, cloud))
@@ -1675,7 +1686,8 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 			throughput *= cloudWeight;
 			const vec3 point = origin + dir * cloud.T;
 			g_NEERefractiveBudget = maxBounces - bounce;
-			radiance += throughput * (MediumDirectLight(point, dir, cloud.Anisotropy) + EnvironmentMediumLight(point, dir, cloud.Anisotropy));
+			QueueCloudLight(throughput * MediumDirectLight(point, dir, cloud.Anisotropy));
+			QueueCloudLight(throughput * EnvironmentMediumLight(point, dir, cloud.Anisotropy));
 			g_NEERefractiveBudget = 0u;
 			const vec3 scattered = SamplePhaseHG(dir, cloud.Anisotropy);
 			prevPdf = PhaseHG(dot(scattered, dir), cloud.Anisotropy);
@@ -1723,7 +1735,12 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 			if (!objectMedium)
 			{
 				g_NEERefractiveBudget = maxBounces - bounce;
+#ifdef LUX_CLOUDS
+				QueueCloudLight(throughput * MediumDirectLight(scatterPoint, dir, phaseG));
+				QueueCloudLight(throughput * EnvironmentMediumLight(scatterPoint, dir, phaseG));
+#else
 				radiance += throughput * (MediumDirectLight(scatterPoint, dir, phaseG) + EnvironmentMediumLight(scatterPoint, dir, phaseG));
+#endif
 				g_NEERefractiveBudget = 0u;
 			}
 			const vec3 scattered = SamplePhaseHG(dir, phaseG);
@@ -1795,7 +1812,12 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 			outer.Lobes = PT_LOBE_SSS_EXIT;
 			g_InObject = false;
 			g_NEERefractiveBudget = maxBounces - bounce;
+#ifdef LUX_CLOUDS
+			QueueCloudLight(throughput * DirectLight(outer, outer.N, bounce == maxBounces));
+			QueueCloudLight(throughput * EnvironmentDirectLight(outer, outer.N, bounce == maxBounces));
+#else
 			radiance += throughput * (DirectLight(outer, outer.N, bounce == maxBounces) + EnvironmentDirectLight(outer, outer.N, bounce == maxBounces));
+#endif
 			g_NEERefractiveBudget = 0u;
 			vec3 t, b;
 			Basis(outer.N, t, b);
@@ -1923,10 +1945,18 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 		const bool oneShadowRay = g_CheapBounces && bounce > 0u && SamplesEnvironment() && u_Push.Counts.x > 0u;
 		const bool towardLight = !oneShadowRay || Rand() < 0.5;
 		const float directScale = oneShadowRay ? 2.0 * bsdfScale : bsdfScale;
+#ifdef LUX_CLOUDS
+		// No ReSTIR DI with clouds, so there is no external direct light.
+		if (towardLight)
+			QueueCloudLight(throughput * (directScale * DirectLight(s, V, bounce == maxBounces)));
+		if (!oneShadowRay || !towardLight)
+			QueueCloudLight(throughput * directScale * EnvironmentDirectLight(s, V, bounce == maxBounces));
+#else
 		if (towardLight)
 			radiance += throughput * (directScale * ((g_UseExternalDirect && bounce == 0u) ? g_ExternalDirect : DirectLight(s, V, bounce == maxBounces)));
 		if (!oneShadowRay || !towardLight)
 			radiance += throughput * directScale * EnvironmentDirectLight(s, V, bounce == maxBounces);
+#endif
 		g_NEERefractiveBudget = 0u;
 
 		if (bounce == maxBounces)
@@ -1995,6 +2025,9 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 		dir = L;
 	}
 
+#ifdef LUX_CLOUDS
+	FlushCloudLights(radiance);
+#endif
 #ifdef LUX_PATH_TRACE_CACHE
 	if (cacheSlot != CACHE_NONE)
 		CacheWrite(cacheSlot, cacheKey, (radiance - cacheRadiance) / max(cacheThroughput, vec3(1e-6)));

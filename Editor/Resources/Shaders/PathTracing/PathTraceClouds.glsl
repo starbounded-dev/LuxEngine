@@ -6,6 +6,7 @@
 #extension GL_EXT_ray_query : require
 #extension GL_EXT_nonuniform_qualifier : require
 #extension GL_EXT_samplerless_texture_functions : require
+#extension GL_EXT_control_flow_attributes : require
 
 // Used while the scene has a cloud. Handles cutouts too; no radiance cache, which only the fast mode uses.
 #define LUX_CLOUDS

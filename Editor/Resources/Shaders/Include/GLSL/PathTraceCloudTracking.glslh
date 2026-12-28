@@ -23,7 +23,7 @@ float CloudMajorant(vec3 o, vec3 d, float tMax, float t, out float next)
 {
 	float majorant = 0.0;
 	next = tMax;
-	for (uint i = 0u; i < u_CloudData.Count.x; i++)
+	[[dont_unroll]] for (uint i = 0u; i < u_CloudData.Count.x; i++)
 	{
 		float entry, exit;
 		if (!CloudBoxInterval(i, o, d, tMax, entry, exit) || exit <= t)
@@ -49,7 +49,7 @@ void CloudCoefficients(vec3 p, float xi, out vec3 sigmaT, out vec3 pickedScatter
 	pickedScattering = vec3(0.0);
 	anisotropy = 0.0;
 	float total = 0.0;
-	for (uint i = 0u; i < u_CloudData.Count.x; i++)
+	[[dont_unroll]] for (uint i = 0u; i < u_CloudData.Count.x; i++)
 	{
 		const vec3 local = (u_CloudData.Clouds[i].WorldToLocal * vec4(p, 1.0)).xyz;
 		if (any(greaterThan(abs(local), u_CloudData.Clouds[i].ExtentsSoftness.xyz)))
@@ -84,7 +84,7 @@ bool TrackClouds(vec3 o, vec3 d, float tMax, out vec3 weight, out CloudCollision
 	weight = vec3(1.0);
 	collision = CloudCollision(tMax, 0.0);
 	float t = 0.0;
-	for (uint step = 0u; step < PT_CLOUD_MAX_STEPS && t < tMax; step++)
+	[[dont_unroll]] for (uint step = 0u; step < PT_CLOUD_MAX_STEPS && t < tMax; step++)
 	{
 		float next;
 		const float majorant = CloudMajorant(o, d, tMax, t, next);
@@ -121,10 +121,8 @@ bool TrackClouds(vec3 o, vec3 d, float tMax, out vec3 weight, out CloudCollision
 vec3 CloudTransmittance(vec3 o, vec3 d, float tMax)
 {
 	vec3 transmittance = vec3(1.0);
-	if (g_InObject)
-		return transmittance;
 	float t = 0.0;
-	for (uint step = 0u; step < PT_CLOUD_MAX_STEPS && t < tMax; step++)
+	[[dont_unroll]] for (uint step = 0u; step < PT_CLOUD_MAX_STEPS && t < tMax; step++)
 	{
 		float next;
 		const float majorant = CloudMajorant(o, d, tMax, t, next);
@@ -154,6 +152,45 @@ vec3 CloudTransmittance(vec3 o, vec3 d, float tMax)
 		}
 	}
 	return transmittance;
+}
+
+// The driver inlines every call, and each copy of the tracking costs it minutes of compile time. So light that has to
+// pass through clouds is queued with its shadow ray and attenuated in one loop (FlushCloudLights).
+// shortcut: light past PT_CLOUD_QUEUE entries is dropped; it takes a ray through more than six area lights
+const uint PT_CLOUD_QUEUE = 8u;
+vec3 g_CloudRayOrigin, g_CloudRayDirection; // the shadow ray of the last next-event estimate
+float g_CloudRayLength = 0.0;
+vec4 g_CloudQueueRay[PT_CLOUD_QUEUE];       // xyz origin, w length
+vec3 g_CloudQueueDirection[PT_CLOUD_QUEUE];
+vec3 g_CloudQueueLight[PT_CLOUD_QUEUE];
+uint g_CloudQueued = 0u;
+vec3 g_CloudThroughput = vec3(1.0);         // of the ray AreaLightEmission is looking along
+
+// Returns 1: the transmittance is applied later. Inside an object there are no clouds (length 0).
+vec3 CloudShadowRay(vec3 o, vec3 d, float tMax)
+{
+	g_CloudRayOrigin = o;
+	g_CloudRayDirection = d;
+	g_CloudRayLength = g_InObject ? 0.0 : tMax;
+	return vec3(1.0);
+}
+
+// Queues light arriving along the ray of the last CloudShadowRay.
+void QueueCloudLight(vec3 light)
+{
+	if (g_CloudQueued >= PT_CLOUD_QUEUE || max(light.r, max(light.g, light.b)) <= 0.0)
+		return;
+	g_CloudQueueRay[g_CloudQueued] = vec4(g_CloudRayOrigin, g_CloudRayLength);
+	g_CloudQueueDirection[g_CloudQueued] = g_CloudRayDirection;
+	g_CloudQueueLight[g_CloudQueued] = light;
+	g_CloudQueued++;
+}
+
+void FlushCloudLights(inout vec3 radiance)
+{
+	[[dont_unroll]] for (uint i = 0u; i < g_CloudQueued; i++)
+		radiance += g_CloudQueueLight[i] * CloudTransmittance(g_CloudQueueRay[i].xyz, g_CloudQueueDirection[i], g_CloudQueueRay[i].w);
+	g_CloudQueued = 0u;
 }
 
 #endif
