@@ -280,6 +280,9 @@ the physical sky is a cubemap drawn by the skybox.
 clouds. `Include/GLSL/CloudDensity.glslh` is the one density function for raster and path tracer;
 `VolumeMaterial.glslh` holds the medium. Raster marches at quarter resolution (`VolumetricClouds.glsl`) and
 composites with a depth-aware upsample. The march is still unlit.
+The path tracer is the reference: with a cloud it switches to `PathTraceClouds.glsl` (`LUX_CLOUDS`, delta tracking in
+`PathTraceCloudTracking.glslh`, ratio-tracked shadows, its own scatter limit in `Medium.w`) and turns off Fast mode, Ray
+Reconstruction, ReSTIR DI, ray sorting and SER. Wind is frozen while path tracing unless the panel says otherwise.
 
 **Upscaling runs outside the graph.** `SceneRenderer::ResolveToOutput` (`Upscale-EASU` + `Upscale-RCAS`, FSR 1) is called
 by the host *after* its 2D overlays, which draw into the render-size composite framebuffer, and before presenting.
