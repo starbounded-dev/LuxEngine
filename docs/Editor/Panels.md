@@ -276,20 +276,6 @@ with every size run through `ImGuiEx::Fonts::GetScale()` so it follows the edito
 
 ---
 
-## Timeline Profiler
-
-**Class:** `TimelineProfilerPanel` · `Editor/Source/Panels/TimelineProfilerPanel.{h,cpp}`, drawing in
-`ProfilerTimelineView.{h,cpp}`. **Registered as:** "Timeline Profiler", closed by default.
-
-A Tracy viewer inside the editor, smaller than the real one: a frame-time strip, a per-thread
-timeline with the GPU zones, a flame graph and a statistics table. `Editor/Source/Tools/TracySession.{h,cpp}`
-connects Tracy's own server library to the editor's Tracy client, so it shows what the Tracy program
-would, and it saves and opens `.tracy` files. It records only between **Record** and **Stop**, up to
-1 GB. Tracy serves one viewer at a time, so **Open Tracy** stops the recording and then launches the
-real program, offering to install it first (`Editor/Source/Tools/TracyViewer.{h,cpp}`).
-
----
-
 ## Application Settings
 
 **Class:** `ApplicationSettingsPanel` · `Editor/Source/Panels/ApplicationSettingsPanel.{h,cpp}`.

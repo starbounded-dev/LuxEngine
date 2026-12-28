@@ -68,7 +68,6 @@ Permissive open-source components
   stb                                  Public Domain / MIT   Copyright (c) 2017 Sean Barrett
   Tracy Profiler                       BSD-3     Copyright (c) 2017-2024 Bartosz Taudul
   Vulkan Memory Allocator              MIT       Copyright (c) 2017-2021 Advanced Micro Devices, Inc.
-  Zstandard                            BSD-3     Copyright (c) Meta Platforms, Inc. and affiliates.
   xatlas                               MIT       Copyright (c) 2018-2020 Jonathan Young
 
 Fonts shipped with the editor (Editor/Resources/Fonts, each folder holds its licence)

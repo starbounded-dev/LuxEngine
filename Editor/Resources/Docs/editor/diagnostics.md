@@ -31,31 +31,11 @@ again. **Fit** resets that chart's range. Narrow panels show full pass names abo
 bars. Pass charts include completed positive GPU measurements only. Closing either diagnostic
 panel stops its history sampling; changing its renderer context clears the previous history.
 
-## Timeline Profiler
-
-**View → Panels → Timeline Profiler** shows where the time of a frame goes, without any other
-program. It reads the same data as Tracy and uses the same files.
-
-- **Record** starts a capture and **Stop** ends it. It goes on while the panel is hidden, and stops by
-  itself at 1 GB.
-- **Save** writes a `.tracy` file and **Open** reads one, whether this panel or Tracy saved it.
-- The strip at the top has one bar per frame. Highlighted frames were recorded in detail, grey ones
-  were only timed. Click a bar to stop on that frame, and use the wheel to scroll through them.
-- **Timeline** shows each thread's zones, and the GPU zones placed at the start of the frame. Wheel to
-  zoom, drag to pan, Shift + wheel to scroll, double-click to fit.
-- **Flame Graph** and **Statistics** add up one frame, the last 60 recorded ones, or the last 600.
-- The list in the toolbar sets how many frames a second are recorded in detail. It is the same
-  setting as for Tracy below.
-
-It does not have Tracy's sampling, call stacks, plots, memory or lock views. Use Tracy for those.
-
 ## Profiling with Tracy
 
-**Open Tracy** in the Timeline Profiler starts the Tracy program connected to the editor. Tracy
-shows one viewer at a time, so the panel stops recording first and keeps what it has; press
-**Record** again after closing Tracy. If it is
-not installed, the editor offers to download the matching version from Tracy's releases (Windows).
-On Linux, build it with `python scripts/DevTools.py`.
+**Tools → Open Tracy** starts the Tracy program connected to the editor. If it is not installed, the
+editor offers to download the matching version from Tracy's releases (Windows). On Linux, build it
+with `python scripts/DevTools.py`.
 
 Connect the Tracy profiler to a running Debug or Release editor or game. Nothing is recorded until
 it connects, and Dist builds do not include it. So that a capture stays light at several hundred

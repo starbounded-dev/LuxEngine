@@ -4,6 +4,7 @@
 #include "EditorLayer.h"
 #include "Tools/ImportSettingsSelfTest.h"
 #include "Tools/TextureLibrary.h" // HttpGet and the JSON reader
+#include "Tools/TracyViewer.h"
 #include "ProcessUsage.h"
 #include "EditorChrome.h"
 #include "Lux/Renderer/SceneProbes.h"
@@ -78,7 +79,6 @@
 #include "Lux/Renderer/RHI/RHIDevice.h"
 #include "Lux/Physics/PhysicsScene.h"
 #include "Panels/ProfilerPanel.h"
-#include "Panels/TimelineProfilerPanel.h"
 #include "Panels/HelpPanel.h"
 #include "Panels/UndoHistoryPanel.h"
 #include "Panels/NodeCanvas/NodeCanvasPanel.h"
@@ -652,7 +652,6 @@ namespace Lux {
 		});
 		m_RendererDebuggerPanel = m_PanelManager->AddPanel<RendererDebuggerPanel>(PanelCategory::View, RENDERER_DEBUGGER_PANEL_ID, "Renderer Debugger", false);
 		m_ProfilerPanel = m_PanelManager->AddPanel<ProfilerPanel>(PanelCategory::View, "ProfilerPanel", "Profiler", false);
-		m_PanelManager->AddPanel<TimelineProfilerPanel>(PanelCategory::View, "TimelineProfilerPanel", "Timeline Profiler", false);
 
 		// The offline manual. Inspector help buttons (Core) reach it through EditorDocs.
 		m_HelpPanel = m_PanelManager->AddPanel<HelpPanel>(PanelCategory::View, HELP_PANEL_ID, "Help", false);
@@ -1640,6 +1639,9 @@ namespace Lux {
 
 				m_SplashScreen->OnImGuiRender(m_TitlebarHeight);
 				UI_AboutPopup();
+#if LUX_ENABLE_PROFILING
+				UI_TracyPopup();
+#endif
 				UI_ProjectDialogs();
 				ImGui::End(); // Lux Editor
 				UI_StartupSplashHandOff();
@@ -1964,6 +1966,76 @@ namespace Lux {
 		}
 	}
 
+#if LUX_ENABLE_PROFILING
+	void EditorLayer::OpenTracy()
+	{
+		if (m_TracyInstall.valid())
+			return; // the dialog already says it is downloading
+
+		m_TracyMessage.clear();
+		if (const auto executable = TracyViewer::Find(); !executable.empty())
+		{
+			m_TracyMessage = TracyViewer::Launch(executable);
+			m_ShowTracyPopup = !m_TracyMessage.empty();
+		}
+		else
+			m_ShowTracyPopup = true;
+	}
+
+	void EditorLayer::UI_TracyPopup()
+	{
+		if (m_TracyInstall.valid() && m_TracyInstall.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+		{
+			m_TracyMessage = m_TracyInstall.get();
+			if (m_TracyMessage.empty())
+				OpenTracy();
+			else
+				m_ShowTracyPopup = true; // also when the download was hidden
+		}
+
+		constexpr const char* title = "Open Tracy";
+		if (m_ShowTracyPopup && !ImGui::IsPopupOpen(title))
+			ImGui::OpenPopup(title);
+		ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+		if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+			return;
+
+		const std::string version = TracyViewer::Version();
+		const bool offer = !m_TracyInstall.valid() && m_TracyMessage.empty() && TracyViewer::CanInstall();
+		ImGui::PushTextWrapPos(ImGui::GetFontSize() * 28.0f);
+		if (m_TracyInstall.valid())
+			ImGui::Text("Downloading Tracy %s...", version.c_str());
+		else if (!m_TracyMessage.empty())
+			ImGui::TextWrapped("%s", m_TracyMessage.c_str());
+		else if (offer)
+		{
+			ImGui::Text("Tracy %s is not installed. Download it from github.com/wolfpld/tracy (about 12 MB)?", version.c_str());
+			const std::string folder = TracyViewer::InstallDirectory().string();
+			ImGui::TextDisabled("It goes to %s", folder.c_str());
+		}
+		else
+			ImGui::Text("Tracy %s was not found. It has no download for this system; build it with: python scripts/DevTools.py", version.c_str());
+		ImGui::PopTextWrapPos();
+		ImGui::Spacing();
+
+		if (offer)
+		{
+			if (ImGui::Button("Download and open"))
+				m_TracyInstall = std::async(std::launch::async, &TracyViewer::Install);
+			ImGui::SameLine();
+		}
+		// A download goes on when hidden, and Tracy opens once it is done.
+		const bool close = ImGui::Button(offer ? "Cancel" : m_TracyInstall.valid() ? "Hide" : "Close")
+			|| (!m_TracyInstall.valid() && m_TracyMessage.empty() && !TracyViewer::Find().empty());
+		if (close)
+		{
+			m_ShowTracyPopup = false;
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::EndPopup();
+	}
+#endif
+
 	void EditorLayer::UI_ProjectDialogs()
 	{
 		ImGuiViewport* mainViewport = ImGui::GetMainViewport();
@@ -2104,6 +2176,9 @@ namespace Lux {
 		add("Getting Started: Your First Game", "Help", "", [this] { OpenHelpTopic("getting-started/first-game"); });
 		add("Open User Data Folder", "Help", "", [] { FileSystem::OpenDirectoryInExplorer(FileSystem::GetPersistentStoragePath()); });
 		add("About " LUX_EDITOR_NAME, "Help", "", [this] { m_ShowAboutPopup = true; });
+#if LUX_ENABLE_PROFILING
+		add("Open Tracy", "Tools", "", [this] { OpenTracy(); });
+#endif
 	}
 
 	void EditorLayer::SetCameraBookmark(int slot)
@@ -2394,6 +2469,11 @@ namespace Lux {
 					m_CommandPalette->Open();
 				}
 				ImGui::Separator();
+#if LUX_ENABLE_PROFILING
+				// The Tracy profiler, connected to this editor; offers to install it when it is missing.
+				if (ImGui::MenuItem("Open Tracy"))
+					OpenTracy();
+#endif
 				ImGui::MenuItem("ImGui Metrics", nullptr, &m_ShowImGuiMetrics);
 				ImGui::MenuItem("ImGui Style Editor", nullptr, &m_ShowImGuiStyleEditor);
 				ImGui::EndMenu();
