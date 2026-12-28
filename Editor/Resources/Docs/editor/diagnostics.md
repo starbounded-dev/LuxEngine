@@ -33,6 +33,10 @@ panel stops its history sampling; changing its renderer context clears the previ
 
 ## Profiling with Tracy
 
+**Tools → Open Tracy** starts the Tracy program connected to the editor. If it is not installed, the
+editor offers to download the matching version from Tracy's releases (Windows). On Linux, build it
+with `python scripts/DevTools.py`.
+
 Connect the Tracy profiler to a running Debug or Release editor or game. Nothing is recorded until
 it connects, and Dist builds do not include it. So that a capture stays light at several hundred
 FPS, every frame is timed but only 60 frames a second are recorded in detail, without call stacks.

@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <future>
+
 #include "Lux/Core/SimulationThread.h"
 #include "Lux/Terrain/Terrain.h"
 #include "Tools/ReflectionProbeBaker.h"
@@ -552,6 +554,14 @@ namespace Lux
 		bool m_ShowImGuiMetrics = false;
 		bool m_ShowImGuiStyleEditor = false;
 		bool m_ShowAboutPopup = false;
+#if LUX_ENABLE_PROFILING
+		// Starts the Tracy program, or opens the dialog that offers to install it.
+		void OpenTracy();
+		void UI_TracyPopup();
+		bool m_ShowTracyPopup = false;
+		std::future<std::string> m_TracyInstall; // an error, or empty when it worked
+		std::string m_TracyMessage;
+#endif
 
 		// A project with older files, waiting for the person to choose Upgrade or Cancel (docs/PROJECT_FORMAT_PLAN.md).
 		struct PendingProjectUpgrade
