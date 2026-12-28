@@ -112,6 +112,7 @@ namespace Lux {
 		glm::vec2 UIScreenSize{ 0.0f };
 		// 3D particle systems, far to near: SceneRenderer draws them after the transparent meshes.
 		std::vector<SceneRendererParticleBatch> ParticleBatches;
+		std::vector<SceneRendererCloud> Clouds; // at most MaxClouds are drawn
 		// What GPU particles bounce off; each system's header says which part it reads.
 		std::shared_ptr<const std::vector<Particles::Collider>> ParticleColliders;
 		std::vector<DebugLine> AudioZoneLines;
@@ -127,6 +128,7 @@ namespace Lux {
 			Draw2D.clear();
 			UI.clear();
 			ParticleBatches.clear();
+			Clouds.clear();
 			ParticleColliders.reset();
 			AudioZoneLines.clear();
 			ScriptLines.clear();

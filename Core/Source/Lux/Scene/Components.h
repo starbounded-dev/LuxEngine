@@ -19,6 +19,7 @@
 #include "Lux/Math/Math.h"
 #include "Lux/Particles/ParticleSystem.h"
 #include "Lux/Physics/PhysicsTypes.h"
+#include "Lux/Renderer/Clouds/CloudTypes.h"
 #include "Lux/Renderer/MaterialAsset.h"
 #include "Lux/Renderer/Texture.h"
 #include "Lux/UI/UILayout.h"
@@ -1154,6 +1155,22 @@ namespace Lux {
 
 		SkyLightComponent() = default;
 		SkyLightComponent(const SkyLightComponent&) = default;
+	};
+
+	// A ray-marched cloud; the entity's transform places it. Lengths are metres.
+	struct VolumetricCloudComponent
+	{
+		bool Enabled = true;
+		CloudShapeParams Shape;
+		float Softness = 0.35f;
+		float Erosion = 0.4f;
+		float NoiseScale = 120.0f;
+		glm::vec3 Wind{ 0.0f }; // m/s, world
+		VolumeMaterial Material;
+		float ShadowDensityScale = 1.0f; // raster only; 1 matches the path tracer
+
+		VolumetricCloudComponent() = default;
+		VolumetricCloudComponent(const VolumetricCloudComponent&) = default;
 	};
 
 	// ============================================================================
