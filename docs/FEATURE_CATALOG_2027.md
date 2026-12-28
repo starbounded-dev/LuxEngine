@@ -102,7 +102,7 @@ navigation, terrain, probe GI and the launcher.
 | R4 | Foliage plan (alpha coverage, transmission, double-sided) | ◐ plan exists, status not recorded | FINISH what is started, DEFER the rest | 27? | M |
 | R5 | Post: FFT bloom, DOF, GTAO, SSR, exposure/auto-exposure, AgX/ACES | ✔ shaders | KEEP. MODIFY: the README still says GTAO and SSR run "with temporal"; confirm the shipped defaults are spatial only | 27 | S |
 | R6 | Anti-aliasing: SMAA 1x only | ✔ | ADD a render-scale slider above 1.0 (supersampling) and a spatial upscale + sharpen for weak GPUs | 27? | M |
-| R6n | TAA, SMAA T2x, FSR 2+, DLSS, XeSS | — | NEVER (temporal) | — | — |
+| R6n | TAA, SMAA T2x, FSR 2+, DLSS, XeSS | DLSS Ray Reconstruction (path tracer only, optional SDK) | The no-temporal rule was retired on 2026-11-23 | — | — |
 | R7 | Fog | ✔ none (no fog shader) | ADD analytic height/distance fog. Froxel volumetrics without history: DEFER | 27? / 28 | M / L |
 | R8 | Sky: Preetham + HDR environment | ✔ | KEEP. Physical atmosphere and clouds (removed earlier): DEFER | 28 | L |
 | R9 | Reflection probes | ✔ none | ADD baked, box-projected cube probes; SSR falls back to them | 27? | L |
@@ -383,7 +383,6 @@ One list of everything above marked CUT or NEVER, so it can be checked in one pl
 
 **Never (unless you change a standing rule)**
 
-- Temporal rendering of any kind: TAA, temporal upscalers, temporal denoisers (R6n, R16)
 - Anything a game maker must install besides the .NET SDK: language servers, external IDEs, Node, Python
 - ImGui replaced, or used as the game's UI; an HTML/CSS UI engine (U8)
 - Visual scripting next to C# (SC11); gameplay frameworks in the engine (G8)

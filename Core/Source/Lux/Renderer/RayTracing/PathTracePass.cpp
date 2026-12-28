@@ -50,7 +50,6 @@ namespace Lux {
 		uint32_t ReSTIRParity = 0; // which of the two reservoir sets this frame writes
 		uint64_t Signature = 0;
 		uint64_t SceneRevision = 0;
-		uint64_t ReconstructionSignature = 0;
 		uint64_t ReconstructionFrame = 0;
 		bool TracePipelineAvailable = true;
 		std::atomic<bool> ReconstructionActive{ false };
@@ -65,6 +64,13 @@ namespace Lux {
 		Ref<RayReconstruction> Backend = Ref<RayReconstruction>::Create();
 		Ref<ComputePass> Trace;
 		RayReconstruction::Guides Guides;
+		Ref<Image2D> Input; // the traced sample, at the reconstruction's lower resolution
+		// Object motion for the guides. shortcut: rigid motion of the first MaxMoving instances; skinned deformation has none.
+		static constexpr uint32_t MaxMoving = 16384;
+		Ref<StorageBuffer> ObjectMotion;
+		std::vector<glm::mat4> PreviousTransforms; // render thread
+		std::vector<std::pair<const void*, uint32_t>> PreviousMeshes; // mesh and submesh in each slot
+		std::vector<glm::vec4> MotionRows;         // render thread
 		Ref<Image2D> Output;
 		std::atomic<bool> Failed{ false };
 	};
@@ -453,7 +459,7 @@ namespace Lux {
 		pass->SetInput("RTIndices", m_RayTracingScene->GetIndexBuffer());
 		pass->SetInput("RTInstances", m_RayTracingScene->GetInstanceBuffer());
 		pass->SetInput("RTLights", m_PathTraceLights);
-		pass->SetInput("o_PathTraceImage", m_PathTraceImage);
+		pass->SetInput("o_PathTraceImage", reconstruction ? reconstruction->Input : m_PathTraceImage);
 		if (reconstruction)
 		{
 			const auto& guides = reconstruction->Guides;
@@ -463,6 +469,7 @@ namespace Lux {
 			pass->SetInput("o_RRDiffuseAlbedo", guides.DiffuseAlbedo);
 			pass->SetInput("o_RRSpecularAlbedo", guides.SpecularAlbedo);
 			pass->SetInput("o_RRSpecularHitDistance", guides.SpecularHitDistance);
+			pass->SetInput("RRObjectMotion", reconstruction->ObjectMotion);
 		}
 		else
 		{
@@ -506,7 +513,17 @@ namespace Lux {
 				m_PathTraceReconstructionUnavailable = true;
 				return nullptr;
 			}
-			if (existing->Output->GetWidth() == m_ViewportWidth && existing->Output->GetHeight() == m_ViewportHeight)
+		}
+		// NVIDIA's standard ratios: native (DLAA), Quality, Balanced, Performance.
+		constexpr float k_TraceScales[] = { 1.0f, 2.0f / 3.0f, 0.58f, 0.5f };
+		const float traceScale = k_TraceScales[std::min(m_Options.PathTracerReconstructionMode, 3u)];
+		const uint32_t traceWidth = std::max(1u, static_cast<uint32_t>(std::lround(m_ViewportWidth * traceScale)));
+		const uint32_t traceHeight = std::max(1u, static_cast<uint32_t>(std::lround(m_ViewportHeight * traceScale)));
+		if (m_PathTraceReconstruction)
+		{
+			auto existing = m_PathTraceReconstruction.As<PathTraceReconstruction>();
+			if (existing->Output->GetWidth() == m_ViewportWidth && existing->Output->GetHeight() == m_ViewportHeight
+				&& existing->Input->GetWidth() == traceWidth && existing->Input->GetHeight() == traceHeight)
 				return existing;
 		}
 		if (HasRayReconstruction())
@@ -520,25 +537,29 @@ namespace Lux {
 			if (library->GetShaders().contains("PathTraceReconstruction"))
 			{
 				auto state = Ref<PathTraceReconstruction>::Create();
-				const auto createImage = [&](ImageFormat format, const char* label)
+				const auto createImage = [&](ImageFormat format, const char* label, bool output = false)
 				{
 					ImageSpecification spec;
 					spec.Format = format;
 					spec.Usage = ImageUsage::Storage;
-					spec.Width = m_ViewportWidth;
-					spec.Height = m_ViewportHeight;
+					spec.Width = output ? m_ViewportWidth : traceWidth;
+					spec.Height = output ? m_ViewportHeight : traceHeight;
 					spec.DebugName = label;
 					auto image = Image2D::Create(spec);
 					image->Invalidate();
 					return image;
 				};
+				state->Input = createImage(ImageFormat::RGBA16F, "DLSS RR Input");
 				state->Guides.Motion = createImage(ImageFormat::RG16F, "DLSS RR Motion");
 				state->Guides.ViewDepth = createImage(ImageFormat::RED32F, "DLSS RR View Depth");
 				state->Guides.Normals = createImage(ImageFormat::RGBA16F, "DLSS RR Normals and Roughness");
 				state->Guides.DiffuseAlbedo = createImage(ImageFormat::RGBA16F, "DLSS RR Diffuse Albedo");
 				state->Guides.SpecularAlbedo = createImage(ImageFormat::RGBA16F, "DLSS RR Specular Albedo");
 				state->Guides.SpecularHitDistance = createImage(ImageFormat::RED32F, "DLSS RR Specular Hit Distance");
-				state->Output = createImage(ImageFormat::RGBA16F, "DLSS RR Result");
+				state->Output = createImage(ImageFormat::RGBA16F, "DLSS RR Result", true);
+				StorageBufferSpecification motionSpec;
+				motionSpec.DebugName = "DLSS RR Object Motion";
+				state->ObjectMotion = StorageBuffer::Create((1u + 3u * PathTraceReconstruction::MaxMoving) * sizeof(glm::vec4), motionSpec);
 				state->Trace = CreatePathTracePass(library->Get("PathTraceReconstruction"), state.Raw());
 				if (state->Trace)
 				{
@@ -917,6 +938,7 @@ namespace Lux {
 		const float furnaceRadiance = m_Options.PathTracerFurnaceRadiance;
 		const uint32_t width = m_ViewportWidth;
 		const uint32_t height = m_ViewportHeight;
+		const uint32_t reconstructionSamples = std::clamp(m_Options.PathTracerReconstructionSamples, 1u, 16u);
 		const auto view = m_SceneData.SceneCamera.ViewMatrix;
 		const glm::mat4 projection = m_SceneData.SceneCamera.Camera.GetProjectionMatrix();
 		const bool wantsReconstruction = m_Options.PathTracerReconstruction && !paused && !raySort && !serPass && !restirDI &&
@@ -1076,25 +1098,56 @@ namespace Lux {
 					const uint64_t frame = Renderer::RT_GetFrameNumber();
 					const uint32_t sequence = static_cast<uint32_t>(frame % 1024) + 1;
 					const glm::vec2 jitter(RadicalInverse(sequence, 2) - 0.5f, RadicalInverse(sequence, 3) - 0.5f);
-					const bool reset = sceneChanged || resetRequested || state->ReconstructionSignature != signature ||
+					// Moving objects and lights keep the history (motion vectors and the network handle them);
+					// resetting on every change left one raw frame whenever anything moved.
+					const auto& traced = instanceSnapshot->GetInstances();
+					const uint32_t moving = static_cast<uint32_t>(std::min<size_t>(traced.size(), PathTraceReconstruction::MaxMoving));
+					const bool reset = resetRequested || reconstruction->PreviousTransforms.size() != traced.size() ||
 						state->ReconstructionFrame + 1 != frame;
+					reconstruction->PreviousTransforms.resize(traced.size());
+					reconstruction->PreviousMeshes.resize(traced.size());
+					auto& rows = reconstruction->MotionRows;
+					rows.resize(1u + 3u * moving);
+					rows[0] = glm::vec4(std::bit_cast<float>(moving), 0.0f, 0.0f, 0.0f);
+					for (uint32_t i = 0; i < moving; ++i)
+					{
+						glm::mat4& previous = reconstruction->PreviousTransforms[i];
+						const glm::mat4& current = traced[i].ObjectToWorld;
+						glm::mat4 toPrevious(1.0f);
+						// The list can be reordered at the same size; a slot that now holds another mesh has no history.
+						const std::pair<const void*, uint32_t> mesh(traced[i].Source.Raw(), traced[i].Submesh);
+						const bool sameMesh = std::exchange(reconstruction->PreviousMeshes[i], mesh) == mesh;
+						if (!reset && sameMesh && previous != current && glm::determinant(glm::mat3(current)) != 0.0f)
+							toPrevious = glm::transpose(previous * glm::inverse(current));
+						rows[1u + 3u * i] = toPrevious[0];
+						rows[2u + 3u * i] = toPrevious[1];
+						rows[3u + 3u * i] = toPrevious[2];
+						previous = current;
+					}
+					reconstruction->ObjectMotion->RT_SetData(cb, rows.data(), static_cast<uint32_t>(rows.size() * sizeof(glm::vec4)));
 					PathTracePush sample = push;
 					sample.SizeFrameBounces.z = static_cast<uint32_t>(frame);
 					sample.Counts.z = std::bit_cast<uint32_t>(jitter.x);
 					sample.Counts.w = std::bit_cast<uint32_t>(jitter.y);
+					// Texture mips follow the output's pixels, not the traced ones.
+					sample.MediumCenter.w = static_cast<float>(height | (reconstructionSamples << 16u));
+					const uint32_t traceWidth = reconstruction->Input->GetWidth();
+					const uint32_t traceHeight = reconstruction->Input->GetHeight();
+					sample.SizeFrameBounces.x = traceWidth;
+					sample.SizeFrameBounces.y = traceHeight;
 					Renderer::RT_BeginGPUPerfMarker(cb, "RTPathTrace");
 					reconstruction->Trace->Prepare();
-					Renderer::RT_DispatchCompute(*cb, *reconstruction->Trace, glm::uvec3((width + 7u) / 8u, (height + 7u) / 8u, 1u),
+					Renderer::RT_DispatchCompute(*cb, *reconstruction->Trace, glm::uvec3((traceWidth + 7u) / 8u, (traceHeight + 7u) / 8u, 1u),
 						Buffer(&sample, sizeof(sample)));
 					Renderer::RT_EndGPUPerfMarker(cb);
 
 					Renderer::RT_BeginGPUPerfMarker(cb, "RTDLSSRayReconstruction");
-					const bool evaluated = reconstruction->Backend->RT_Evaluate(*cb, image, reconstruction->Guides,
-						reconstruction->Output, jitter, view, projection, reset);
+					const bool evaluated = reconstruction->Backend->RT_Evaluate(*cb, reconstruction->Input, reconstruction->Guides,
+						// DLSS wants the shift a jittered projection would give the picture, the opposite of where we sample.
+						reconstruction->Output, -jitter, view, projection, reset);
 					Renderer::RT_EndGPUPerfMarker(cb);
 					if (evaluated)
 					{
-						state->ReconstructionSignature = signature;
 						state->ReconstructionFrame = frame;
 						state->ReconstructionActive.store(true, std::memory_order_release);
 						state->Presented.store(true, std::memory_order_release);

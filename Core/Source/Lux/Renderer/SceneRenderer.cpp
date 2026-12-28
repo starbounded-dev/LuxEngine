@@ -635,6 +635,8 @@ namespace Lux {
 		m_Options.PathTracerMaxBounces = settings.MaxBounces;
 		m_Options.PathTracerTargetSamples = settings.TargetSamples;
 		m_Options.PathTracerReconstruction = settings.RayReconstruction;
+		m_Options.PathTracerReconstructionMode = settings.ReconstructionMode;
+		m_Options.PathTracerReconstructionSamples = settings.ReconstructionSamples;
 		m_Options.PathTracerFireflyClamp = settings.FireflyClamp;
 		m_Options.PathTracerQuality = settings.Quality;
 		// A named tier wins over stray values (a hand-edited file): the three fields are exactly the preset's.
