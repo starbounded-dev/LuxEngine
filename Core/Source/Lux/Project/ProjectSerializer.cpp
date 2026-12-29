@@ -237,6 +237,7 @@ namespace Lux
 			out << Yaml::Key << "GPUDrivenRendering" << Yaml::Value << settings.EnableGPUDrivenRendering;
 			out << Yaml::Key << "MeshLODs" << Yaml::Value << settings.EnableMeshLODs;
 			out << Yaml::Key << "MeshLODDistanceScale" << Yaml::Value << settings.MeshLODDistanceScale;
+			out << Yaml::Key << "MaxDrawDistance" << Yaml::Value << settings.MaxDrawDistance;
 			out << Yaml::Key << "VariableRateShading" << Yaml::Value << settings.EnableVariableRateShading;
 			out << Yaml::Key << "AsyncCompute" << Yaml::Value << settings.EnableAsyncCompute;
 			out << Yaml::Key << "MergedDraws" << Yaml::Value << settings.EnableMergedDraws;
@@ -356,6 +357,7 @@ namespace Lux
 				settings.EnableGPUDrivenRendering = rendering["GPUDrivenRendering"].as<bool>(settings.EnableGPUDrivenRendering);
 				settings.EnableMeshLODs = rendering["MeshLODs"].as<bool>(settings.EnableMeshLODs);
 				settings.MeshLODDistanceScale = rendering["MeshLODDistanceScale"].as<float>(settings.MeshLODDistanceScale);
+				settings.MaxDrawDistance = rendering["MaxDrawDistance"].as<float>(settings.MaxDrawDistance);
 				settings.EnableVariableRateShading = rendering["VariableRateShading"].as<bool>(settings.EnableVariableRateShading);
 				settings.EnableAsyncCompute = rendering["AsyncCompute"].as<bool>(settings.EnableAsyncCompute);
 				settings.EnableMergedDraws = rendering["MergedDraws"].as<bool>(settings.EnableMergedDraws);
@@ -547,6 +549,7 @@ namespace Lux
 			serializer.WriteRaw(settings.EnableGPU2DParticles);
 			serializer.WriteRaw(settings.CustomRenderScale);
 			serializer.WriteRaw(settings.UpscaleSharpness);
+			serializer.WriteRaw(settings.MaxDrawDistance);
 		}
 
 		void ReadSceneRendererRuntimeSettings(FileStreamReader& stream, ProjectSceneRendererSettings& settings, uint32_t version)
@@ -726,6 +729,8 @@ namespace Lux
 				stream.ReadRaw(settings.CustomRenderScale);
 				stream.ReadRaw(settings.UpscaleSharpness);
 			}
+			if (version >= 40)
+				stream.ReadRaw(settings.MaxDrawDistance);
 
 			if (version >= 7)
 				settings.SSRResolutionScale = SSRResolutionScaleFromQuality(settings.SSRQuality);

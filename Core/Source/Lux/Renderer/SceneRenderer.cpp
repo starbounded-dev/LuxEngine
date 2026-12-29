@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "DrawDistance.h"
 #include "Lux/Renderer/RayTracing/PathTraceQuality.h"
 #include "Lux/Core/Hash.h"
 #include "SceneRenderer.h"
@@ -1289,6 +1290,7 @@ namespace Lux {
 		m_Options.EnableGPUDrivenRendering = settings.EnableGPUDrivenRendering;
 		m_Options.EnableMeshLODs = settings.EnableMeshLODs;
 		m_Options.MeshLODDistanceScale = std::clamp(settings.MeshLODDistanceScale, 0.25f, 4.0f);
+		m_Options.MaxDrawDistance = std::max(settings.MaxDrawDistance, 0.0f);
 		m_Options.EnableVariableRateShading = settings.EnableVariableRateShading;
 		m_Options.EnableMeshShaders = settings.EnableMeshShaders;
 		m_Options.EnableAsyncCompute = settings.EnableAsyncCompute;
@@ -1402,6 +1404,7 @@ namespace Lux {
 		settings.EnableGPUDrivenRendering = m_Options.EnableGPUDrivenRendering;
 		settings.EnableMeshLODs = m_Options.EnableMeshLODs;
 		settings.MeshLODDistanceScale = m_Options.MeshLODDistanceScale;
+		settings.MaxDrawDistance = m_Options.MaxDrawDistance;
 		settings.EnableVariableRateShading = m_Options.EnableVariableRateShading;
 		settings.EnableMeshShaders = m_Options.EnableMeshShaders;
 		settings.EnableAsyncCompute = m_Options.EnableAsyncCompute;
@@ -7048,6 +7051,11 @@ namespace Lux {
 		return m_SceneData.CameraFrustum.IsSphereVisible(bounds);
 	}
 
+	float SceneRenderer::GetMaxDrawDistance(const MeshSource& meshSource) const
+	{
+		return meshSource.IgnoresGlobalDrawDistance() ? 0.0f : m_Options.MaxDrawDistance;
+	}
+
 	uint32_t SceneRenderer::SelectStaticMeshLOD(const MeshSource& meshSource, uint32_t submeshIndex, const BoundingSphere& bounds) const
 	{
 		if (!m_Options.EnableMeshLODs)
@@ -7870,6 +7878,16 @@ namespace Lux {
 			if (gpuCullGroup && castsShadows && !staticCaster && renderProxy)
 				m_NextStaticCasterFrame = glm::min(m_NextStaticCasterFrame, renderProxy->LastMovedFrame + StaticShadowCasterStableFrames);
 
+			// Past its draw distance nothing is drawn, shadows included. (The GPU culls its own groups.) Ray
+			// tracing, path tracing and lightmap bakes are not cut.
+			if (!gpuCullGroup)
+			{
+				const float ownDistance = gpuSceneInstance ? std::bit_cast<float>(gpuSceneInstance->ObjectData.w) : 0.0f;
+				if (!IsWithinDrawDistance(boundsSphere.Center, boundsSphere.Radius, m_SceneData.CameraPosition, GetMaxDrawDistance(*meshSource))
+					|| !IsWithinDrawDistance(boundsSphere.Center, boundsSphere.Radius, m_SceneData.CameraPosition, ownDistance))
+					return;
+			}
+
 			// A GPU-culled skinned draw goes to every target here; SkinnedCulling.glsl decides which draw.
 			const bool gpuSkinned = skinnedSubmesh && m_UseGPUSkinnedCulling;
 			const bool mainViewVisible = gpuSkinned || ((!gpuCullGroup || isSelected) && IsMainViewVisible(boundsSphere));
@@ -8629,6 +8647,7 @@ namespace Lux {
 				for (uint32_t lodIndex = 1; lodIndex < group.LODCount; lodIndex++)
 					cullDraw.LODDistanceMultipliers[lodIndex - 1] = group.MeshSource->GetSubmeshLOD(group.SubmeshIndex, lodIndex).DistanceMultiplier;
 				cullDraw.EarlyObjectIndexBase = group.EarlyObjectIndexBase;
+				cullDraw.MaxDrawDistance = GetMaxDrawDistance(*group.MeshSource);
 
 				const uint32_t argsSets = group.Transparent ? 1u : 2u;
 				const uint32_t batchSize = IndirectBatchSize(group.LODCount, group.Transparent);
@@ -8758,6 +8777,7 @@ namespace Lux {
 				cullDraw.LODCountAndFlags = group.LODCount;
 				for (uint32_t lodIndex = 1; lodIndex < group.LODCount; lodIndex++)
 					cullDraw.LODDistanceMultipliers[lodIndex - 1] = group.MeshSource->GetSubmeshLOD(group.SubmeshIndex, lodIndex).DistanceMultiplier;
+				cullDraw.MaxDrawDistance = GetMaxDrawDistance(*group.MeshSource);
 				const uint32_t record = groupKey.StaticShadowCaster ? --staticBegin : m_DynamicShadowCullDrawCount++;
 				meshCullDrawData[m_ShadowCullRecordBase + record] = cullDraw;
 			}
@@ -10532,6 +10552,7 @@ namespace Lux {
 		const float viewportHeight = (float)glm::max(m_OutputViewportHeight, 1u);
 		state.TinyCasterPixelsPerRadian = viewportHeight * 0.5f / glm::max(std::tan(fovRadians * 0.5f), 0.001f);
 		state.LODDistanceScale = m_Options.MeshLODDistanceScale;
+		state.MaxDrawDistance = m_Options.MaxDrawDistance;
 		state.LODEnabled = m_Options.EnableMeshLODs;
 		state.ShadowCullingEnabled = m_Options.EnableShadowCulling;
 		return state;

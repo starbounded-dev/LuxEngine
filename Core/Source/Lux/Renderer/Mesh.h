@@ -270,6 +270,9 @@ namespace Lux {
 		const std::vector<Index>& GetIndices() const { return m_Indices; }
 		uint32_t GetSubmeshLODCount(uint32_t submeshIndex) const;
 		// Moves every generated LOD's switch distance (terrain chunks are much larger than most meshes).
+		// Terrain: the global max draw distance must not remove the ground.
+		void SetIgnoresGlobalDrawDistance() { m_IgnoresGlobalDrawDistance = true; }
+		bool IgnoresGlobalDrawDistance() const { return m_IgnoresGlobalDrawDistance; }
 		void ScaleLODDistances(float scale)
 		{
 			for (auto& lods : m_SubmeshLODs)
@@ -361,6 +364,7 @@ namespace Lux {
 		std::vector<VertexAttributes> m_VertexAttributes; // empty, or one per vertex
 		std::vector<Index> m_Indices;
 		std::vector<std::vector<SubmeshLOD>> m_SubmeshLODs;
+		bool m_IgnoresGlobalDrawDistance = false;
 		bool m_DeriveGeometry = true;
 		std::vector<uint8_t> m_BakedLODs;
 

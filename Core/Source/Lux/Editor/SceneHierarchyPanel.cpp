@@ -5688,6 +5688,23 @@ namespace Lux {
 				}
 				ImGui::PopItemFlag();
 
+				float maxDrawDistance = firstComponent.MaxDrawDistance;
+				const bool mixedDistance = selectedEntities.size() > 1 && IsSelectionInconsistent<float>(m_Context, selectedEntities, [](Entity entity)
+				{
+					return entity.GetComponent<StaticMeshComponent>().MaxDrawDistance;
+				});
+				ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, mixedDistance);
+				if (ImGuiEx::Property("Max Draw Distance (0 = off)", maxDrawDistance, 1.0f, 0.0f, 100000.0f))
+				{
+					maxDrawDistance = std::max(maxDrawDistance, 0.0f);
+					firstComponent.MaxDrawDistance = maxDrawDistance;
+					ApplyToSelection<StaticMeshComponent>(m_Context, selectedEntities, [maxDrawDistance](StaticMeshComponent& component, Entity)
+					{
+						component.MaxDrawDistance = maxDrawDistance;
+					});
+				}
+				ImGui::PopItemFlag();
+
 				ImGuiEx::EndPropertyGrid();
 
 				DrawStaticMeshMaterialSlots(firstComponent, selectedEntities);

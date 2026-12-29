@@ -3611,6 +3611,7 @@ namespace Lux {
 				syncItem.Inputs.ComponentMaterialTable = &meshComp.MaterialTable;
 				syncItem.Inputs.Visible = meshComp.Visible && !IsInactive(e);
 				syncItem.Inputs.Selected = isSelected ? isSelected(Entity{ e, const_cast<Scene*>(this) }) : false;
+				syncItem.Inputs.MaxDrawDistance = meshComp.MaxDrawDistance;
 				if (const auto* skeleton = hasSkeletons && skeletons.contains(e) ? &skeletons.get(e) : nullptr; skeleton && skeleton->Enabled && skeleton->SkeletonAsset)
 				{
 					std::vector<glm::mat4>& palette = skinPalettes.emplace_back();

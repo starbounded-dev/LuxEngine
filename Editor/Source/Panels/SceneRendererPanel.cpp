@@ -475,6 +475,11 @@ namespace Lux {
 						projectSettingsChanged = true;
 					}
 				}
+				if (match("Max Draw Distance") && ImGuiEx::Property("Max Draw Distance (0 = off)", options.MaxDrawDistance, 1.0f, 0.0f, 100000.0f))
+				{
+					options.MaxDrawDistance = std::max(options.MaxDrawDistance, 0.0f);
+					projectSettingsChanged = true;
+				}
 				projectSettingsChanged |= toggle("Merged Draws", options.EnableMergedDraws, "Draw different meshes with one multi-draw: their geometry is copied into a shared pool (more video memory). Pays off with many distinct meshes.");
 				projectSettingsChanged |= toggle("GPU Animated Culling", options.EnableGPUAnimatedCulling, "The GPU tests which animated meshes are visible and skins only those. Pays off with large crowds. Off while ray tracing is on.");
 				projectSettingsChanged |= toggle("GPU Picking", options.EnableGPUPicking, "A click in the viewport reads the object under the cursor from the GPU instead of casting a ray on the CPU. Editor only.");
