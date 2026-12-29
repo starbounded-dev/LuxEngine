@@ -2,7 +2,7 @@
 #pragma stage : comp
 #extension GL_EXT_samplerless_texture_functions : require
 
-// Spatial-only smoothing of the quarter-resolution march (its start offsets are dithered): a 5x5 Gaussian
+// Spatial-only smoothing of the quarter-resolution march (its start offsets are dithered): a narrow 3x3 Gaussian
 // that does not cross scene depth edges. No history.
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
@@ -40,12 +40,12 @@ void main()
 	const float depth = ViewDepth(pixel);
 	vec4 sum = vec4(0.0);
 	float total = 0.0;
-	for (int y = -2; y <= 2; y++)
-		for (int x = -2; x <= 2; x++)
+	for (int y = -1; y <= 1; y++)
+		for (int x = -1; x <= 1; x++)
 		{
 			const ivec2 texel = clamp(pixel + ivec2(x, y), ivec2(0), size - 1);
 			const float relative = abs(ViewDepth(texel) - depth) / max(depth, 0.001);
-			const float weight = exp(-0.35 * float(x * x + y * y) - relative * 20.0);
+			const float weight = exp(-1.6 * float(x * x + y * y) - relative * 20.0);
 			sum += texelFetch(u_CloudColor, texel, 0) * weight;
 			total += weight;
 		}

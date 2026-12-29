@@ -20,7 +20,7 @@ from run_path_trace_check import ROOT, capture  # noqa: E402
 
 SCENES = ROOT / "Editor/LuxSampleProject/Assets/Scenes"
 # Euler radians of the sun entity; its -Z is the way the light travels, and the camera looks along -Z.
-SUNS = {"front": (-0.7, 0.0), "side": (-0.7, 1.5708), "back": (-0.7, 3.14159), "sunset": (-0.09, 0.6)}
+SUNS = {"front": (-0.7, 0.0), "side": (-0.7, 1.5708), "back": (-0.7, 3.14159), "sunset": (-0.09, 0.6), "noon": (-1.45, 0.6)}
 
 
 def variant(source, pitch, yaw, clouds):
