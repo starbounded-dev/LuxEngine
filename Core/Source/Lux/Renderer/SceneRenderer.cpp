@@ -12487,6 +12487,7 @@ namespace Lux {
 
 	void SceneRenderer::UpdateClouds()
 	{
+		m_CloudsDrawn = false;
 		// White until CloudShadowsPass writes this frame's mask.
 		if (m_DeferredLightingPass)
 			m_DeferredLightingPass->SetInput("u_CloudShadowMask", Renderer::GetWhiteTexture());
@@ -12701,6 +12702,7 @@ namespace Lux {
 		GetOrCreatePassProfile("VolumetricClouds").GPUActive = true;
 		for (const char* stage : { "CloudMarch", "CloudDenoise", "CloudComposite" })
 			GetOrCreatePassProfile(stage).GPUActive = true;
+		m_CloudsDrawn = settings.DebugView == CloudDebugView::Off;
 		Renderer::Submit([cb = m_CommandBuffer, marchPass = m_CloudMarchPass, compositePass = m_CloudCompositePass,
 			result = m_CloudCompositeImage, sceneColour, march, denoisePass = m_CloudDenoisePass, denoise, width, height, lowWidth, lowHeight]() mutable
 		{
@@ -12756,6 +12758,8 @@ namespace Lux {
 			pass->SetInput("u_HeightFogScene", sceneColour);
 			pass->SetInput("u_HeightFogDepth", depth);
 			pass->SetInput("o_HeightFogScene", result);
+			pass->SetInput("u_HeightFogClouds", Renderer::GetWhiteTexture());
+			pass->SetInput("u_HeightFogCloudDistance", Renderer::GetWhiteTexture());
 			if (!pass->Validate())
 			{
 				LUX_CORE_ERROR_TAG("Renderer", "Height fog shader inputs do not match the compute pass");
@@ -12772,6 +12776,16 @@ namespace Lux {
 				m_HeightFogResult->Resize(width, height);
 			m_HeightFogPass->SetInput("u_HeightFogScene", sceneColour);
 			m_HeightFogPass->SetInput("u_HeightFogDepth", depth);
+		}
+		if (m_CloudsDrawn)
+		{
+			m_HeightFogPass->SetInput("u_HeightFogClouds", m_CloudDenoisedImage);
+			m_HeightFogPass->SetInput("u_HeightFogCloudDistance", m_CloudDistanceImage);
+		}
+		else
+		{
+			m_HeightFogPass->SetInput("u_HeightFogClouds", Renderer::GetWhiteTexture());
+			m_HeightFogPass->SetInput("u_HeightFogCloudDistance", Renderer::GetWhiteTexture());
 		}
 		const auto fog = GetResolvedPostProcessSettings().HeightFog;
 		const glm::vec4 push[2] = {

@@ -2950,6 +2950,7 @@ namespace Lux {
 		Ref<ComputePass> m_CloudDenoisePass;
 		Ref<Image2D> m_CloudShadowImage;    // sunlight reaching each opaque surface through the clouds
 		Ref<Image2D> m_CloudDenoisedImage;
+		bool m_CloudsDrawn = false; // this frame, so height fog can end at the cloud
 		Ref<ComputePass> m_CloudMarchPass;
 		Ref<ComputePass> m_CloudCompositePass;
 		Ref<Image2D> m_CloudColorImage;    // quarter resolution: radiance, transmittance
