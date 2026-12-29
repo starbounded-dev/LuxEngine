@@ -1208,7 +1208,7 @@ namespace Lux {
 
 		// Low, Medium, High, Ultra, Cinematic.
 		struct Tier { uint32_t Steps, Octaves, LightVolume, PathScatters; };
-		constexpr Tier tiers[] = { { 32, 2, 12, 16 }, { 48, 2, 16, 32 }, { 64, 3, 20, 64 }, { 96, 3, 32, 128 }, { 128, 4, 48, 512 } };
+		constexpr Tier tiers[] = { { 32, 2, 12, 16 }, { 48, 3, 16, 32 }, { 64, 4, 20, 64 }, { 96, 4, 32, 128 }, { 128, 4, 48, 512 } };
 		const Tier& tier = tiers[std::min(static_cast<uint32_t>(level), 4u)];
 		m_Options.Clouds.MaxSteps = tier.Steps;
 		m_Options.Clouds.Octaves = tier.Octaves;
@@ -11118,7 +11118,9 @@ namespace Lux {
 	void SceneRenderer::AreaLightPass()
 	{
 		ScopedCPUProfile cpuProfile(*this, "AreaLightPass");
-		if (!m_AreaLightPass || !m_AreaLightMaterial)
+		// Match deferred lighting. The tracer samples area lights itself and the
+		// fast path needs the diffuse bake before direct lighting is added.
+		if (!m_AreaLightPass || !m_AreaLightMaterial || PathTracerCoversRaster())
 			return;
 
 		BeginProfiledGPU("AreaLightPass");
@@ -12516,6 +12518,7 @@ namespace Lux {
 			pass->SetInput("u_CloudLightVolume", m_CloudRenderer->GetLightVolume());
 			pass->SetInput("u_CloudSceneDepth", depth);
 			pass->SetInput("o_CloudShadow", m_CloudShadowImage);
+			pass->SetInput("CloudLayerData", m_CloudRenderer->GetLayerBuffer());
 			if (!pass->Validate())
 			{
 				LUX_CORE_ERROR_TAG("Renderer", "Cloud shadow shader inputs do not match the compute pass");
@@ -12645,7 +12648,7 @@ namespace Lux {
 			{ std::max(settings.MinStep, 0.1f), std::max(settings.MaxStep, settings.MinStep), std::max(settings.FarStepScale, 0.0f), static_cast<float>(settings.MaxSteps) },
 			{ static_cast<uint32_t>(settings.DebugView), downscale, 0u, 0u },
 			{ settings.DebugSlice, 0.0f, 0.0f, 0.0f },
-			{ static_cast<float>(std::clamp(settings.Octaves, 1u, 4u)), std::clamp(settings.OctaveContribution, 0.0f, settings.OctaveExtinction),
+			{ static_cast<float>(std::clamp(settings.Octaves, 1u, 4u)), std::clamp(settings.OctaveContribution, 0.0f, 1.0f),
 				std::clamp(settings.OctaveExtinction, 0.0f, 1.0f), std::clamp(settings.OctaveAnisotropy, 0.0f, 1.0f) }
 		};
 		// Debug views show the march as it is.

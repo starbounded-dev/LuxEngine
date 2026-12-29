@@ -899,6 +899,7 @@ namespace Lux {
 		fbSpec.ClearColorOnLoad = true;
 		fbSpec.DebugName = "EditorFramebuffer";
 		m_EditorScene = Ref<Scene>::Create();
+		m_EditorScene->EnsureCloudLayer();
 		m_ActiveScene = m_EditorScene;
 
 		SceneRendererSpecification sceneRendererSpec;
@@ -3133,7 +3134,9 @@ namespace Lux {
 		SceneRendererOptions* options = m_SceneRenderer ? &m_SceneRenderer->GetOptions() : nullptr;
 		if (options)
 		{
-			const char* mode = options->EnablePathTracer ? "Path Traced###render_mode" : "Raster###render_mode";
+			const char* mode = !options->EnablePathTracer ? "Raster###render_mode"
+				: options->PathTracerDiffHeatmap ? "Diff vs Raster###render_mode"
+				: options->PathTracerDebugView || options->PathTracerSampleHeatmap ? "Trace Debug###render_mode" : "Path Traced###render_mode";
 			if (place(EditorChrome::DropdownWidth(mode)) && EditorChrome::Dropdown(mode, "How the scene is rendered"))
 				openUnder("##render_mode_menu");
 			const char* colliders = !options->ShowPhysicsColliders ? "Colliders: Off###colliders"
@@ -3160,7 +3163,12 @@ namespace Lux {
 		{
 			const auto choose = [&](bool pathTraced)
 			{
-				if (options->EnablePathTracer == pathTraced)
+				const bool diagnostic = options->PathTracerDiffHeatmap || options->PathTracerDebugView || options->PathTracerSampleHeatmap;
+				if (m_SceneRendererPanel)
+					m_SceneRendererPanel->EndLightingComparison();
+				options->PathTracerDebugView = 0;
+				options->PathTracerSampleHeatmap = false;
+				if (options->EnablePathTracer == pathTraced && !diagnostic)
 					return;
 				options->EnablePathTracer = pathTraced;
 				options->PathTracerResetCounter++;
@@ -3172,7 +3180,7 @@ namespace Lux {
 			};
 			if (ImGui::MenuItem("Raster", nullptr, !options->EnablePathTracer))
 				choose(false);
-			if (ImGui::MenuItem("Path Traced", nullptr, options->EnablePathTracer, RHIDevice::SupportsRayQuery()))
+			if (ImGui::MenuItem("Path Traced", nullptr, options->EnablePathTracer && !options->PathTracerDiffHeatmap && !options->PathTracerDebugView && !options->PathTracerSampleHeatmap, RHIDevice::SupportsRayQuery()))
 				choose(true);
 			if (!RHIDevice::SupportsRayQuery())
 				ImGui::SetItemTooltip("Needs a GPU with ray queries.");
@@ -6785,6 +6793,7 @@ namespace Lux {
 	void EditorLayer::NewScene()
 	{
 		m_EditorScene = CreateRef<Scene>();
+		m_EditorScene->EnsureCloudLayer();
 		m_ActiveScene = m_EditorScene;
 		m_PanelManager->SetSceneContext(m_ActiveScene);
 		m_EditorScenePath = std::filesystem::path();
@@ -6851,6 +6860,7 @@ namespace Lux {
 	void EditorLayer::ApplyEditorScene(Ref<Scene> scene, const std::filesystem::path& path)
 	{
 		m_EditorScene = scene;
+		m_EditorScene->EnsureCloudLayer();
 		m_ActiveScene = m_EditorScene;
 		m_PanelManager->SetSceneContext(m_EditorScene);
 		m_EditorScenePath = path;
@@ -7498,6 +7508,7 @@ namespace Lux {
 	void EditorLayer::AdoptEditorScene(const Ref<Scene>& scene)
 	{
 		m_EditorScene = scene;
+		m_EditorScene->EnsureCloudLayer();
 		m_ActiveScene = m_EditorScene;
 		m_PanelManager->SetSceneContext(m_EditorScene);
 
@@ -8317,6 +8328,8 @@ namespace Lux {
 		if (selectedEntity)
 		{
 			Entity newEntity = m_EditorScene->DuplicateEntity(selectedEntity);
+			if (!newEntity)
+				return;
 			if (m_SceneHierarchyPanel)
 				m_SceneHierarchyPanel->SetSelectedEntity(newEntity);
 			EditorStack::Get().MarkSceneEdited("Duplicate Entity");

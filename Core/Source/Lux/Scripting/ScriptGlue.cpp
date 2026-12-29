@@ -1583,6 +1583,8 @@ namespace Lux {
 		RegisterManagedComponent<SpotLightComponent>(coreAssembly);
 		RegisterManagedComponent<AreaLightComponent>(coreAssembly);
 		RegisterManagedComponent<SkyLightComponent>(coreAssembly);
+		RegisterManagedComponent<VolumetricCloudComponent>(coreAssembly);
+		RegisterManagedComponent<CloudLayerComponent>(coreAssembly);
 
 		// 3D physics
 		RegisterManagedComponent<RigidBodyComponent>(coreAssembly);

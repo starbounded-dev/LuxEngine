@@ -26,6 +26,8 @@ namespace Lux {
 		float AbsorptionStrength = 0.0f; // 1/m
 		float Anisotropy = 0.6f; // Henyey-Greenstein g: -1 backward, 0 even, +1 forward
 		glm::vec3 Emission{ 0.0f }; // emitted radiance per metre; zero for clouds
+
+		bool operator==(const VolumeMaterial&) const = default;
 	};
 
 	// An axis-aligned ellipsoid in a cloud's local space, in metres.
@@ -78,6 +80,8 @@ namespace Lux {
 		float Stretch = 1.0f;         // above 1 streaks the clouds along the wind (cirrus)
 		glm::vec3 Wind{ 10.0f, 0.0f, 0.0f }; // m/s
 		VolumeMaterial Material;
+
+		bool operator==(const CloudLayer&) const = default;
 	};
 
 	inline std::array<CloudLayer, 3> DefaultCloudLayers()
@@ -122,6 +126,8 @@ namespace Lux {
 		float WeatherScale = 20000.0f; // metres per tile of the coverage pattern
 		uint32_t Seed = 1;
 		float ShadowDensityScale = 1.0f; // raster only; 1 matches the path tracer
+
+		bool operator==(const CloudLayerSettings&) const = default;
 	};
 
 	enum class CloudDebugView : uint32_t
@@ -140,7 +146,7 @@ namespace Lux {
 	struct CloudRenderSettings
 	{
 		uint32_t MaxSteps = 64;
-		uint32_t Octaves = 3;              // raster multiple scattering, 1..4
+		uint32_t Octaves = 4;              // raster multiple scattering, 1..4
 		uint32_t LightVolumeSize = 20;     // voxels per side
 		uint32_t PathTraceMaxScatters = 64; // cloud scatter events per path
 
@@ -148,10 +154,10 @@ namespace Lux {
 		float MaxStep = 40.0f;          // metres
 		float FarStepScale = 0.002f;    // extra step length per metre of distance
 		float DenoiseStrength = 1.0f;
-		// Raster multiple-scattering factors (contribution <= extinction keeps energy).
-		float OctaveContribution = 0.5f;
-		float OctaveExtinction = 0.5f;
-		float OctaveAnisotropy = 0.5f;
+		// Raster multiple-scattering factors. Octaves keep more light than they reach deeper: an albedo-1 cloud path traced is that bright.
+		float OctaveContribution = 0.7f;   // fitted to the path tracer (run_cloud_compare.py)
+		float OctaveExtinction = 0.4f;
+		float OctaveAnisotropy = 0.6f;
 		bool PathTraceWind = false; // wind restarts the accumulation every frame, so it is frozen by default
 
 		CloudDebugView DebugView = CloudDebugView::Off;

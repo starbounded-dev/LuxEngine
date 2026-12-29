@@ -276,10 +276,14 @@ jump flood → auto exposure → bloom → composite → SMAA → DOF. There is 
 the physical sky is a cubemap drawn by the skybox.
 
 **Volumetric clouds** (`Renderer/Clouds/`, `docs/VOLUMETRIC_CLOUDS_PLAN.md`): `SceneRenderer` owns a `CloudRenderer`
-(cloud and ellipsoid buffers at set 1, bindings 240/241, and a tiling 64³ noise volume) only while the packet has
-clouds. `Include/GLSL/CloudDensity.glslh` is the one density function for raster and path tracer;
-`VolumeMaterial.glslh` holds the medium. Raster marches at quarter resolution (`VolumetricClouds.glsl`) and
-composites with a depth-aware upsample. The march is still unlit.
+only while the frame has a placed cloud or an enabled environment layer; with neither there is no pass and no memory.
+Placed clouds are ellipsoid unions baked into a 64³-per-cloud shape atlas (`CloudShapeBake.glsl`, rebuilt only when
+the shape changes) and eroded by a tiling 64³ noise volume (`CloudDensity.glslh`). The environment layers are up to
+three procedural bands over a curved ground (`CloudLayer.glslh`), lit by a short march toward the sun and hazed into
+the sky by distance. `VolumeMaterial.glslh` holds the medium. Passes: light volume (optical depth to the sun, per
+cloud), "Cloud Shadows" (ground mask read by deferred lighting, opaque only), quarter-resolution
+march (no temporal history), spatial denoise, depth-aware composite. Octaves stand in for multiple scattering.
+Set 1 bindings 240-258 are theirs.
 The path tracer is the reference: with a cloud it switches to `PathTraceClouds.glsl` (`LUX_CLOUDS`, delta tracking in
 `PathTraceCloudTracking.glslh`, ratio-tracked shadows, its own scatter limit in `Medium.w`) and turns off Fast mode, Ray
 Reconstruction, ReSTIR DI, ray sorting and SER. Wind is frozen while path tracing unless the panel says otherwise.

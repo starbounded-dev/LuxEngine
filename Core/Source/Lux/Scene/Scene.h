@@ -497,6 +497,8 @@ namespace Lux {
 		bool BuildRenderPacketRuntime(FrameRenderPacket& packet, Ref<SceneRenderer> renderer);
 		void SubmitRenderPacket(Ref<SceneRenderer> renderer, const FrameRenderPacket& packet) const;
 		void CaptureDraw2D(FrameRenderPacket& packet);
+		// Adds the entity holding the sky clouds, if the scene has none.
+		void EnsureCloudLayer();
 		// The enabled clouds; their shapes are generated once and kept while the parameters stay the same.
 		void CaptureClouds(FrameRenderPacket& packet);
 		// The 3D particle systems' particles (the packet's camera must be set), nearest system last.

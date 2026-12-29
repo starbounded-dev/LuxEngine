@@ -272,4 +272,114 @@ namespace Lux
 			set => InternalCalls.MusicDirector_SetInitialState(Entity.ID, value ?? string.Empty);
 		}
 	}
+
+	/// <summary>A cloud placed in the world. The entity's transform places it. Changes during Play are not saved.</summary>
+	public sealed partial class VolumetricCloudComponent : Component
+	{
+		/// <summary>The same seed and shape settings give the same cloud.</summary>
+		public int Seed { get => Properties.Int(Entity.ID, Property.CloudSeed); set => Properties.Set(Entity.ID, Property.CloudSeed, (float)value); }
+		/// <summary>How many soft balls build the shape, up to 64.</summary>
+		public int EllipsoidCount { get => Properties.Int(Entity.ID, Property.CloudEllipsoidCount); set => Properties.Set(Entity.ID, Property.CloudEllipsoidCount, (float)value); }
+		/// <summary>Half size of the bounds in meters.</summary>
+		public Vector3 Extents { get => Properties.Vec3(Entity.ID, Property.CloudExtents); set => Properties.Set(Entity.ID, Property.CloudExtents, value); }
+		/// <summary>How far each ball fades at its edge, 0 to 1.</summary>
+		public float Softness { get => Properties.Float(Entity.ID, Property.CloudSoftness); set => Properties.Set(Entity.ID, Property.CloudSoftness, value); }
+		/// <summary>How much noise eats into the shape, 0 to 1.</summary>
+		public float Erosion { get => Properties.Float(Entity.ID, Property.CloudErosion); set => Properties.Set(Entity.ID, Property.CloudErosion, value); }
+		/// <summary>Meters per tile of the noise.</summary>
+		public float NoiseScale { get => Properties.Float(Entity.ID, Property.CloudNoiseScale); set => Properties.Set(Entity.ID, Property.CloudNoiseScale, value); }
+		/// <summary>Drift of the noise in meters per second; the entity stays put.</summary>
+		public Vector3 Wind { get => Properties.Vec3(Entity.ID, Property.CloudWind); set => Properties.Set(Entity.ID, Property.CloudWind, value); }
+		/// <summary>Raster only. 1 matches the path tracer.</summary>
+		public float ShadowDensity { get => Properties.Float(Entity.ID, Property.CloudShadowDensity); set => Properties.Set(Entity.ID, Property.CloudShadowDensity, value); }
+		/// <summary>Multiplies the density.</summary>
+		public float DensityScale { get => Properties.Float(Entity.ID, Property.CloudDensityScale); set => Properties.Set(Entity.ID, Property.CloudDensityScale, value); }
+		/// <summary>Color of the light the cloud redirects.</summary>
+		public Color ScatteringColor { get => Properties.Color3(Entity.ID, Property.CloudScattering); set => Properties.SetColor(Entity.ID, Property.CloudScattering, value); }
+		/// <summary>Light redirected per meter; makes clouds white.</summary>
+		public float ScatteringStrength { get => Properties.Float(Entity.ID, Property.CloudScatteringStrength); set => Properties.Set(Entity.ID, Property.CloudScatteringStrength, value); }
+		/// <summary>Color of the light the cloud keeps.</summary>
+		public Color AbsorptionColor { get => Properties.Color3(Entity.ID, Property.CloudAbsorption); set => Properties.SetColor(Entity.ID, Property.CloudAbsorption, value); }
+		/// <summary>Light kept per meter; darkens the cloud.</summary>
+		public float AbsorptionStrength { get => Properties.Float(Entity.ID, Property.CloudAbsorptionStrength); set => Properties.Set(Entity.ID, Property.CloudAbsorptionStrength, value); }
+		/// <summary>-1 scatters backward, 0 evenly, 1 forward.</summary>
+		public float Anisotropy { get => Properties.Float(Entity.ID, Property.CloudAnisotropy); set => Properties.Set(Entity.ID, Property.CloudAnisotropy, value); }
+	}
+
+	/// <summary>Which sheet of the sky clouds.</summary>
+	public enum CloudHeight
+	{
+		/// <summary>The low clouds.</summary>
+		Low,
+		/// <summary>The middle clouds.</summary>
+		Middle,
+		/// <summary>The high clouds.</summary>
+		High
+	}
+
+	/// <summary>The clouds across the whole sky, on the scene's Environment Clouds entity. Changes during Play are not saved.</summary>
+	public sealed partial class CloudLayerComponent : Component
+	{
+		/// <summary>Meters per patch of more and less cloud.</summary>
+		public float WeatherScale { get => Properties.Float(Entity.ID, Property.SkyCloudsWeatherScale); set => Properties.Set(Entity.ID, Property.SkyCloudsWeatherScale, value); }
+		/// <summary>Picks another variation of the sky.</summary>
+		public int Seed { get => Properties.Int(Entity.ID, Property.SkyCloudsSeed); set => Properties.Set(Entity.ID, Property.SkyCloudsSeed, (float)value); }
+		/// <summary>Raster only. 1 matches the path tracer.</summary>
+		public float ShadowDensity { get => Properties.Float(Entity.ID, Property.SkyCloudsShadowDensity); set => Properties.Set(Entity.ID, Property.SkyCloudsShadowDensity, value); }
+
+		/// <summary>One of the three layers.</summary>
+		public CloudSheet Layer(CloudHeight height) => new(Entity.ID, height);
+	}
+
+	/// <summary>One layer of the sky clouds, as <see cref="CloudLayerComponent.Layer"/> returns it.</summary>
+	public sealed class CloudSheet
+	{
+		private readonly ulong m_Entity;
+		private readonly int m_Layer;
+
+		internal CloudSheet(ulong entity, CloudHeight height)
+		{
+			if (height is < CloudHeight.Low or > CloudHeight.High)
+				throw new ArgumentOutOfRangeException(nameof(height));
+			m_Entity = entity;
+			m_Layer = (int)height;
+		}
+
+		private Property Field(int field) => Property.CloudLayerFirst + m_Layer * 32 + field;
+
+		/// <summary>Whether this layer is drawn.</summary>
+		public bool Enabled { get => Properties.Bool(m_Entity, Field(0)); set => Properties.Set(m_Entity, Field(0), value); }
+		/// <summary>Height of the layer's bottom in meters.</summary>
+		public float BaseAltitude { get => Properties.Float(m_Entity, Field(1)); set => Properties.Set(m_Entity, Field(1), value); }
+		/// <summary>Depth of the layer in meters.</summary>
+		public float Thickness { get => Properties.Float(m_Entity, Field(2)); set => Properties.Set(m_Entity, Field(2), value); }
+		/// <summary>The least share of the sky the layer covers, 0 to 1.</summary>
+		public float CoverageMin { get => Properties.Float(m_Entity, Field(3)); set => Properties.Set(m_Entity, Field(3), value); }
+		/// <summary>The most share of the sky the layer covers, 0 to 1.</summary>
+		public float CoverageMax { get => Properties.Float(m_Entity, Field(4)); set => Properties.Set(m_Entity, Field(4), value); }
+		/// <summary>0 is flat, 1 is tall.</summary>
+		public float CloudType { get => Properties.Float(m_Entity, Field(5)); set => Properties.Set(m_Entity, Field(5), value); }
+		/// <summary>Meters per tile of the shape noise.</summary>
+		public float NoiseScale { get => Properties.Float(m_Entity, Field(6)); set => Properties.Set(m_Entity, Field(6), value); }
+		/// <summary>Meters per tile of the detail noise.</summary>
+		public float DetailScale { get => Properties.Float(m_Entity, Field(7)); set => Properties.Set(m_Entity, Field(7), value); }
+		/// <summary>How much the detail noise eats into the clouds.</summary>
+		public float Erosion { get => Properties.Float(m_Entity, Field(8)); set => Properties.Set(m_Entity, Field(8), value); }
+		/// <summary>1 is none; above 1 draws streaks along the wind.</summary>
+		public float Stretch { get => Properties.Float(m_Entity, Field(9)); set => Properties.Set(m_Entity, Field(9), value); }
+		/// <summary>Drift in meters per second, in world space.</summary>
+		public Vector3 Wind { get => Properties.Vec3(m_Entity, Field(10)); set => Properties.Set(m_Entity, Field(10), value); }
+		/// <summary>Multiplies the density.</summary>
+		public float DensityScale { get => Properties.Float(m_Entity, Field(11)); set => Properties.Set(m_Entity, Field(11), value); }
+		/// <summary>Color of the light the cloud redirects.</summary>
+		public Color ScatteringColor { get => Properties.Color3(m_Entity, Field(12)); set => Properties.SetColor(m_Entity, Field(12), value); }
+		/// <summary>Light redirected per meter; makes clouds white.</summary>
+		public float ScatteringStrength { get => Properties.Float(m_Entity, Field(13)); set => Properties.Set(m_Entity, Field(13), value); }
+		/// <summary>Color of the light the cloud keeps.</summary>
+		public Color AbsorptionColor { get => Properties.Color3(m_Entity, Field(14)); set => Properties.SetColor(m_Entity, Field(14), value); }
+		/// <summary>Light kept per meter; darkens the cloud.</summary>
+		public float AbsorptionStrength { get => Properties.Float(m_Entity, Field(15)); set => Properties.Set(m_Entity, Field(15), value); }
+		/// <summary>-1 scatters backward, 0 evenly, 1 forward.</summary>
+		public float Anisotropy { get => Properties.Float(m_Entity, Field(16)); set => Properties.Set(m_Entity, Field(16), value); }
+	}
 }

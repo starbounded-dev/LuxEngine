@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <random>
 
 namespace Lux {
@@ -57,8 +58,24 @@ namespace Lux {
 
 		std::vector<CloudEllipsoid> result;
 		std::vector<Sphere> kept;
-		for (const Sphere& sphere : spheres)
+		for (Sphere sphere : spheres)
 		{
+			// The Gaussian's outliers would float free: pull them in until they merge with a neighbour. Those
+			// already kept are at least as large, so the sphere stays inside the bounds.
+			const Sphere* nearest = nullptr;
+			float gap = std::numeric_limits<float>::max();
+			for (const Sphere& other : kept)
+			{
+				const float outside = glm::distance(sphere.Center, other.Center) - 0.7f * (sphere.Radius + other.Radius);
+				if (outside < gap)
+				{
+					gap = outside;
+					nearest = &other;
+				}
+			}
+			if (nearest && gap > 0.0f)
+				sphere.Center += glm::normalize(nearest->Center - sphere.Center) * gap;
+
 			const bool buried = std::any_of(kept.begin(), kept.end(), [&sphere](const Sphere& other)
 			{
 				return glm::distance(sphere.Center, other.Center) + sphere.Radius <= other.Radius;

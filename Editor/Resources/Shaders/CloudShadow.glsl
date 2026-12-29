@@ -8,6 +8,7 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
 #include <Buffers.glslh>
 #include <CloudSunlight.glslh>
+#include <CloudLayer.glslh>
 
 layout(set = 1, binding = 245) uniform texture2D u_CloudSceneDepth;
 layout(r8, set = 1, binding = 254) uniform writeonly image2D o_CloudShadow;
@@ -26,7 +27,16 @@ void main()
 		const vec2 uv = (vec2(pixel) + 0.5) / vec2(size);
 		const vec4 viewPoint = u_Camera.InverseProjectionMatrix * vec4(2.0 * uv.x - 1.0, 1.0 - 2.0 * uv.y, deviceDepth, 1.0);
 		const vec3 world = (u_Camera.InverseViewMatrix * vec4(viewPoint.xyz / viewPoint.w, 1.0)).xyz;
-		transmittance = exp(-CloudSunOpticalDepth(world, u_Scene.DirectionalLights.Direction));
+		const vec3 sun = u_Scene.DirectionalLights.Direction;
+		float depth = CloudSunOpticalDepth(world, sun);
+		for (uint i = 0u; i < min(u_CloudLayers.Count.x, 3u); i++)
+		{
+			const GPUCloudLayer layer = u_CloudLayers.Layers[i];
+			float entry, exit;
+			if (CloudShellInterval(world, sun, layer.Shape.x, layer.Shape.x + layer.Shape.y, 60000.0, entry, exit))
+				depth += CloudLayerSunDepth(i, world + sun * entry, sun);
+		}
+		transmittance = exp(-depth);
 	}
 	imageStore(o_CloudShadow, pixel, vec4(transmittance));
 }
