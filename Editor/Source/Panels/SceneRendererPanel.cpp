@@ -862,6 +862,14 @@ namespace Lux {
 				{
 					ImGui::TextWrapped("The scene has clouds, so Fast Path Tracing, Ray Reconstruction, ReSTIR DI, Ray Sorting and Shader Execution Reordering are off: they do not know about clouds yet and would smear or ignore them.");
 					toggle("Cloud Wind While Path Tracing", options.Clouds.PathTraceWind, "Off keeps clouds still so the image can converge. On moves them, which restarts accumulation every frame.");
+					toggle("Cloud Preview (Darker Clouds)", options.Clouds.PathTracePreview, "Only with sky cloud layers: stops each light path after fewer scatters in a cloud. Much faster, but clouds look darker than they are. Turn it off for reference and still images.");
+					if (options.Clouds.PathTracePreview)
+					{
+						if (match("Preview Scatter Limit"))
+							ImGuiEx::Property("Preview Scatter Limit", options.Clouds.PathTracePreviewScatters, 1u, 64u, "Cloud scatters per path while Cloud Preview is on. Lower is faster and darker.");
+					}
+					else if (match("Cloud Scatter Limit"))
+						ImGuiEx::Property("Cloud Scatter Limit", options.Clouds.PathTraceMaxScatters, 1u, 1024u, "Cloud scatters per path for the full image. Path Tracing Quality sets it.");
 				}
 				ImGui::BeginDisabled(!options.EnablePathTracer);
 				toggle("Pause Accumulation", options.PathTracerPaused, "Freezes the image as it is.");

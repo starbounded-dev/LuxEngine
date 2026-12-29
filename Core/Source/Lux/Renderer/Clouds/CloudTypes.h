@@ -161,6 +161,10 @@ namespace Lux {
 		uint32_t Octaves = 4;              // raster multiple scattering, 1..4
 		uint32_t LightVolumeSize = 20;     // voxels per side
 		uint32_t PathTraceMaxScatters = 64; // cloud scatter events per path
+		// With sky layers, the interactive view stops paths sooner: much faster, and darker clouds. Off for reference and
+		// still images (golden captures turn it off). Placed clouds alone are fast enough without it. Not saved with the scene.
+		bool PathTracePreview = true;
+		uint32_t PathTracePreviewScatters = 8;
 
 		float MinStep = 5.0f;           // metres
 		float MaxStep = 40.0f;          // metres

@@ -953,9 +953,13 @@ namespace Lux {
 		const bool paused = m_Options.PathTracerPaused;
 		const float fireflyClamp = std::isfinite(m_Options.PathTracerFireflyClamp)
 			? std::clamp(m_Options.PathTracerFireflyClamp, 0.0f, 65504.0f) : ScenePathTracingSettings{}.FireflyClamp;
+		const bool skyLayers = m_CloudLayer.Enabled
+			&& std::any_of(m_CloudLayer.Layers.begin(), m_CloudLayer.Layers.end(), [](const CloudLayer& layer) { return layer.Enabled; });
+		const uint32_t cloudScatterLimit = std::max(m_Options.Clouds.PathTracePreview && skyLayers
+			? std::min(m_Options.Clouds.PathTracePreviewScatters, m_Options.Clouds.PathTraceMaxScatters) : m_Options.Clouds.PathTraceMaxScatters, 1u);
 		// w: the cloud kernel's scatter limit (the fast mode, the only other user of w, is off with clouds).
 		const glm::vec4 fogMedium(std::max(m_Options.PathTracerFogDensity, 0.0f), std::clamp(m_Options.PathTracerFogAnisotropy, -0.99f, 0.99f), std::max(m_Options.PathTracerFogRadius, 0.0f),
-			clouds ? static_cast<float>(std::max(m_Options.Clouds.PathTraceMaxScatters, 1u)) : 0.0f);
+			clouds ? static_cast<float>(cloudScatterLimit) : 0.0f);
 		const glm::vec4 fogAlbedo(m_Options.PathTracerFogAlbedo, 0.0f);
 		const glm::vec4 fogCenter(m_Options.PathTracerFogCenter, 0.0f);
 		const float furnaceRadiance = m_Options.PathTracerFurnaceRadiance;

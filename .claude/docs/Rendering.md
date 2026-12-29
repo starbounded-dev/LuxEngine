@@ -293,6 +293,7 @@ Reconstruction, ReSTIR DI, ray sorting and SER. Wind is frozen while path tracin
 The sky layers are traced too, with the raster distance haze and range (`CloudHaze.glslh`), and a scene with no solid geometry still traces (an empty TLAS,
 `RayTracingScene::HasTLAS`). The first compile takes minutes; raster is shown meanwhile. Scenes with cutouts use `PathTraceCloudsCutout.glsl`,
 which compiles far longer, since cutout support is most of a kernel's compile.
+With sky layers the viewport uses a low scatter limit (`Clouds.PathTracePreview`, darker clouds); golden captures turn it off.
 
 **Upscaling runs outside the graph.** `SceneRenderer::ResolveToOutput` (`Upscale-EASU` + `Upscale-RCAS`, FSR 1) is called
 by the host *after* its 2D overlays, which draw into the render-size composite framebuffer, and before presenting.
