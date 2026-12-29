@@ -1195,7 +1195,7 @@ namespace Lux {
 				if (isDue && component.UpdateDistance > 0.0f && !component.RootMotion && state.Attachments.empty()
 					&& !state.ModelPose.empty() && !isDue(entity, component.UpdateDistance))
 				{
-					state.SkippedTime += paused ? 0.0f : ts;
+					state.SkippedTime += !paused && state.Playing ? ts : 0.0f;
 					state.FiredEvents.clear();
 					continue;
 				}
@@ -1552,9 +1552,9 @@ namespace Lux {
 				const std::span<const Particles::Collider> all = *m_ParticleColliders;
 				colliders = component.Settings.Mode == Particles::RenderMode::Sprite2D ? all.subspan(m_ParticleColliders3D) : all.first(m_ParticleColliders3D);
 			}
-			// An out-of-range loop can pause unseen; a one-shot keeps its timing.
+			// An out-of-range loop pauses unseen.
 			const glm::mat4 world = GetWorldSpaceTransformMatrix(entity);
-			if (!editorPreview && component.Settings.Looping && !IsParticleSystemNear(component, glm::vec3(world[3])))
+			if (!editorPreview && !IsParticleSystemNear(component, glm::vec3(world[3])))
 				continue;
 			Particles::Step(*state, component.Settings, world, static_cast<float>(ts), gpu, colliders);
 		}
@@ -1572,7 +1572,8 @@ namespace Lux {
 
 	bool Scene::IsParticleSystemNear(const ParticleSystemComponent& component, const glm::vec3& position) const
 	{
-		return !m_HasViewPosition || IsWithinDrawDistance(position, 0.0f, m_ViewPosition, component.MaxDrawDistance);
+		// Loops only: a one-shot's GPU simulation runs only while it is submitted, so skipping it would lose it.
+		return !component.Settings.Looping || !m_HasViewPosition || IsWithinDrawDistance(position, 0.0f, m_ViewPosition, component.MaxDrawDistance);
 	}
 
 	void Scene::GatherParticleColliders()
@@ -3291,7 +3292,7 @@ namespace Lux {
 	// 3D Rendering Support
 	// ============================================================================
 
-	LightEnvironment Scene::CollectLightEnvironment(const glm::vec3* viewPosition) const
+	LightEnvironment Scene::CollectLightEnvironment() const
 	{
 		LightEnvironment lightEnv;
 
@@ -3348,11 +3349,8 @@ namespace Lux {
 				pl.ShadowFlags = (pointLight.CastsShadows ? PointLightShadowCasts : 0u)
 					| (pointLight.SoftShadows ? PointLightShadowSoft : 0u);
 
-				const float plFade = viewPosition ? DrawDistanceFade(pl.Position, pl.Radius, *viewPosition, pointLight.MaxDrawDistance) : 1.0f;
-				if (plFade <= 0.0f)
-					continue;
-				pl.Intensity *= plFade;
 				lightEnv.PointLights.push_back(pl);
+				lightEnv.PointLightDistances.push_back(pointLight.MaxDrawDistance);
 			}
 		}
 
@@ -3380,11 +3378,8 @@ namespace Lux {
 				sl.ShadowDistance = spotLight.ShadowDistance;
 				sl.ShadowResolutionTier = spotLight.ShadowResolutionTier;
 
-				const float slFade = viewPosition ? DrawDistanceFade(sl.Position, sl.Range, *viewPosition, spotLight.MaxDrawDistance) : 1.0f;
-				if (slFade <= 0.0f)
-					continue;
-				sl.Intensity *= slFade;
 				lightEnv.SpotLights.push_back(sl);
+				lightEnv.SpotLightDistances.push_back(spotLight.MaxDrawDistance);
 			}
 		}
 
@@ -3437,11 +3432,8 @@ namespace Lux {
 				if (al.Intensity <= 0.0f || area <= 0.0f)
 					continue;
 
-				const float alFade = viewPosition ? DrawDistanceFade(al.Position, al.Range, *viewPosition, areaLight.MaxDrawDistance) : 1.0f;
-				if (alFade <= 0.0f)
-					continue;
-				al.Intensity *= alFade;
 				lightEnv.AreaLights.push_back(al);
+				lightEnv.AreaLightDistances.push_back(areaLight.MaxDrawDistance);
 			}
 		}
 
@@ -3941,11 +3933,17 @@ namespace Lux {
 		packet.Camera = camera;
 		RefreshInactiveEntities();
 		packet.Lights = CollectLightEnvironment();
+		// A probe is captured whole, wherever the last view was.
+		packet.Lights.PointLightDistances.clear();
+		packet.Lights.SpotLightDistances.clear();
+		packet.Lights.AreaLightDistances.clear();
+		const bool hadViewPosition = std::exchange(m_HasViewPosition, false);
 		packet.SkyEnvironment = CollectEnvironment(packet.EnvironmentIntensity, packet.EnvironmentLod, packet.EnvironmentRotation);
 		packet.PostProcess = m_PostProcessSettings;
 		packet.Meshes = SyncRenderSceneMirror(m_ProbeRenderScene, nullptr);
 		packet.Valid = true;
 		SubmitRenderPacket(renderer, packet);
+		m_HasViewPosition = hadViewPosition;
 	}
 
 	void Scene::Render3D(const EditorCamera& camera, Ref<SceneRenderer> renderer,
@@ -3980,8 +3978,7 @@ namespace Lux {
 		RefreshInactiveEntities();
 		m_ViewPosition = glm::vec3(glm::inverse(packet.Camera.ViewMatrix)[3]);
 		m_HasViewPosition = true;
-		// A lightmap bake wants every light.
-		packet.Lights = CollectLightEnvironment(renderer && renderer->IsLightmapBaking() ? nullptr : &m_ViewPosition);
+		packet.Lights = CollectLightEnvironment();
 		packet.SkyEnvironment = CollectEnvironment(packet.EnvironmentIntensity, packet.EnvironmentLod, packet.EnvironmentRotation);
 		packet.PostProcess = m_PostProcessSettings;
 
@@ -4757,8 +4754,7 @@ namespace Lux {
 		RefreshInactiveEntities();
 		m_ViewPosition = glm::vec3(glm::inverse(packet.Camera.ViewMatrix)[3]);
 		m_HasViewPosition = true;
-		// A lightmap bake wants every light.
-		packet.Lights = CollectLightEnvironment(renderer && renderer->IsLightmapBaking() ? nullptr : &m_ViewPosition);
+		packet.Lights = CollectLightEnvironment();
 		packet.SkyEnvironment = CollectEnvironment(packet.EnvironmentIntensity, packet.EnvironmentLod, packet.EnvironmentRotation);
 		packet.PostProcess = m_PostProcessSettings;
 

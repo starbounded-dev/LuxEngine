@@ -241,6 +241,9 @@ namespace Lux {
 		std::vector<PointLight> PointLights;
 		std::vector<SpotLight>  SpotLights;
 		std::vector<AreaLight>  AreaLights; // every area light; the renderer keeps the nearest MaxAreaLights
+		// Max draw distance of each light above (0 = unlimited). Only the raster upload applies them: ray
+		// tracing and lightmap bakes see every light.
+		std::vector<float> PointLightDistances, SpotLightDistances, AreaLightDistances;
 
 		uint64_t GetPointLightsSize() const
 		{

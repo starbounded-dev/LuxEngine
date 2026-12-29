@@ -392,7 +392,7 @@ namespace Lux {
 		template<typename TComponent>
 		bool DrawMaxDistanceProperty(const Ref<Scene>& scene, const std::vector<UUID>& entityIDs, TComponent& first)
 		{
-			if (!ImGuiEx::Property("Max Draw Distance", first.MaxDrawDistance, 1.0f, 0.0f, 100000.0f, "Metres from the camera beyond which this is skipped. 0 = unlimited."))
+			if (!ImGuiEx::Property("Max Draw Distance", first.MaxDrawDistance, 1.0f, 0.0f, 100000.0f, "Metres from the camera beyond which this is skipped (particle systems: looping ones only). 0 = unlimited."))
 				return false;
 			const float value = first.MaxDrawDistance = std::max(first.MaxDrawDistance, 0.0f);
 			ApplyToSelection<TComponent>(scene, entityIDs, [value](TComponent& component, Entity) { component.MaxDrawDistance = value; });

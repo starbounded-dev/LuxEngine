@@ -455,8 +455,7 @@ namespace Lux {
 		// ============================================================================
 
 		// Collect light data from DirectionalLightComponent, PointLightComponent and SpotLightComponent entities
-		// With a view position, lights past their Max Draw Distance fade out and are left out.
-		LightEnvironment CollectLightEnvironment(const glm::vec3* viewPosition = nullptr) const;
+		LightEnvironment CollectLightEnvironment() const;
 
 		// Collect environment/skybox from the first SkyLightComponent entity.
 		// Falls back to the renderer default environment when no explicit skylight is configured.
