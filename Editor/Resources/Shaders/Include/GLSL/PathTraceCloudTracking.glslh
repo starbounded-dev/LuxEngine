@@ -41,8 +41,10 @@ bool CloudMediumInterval(uint medium, vec3 o, vec3 d, float tMax, out float entr
 {
 	if (medium < u_CloudData.Count.x)
 		return CloudBoxInterval(medium, o, d, tMax, entry, exit);
-	const vec4 shape = u_CloudLayers.Layers[medium - u_CloudData.Count.x].Shape;
-	if (!CloudShellInterval(o, d, shape.x, shape.x + shape.y, min(tMax, CloudLayerRange), entry, exit))
+	const GPUCloudLayer layer = u_CloudLayers.Layers[medium - u_CloudData.Count.x];
+	const vec4 shape = layer.Shape;
+	// Only up to where the layer has any density, so tracking does not walk the empty top of the band.
+	if (!CloudShellInterval(o, d, shape.x, shape.x + shape.y * CloudLayerTop(layer), min(tMax, CloudLayerRange), entry, exit))
 		return false;
 	exit = min(exit, entry + shape.y * 8.0);
 	return exit > entry;
@@ -122,11 +124,11 @@ bool TrackClouds(vec3 o, vec3 d, float tMax, bool cameraRay, out vec3 weight, ou
 {
 	weight = vec3(1.0);
 	collision = CloudCollision(tMax, 0.0, false);
-	float t = 0.0;
+	float t = 0.0, next = 0.0, majorant = 0.0; // the bound holds up to next, the first medium edge ahead
 	[[dont_unroll]] for (uint step = 0u; step < PT_CLOUD_MAX_STEPS && t < tMax; step++)
 	{
-		float next;
-		const float majorant = CloudMajorant(o, d, tMax, t, next);
+		if (t >= next)
+			majorant = CloudMajorant(o, d, tMax, t, next);
 		if (majorant <= 0.0)
 		{
 			t = next;
@@ -163,11 +165,11 @@ bool TrackClouds(vec3 o, vec3 d, float tMax, bool cameraRay, out vec3 weight, ou
 vec3 CloudTransmittance(vec3 o, vec3 d, float tMax)
 {
 	vec3 transmittance = vec3(1.0);
-	float t = 0.0;
+	float t = 0.0, next = 0.0, majorant = 0.0; // the bound holds up to next, the first medium edge ahead
 	[[dont_unroll]] for (uint step = 0u; step < PT_CLOUD_MAX_STEPS && t < tMax; step++)
 	{
-		float next;
-		const float majorant = CloudMajorant(o, d, tMax, t, next);
+		if (t >= next)
+			majorant = CloudMajorant(o, d, tMax, t, next);
 		if (majorant <= 0.0)
 		{
 			t = next;
