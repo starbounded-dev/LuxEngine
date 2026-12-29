@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "CloudFluidSim.h"
 #include "CloudGPUData.h"
 
 #include "Lux/Renderer/ComputePass.h"
@@ -11,6 +12,7 @@
 #include "Lux/Renderer/StorageBufferSet.h"
 
 #include <array>
+#include <memory>
 #include <span>
 
 namespace Lux {
@@ -27,6 +29,8 @@ namespace Lux {
 		void Update(Ref<RenderCommandBuffer> commandBuffer, const std::vector<SceneRendererCloud>& clouds, const CloudLayerSettings& layers, float windTime,
 			const glm::vec3& sunDirection, uint32_t lightVolumeSize);
 
+		// CloudDensity.glslh's CloudData.
+		const Ref<StorageBufferSet>& GetCloudBuffer() const { return m_CloudBuffer; }
 		// CloudLayer.glslh's CloudLayerData.
 		const Ref<StorageBufferSet>& GetLayerBuffer() const { return m_LayerBuffer; }
 
@@ -44,6 +48,8 @@ namespace Lux {
 		float GetWindTime() const { return m_WindTime; }
 
 	private:
+		void AdvanceFluid(Ref<RenderCommandBuffer> commandBuffer, const std::vector<SceneRendererCloud>& clouds, std::span<const int32_t> slots);
+
 		Ref<StorageBufferSet> m_CloudBuffer;
 		Ref<StorageBufferSet> m_EllipsoidBuffer;
 		Ref<StorageBufferSet> m_LayerBuffer;
@@ -52,6 +58,13 @@ namespace Lux {
 		Ref<Image2D> m_ShapeVolume; // each cloud's ellipsoid union, stacked along z
 		Ref<ComputePass> m_ShapeBakePass;
 		std::array<uint64_t, MaxClouds> m_ShapeHashes{};
+		// A cloud keeps its atlas slot while it lives, so removing another does not grow it again.
+		std::array<uint64_t, MaxClouds> m_SlotEntity{};
+		std::array<bool, MaxClouds> m_SlotUsed{};
+		std::unique_ptr<CloudFluidSim> m_Fluid;
+		std::vector<uint32_t> m_FluidQueue; // slots waiting to grow
+		int32_t m_FluidSlot = -1;           // the slot growing now
+		uint32_t m_FluidPublishes = 0;
 		Ref<Image2D> m_LightVolume;
 		Ref<ComputePass> m_LightBakePass;
 		std::array<uint64_t, MaxClouds> m_LightHashes{}; // the inputs each volume was baked from

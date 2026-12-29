@@ -1168,6 +1168,7 @@ namespace Lux {
 		glm::vec3 Wind{ 0.0f }; // m/s, world
 		VolumeMaterial Material;
 		float ShadowDensityScale = 1.0f; // raster only; 1 matches the path tracer
+		CloudFluidParams Fluid;          // grow the shape with the fluid simulation
 
 		VolumetricCloudComponent() = default;
 		VolumetricCloudComponent(const VolumetricCloudComponent&) = default;

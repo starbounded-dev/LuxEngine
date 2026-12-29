@@ -42,5 +42,5 @@ void main()
 
 	const VolumeMaterial material = GetCloudMaterial(cloudIndex);
 	const float extinction = dot(material.Scattering + material.Absorption, vec3(1.0 / 3.0));
-	imageStore(o_CloudLightVolume, ivec3(voxel.xy, voxel.z + u_Light.Target.x * size), vec4(density * extinction * ds));
+	imageStore(o_CloudLightVolume, ivec3(voxel.xy, voxel.z + u_CloudData.Clouds[cloudIndex].Range.z * size), vec4(density * extinction * ds));
 }

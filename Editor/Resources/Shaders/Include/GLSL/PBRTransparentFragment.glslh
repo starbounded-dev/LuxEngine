@@ -11,6 +11,9 @@
 #include <ReflectionProbeLighting.glslh>
 #include <MaterialMapping.glslh>
 #include <MaterialGraph.glslh>
+#define CLOUD_SHADOW_STEPS 4
+#define CLOUD_SHADOW_DETAIL false
+#include <CloudSunShadow.glslh>
 
 // The opaque scene before transparents, pre-convolved by roughness (SceneRenderer binds it only on
 // frames with refractive materials, a black texture otherwise).
@@ -313,6 +316,9 @@ void main()
 	}
 
 	shadowScale = 1.0 - clamp(u_Scene.DirectionalLights.ShadowAmount - shadowScale, 0.0f, 1.0f);
+
+	// Clouds shadow transparent surfaces too; with no cloud in the scene both loops are empty.
+	shadowScale *= CloudSunTransmittance(Input.WorldPosition, u_Scene.DirectionalLights.Direction);
 
 	vec3 lightContribution = CalculateDirLights(F0, Input.WorldPosition) * shadowScale;
 	lightContribution += CalculatePointLightsShadowed(F0, Input.WorldPosition, u_SpotShadowTexture);

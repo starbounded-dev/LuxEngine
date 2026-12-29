@@ -79,7 +79,8 @@ namespace Lux {
 		if (ImGui::Button("Reload Cloud Shaders"))
 		{
 			const auto library = Renderer::GetShaderLibrary();
-			for (const char* name : { "CloudNoiseBake", "VolumetricClouds", "VolumetricCloudComposite" })
+			for (const char* name : { "CloudNoiseBake", "CloudShapeBake", "CloudFluid", "CloudLightVolume", "CloudShadow",
+				"VolumetricClouds", "CloudDenoise", "VolumetricCloudComposite" })
 			{
 				if (library->GetShaders().contains(name))
 					{

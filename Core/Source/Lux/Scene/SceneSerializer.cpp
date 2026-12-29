@@ -849,6 +849,9 @@ namespace Lux {
 				out << Yaml::Key << "EllipsoidCount" << Yaml::Value << cloud.Shape.EllipsoidCount;
 				out << Yaml::Key << "Extents" << Yaml::Value << cloud.Shape.Extents;
 				out << Yaml::Key << "DropCoreEllipsoids" << Yaml::Value << cloud.Shape.DropCoreEllipsoids;
+				out << Yaml::Key << "FluidSimulation" << Yaml::Value << cloud.Fluid.Enabled;
+				out << Yaml::Key << "FluidGrowth" << Yaml::Value << cloud.Fluid.Growth;
+				out << Yaml::Key << "FluidTurbulence" << Yaml::Value << cloud.Fluid.Turbulence;
 				out << Yaml::Key << "Softness" << Yaml::Value << cloud.Softness;
 				out << Yaml::Key << "Erosion" << Yaml::Value << cloud.Erosion;
 				out << Yaml::Key << "NoiseScale" << Yaml::Value << cloud.NoiseScale;
@@ -1909,6 +1912,9 @@ namespace Lux {
 					component.Shape.Extents = glm::max(cloud["Extents"].as<glm::vec3>(component.Shape.Extents), glm::vec3(0.1f));
 					component.Shape.DropCoreEllipsoids = cloud["DropCoreEllipsoids"].as<bool>(false);
 					component.Softness = cloud["Softness"].as<float>(component.Softness);
+					component.Fluid.Enabled = cloud["FluidSimulation"].as<bool>(false);
+					component.Fluid.Growth = std::clamp(cloud["FluidGrowth"].as<float>(component.Fluid.Growth), 0.0f, 1.0f);
+					component.Fluid.Turbulence = std::clamp(cloud["FluidTurbulence"].as<float>(component.Fluid.Turbulence), 0.0f, 1.0f);
 					component.Erosion = cloud["Erosion"].as<float>(component.Erosion);
 					component.NoiseScale = cloud["NoiseScale"].as<float>(component.NoiseScale);
 					component.Wind = cloud["Wind"].as<glm::vec3>(component.Wind);

@@ -290,6 +290,12 @@ namespace Lux
 		public float NoiseScale { get => Properties.Float(Entity.ID, Property.CloudNoiseScale); set => Properties.Set(Entity.ID, Property.CloudNoiseScale, value); }
 		/// <summary>Drift of the noise in meters per second; the entity stays put.</summary>
 		public Vector3 Wind { get => Properties.Vec3(Entity.ID, Property.CloudWind); set => Properties.Set(Entity.ID, Property.CloudWind, value); }
+		/// <summary>Grow the shape with a fluid simulation. It runs once after a change, over a few frames.</summary>
+		public bool FluidSimulation { get => Properties.Float(Entity.ID, Property.CloudFluid) != 0.0f; set => Properties.Set(Entity.ID, Property.CloudFluid, value ? 1.0f : 0.0f); }
+		/// <summary>Fluid simulation: how long the cloud grows, 0 to 1.</summary>
+		public float FluidGrowth { get => Properties.Float(Entity.ID, Property.CloudFluidGrowth); set => Properties.Set(Entity.ID, Property.CloudFluidGrowth, value); }
+		/// <summary>Fluid simulation: strength of the small whirls, 0 to 1.</summary>
+		public float FluidTurbulence { get => Properties.Float(Entity.ID, Property.CloudFluidTurbulence); set => Properties.Set(Entity.ID, Property.CloudFluidTurbulence, value); }
 		/// <summary>Raster only. 1 matches the path tracer.</summary>
 		public float ShadowDensity { get => Properties.Float(Entity.ID, Property.CloudShadowDensity); set => Properties.Set(Entity.ID, Property.CloudShadowDensity, value); }
 		/// <summary>Multiplies the density.</summary>

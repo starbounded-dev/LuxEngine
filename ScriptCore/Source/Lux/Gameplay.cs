@@ -34,6 +34,7 @@ namespace Lux
 		CloudSeed, CloudEllipsoidCount, CloudExtents, CloudSoftness, CloudErosion, CloudNoiseScale, CloudWind, CloudShadowDensity,
 		CloudDensityScale, CloudScattering, CloudScatteringStrength, CloudAbsorption, CloudAbsorptionStrength, CloudAnisotropy,
 		SkyCloudsWeatherScale, SkyCloudsSeed, SkyCloudsShadowDensity,
+		CloudFluid, CloudFluidGrowth, CloudFluidTurbulence,
 		CloudLayerFirst = 1000
 	}
 

@@ -1330,7 +1330,10 @@ namespace Lux {
 	void GoldenCapture::VerifyAudio(Scene& scene)
 	{
 		std::string report, error;
-		const auto status = CaptureSceneAudioVerification(scene, report, error);
+		// A scene without audio has nothing to verify: Play captures of it (clouds changed by scripts) still count.
+		const auto status = scene.GetAllEntitiesWith<AudioSourceComponent>().empty()
+			? (report = "Backend: none (no audio sources)\n", SceneAudioVerificationStatus::Passed)
+			: CaptureSceneAudioVerification(scene, report, error);
 		if (status == SceneAudioVerificationStatus::Pending)
 			return;
 		if (status == SceneAudioVerificationStatus::Failed)

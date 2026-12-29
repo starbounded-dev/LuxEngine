@@ -78,6 +78,7 @@ namespace Lux {
 			return;
 		}
 		m_ShapeBakePass->Bake();
+		m_Fluid = std::make_unique<CloudFluidSim>(m_CloudBuffer, m_EllipsoidBuffer, m_ShapeVolume);
 
 		passSpec.DebugName = "CloudLightVolume";
 		passSpec.Pipeline = PipelineCompute::Create(library->Get("CloudLightVolume"));
@@ -133,12 +134,38 @@ namespace Lux {
 
 		std::vector<GPUCloudEllipsoid> ellipsoids, unused;
 		m_SignatureData.clear();
+
+		std::array<int32_t, MaxClouds> slots;
+		slots.fill(-1);
+		std::array<bool, MaxClouds> taken{};
+		for (uint32_t i = 0; i < m_CloudCount; i++)
+			for (uint32_t slot = 0; slot < MaxClouds && slots[i] < 0; slot++)
+				if (!taken[slot] && m_SlotUsed[slot] && m_SlotEntity[slot] == clouds[i].EntityID)
+				{
+					slots[i] = static_cast<int32_t>(slot);
+					taken[slot] = true;
+				}
 		for (uint32_t i = 0; i < m_CloudCount; i++)
 		{
-			const GPUCloud packed = PackCloud(clouds[i], windTime, i, ellipsoids);
+			if (slots[i] >= 0)
+				continue;
+			uint32_t slot = 0;
+			while (slot < MaxClouds && (taken[slot] || m_SlotUsed[slot]))
+				slot++;
+			if (slot == MaxClouds)
+				for (slot = 0; taken[slot]; slot++) {}
+			slots[i] = static_cast<int32_t>(slot);
+			taken[slot] = true;
+			m_SlotEntity[slot] = clouds[i].EntityID;
+		}
+		m_SlotUsed = taken;
+		for (uint32_t i = 0; i < m_CloudCount; i++)
+		{
+			const uint32_t slot = static_cast<uint32_t>(slots[i]);
+			const GPUCloud packed = PackCloud(clouds[i], windTime, slot, ellipsoids);
 			std::memcpy(cloudBytes.data() + CloudBufferHeaderSize + i * sizeof(GPUCloud), &packed, sizeof(packed));
 
-			const GPUCloud still = PackCloud(clouds[i], 0.0f, i, unused);
+			const GPUCloud still = PackCloud(clouds[i], 0.0f, slot, unused);
 			// Position and wind are left out: the volume is in the cloud's own space and uses the average noise.
 			uint64_t hash = 14695981039346656037ull;
 			const auto add = [&hash](const void* data, size_t length)
@@ -160,14 +187,31 @@ namespace Lux {
 			};
 			addShape(&still.ExtentsSoftness, sizeof(still.ExtentsSoftness));
 			addShape(ellipsoids.data() + packed.Range.x, packed.Range.y * sizeof(GPUCloudEllipsoid));
-			if (shapeReady && m_ShapeHashes[i] != shapeHash)
+			const CloudFluidParams& fluid = clouds[i].Fluid;
+			if (fluid.Enabled)
 			{
-				m_ShapeHashes[i] = shapeHash;
-				reshape.push_back(i);
+				addShape(&fluid.Growth, sizeof(fluid.Growth));
+				addShape(&fluid.Turbulence, sizeof(fluid.Turbulence));
+				addShape(&clouds[i].Seed, sizeof(clouds[i].Seed));
 			}
-			if (lightReady && m_LightHashes[i] != hash)
+			if (shapeReady && m_ShapeHashes[slot] != shapeHash)
 			{
-				m_LightHashes[i] = hash;
+				// The plain ellipsoid bake shows at once; a simulated cloud replaces it when it has grown.
+				m_ShapeHashes[slot] = shapeHash;
+				reshape.push_back(i);
+				std::erase(m_FluidQueue, slot);
+				if (m_FluidSlot == static_cast<int32_t>(slot))
+				{
+					m_Fluid->Cancel();
+					m_FluidSlot = -1;
+				}
+				if (fluid.Enabled)
+					m_FluidQueue.push_back(slot);
+				m_LightHashes[slot] = 0;
+			}
+			if (lightReady && m_LightHashes[slot] != hash)
+			{
+				m_LightHashes[slot] = hash;
 				rebuild.push_back(i);
 			}
 
@@ -182,6 +226,8 @@ namespace Lux {
 		const GPUCloudLayers stillLayers = PackCloudLayers(layers, 0.0f);
 		const auto* layerBytes = reinterpret_cast<const uint8_t*>(&stillLayers);
 		m_SignatureData.insert(m_SignatureData.end(), layerBytes, layerBytes + sizeof(stillLayers));
+		const auto* publishBytes = reinterpret_cast<const uint8_t*>(&m_FluidPublishes);
+		m_SignatureData.insert(m_SignatureData.end(), publishBytes, publishBytes + sizeof(m_FluidPublishes));
 
 		const bool bakeNoise = !m_NoiseBaked && !m_NoiseBakePass->GetPipeline()->IsNRIPipelinePending();
 		m_NoiseBaked |= bakeNoise;
@@ -226,6 +272,52 @@ namespace Lux {
 				Renderer::RT_EndGPUPerfMarker(commandBuffer);
 			}
 		});
+		AdvanceFluid(commandBuffer, clouds, slots);
+	}
+
+	// Grows one queued cloud at a time, a few steps per frame.
+	void CloudRenderer::AdvanceFluid(Ref<RenderCommandBuffer> commandBuffer, const std::vector<SceneRendererCloud>& clouds, std::span<const int32_t> slots)
+	{
+		constexpr uint32_t StepsPerFrame = 4;
+		const auto indexOfSlot = [&](uint32_t slot)
+		{
+			for (uint32_t i = 0; i < m_CloudCount; i++)
+				if (slots[i] == static_cast<int32_t>(slot))
+					return static_cast<int32_t>(i);
+			return -1;
+		};
+		if (m_FluidSlot >= 0 && indexOfSlot(m_FluidSlot) < 0)
+		{
+			m_Fluid->Cancel();
+			m_ShapeHashes[m_FluidSlot] = 0; // grow it again if it comes back
+			m_FluidSlot = -1;
+		}
+		while (m_FluidSlot < 0 && !m_FluidQueue.empty())
+		{
+			const uint32_t slot = m_FluidQueue.front();
+			m_FluidQueue.erase(m_FluidQueue.begin());
+			const int32_t index = indexOfSlot(slot);
+			if (index < 0)
+			{
+				m_ShapeHashes[slot] = 0;
+				continue;
+			}
+			const SceneRendererCloud& cloud = clouds[index];
+			m_Fluid->Begin({ static_cast<uint32_t>(index), cloud.Seed,
+				static_cast<uint32_t>(40.0f + 160.0f * std::clamp(cloud.Fluid.Growth, 0.0f, 1.0f)),
+				std::clamp(cloud.Fluid.Turbulence, 0.0f, 1.0f) });
+			if (m_Fluid->IsActive())
+				m_FluidSlot = static_cast<int32_t>(slot);
+		}
+		if (m_FluidSlot < 0)
+			return;
+		m_Fluid->SetCloudIndex(static_cast<uint32_t>(indexOfSlot(m_FluidSlot)));
+		if (m_Fluid->Advance(commandBuffer, StepsPerFrame))
+		{
+			m_LightHashes[m_FluidSlot] = 0; // light the grown cloud next frame
+			m_FluidPublishes++;
+			m_FluidSlot = -1;
+		}
 	}
 
 	void CloudRenderer::Bind(Ref<ComputePass> pass) const
