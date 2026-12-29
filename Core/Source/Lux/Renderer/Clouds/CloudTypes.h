@@ -26,6 +26,8 @@ namespace Lux {
 		float AbsorptionStrength = 0.0f; // 1/m
 		float Anisotropy = 0.6f; // Henyey-Greenstein g: -1 backward, 0 even, +1 forward
 		glm::vec3 Emission{ 0.0f }; // emitted radiance per metre; zero for clouds
+
+		bool operator==(const VolumeMaterial&) const = default;
 	};
 
 	// An axis-aligned ellipsoid in a cloud's local space, in metres.
@@ -78,6 +80,8 @@ namespace Lux {
 		float Stretch = 1.0f;         // above 1 streaks the clouds along the wind (cirrus)
 		glm::vec3 Wind{ 10.0f, 0.0f, 0.0f }; // m/s
 		VolumeMaterial Material;
+
+		bool operator==(const CloudLayer&) const = default;
 	};
 
 	inline std::array<CloudLayer, 3> DefaultCloudLayers()
@@ -122,6 +126,8 @@ namespace Lux {
 		float WeatherScale = 20000.0f; // metres per tile of the coverage pattern
 		uint32_t Seed = 1;
 		float ShadowDensityScale = 1.0f; // raster only; 1 matches the path tracer
+
+		bool operator==(const CloudLayerSettings&) const = default;
 	};
 
 	enum class CloudDebugView : uint32_t

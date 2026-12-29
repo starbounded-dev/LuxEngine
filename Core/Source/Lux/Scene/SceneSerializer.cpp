@@ -31,6 +31,34 @@
 
 namespace Lux {
 
+	static constexpr const char* CloudLayerKeys[] = { "Low", "Middle", "High" };
+
+	static void WriteVolumeMaterial(Yaml::Writer& out, const VolumeMaterial& material)
+	{
+		out << Yaml::Key << "Material" << Yaml::Value << Yaml::BeginMap;
+		out << Yaml::Key << "DensityScale" << Yaml::Value << material.DensityScale;
+		out << Yaml::Key << "ScatteringColor" << Yaml::Value << material.ScatteringColor;
+		out << Yaml::Key << "ScatteringStrength" << Yaml::Value << material.ScatteringStrength;
+		out << Yaml::Key << "AbsorptionColor" << Yaml::Value << material.AbsorptionColor;
+		out << Yaml::Key << "AbsorptionStrength" << Yaml::Value << material.AbsorptionStrength;
+		out << Yaml::Key << "Anisotropy" << Yaml::Value << material.Anisotropy;
+		out << Yaml::Key << "Emission" << Yaml::Value << material.Emission;
+		out << Yaml::EndMap;
+	}
+
+	static void ReadVolumeMaterial(const Yaml::Node& node, VolumeMaterial& material)
+	{
+		if (!node)
+			return;
+		material.DensityScale = node["DensityScale"].as<float>(material.DensityScale);
+		material.ScatteringColor = node["ScatteringColor"].as<glm::vec3>(material.ScatteringColor);
+		material.ScatteringStrength = node["ScatteringStrength"].as<float>(material.ScatteringStrength);
+		material.AbsorptionColor = node["AbsorptionColor"].as<glm::vec3>(material.AbsorptionColor);
+		material.AbsorptionStrength = node["AbsorptionStrength"].as<float>(material.AbsorptionStrength);
+		material.Anisotropy = node["Anisotropy"].as<float>(material.Anisotropy);
+		material.Emission = node["Emission"].as<glm::vec3>(material.Emission);
+	}
+
 	namespace {
 
 		static void SerializeMaterialTable(Yaml::Writer& out, const Ref<MaterialTable>& materialTable)
@@ -825,16 +853,38 @@ namespace Lux {
 				out << Yaml::Key << "Erosion" << Yaml::Value << cloud.Erosion;
 				out << Yaml::Key << "NoiseScale" << Yaml::Value << cloud.NoiseScale;
 				out << Yaml::Key << "Wind" << Yaml::Value << cloud.Wind;
-				out << Yaml::Key << "Material" << Yaml::Value << Yaml::BeginMap;
-				out << Yaml::Key << "DensityScale" << Yaml::Value << cloud.Material.DensityScale;
-				out << Yaml::Key << "ScatteringColor" << Yaml::Value << cloud.Material.ScatteringColor;
-				out << Yaml::Key << "ScatteringStrength" << Yaml::Value << cloud.Material.ScatteringStrength;
-				out << Yaml::Key << "AbsorptionColor" << Yaml::Value << cloud.Material.AbsorptionColor;
-				out << Yaml::Key << "AbsorptionStrength" << Yaml::Value << cloud.Material.AbsorptionStrength;
-				out << Yaml::Key << "Anisotropy" << Yaml::Value << cloud.Material.Anisotropy;
-				out << Yaml::Key << "Emission" << Yaml::Value << cloud.Material.Emission;
-				out << Yaml::EndMap;
+				WriteVolumeMaterial(out, cloud.Material);
 				out << Yaml::Key << "ShadowDensityScale" << Yaml::Value << cloud.ShadowDensityScale;
+				out << Yaml::EndMap;
+			}
+
+			if (entity.HasComponent<CloudLayerComponent>())
+			{
+				const auto& layer = entity.GetComponent<CloudLayerComponent>();
+				out << Yaml::Key << "CloudLayerComponent";
+				out << Yaml::BeginMap;
+				out << Yaml::Key << "Enabled" << Yaml::Value << layer.Enabled;
+				out << Yaml::Key << "WeatherScale" << Yaml::Value << layer.WeatherScale;
+				out << Yaml::Key << "Seed" << Yaml::Value << layer.Seed;
+				out << Yaml::Key << "ShadowDensityScale" << Yaml::Value << layer.ShadowDensityScale;
+				for (size_t i = 0; i < layer.Layers.size(); i++)
+				{
+					const CloudLayer& sheet = layer.Layers[i];
+					out << Yaml::Key << CloudLayerKeys[i] << Yaml::Value << Yaml::BeginMap;
+					out << Yaml::Key << "Enabled" << Yaml::Value << sheet.Enabled;
+					out << Yaml::Key << "BaseAltitude" << Yaml::Value << sheet.BaseAltitude;
+					out << Yaml::Key << "Thickness" << Yaml::Value << sheet.Thickness;
+					out << Yaml::Key << "CoverageMin" << Yaml::Value << sheet.CoverageMin;
+					out << Yaml::Key << "CoverageMax" << Yaml::Value << sheet.CoverageMax;
+					out << Yaml::Key << "CloudType" << Yaml::Value << sheet.CloudType;
+					out << Yaml::Key << "NoiseScale" << Yaml::Value << sheet.NoiseScale;
+					out << Yaml::Key << "DetailScale" << Yaml::Value << sheet.DetailScale;
+					out << Yaml::Key << "Erosion" << Yaml::Value << sheet.Erosion;
+					out << Yaml::Key << "Stretch" << Yaml::Value << sheet.Stretch;
+					out << Yaml::Key << "Wind" << Yaml::Value << sheet.Wind;
+					WriteVolumeMaterial(out, sheet.Material);
+					out << Yaml::EndMap;
+				}
 				out << Yaml::EndMap;
 			}
 
@@ -1862,18 +1912,36 @@ namespace Lux {
 					component.Erosion = cloud["Erosion"].as<float>(component.Erosion);
 					component.NoiseScale = cloud["NoiseScale"].as<float>(component.NoiseScale);
 					component.Wind = cloud["Wind"].as<glm::vec3>(component.Wind);
-					if (const auto material = cloud["Material"])
-					{
-						VolumeMaterial& target = component.Material;
-						target.DensityScale = material["DensityScale"].as<float>(target.DensityScale);
-						target.ScatteringColor = material["ScatteringColor"].as<glm::vec3>(target.ScatteringColor);
-						target.ScatteringStrength = material["ScatteringStrength"].as<float>(target.ScatteringStrength);
-						target.AbsorptionColor = material["AbsorptionColor"].as<glm::vec3>(target.AbsorptionColor);
-						target.AbsorptionStrength = material["AbsorptionStrength"].as<float>(target.AbsorptionStrength);
-						target.Anisotropy = material["Anisotropy"].as<float>(target.Anisotropy);
-						target.Emission = material["Emission"].as<glm::vec3>(target.Emission);
-					}
+					ReadVolumeMaterial(cloud["Material"], component.Material);
 					component.ShadowDensityScale = cloud["ShadowDensityScale"].as<float>(component.ShadowDensityScale);
+				}
+
+				if (const auto layer = entity["CloudLayerComponent"])
+				{
+					auto& component = deserializedEntity.AddComponent<CloudLayerComponent>();
+					component.Enabled = layer["Enabled"].as<bool>(false);
+					component.WeatherScale = std::max(layer["WeatherScale"].as<float>(component.WeatherScale), 1.0f);
+					component.Seed = layer["Seed"].as<uint32_t>(component.Seed);
+					component.ShadowDensityScale = layer["ShadowDensityScale"].as<float>(component.ShadowDensityScale);
+					for (size_t i = 0; i < component.Layers.size(); i++)
+					{
+						const auto node = layer[CloudLayerKeys[i]];
+						if (!node)
+							continue;
+						CloudLayer& sheet = component.Layers[i];
+						sheet.Enabled = node["Enabled"].as<bool>(sheet.Enabled);
+						sheet.BaseAltitude = node["BaseAltitude"].as<float>(sheet.BaseAltitude);
+						sheet.Thickness = std::max(node["Thickness"].as<float>(sheet.Thickness), 1.0f);
+						sheet.CoverageMin = node["CoverageMin"].as<float>(sheet.CoverageMin);
+						sheet.CoverageMax = node["CoverageMax"].as<float>(sheet.CoverageMax);
+						sheet.CloudType = node["CloudType"].as<float>(sheet.CloudType);
+						sheet.NoiseScale = std::max(node["NoiseScale"].as<float>(sheet.NoiseScale), 1.0f);
+						sheet.DetailScale = std::max(node["DetailScale"].as<float>(sheet.DetailScale), 1.0f);
+						sheet.Erosion = node["Erosion"].as<float>(sheet.Erosion);
+						sheet.Stretch = std::max(node["Stretch"].as<float>(sheet.Stretch), 1.0f);
+						sheet.Wind = node["Wind"].as<glm::vec3>(sheet.Wind);
+						ReadVolumeMaterial(node["Material"], sheet.Material);
+					}
 				}
 
 				if (const auto skyLight = entity["SkyLightComponent"])

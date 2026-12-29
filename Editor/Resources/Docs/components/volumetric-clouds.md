@@ -24,6 +24,36 @@ Start from a **Preset** (Fair Weather, Towering, Stratocumulus, Wisp, Storm), th
 | **Anisotropy** | Positive values give a bright rim when you look toward the sun |
 | **Shadow Density** | Raster only. 1 matches the path tracer; lower values brighten the inside |
 
+## Environment clouds
+
+Clouds across the whole sky. Every scene has one **Environment Clouds** entity; it cannot be deleted or duplicated, and its clouds start off. Turn them on with a preset (Clear, Fair-weather Cumulus, Overcast, Storm) or the **Enabled** box, in the inspector or **Cloud Debug → Sky Layer**.
+
+There are three layers, **Low**, **Middle** and **High**, each with its own switch and settings.
+
+| Setting | What it does |
+|---|---|
+| **Base Altitude**, **Thickness** | Where the layer sits, in metres |
+| **Coverage Min / Max** | How much of the sky the layer covers |
+| **Cloud Type** | 0 is flat, 1 is tall |
+| **Noise Scale**, **Detail Scale**, **Erosion** | Size and strength of the billows |
+| **Stretch** | Above 1 draws streaks along the wind, as in cirrus |
+| **Wind** | Drift, in metres per second |
+| **Weather Scale** (whole sky) | Size of the patches of more and less cloud |
+| **Seed** (whole sky) | Variation |
+
+## From a script
+
+`VolumetricCloudComponent` and `CloudLayerComponent` expose the settings above; changes show at once and are not saved to the scene.
+
+```cs
+var sky = Entity.Find("Environment Clouds")?.GetComponent<CloudLayerComponent>();
+if (sky != null)
+{
+    var low = sky.Layer(CloudHeight.Low);
+    low.CoverageMax = 0.9f;
+}
+```
+
 ## Quality and debugging
 
 The **Atmosphere** category in the Scene Renderer's quality settings sets the march steps, multiple-scattering octaves, sunlight cache size and path tracer scatter limit. **View → Cloud Debug** shows debug views, march settings and the GPU time.

@@ -79,7 +79,7 @@ namespace {
 		params.EllipsoidCount = 1000;
 		params.Extents = { 250.0f, 35.0f, 90.0f };
 		const auto flat = GenerateCloudShape(params);
-		bool inside = true, nested = false, onBase = false;
+		bool inside = true, nested = false, onBase = false, joined = true;
 		for (size_t i = 0; i < flat.size(); i++)
 		{
 			const glm::vec3 reach = glm::abs(flat[i].Center) + flat[i].Radii;
@@ -88,6 +88,14 @@ namespace {
 			for (size_t j = 0; j < flat.size(); j++)
 				nested |= i != j && glm::distance(flat[i].Center, flat[j].Center) + flat[i].Radii.x < flat[j].Radii.x - 0.001f;
 		}
+		for (size_t i = 1; i < flat.size(); i++)
+		{
+			bool touches = false;
+			for (size_t j = 0; j < i; j++)
+				touches |= glm::distance(flat[i].Center, flat[j].Center) < flat[i].Radii.x + flat[j].Radii.x;
+			joined &= touches;
+		}
+		Check(joined, "no ellipsoid floats apart from the cloud");
 		Check(flat.size() <= MaxCloudEllipsoids, "the count is capped");
 		Check(inside, "every ellipsoid stays inside the extents");
 		Check(onBase, "the bottom is flat on the base of the bounds");
@@ -159,6 +167,53 @@ namespace {
 		Check(!text.empty() && text.find("Cloud") == std::string::npos, "a scene without clouds writes nothing about them");
 	}
 
+	void CheckSkyLayer(const std::filesystem::path& root)
+	{
+		Ref<Scene> scene = Ref<Scene>::Create();
+		scene->EnsureCloudLayer();
+		scene->EnsureCloudLayer();
+		size_t count = 0;
+		for (auto entity : scene->GetAllEntitiesWith<CloudLayerComponent>())
+			count++;
+		Check(count == 1, "a scene gets exactly one environment clouds entity");
+
+		Entity layer = scene->FindEntityByName("Environment Clouds");
+		auto& settings = layer.GetComponent<CloudLayerComponent>();
+		Check(!settings.Enabled, "its clouds start off");
+		settings.Enabled = true;
+		settings.Seed = 9;
+		settings.WeatherScale = 1234.0f;
+		settings.ShadowDensityScale = 0.5f;
+		for (size_t i = 0; i < settings.Layers.size(); i++)
+		{
+			// Every value away from every layer's default.
+			const float n = static_cast<float>(i);
+			settings.Layers[i] = { i != 0, 900.0f + n, 77.0f + n, 0.125f, 0.75f, 0.25f, 333.0f + n, 44.0f + n, 0.5f, 3.0f + n,
+				{ 1.0f + n, 2.0f, 3.0f }, { 2.0f, { 0.25f, 0.5f, 0.75f }, 0.125f, { 0.5f, 0.25f, 0.125f }, 0.0625f, -0.5f, { 1.0f, 2.0f, 4.0f } } };
+		}
+		const CloudLayerSettings expected = settings;
+
+		scene->DestroyEntity(layer);
+		Check(static_cast<bool>(scene->FindEntityByName("Environment Clouds")), "it cannot be deleted");
+		Entity parent = scene->CreateEntity("Parent");
+		scene->ParentEntity(layer, parent);
+		scene->DestroyEntity(parent);
+		Check(static_cast<bool>(scene->FindEntityByName("Environment Clouds")) && !scene->FindEntityByName("Environment Clouds").GetParent(),
+			"deleting a parent leaves it in the scene");
+		const Entity duplicate = scene->DuplicateEntity(layer);
+		Check(!duplicate, "it cannot be duplicated");
+
+		const std::filesystem::path file = root / "Sky.luxscene";
+		SceneSerializer(scene).Serialize(file);
+		Ref<Scene> loaded = Ref<Scene>::Create();
+		Check(SceneSerializer(loaded).Deserialize(file), "a scene with sky clouds loads back");
+		loaded->EnsureCloudLayer();
+		Ref<Scene> copy = Scene::Copy(loaded);
+		Entity copied = copy->FindEntityByName("Environment Clouds");
+		Check(copied && static_cast<const CloudLayerSettings&>(copied.GetComponent<CloudLayerComponent>()) == expected,
+			"every sky value survives save, load and Scene::Copy");
+	}
+
 	void CheckProjectSettings(const std::filesystem::path& root)
 	{
 		std::filesystem::create_directories(root / "Project" / "Assets");
@@ -199,6 +254,7 @@ int main(int argc, char** argv)
 
 	CheckShape();
 	CheckScene(outDir);
+	CheckSkyLayer(outDir);
 	CheckProjectSettings(outDir);
 
 	std::printf("RESULT: %s (%d failure%s)\n", s_Failures == 0 ? "PASS" : "FAIL", s_Failures, s_Failures == 1 ? "" : "s");
