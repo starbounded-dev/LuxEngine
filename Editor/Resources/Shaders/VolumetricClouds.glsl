@@ -242,8 +242,9 @@ void main()
 					continue;
 				// Placed clouds fade out at the draw distance and lose the erosion noise past the detail distance.
 				const float fade = 1.0 - smoothstep(0.85 * u_CloudLayers.View.z, u_CloudLayers.View.z, sampleT);
-				const float density = fade * (sampleT < u_CloudLayers.View.w ? CloudErode(cloudIndex, shape, local)
-					: clamp(shape - u_CloudData.Clouds[cloudIndex].AbsorptionErosion.w * (1.0 - CloudNoiseMean), 0.0, 1.0));
+				const float coarse = smoothstep(0.75 * u_CloudLayers.View.w, u_CloudLayers.View.w, sampleT);
+				const float flatDensity = clamp(shape - u_CloudData.Clouds[cloudIndex].AbsorptionErosion.w * (1.0 - CloudNoiseMean), 0.0, 1.0);
+				const float density = fade * (coarse < 1.0 ? mix(CloudErode(cloudIndex, shape, local), flatDensity, coarse) : flatDensity);
 				if (density <= 0.0)
 					continue;
 				const vec4 scatteringG = u_CloudData.Clouds[cloudIndex].ScatteringAnisotropy;
