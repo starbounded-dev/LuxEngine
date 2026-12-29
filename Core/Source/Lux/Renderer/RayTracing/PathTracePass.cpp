@@ -430,7 +430,11 @@ namespace Lux {
 		if (!library->GetShaders().contains(name))
 			library->Load(std::string("Resources/Shaders/PathTracing/") + name + ".glsl");
 		if (library->GetShaders().contains(name) && !RayTracingShadersReady({ name }))
+		{
+			// Raster draws the scene while the kernel compiles (minutes for clouds), not the last path-traced frame.
+			Renderer::Submit([state = m_PathTraceState]() { state->Presented.store(false, std::memory_order_release); });
 			return false;
+		}
 		if (library->GetShaders().contains(name))
 			pass = CreatePathTracePass(library->Get(name));
 		if (!pass)
