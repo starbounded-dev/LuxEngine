@@ -3601,38 +3601,44 @@ namespace Lux {
 			return index;
 		};
 
-		auto view = m_Registry.view<const TransformComponent, const StaticMeshComponent, const IDComponent>();
-		skinPalettes.reserve(m_Registry.view<const StaticMeshComponent>().size());
-		for (auto e : view)
 		{
-			const auto& meshComp = view.get<const StaticMeshComponent>(e);
-			if (!meshComp.StaticMesh)
-				continue;
-
-			StaticMeshSyncItem& syncItem = syncItems.emplace_back();
-			syncItem.EntityID = view.get<const IDComponent>(e).ID;
-			syncItem.Inputs.StaticMeshHandle = meshComp.StaticMesh;
-			syncItem.Inputs.ComponentMaterialTable = &meshComp.MaterialTable;
-			syncItem.Inputs.Visible = meshComp.Visible && !IsInactive(e);
-			syncItem.Inputs.Selected = isSelected ? isSelected(Entity{ e, const_cast<Scene*>(this) }) : false;
-			if (const auto* skeleton = m_Registry.try_get<SkeletonComponent>(e); skeleton && skeleton->Enabled && skeleton->SkeletonAsset)
+			auto view = m_Registry.view<const TransformComponent, const StaticMeshComponent, const IDComponent>();
+			const auto skeletons = m_Registry.view<const SkeletonComponent>();
+			const auto relationships = m_Registry.view<const RelationshipComponent>();
+			const bool hasSkeletons = !skeletons.empty();
+			// Keep palette pointers stable. Only meshes with skeletons can contribute a palette.
+			skinPalettes.reserve(std::min(skeletons.size(), m_Registry.view<const StaticMeshComponent>().size()));
+			for (auto e : view)
 			{
-				std::vector<glm::mat4>& palette = skinPalettes.emplace_back();
-				if (buildSkinPalette(*skeleton, meshComp.StaticMesh, palette))
-				{
-					syncItem.Inputs.SkinPalette = &palette;
-					syncItem.Inputs.SkinPaletteHash = hashSkinPalette(palette);
-				}
-				else
-				{
-					skinPalettes.pop_back();
-				}
-			}
+				const auto& meshComp = view.get<const StaticMeshComponent>(e);
+				if (!meshComp.StaticMesh)
+					continue;
 
-			// Defer the world transform to the parallel pass below; only the parent's matrix is resolved here.
-			syncItem.Transform = &view.get<const TransformComponent>(e);
-			if (const auto* relationship = m_Registry.try_get<RelationshipComponent>(e); relationship && relationship->ParentHandle != 0)
-				syncItem.ParentIndex = resolveParent(relationship->ParentHandle);
+				StaticMeshSyncItem& syncItem = syncItems.emplace_back();
+				syncItem.EntityID = view.get<const IDComponent>(e).ID;
+				syncItem.Inputs.StaticMeshHandle = meshComp.StaticMesh;
+				syncItem.Inputs.ComponentMaterialTable = &meshComp.MaterialTable;
+				syncItem.Inputs.Visible = meshComp.Visible && !IsInactive(e);
+				syncItem.Inputs.Selected = isSelected ? isSelected(Entity{ e, const_cast<Scene*>(this) }) : false;
+				if (const auto* skeleton = hasSkeletons && skeletons.contains(e) ? &skeletons.get(e) : nullptr; skeleton && skeleton->Enabled && skeleton->SkeletonAsset)
+				{
+					std::vector<glm::mat4>& palette = skinPalettes.emplace_back();
+					if (buildSkinPalette(*skeleton, meshComp.StaticMesh, palette))
+					{
+						syncItem.Inputs.SkinPalette = &palette;
+						syncItem.Inputs.SkinPaletteHash = hashSkinPalette(palette);
+					}
+					else
+					{
+						skinPalettes.pop_back();
+					}
+				}
+
+				// Defer the world transform to the parallel pass below; only the parent's matrix is resolved here.
+				syncItem.Transform = &view.get<const TransformComponent>(e);
+				if (const auto* relationship = relationships.contains(e) ? &relationships.get(e) : nullptr; relationship && relationship->ParentHandle != 0)
+					syncItem.ParentIndex = resolveParent(relationship->ParentHandle);
+			}
 		}
 
 		// Bind the calling thread's vector explicitly: a lambda never captures a
