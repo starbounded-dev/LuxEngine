@@ -1,0 +1,196 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2025-2026 starbounded-dev
+
+#ifndef LUX_PATH_TRACE_CLOUD_TRACKING_GLSLH
+#define LUX_PATH_TRACE_CLOUD_TRACKING_GLSLH
+
+// Clouds in the path tracer (LUX_CLOUDS): delta tracking to scatter, ratio tracking to shadow. Density and material come
+// from CloudDensity.glslh, shared with the raster passes. Needs Rand() and g_InObject. Emission is not gathered: it is zero for clouds.
+
+#include <CloudDensity.glslh>
+
+// shortcut: a path through more than this many tentative collisions is cut off; raise it if very large dense clouds look cut
+const uint PT_CLOUD_MAX_STEPS = 4096u;
+
+struct CloudCollision
+{
+	float T;          // distance along the ray
+	float Anisotropy; // of the cloud that scattered
+};
+
+// The upper bound of extinction over [t, next): the sum over the boxes there. next is the first box edge after t.
+float CloudMajorant(vec3 o, vec3 d, float tMax, float t, out float next)
+{
+	float majorant = 0.0;
+	next = tMax;
+	[[dont_unroll]] for (uint i = 0u; i < u_CloudData.Count.x; i++)
+	{
+		float entry, exit;
+		if (!CloudBoxInterval(i, o, d, tMax, entry, exit) || exit <= t)
+			continue;
+		if (entry > t)
+		{
+			next = min(next, entry);
+			continue;
+		}
+		next = min(next, exit);
+		const VolumeMaterial material = GetCloudMaterial(i);
+		const vec3 sigmaT = material.Scattering + material.Absorption;
+		majorant += max(sigmaT.r, max(sigmaT.g, sigmaT.b));
+	}
+	return majorant;
+}
+
+// Extinction and scattering at a point. One scattering cloud is picked in proportion to its share (xi in [0, 1)),
+// for its phase function; pickWeight is 1 / its probability, applied to pickedScattering.
+void CloudCoefficients(vec3 p, float xi, out vec3 sigmaT, out vec3 pickedScattering, out float anisotropy)
+{
+	sigmaT = vec3(0.0);
+	pickedScattering = vec3(0.0);
+	anisotropy = 0.0;
+	float total = 0.0;
+	[[dont_unroll]] for (uint i = 0u; i < u_CloudData.Count.x; i++)
+	{
+		const vec3 local = (u_CloudData.Clouds[i].WorldToLocal * vec4(p, 1.0)).xyz;
+		if (any(greaterThan(abs(local), u_CloudData.Clouds[i].ExtentsSoftness.xyz)))
+			continue;
+		const float density = SampleCloudDensity(i, p);
+		if (density <= 0.0)
+			continue;
+		const VolumeMaterial material = GetCloudMaterial(i);
+		sigmaT += density * (material.Scattering + material.Absorption);
+		const vec3 sigmaS = density * material.Scattering;
+		const float weight = dot(sigmaS, vec3(1.0 / 3.0));
+		if (weight <= 0.0)
+			continue;
+		total += weight;
+		// Weighted reservoir: keep this cloud with probability weight / total, reusing xi.
+		const float keep = weight / total;
+		if (xi < keep)
+		{
+			xi /= keep;
+			pickedScattering = sigmaS / weight;
+			anisotropy = material.Anisotropy;
+		}
+		else
+			xi = (xi - keep) / (1.0 - keep);
+	}
+	pickedScattering *= total;
+}
+
+// Delta tracking from o to tMax. True when the ray scatters in a cloud; weight must be applied to the path either way.
+bool TrackClouds(vec3 o, vec3 d, float tMax, out vec3 weight, out CloudCollision collision)
+{
+	weight = vec3(1.0);
+	collision = CloudCollision(tMax, 0.0);
+	float t = 0.0;
+	[[dont_unroll]] for (uint step = 0u; step < PT_CLOUD_MAX_STEPS && t < tMax; step++)
+	{
+		float next;
+		const float majorant = CloudMajorant(o, d, tMax, t, next);
+		if (majorant <= 0.0)
+		{
+			t = next;
+			continue;
+		}
+		const float tentative = t - log(max(1.0 - Rand(), 1e-7)) / majorant;
+		if (tentative >= next)
+		{
+			t = next; // exponential free flight is memoryless: start again under the next bound
+			continue;
+		}
+		t = tentative;
+		vec3 sigmaT, sigmaS;
+		float anisotropy;
+		CloudCoefficients(o + d * t, Rand(), sigmaT, sigmaS, anisotropy);
+		const float real = clamp(dot(sigmaT, vec3(1.0 / 3.0)) / majorant, 0.0, 1.0);
+		if (Rand() < real)
+		{
+			weight *= sigmaS / (majorant * real);
+			collision = CloudCollision(t, anisotropy);
+			return true;
+		}
+		weight *= max(vec3(majorant) - sigmaT, vec3(0.0)) / (majorant * (1.0 - real));
+	}
+	if (t < tMax)
+		weight = vec3(0.0);
+	return false;
+}
+
+// Ratio tracking: an unbiased estimate of the clouds' transmittance from o to tMax.
+vec3 CloudTransmittance(vec3 o, vec3 d, float tMax)
+{
+	vec3 transmittance = vec3(1.0);
+	float t = 0.0;
+	[[dont_unroll]] for (uint step = 0u; step < PT_CLOUD_MAX_STEPS && t < tMax; step++)
+	{
+		float next;
+		const float majorant = CloudMajorant(o, d, tMax, t, next);
+		if (majorant <= 0.0)
+		{
+			t = next;
+			continue;
+		}
+		const float tentative = t - log(max(1.0 - Rand(), 1e-7)) / majorant;
+		if (tentative >= next)
+		{
+			t = next;
+			continue;
+		}
+		t = tentative;
+		vec3 sigmaT, sigmaS;
+		float anisotropy;
+		CloudCoefficients(o + d * t, 0.0, sigmaT, sigmaS, anisotropy);
+		transmittance *= max(vec3(1.0) - sigmaT / majorant, vec3(0.0));
+		// Russian roulette on a nearly opaque ray.
+		const float peak = max(transmittance.r, max(transmittance.g, transmittance.b));
+		if (peak < 0.1)
+		{
+			if (Rand() >= peak * 10.0)
+				return vec3(0.0);
+			transmittance /= peak * 10.0;
+		}
+	}
+	return transmittance;
+}
+
+// The driver inlines every call, and each copy of the tracking costs it minutes of compile time. So light that has to
+// pass through clouds is queued with its shadow ray and attenuated in one loop (FlushCloudLights).
+// shortcut: light past PT_CLOUD_QUEUE entries is dropped; it takes a ray through more than six area lights
+const uint PT_CLOUD_QUEUE = 8u;
+vec3 g_CloudRayOrigin, g_CloudRayDirection; // the shadow ray of the last next-event estimate
+float g_CloudRayLength = 0.0;
+vec4 g_CloudQueueRay[PT_CLOUD_QUEUE];       // xyz origin, w length
+vec3 g_CloudQueueDirection[PT_CLOUD_QUEUE];
+vec3 g_CloudQueueLight[PT_CLOUD_QUEUE];
+uint g_CloudQueued = 0u;
+vec3 g_CloudThroughput = vec3(1.0);         // of the ray AreaLightEmission is looking along
+
+// Returns 1: the transmittance is applied later. Inside an object there are no clouds (length 0).
+vec3 CloudShadowRay(vec3 o, vec3 d, float tMax)
+{
+	g_CloudRayOrigin = o;
+	g_CloudRayDirection = d;
+	g_CloudRayLength = g_InObject ? 0.0 : tMax;
+	return vec3(1.0);
+}
+
+// Queues light arriving along the ray of the last CloudShadowRay.
+void QueueCloudLight(vec3 light)
+{
+	if (g_CloudQueued >= PT_CLOUD_QUEUE || max(light.r, max(light.g, light.b)) <= 0.0)
+		return;
+	g_CloudQueueRay[g_CloudQueued] = vec4(g_CloudRayOrigin, g_CloudRayLength);
+	g_CloudQueueDirection[g_CloudQueued] = g_CloudRayDirection;
+	g_CloudQueueLight[g_CloudQueued] = light;
+	g_CloudQueued++;
+}
+
+void FlushCloudLights(inout vec3 radiance)
+{
+	[[dont_unroll]] for (uint i = 0u; i < g_CloudQueued; i++)
+		radiance += g_CloudQueueLight[i] * CloudTransmittance(g_CloudQueueRay[i].xyz, g_CloudQueueDirection[i], g_CloudQueueRay[i].w);
+	g_CloudQueued = 0u;
+}
+
+#endif

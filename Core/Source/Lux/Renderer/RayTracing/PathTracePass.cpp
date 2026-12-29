@@ -414,24 +414,25 @@ namespace Lux {
 		return true;
 	}
 
-	bool SceneRenderer::EnsurePathTraceCutout()
+	// The kernels a scene only needs when it has cutouts or clouds: loaded and compiled on first use.
+	bool SceneRenderer::EnsurePathTraceVariant(const char* name, Ref<ComputePass>& pass, bool& unavailable)
 	{
-		if (m_PathTraceCutoutPass)
+		if (pass)
 			return true;
-		if (m_PathTraceCutoutUnavailable)
+		if (unavailable)
 			return false;
 
 		auto library = Renderer::GetShaderLibrary();
-		if (!library->GetShaders().contains("PathTraceCutout"))
-			library->Load("Resources/Shaders/PathTracing/PathTraceCutout.glsl");
-		if (library->GetShaders().contains("PathTraceCutout") && !RayTracingShadersReady({ "PathTraceCutout" }))
+		if (!library->GetShaders().contains(name))
+			library->Load(std::string("Resources/Shaders/PathTracing/") + name + ".glsl");
+		if (library->GetShaders().contains(name) && !RayTracingShadersReady({ name }))
 			return false;
-		if (library->GetShaders().contains("PathTraceCutout"))
-			m_PathTraceCutoutPass = CreatePathTracePass(library->Get("PathTraceCutout"));
-		if (!m_PathTraceCutoutPass)
+		if (library->GetShaders().contains(name))
+			pass = CreatePathTracePass(library->Get(name));
+		if (!pass)
 		{
-			LUX_CORE_ERROR_TAG("Renderer", "[PathTracer] could not initialize cutout visibility; using raster for scenes with cutouts");
-			m_PathTraceCutoutUnavailable = true;
+			LUX_CORE_ERROR_TAG("Renderer", "[PathTracer] could not initialize {}; using raster for scenes that need it", name);
+			unavailable = true;
 			Renderer::Submit([state = m_PathTraceState]()
 			{
 				state->Frame.store(0, std::memory_order_release);
@@ -480,6 +481,8 @@ namespace Lux {
 			// Keep the inactive sampled descriptor separate from the writable path-trace image.
 			pass->SetInput("u_ReSTIRDirect", Renderer::GetBlackTexture());
 		}
+		if (shader->GetName() == "PathTraceClouds")
+			GetClouds()->Bind(pass);
 		PreparePathTraceEnvironment(pass, true);
 		if (!pass->Validate())
 		{
@@ -892,14 +895,18 @@ namespace Lux {
 		for (const Ref<Texture2D>& texture : m_GPUMaterialTextures)
 			textureSignature.AddValue(texture ? texture->GetHash() : uint64_t(0));
 		const bool hasCutouts = instanceSnapshot->GetPathTraceLists().HasCutouts || m_ParticlesNeedCutout;
-		if (hasCutouts && !EnsurePathTraceCutout())
+		// Clouds have their own kernel (it handles cutouts too). The other modes know nothing about them: the fast mode and Ray
+		// Reconstruction reuse earlier frames guided by a G-buffer without clouds, which would smear them.
+		const Ref<CloudRenderer> clouds = GetClouds() && GetClouds()->GetCloudCount() > 0 ? GetClouds() : nullptr;
+		if (clouds ? !EnsurePathTraceVariant("PathTraceClouds", m_PathTraceCloudsPass, m_PathTraceCloudsUnavailable)
+			: hasCutouts && !EnsurePathTraceVariant("PathTraceCutout", m_PathTraceCutoutPass, m_PathTraceCutoutUnavailable))
 			return;
 		GetOrCreatePassProfile("RTPathTrace").GPUActive = true;
 		// The SER pipeline has no any-hit stage. Keep ordinary cutouts on the query path.
-		Ref<ComputePass> pass = hasCutouts ? m_PathTraceCutoutPass : m_PathTracePass;
-		Ref<ComputePass> serPass = !hasCutouts && m_Options.PathTracerShaderExecutionReordering && EnsurePathTraceSER() ? m_PathTraceSERPass : nullptr;
-		const bool restirDI = m_Options.PathTracerReSTIRDI && EnsureReSTIRDI();
-		const bool raySort = !serPass && m_Options.PathTracerRaySort && !restirDI &&
+		Ref<ComputePass> pass = clouds ? m_PathTraceCloudsPass : hasCutouts ? m_PathTraceCutoutPass : m_PathTracePass;
+		Ref<ComputePass> serPass = !clouds && !hasCutouts && m_Options.PathTracerShaderExecutionReordering && EnsurePathTraceSER() ? m_PathTraceSERPass : nullptr;
+		const bool restirDI = !clouds && m_Options.PathTracerReSTIRDI && EnsureReSTIRDI();
+		const bool raySort = !clouds && !serPass && m_Options.PathTracerRaySort && !restirDI &&
 			adaptiveThreshold == 0.0f && debugView == 0u && EnsurePathTraceWavefront();
 		if (restirDI)
 			GetOrCreatePassProfile("ReSTIRDI").GPUActive = true;
@@ -932,7 +939,9 @@ namespace Lux {
 		const bool paused = m_Options.PathTracerPaused;
 		const float fireflyClamp = std::isfinite(m_Options.PathTracerFireflyClamp)
 			? std::clamp(m_Options.PathTracerFireflyClamp, 0.0f, 65504.0f) : ScenePathTracingSettings{}.FireflyClamp;
-		const glm::vec4 fogMedium(std::max(m_Options.PathTracerFogDensity, 0.0f), std::clamp(m_Options.PathTracerFogAnisotropy, -0.99f, 0.99f), std::max(m_Options.PathTracerFogRadius, 0.0f), 0.0f);
+		// w: the cloud kernel's scatter limit (the fast mode, the only other user of w, is off with clouds).
+		const glm::vec4 fogMedium(std::max(m_Options.PathTracerFogDensity, 0.0f), std::clamp(m_Options.PathTracerFogAnisotropy, -0.99f, 0.99f), std::max(m_Options.PathTracerFogRadius, 0.0f),
+			clouds ? static_cast<float>(std::max(m_Options.Clouds.PathTraceMaxScatters, 1u)) : 0.0f);
 		const glm::vec4 fogAlbedo(m_Options.PathTracerFogAlbedo, 0.0f);
 		const glm::vec4 fogCenter(m_Options.PathTracerFogCenter, 0.0f);
 		const float furnaceRadiance = m_Options.PathTracerFurnaceRadiance;
@@ -941,7 +950,7 @@ namespace Lux {
 		const uint32_t reconstructionSamples = std::clamp(m_Options.PathTracerReconstructionSamples, 1u, 16u);
 		const auto view = m_SceneData.SceneCamera.ViewMatrix;
 		const glm::mat4 projection = m_SceneData.SceneCamera.Camera.GetProjectionMatrix();
-		const bool wantsReconstruction = m_Options.PathTracerReconstruction && !paused && !raySort && !serPass && !restirDI &&
+		const bool wantsReconstruction = !clouds && m_Options.PathTracerReconstruction && !paused && !raySort && !serPass && !restirDI &&
 			!diff && !debugView && adaptiveThreshold == 0.0f && projection[3][3] != 1.0f;
 		auto reconstruction = wantsReconstruction ? EnsurePathTraceReconstruction() : Ref<PathTraceReconstruction>{};
 		if (reconstruction)
@@ -951,7 +960,7 @@ namespace Lux {
 		}
 		else if (!wantsReconstruction)
 			m_PathTraceReconstruction = nullptr;
-		const bool wantsFast = m_Options.PathTracerFast && !reconstruction && !raySort && !serPass && !diff && !debugView
+		const bool wantsFast = !clouds && m_Options.PathTracerFast && !reconstruction && !raySort && !serPass && !diff && !debugView
 			&& adaptiveThreshold == 0.0f && projection[3][3] != 1.0f;
 		const bool glass = m_Options.PathTracerGlass && instanceSnapshot->HasGlass();
 		const bool radianceCache = m_Options.PathTracerRadianceCache;
@@ -981,6 +990,12 @@ namespace Lux {
 		signatureHasher.AddValue(fireflyClamp);
 		signatureHasher.AddValue(fogAlbedo);
 		signatureHasher.AddValue(fogCenter);
+		if (clouds)
+		{
+			const auto cloudData = clouds->GetSignatureData();
+			signatureHasher.Add(cloudData.data(), cloudData.size());
+			signatureHasher.AddValue(clouds->GetWindTime());
+		}
 
 		Ref<RenderCommandBuffer> cb = m_CommandBuffer;
 		Ref<RayTracingScene> scene = m_RayTracingScene;
@@ -1240,6 +1255,8 @@ namespace Lux {
 						activeTrace->SetInput("u_ReSTIRDirect", restirDirect);
 					else
 						activeTrace->SetInput("u_ReSTIRDirect", defaultDirect);
+					if (clouds) // the cloud renderer is recreated when the scene loses its last cloud and gains one again
+						clouds->Bind(pass);
 					activeTrace->Prepare();
 					if (ser)
 						Renderer::RT_DispatchRays(*cb, *serPass, glm::uvec3(width, height, 1u), Buffer(&push, sizeof(push)));

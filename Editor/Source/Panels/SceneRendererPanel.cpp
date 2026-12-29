@@ -823,6 +823,11 @@ namespace Lux {
 					pathTracing->Quality = options.PathTracerQuality = PathTraceQuality::Match(options.PathTracerMaxBounces, options.PathTracerTargetSamples, options.PathTracerFireflyClamp);
 					sceneSettingsChanged = true;
 				}
+				if (const Ref<CloudRenderer>& clouds = m_Context->GetClouds(); clouds && clouds->GetCloudCount() > 0)
+				{
+					ImGui::TextWrapped("The scene has clouds, so Fast Path Tracing, Ray Reconstruction, ReSTIR DI, Ray Sorting and Shader Execution Reordering are off: they do not know about clouds yet and would smear or ignore them.");
+					toggle("Cloud Wind While Path Tracing", options.Clouds.PathTraceWind, "Off keeps clouds still so the image can converge. On moves them, which restarts accumulation every frame.");
+				}
 				ImGui::BeginDisabled(!options.EnablePathTracer);
 				toggle("Pause Accumulation", options.PathTracerPaused, "Freezes the image as it is.");
 				ImGui::EndDisabled();

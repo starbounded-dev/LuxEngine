@@ -284,6 +284,9 @@ the sky by distance. `VolumeMaterial.glslh` holds the medium. Passes: light volu
 cloud), "Cloud Shadows" (ground mask read by deferred lighting, placed clouds only, opaque only), quarter-resolution
 march (no temporal history), spatial denoise, depth-aware composite. Octaves stand in for multiple scattering.
 Set 1 bindings 240-258 are theirs.
+The path tracer is the reference: with a cloud it switches to `PathTraceClouds.glsl` (`LUX_CLOUDS`, delta tracking in
+`PathTraceCloudTracking.glslh`, ratio-tracked shadows, its own scatter limit in `Medium.w`) and turns off Fast mode, Ray
+Reconstruction, ReSTIR DI, ray sorting and SER. Wind is frozen while path tracing unless the panel says otherwise.
 
 **Upscaling runs outside the graph.** `SceneRenderer::ResolveToOutput` (`Upscale-EASU` + `Upscale-RCAS`, FSR 1) is called
 by the host *after* its 2D overlays, which draw into the render-size composite framebuffer, and before presenting.
