@@ -21,6 +21,7 @@
 #include "Lux/Core/Events/MouseEvent.h"
 #include "Lux/Core/Input.h"
 #include "Lux/Editor/CloudPresets.h"
+#include "Lux/Editor/CloudLayerWidgets.h"
 #include "Lux/Editor/ComponentDocs.h"
 #include "Lux/Editor/EditorDocs.h"
 #include "Lux/Editor/EditorResources.h"
@@ -281,6 +282,7 @@ namespace Lux {
 			if (entity.HasComponent<SkyLightComponent>())         return { LUX_ICON_SUN_O, warm };
 			if (entity.HasComponent<ReflectionProbeComponent>())  return { LUX_ICON_CUBE, cool };
 			if (entity.HasComponent<DecalComponent>())            return { LUX_ICON_PICTURE_O, cool };
+			if (entity.HasComponent<CloudLayerComponent>())       return { LUX_ICON_CLOUD, cool };
 			if (entity.HasComponent<VolumetricCloudComponent>())  return { LUX_ICON_CLOUD, neutral };
 			if (entity.HasComponent<StaticMeshComponent>() ||
 			    entity.HasComponent<MeshComponent>())             return { LUX_ICON_CUBE, neutral };
@@ -869,7 +871,8 @@ namespace Lux {
 				}
 			}
 
-			if (removeComponent)
+			// The sky clouds are part of the scene; they are turned off, not removed.
+			if (removeComponent && !std::is_same_v<TComponent, CloudLayerComponent>)
 			{
 				for (UUID entityID : entityIDs)
 				{
@@ -998,7 +1001,7 @@ namespace Lux {
 		for (UUID entityID : queuedDeletions)
 		{
 			Entity entity = m_Context->GetEntityByUUID(entityID);
-			if (!entity)
+			if (!entity || entity.HasComponent<CloudLayerComponent>())
 				continue;
 
 			entitiesToDeselect.emplace_back(entityID);
@@ -1016,7 +1019,7 @@ namespace Lux {
 		for (UUID entityID : queuedDeletions)
 		{
 			Entity entity = m_Context->GetEntityByUUID(entityID);
-			if (entity)
+			if (entity && !entity.HasComponent<CloudLayerComponent>())
 			{
 				Scene::RecordPrefabRemoval(entity); // a prefab child deleted from an instance stays deleted
 				m_Context->DestroyEntity(entity);
@@ -6297,6 +6300,12 @@ namespace Lux {
 				if (ImGuiEx::Property("Sort Order", first.SortOrder, -1000, 1000, "Higher draws on top"))
 					apply(&DecalComponent::SortOrder);
 				ImGuiEx::EndPropertyGrid();
+			});
+
+		DrawComponentSection<CloudLayerComponent>(m_Context, entityIDs, "Environment Clouds", EditorResources::SkyLightIcon,
+			[](CloudLayerComponent& component, const std::vector<UUID>&, bool)
+			{
+				DrawCloudLayerSettings(component);
 			});
 
 		DrawComponentSection<VolumetricCloudComponent>(m_Context, entityIDs, "Volumetric Cloud", EditorResources::SkyLightIcon,

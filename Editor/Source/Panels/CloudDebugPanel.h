@@ -14,12 +14,15 @@ namespace Lux {
 	public:
 		void SetContext(const Ref<SceneRenderer>& renderer) { m_Renderer = renderer; }
 		void OnImGuiRender(bool& isOpen) override;
+		void SetSceneContext(const Ref<Scene>& scene) override { m_Scene = scene; }
 
 	private:
 		void DrawDebugViewTab();
 		void DrawMarchTab();
+		void DrawLayerTab();
 
 		Ref<SceneRenderer> m_Renderer;
+		Ref<Scene> m_Scene;
 	};
 
 }

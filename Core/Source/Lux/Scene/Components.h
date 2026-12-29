@@ -1173,6 +1173,14 @@ namespace Lux {
 		VolumetricCloudComponent(const VolumetricCloudComponent&) = default;
 	};
 
+	// The sky clouds. Each scene the editor opens has exactly one, on an entity that cannot be deleted
+	// or duplicated; off until turned on.
+	struct CloudLayerComponent : CloudLayerSettings
+	{
+		CloudLayerComponent() = default;
+		CloudLayerComponent(const CloudLayerComponent&) = default;
+	};
+
 	// ============================================================================
 
 	// Components with an on/off switch (Unity's per-component enabled): the editor draws a checkbox in
@@ -1207,7 +1215,7 @@ namespace Lux {
 		SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent,
 		TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 		MeshComponent, MeshTagComponent, PrefabComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, VolumetricCloudComponent,
+		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, VolumetricCloudComponent, CloudLayerComponent,
 		AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent,
 		FolderComponent>;
 

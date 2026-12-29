@@ -922,6 +922,7 @@ namespace Lux {
 		int32_t SubmitParticles(const SceneRendererParticleBatch& batch, bool overlay = false);
 		// This frame's clouds, from FrameRenderPacket.
 		void SetClouds(const std::vector<SceneRendererCloud>& clouds) { m_Clouds = clouds; }
+		void SetCloudLayer(const CloudLayerSettings& layer) { m_CloudLayer = layer; }
 		// Null while the scene has no cloud.
 		const Ref<CloudRenderer>& GetClouds() const { return m_Clouds.empty() ? m_NoCloudRenderer : m_CloudRenderer; }
 		void SetParticleColliders(std::shared_ptr<const std::vector<Particles::Collider>> colliders) { m_ParticleColliders = std::move(colliders); }
@@ -2932,6 +2933,7 @@ namespace Lux {
 
 		SceneRendererOptions m_Options;
 		std::vector<SceneRendererCloud> m_Clouds;
+		CloudLayerSettings m_CloudLayer;
 		Ref<CloudRenderer> m_CloudRenderer;
 		const Ref<CloudRenderer> m_NoCloudRenderer;
 		void UpdateClouds();

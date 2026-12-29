@@ -5,6 +5,7 @@
 
 #include <glm/glm.hpp>
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -25,6 +26,8 @@ namespace Lux {
 		float AbsorptionStrength = 0.0f; // 1/m
 		float Anisotropy = 0.6f; // Henyey-Greenstein g: -1 backward, 0 even, +1 forward
 		glm::vec3 Emission{ 0.0f }; // emitted radiance per metre; zero for clouds
+
+		bool operator==(const VolumeMaterial&) const = default;
 	};
 
 	// An axis-aligned ellipsoid in a cloud's local space, in metres.
@@ -46,6 +49,41 @@ namespace Lux {
 
 	// The same parameters give the same cloud. Implemented in CloudShape.cpp.
 	std::vector<CloudEllipsoid> GenerateCloudShape(const CloudShapeParams& params);
+
+	// One sheet of the sky clouds.
+	struct CloudLayer
+	{
+		bool Enabled = false;
+		float BaseAltitude = 1500.0f; // metres
+		float Thickness = 2000.0f;    // metres
+		float CoverageMin = 0.25f;    // 0..1
+		float CoverageMax = 0.6f;     // 0..1
+		float CloudType = 0.7f;       // 0 flat .. 1 tall
+		float NoiseScale = 4000.0f;   // metres per noise tile
+		float DetailScale = 600.0f;   // metres per detail noise tile
+		float Erosion = 0.35f;        // billow detail
+		float Stretch = 1.0f;         // 1 none; above 1 streaks along the wind
+		glm::vec3 Wind{ 10.0f, 0.0f, 0.0f }; // world m/s
+		VolumeMaterial Material{ .ScatteringStrength = 0.05f, .Anisotropy = 0.6f };
+
+		bool operator==(const CloudLayer&) const = default;
+	};
+
+	// The sky clouds around the whole scene: 0 low, 1 middle, 2 high.
+	struct CloudLayerSettings
+	{
+		bool Enabled = false;
+		std::array<CloudLayer, 3> Layers{ {
+			{ true, 1500.0f, 2000.0f, 0.25f, 0.6f, 0.7f, 4000.0f, 600.0f, 0.35f, 1.0f, { 10.0f, 0.0f, 0.0f }, { .ScatteringStrength = 0.05f, .Anisotropy = 0.6f } },
+			{ false, 4000.0f, 600.0f, 0.2f, 0.5f, 0.3f, 1800.0f, 300.0f, 0.45f, 1.0f, { 18.0f, 0.0f, 0.0f }, { .ScatteringStrength = 0.02f, .Anisotropy = 0.6f } },
+			{ false, 8000.0f, 400.0f, 0.2f, 0.6f, 0.0f, 9000.0f, 2000.0f, 0.6f, 5.0f, { 30.0f, 0.0f, 0.0f }, { .ScatteringStrength = 0.004f, .Anisotropy = 0.7f } },
+		} };
+		float WeatherScale = 20000.0f;   // metres per weather tile
+		uint32_t Seed = 1;
+		float ShadowDensityScale = 1.0f; // raster only; 1 matches the path tracer
+
+		bool operator==(const CloudLayerSettings&) const = default;
+	};
 
 	// One cloud as the main thread captures it into FrameRenderPacket.
 	struct SceneRendererCloud

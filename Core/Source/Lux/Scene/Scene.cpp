@@ -568,6 +568,14 @@ namespace Lux {
 		if (!entity)
 			return;
 
+		// The sky clouds stay with the scene: deleting their parent only unparents them.
+		if (entity.HasComponent<CloudLayerComponent>())
+		{
+			if (!first)
+				UnparentEntity(entity);
+			return;
+		}
+
 		if (!excludeChildren && entity.HasComponent<RelationshipComponent>())
 		{
 			const std::vector<UUID> children = entity.Children();
@@ -1816,7 +1824,8 @@ namespace Lux {
 			AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent,
 			FolderComponent>;
 
-		if (!entity)
+		// A scene has one set of sky clouds.
+		if (!entity || entity.HasComponent<CloudLayerComponent>())
 			return {};
 
 		std::unordered_map<UUID, UUID> entityMap;
@@ -3908,8 +3917,21 @@ namespace Lux {
 		SubmitRenderPacket(renderer, packet);
 	}
 
+	void Scene::EnsureCloudLayer()
+	{
+		if (m_Registry.view<CloudLayerComponent>().empty())
+			CreateEntity("Environment Clouds").AddComponent<CloudLayerComponent>();
+	}
+
 	void Scene::CaptureClouds(FrameRenderPacket& packet)
 	{
+		for (auto entity : m_Registry.view<const CloudLayerComponent>())
+		{
+			if (!IsInactive(entity))
+				packet.CloudLayer = m_Registry.get<CloudLayerComponent>(entity);
+			break;
+		}
+
 		for (auto entity : m_Registry.view<const TransformComponent, const VolumetricCloudComponent>())
 		{
 			const auto& component = m_Registry.get<VolumetricCloudComponent>(entity);
@@ -4560,6 +4582,7 @@ namespace Lux {
 		}
 
 		renderer->SetClouds(packet.Clouds);
+		renderer->SetCloudLayer(packet.CloudLayer);
 		renderer->SetParticleColliders(packet.ParticleColliders);
 		for (const SceneRendererParticleBatch& batch : packet.ParticleBatches)
 			renderer->SubmitParticles(batch);
@@ -5534,6 +5557,11 @@ namespace Lux {
 
 	template<>
 	void Scene::OnComponentAdded<ReflectionProbeComponent>(Entity entity, ReflectionProbeComponent& component)
+	{
+	}
+
+	template<>
+	void Scene::OnComponentAdded<CloudLayerComponent>(Entity entity, CloudLayerComponent& component)
 	{
 	}
 

@@ -899,6 +899,7 @@ namespace Lux {
 		fbSpec.ClearColorOnLoad = true;
 		fbSpec.DebugName = "EditorFramebuffer";
 		m_EditorScene = Ref<Scene>::Create();
+		m_EditorScene->EnsureCloudLayer();
 		m_ActiveScene = m_EditorScene;
 
 		SceneRendererSpecification sceneRendererSpec;
@@ -6785,6 +6786,7 @@ namespace Lux {
 	void EditorLayer::NewScene()
 	{
 		m_EditorScene = CreateRef<Scene>();
+		m_EditorScene->EnsureCloudLayer();
 		m_ActiveScene = m_EditorScene;
 		m_PanelManager->SetSceneContext(m_ActiveScene);
 		m_EditorScenePath = std::filesystem::path();
@@ -6851,6 +6853,7 @@ namespace Lux {
 	void EditorLayer::ApplyEditorScene(Ref<Scene> scene, const std::filesystem::path& path)
 	{
 		m_EditorScene = scene;
+		m_EditorScene->EnsureCloudLayer();
 		m_ActiveScene = m_EditorScene;
 		m_PanelManager->SetSceneContext(m_EditorScene);
 		m_EditorScenePath = path;
@@ -7498,6 +7501,7 @@ namespace Lux {
 	void EditorLayer::AdoptEditorScene(const Ref<Scene>& scene)
 	{
 		m_EditorScene = scene;
+		m_EditorScene->EnsureCloudLayer();
 		m_ActiveScene = m_EditorScene;
 		m_PanelManager->SetSceneContext(m_EditorScene);
 
@@ -8317,6 +8321,8 @@ namespace Lux {
 		if (selectedEntity)
 		{
 			Entity newEntity = m_EditorScene->DuplicateEntity(selectedEntity);
+			if (!newEntity)
+				return;
 			if (m_SceneHierarchyPanel)
 				m_SceneHierarchyPanel->SetSelectedEntity(newEntity);
 			EditorStack::Get().MarkSceneEdited("Duplicate Entity");

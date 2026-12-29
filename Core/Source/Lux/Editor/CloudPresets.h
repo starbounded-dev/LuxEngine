@@ -43,4 +43,50 @@ namespace Lux {
 		return cloud;
 	}
 
+	enum class CloudLayerPreset
+	{
+		Clear = 0, // off
+		FairWeather,
+		Overcast,
+		Storm
+	};
+
+	inline CloudLayerSettings MakeCloudLayerPreset(CloudLayerPreset preset)
+	{
+		CloudLayerSettings sky;
+		sky.Enabled = preset != CloudLayerPreset::Clear;
+		CloudLayer& low = sky.Layers[0];
+		CloudLayer& middle = sky.Layers[1];
+		CloudLayer& high = sky.Layers[2];
+		const auto cover = [](CloudLayer& layer, float minimum, float maximum)
+		{
+			layer.Enabled = true;
+			layer.CoverageMin = minimum;
+			layer.CoverageMax = maximum;
+		};
+		switch (preset)
+		{
+			case CloudLayerPreset::Clear: break;
+			case CloudLayerPreset::FairWeather:
+				cover(high, 0.1f, 0.4f); // thin cirrus over the cumulus
+				break;
+			case CloudLayerPreset::Overcast:
+				cover(low, 0.8f, 1.0f);
+				low.CloudType = 0.2f;
+				cover(middle, 0.6f, 0.9f);
+				break;
+			case CloudLayerPreset::Storm:
+				cover(low, 0.7f, 1.0f);
+				low.CloudType = 1.0f;
+				low.Thickness = 6000.0f;
+				low.Material.AbsorptionStrength = 0.02f;
+				cover(middle, 0.7f, 0.9f);
+				middle.BaseAltitude = 8000.0f; // above the tall low clouds
+				cover(high, 0.4f, 0.8f);
+				high.BaseAltitude = 10000.0f;
+				break;
+		}
+		return sky;
+	}
+
 }

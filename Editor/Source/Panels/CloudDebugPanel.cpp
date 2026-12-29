@@ -4,6 +4,11 @@
 #include "lpch.h"
 #include "CloudDebugPanel.h"
 
+#include "Lux/Editor/CloudLayerWidgets.h"
+#include "Lux/Scene/Components.h"
+#include "Lux/Scene/Entity.h"
+#include "Lux/Scene/Scene.h"
+
 #include "Lux/ImGui/ImGuiEx.h"
 #include "Lux/ImGui/PanelControls.h"
 #include "Lux/Renderer/Renderer.h"
@@ -38,6 +43,11 @@ namespace Lux {
 			if (ImGui::BeginTabItem("March"))
 			{
 				DrawMarchTab();
+				ImGui::EndTabItem();
+			}
+			if (ImGui::BeginTabItem("Sky Layer"))
+			{
+				DrawLayerTab();
 				ImGui::EndTabItem();
 			}
 			ImGui::EndTabBar();
@@ -78,6 +88,19 @@ namespace Lux {
 				}
 			}
 		}
+	}
+
+	void CloudDebugPanel::DrawLayerTab()
+	{
+		if (m_Scene)
+		{
+			for (auto entityID : m_Scene->GetAllEntitiesWith<CloudLayerComponent>())
+			{
+				DrawCloudLayerSettings(Entity{ entityID, m_Scene.Raw() }.GetComponent<CloudLayerComponent>());
+				return;
+			}
+		}
+		ImGui::TextDisabled("No scene open");
 	}
 
 	void CloudDebugPanel::DrawMarchTab()
