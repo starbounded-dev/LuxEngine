@@ -12614,6 +12614,9 @@ namespace Lux {
 			composite->SetInput("u_CloudColor", m_CloudDenoisedImage);
 			composite->SetInput("u_CloudSceneColor", sceneColour);
 			composite->SetInput("o_CloudComposite", m_CloudCompositeImage);
+			composite->SetInput("SceneData", m_UBSScene);
+			composite->SetInput("u_EnvRadianceTex", GetEnvironmentRadianceMap(m_FrameEnvironment.Environment));
+			composite->SetInput("r_LinearSampler", Renderer::GetClampSampler());
 			if (!march->Validate() || !denoise->Validate() || !composite->Validate())
 			{
 				LUX_CORE_ERROR_TAG("Renderer", "Cloud shader inputs do not match their compute passes");
@@ -12634,6 +12637,7 @@ namespace Lux {
 			m_CloudMarchPass->SetInput("u_EnvRadianceTex", GetEnvironmentRadianceMap(m_FrameEnvironment.Environment));
 			m_CloudDenoisePass->SetInput("u_CloudSceneDepth", depth);
 			m_CloudCompositePass->SetInput("u_CloudSceneDepth", depth);
+			m_CloudCompositePass->SetInput("u_EnvRadianceTex", GetEnvironmentRadianceMap(m_FrameEnvironment.Environment));
 			m_CloudCompositePass->SetInput("u_CloudSceneColor", sceneColour);
 		}
 
@@ -12646,7 +12650,8 @@ namespace Lux {
 			glm::vec4 Octaves;
 		} march = {
 			{ std::max(settings.MinStep, 0.1f), std::max(settings.MaxStep, settings.MinStep), std::max(settings.FarStepScale, 0.0f), static_cast<float>(settings.MaxSteps) },
-			{ static_cast<uint32_t>(settings.DebugView), downscale, 0u, 0u },
+			// z: aerial perspective on opaque surfaces, only with environment clouds.
+			{ static_cast<uint32_t>(settings.DebugView), downscale, m_CloudLayer.Enabled && settings.DebugView == CloudDebugView::Off ? 1u : 0u, 0u },
 			{ settings.DebugSlice, 0.0f, 0.0f, 0.0f },
 			{ static_cast<float>(std::clamp(settings.Octaves, 1u, 4u)), std::clamp(settings.OctaveContribution, 0.0f, 1.0f),
 				std::clamp(settings.OctaveExtinction, 0.0f, 1.0f), std::clamp(settings.OctaveAnisotropy, 0.0f, 1.0f) }
