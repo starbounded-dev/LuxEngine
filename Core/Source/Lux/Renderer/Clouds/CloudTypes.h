@@ -171,8 +171,8 @@ namespace Lux {
 		float FarStepScale = 0.002f;    // extra step length per metre of distance
 		float DenoiseStrength = 1.0f;
 		// Raster multiple-scattering factors. Octaves keep more light than they reach deeper: an albedo-1 cloud path traced is that bright.
-		float OctaveContribution = 0.7f;   // fitted to the path tracer (run_cloud_compare.py)
-		float OctaveExtinction = 0.4f;
+		float OctaveContribution = 0.85f;   // fitted to the path tracer (run_cloud_compare.py)
+		float OctaveExtinction = 0.5f; 
 		float OctaveAnisotropy = 0.6f;
 		bool PathTraceWind = false; // wind restarts the accumulation every frame, so it is frozen by default
 

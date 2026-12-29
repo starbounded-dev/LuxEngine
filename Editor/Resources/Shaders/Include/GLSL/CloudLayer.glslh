@@ -110,7 +110,8 @@ float CloudLayerSunDepth(uint layerIndex, vec3 position, vec3 sunDirection)
 	const float extinction = dot(layer.ScatteringAnisotropy.rgb + layer.AbsorptionShadow.rgb, vec3(1.0 / 3.0));
 	float depth = 0.0;
 	float travelled = 0.0;
-	float stepLength = layer.Shape.y * 0.04;
+	// A low sun crosses much more of the layer, so the samples reach farther (fitted to the path tracer).
+	float stepLength = layer.Shape.y * 0.04 * clamp(0.5 / max(sunDirection.y, 0.01), 1.0, 4.0);
 	for (int i = 0; i < 5; i++)
 	{
 		const float sampleT = travelled + 0.5 * stepLength;

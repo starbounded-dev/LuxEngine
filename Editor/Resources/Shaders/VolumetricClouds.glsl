@@ -27,11 +27,15 @@ layout(push_constant) uniform CloudMarchSettings
 } u_March;
 
 const uint MaxCloudCount = 16u;
+// The share of the sky light that gets inside a placed cloud, fitted to the path tracer (run_cloud_compare.py).
+const float CloudAmbientOcclusion = 0.7;
 
 // Marches the environment layers, lowest first. Returns radiance and transmittance, already hazed into the sky.
 vec4 MarchCloudLayers(vec3 origin, vec3 direction, float sceneDistance, float jitter, vec3 sunDirection,
 	vec3 sunIlluminance, vec3 ambientBelow, vec3 ambientAbove, float cosSun, out float meanDistance, out uint steps)
 {
+	// Sky light in the layers, fitted to the path tracer: less of it at a low sun.
+	const float ambientScale = mix(0.7, 1.2, smoothstep(0.05, 0.5, sunDirection.y));
 	vec3 radiance = vec3(0.0);
 	float transmittance = 1.0;
 	float weightedDistance = 0.0;
@@ -97,7 +101,7 @@ vec4 MarchCloudLayers(vec3 origin, vec3 direction, float sceneDistance, float ji
 				c *= u_March.Octaves.w;
 			}
 			const float stepTransmittance = exp(-extinction * density * ds);
-			const vec3 source = layer.ScatteringAnisotropy.rgb * (sunIlluminance * sunScattering + mix(ambientBelow, ambientAbove, height)) / extinction;
+			const vec3 source = layer.ScatteringAnisotropy.rgb * (sunIlluminance * sunScattering + ambientScale * mix(ambientBelow, ambientAbove, height)) / extinction;
 			const float absorbed = transmittance * (1.0 - stepTransmittance);
 			radiance += source * absorbed;
 			weightedDistance += t * absorbed;
@@ -276,7 +280,7 @@ void main()
 					c *= u_March.Octaves.w;
 				}
 			}
-			source += scattering * (sunIlluminance * sunScattering + ambient);
+			source += scattering * (sunIlluminance * sunScattering + CloudAmbientOcclusion * ambient);
 			radiance += transmittance * source * (1.0 - stepTransmittance) / extinction;
 			const float absorbed = transmittance * (1.0 - stepTransmittance);
 			weightedDistance += sampleT * absorbed;
