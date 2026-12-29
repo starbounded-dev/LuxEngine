@@ -151,7 +151,7 @@ namespace Lux {
 			{ "PTHeat", &SceneRendererOptions::PathTracerSampleHeatmap },
 		};
 
-		constexpr std::string_view k_SpecialOptions[] = { "Bloom", "DOF", "RenderScale", "Sharpness", "Colliders", "PCSS", "MoveEntities", "MoveStop", "MoveHalfway", "Quality", "Select", "Attach", "PathTracerSamples", "PathTracerBounces", "PathTracerQuality", "PTReconstructionMode", "PTReconstructionSamples", "BakeLightmaps", "BakeProbes", "DiffPeak", "PTAdaptive", "PTFireflyClamp", "PTStepAtFrame", "PTRawHDR", "RTGIHistory", "RTGIFullResolutionAtFrame", "PrimaryCamera", "CameraSway", "CameraOrbit", "CameraVisit", "CameraWalk", "TextureStreamingBudget", "PosePulse", "PTFog", "PTFurnaceL", "PTCloudScatters", "PTDebug", "GIProbeSpacing", "RTReflRays", "RCLevels", "RCSpacing", "RCRange", "WindowCycle", "AutoUnwrap", "AutoUnwrapAsset", "TexLibFetch", "TexLibCached", "GTAOOff", "ReloadShader", "FreezeAfter", "Pick", "SculptTerrain" };
+		constexpr std::string_view k_SpecialOptions[] = { "Bloom", "DOF", "RenderScale", "Sharpness", "Colliders", "PCSS", "MoveEntities", "MoveStop", "MoveHalfway", "Quality", "Select", "Attach", "PathTracerSamples", "PathTracerBounces", "PathTracerQuality", "PTReconstructionMode", "PTReconstructionSamples", "BakeLightmaps", "BakeProbes", "DiffPeak", "PTAdaptive", "PTFireflyClamp", "PTStepAtFrame", "PTRawHDR", "RTGIHistory", "RTGIFullResolutionAtFrame", "PrimaryCamera", "CameraSway", "CameraOrbit", "CameraVisit", "CameraWalk", "TextureStreamingBudget", "PosePulse", "PTFog", "PTCloudScatters", "PTFurnaceL", "PTDebug", "GIProbeSpacing", "RTReflRays", "RCLevels", "RCSpacing", "RCRange", "WindowCycle", "AutoUnwrap", "AutoUnwrapAsset", "TexLibFetch", "TexLibCached", "GTAOOff", "ReloadShader", "FreezeAfter", "Pick", "SculptTerrain", "CloudView" };
 
 		bool IsKnownOption(std::string_view name)
 		{
@@ -418,6 +418,12 @@ namespace Lux {
 			else if (name == "PathTracerBounces")
 			{
 				std::from_chars(value.data(), value.data() + value.size(), options.PathTracerMaxBounces);
+			}
+			else if (name == "CloudView") // Lux::CloudDebugView
+			{
+				uint32_t view = 0;
+				std::from_chars(value.data(), value.data() + value.size(), view);
+				options.Clouds.DebugView = static_cast<CloudDebugView>(view);
 			}
 			else if (name == "Bloom")
 			{

@@ -85,8 +85,8 @@ Entities:
       EllipsoidCount: 35
       Extents: [120, 60, 120]
       DropCoreEllipsoids: false
-      Softness: 0.35
-      Erosion: 0.4
+      Softness: 0.6
+      Erosion: 0.65
       NoiseScale: 120
       Wind: [0, 0, 0]
       Material:
@@ -113,8 +113,8 @@ Entities:
       EllipsoidCount: 64
       Extents: [150, 220, 150]
       DropCoreEllipsoids: false
-      Softness: 0.3
-      Erosion: 0.35
+      Softness: 0.55
+      Erosion: 0.6
       NoiseScale: 120
       Wind: [0, 0, 0]
       Material:
@@ -141,8 +141,8 @@ Entities:
       EllipsoidCount: 64
       Extents: [200, 35, 200]
       DropCoreEllipsoids: false
-      Softness: 0.5
-      Erosion: 0.5
+      Softness: 0.7
+      Erosion: 0.7
       NoiseScale: 150
       Wind: [0, 0, 0]
       Material:

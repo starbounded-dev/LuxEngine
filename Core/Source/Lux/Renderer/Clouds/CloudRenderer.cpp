@@ -11,13 +11,14 @@
 namespace Lux {
 
 	static constexpr uint32_t CloudNoiseSize = 64;
+	static constexpr uint32_t CloudShapeSize = 64;
 
 	static_assert(sizeof(GPUCloudEllipsoid) == 32);
 
 	CloudRenderer::CloudRenderer()
 	{
 		auto library = Renderer::GetShaderLibrary();
-		if (!library->GetShaders().contains("CloudNoiseBake") || !library->GetShaders().contains("CloudLightVolume"))
+		if (!library->GetShaders().contains("CloudNoiseBake") || !library->GetShaders().contains("CloudLightVolume") || !library->GetShaders().contains("CloudShapeBake"))
 		{
 			LUX_CORE_ERROR_TAG("Renderer", "Clouds are unavailable because a cloud shader is missing");
 			return;
@@ -28,6 +29,9 @@ namespace Lux {
 		m_CloudBuffer = StorageBufferSet::Create(bufferSpec, CloudBufferHeaderSize + MaxClouds * sizeof(GPUCloud));
 		bufferSpec.DebugName = "CloudEllipsoids";
 		m_EllipsoidBuffer = StorageBufferSet::Create(bufferSpec, MaxClouds * MaxCloudEllipsoids * sizeof(GPUCloudEllipsoid));
+
+		bufferSpec.DebugName = "CloudLayers";
+		m_LayerBuffer = StorageBufferSet::Create(bufferSpec, sizeof(GPUCloudLayers));
 
 		ImageSpecification noiseSpec;
 		noiseSpec.DebugName = "CloudNoise";
@@ -50,13 +54,38 @@ namespace Lux {
 		}
 		m_NoiseBakePass->Bake();
 
+		ImageSpecification shapeSpec;
+		shapeSpec.DebugName = "CloudShape";
+		shapeSpec.Dimension = TextureDimension::Texture3D;
+		shapeSpec.Format = ImageFormat::RED8UN;
+		shapeSpec.Usage = ImageUsage::Storage;
+		shapeSpec.Width = shapeSpec.Height = CloudShapeSize;
+		shapeSpec.Depth = CloudShapeSize * MaxClouds;
+		m_ShapeVolume = Image2D::Create(shapeSpec);
+		m_ShapeVolume->Invalidate();
+
+		passSpec.DebugName = "CloudShapeBake";
+		passSpec.Pipeline = PipelineCompute::Create(library->Get("CloudShapeBake"));
+		m_ShapeBakePass = ComputePass::Create(passSpec);
+		m_ShapeBakePass->SetInput("CloudData", m_CloudBuffer);
+		m_ShapeBakePass->SetInput("CloudEllipsoidData", m_EllipsoidBuffer);
+		m_ShapeBakePass->SetInput("o_CloudShapeVolume", m_ShapeVolume);
+		m_ShapeBakePass->SetInput("u_CloudNoise", m_NoiseVolume);
+		m_ShapeBakePass->SetInput("r_RepeatSampler", Renderer::GetRepeatSampler());
+		if (!m_ShapeBakePass->Validate())
+		{
+			LUX_CORE_ERROR_TAG("Renderer", "CloudShapeBake inputs do not match the compute pass");
+			return;
+		}
+		m_ShapeBakePass->Bake();
+
 		passSpec.DebugName = "CloudLightVolume";
 		passSpec.Pipeline = PipelineCompute::Create(library->Get("CloudLightVolume"));
 		m_LightBakePass = ComputePass::Create(passSpec);
 		m_Valid = true;
 	}
 
-	void CloudRenderer::Update(Ref<RenderCommandBuffer> commandBuffer, const std::vector<SceneRendererCloud>& clouds, float windTime,
+	void CloudRenderer::Update(Ref<RenderCommandBuffer> commandBuffer, const std::vector<SceneRendererCloud>& clouds, const CloudLayerSettings& layers, float windTime,
 		const glm::vec3& sunDirection, uint32_t lightVolumeSize)
 	{
 		if (!m_Valid)
@@ -89,7 +118,9 @@ namespace Lux {
 			}
 			m_LightHashes.fill(0);
 		}
-		const bool lightReady = !m_LightBakePass->GetPipeline()->IsNRIPipelinePending();
+		const bool shapeReady = !m_ShapeBakePass->GetPipeline()->IsNRIPipelinePending();
+		const bool lightReady = shapeReady && !m_LightBakePass->GetPipeline()->IsNRIPipelinePending();
+		std::vector<uint32_t> reshape;
 		const glm::vec3 sun = glm::dot(sunDirection, sunDirection) > 0.0f ? glm::normalize(sunDirection) : glm::vec3(0.0f, 1.0f, 0.0f);
 		std::vector<uint32_t> rebuild;
 
@@ -120,6 +151,20 @@ namespace Lux {
 			add(&localSun, sizeof(localSun));
 			add(&still.ExtentsSoftness, sizeof(glm::vec4) * 3); // extents, softness, scattering, absorption, erosion
 			add(ellipsoids.data() + packed.Range.x, packed.Range.y * sizeof(GPUCloudEllipsoid));
+			// The shape depends on less than the light: the box, the softness, the ellipsoids and the slab.
+			uint64_t shapeHash = 14695981039346656037ull;
+			const auto addShape = [&shapeHash](const void* data, size_t length)
+			{
+				for (size_t b = 0; b < length; b++)
+					shapeHash = (shapeHash ^ static_cast<const uint8_t*>(data)[b]) * 1099511628211ull;
+			};
+			addShape(&still.ExtentsSoftness, sizeof(still.ExtentsSoftness));
+			addShape(ellipsoids.data() + packed.Range.x, packed.Range.y * sizeof(GPUCloudEllipsoid));
+			if (shapeReady && m_ShapeHashes[i] != shapeHash)
+			{
+				m_ShapeHashes[i] = shapeHash;
+				reshape.push_back(i);
+			}
 			if (lightReady && m_LightHashes[i] != hash)
 			{
 				m_LightHashes[i] = hash;
@@ -133,12 +178,18 @@ namespace Lux {
 		m_SignatureData.insert(m_SignatureData.end(), ellipsoidBytes, ellipsoidBytes + ellipsoids.size() * sizeof(GPUCloudEllipsoid));
 
 		// A dispatch with a pipeline still compiling is skipped, so wait for it or the noise stays empty.
+		const GPUCloudLayers packedLayers = PackCloudLayers(layers, windTime);
+		const GPUCloudLayers stillLayers = PackCloudLayers(layers, 0.0f);
+		const auto* layerBytes = reinterpret_cast<const uint8_t*>(&stillLayers);
+		m_SignatureData.insert(m_SignatureData.end(), layerBytes, layerBytes + sizeof(stillLayers));
+
 		const bool bakeNoise = !m_NoiseBaked && !m_NoiseBakePass->GetPipeline()->IsNRIPipelinePending();
 		m_NoiseBaked |= bakeNoise;
 		Renderer::Submit([commandBuffer, cloudBuffer = m_CloudBuffer, ellipsoidBuffer = m_EllipsoidBuffer,
 			bakePass = m_NoiseBakePass, bakeNoise,
-			lightPass = m_LightBakePass, rebuild = std::move(rebuild), sun, size, cloudBytes = std::move(cloudBytes), ellipsoids = std::move(ellipsoids)]() mutable
+			shapePass = m_ShapeBakePass, reshape = std::move(reshape), lightPass = m_LightBakePass, rebuild = std::move(rebuild), sun, size, layerBuffer = m_LayerBuffer, packedLayers, cloudBytes = std::move(cloudBytes), ellipsoids = std::move(ellipsoids)]() mutable
 		{
+			layerBuffer->RT_Get()->RT_SetData(commandBuffer, &packedLayers, static_cast<uint32_t>(sizeof(packedLayers)));
 			cloudBuffer->RT_Get()->RT_SetData(commandBuffer, cloudBytes.data(), static_cast<uint32_t>(cloudBytes.size()));
 			if (!ellipsoids.empty())
 				ellipsoidBuffer->RT_Get()->RT_SetData(commandBuffer, ellipsoids.data(),
@@ -148,6 +199,17 @@ namespace Lux {
 				Renderer::RT_BeginGPUPerfMarker(commandBuffer, "CloudNoiseBake");
 				bakePass->Prepare();
 				Renderer::RT_DispatchCompute(*commandBuffer, *bakePass, glm::uvec3(CloudNoiseSize / 4), Buffer());
+				Renderer::RT_EndGPUPerfMarker(commandBuffer);
+			}
+			if (!reshape.empty())
+			{
+				Renderer::RT_BeginGPUPerfMarker(commandBuffer, "CloudShapeBake");
+				shapePass->Prepare();
+				for (const uint32_t cloud : reshape)
+				{
+					const glm::uvec4 target(cloud, CloudShapeSize, 0u, 0u);
+					Renderer::RT_DispatchCompute(*commandBuffer, *shapePass, glm::uvec3(CloudShapeSize / 4), Buffer(&target, sizeof(target)));
+				}
 				Renderer::RT_EndGPUPerfMarker(commandBuffer);
 			}
 			if (!rebuild.empty())
@@ -167,8 +229,9 @@ namespace Lux {
 	void CloudRenderer::Bind(Ref<ComputePass> pass) const
 	{
 		pass->SetInput("CloudData", m_CloudBuffer);
-		pass->SetInput("CloudEllipsoidData", m_EllipsoidBuffer);
 		pass->SetInput("u_CloudNoise", m_NoiseVolume);
+		pass->SetInput("u_CloudShapeVolume", m_ShapeVolume);
+		pass->SetInput("r_LinearSampler", Renderer::GetClampSampler());
 		pass->SetInput("r_RepeatSampler", Renderer::GetRepeatSampler());
 	}
 

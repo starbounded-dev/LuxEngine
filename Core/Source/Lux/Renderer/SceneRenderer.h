@@ -922,8 +922,10 @@ namespace Lux {
 		int32_t SubmitParticles(const SceneRendererParticleBatch& batch, bool overlay = false);
 		// This frame's clouds, from FrameRenderPacket.
 		void SetClouds(const std::vector<SceneRendererCloud>& clouds) { m_Clouds = clouds; }
+		void SetCloudLayer(const CloudLayerSettings& layer) { m_CloudLayer = layer; }
 		// Null while the scene has no cloud.
-		const Ref<CloudRenderer>& GetClouds() const { return m_Clouds.empty() ? m_NoCloudRenderer : m_CloudRenderer; }
+		const Ref<CloudRenderer>& GetClouds() const { return HasClouds() ? m_CloudRenderer : m_NoCloudRenderer; }
+		bool HasClouds() const { return !m_Clouds.empty() || (m_CloudLayer.Enabled && std::any_of(m_CloudLayer.Layers.begin(), m_CloudLayer.Layers.end(), [](const CloudLayer& layer) { return layer.Enabled; })); }
 		void SetParticleColliders(std::shared_ptr<const std::vector<Particles::Collider>> colliders) { m_ParticleColliders = std::move(colliders); }
 		// Records one overlay draw into the 2D renderer's command buffer, over the composite target.
 		void DrawOverlayParticles(const Ref<RenderCommandBuffer>& commandBuffer, int32_t draw, const glm::mat4& viewProjection, const glm::mat4& view);
@@ -2934,6 +2936,7 @@ namespace Lux {
 
 		SceneRendererOptions m_Options;
 		std::vector<SceneRendererCloud> m_Clouds;
+		CloudLayerSettings m_CloudLayer;
 		Ref<CloudRenderer> m_CloudRenderer;
 		const Ref<CloudRenderer> m_NoCloudRenderer;
 		void UpdateClouds();

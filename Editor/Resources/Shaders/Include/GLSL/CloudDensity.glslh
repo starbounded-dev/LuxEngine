@@ -54,27 +54,33 @@ float CloudEllipsoidShape(uint ellipsoidIndex, float softness, vec3 localPositio
 	return 1.0 - smoothstep(1.0 - softness, 1.0, q);
 }
 
+#ifndef CLOUD_SHAPE_BAKE
+
+// One slab per cloud, stacked along z (CloudShapeBake.glsl).
+layout(set = 1, binding = 258) uniform texture3D u_CloudShapeVolume;
+
 // The smooth ellipsoid union at a cloud-local position.
 float CloudShapeAt(uint cloudIndex, vec3 localPosition)
 {
-	const uvec2 range = u_CloudData.Clouds[cloudIndex].Range.xy;
-	const float softness = u_CloudData.Clouds[cloudIndex].ExtentsSoftness.w;
-	float shape = 0.0;
-	for (uint i = range.x; i < range.x + range.y; i++)
-		shape = max(shape, CloudEllipsoidShape(i, softness, localPosition));
-	return shape;
+	const vec3 unit = localPosition / u_CloudData.Clouds[cloudIndex].ExtentsSoftness.xyz * 0.5 + 0.5;
+	if (any(lessThan(unit, vec3(0.0))) || any(greaterThan(unit, vec3(1.0))))
+		return 0.0;
+	const vec3 atlas = vec3(textureSize(sampler3D(u_CloudShapeVolume, r_LinearSampler), 0));
+	// Clamped half a voxel inside its slab, or linear filtering would read the neighbouring cloud.
+	vec3 texel = clamp(unit * atlas.x, vec3(0.5), vec3(atlas.x - 0.5));
+	texel.z += float(u_CloudData.Clouds[cloudIndex].Range.z) * atlas.x;
+	return textureLod(sampler3D(u_CloudShapeVolume, r_LinearSampler), texel / atlas, 0.0).r;
 }
 
-// The density a shape becomes once the wind-driven noise has eroded it. The march calls this with the
-// shape of only the ellipsoids it knows cover the point.
+// The density a shape becomes once the wind-driven noise has eroded it.
 float CloudErode(uint cloudIndex, float shape, vec3 localPosition)
 {
 	if (shape <= 0.0)
 		return 0.0;
-	const GPUCloud cloud = u_CloudData.Clouds[cloudIndex];
-	const vec3 uvw = (localPosition + cloud.WindOffsetShadowScale.xyz) / cloud.EmissionNoiseScale.w;
+	const vec3 uvw = (localPosition + u_CloudData.Clouds[cloudIndex].WindOffsetShadowScale.xyz)
+		/ u_CloudData.Clouds[cloudIndex].EmissionNoiseScale.w;
 	const float noise = textureLod(sampler3D(u_CloudNoise, r_RepeatSampler), uvw, 0.0).r;
-	return clamp(shape - cloud.AbsorptionErosion.w * (1.0 - noise), 0.0, 1.0);
+	return clamp(shape - u_CloudData.Clouds[cloudIndex].AbsorptionErosion.w * (1.0 - noise), 0.0, 1.0);
 }
 
 float SampleCloudDensityLocal(uint cloudIndex, vec3 localPosition)
@@ -94,6 +100,8 @@ float SampleCloudDensitySmoothLocal(uint cloudIndex, vec3 localPosition)
 	return clamp(CloudShapeAt(cloudIndex, localPosition)
 		- u_CloudData.Clouds[cloudIndex].AbsorptionErosion.w * (1.0 - CloudNoiseMean), 0.0, 1.0);
 }
+
+#endif
 
 // Entry and exit of a world-space ray with a cloud's box, clipped to [0, tMax].
 bool CloudBoxInterval(uint cloudIndex, vec3 origin, vec3 direction, float tMax, out float entry, out float exit)

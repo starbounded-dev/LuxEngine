@@ -5,6 +5,7 @@
 
 #include <glm/glm.hpp>
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -62,6 +63,67 @@ namespace Lux {
 		uint64_t EntityID = 0;
 	};
 
+	// One altitude band of the environment clouds.
+	struct CloudLayer
+	{
+		bool Enabled = false;
+		float BaseAltitude = 1500.0f; // metres
+		float Thickness = 2000.0f;
+		float CoverageMin = 0.25f;    // share of the sky covered, varied by the weather
+		float CoverageMax = 0.6f;
+		float CloudType = 0.7f;       // 0 flat stratus .. 1 tall cumulus
+		float NoiseScale = 4000.0f;   // metres per tile of the shape noise
+		float DetailScale = 600.0f;
+		float Erosion = 0.35f;        // how much the detail noise carves the shape
+		float Stretch = 1.0f;         // above 1 streaks the clouds along the wind (cirrus)
+		glm::vec3 Wind{ 10.0f, 0.0f, 0.0f }; // m/s
+		VolumeMaterial Material;
+	};
+
+	inline std::array<CloudLayer, 3> DefaultCloudLayers()
+	{
+		std::array<CloudLayer, 3> layers;
+		layers[0].Enabled = true;
+		layers[0].Material.ScatteringStrength = 0.05f;
+
+		CloudLayer& middle = layers[1]; // altocumulus
+		middle.BaseAltitude = 4000.0f;
+		middle.Thickness = 600.0f;
+		middle.CoverageMin = 0.2f;
+		middle.CoverageMax = 0.5f;
+		middle.CloudType = 0.3f;
+		middle.NoiseScale = 1800.0f;
+		middle.DetailScale = 300.0f;
+		middle.Erosion = 0.45f;
+		middle.Wind = { 18.0f, 0.0f, 0.0f };
+		middle.Material.ScatteringStrength = 0.02f;
+
+		CloudLayer& high = layers[2]; // cirrus
+		high.BaseAltitude = 8000.0f;
+		high.Thickness = 400.0f;
+		high.CoverageMin = 0.2f;
+		high.CoverageMax = 0.6f;
+		high.CloudType = 0.0f;
+		high.NoiseScale = 9000.0f;
+		high.DetailScale = 2000.0f;
+		high.Erosion = 0.6f;
+		high.Stretch = 5.0f;
+		high.Wind = { 30.0f, 0.0f, 0.0f };
+		high.Material.ScatteringStrength = 0.004f;
+		high.Material.Anisotropy = 0.7f;
+		return layers;
+	}
+
+	// The sky-wide clouds held by the scene's environment entity. Any field may change on any frame.
+	struct CloudLayerSettings
+	{
+		bool Enabled = false;
+		std::array<CloudLayer, 3> Layers = DefaultCloudLayers(); // low, middle, high
+		float WeatherScale = 20000.0f; // metres per tile of the coverage pattern
+		uint32_t Seed = 1;
+		float ShadowDensityScale = 1.0f; // raster only; 1 matches the path tracer
+	};
+
 	enum class CloudDebugView : uint32_t
 	{
 		Off = 0,
@@ -82,7 +144,7 @@ namespace Lux {
 		uint32_t LightVolumeSize = 20;     // voxels per side
 		uint32_t PathTraceMaxScatters = 64; // cloud scatter events per path
 
-		float MinStep = 2.0f;           // metres
+		float MinStep = 5.0f;           // metres
 		float MaxStep = 40.0f;          // metres
 		float FarStepScale = 0.002f;    // extra step length per metre of distance
 		float DenoiseStrength = 1.0f;

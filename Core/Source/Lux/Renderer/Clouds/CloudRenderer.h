@@ -24,8 +24,11 @@ namespace Lux {
 
 		// Main thread, once per frame before any pass that reads the data. windTime is seconds of wind drift;
 		// sunDirection points toward the sun. Rebuilds the light volumes whose inputs changed, this frame.
-		void Update(Ref<RenderCommandBuffer> commandBuffer, const std::vector<SceneRendererCloud>& clouds, float windTime,
+		void Update(Ref<RenderCommandBuffer> commandBuffer, const std::vector<SceneRendererCloud>& clouds, const CloudLayerSettings& layers, float windTime,
 			const glm::vec3& sunDirection, uint32_t lightVolumeSize);
+
+		// CloudLayer.glslh's CloudLayerData.
+		const Ref<StorageBufferSet>& GetLayerBuffer() const { return m_LayerBuffer; }
 
 		// Binds CloudData, CloudEllipsoidData, u_CloudNoise and r_RepeatSampler (CloudDensity.glslh).
 		void Bind(Ref<ComputePass> pass) const;
@@ -43,8 +46,12 @@ namespace Lux {
 	private:
 		Ref<StorageBufferSet> m_CloudBuffer;
 		Ref<StorageBufferSet> m_EllipsoidBuffer;
+		Ref<StorageBufferSet> m_LayerBuffer;
 		Ref<Image2D> m_NoiseVolume;
 		Ref<ComputePass> m_NoiseBakePass;
+		Ref<Image2D> m_ShapeVolume; // each cloud's ellipsoid union, stacked along z
+		Ref<ComputePass> m_ShapeBakePass;
+		std::array<uint64_t, MaxClouds> m_ShapeHashes{};
 		Ref<Image2D> m_LightVolume;
 		Ref<ComputePass> m_LightBakePass;
 		std::array<uint64_t, MaxClouds> m_LightHashes{}; // the inputs each volume was baked from
