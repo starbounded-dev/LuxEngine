@@ -269,11 +269,10 @@ culling (cull groups only) → PreDepth →
 HZB → mesh culling → cluster build →
 cluster light culling (each workgroup transforms the lights once per 64-light chunk into shared memory;
 the counters are read back a few frames late into `Statistics::ClusterPoint/SpotIndicesRequested` and
-`...LightsDropped`, warned once when the lists overflow and shown in the Renderer Debugger) → skybox → selected geometry → GBuffer → GTAO (+ denoise) → AO composite → RT shadows →
+`...LightsDropped`, warned once when the lists overflow and shown in the Renderer Debugger) → skybox → selected geometry → GBuffer → GTAO (+ denoise) → AO composite → RT shadows → cloud shadows (only with clouds) →
 deferred lighting → area lights → RT caustics → RTGI → pre-convolution → SSR (+ composite) → volumetric
 clouds (only with a cloud) → transparent forward → particles → RT reflections → height fog → (path trace, replacing the image when on) → wireframe →
-jump flood → auto exposure → bloom → composite → SMAA → DOF. There is no aerial perspective pass;
-the physical sky is a cubemap drawn by the skybox.
+jump flood → auto exposure → bloom → composite → SMAA → DOF. Aerial perspective exists only inside the cloud composite (below); the physical sky is a cubemap drawn by the skybox.
 
 **Volumetric clouds** (`Renderer/Clouds/`, `docs/VOLUMETRIC_CLOUDS_PLAN.md`): `SceneRenderer` owns a `CloudRenderer`
 only while the frame has a placed cloud or an enabled environment layer; with neither there is no pass and no memory.
