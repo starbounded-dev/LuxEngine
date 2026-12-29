@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -154,6 +155,14 @@ namespace Lux {
 		UpsampleWeights
 	};
 
+	// Shader values typed by hand in the cloud panel; they replace the packed ones. Never saved.
+	struct CloudRawEdits
+	{
+		std::map<uint64_t, std::array<glm::vec4, 5>> Clouds; // by entity: GPUCloud, extents to wind
+		std::map<uint32_t, std::array<glm::vec4, 6>> Layers; // by packed (lowest first) layer: all of GPUCloudLayer
+		std::map<uint32_t, std::array<glm::vec4, 1>> Weather; // key 0
+	};
+
 	// Renderer-wide cloud settings. The Atmosphere quality category drives the first block.
 	struct CloudRenderSettings
 	{
@@ -181,6 +190,7 @@ namespace Lux {
 
 		CloudDebugView DebugView = CloudDebugView::Off;
 		float DebugSlice = 0.5f; // 0..1, for the slice views
+		CloudRawEdits Raw;
 	};
 
 }

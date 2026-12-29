@@ -12530,7 +12530,8 @@ namespace Lux {
 		const bool frozen = m_Options.EnablePathTracer && RHIDevice::SupportsRayQuery() && !m_Options.Clouds.PathTraceWind;
 		m_CloudRenderer->Update(m_CommandBuffer, m_Clouds, m_CloudLayer, frozen ? 0.0f : m_RendererDataUB.Time,
 			m_SceneData.SceneLightEnvironment.DirectionalLights[0].Direction, m_Options.Clouds.LightVolumeSize,
-			{ cameraPosition.x, cameraPosition.z, std::max(m_Options.Clouds.DrawDistance, 1000.0f), std::max(m_Options.Clouds.DetailDistance, 100.0f) });
+			{ cameraPosition.x, cameraPosition.z, std::max(m_Options.Clouds.DrawDistance, 1000.0f), std::max(m_Options.Clouds.DetailDistance, 100.0f) },
+			m_Options.Clouds.Raw);
 		BindTransparentCloudShadows(m_CloudRenderer->IsValid() ? m_CloudRenderer.Raw() : nullptr);
 	}
 

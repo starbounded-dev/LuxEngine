@@ -653,7 +653,7 @@ namespace Lux {
 		});
 		m_RendererDebuggerPanel = m_PanelManager->AddPanel<RendererDebuggerPanel>(PanelCategory::View, RENDERER_DEBUGGER_PANEL_ID, "Renderer Debugger", false);
 		m_ProfilerPanel = m_PanelManager->AddPanel<ProfilerPanel>(PanelCategory::View, "ProfilerPanel", "Profiler", false);
-		m_CloudDebugPanel = m_PanelManager->AddPanel<CloudDebugPanel>(PanelCategory::View, "CloudDebugPanel", "Cloud Debug", false);
+		m_CloudDebugPanel = m_PanelManager->AddPanel<CloudDebugPanel>(PanelCategory::View, "CloudDebugPanel", "Clouds", false);
 
 		// The offline manual. Inspector help buttons (Core) reach it through EditorDocs.
 		m_HelpPanel = m_PanelManager->AddPanel<HelpPanel>(PanelCategory::View, HELP_PANEL_ID, "Help", false);
@@ -1678,6 +1678,7 @@ namespace Lux {
 			if (m_FocusSceneViewRequested)
 				m_PanelManager->SetOpen(Hash::GenerateFNVHash("SceneViewPanel"), true);
 			Application::Get().GetImGuiLayer()->AllowInputEvents(false);
+			UpdateCloudPanel();
 			m_PanelManager->OnImGuiRender();
 
 			// After the panels have drawn (and possibly signalled an edit), decide whether to record
@@ -7532,6 +7533,36 @@ namespace Lux {
 		// Keep the settings baseline aligned with the (unchanged) renderer after a scene restore, so a
 		// scene undo/redo never looks like a settings change.
 		CaptureRendererSettingsBaseline();
+	}
+
+	void EditorLayer::UpdateCloudPanel()
+	{
+		if (!m_CloudDebugPanel)
+			return;
+
+		// F6 shows the cloud panel, in Play as well: the game gets its cursor back when it closes.
+		if (ImGui::IsKeyPressed(ImGuiKey_F6, false))
+		{
+			const uint32_t panel = Hash::GenerateFNVHash("CloudDebugPanel");
+			const auto* data = m_PanelManager->GetPanelData(panel);
+			const bool open = data && !data->IsOpen;
+			m_PanelManager->SetOpen(panel, open);
+			if (open)
+			{
+				ImGui::SetWindowFocus("Clouds");
+				m_CursorBeforeCloudPanel = Input::GetCursorMode();
+				Input::SetCursorMode(CursorMode::Normal);
+			}
+			else if (m_SceneState == SceneState::Play)
+				Input::SetCursorMode(m_CursorBeforeCloudPanel);
+		}
+
+		// The Game View has its own renderer: it takes the cloud settings edited here, and during Play it is the
+		// picture being looked at.
+		Ref<SceneRenderer> game = m_GameViewPanel ? m_GameViewPanel->GetRenderer() : nullptr;
+		if (game && m_SceneRenderer)
+			game->GetOptions().Clouds = m_SceneRenderer->GetOptions().Clouds;
+		m_CloudDebugPanel->SetViewRenderer(m_SceneState == SceneState::Play && m_GameViewPanel && m_GameViewPanel->IsShown() ? game : nullptr);
 	}
 
 	void EditorLayer::BeginPlayUndoHistory()

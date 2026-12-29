@@ -87,7 +87,7 @@ namespace Lux {
 	}
 
 	void CloudRenderer::Update(Ref<RenderCommandBuffer> commandBuffer, const std::vector<SceneRendererCloud>& clouds, const CloudLayerSettings& layers, float windTime,
-		const glm::vec3& sunDirection, uint32_t lightVolumeSize, const glm::vec4& view)
+		const glm::vec3& sunDirection, uint32_t lightVolumeSize, const glm::vec4& view, const CloudRawEdits& raw)
 	{
 		if (!m_Valid)
 			return;
@@ -159,13 +159,20 @@ namespace Lux {
 			m_SlotEntity[slot] = clouds[i].EntityID;
 		}
 		m_SlotUsed = taken;
+		m_CloudData.clear();
 		for (uint32_t i = 0; i < m_CloudCount; i++)
 		{
 			const uint32_t slot = static_cast<uint32_t>(slots[i]);
-			const GPUCloud packed = PackCloud(clouds[i], windTime, slot, ellipsoids);
+			GPUCloud packed = PackCloud(clouds[i], windTime, slot, ellipsoids);
+			GPUCloud still = PackCloud(clouds[i], 0.0f, slot, unused);
+			if (const auto edit = raw.Clouds.find(clouds[i].EntityID); edit != raw.Clouds.end())
+			{
+				std::memcpy(&packed.ExtentsSoftness, edit->second.data(), sizeof(edit->second));
+				std::memcpy(&still.ExtentsSoftness, edit->second.data(), sizeof(edit->second));
+			}
+			m_CloudData.emplace_back(clouds[i].EntityID, packed);
 			std::memcpy(cloudBytes.data() + CloudBufferHeaderSize + i * sizeof(GPUCloud), &packed, sizeof(packed));
 
-			const GPUCloud still = PackCloud(clouds[i], 0.0f, slot, unused);
 			// Position and wind are left out: the volume is in the cloud's own space and uses the average noise.
 			uint64_t hash = 14695981039346656037ull;
 			const auto add = [&hash](const void* data, size_t length)
@@ -225,6 +232,16 @@ namespace Lux {
 		GPUCloudLayers packedLayers = PackCloudLayers(layers, windTime);
 		GPUCloudLayers stillLayers = PackCloudLayers(layers, 0.0f);
 		packedLayers.View = view;
+		for (const auto& [index, values] : raw.Layers)
+		{
+			if (index >= packedLayers.Count.x || index >= 3u)
+				continue;
+			std::memcpy(&packedLayers.Layers[index], values.data(), sizeof(values));
+			std::memcpy(&stillLayers.Layers[index], values.data(), sizeof(values));
+		}
+		if (const auto weather = raw.Weather.find(0u); weather != raw.Weather.end())
+			packedLayers.Weather = stillLayers.Weather = weather->second[0];
+		m_LayerData = packedLayers;
 		stillLayers.View = { 0.0f, 0.0f, view.z, view.w }; // the camera restarts the accumulation by itself
 		const auto* layerBytes = reinterpret_cast<const uint8_t*>(&stillLayers);
 		m_SignatureData.insert(m_SignatureData.end(), layerBytes, layerBytes + sizeof(stillLayers));

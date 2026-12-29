@@ -190,6 +190,8 @@ namespace Lux
 		std::filesystem::path RecoveryPath(const std::filesystem::path& scenePath) const;
 		void MarkSceneChanged();
 		void UpdateAutosave();
+		void UpdateCloudPanel(); // F6, and the Game View takes the panel's cloud settings
+		CursorMode m_CursorBeforeCloudPanel = CursorMode::Normal;
 		void OfferRecovery(const std::filesystem::path& scenePath);
 		void ApplyRecovery();                                    // outside ImGui: swaps the scene
 		void UI_RecoveryDialog();

@@ -922,6 +922,8 @@ namespace Lux {
 		int32_t SubmitParticles(const SceneRendererParticleBatch& batch, bool overlay = false);
 		// This frame's clouds, from FrameRenderPacket.
 		void SetClouds(const std::vector<SceneRendererCloud>& clouds) { m_Clouds = clouds; }
+		// Camera-to-world of the last frame.
+		glm::mat4 GetCameraTransform() const { return glm::inverse(m_SceneData.SceneCamera.ViewMatrix); }
 		void SetCloudLayer(const CloudLayerSettings& layer) { m_CloudLayer = layer; }
 		// Null while the scene has no cloud.
 		const Ref<CloudRenderer>& GetClouds() const { return HasClouds() ? m_CloudRenderer : m_NoCloudRenderer; }

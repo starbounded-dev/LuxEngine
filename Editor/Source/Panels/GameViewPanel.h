@@ -45,6 +45,8 @@ namespace Lux {
 
 		// Brings the panel's tab to the front on its next draw.
 		void RequestFocus() { m_FocusRequested = true; }
+		// Null until the panel has been shown once.
+		Ref<class SceneRenderer> GetRenderer() const;
 		bool IsShown() const;
 		// Drawn across the top of the panel.
 		void SetToolbar(std::function<void()> toolbar);
