@@ -2267,6 +2267,7 @@ namespace Lux {
 		Ref<ComputePass> m_PathTracePass;
 		Ref<ComputePass> m_PathTraceCutoutPass;
 		Ref<ComputePass> m_PathTraceCloudsPass;
+		Ref<ComputePass> m_PathTraceCloudsCutoutPass;
 		Ref<ComputePass> m_PathTraceSERPass;
 		Ref<RefCounted> m_PathTraceReconstruction;
 		Ref<RefCounted> m_PathTraceFast;
@@ -2274,6 +2275,7 @@ namespace Lux {
 		bool m_PathTraceFastUnavailable = false;
 		bool m_PathTraceCutoutUnavailable = false;
 		bool m_PathTraceCloudsUnavailable = false;
+		bool m_PathTraceCloudsCutoutUnavailable = false;
 		bool m_PathTraceReconstructionUnavailable = false;
 		bool m_PathTraceSERUnavailable = false;
 		Ref<Image2D> m_PathTraceMomentsImage;
