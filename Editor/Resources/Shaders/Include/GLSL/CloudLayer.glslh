@@ -65,6 +65,13 @@ float CloudRemap(float value, float low)
 	return clamp((value - low) / max(1.0 - low, 1e-3), 0.0, 1.0);
 }
 
+// The height in the band (0..1) above which a layer is empty. Flat layers fill only the lower part of their band;
+// tall cumulus rises to the top and rounds off.
+float CloudLayerTop(GPUCloudLayer layer)
+{
+	return mix(0.45, 1.0, layer.Noise.w);
+}
+
 // Density 0..1 of one layer at a world position. detail is false for the cheap lookups.
 float SampleCloudLayerDensity(uint layerIndex, vec3 worldPosition, bool detail)
 {
@@ -84,8 +91,7 @@ float SampleCloudLayerDensity(uint layerIndex, vec3 worldPosition, bool detail)
 	if (coverage <= 0.0)
 		return 0.0;
 
-	// Flat layers fill only the lower part of their band; tall cumulus rises to the top and rounds off.
-	const float top = mix(0.45, 1.0, layer.Noise.w);
+	const float top = CloudLayerTop(layer);
 	const float profile = smoothstep(0.0, 0.08, height) * (1.0 - smoothstep(top * 0.4, top, height));
 
 	const float base = textureLod(sampler3D(u_CloudNoise, r_RepeatSampler), p / layer.Noise.x, 0.0).r;
