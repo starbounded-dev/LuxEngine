@@ -50,6 +50,16 @@ namespace Lux {
 	// The same parameters give the same cloud. Implemented in CloudShape.cpp.
 	std::vector<CloudEllipsoid> GenerateCloudShape(const CloudShapeParams& params);
 
+	// Growing a placed cloud with the fluid simulation (CloudFluidSim), starting from its ellipsoids.
+	struct CloudFluidParams
+	{
+		bool Enabled = false;
+		float Growth = 0.5f;     // 0..1: how long it grows, 20 to 100 simulated seconds
+		float Turbulence = 0.5f; // 0..1: strength of the small whirls
+
+		bool operator==(const CloudFluidParams&) const = default;
+	};
+
 	// One cloud as the main thread captures it into FrameRenderPacket.
 	struct SceneRendererCloud
 	{
@@ -63,6 +73,8 @@ namespace Lux {
 		VolumeMaterial Material;
 		float ShadowDensityScale = 1.0f; // raster only; 1 matches the path tracer
 		uint64_t EntityID = 0;
+		CloudFluidParams Fluid;
+		uint32_t Seed = 1; // the shape's seed, for the simulation's noise
 	};
 
 	// One altitude band of the environment clouds.

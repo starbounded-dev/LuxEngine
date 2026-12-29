@@ -13,6 +13,8 @@ Start from a **Preset** (Fair Weather, Towering, Stratocumulus, Wisp, Storm), th
 | **Seed** | The same seed and shape settings always give the same cloud |
 | **Ellipsoids** | How many soft balls build the shape (up to 64). Fewer is faster |
 | **Extents** | Half size of the bounds, in metres |
+| **Fluid Simulation** | Grows the shape with a Navier-Stokes simulation: warm, moist air rises from the ellipsoids, condenses and curls into billows. It runs once after an edit, over a few seconds at most, then stays still. Off by default |
+| **Growth**, **Turbulence** | How long the simulated cloud grows, and how strong its small whirls are |
 | **Drop Core** | Drops balls near the centre to march faster |
 | **Softness** | How far each ball fades at its edge |
 | **Erosion** | How much noise eats into the shape |

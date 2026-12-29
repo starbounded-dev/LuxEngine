@@ -3956,6 +3956,8 @@ namespace Lux {
 			cloud.Extents = glm::max(component.Shape.Extents, glm::vec3(0.1f));
 			cloud.Ellipsoids = cache.Ellipsoids;
 			cloud.Softness = component.Softness;
+			cloud.Fluid = component.Fluid;
+			cloud.Seed = component.Shape.Seed;
 			cloud.Erosion = component.Erosion;
 			cloud.NoiseScale = component.NoiseScale;
 			cloud.Wind = component.Wind;

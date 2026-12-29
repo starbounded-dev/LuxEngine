@@ -30,5 +30,5 @@ void main()
 	float shape = 0.0;
 	for (uint i = range.x; i < range.x + range.y; i++)
 		shape = max(shape, CloudEllipsoidShape(i, softness, position));
-	imageStore(o_CloudShapeVolume, ivec3(voxel.xy, voxel.z + cloudIndex * size), vec4(shape));
+	imageStore(o_CloudShapeVolume, ivec3(voxel.xy, voxel.z + u_CloudData.Clouds[cloudIndex].Range.z * size), vec4(shape));
 }

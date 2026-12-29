@@ -15,6 +15,9 @@ A cloud placed in the world. The entity's transform places it. Changes during Pl
 | `EllipsoidCount` | `int` | get, set | How many soft balls build the shape, up to 64. |
 | `Erosion` | `float` | get, set | How much noise eats into the shape, 0 to 1. |
 | `Extents` | `Vector3` | get, set | Half size of the bounds in meters. |
+| `FluidGrowth` | `float` | get, set | Fluid simulation: how long the cloud grows, 0 to 1. |
+| `FluidSimulation` | `bool` | get, set | Grow the shape with a fluid simulation. It runs once after a change, over a few frames. |
+| `FluidTurbulence` | `float` | get, set | Fluid simulation: strength of the small whirls, 0 to 1. |
 | `NoiseScale` | `float` | get, set | Meters per tile of the noise. |
 | `ScatteringColor` | `Color` | get, set | Color of the light the cloud redirects. |
 | `ScatteringStrength` | `float` | get, set | Light redirected per meter; makes clouds white. |

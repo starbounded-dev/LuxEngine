@@ -6332,10 +6332,12 @@ namespace Lux {
 						const bool enabled = component.Enabled;
 						const uint32_t seed = component.Shape.Seed;
 						const glm::vec3 wind = component.Wind;
+						const CloudFluidParams fluid = component.Fluid;
 						component = values;
 						component.Enabled = enabled;
 						component.Shape.Seed = seed;
 						component.Wind = wind;
+						component.Fluid = fluid;
 					});
 				}
 				if (ImGuiEx::Property("Seed", first.Shape.Seed, 0u, 1000000u, "The same seed and shape settings give the same cloud"))
@@ -6344,6 +6346,12 @@ namespace Lux {
 					LUX_APPLY_CLOUD(Shape.EllipsoidCount);
 				if (ImGuiEx::Property("Extents", first.Shape.Extents, 1.0f, 1.0f, 5000.0f, "Half size of the bounds in metres"))
 					LUX_APPLY_CLOUD(Shape.Extents);
+				if (ImGuiEx::Property("Fluid Simulation", first.Fluid.Enabled, "Grow the shape with a Navier-Stokes simulation. It runs once after an edit, then stays still."))
+					LUX_APPLY_CLOUD(Fluid.Enabled);
+				if (ImGuiEx::Property("Growth", first.Fluid.Growth, 0.005f, 0.0f, 1.0f, "Fluid simulation: how long the cloud grows"))
+					LUX_APPLY_CLOUD(Fluid.Growth);
+				if (ImGuiEx::Property("Turbulence", first.Fluid.Turbulence, 0.005f, 0.0f, 1.0f, "Fluid simulation: strength of the small whirls"))
+					LUX_APPLY_CLOUD(Fluid.Turbulence);
 				if (ImGuiEx::Property("Drop Core", first.Shape.DropCoreEllipsoids, "Drop ellipsoids near the centre to march faster"))
 					LUX_APPLY_CLOUD(Shape.DropCoreEllipsoids);
 				if (ImGuiEx::Property("Softness", first.Softness, 0.005f, 0.01f, 1.0f, "Fraction of each ellipsoid's radius that fades out"))

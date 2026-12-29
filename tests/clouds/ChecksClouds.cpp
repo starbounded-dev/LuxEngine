@@ -112,7 +112,7 @@ namespace {
 	{
 		const VolumeMaterial& m = a.Material;
 		const VolumeMaterial& n = b.Material;
-		return a.Enabled == b.Enabled && a.Shape == b.Shape && a.Softness == b.Softness && a.Erosion == b.Erosion
+		return a.Enabled == b.Enabled && a.Fluid == b.Fluid && a.Shape == b.Shape && a.Softness == b.Softness && a.Erosion == b.Erosion
 			&& a.NoiseScale == b.NoiseScale && a.Wind == b.Wind && a.ShadowDensityScale == b.ShadowDensityScale
 			&& m.DensityScale == n.DensityScale && m.ScatteringColor == n.ScatteringColor && m.ScatteringStrength == n.ScatteringStrength
 			&& m.AbsorptionColor == n.AbsorptionColor && m.AbsorptionStrength == n.AbsorptionStrength
@@ -128,6 +128,7 @@ namespace {
 		cloud.Enabled = false;
 		cloud.Shape = { 42u, 17u, { 10.0f, 20.0f, 30.0f }, true };
 		cloud.Softness = 0.5f;
+		cloud.Fluid = { true, 0.75f, 0.25f };
 		cloud.Erosion = 0.25f;
 		cloud.NoiseScale = 75.0f;
 		cloud.Wind = { 1.0f, 2.0f, 3.0f };

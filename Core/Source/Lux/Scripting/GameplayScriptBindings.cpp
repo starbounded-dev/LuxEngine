@@ -60,6 +60,7 @@ namespace Lux
 			CloudDensityScale, CloudScattering, CloudScatteringStrength, CloudAbsorption, CloudAbsorptionStrength, CloudAnisotropy,
 			// Sky clouds. Each layer's values start at CloudLayerFirst + layer * CloudLayerStride.
 			SkyCloudsWeatherScale, SkyCloudsSeed, SkyCloudsShadowDensity,
+			CloudFluid, CloudFluidGrowth, CloudFluidTurbulence,
 			CloudLayerFirst = 1000
 		};
 		constexpr int32_t CloudLayerStride = 32;
@@ -508,6 +509,9 @@ namespace Lux
 				case Property::CloudErosion: return With<VolumetricCloudComponent>(entity, [&](auto& c) { return access(c.Erosion, 0.0f); });
 				case Property::CloudNoiseScale: return With<VolumetricCloudComponent>(entity, [&](auto& c) { return access(c.NoiseScale, 1.0f); });
 				case Property::CloudWind: return With<VolumetricCloudComponent>(entity, [&](auto& c) { return access(c.Wind); });
+				case Property::CloudFluid: return With<VolumetricCloudComponent>(entity, [&](auto& c) { return access(c.Fluid.Enabled); });
+				case Property::CloudFluidGrowth: return With<VolumetricCloudComponent>(entity, [&](auto& c) { return access(c.Fluid.Growth, 0.0f); });
+				case Property::CloudFluidTurbulence: return With<VolumetricCloudComponent>(entity, [&](auto& c) { return access(c.Fluid.Turbulence, 0.0f); });
 				case Property::CloudShadowDensity: return With<VolumetricCloudComponent>(entity, [&](auto& c) { return access(c.ShadowDensityScale, 0.0f); });
 				case Property::CloudDensityScale:
 				case Property::CloudScattering:

@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SHADERS = ROOT / "Editor/Resources/Shaders"
-CLOUD_SHADERS = ["CloudNoiseBake", "CloudShapeBake", "CloudLightVolume", "CloudShadow", "VolumetricClouds", "CloudDenoise",
+CLOUD_SHADERS = ["CloudNoiseBake", "CloudShapeBake", "CloudFluid", "CloudLightVolume", "CloudShadow", "VolumetricClouds", "CloudDenoise",
                  "VolumetricCloudComposite"]
 failures = []
 
