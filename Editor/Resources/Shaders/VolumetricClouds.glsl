@@ -106,7 +106,7 @@ vec4 MarchCloudLayers(vec3 origin, vec3 direction, float sceneDistance, float ji
 	if (transmittance < 1.0)
 	{
 		// Haze: distant clouds fade into the sky behind them.
-		const float haze = 1.0 - exp(-meanDistance / 45000.0);
+		const float haze = 1.0 - exp(-meanDistance / 45000.0) /* CloudHazeDistance in the composite */;
 		const vec3 lookup = RotateVectorAboutY(u_Scene.EnvironmentMapRotation, vec3(direction.x, max(direction.y, 0.02), direction.z));
 		const vec3 sky = textureLod(samplerCube(u_EnvRadianceTex, r_LinearSampler), lookup, 0.0).rgb * u_Scene.EnvironmentMapIntensity;
 		radiance = mix(radiance, sky * (1.0 - transmittance), haze);

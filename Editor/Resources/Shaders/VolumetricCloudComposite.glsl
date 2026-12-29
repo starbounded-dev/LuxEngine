@@ -7,8 +7,13 @@
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
-#include <Buffers.glslh>
+const float CloudHazeDistance = 45000.0; // metres; matches the sky clouds in VolumetricClouds.glsl
 
+#include <Buffers.glslh>
+#include <Common.glslh>
+#include <Samplers.glslh>
+
+layout(set = 1, binding = 0) uniform textureCube u_EnvRadianceTex;
 layout(set = 1, binding = 245) uniform texture2D u_CloudSceneDepth;
 layout(set = 1, binding = 248) uniform texture2D u_CloudColor;
 layout(set = 1, binding = 249) uniform texture2D u_CloudSceneColor;
@@ -16,7 +21,7 @@ layout(rgba16f, set = 1, binding = 250) uniform writeonly image2D o_CloudComposi
 
 layout(push_constant) uniform CloudCompositeSettings
 {
-	uvec4 View; // debug view (Lux::CloudDebugView), depth downscale
+	uvec4 View; // debug view (Lux::CloudDebugView), depth downscale, aerial perspective on
 } u_Composite;
 
 float ViewDepth(ivec2 pixel)
@@ -58,6 +63,18 @@ void main()
 		total += weight;
 	}
 	const vec4 cloud = sum / total;
-	const vec4 scene = texelFetch(u_CloudSceneColor, pixel, 0);
+	vec4 scene = texelFetch(u_CloudSceneColor, pixel, 0);
+	if (u_Composite.View.z != 0u && depth < 1.0e8)
+	{
+		// Aerial perspective: distant surfaces fade into the sky behind them, as the sky clouds do.
+		const vec2 uv = (vec2(pixel) + 0.5) / vec2(size);
+		const vec4 nearPoint = u_Camera.InverseProjectionMatrix * vec4(2.0 * uv.x - 1.0, 1.0 - 2.0 * uv.y, 1.0, 1.0);
+		const vec3 view = nearPoint.xyz / nearPoint.w;
+		const float distance = depth * length(view) / max(-view.z, 1.0e-4);
+		const vec3 direction = normalize(mat3(u_Camera.InverseViewMatrix) * view);
+		const vec3 lookup = RotateVectorAboutY(u_Scene.EnvironmentMapRotation, vec3(direction.x, max(direction.y, 0.02), direction.z));
+		const vec3 sky = textureLod(samplerCube(u_EnvRadianceTex, r_LinearSampler), lookup, 0.0).rgb * u_Scene.EnvironmentMapIntensity;
+		scene.rgb = mix(scene.rgb, sky, 1.0 - exp(-distance / CloudHazeDistance));
+	}
 	imageStore(o_CloudComposite, pixel, vec4(scene.rgb * cloud.a + cloud.rgb, scene.a));
 }
