@@ -281,7 +281,7 @@ Placed clouds are ellipsoid unions baked into a 64³-per-cloud shape atlas (`Clo
 the shape changes) and eroded by a tiling 64³ noise volume (`CloudDensity.glslh`). The environment layers are up to
 three procedural bands over a curved ground (`CloudLayer.glslh`), lit by a short march toward the sun and hazed into
 the sky by distance. `VolumeMaterial.glslh` holds the medium. Passes: light volume (optical depth to the sun, per
-cloud), "Cloud Shadows" (ground mask read by deferred lighting, placed clouds only, opaque only), quarter-resolution
+cloud), "Cloud Shadows" (ground mask read by deferred lighting, opaque only), quarter-resolution
 march (no temporal history), spatial denoise, depth-aware composite. Octaves stand in for multiple scattering.
 Set 1 bindings 240-258 are theirs.
 The path tracer is the reference: with a cloud it switches to `PathTraceClouds.glsl` (`LUX_CLOUDS`, delta tracking in

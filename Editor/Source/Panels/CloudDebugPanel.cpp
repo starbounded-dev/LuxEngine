@@ -118,14 +118,12 @@ namespace Lux {
 		ImGuiEx::Property("Max Step", settings.MaxStep, 0.5f, 0.1f, 500.0f, "Metres", true, defaults.MaxStep);
 		ImGuiEx::Property("Far Step Scale", settings.FarStepScale, 0.0001f, 0.0f, 0.05f, "Extra step length per metre of distance", true, defaults.FarStepScale);
 		ImGuiEx::Property("Denoise", settings.DenoiseStrength, 0.01f, 0.0f, 1.0f, "Spatial blur strength, 0 to 1", true, defaults.DenoiseStrength);
-		ImGuiEx::Property("Octave Light", settings.OctaveContribution, 0.01f, 0.0f, 1.0f, "Light each octave keeps; never above Octave Extinction", true, defaults.OctaveContribution);
+		ImGuiEx::Property("Octave Light", settings.OctaveContribution, 0.01f, 0.0f, 1.0f, "Light each octave keeps", true, defaults.OctaveContribution);
 		ImGuiEx::Property("Octave Extinction", settings.OctaveExtinction, 0.01f, 0.0f, 1.0f, "Extinction each octave keeps", true, defaults.OctaveExtinction);
 		ImGuiEx::Property("Octave Anisotropy", settings.OctaveAnisotropy, 0.01f, 0.0f, 1.0f, "Forward scattering each octave keeps", true, defaults.OctaveAnisotropy);
 		ImGuiEx::EndPropertyGrid();
 
 		settings.MaxStep = std::max(settings.MaxStep, settings.MinStep);
-		// Above the extinction factor the octaves would add energy.
-		settings.OctaveContribution = std::min(settings.OctaveContribution, settings.OctaveExtinction);
 		if (quality)
 			m_Renderer->MarkCategoryCustom(QualityCategory::Atmosphere);
 	}

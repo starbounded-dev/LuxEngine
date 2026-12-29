@@ -224,7 +224,7 @@ namespace {
 		if (!project)
 			return;
 		auto& settings = project->GetConfig().SceneRenderer;
-		Check(settings.CloudMaxSteps == 64 && settings.CloudOctaves == 3, "it gets the default cloud quality");
+		Check(settings.CloudMaxSteps == 64 && settings.CloudOctaves == 4, "it gets the default cloud quality");
 
 		settings.CloudMaxSteps = 96;
 		settings.CloudOctaves = 4;

@@ -122,7 +122,7 @@ namespace Lux
 		static constexpr uint32_t QualityCategoryCount = 8;
 		std::array<uint32_t, QualityCategoryCount> QualityCategories = { 5, 5, 5, 5, 5, 5, 5, 5 };
 		uint32_t CloudMaxSteps = 64;
-		uint32_t CloudOctaves = 3;
+		uint32_t CloudOctaves = 4;
 		uint32_t CloudLightVolumeSize = 20;
 		uint32_t CloudPathTraceMaxScatters = 64;
 		bool EnableFrustumCulling = true;

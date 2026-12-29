@@ -146,7 +146,7 @@ namespace Lux {
 	struct CloudRenderSettings
 	{
 		uint32_t MaxSteps = 64;
-		uint32_t Octaves = 3;              // raster multiple scattering, 1..4
+		uint32_t Octaves = 4;              // raster multiple scattering, 1..4
 		uint32_t LightVolumeSize = 20;     // voxels per side
 		uint32_t PathTraceMaxScatters = 64; // cloud scatter events per path
 
@@ -154,10 +154,10 @@ namespace Lux {
 		float MaxStep = 40.0f;          // metres
 		float FarStepScale = 0.002f;    // extra step length per metre of distance
 		float DenoiseStrength = 1.0f;
-		// Raster multiple-scattering factors (contribution <= extinction keeps energy).
-		float OctaveContribution = 0.5f;
-		float OctaveExtinction = 0.5f;
-		float OctaveAnisotropy = 0.5f;
+		// Raster multiple-scattering factors. Octaves keep more light than they reach deeper: an albedo-1 cloud path traced is that bright.
+		float OctaveContribution = 0.7f;   // fitted to the path tracer (run_cloud_compare.py)
+		float OctaveExtinction = 0.4f;
+		float OctaveAnisotropy = 0.6f;
 		bool PathTraceWind = false; // wind restarts the accumulation every frame, so it is frozen by default
 
 		CloudDebugView DebugView = CloudDebugView::Off;
