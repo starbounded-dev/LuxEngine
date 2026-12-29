@@ -8,7 +8,7 @@ Entities:
     Children:
       []
     TransformComponent:
-      Position: [0, 0, 450]
+      Position: [0, 0, 300]
       Rotation: [0, 0, 0]
       Scale: [1, 1, 1]
     CameraComponent:

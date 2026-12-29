@@ -1,6 +1,19 @@
 FormatVersion: 1
 Scene: PT_CloudFurnace
 Entities:
+  - Entity: 17500000000000009
+    TagComponent:
+      Tag: Behind the camera
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0, 600]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      Visible: true
   - Entity: 17500000000000201
     TagComponent:
       Tag: Cloud Camera
@@ -8,7 +21,7 @@ Entities:
     Children:
       []
     TransformComponent:
-      Position: [0, 0, 450]
+      Position: [0, 0, 300]
       Rotation: [0, 0, 0]
       Scale: [1, 1, 1]
     CameraComponent:

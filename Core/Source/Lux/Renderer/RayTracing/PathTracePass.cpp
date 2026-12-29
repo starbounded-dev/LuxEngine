@@ -486,7 +486,10 @@ namespace Lux {
 			pass->SetInput("u_ReSTIRDirect", Renderer::GetBlackTexture());
 		}
 		if (shader->GetName() == "PathTraceClouds")
+		{
 			GetClouds()->Bind(pass);
+			pass->SetInput("CloudLayerData", GetClouds()->GetLayerBuffer());
+		}
 		PreparePathTraceEnvironment(pass, true);
 		if (!pass->Validate())
 		{
@@ -902,7 +905,7 @@ namespace Lux {
 		const bool hasCutouts = instanceSnapshot->GetPathTraceLists().HasCutouts || m_ParticlesNeedCutout;
 		// Clouds have their own kernel (it handles cutouts too). The other modes know nothing about them: the fast mode and Ray
 		// Reconstruction reuse earlier frames guided by a G-buffer without clouds, which would smear them.
-		const Ref<CloudRenderer> clouds = GetClouds() && GetClouds()->GetCloudCount() > 0 ? GetClouds() : nullptr;
+		const Ref<CloudRenderer> clouds = GetClouds() && GetClouds()->IsValid() ? GetClouds() : nullptr; // placed clouds or sky layers
 		if (clouds ? !EnsurePathTraceVariant("PathTraceClouds", m_PathTraceCloudsPass, m_PathTraceCloudsUnavailable)
 			: hasCutouts && !EnsurePathTraceVariant("PathTraceCutout", m_PathTraceCutoutPass, m_PathTraceCutoutUnavailable))
 			return;
@@ -1091,7 +1094,8 @@ namespace Lux {
 				state->ResetCounter = resetCounter;
 			}
 			state->Presented.store(false, std::memory_order_release);
-			if (!scene->IsValid())
+			// Clouds are traced without any geometry; a bare sky is left to the raster frame.
+			if (!(clouds ? scene->HasTLAS() : scene->IsValid()))
 				return; // nothing to trace: leave the raster frame in scene colour
 
 			const bool stepRequested = paused && state->StepCounter != stepCounter;
@@ -1297,7 +1301,10 @@ namespace Lux {
 					else
 						activeTrace->SetInput("u_ReSTIRDirect", defaultDirect);
 					if (clouds) // the cloud renderer is recreated when the scene loses its last cloud and gains one again
+					{
 						clouds->Bind(pass);
+						pass->SetInput("CloudLayerData", clouds->GetLayerBuffer());
+					}
 					activeTrace->Prepare();
 					if (ser)
 						Renderer::RT_DispatchRays(*cb, *serPass, glm::uvec3(width, height, 1u), Buffer(&push, sizeof(push)));

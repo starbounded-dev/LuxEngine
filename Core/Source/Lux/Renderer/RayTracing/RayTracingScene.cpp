@@ -662,7 +662,7 @@ namespace Lux {
 
 		// Compaction swaps BLASes a few frames after their build; the TLAS then points at the new ones.
 		const bool compacted = !geometryChanged && ProcessCompaction(cb);
-		if (!sceneChanged && !compacted && (geometry.empty() || IsValid()))
+		if (!sceneChanged && !compacted && HasTLAS())
 		{
 			m_BuiltSnapshotID = snapshot.m_ContentID;
 			return m_Revision;
@@ -679,7 +679,10 @@ namespace Lux {
 			std::vector<nri::TopLevelInstance>().swap(m_TLASBuildInstances);
 			m_BuiltGeometryRevision = m_ObservedGeometryRevision;
 			m_BuiltSkinPoses.clear();
-			m_BuiltSnapshotID = snapshot.m_ContentID;
+			if (BuildTLAS(cb, instances, false, true, false, false, tuning))
+				m_BuiltSnapshotID = snapshot.m_ContentID;
+			else
+				ReleaseTLAS();
 			return ++m_Revision;
 		}
 
@@ -1241,7 +1244,7 @@ namespace Lux {
 			LUX_CORE_ERROR_TAG("Renderer", "[RT] Failed to upload TLAS instances");
 			return false;
 		}
-		if (!descriptorsChanged && !blasRefit && !particlesInvolved)
+		if (!descriptorsChanged && !blasRefit && !particlesInvolved && m_TLASBuilt)
 			return true;
 		if (particleCount > 0 && !WriteParticleInstances(cb, count))
 			return false;

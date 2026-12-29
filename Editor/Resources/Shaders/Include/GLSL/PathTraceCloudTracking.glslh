@@ -8,6 +8,7 @@
 // from CloudDensity.glslh, shared with the raster passes. Needs Rand() and g_InObject. Emission is not gathered: it is zero for clouds.
 
 #include <CloudDensity.glslh>
+#include <CloudLayer.glslh>
 
 // shortcut: a path through more than this many tentative collisions is cut off; raise it if very large dense clouds look cut
 const uint PT_CLOUD_MAX_STEPS = 4096u;
@@ -18,15 +19,42 @@ struct CloudCollision
 	float Anisotropy; // of the cloud that scattered
 };
 
-// The upper bound of extinction over [t, next): the sum over the boxes there. next is the first box edge after t.
+// The media are the placed clouds (boxes), then the sky's cloud layers (altitude shells).
+uint CloudMediumCount()
+{
+	return u_CloudData.Count.x + min(u_CloudLayers.Count.x, 3u);
+}
+
+VolumeMaterial CloudMediumMaterial(uint medium)
+{
+	if (medium < u_CloudData.Count.x)
+		return GetCloudMaterial(medium);
+	const GPUCloudLayer layer = u_CloudLayers.Layers[medium - u_CloudData.Count.x];
+	return VolumeMaterial(layer.ScatteringAnisotropy.rgb, layer.AbsorptionShadow.rgb, vec3(0.0), layer.ScatteringAnisotropy.w);
+}
+
+// shortcut: a ray that leaves a layer's shell and comes back (only below the horizon) sees the first stretch alone, and,
+// like the raster march, no more than eight thicknesses of it
+bool CloudMediumInterval(uint medium, vec3 o, vec3 d, float tMax, out float entry, out float exit)
+{
+	if (medium < u_CloudData.Count.x)
+		return CloudBoxInterval(medium, o, d, tMax, entry, exit);
+	const vec4 shape = u_CloudLayers.Layers[medium - u_CloudData.Count.x].Shape;
+	if (!CloudShellInterval(o, d, shape.x, shape.x + shape.y, tMax, entry, exit))
+		return false;
+	exit = min(exit, entry + shape.y * 8.0);
+	return exit > entry;
+}
+
+// The upper bound of extinction over [t, next): the sum over the media there. next is the first medium edge after t.
 float CloudMajorant(vec3 o, vec3 d, float tMax, float t, out float next)
 {
 	float majorant = 0.0;
 	next = tMax;
-	[[dont_unroll]] for (uint i = 0u; i < u_CloudData.Count.x; i++)
+	[[dont_unroll]] for (uint i = 0u; i < CloudMediumCount(); i++)
 	{
 		float entry, exit;
-		if (!CloudBoxInterval(i, o, d, tMax, entry, exit) || exit <= t)
+		if (!CloudMediumInterval(i, o, d, tMax, entry, exit) || exit <= t)
 			continue;
 		if (entry > t)
 		{
@@ -34,14 +62,24 @@ float CloudMajorant(vec3 o, vec3 d, float tMax, float t, out float next)
 			continue;
 		}
 		next = min(next, exit);
-		const VolumeMaterial material = GetCloudMaterial(i);
+		const VolumeMaterial material = CloudMediumMaterial(i);
 		const vec3 sigmaT = material.Scattering + material.Absorption;
 		majorant += max(sigmaT.r, max(sigmaT.g, sigmaT.b));
 	}
 	return majorant;
 }
 
-// Extinction and scattering at a point. One scattering cloud is picked in proportion to its share (xi in [0, 1)),
+float CloudMediumDensity(uint medium, vec3 p)
+{
+	if (medium >= u_CloudData.Count.x)
+		return SampleCloudLayerDensity(medium - u_CloudData.Count.x, p, true);
+	const vec3 local = (u_CloudData.Clouds[medium].WorldToLocal * vec4(p, 1.0)).xyz;
+	if (any(greaterThan(abs(local), u_CloudData.Clouds[medium].ExtentsSoftness.xyz)))
+		return 0.0;
+	return SampleCloudDensityLocal(medium, local);
+}
+
+// Extinction and scattering at a point. One scattering medium is picked in proportion to its share (xi in [0, 1)),
 // for its phase function; pickWeight is 1 / its probability, applied to pickedScattering.
 void CloudCoefficients(vec3 p, float xi, out vec3 sigmaT, out vec3 pickedScattering, out float anisotropy)
 {
@@ -49,15 +87,12 @@ void CloudCoefficients(vec3 p, float xi, out vec3 sigmaT, out vec3 pickedScatter
 	pickedScattering = vec3(0.0);
 	anisotropy = 0.0;
 	float total = 0.0;
-	[[dont_unroll]] for (uint i = 0u; i < u_CloudData.Count.x; i++)
+	[[dont_unroll]] for (uint i = 0u; i < CloudMediumCount(); i++)
 	{
-		const vec3 local = (u_CloudData.Clouds[i].WorldToLocal * vec4(p, 1.0)).xyz;
-		if (any(greaterThan(abs(local), u_CloudData.Clouds[i].ExtentsSoftness.xyz)))
-			continue;
-		const float density = SampleCloudDensity(i, p);
+		const float density = CloudMediumDensity(i, p);
 		if (density <= 0.0)
 			continue;
-		const VolumeMaterial material = GetCloudMaterial(i);
+		const VolumeMaterial material = CloudMediumMaterial(i);
 		sigmaT += density * (material.Scattering + material.Absorption);
 		const vec3 sigmaS = density * material.Scattering;
 		const float weight = dot(sigmaS, vec3(1.0 / 3.0));
