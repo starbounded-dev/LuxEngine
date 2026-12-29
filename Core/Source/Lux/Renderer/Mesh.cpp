@@ -842,10 +842,9 @@ namespace Lux
 		}
 		m_AttributeBuffer = VertexBuffer::Create(Buffer(attributes.data(), (uint32_t)(attributes.size() * sizeof(VertexAttributes))));
 		// Indices are relative to each submesh's BaseVertex, so most meshes fit 16 bits. Lossless; a project
-		// option read as the mesh loads. Ray tracing builds its own 32-bit buffer from the CPU indices.
-		const Ref<Project> project = Project::GetActive();
+		// option. Ray tracing builds its own 32-bit buffer from the CPU indices.
 		std::vector<uint16_t> compactIndices;
-		if (project && project->GetConfig().SceneRenderer.CompactMeshIndices && FitsIn16Bits(&renderIndices.data()->V1, renderIndices.size() * 3))
+		if (s_CompactIndices && FitsIn16Bits(&renderIndices.data()->V1, renderIndices.size() * 3))
 		{
 			compactIndices.reserve(renderIndices.size() * 3);
 			for (const Index& triangle : renderIndices)

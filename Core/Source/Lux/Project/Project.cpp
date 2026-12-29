@@ -9,6 +9,7 @@
 #include "Lux/Audio/AudioEngine.h"
 #include "Lux/Scripting/ScriptEngine.h"
 #include "Lux/Core/Input.h"
+#include "Lux/Renderer/Mesh.h"
 
 namespace Lux
 {
@@ -58,6 +59,7 @@ namespace Lux
 
 	void Project::SetActive(Ref<Project> project)
 	{
+		MeshSource::SetCompactIndices(project && project->GetConfig().SceneRenderer.CompactMeshIndices); // before any mesh loads
 		if (s_AssetManager)
 		{
 			s_AssetManager->Shutdown();
@@ -114,6 +116,7 @@ namespace Lux
 
 	void Project::SetActiveRuntime(Ref<Project> project, Ref<AssetPack> assetPack)
 	{
+		MeshSource::SetCompactIndices(project && project->GetConfig().SceneRenderer.CompactMeshIndices); // before any mesh loads
 		if (s_AssetManager)
 		{
 			s_AssetManager->Shutdown();

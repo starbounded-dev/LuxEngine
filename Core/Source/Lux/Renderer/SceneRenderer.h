@@ -2751,6 +2751,8 @@ namespace Lux {
 		ShadowCullCameraState m_ShadowCullCameraState;
 		bool m_ShadowCullCameraStateValid = false;
 		glm::vec3 m_SpotShadowLODPosition{ 0.0f };
+		glm::vec3 m_ShadowDrawDistancePosition{ 0.0f };
+		bool m_ShadowCastersHaveDrawDistance = false; // some static group caster has its own
 		std::vector<glm::vec4> m_ScratchShadowCullPlanes;
 		std::vector<GPUSceneInstanceData>    m_TransientGPUSceneInstances;
 		std::vector<GPUMaterialData>         m_TransientGPUMaterials;

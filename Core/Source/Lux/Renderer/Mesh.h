@@ -283,6 +283,8 @@ namespace Lux {
 
 		// Meshlet data for the mesh-shader path. Built by BuildRenderGeometry when
 		// meshlet building is enabled (set once at startup from GPU support).
+		// The project's 16-bit index option: set on the main thread, read by asset loader threads.
+		static void SetCompactIndices(bool compact) { s_CompactIndices = compact; }
 		static void SetBuildMeshlets(bool build) { s_BuildMeshlets = build; }
 		bool HasMeshlets() const { return static_cast<bool>(m_MeshletBuffer); }
 		// Render-thread only: the set of the meshlet SSBOs (set 0 of the meshlet shader), created on
@@ -378,6 +380,7 @@ namespace Lux {
 		std::vector<std::pair<const nri::PipelineLayout*, Ref<DescriptorSetGroup>>> m_MeshletSets;
 
 		inline static bool s_BuildMeshlets = false;
+		inline static std::atomic<bool> s_CompactIndices = false;
 
 		// A player that can trace rays retains the packed render vertices for BLAS inputs.
 		// Other players keep only positions for physics and acoustic queries.

@@ -1407,6 +1407,7 @@ namespace Lux {
 		settings.MeshLODDistanceScale = m_Options.MeshLODDistanceScale;
 		settings.MaxDrawDistance = m_Options.MaxDrawDistance;
 		settings.CompactMeshIndices = m_Options.CompactMeshIndices;
+		MeshSource::SetCompactIndices(m_Options.CompactMeshIndices);
 		settings.EnableVariableRateShading = m_Options.EnableVariableRateShading;
 		settings.EnableMeshShaders = m_Options.EnableMeshShaders;
 		settings.EnableAsyncCompute = m_Options.EnableAsyncCompute;
@@ -6984,6 +6985,7 @@ namespace Lux {
 		if (!m_CullGroupsFrozen)
 		{
 			ClearCullGroups();
+			m_ShadowCastersHaveDrawDistance = false;
 			m_CullGroupsValid = m_UseGPUCullGroups;
 		}
 		m_CullGroupsScene = renderScene.Raw();
@@ -7872,6 +7874,7 @@ namespace Lux {
 				}
 				if (castsShadows && staticCaster)
 				{
+					m_ShadowCastersHaveDrawDistance |= gpuSceneInstance->ObjectData.w != 0;
 					if (renderProxy->PrimitiveID >= m_ShadowCullGroupPrimitives.size())
 						m_ShadowCullGroupPrimitives.resize((size_t)renderProxy->PrimitiveID + 1, 0);
 					m_ShadowCullGroupPrimitives[renderProxy->PrimitiveID] = 1;
@@ -8823,6 +8826,13 @@ namespace Lux {
 			m_ShadowCullCameraState = cameraState;
 			m_ShadowCullCameraStateValid = true;
 		}
+		// A draw distance adds and removes casters as the camera moves: the cached maps follow in steps.
+		constexpr float shadowDrawDistanceStep = 2.0f;
+		if (m_UseGPUCullGroups && (m_Options.MaxDrawDistance > 0.0f || m_ShadowCastersHaveDrawDistance)
+			&& glm::distance(m_SceneData.CameraPosition, m_ShadowDrawDistancePosition) > shadowDrawDistanceStep)
+			groupStaticShadowCastersChanged = true;
+		if (groupStaticShadowCastersChanged)
+			m_ShadowDrawDistancePosition = m_SceneData.CameraPosition;
 		// The spot atlas has no margin to leave: its casters' LODs follow the camera in steps.
 		constexpr float spotShadowLODDistance = 2.0f;
 		const bool spotShadowLODsStale = m_UseGPUCullGroups && m_SpotShadowCount > 0
