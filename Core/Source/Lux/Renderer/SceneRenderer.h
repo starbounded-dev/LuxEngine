@@ -420,6 +420,7 @@ namespace Lux {
 		bool  EnableGPUDrivenRendering = true;
 		bool  EnableMeshLODs = true;
 		float MeshLODDistanceScale = 1.0f;
+		bool SkinnedMeshLODs = false; // LODs for rigged meshes too; applies to meshes loaded after
 		bool CompactMeshIndices = false; // 16-bit index buffers where a mesh fits; applies to meshes loaded after
 		float MaxDrawDistance = 0.0f; // static meshes further than this from the camera are not drawn; 0 = unlimited
 		bool  EnableVariableRateShading = true;

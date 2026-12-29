@@ -480,6 +480,7 @@ namespace Lux {
 					options.MaxDrawDistance = std::max(options.MaxDrawDistance, 0.0f);
 					projectSettingsChanged = true;
 				}
+				projectSettingsChanged |= toggle("Skinned Mesh LODs", options.SkinnedMeshLODs, "Generate LODs for rigged meshes too. Applies to meshes loaded afterwards: reload the project.");
 				projectSettingsChanged |= toggle("16-bit Mesh Indices", options.CompactMeshIndices, "Halves index memory for meshes whose submeshes have at most 65536 vertices. Lossless. Applies to meshes loaded afterwards: reload the project. Those meshes are left out of Merged Draws.");
 				projectSettingsChanged |= toggle("Merged Draws", options.EnableMergedDraws, "Draw different meshes with one multi-draw: their geometry is copied into a shared pool (more video memory). Pays off with many distinct meshes.");
 				projectSettingsChanged |= toggle("GPU Animated Culling", options.EnableGPUAnimatedCulling, "The GPU tests which animated meshes are visible and skins only those. Pays off with large crowds. Off while ray tracing is on.");
