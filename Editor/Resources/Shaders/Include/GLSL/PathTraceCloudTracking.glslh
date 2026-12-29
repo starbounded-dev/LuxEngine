@@ -44,7 +44,7 @@ bool CloudMediumInterval(uint medium, vec3 o, vec3 d, float tMax, out float entr
 	const GPUCloudLayer layer = u_CloudLayers.Layers[medium - u_CloudData.Count.x];
 	const vec4 shape = layer.Shape;
 	// Only up to where the layer has any density, so tracking does not walk the empty top of the band.
-	if (!CloudShellInterval(o, d, shape.x, shape.x + shape.y * CloudLayerTop(layer), min(tMax, CloudLayerRange), entry, exit))
+	if (!CloudShellInterval(o, d, shape.x, shape.x + shape.y * CloudLayerTop(layer), min(tMax, u_CloudLayers.View.z), entry, exit))
 		return false;
 	exit = min(exit, entry + shape.y * 8.0);
 	return exit > entry;

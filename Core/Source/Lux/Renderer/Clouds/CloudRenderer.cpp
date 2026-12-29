@@ -87,7 +87,7 @@ namespace Lux {
 	}
 
 	void CloudRenderer::Update(Ref<RenderCommandBuffer> commandBuffer, const std::vector<SceneRendererCloud>& clouds, const CloudLayerSettings& layers, float windTime,
-		const glm::vec3& sunDirection, uint32_t lightVolumeSize)
+		const glm::vec3& sunDirection, uint32_t lightVolumeSize, const glm::vec4& view)
 	{
 		if (!m_Valid)
 			return;
@@ -98,7 +98,7 @@ namespace Lux {
 			ImageSpecification spec;
 			spec.DebugName = "CloudLightVolume";
 			spec.Dimension = TextureDimension::Texture3D;
-			spec.Format = ImageFormat::RED32F;
+			spec.Format = ImageFormat::RED16F; // optical depth: half precision is plenty
 			spec.Usage = ImageUsage::Storage;
 			spec.Width = spec.Height = size;
 			spec.Depth = size * MaxClouds;
@@ -222,8 +222,10 @@ namespace Lux {
 		m_SignatureData.insert(m_SignatureData.end(), ellipsoidBytes, ellipsoidBytes + ellipsoids.size() * sizeof(GPUCloudEllipsoid));
 
 		// A dispatch with a pipeline still compiling is skipped, so wait for it or the noise stays empty.
-		const GPUCloudLayers packedLayers = PackCloudLayers(layers, windTime);
-		const GPUCloudLayers stillLayers = PackCloudLayers(layers, 0.0f);
+		GPUCloudLayers packedLayers = PackCloudLayers(layers, windTime);
+		GPUCloudLayers stillLayers = PackCloudLayers(layers, 0.0f);
+		packedLayers.View = view;
+		stillLayers.View = { 0.0f, 0.0f, view.z, view.w }; // the camera restarts the accumulation by itself
 		const auto* layerBytes = reinterpret_cast<const uint8_t*>(&stillLayers);
 		m_SignatureData.insert(m_SignatureData.end(), layerBytes, layerBytes + sizeof(stillLayers));
 		const auto* publishBytes = reinterpret_cast<const uint8_t*>(&m_FluidPublishes);

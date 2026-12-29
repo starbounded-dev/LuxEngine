@@ -166,6 +166,8 @@ namespace Lux {
 		bool PathTracePreview = true;
 		uint32_t PathTracePreviewScatters = 8;
 
+		float DrawDistance = 60000.0f;  // metres; clouds fade out here (placed clouds: raster only)
+		float DetailDistance = 20000.0f; // metres; past it clouds drop their finest noise and take longer strides
 		float MinStep = 5.0f;           // metres
 		float MaxStep = 40.0f;          // metres
 		float FarStepScale = 0.002f;    // extra step length per metre of distance

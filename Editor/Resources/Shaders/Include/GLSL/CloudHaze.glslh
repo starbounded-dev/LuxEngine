@@ -6,7 +6,6 @@
 #define LUX_CLOUD_HAZE
 
 const float CloudHazeDistance = 45000.0; // metres
-const float CloudLayerRange = 60000.0;   // a ray sees no sky layer farther than this
 
 // The share of the sky that stands in front of something this far away.
 float CloudHaze(float distance)

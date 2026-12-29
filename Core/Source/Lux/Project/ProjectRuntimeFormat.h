@@ -39,7 +39,8 @@ namespace Lux
 			// 38: custom render scale and upscale sharpness close the scene-renderer block (36: simulation thread, 37: input actions)
 			// 39: the asset streaming budget closes the file
 			// 40: the cloud quality values close the scene-renderer block
-			uint32_t Version = 40;
+			// 41: the cloud draw and detail distances follow them
+			uint32_t Version = 41;
 		};
 
 		struct Audio

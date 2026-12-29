@@ -34,6 +34,7 @@ namespace Lux {
 			case ImageFormat::RED16UI:              return nri::Format::R16_UINT;
 			case ImageFormat::RED32UI:              return nri::Format::R32_UINT;
 			case ImageFormat::RG32UI:               return nri::Format::RG32_UINT;
+			case ImageFormat::RED16F:               return nri::Format::R16_SFLOAT;
 			case ImageFormat::RED32F:               return nri::Format::R32_SFLOAT;
 			case ImageFormat::RG8:                  return nri::Format::RG8_UNORM;
 			case ImageFormat::RG16F:                return nri::Format::RG16_SFLOAT;

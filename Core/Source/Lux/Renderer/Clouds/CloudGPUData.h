@@ -46,9 +46,10 @@ namespace Lux {
 	{
 		glm::uvec4 Count{ 0u };
 		glm::vec4 Weather{ 20000.0f, 0.0f, 0.0f, 0.0f };
+		glm::vec4 View{ 0.0f, 0.0f, 60000.0f, 20000.0f }; // camera x and z, draw distance, detail distance (metres)
 		GPUCloudLayer Layers[3]{};
 	};
-	static_assert(sizeof(GPUCloudLayers) == 320);
+	static_assert(sizeof(GPUCloudLayers) == 336);
 
 	// Only enabled layers are packed, lowest first: the march composites them in that order.
 	inline GPUCloudLayers PackCloudLayers(const CloudLayerSettings& settings, float windTime)

@@ -13,11 +13,11 @@ layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
 
 layout(r8, set = 1, binding = 257) uniform writeonly image3D o_CloudShapeVolume;
 
-// Seven grids of N^3 vec4, one after another. Velocity: xyz m/s, w warmth (K above the surrounding air at
+// Seven grids of N^3 half-float vec4 (packed in uvec2), one after another. Velocity: xyz m/s, w warmth (K above the surrounding air at
 // that height). Water: x vapour, y condensed (both as a share of saturation at the cloud base).
 layout(std430, set = 1, binding = 259) buffer CloudFluidState
 {
-	vec4 Cells[];
+	uvec2 Cells[];
 } u_Fluid;
 
 layout(push_constant) uniform CloudFluidSettings
@@ -56,8 +56,12 @@ uint Index(uint slot, ivec3 cell)
 	return slot * uint(n * n * n) + uint(cell.x + n * (cell.y + n * cell.z));
 }
 
-vec4 Load(uint slot, ivec3 cell) { return u_Fluid.Cells[Index(slot, cell)]; }
-void Store(uint slot, ivec3 cell, vec4 value) { u_Fluid.Cells[Index(slot, cell)] = value; }
+vec4 Load(uint slot, ivec3 cell)
+{
+	const uvec2 packed = u_Fluid.Cells[Index(slot, cell)];
+	return vec4(unpackHalf2x16(packed.x), unpackHalf2x16(packed.y));
+}
+void Store(uint slot, ivec3 cell, vec4 value) { u_Fluid.Cells[Index(slot, cell)] = uvec2(packHalf2x16(value.xy), packHalf2x16(value.zw)); }
 
 uint VelocitySlot(bool next) { return (u_Sim.Target.w ^ (next ? 1u : 0u)) * 2u; }
 uint WaterSlot(bool next) { return VelocitySlot(next) + 1u; }

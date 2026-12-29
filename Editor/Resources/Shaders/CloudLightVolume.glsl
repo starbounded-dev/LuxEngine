@@ -8,7 +8,7 @@ layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
 
 #include <CloudDensity.glslh>
 
-layout(r32f, set = 1, binding = 251) uniform writeonly image3D o_CloudLightVolume;
+layout(r16f, set = 1, binding = 251) uniform writeonly image3D o_CloudLightVolume;
 
 layout(push_constant) uniform CloudLightSettings
 {

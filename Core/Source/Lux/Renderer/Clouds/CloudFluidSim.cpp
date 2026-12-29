@@ -39,7 +39,7 @@ namespace Lux {
 				return;
 			StorageBufferSpecification bufferSpec;
 			bufferSpec.DebugName = "CloudFluidState";
-			m_State = StorageBuffer::Create(GridCount * GridSize * GridSize * GridSize * sizeof(glm::vec4), bufferSpec);
+			m_State = StorageBuffer::Create(GridCount * GridSize * GridSize * GridSize * sizeof(glm::uvec2), bufferSpec); // half-float vec4
 
 			ComputePassSpecification passSpec;
 			passSpec.DebugName = "CloudFluid";

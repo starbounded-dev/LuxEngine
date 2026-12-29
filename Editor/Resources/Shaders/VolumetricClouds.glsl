@@ -48,12 +48,13 @@ vec4 MarchCloudLayers(vec3 origin, vec3 direction, float sceneDistance, float ji
 		const GPUCloudLayer layer = u_CloudLayers.Layers[i];
 		float entry, exit;
 		if (!CloudShellInterval(origin, direction, layer.Shape.x, layer.Shape.x + layer.Shape.y,
-			min(sceneDistance, CloudLayerRange), entry, exit))
+			min(sceneDistance, u_CloudLayers.View.z), entry, exit))
 			continue;
 		// Grazing rays cross far more band than they can resolve; the haze covers what is cut.
 		exit = min(exit, entry + layer.Shape.y * 8.0);
 
-		const float baseStep = max((exit - entry) / 40.0, layer.Shape.y / 24.0);
+		// Longer strides for a layer first met beyond the detail distance.
+		const float baseStep = max((exit - entry) / 40.0, layer.Shape.y / 24.0) * (1.0 + clamp(entry / u_CloudLayers.View.w - 1.0, 0.0, 1.0));
 		const float scattering = dot(layer.ScatteringAnisotropy.rgb, vec3(1.0 / 3.0));
 		const float extinction = scattering + dot(layer.AbsorptionShadow.rgb, vec3(1.0 / 3.0));
 		if (extinction <= 0.0)
@@ -161,7 +162,7 @@ void main()
 	for (uint cloudIndex = 0u; cloudIndex < min(u_CloudData.Count.x, MaxCloudCount); cloudIndex++)
 	{
 		float entry, exit;
-		if (!CloudBoxInterval(cloudIndex, origin, direction, sceneDistance, entry, exit))
+		if (!CloudBoxInterval(cloudIndex, origin, direction, min(sceneDistance, u_CloudLayers.View.z), entry, exit))
 			continue;
 		uint i = boxCount++;
 		for (; i > 0u && entries[i - 1u] > entry; i--)
@@ -239,7 +240,10 @@ void main()
 				const float shape = CloudShapeAt(cloudIndex, local);
 				if (shape <= 0.0)
 					continue;
-				const float density = CloudErode(cloudIndex, shape, local);
+				// Placed clouds fade out at the draw distance and lose the erosion noise past the detail distance.
+				const float fade = 1.0 - smoothstep(0.85 * u_CloudLayers.View.z, u_CloudLayers.View.z, sampleT);
+				const float density = fade * (sampleT < u_CloudLayers.View.w ? CloudErode(cloudIndex, shape, local)
+					: clamp(shape - u_CloudData.Clouds[cloudIndex].AbsorptionErosion.w * (1.0 - CloudNoiseMean), 0.0, 1.0));
 				if (density <= 0.0)
 					continue;
 				const vec4 scatteringG = u_CloudData.Clouds[cloudIndex].ScatteringAnisotropy;

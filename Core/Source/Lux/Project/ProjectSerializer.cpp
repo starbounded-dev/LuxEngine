@@ -243,6 +243,8 @@ namespace Lux
 			out << Yaml::Key << "CloudOctaves" << Yaml::Value << settings.CloudOctaves;
 			out << Yaml::Key << "CloudLightVolumeSize" << Yaml::Value << settings.CloudLightVolumeSize;
 			out << Yaml::Key << "CloudPathTraceMaxScatters" << Yaml::Value << settings.CloudPathTraceMaxScatters;
+			out << Yaml::Key << "CloudDrawDistance" << Yaml::Value << settings.CloudDrawDistance;
+			out << Yaml::Key << "CloudDetailDistance" << Yaml::Value << settings.CloudDetailDistance;
 			out << Yaml::Key << "MergedDraws" << Yaml::Value << settings.EnableMergedDraws;
 			out << Yaml::Key << "GPUAnimatedCulling" << Yaml::Value << settings.EnableGPUAnimatedCulling;
 			out << Yaml::Key << "GPUPicking" << Yaml::Value << settings.EnableGPUPicking;
@@ -366,6 +368,8 @@ namespace Lux
 				settings.CloudOctaves = rendering["CloudOctaves"].as<uint32_t>(settings.CloudOctaves);
 				settings.CloudLightVolumeSize = rendering["CloudLightVolumeSize"].as<uint32_t>(settings.CloudLightVolumeSize);
 				settings.CloudPathTraceMaxScatters = rendering["CloudPathTraceMaxScatters"].as<uint32_t>(settings.CloudPathTraceMaxScatters);
+				settings.CloudDrawDistance = rendering["CloudDrawDistance"].as<float>(settings.CloudDrawDistance);
+				settings.CloudDetailDistance = rendering["CloudDetailDistance"].as<float>(settings.CloudDetailDistance);
 				settings.EnableMergedDraws = rendering["MergedDraws"].as<bool>(settings.EnableMergedDraws);
 				settings.EnableGPUAnimatedCulling = rendering["GPUAnimatedCulling"].as<bool>(settings.EnableGPUAnimatedCulling);
 				settings.EnableGPUPicking = rendering["GPUPicking"].as<bool>(settings.EnableGPUPicking);
@@ -559,6 +563,8 @@ namespace Lux
 			serializer.WriteRaw(settings.CloudOctaves);
 			serializer.WriteRaw(settings.CloudLightVolumeSize);
 			serializer.WriteRaw(settings.CloudPathTraceMaxScatters);
+			serializer.WriteRaw(settings.CloudDrawDistance);
+			serializer.WriteRaw(settings.CloudDetailDistance);
 		}
 
 		void ReadSceneRendererRuntimeSettings(FileStreamReader& stream, ProjectSceneRendererSettings& settings, uint32_t version)
@@ -744,6 +750,11 @@ namespace Lux
 				stream.ReadRaw(settings.CloudOctaves);
 				stream.ReadRaw(settings.CloudLightVolumeSize);
 				stream.ReadRaw(settings.CloudPathTraceMaxScatters);
+			}
+			if (version >= 41)
+			{
+				stream.ReadRaw(settings.CloudDrawDistance);
+				stream.ReadRaw(settings.CloudDetailDistance);
 			}
 
 			if (version >= 7)

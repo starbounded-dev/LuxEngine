@@ -1207,13 +1207,16 @@ namespace Lux {
 			return;
 
 		// Low, Medium, High, Ultra, Cinematic.
-		struct Tier { uint32_t Steps, Octaves, LightVolume, PathScatters; };
-		constexpr Tier tiers[] = { { 32, 2, 12, 16 }, { 48, 3, 16, 32 }, { 64, 4, 20, 64 }, { 96, 4, 32, 128 }, { 128, 4, 48, 512 } };
+		struct Tier { uint32_t Steps, Octaves, LightVolume, PathScatters; float DrawDistance, DetailDistance; };
+		constexpr Tier tiers[] = { { 32, 2, 12, 16, 30000.0f, 8000.0f }, { 48, 3, 16, 32, 45000.0f, 12000.0f }, { 64, 4, 20, 64, 60000.0f, 20000.0f },
+			{ 96, 4, 32, 128, 60000.0f, 35000.0f }, { 128, 4, 48, 512, 100000.0f, 100000.0f } };
 		const Tier& tier = tiers[std::min(static_cast<uint32_t>(level), 4u)];
 		m_Options.Clouds.MaxSteps = tier.Steps;
 		m_Options.Clouds.Octaves = tier.Octaves;
 		m_Options.Clouds.LightVolumeSize = tier.LightVolume;
 		m_Options.Clouds.PathTraceMaxScatters = tier.PathScatters;
+		m_Options.Clouds.DrawDistance = tier.DrawDistance;
+		m_Options.Clouds.DetailDistance = tier.DetailDistance;
 	}
 
 	void SceneRenderer::SetCategoryQuality(QualityCategory category, QualityPreset level)
@@ -1306,6 +1309,8 @@ namespace Lux {
 		m_Options.Clouds.Octaves = std::clamp(settings.CloudOctaves, 1u, 4u);
 		m_Options.Clouds.LightVolumeSize = std::clamp(settings.CloudLightVolumeSize, 8u, 64u);
 		m_Options.Clouds.PathTraceMaxScatters = std::clamp(settings.CloudPathTraceMaxScatters, 1u, 1024u);
+		m_Options.Clouds.DrawDistance = std::clamp(settings.CloudDrawDistance, 1000.0f, 200000.0f);
+		m_Options.Clouds.DetailDistance = std::clamp(settings.CloudDetailDistance, 100.0f, 200000.0f);
 		m_Options.EnableOcclusionCulling = settings.EnableOcclusionCulling;
 		m_Options.OcclusionDepthBias = std::clamp(settings.OcclusionDepthBias, 0.0f, 0.1f);
 		m_Options.OcclusionBoundsScale = std::clamp(settings.OcclusionBoundsScale, 1.0f, 2.0f);
@@ -1422,6 +1427,8 @@ namespace Lux {
 		settings.CloudMaxSteps = m_Options.Clouds.MaxSteps;
 		settings.CloudOctaves = m_Options.Clouds.Octaves;
 		settings.CloudLightVolumeSize = m_Options.Clouds.LightVolumeSize;
+		settings.CloudDrawDistance = m_Options.Clouds.DrawDistance;
+		settings.CloudDetailDistance = m_Options.Clouds.DetailDistance;
 		settings.CloudPathTraceMaxScatters = m_Options.Clouds.PathTraceMaxScatters;
 		settings.EnableOcclusionCulling = m_Options.EnableOcclusionCulling;
 		settings.OcclusionDepthBias = m_Options.OcclusionDepthBias;
@@ -12509,9 +12516,11 @@ namespace Lux {
 		}
 		if (!m_CloudRenderer)
 			m_CloudRenderer = Ref<CloudRenderer>::Create();
+		const glm::vec3 cameraPosition = glm::vec3(glm::inverse(m_SceneData.SceneCamera.ViewMatrix)[3]);
 		const bool frozen = m_Options.EnablePathTracer && RHIDevice::SupportsRayQuery() && !m_Options.Clouds.PathTraceWind;
 		m_CloudRenderer->Update(m_CommandBuffer, m_Clouds, m_CloudLayer, frozen ? 0.0f : m_RendererDataUB.Time,
-			m_SceneData.SceneLightEnvironment.DirectionalLights[0].Direction, m_Options.Clouds.LightVolumeSize);
+			m_SceneData.SceneLightEnvironment.DirectionalLights[0].Direction, m_Options.Clouds.LightVolumeSize,
+			{ cameraPosition.x, cameraPosition.z, std::max(m_Options.Clouds.DrawDistance, 1000.0f), std::max(m_Options.Clouds.DetailDistance, 100.0f) });
 		BindTransparentCloudShadows(m_CloudRenderer->IsValid() ? m_CloudRenderer.Raw() : nullptr);
 	}
 

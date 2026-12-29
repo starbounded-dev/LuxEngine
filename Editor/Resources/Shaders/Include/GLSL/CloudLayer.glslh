@@ -19,6 +19,7 @@ layout(std430, set = 1, binding = 256) readonly buffer CloudLayerData
 {
 	uvec4 Count; // x: enabled layers, lowest first
 	vec4 Weather; // x: metres per tile of the coverage pattern, y: its offset (from the seed)
+	vec4 View;    // camera x and z, draw distance, detail distance (metres)
 	GPUCloudLayer Layers[3];
 } u_CloudLayers;
 
@@ -72,6 +73,9 @@ float CloudLayerTop(GPUCloudLayer layer)
 	return mix(0.45, 1.0, layer.Noise.w);
 }
 
+// A rotation by 37 degrees, so a second lookup of the noise does not tile along the same axes as the first.
+const mat2 CloudTurn = mat2(0.7986, 0.6018, -0.6018, 0.7986);
+
 // Density 0..1 of one layer at a world position. detail is false for the cheap lookups.
 float SampleCloudLayerDensity(uint layerIndex, vec3 worldPosition, bool detail)
 {
@@ -80,27 +84,61 @@ float SampleCloudLayerDensity(uint layerIndex, vec3 worldPosition, bool detail)
 	if (height <= 0.0 || height >= 1.0)
 		return 0.0;
 
+	// Distance from the camera: layers fade out at the draw distance and lose their fine noise past the detail
+	// distance. Every pass and the path tracer sample through here, so they agree.
+	const float range = u_CloudLayers.View.z;
+	const float away = distance(worldPosition.xz, u_CloudLayers.View.xy);
+	const float fade = 1.0 - smoothstep(0.85 * range, range, away);
+	if (fade <= 0.0)
+		return 0.0;
+
 	vec3 p = worldPosition + layer.WindOffsetStretch.xyz;
 	const float along = dot(p.xz, layer.StreakAxis.xy);
 	p.xz += layer.StreakAxis.xy * along * (1.0 / layer.WindOffsetStretch.w - 1.0);
 
-	// Weather: a slow, horizontal pattern that varies the coverage. The noise volume doubles as its texture.
-	const float weather = textureLod(sampler3D(u_CloudNoise, r_RepeatSampler),
-		vec3(p.xz / u_CloudLayers.Weather.x + u_CloudLayers.Weather.y, 0.37 + 0.21 * float(layerIndex)), 0.0).r;
-	const float coverage = mix(layer.Shape.z, layer.Shape.w, smoothstep(0.3, 0.7, weather));
+	// The noise volume tiles every few kilometres, so one lookup of it draws the same clouds in a grid. Every
+	// further lookup is turned and scaled by an odd amount so the tiles never line up, and each layer has its own
+	// place in the pattern.
+	const float seed = u_CloudLayers.Weather.y + 1.618034 * float(layerIndex);
+	const float slice = 0.37 + 0.21 * float(layerIndex);
+
+	// Weather: two slow, horizontal patterns that vary the coverage. The noise volume doubles as their texture.
+	const vec2 ground = p.xz / u_CloudLayers.Weather.x;
+	const float weather1 = textureLod(sampler3D(u_CloudNoise, r_RepeatSampler), vec3(ground + seed, slice), 0.0).r;
+	const float weather2 = textureLod(sampler3D(u_CloudNoise, r_RepeatSampler), vec3(CloudTurn * ground * 0.2871 - seed, slice + 0.43), 0.0).r;
+	const float weather = 0.5 * (weather1 + weather2);
+	const float coverage = mix(layer.Shape.z, layer.Shape.w, smoothstep(0.34, 0.66, weather));
 	if (coverage <= 0.0)
 		return 0.0;
 
-	const float top = CloudLayerTop(layer);
+	// Some patches grow taller than others. Never above CloudLayerTop, which bounds the path tracer's search.
+	const float top = CloudLayerTop(layer) * mix(0.6, 1.0, smoothstep(0.35, 0.65, weather2));
 	const float profile = smoothstep(0.0, 0.08, height) * (1.0 - smoothstep(top * 0.4, top, height));
 
-	const float base = textureLod(sampler3D(u_CloudNoise, r_RepeatSampler), p / layer.Noise.x, 0.0).r;
 	// The noise is broad around one half: this keeps coverage close to the share of sky that is cloud.
-	float density = CloudRemap(base * profile, mix(0.95, 0.15, coverage));
+	// Where even the fullest shape stays under it there is no cloud, and the remaining lookups are skipped.
+	const float threshold = mix(0.95, 0.15, coverage);
+	if (profile <= threshold)
+		return 0.0;
+
+	// The shape: the clouds themselves, pushed around by the weather patterns, plus a turned lookup 2.7 times as
+	// large that makes some of them bigger and merges others. The mix keeps the noise's spread around one half.
+	p.xz += (vec2(weather1, weather2) - 0.5) * layer.Noise.x * 0.7;
+	const float billows = textureLod(sampler3D(u_CloudNoise, r_RepeatSampler), p / layer.Noise.x, 0.0).r;
+	if (clamp(0.5 + (billows - 0.5 + 0.4) * 0.8, 0.0, 1.0) * profile <= threshold)
+		return 0.0;
+	const vec3 turned = vec3(CloudTurn * p.xz / (layer.Noise.x * 2.718), p.y / (layer.Noise.x * 2.718)).xzy;
+	const float larger = textureLod(sampler3D(u_CloudNoise, r_RepeatSampler), turned + seed, 0.0).r;
+	const float base = clamp(0.5 + (billows - 0.5 + 0.8 * (larger - 0.5)) * 0.8, 0.0, 1.0);
+	float density = CloudRemap(base * profile, threshold);
 	if (density <= 0.0 || !detail)
-		return density;
-	const float fine = textureLod(sampler3D(u_CloudNoise, r_RepeatSampler), p / layer.Noise.y, 0.0).r;
-	return CloudRemap(density, (1.0 - fine) * layer.Noise.z);
+		return density * fade;
+	// Far away the fine noise is smaller than a pixel: its average stands in, without the texture read.
+	const float coarse = smoothstep(0.75 * u_CloudLayers.View.w, u_CloudLayers.View.w, away);
+	float fine = 0.5;
+	if (coarse < 1.0)
+		fine = mix(textureLod(sampler3D(u_CloudNoise, r_RepeatSampler), p / layer.Noise.y, 0.0).r, 0.5, coarse);
+	return CloudRemap(density, (1.0 - fine) * layer.Noise.z) * fade;
 }
 
 // Optical depth toward the sun: a few samples at growing distances.
@@ -112,7 +150,14 @@ float CloudLayerSunDepth(uint layerIndex, vec3 position, vec3 sunDirection)
 	float travelled = 0.0;
 	// A low sun crosses much more of the layer, so the samples reach farther (fitted to the path tracer).
 	float stepLength = layer.Shape.y * 0.04 * clamp(0.5 / max(sunDirection.y, 0.01), 1.0, 4.0);
-	for (int i = 0; i < 5; i++)
+	// Far clouds get three longer samples instead of five.
+	int samples = 5;
+	if (distance(position.xz, u_CloudLayers.View.xy) > u_CloudLayers.View.w)
+	{
+		samples = 3;
+		stepLength *= 31.0 / 7.0; // the same reach
+	}
+	for (int i = 0; i < samples; i++)
 	{
 		const float sampleT = travelled + 0.5 * stepLength;
 		depth += SampleCloudLayerDensity(layerIndex, position + sunDirection * sampleT, false) * stepLength;

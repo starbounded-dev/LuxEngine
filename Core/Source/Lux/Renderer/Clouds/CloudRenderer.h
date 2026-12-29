@@ -27,7 +27,7 @@ namespace Lux {
 		// Main thread, once per frame before any pass that reads the data. windTime is seconds of wind drift;
 		// sunDirection points toward the sun. Rebuilds the light volumes whose inputs changed, this frame.
 		void Update(Ref<RenderCommandBuffer> commandBuffer, const std::vector<SceneRendererCloud>& clouds, const CloudLayerSettings& layers, float windTime,
-			const glm::vec3& sunDirection, uint32_t lightVolumeSize);
+			const glm::vec3& sunDirection, uint32_t lightVolumeSize, const glm::vec4& view);
 
 		// CloudDensity.glslh's CloudData.
 		const Ref<StorageBufferSet>& GetCloudBuffer() const { return m_CloudBuffer; }
