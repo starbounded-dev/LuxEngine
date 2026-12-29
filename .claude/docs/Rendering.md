@@ -279,8 +279,9 @@ only while the frame has a placed cloud or an enabled environment layer; with ne
 Placed clouds are ellipsoid unions baked into a 64³-per-cloud shape atlas (`CloudShapeBake.glsl`, rebuilt only when
 the shape changes) and eroded by a tiling 64³ noise volume (`CloudDensity.glslh`). The environment layers are up to
 three procedural bands over a curved ground (`CloudLayer.glslh`), lit by a short march toward the sun and hazed into
-the sky by distance. The layers break up the tiling noise with turned, oddly scaled lookups (two weather
-patterns, a domain warp and a larger shape lookup), seeded per layer. Two quality settings bound the work by horizontal
+the sky by distance. The layers break up the tiling noise without changing the clouds' shape: two weather
+patterns for coverage, a gentle shift by the coarse one (the fine one distorts outlines), and kilometre-wide regions
+that read the shape noise turned, seeded per layer. Two quality settings bound the work by horizontal
 distance from the camera: the draw distance fades clouds out, and past the detail distance the fine noise is replaced by
 its mean and the sun march takes three samples instead of five. `VolumeMaterial.glslh` holds the medium. Passes: light volume (optical depth to the sun, per
 cloud), "Cloud Shadows" (ground mask read by deferred lighting, transparent surfaces look it up per
@@ -291,7 +292,7 @@ with buoyancy and condensation, a few steps per frame after an edit, then frozen
 environment clouds are on, the composite also hazes opaque surfaces toward the sky by distance (fixed 45 km). The light volume is R16F and the fluid state half floats.
 Set 1 bindings 240-258 are theirs.
 For reflections and bounce light ("Clouds in Reflections", on by default) the "Cloud Sky Map" pass runs the march
-shader over a 256x128 latitude-longitude map from the camera every 8th frame (`CloudSkyMap.glslh`, set 1 binding 262,
+shader over a 1024x512 latitude-longitude map from the camera, one eighth of the rows each frame, read with a cubic B-spline (`CloudSkyMap.glslh`, set 1 binding 262,
 black when there is nothing). Deferred lighting swaps the clear sky along the reflection for it on smooth surfaces;
 `RTReflections` and `RTGITrace` see it through `Environment()` (`LUX_CLOUD_SKY_MAP`, never the path tracer).
 Transparent surfaces, ReSTIR GI and radiance cascades still see the clear sky.

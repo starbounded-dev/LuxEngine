@@ -111,25 +111,28 @@ float SampleCloudLayerDensity(uint layerIndex, vec3 worldPosition, bool detail)
 	if (coverage <= 0.0)
 		return 0.0;
 
-	// Some patches grow taller than others. Never above CloudLayerTop, which bounds the path tracer's search.
-	const float top = CloudLayerTop(layer) * mix(0.6, 1.0, smoothstep(0.35, 0.65, weather2));
+	const float top = CloudLayerTop(layer);
 	const float profile = smoothstep(0.0, 0.08, height) * (1.0 - smoothstep(top * 0.4, top, height));
 
 	// The noise is broad around one half: this keeps coverage close to the share of sky that is cloud.
-	// Where even the fullest shape stays under it there is no cloud, and the remaining lookups are skipped.
+	// Where even a full shape stays under it there is no cloud, and the shape lookup is skipped.
 	const float threshold = mix(0.95, 0.15, coverage);
 	if (profile <= threshold)
 		return 0.0;
 
-	// The shape: the clouds themselves, pushed around by the weather patterns, plus a turned lookup 2.7 times as
-	// large that makes some of them bigger and merges others. The mix keeps the noise's spread around one half.
-	p.xz += (vec2(weather1, weather2) - 0.5) * layer.Noise.x * 0.7;
-	const float billows = textureLod(sampler3D(u_CloudNoise, r_RepeatSampler), p / layer.Noise.x, 0.0).r;
-	if (clamp(0.5 + (billows - 0.5 + 0.4) * 0.8, 0.0, 1.0) * profile <= threshold)
-		return 0.0;
-	const vec3 turned = vec3(CloudTurn * p.xz / (layer.Noise.x * 2.718), p.y / (layer.Noise.x * 2.718)).xzy;
-	const float larger = textureLod(sampler3D(u_CloudNoise, r_RepeatSampler), turned + seed, 0.0).r;
-	const float base = clamp(0.5 + (billows - 0.5 + 0.8 * (larger - 0.5)) * 0.8, 0.0, 1.0);
+	// The coarse pattern pushes the clouds gently aside. Only the coarse one: the fine one bends their outlines
+	// into jagged steps.
+	p.xz += (weather2 - 0.5) * layer.Noise.x * vec2(0.6, -0.6);
+	// Kilometre-wide regions take the noise straight or turned and shifted, so its grid never carries far.
+	const float region = smoothstep(0.47, 0.53, weather2);
+	float base = 0.0;
+	if (region < 1.0)
+		base = (1.0 - region) * textureLod(sampler3D(u_CloudNoise, r_RepeatSampler), p / layer.Noise.x, 0.0).r;
+	if (region > 0.0)
+	{
+		const vec3 turned = vec3(CloudTurn * p.xz, p.y).xzy / layer.Noise.x;
+		base += region * textureLod(sampler3D(u_CloudNoise, r_RepeatSampler), turned + seed, 0.0).r;
+	}
 	float density = CloudRemap(base * profile, threshold);
 	if (density <= 0.0 || !detail)
 		return density * fade;

@@ -21,7 +21,7 @@ layout(r32f, set = 1, binding = 247) uniform writeonly image2D o_CloudDistance;
 layout(push_constant) uniform CloudMarchSettings
 {
 	vec4 Steps;    // minimum step, maximum step (metres), extra step per metre of distance, maximum steps
-	uvec4 View;    // debug view (Lux::CloudDebugView), depth downscale, aerial perspective, sky map (CloudSkyMap.glslh)
+	uvec4 View;    // debug view (Lux::CloudDebugView), depth downscale, aerial perspective, sky map (CloudSkyMap.glslh): 1 + first row
 	vec4 Debug;    // x: slice 0..1
 	vec4 Octaves;  // count, contribution, extinction, anisotropy factors
 } u_March;
@@ -129,13 +129,14 @@ float InterleavedGradientNoise(vec2 pixel)
 
 void main()
 {
-	const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+	ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
 	const ivec2 size = imageSize(o_CloudColor);
+	// The sky map looks every way from the camera and ignores the scene. It is marched a band of rows at a time.
+	const bool skyMap = u_March.View.w != 0u;
+	if (skyMap)
+		pixel.y += int(u_March.View.w) - 1;
 	if (any(greaterThanEqual(pixel, size)))
 		return;
-
-	// The sky map looks every way from the camera and ignores the scene.
-	const bool skyMap = u_March.View.w != 0u;
 
 	// The full-resolution texel at the middle of this pixel's footprint; the composite assumes the same one.
 	const ivec2 depthSize = textureSize(u_CloudSceneDepth, 0);

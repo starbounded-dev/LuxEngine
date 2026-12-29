@@ -12614,9 +12614,9 @@ namespace Lux {
 		auto library = Renderer::GetShaderLibrary();
 		if (!depth || !library->GetShaders().contains("VolumetricClouds"))
 			return;
-		constexpr uint32_t width = 256, height = 128;
-		// Clouds drift slowly: the map is marched again every few frames and reused in between.
-		constexpr uint32_t refreshInterval = 8;
+		constexpr uint32_t width = 1024, height = 512;
+		// Clouds drift slowly: each frame marches one band of rows, so the whole map is renewed every few frames.
+		constexpr uint32_t refreshFrames = 8, bandRows = height / refreshFrames;
 		if (!m_CloudSkyImage)
 		{
 			ImageSpecification spec;
@@ -12670,8 +12670,10 @@ namespace Lux {
 
 		m_CloudSkyReady = true;
 		m_DeferredLightingPass->SetInput("u_CloudSkyMap", m_CloudSkyImage);
-		if (m_CloudSkyAge++ % refreshInterval != 0u)
-			return;
+		// The first frame fills the whole map.
+		const uint32_t firstRow = m_CloudSkyAge == 0u ? 0u : (m_CloudSkyAge % refreshFrames) * bandRows;
+		const uint32_t rows = m_CloudSkyAge == 0u ? height : bandRows;
+		m_CloudSkyAge++;
 
 		const CloudRenderSettings& settings = m_Options.Clouds;
 		const struct
@@ -12682,17 +12684,17 @@ namespace Lux {
 			glm::vec4 Octaves;
 		} march = {
 			{ std::max(settings.MinStep, 0.1f), std::max(settings.MaxStep, settings.MinStep), std::max(settings.FarStepScale, 0.0f), static_cast<float>(settings.MaxSteps) },
-			{ 0u, 1u, 0u, 1u }, // w: sky map
+			{ 0u, 1u, 0u, 1u + firstRow }, // w: sky map
 			glm::vec4(0.0f),
 			{ static_cast<float>(std::clamp(settings.Octaves, 1u, 4u)), std::clamp(settings.OctaveContribution, 0.0f, 1.0f),
 				std::clamp(settings.OctaveExtinction, 0.0f, 1.0f), std::clamp(settings.OctaveAnisotropy, 0.0f, 1.0f) }
 		};
 		GetOrCreatePassProfile("CloudSkyMap").GPUActive = true;
-		Renderer::Submit([cb = m_CommandBuffer, pass = m_CloudSkyPass, march]() mutable
+		Renderer::Submit([cb = m_CommandBuffer, pass = m_CloudSkyPass, march, rows]() mutable
 		{
 			Renderer::RT_BeginGPUPerfMarker(cb, "CloudSkyMap");
 			pass->Prepare();
-			Renderer::RT_DispatchCompute(*cb, *pass, glm::uvec3((width + 7u) / 8u, (height + 7u) / 8u, 1u), Buffer(&march, sizeof(march)));
+			Renderer::RT_DispatchCompute(*cb, *pass, glm::uvec3((width + 7u) / 8u, (rows + 7u) / 8u, 1u), Buffer(&march, sizeof(march)));
 			Renderer::RT_EndGPUPerfMarker(cb);
 		});
 	}
