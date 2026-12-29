@@ -831,13 +831,30 @@ vec3 PTRotateAboutY(float degrees, vec3 v)
 
 // Radiance escaping along d: the scene environment map (SkyRadiance.a = its intensity, GroundRadiance.a = its
 // rotation about +Y in degrees) when FLAG_ENV_MAP is set, otherwise a sky/ground gradient.
-vec3 Environment(vec3 d)
+vec3 ClearEnvironment(vec3 d)
 {
 	if ((u_Push.Counts.y & FLAG_UNIFORM_ENV) != 0u)
 		return u_Push.SkyRadiance.rgb;
 	if ((u_Push.Counts.y & FLAG_ENV_MAP) != 0u)
 		return textureLod(samplerCube(u_PTEnvironment, u_PTEnvironmentSampler), PTRotateAboutY(u_Push.GroundRadiance.a, d), 0.0).rgb * u_Push.SkyRadiance.a;
 	return mix(u_Push.GroundRadiance.rgb, u_Push.SkyRadiance.rgb, clamp(0.5 + 0.5 * d.y, 0.0, 1.0));
+}
+
+#ifdef LUX_CLOUD_SKY_MAP
+// The hybrid ray-traced effects see the raster clouds in the sky. The path tracer traces its own.
+#include <CloudSkyMap.glslh>
+float g_CloudSkyWeight = 1.0;
+#endif
+
+vec3 Environment(vec3 d)
+{
+	const vec3 sky = ClearEnvironment(d);
+#ifdef LUX_CLOUD_SKY_MAP
+	const vec4 cloud = CloudSkyLookup(u_PTEnvironmentSampler, d);
+	return mix(sky, sky * cloud.a + cloud.rgb, g_CloudSkyWeight);
+#else
+	return sky;
+#endif
 }
 
 // ---- environment importance sampling -------------------------------------------------------------

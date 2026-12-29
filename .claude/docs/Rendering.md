@@ -290,6 +290,11 @@ Fluid Simulation on has its atlas slab replaced by `CloudFluidSim` (`CloudFluid.
 with buoyancy and condensation, a few steps per frame after an edit, then frozen. While the
 environment clouds are on, the composite also hazes opaque surfaces toward the sky by distance (fixed 45 km). The light volume is R16F and the fluid state half floats.
 Set 1 bindings 240-258 are theirs.
+For reflections and bounce light ("Clouds in Reflections", on by default) the "Cloud Sky Map" pass runs the march
+shader over a 256x128 latitude-longitude map from the camera every 8th frame (`CloudSkyMap.glslh`, set 1 binding 262,
+black when there is nothing). Deferred lighting swaps the clear sky along the reflection for it on smooth surfaces;
+`RTReflections` and `RTGITrace` see it through `Environment()` (`LUX_CLOUD_SKY_MAP`, never the path tracer).
+Transparent surfaces, ReSTIR GI and radiance cascades still see the clear sky.
 The path tracer is the reference: with a cloud it switches to `PathTraceClouds.glsl` (`LUX_CLOUDS`, delta tracking in
 `PathTraceCloudTracking.glslh`, ratio-tracked shadows, its own scatter limit in `Medium.w`) and turns off Fast mode, Ray
 Reconstruction, ReSTIR DI, ray sorting and SER. Wind is frozen while path tracing unless the panel says otherwise.

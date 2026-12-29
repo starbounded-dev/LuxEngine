@@ -28,6 +28,7 @@ void main()
 #include <LuxGBuffer.glslh>
 #include <MaterialLobes.glslh>
 #include <ReflectionProbeLighting.glslh>
+#include <CloudSkyMap.glslh>
 
 layout(location = 0) in vec2 v_TexCoord;
 layout(location = 1) in vec2 v_ClipPosition;
@@ -290,6 +291,17 @@ void main()
 	float ambientOcclusion = max(gbuffer.AmbientOcclusion, 0.0) * screenSpaceAO;
 	vec3 iblLighting = LuxApplyLobesIBL(IBL(F0, Lr, ambientOcclusion), u_EnvRadianceTex, u_EnvIrradianceTex,
 		m_Params.Normal, m_Params.View, u_Scene.EnvironmentMapRotation, ambientOcclusion) * u_Scene.EnvironmentMapIntensity;
+	// Clouds in the sky's reflection: swap the clear sky along Lr for the clouded one, before the probes.
+	const float cloudWeight = CloudSkyRoughnessWeight(m_Params.Roughness);
+	const vec4 cloud = CloudSkyLookup(r_LinearSampler, Lr);
+	if (cloudWeight > 0.0 && cloud.a < 1.0)
+	{
+		const float roughness = max(m_Params.Roughness, 0.045);
+		const vec3 clearSky = LuxSampleSpecularEnvironment(u_EnvRadianceTex, Lr, roughness, u_Scene.EnvironmentMapRotation) * u_Scene.EnvironmentMapIntensity;
+		const vec2 brdf = SampleLinearLOD(u_BRDFLUTTexture, vec2(m_Params.NdotV, roughness), 0.0).rg;
+		iblLighting += cloudWeight * LuxSpecularIBLReflectance(F0, roughness, m_Params.NdotV, brdf)
+			* LuxSpecularOcclusion(m_Params.NdotV, ambientOcclusion, roughness) * (cloud.rgb - clearSky * (1.0 - cloud.a));
+	}
 	// Ambient light arriving at the back face, from the irradiance about -N.
 	if (diffuseTransmission > 0.0)
 	{

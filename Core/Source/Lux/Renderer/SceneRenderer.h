@@ -2945,10 +2945,16 @@ namespace Lux {
 		bool CloudPassActive() const;
 		void CloudsPass();
 		void CloudShadowsPass();
+		void CloudSkyMapPass();
 		void BindTransparentCloudShadows(const CloudRenderer* clouds);
 		Ref<StorageBufferSet> m_NoCloudBuffer;
 		Ref<Image2D> m_NoCloudVolume;
 		Ref<ComputePass> m_CloudShadowPass;
+		Ref<ComputePass> m_CloudSkyPass;
+		Ref<Image2D> m_CloudSkyImage;       // the clouds in every direction (CloudSkyMap.glslh)
+		Ref<Image2D> m_CloudSkyDistance;    // the march shader's second output, unwritten for the sky map
+		bool m_CloudSkyReady = false;       // usable this frame
+		uint32_t m_CloudSkyAge = 0;         // frames since the map was created, for its refresh interval
 		Ref<ComputePass> m_CloudDenoisePass;
 		Ref<Image2D> m_CloudShadowImage;    // sunlight reaching each opaque surface through the clouds
 		Ref<Image2D> m_CloudDenoisedImage;

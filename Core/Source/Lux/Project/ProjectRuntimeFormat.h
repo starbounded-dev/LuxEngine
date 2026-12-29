@@ -40,7 +40,8 @@ namespace Lux
 			// 39: the asset streaming budget closes the file
 			// 40: the cloud quality values close the scene-renderer block
 			// 41: the cloud draw and detail distances follow them
-			uint32_t Version = 41;
+			// 42: clouds in reflections
+			uint32_t Version = 42;
 		};
 
 		struct Audio

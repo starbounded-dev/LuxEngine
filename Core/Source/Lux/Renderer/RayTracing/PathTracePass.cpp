@@ -282,6 +282,22 @@ namespace Lux {
 				pass->SetInput("u_PTEnvironmentLuminance", luminance);
 			});
 		}
+		// The hybrid effects (RTReflections, RTGI) see the raster clouds in the sky; no path tracing shader has this.
+		if (pass->IsInputValid("u_CloudSkyMap"))
+		{
+			const Ref<Image2D> clouds = m_CloudSkyReady ? m_CloudSkyImage : nullptr;
+			auto bind = [pass, clouds]() mutable
+			{
+				if (clouds)
+					pass->SetInput("u_CloudSkyMap", clouds);
+				else
+					pass->SetInput("u_CloudSkyMap", Renderer::GetBlackTexture());
+			};
+			if (initialize)
+				bind();
+			else
+				Renderer::Submit(std::move(bind));
+		}
 		if (m_Options.PathTracerMIS)
 			params.Flags |= 4; // FLAG_MIS
 		if (m_Options.PathTracerLobes)

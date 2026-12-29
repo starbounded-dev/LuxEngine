@@ -1,0 +1,22 @@
+// The clouds as seen from the camera in every direction, for reflections and bounce light: a small latitude
+// longitude map that VolumetricClouds.glsl marches each frame. rgb radiance, a transmittance, so the sky behind
+// becomes sky * a + rgb. A black texture (alpha 1) is bound while there is nothing to show.
+
+#ifndef LUX_CLOUD_SKY_MAP_INCLUDE
+#define LUX_CLOUD_SKY_MAP_INCLUDE
+
+layout(set = 1, binding = 262) uniform texture2D u_CloudSkyMap;
+
+vec4 CloudSkyLookup(sampler linearSampler, vec3 direction)
+{
+	const vec2 uv = vec2(atan(direction.z, direction.x) * 0.15915494 + 0.5, acos(clamp(direction.y, -1.0, 1.0)) * 0.31830989);
+	return textureLod(sampler2D(u_CloudSkyMap, linearSampler), uv, 0.0);
+}
+
+// The map has no blurred levels, so rough surfaces keep the clear sky.
+float CloudSkyRoughnessWeight(float roughness)
+{
+	return 1.0 - smoothstep(0.15, 0.5, roughness);
+}
+
+#endif

@@ -233,12 +233,13 @@ namespace {
 		settings.CloudPathTraceMaxScatters = 128;
 		settings.CloudDrawDistance = 80000.0f;
 		settings.CloudDetailDistance = 15000.0f;
+		settings.CloudSkyReflections = false;
 		Check(ProjectSerializer(project).Serialize(file), "the project saves");
 		Ref<Project> reloaded = Project::Load(file);
 		const auto* saved = reloaded ? &reloaded->GetConfig().SceneRenderer : nullptr;
 		Check(saved && saved->CloudMaxSteps == 96 && saved->CloudOctaves == 4 && saved->CloudLightVolumeSize == 32
 			&& saved->CloudPathTraceMaxScatters == 128 && saved->CloudDrawDistance == 80000.0f
-			&& saved->CloudDetailDistance == 15000.0f, "the cloud quality values survive a save");
+			&& saved->CloudDetailDistance == 15000.0f && !saved->CloudSkyReflections, "the cloud quality values survive a save");
 	}
 
 }

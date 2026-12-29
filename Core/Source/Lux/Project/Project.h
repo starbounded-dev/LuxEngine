@@ -127,6 +127,7 @@ namespace Lux
 		uint32_t CloudPathTraceMaxScatters = 64;
 		float CloudDrawDistance = 60000.0f;   // metres
 		float CloudDetailDistance = 20000.0f; // metres
+		bool CloudSkyReflections = true;
 		bool EnableFrustumCulling = true;
 		bool EnableOcclusionCulling = true;
 		bool EnableGPUDrivenRendering = true;

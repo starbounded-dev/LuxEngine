@@ -21,7 +21,7 @@ layout(r32f, set = 1, binding = 247) uniform writeonly image2D o_CloudDistance;
 layout(push_constant) uniform CloudMarchSettings
 {
 	vec4 Steps;    // minimum step, maximum step (metres), extra step per metre of distance, maximum steps
-	uvec4 View;    // debug view (Lux::CloudDebugView), depth downscale
+	uvec4 View;    // debug view (Lux::CloudDebugView), depth downscale, aerial perspective, sky map (CloudSkyMap.glslh)
 	vec4 Debug;    // x: slice 0..1
 	vec4 Octaves;  // count, contribution, extinction, anisotropy factors
 } u_March;
@@ -54,7 +54,8 @@ vec4 MarchCloudLayers(vec3 origin, vec3 direction, float sceneDistance, float ji
 		exit = min(exit, entry + layer.Shape.y * 8.0);
 
 		// Longer strides for a layer first met beyond the detail distance.
-		const float baseStep = max((exit - entry) / 40.0, layer.Shape.y / 24.0) * (1.0 + clamp(entry / u_CloudLayers.View.w - 1.0, 0.0, 1.0));
+		const float baseStep = max((exit - entry) / 40.0, layer.Shape.y / 24.0) * (1.0 + clamp(entry / u_CloudLayers.View.w - 1.0, 0.0, 1.0))
+			* (u_March.View.w != 0u ? 2.0 : 1.0); // the sky map is soft anyway
 		const float scattering = dot(layer.ScatteringAnisotropy.rgb, vec3(1.0 / 3.0));
 		const float extinction = scattering + dot(layer.AbsorptionShadow.rgb, vec3(1.0 / 3.0));
 		if (extinction <= 0.0)
@@ -133,6 +134,9 @@ void main()
 	if (any(greaterThanEqual(pixel, size)))
 		return;
 
+	// The sky map looks every way from the camera and ignores the scene.
+	const bool skyMap = u_March.View.w != 0u;
+
 	// The full-resolution texel at the middle of this pixel's footprint; the composite assumes the same one.
 	const ivec2 depthSize = textureSize(u_CloudSceneDepth, 0);
 	const int downscale = int(u_March.View.y);
@@ -142,11 +146,16 @@ void main()
 	const vec4 nearPoint = u_Camera.InverseProjectionMatrix * vec4(ndc, 1.0, 1.0);
 	const vec3 viewDirection = normalize(nearPoint.xyz / nearPoint.w);
 	const vec3 origin = u_Camera.InverseViewMatrix[3].xyz;
-	const vec3 direction = normalize(mat3(u_Camera.InverseViewMatrix) * viewDirection);
+	vec3 direction = normalize(mat3(u_Camera.InverseViewMatrix) * viewDirection);
+	if (skyMap)
+	{
+		const vec2 angles = (vec2(pixel) + 0.5) / vec2(size) * vec2(6.2831853, 3.14159265) - vec2(3.14159265, 0.0);
+		direction = vec3(sin(angles.y) * cos(angles.x), cos(angles.y), sin(angles.y) * sin(angles.x));
+	}
 
 	const float deviceDepth = texelFetch(u_CloudSceneDepth, depthPixel, 0).r;
 	float sceneDistance = 1.0e9;
-	if (deviceDepth > 0.0) // reverse Z: the sky is 0
+	if (deviceDepth > 0.0 && !skyMap) // reverse Z: the sky is 0
 	{
 		const vec4 viewPoint = u_Camera.InverseProjectionMatrix * vec4(ndc, deviceDepth, 1.0);
 		sceneDistance = length(viewPoint.xyz / viewPoint.w);
@@ -196,7 +205,7 @@ void main()
 	const vec3 ambient = 0.5 * (ambientAbove + ambientBelow);
 
 	const float maxSteps = max(u_March.Steps.w, 1.0);
-	const float jitter = InterleavedGradientNoise(vec2(pixel));
+	const float jitter = skyMap ? 0.5 : InterleavedGradientNoise(vec2(pixel));
 
 	vec3 radiance = vec3(0.0);
 	float transmittance = 1.0;
@@ -310,7 +319,7 @@ void main()
 		meanDistance = min(meanDistance, layerDistance);
 	}
 	vec4 result = vec4(radiance, transmittance);
-	const uint view = u_March.View.x;
+	const uint view = skyMap ? 0u : u_March.View.x;
 	if (view == 1u) // density: optical depth
 		result = vec4(vec3(1.0 - exp(-opticalDepth * 0.25)), 0.0);
 	else if (view == 2u)
@@ -332,5 +341,6 @@ void main()
 			vec3(vec2(pixel) / float(size.y) * 2.0, u_March.Debug.x), 0.0).r), 0.0);
 
 	imageStore(o_CloudColor, pixel, result);
-	imageStore(o_CloudDistance, pixel, vec4(meanDistance));
+	if (!skyMap)
+		imageStore(o_CloudDistance, pixel, vec4(meanDistance));
 }

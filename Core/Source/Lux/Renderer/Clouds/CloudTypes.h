@@ -166,6 +166,7 @@ namespace Lux {
 		bool PathTracePreview = true;
 		uint32_t PathTracePreviewScatters = 8;
 
+		bool SkyReflections = true;     // clouds in reflections and ray-traced bounce light
 		float DrawDistance = 60000.0f;  // metres; clouds fade out here (placed clouds: raster only)
 		float DetailDistance = 20000.0f; // metres; past it clouds drop their finest noise and take longer strides
 		float MinStep = 5.0f;           // metres

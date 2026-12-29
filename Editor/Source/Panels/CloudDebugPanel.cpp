@@ -117,6 +117,7 @@ namespace Lux {
 		quality |= ImGuiEx::Property("Light Volume", settings.LightVolumeSize, 8u, 64u, "Voxels per side of each cloud's sunlight cache", true, defaults.LightVolumeSize);
 		quality |= ImGuiEx::Property("Draw Distance", settings.DrawDistance, 500.0f, 1000.0f, 200000.0f, "Metres. Clouds fade out here; the path tracer applies it to sky layers only", true, defaults.DrawDistance);
 		quality |= ImGuiEx::Property("Detail Distance", settings.DetailDistance, 250.0f, 100.0f, 200000.0f, "Metres. Past it clouds drop their finest noise and take longer strides", true, defaults.DetailDistance);
+		quality |= ImGuiEx::Property("Clouds in Reflections", settings.SkyReflections, "Smooth surfaces reflect the clouds, and ray-traced bounce light sees them");
 		ImGuiEx::Property("Min Step", settings.MinStep, 0.1f, 0.1f, 100.0f, "Metres", true, defaults.MinStep);
 		ImGuiEx::Property("Max Step", settings.MaxStep, 0.5f, 0.1f, 500.0f, "Metres", true, defaults.MaxStep);
 		ImGuiEx::Property("Far Step Scale", settings.FarStepScale, 0.0001f, 0.0f, 0.05f, "Extra step length per metre of distance", true, defaults.FarStepScale);

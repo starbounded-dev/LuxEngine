@@ -18,6 +18,7 @@
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
+#define LUX_CLOUD_SKY_MAP
 #include <PathTraceCommon.glslh>
 
 // Identical to the Camera block in Buffers.glslh (same (set,binding), same name).
@@ -124,6 +125,8 @@ void main()
 	vec3 t, b;
 	Basis(N, t, b);
 
+	// The same share of the clouds as deferred lighting put there, so what a hit takes away matches.
+	g_CloudSkyWeight = CloudSkyRoughnessWeight(roughness);
 	const uint rays = ReflectionRayCount(roughness, cutoff);
 	const bool replaceEnvironment = (u_Push.Counts.y & RR_REPLACE_ENVIRONMENT) != 0u;
 	vec3 sum = vec3(0.0);
