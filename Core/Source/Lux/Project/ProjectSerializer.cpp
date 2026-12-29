@@ -238,6 +238,7 @@ namespace Lux
 			out << Yaml::Key << "MeshLODs" << Yaml::Value << settings.EnableMeshLODs;
 			out << Yaml::Key << "MeshLODDistanceScale" << Yaml::Value << settings.MeshLODDistanceScale;
 			out << Yaml::Key << "MaxDrawDistance" << Yaml::Value << settings.MaxDrawDistance;
+			out << Yaml::Key << "CompactMeshIndices" << Yaml::Value << settings.CompactMeshIndices;
 			out << Yaml::Key << "VariableRateShading" << Yaml::Value << settings.EnableVariableRateShading;
 			out << Yaml::Key << "AsyncCompute" << Yaml::Value << settings.EnableAsyncCompute;
 			out << Yaml::Key << "MergedDraws" << Yaml::Value << settings.EnableMergedDraws;
@@ -358,6 +359,7 @@ namespace Lux
 				settings.EnableMeshLODs = rendering["MeshLODs"].as<bool>(settings.EnableMeshLODs);
 				settings.MeshLODDistanceScale = rendering["MeshLODDistanceScale"].as<float>(settings.MeshLODDistanceScale);
 				settings.MaxDrawDistance = rendering["MaxDrawDistance"].as<float>(settings.MaxDrawDistance);
+				settings.CompactMeshIndices = rendering["CompactMeshIndices"].as<bool>(settings.CompactMeshIndices);
 				settings.EnableVariableRateShading = rendering["VariableRateShading"].as<bool>(settings.EnableVariableRateShading);
 				settings.EnableAsyncCompute = rendering["AsyncCompute"].as<bool>(settings.EnableAsyncCompute);
 				settings.EnableMergedDraws = rendering["MergedDraws"].as<bool>(settings.EnableMergedDraws);
@@ -550,6 +552,7 @@ namespace Lux
 			serializer.WriteRaw(settings.CustomRenderScale);
 			serializer.WriteRaw(settings.UpscaleSharpness);
 			serializer.WriteRaw(settings.MaxDrawDistance);
+			serializer.WriteRaw(settings.CompactMeshIndices);
 		}
 
 		void ReadSceneRendererRuntimeSettings(FileStreamReader& stream, ProjectSceneRendererSettings& settings, uint32_t version)
@@ -730,7 +733,10 @@ namespace Lux
 				stream.ReadRaw(settings.UpscaleSharpness);
 			}
 			if (version >= 40)
+			{
 				stream.ReadRaw(settings.MaxDrawDistance);
+				stream.ReadRaw(settings.CompactMeshIndices);
+			}
 
 			if (version >= 7)
 				settings.SSRResolutionScale = SSRResolutionScaleFromQuality(settings.SSRQuality);

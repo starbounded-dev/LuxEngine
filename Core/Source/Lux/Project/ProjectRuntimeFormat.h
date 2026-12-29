@@ -38,7 +38,7 @@ namespace Lux
 			// 15: removed all temporal settings (TAA, SMAA T2x, GTAO/SSR accumulation)
 			// 38: custom render scale and upscale sharpness close the scene-renderer block (36: simulation thread, 37: input actions)
 			// 39: the asset streaming budget closes the file
-			// 40: max draw distance follows upscale sharpness in the scene-renderer block
+			// 40: max draw distance and compact mesh indices follow upscale sharpness in the scene-renderer block
 			uint32_t Version = 40;
 		};
 

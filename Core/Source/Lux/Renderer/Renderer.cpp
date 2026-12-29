@@ -1788,6 +1788,7 @@ namespace Lux {
 		bindings.VertexBufferOffset = draw.SkinnedVertices ? draw.SkinnedVertexByteOffset : 0;
 		bindings.AttributeBuffer = pass.AttributeStride ? &draw.Attributes->GetBuffer() : nullptr;
 		bindings.IndexBuffer = &draw.Indices->GetBuffer();
+		bindings.IndexBuffer16 = draw.Indices->Is16Bit();
 		bindings.IndirectArguments = draw.IndirectArguments ? &draw.IndirectArguments->GetBuffer() : nullptr;
 		bindings.RootConstants = draw.Constants;
 		bindings.RootConstantsSize = draw.ConstantsSize;

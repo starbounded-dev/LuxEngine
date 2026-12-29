@@ -1291,6 +1291,7 @@ namespace Lux {
 		m_Options.EnableMeshLODs = settings.EnableMeshLODs;
 		m_Options.MeshLODDistanceScale = std::clamp(settings.MeshLODDistanceScale, 0.25f, 4.0f);
 		m_Options.MaxDrawDistance = std::max(settings.MaxDrawDistance, 0.0f);
+		m_Options.CompactMeshIndices = settings.CompactMeshIndices;
 		m_Options.EnableVariableRateShading = settings.EnableVariableRateShading;
 		m_Options.EnableMeshShaders = settings.EnableMeshShaders;
 		m_Options.EnableAsyncCompute = settings.EnableAsyncCompute;
@@ -1405,6 +1406,7 @@ namespace Lux {
 		settings.EnableMeshLODs = m_Options.EnableMeshLODs;
 		settings.MeshLODDistanceScale = m_Options.MeshLODDistanceScale;
 		settings.MaxDrawDistance = m_Options.MaxDrawDistance;
+		settings.CompactMeshIndices = m_Options.CompactMeshIndices;
 		settings.EnableVariableRateShading = m_Options.EnableVariableRateShading;
 		settings.EnableMeshShaders = m_Options.EnableMeshShaders;
 		settings.EnableAsyncCompute = m_Options.EnableAsyncCompute;
@@ -10688,6 +10690,8 @@ namespace Lux {
 			PooledMesh mesh{ source, source->GetVertexBuffer(), source->GetAttributeBuffer(), source->GetIndexBuffer() };
 			if (!mesh.Vertices || !mesh.Attributes || !mesh.Indices || !mesh.Vertices->GetBuffer() || !mesh.Attributes->GetBuffer() || !mesh.Indices->GetBuffer())
 				return;
+			if (mesh.Indices->Is16Bit())
+				return; // the merged-draw pool is 32-bit; these keep their own draws
 			if (std::any_of(meshes.begin(), meshes.end(), [&](const PooledMesh& other) { return other.Source == source; }))
 				return;
 			const auto pooled = m_GeometryPool.find(source.Raw());

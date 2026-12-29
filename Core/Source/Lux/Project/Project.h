@@ -127,6 +127,7 @@ namespace Lux
 		bool EnableMeshLODs = true;
 		float MeshLODDistanceScale = 1.0f;
 		float MaxDrawDistance = 0.0f; // 0 = unlimited
+		bool CompactMeshIndices = false;      // 16-bit index buffers for meshes that fit
 		bool EnableVariableRateShading = true;
 		bool EnableMeshShaders = false;
 		bool EnableAsyncCompute = true;
