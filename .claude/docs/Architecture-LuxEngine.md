@@ -648,6 +648,12 @@ Structurally:
   buffers use GPU-only storage with staged CPU initialization so the tracker tracks their
   transitions.
 
+**Volumetric clouds** live in `Renderer/Clouds/` (`CloudRenderer`, `CloudTypes.h`, `CloudGPUData.h`). Scene data
+reaches them only through `FrameRenderPacket` (`Clouds`, `CloudLayer`); `SceneRenderer` creates the renderer while
+a frame has clouds and frees it otherwise. `CloudDensity.glslh` and `CloudLayer.glslh` are the density functions
+shared between renderers. The environment layers are a `CloudLayerComponent` on one entity per edited scene
+(`Scene::EnsureCloudLayer`). Passes and bindings: `Rendering.md`.
+
 ### 2.4 Scene / ECS
 
 `Scene` (`Core/Source/Lux/Scene/Scene.h`) derives `Asset` and owns the `entt::registry`, the
