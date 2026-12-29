@@ -62,4 +62,4 @@ The **Atmosphere** category in the Scene Renderer's quality settings sets the ma
 
 ## Limits
 
-Up to 16 clouds are drawn. Orthographic cameras and VR do not draw them. Raster reflections and refraction do not show them; the path tracer does.
+Up to 16 clouds are drawn. Orthographic cameras and VR do not draw them. Raster reflections and refraction do not show them; the path tracer does. Clouds shadow both solid and glass surfaces from the sun.

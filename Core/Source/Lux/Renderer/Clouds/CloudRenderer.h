@@ -29,6 +29,8 @@ namespace Lux {
 		void Update(Ref<RenderCommandBuffer> commandBuffer, const std::vector<SceneRendererCloud>& clouds, const CloudLayerSettings& layers, float windTime,
 			const glm::vec3& sunDirection, uint32_t lightVolumeSize);
 
+		// CloudDensity.glslh's CloudData.
+		const Ref<StorageBufferSet>& GetCloudBuffer() const { return m_CloudBuffer; }
 		// CloudLayer.glslh's CloudLayerData.
 		const Ref<StorageBufferSet>& GetLayerBuffer() const { return m_LayerBuffer; }
 

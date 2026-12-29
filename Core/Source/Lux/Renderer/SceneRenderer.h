@@ -2943,6 +2943,9 @@ namespace Lux {
 		bool CloudPassActive() const;
 		void CloudsPass();
 		void CloudShadowsPass();
+		void BindTransparentCloudShadows(const CloudRenderer* clouds);
+		Ref<StorageBufferSet> m_NoCloudBuffer;
+		Ref<Image2D> m_NoCloudVolume;
 		Ref<ComputePass> m_CloudShadowPass;
 		Ref<ComputePass> m_CloudDenoisePass;
 		Ref<Image2D> m_CloudShadowImage;    // sunlight reaching each opaque surface through the clouds

@@ -2421,6 +2421,7 @@ namespace Lux {
 			BindSceneRenderPassInputs(m_GeometryPassTransparent, PassInputPBRLighting | PassInputMaterialScene | PassInputDepth);
 			// Rebound every frame in TransparentForwardPass: the pre-convolved scene with refraction, black without.
 			m_GeometryPassTransparent->SetInput("u_RefractionSource", Renderer::GetBlackTexture());
+			BindTransparentCloudShadows(nullptr);
 			m_GeometryPassTransparent->SetInput("AreaLightData", m_UBSAreaLights);
 			m_GeometryPassTransparent->SetInput("u_LTCMatrixTexture", Renderer::GetLTCMatrixTexture());
 			m_GeometryPassTransparent->SetInput("u_LTCAmplitudeTexture", Renderer::GetLTCAmplitudeTexture());
@@ -12447,6 +12448,43 @@ namespace Lux {
 		});
 	}
 
+	// Transparent surfaces look their cloud shadow up per pixel, so their pass always needs cloud inputs:
+	// the scene's, or an empty stand-in of a few hundred bytes when there is no cloud.
+	void SceneRenderer::BindTransparentCloudShadows(const CloudRenderer* clouds)
+	{
+		if (!m_GeometryPassTransparent)
+			return;
+		if (!m_NoCloudBuffer)
+		{
+			StorageBufferSpecification bufferSpec;
+			bufferSpec.DebugName = "NoClouds";
+			m_NoCloudBuffer = StorageBufferSet::Create(bufferSpec, sizeof(GPUCloudLayers));
+			ImageSpecification imageSpec;
+			imageSpec.DebugName = "NoCloudVolume";
+			imageSpec.Dimension = TextureDimension::Texture3D;
+			imageSpec.Format = ImageFormat::RED32F;
+			imageSpec.Usage = ImageUsage::Storage;
+			imageSpec.Width = imageSpec.Height = imageSpec.Depth = 1;
+			m_NoCloudVolume = Image2D::Create(imageSpec);
+			m_NoCloudVolume->Invalidate();
+		}
+		if (!clouds)
+		{
+			// Zero clouds and zero layers. Every frame: each frame in flight has its own copy.
+			Renderer::Submit([cb = m_CommandBuffer, buffer = m_NoCloudBuffer]() mutable
+			{
+				const GPUCloudLayers none{}; // both counts are zero
+				buffer->RT_Get()->RT_SetData(cb, &none, static_cast<uint32_t>(sizeof(none)));
+			});
+		}
+		const Ref<Image2D> volume = clouds && clouds->GetLightVolume() ? clouds->GetLightVolume() : m_NoCloudVolume;
+		m_GeometryPassTransparent->SetInput("CloudData", clouds ? clouds->GetCloudBuffer() : m_NoCloudBuffer);
+		m_GeometryPassTransparent->SetInput("CloudLayerData", clouds ? clouds->GetLayerBuffer() : m_NoCloudBuffer);
+		m_GeometryPassTransparent->SetInput("u_CloudLightVolume", volume);
+		m_GeometryPassTransparent->SetInput("u_CloudNoise", clouds ? clouds->GetNoiseVolume() : m_NoCloudVolume);
+		m_GeometryPassTransparent->SetInput("r_RepeatSampler", Renderer::GetRepeatSampler());
+	}
+
 	void SceneRenderer::UpdateClouds()
 	{
 		// White until CloudShadowsPass writes this frame's mask.
@@ -12454,6 +12492,7 @@ namespace Lux {
 			m_DeferredLightingPass->SetInput("u_CloudShadowMask", Renderer::GetWhiteTexture());
 		if (!HasClouds())
 		{
+			BindTransparentCloudShadows(nullptr);
 			// The last cloud went away: release its buffers, volumes, targets and pipelines.
 			m_CloudRenderer = nullptr;
 			m_CloudMarchPass = nullptr;
@@ -12472,6 +12511,7 @@ namespace Lux {
 		const bool frozen = m_Options.EnablePathTracer && RHIDevice::SupportsRayQuery() && !m_Options.Clouds.PathTraceWind;
 		m_CloudRenderer->Update(m_CommandBuffer, m_Clouds, m_CloudLayer, frozen ? 0.0f : m_RendererDataUB.Time,
 			m_SceneData.SceneLightEnvironment.DirectionalLights[0].Direction, m_Options.Clouds.LightVolumeSize);
+		BindTransparentCloudShadows(m_CloudRenderer->IsValid() ? m_CloudRenderer.Raw() : nullptr);
 	}
 
 	bool SceneRenderer::CloudPassActive() const

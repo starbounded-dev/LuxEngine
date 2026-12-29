@@ -1,0 +1,32 @@
+#ifndef LUX_CLOUD_SUN_SHADOW_GLSLH
+#define LUX_CLOUD_SUN_SHADOW_GLSLH
+
+// The share of sunlight that reaches a world position through the placed and environment clouds. Used by the
+// opaque shadow mask and by transparent surfaces. Bind CloudData, CloudLayerData, u_CloudLightVolume,
+// u_CloudNoise and r_RepeatSampler.
+
+#include <CloudSunlight.glslh>
+#include <CloudLayer.glslh>
+
+const int CloudShadowSteps = 8;
+
+float CloudSunTransmittance(vec3 world, vec3 sun)
+{
+	float depth = CloudSunOpticalDepth(world, sun);
+	for (uint i = 0u; i < min(u_CloudLayers.Count.x, 3u); i++)
+	{
+		const GPUCloudLayer layer = u_CloudLayers.Layers[i];
+		float entry, exit;
+		if (!CloudShellInterval(world, sun, layer.Shape.x, layer.Shape.x + layer.Shape.y, 60000.0, entry, exit))
+			continue;
+		// A shadow is seen sharp, unlike the march's own sun samples: even steps through the whole band, with
+		// the detail noise, or thick spots turn into flat blobs with faceted edges.
+		const float extinction = dot(layer.ScatteringAnisotropy.rgb + layer.AbsorptionShadow.rgb, vec3(1.0 / 3.0));
+		const float ds = min(exit - entry, layer.Shape.y * 4.0) / float(CloudShadowSteps);
+		for (int s = 0; s < CloudShadowSteps; s++)
+			depth += SampleCloudLayerDensity(i, world + sun * (entry + (float(s) + 0.5) * ds), true) * extinction * ds * layer.AbsorptionShadow.w;
+	}
+	return exp(-depth);
+}
+
+#endif
