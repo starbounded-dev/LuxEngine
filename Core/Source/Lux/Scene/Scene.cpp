@@ -4560,6 +4560,7 @@ namespace Lux {
 		}
 
 		renderer->SetClouds(packet.Clouds);
+		renderer->SetCloudLayer(packet.CloudLayer);
 		renderer->SetParticleColliders(packet.ParticleColliders);
 		for (const SceneRendererParticleBatch& batch : packet.ParticleBatches)
 			renderer->SubmitParticles(batch);

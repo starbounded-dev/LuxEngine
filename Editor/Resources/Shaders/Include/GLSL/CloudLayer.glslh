@@ -1,0 +1,117 @@
+#ifndef LUX_CLOUD_LAYER_GLSLH
+#define LUX_CLOUD_LAYER_GLSLH
+
+// The environment clouds: up to three altitude bands of procedural cloud over a curved ground. The density
+// function is shared by every renderer. Include after CloudDensity.glslh (noise volume, sampler, phase).
+// Mirrors GPUCloudLayer in Renderer/Clouds/CloudGPUData.h.
+
+struct GPUCloudLayer
+{
+	vec4 Shape;                // base altitude, thickness, coverage minimum, coverage maximum
+	vec4 Noise;                // metres per shape tile, per detail tile, erosion, cloud type (0 flat .. 1 tall)
+	vec4 WindOffsetStretch;    // xyz: metres, w: stretch along the wind
+	vec4 StreakAxis;           // xy: wind direction in the ground plane
+	vec4 ScatteringAnisotropy; // per metre at density 1
+	vec4 AbsorptionShadow;     // w: shadow density scale
+};
+
+layout(std430, set = 1, binding = 256) readonly buffer CloudLayerData
+{
+	uvec4 Count; // x: enabled layers, lowest first
+	vec4 Weather; // x: metres per tile of the coverage pattern, y: its offset (from the seed)
+	GPUCloudLayer Layers[3];
+} u_CloudLayers;
+
+const float CloudPlanetRadius = 6360000.0;
+
+// Height above the curved ground. A parabola stands in for the sphere: exact enough to horizon distances,
+// and it keeps metres in single precision.
+float CloudAltitude(vec3 p)
+{
+	return p.y + dot(p.xz, p.xz) / (2.0 * CloudPlanetRadius);
+}
+
+// The first stretch of the ray between two altitudes, clipped to [0, tMax].
+bool CloudShellInterval(vec3 origin, vec3 direction, float low, float high, float tMax, out float entry, out float exit)
+{
+	const float a = max(dot(direction.xz, direction.xz) / (2.0 * CloudPlanetRadius), 1e-12);
+	const float b = direction.y + dot(origin.xz, direction.xz) / CloudPlanetRadius;
+	const float altitude = CloudAltitude(origin);
+
+	// Where the altitude is below a height: between the roots of a t^2 + b t + (altitude - height).
+	const float highDiscriminant = b * b - 4.0 * a * (altitude - high);
+	if (highDiscriminant <= 0.0)
+		return false;
+	const float highRoot = sqrt(highDiscriminant);
+	entry = max((-b - highRoot) / (2.0 * a), 0.0);
+	exit = min((-b + highRoot) / (2.0 * a), tMax);
+
+	const float lowDiscriminant = b * b - 4.0 * a * (altitude - low);
+	if (lowDiscriminant > 0.0)
+	{
+		const float lowRoot = sqrt(lowDiscriminant);
+		const float inside = (-b - lowRoot) / (2.0 * a);
+		const float outside = (-b + lowRoot) / (2.0 * a);
+		if (entry >= inside && entry < outside)
+			entry = outside; // starts below the band
+		else if (inside > entry)
+			exit = min(exit, inside); // leaves through the bottom
+	}
+	return exit > entry;
+}
+
+float CloudRemap(float value, float low)
+{
+	return clamp((value - low) / max(1.0 - low, 1e-3), 0.0, 1.0);
+}
+
+// Density 0..1 of one layer at a world position. detail is false for the cheap lookups.
+float SampleCloudLayerDensity(uint layerIndex, vec3 worldPosition, bool detail)
+{
+	const GPUCloudLayer layer = u_CloudLayers.Layers[layerIndex];
+	const float height = (CloudAltitude(worldPosition) - layer.Shape.x) / layer.Shape.y;
+	if (height <= 0.0 || height >= 1.0)
+		return 0.0;
+
+	vec3 p = worldPosition + layer.WindOffsetStretch.xyz;
+	const float along = dot(p.xz, layer.StreakAxis.xy);
+	p.xz += layer.StreakAxis.xy * along * (1.0 / layer.WindOffsetStretch.w - 1.0);
+
+	// Weather: a slow, horizontal pattern that varies the coverage. The noise volume doubles as its texture.
+	const float weather = textureLod(sampler3D(u_CloudNoise, r_RepeatSampler),
+		vec3(p.xz / u_CloudLayers.Weather.x + u_CloudLayers.Weather.y, 0.37 + 0.21 * float(layerIndex)), 0.0).r;
+	const float coverage = mix(layer.Shape.z, layer.Shape.w, smoothstep(0.3, 0.7, weather));
+	if (coverage <= 0.0)
+		return 0.0;
+
+	// Flat layers fill only the lower part of their band; tall cumulus rises to the top and rounds off.
+	const float top = mix(0.45, 1.0, layer.Noise.w);
+	const float profile = smoothstep(0.0, 0.08, height) * (1.0 - smoothstep(top * 0.4, top, height));
+
+	const float base = textureLod(sampler3D(u_CloudNoise, r_RepeatSampler), p / layer.Noise.x, 0.0).r;
+	float density = CloudRemap(base * profile, 1.0 - coverage);
+	if (density <= 0.0 || !detail)
+		return density;
+	const float fine = textureLod(sampler3D(u_CloudNoise, r_RepeatSampler), p / layer.Noise.y, 0.0).r;
+	return CloudRemap(density, (1.0 - fine) * layer.Noise.z);
+}
+
+// Optical depth toward the sun: a few samples at growing distances.
+float CloudLayerSunDepth(uint layerIndex, vec3 position, vec3 sunDirection)
+{
+	const GPUCloudLayer layer = u_CloudLayers.Layers[layerIndex];
+	const float extinction = dot(layer.ScatteringAnisotropy.rgb + layer.AbsorptionShadow.rgb, vec3(1.0 / 3.0));
+	float depth = 0.0;
+	float travelled = 0.0;
+	float stepLength = layer.Shape.y * 0.04;
+	for (int i = 0; i < 5; i++)
+	{
+		const float sampleT = travelled + 0.5 * stepLength;
+		depth += SampleCloudLayerDensity(layerIndex, position + sunDirection * sampleT, false) * stepLength;
+		travelled += stepLength;
+		stepLength *= 2.0;
+	}
+	return depth * extinction * layer.AbsorptionShadow.w;
+}
+
+#endif

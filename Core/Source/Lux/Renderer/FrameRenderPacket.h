@@ -113,6 +113,7 @@ namespace Lux {
 		// 3D particle systems, far to near: SceneRenderer draws them after the transparent meshes.
 		std::vector<SceneRendererParticleBatch> ParticleBatches;
 		std::vector<SceneRendererCloud> Clouds; // at most MaxClouds are drawn
+		CloudLayerSettings CloudLayer; // the environment clouds
 		// What GPU particles bounce off; each system's header says which part it reads.
 		std::shared_ptr<const std::vector<Particles::Collider>> ParticleColliders;
 		std::vector<DebugLine> AudioZoneLines;
@@ -129,6 +130,7 @@ namespace Lux {
 			UI.clear();
 			ParticleBatches.clear();
 			Clouds.clear();
+			CloudLayer = {};
 			ParticleColliders.reset();
 			AudioZoneLines.clear();
 			ScriptLines.clear();

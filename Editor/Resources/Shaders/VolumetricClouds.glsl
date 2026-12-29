@@ -9,8 +9,10 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 #include <Buffers.glslh>
 #include <Common.glslh>
 #include <CloudSunlight.glslh>
+#include <CloudLayer.glslh>
 
 layout(set = 1, binding = 1) uniform textureCube u_EnvIrradianceTex;
+layout(set = 1, binding = 0) uniform textureCube u_EnvRadianceTex;
 layout(set = 1, binding = 245) uniform texture2D u_CloudSceneDepth;
 layout(rgba16f, set = 1, binding = 246) uniform writeonly image2D o_CloudColor; // rgb radiance, a transmittance
 layout(r32f, set = 1, binding = 247) uniform writeonly image2D o_CloudDistance;
@@ -23,60 +25,93 @@ layout(push_constant) uniform CloudMarchSettings
 	vec4 Octaves;  // count, contribution, extinction, anisotropy factors
 } u_March;
 
-// shortcut: the nearest 96 ellipsoid hits along the ray; raise it if dense cloud groups lose their far side.
-const uint MaxHits = 96u;
 const uint MaxCloudCount = 16u;
 
-float hitEntry[MaxHits];
-float hitExit[MaxHits];
-uint hitId[MaxHits]; // cloud << 16 | ellipsoid
-uint hitCount = 0u;
-
-void InsertHit(float entry, float exit, uint id)
+// Marches the environment layers, lowest first. Returns radiance and transmittance, already hazed into the sky.
+vec4 MarchCloudLayers(vec3 origin, vec3 direction, float sceneDistance, float jitter, vec3 sunDirection,
+	vec3 sunIlluminance, vec3 ambient, float cosSun, out float meanDistance, out uint steps)
 {
-	if (hitCount == MaxHits && entry >= hitEntry[MaxHits - 1u])
-		return;
-	uint i = hitCount == MaxHits ? MaxHits - 1u : hitCount++;
-	for (; i > 0u && hitEntry[i - 1u] > entry; i--)
+	vec3 radiance = vec3(0.0);
+	float transmittance = 1.0;
+	float weightedDistance = 0.0;
+	steps = 0u;
+	const uint count = min(u_CloudLayers.Count.x, 3u);
+	for (uint n = 0u; n < count && transmittance > 0.02; n++)
 	{
-		hitEntry[i] = hitEntry[i - 1u];
-		hitExit[i] = hitExit[i - 1u];
-		hitId[i] = hitId[i - 1u];
-	}
-	hitEntry[i] = entry;
-	hitExit[i] = exit;
-	hitId[i] = id;
-}
-
-void GatherHits(vec3 origin, vec3 direction, float tMax)
-{
-	for (uint cloudIndex = 0u; cloudIndex < min(u_CloudData.Count.x, MaxCloudCount); cloudIndex++)
-	{
-		float boxEntry, boxExit;
-		if (!CloudBoxInterval(cloudIndex, origin, direction, tMax, boxEntry, boxExit))
+		// Seen from above, the highest layer is nearest.
+		const uint i = direction.y >= 0.0 ? n : count - 1u - n;
+		const GPUCloudLayer layer = u_CloudLayers.Layers[i];
+		float entry, exit;
+		if (!CloudShellInterval(origin, direction, layer.Shape.x, layer.Shape.x + layer.Shape.y,
+			min(sceneDistance, 60000.0), entry, exit))
 			continue;
-		const mat4 worldToLocal = u_CloudData.Clouds[cloudIndex].WorldToLocal;
-		const vec3 o = (worldToLocal * vec4(origin, 1.0)).xyz;
-		const vec3 d = mat3(worldToLocal) * direction;
-		const uvec2 range = u_CloudData.Clouds[cloudIndex].Range.xy;
-		for (uint i = range.x; i < range.x + range.y; i++)
+		// Grazing rays cross far more band than they can resolve; the haze covers what is cut.
+		exit = min(exit, entry + layer.Shape.y * 8.0);
+
+		const float baseStep = max((exit - entry) / 40.0, layer.Shape.y / 24.0);
+		const float scattering = dot(layer.ScatteringAnisotropy.rgb, vec3(1.0 / 3.0));
+		const float extinction = scattering + dot(layer.AbsorptionShadow.rgb, vec3(1.0 / 3.0));
+		if (extinction <= 0.0)
+			continue;
+
+		// Long strides through clear air; on a hit, step back and use short ones.
+		float t = entry + jitter * baseStep;
+		bool inside = false;
+		uint misses = 0u;
+		for (uint s = 0u; s < 64u && t < exit && transmittance > 0.02; s++)
 		{
-			const GPUCloudEllipsoid ellipsoid = u_CloudEllipsoidData.Ellipsoids[i];
-			// The ellipsoid is the unit sphere once positions are scaled by its inverse radii.
-			const vec3 so = (o - ellipsoid.Center.xyz) * ellipsoid.InvRadii.xyz;
-			const vec3 sd = d * ellipsoid.InvRadii.xyz;
-			const float a = dot(sd, sd);
-			const float b = dot(so, sd);
-			const float discriminant = b * b - a * (dot(so, so) - 1.0);
-			if (discriminant <= 0.0)
+			steps++;
+			const vec3 position = origin + direction * t;
+			const float density = SampleCloudLayerDensity(i, position, inside);
+			if (!inside)
+			{
+				if (density > 0.0)
+				{
+					inside = true;
+					misses = 0u;
+					t = max(t - baseStep, entry) + 0.5 * baseStep;
+				}
+				else
+					t += 2.0 * baseStep;
 				continue;
-			const float root = sqrt(discriminant);
-			const float entry = max((-b - root) / a, boxEntry);
-			const float exit = min((-b + root) / a, boxExit);
-			if (exit > entry)
-				InsertHit(entry, exit, (cloudIndex << 16u) | i);
+			}
+			const float ds = 0.5 * baseStep;
+			t += ds;
+			if (density <= 0.0)
+			{
+				inside = ++misses < 4u;
+				continue;
+			}
+			misses = 0u;
+
+			const float tau = CloudLayerSunDepth(i, position, sunDirection);
+			float sunScattering = 0.0;
+			float a = 1.0, b = 1.0, c = 1.0;
+			for (int octave = 0; octave < int(u_March.Octaves.x); octave++)
+			{
+				sunScattering += a * exp(-tau * b) * VolumePhaseHG(cosSun, layer.ScatteringAnisotropy.w * c);
+				a *= u_March.Octaves.y;
+				b *= u_March.Octaves.z;
+				c *= u_March.Octaves.w;
+			}
+			const float stepTransmittance = exp(-extinction * density * ds);
+			const vec3 source = layer.ScatteringAnisotropy.rgb * (sunIlluminance * sunScattering + ambient) / extinction;
+			const float absorbed = transmittance * (1.0 - stepTransmittance);
+			radiance += source * absorbed;
+			weightedDistance += t * absorbed;
+			transmittance *= stepTransmittance;
 		}
 	}
+	meanDistance = transmittance < 1.0 ? weightedDistance / (1.0 - transmittance) : 1.0e9;
+	if (transmittance < 1.0)
+	{
+		// Haze: distant clouds fade into the sky behind them.
+		const float haze = 1.0 - exp(-meanDistance / 45000.0);
+		const vec3 lookup = RotateVectorAboutY(u_Scene.EnvironmentMapRotation, vec3(direction.x, max(direction.y, 0.02), direction.z));
+		const vec3 sky = textureLod(samplerCube(u_EnvRadianceTex, r_LinearSampler), lookup, 0.0).rgb * u_Scene.EnvironmentMapIntensity;
+		radiance = mix(radiance, sky * (1.0 - transmittance), haze);
+	}
+	return vec4(radiance, transmittance);
 }
 
 float InterleavedGradientNoise(vec2 pixel)
@@ -110,15 +145,39 @@ void main()
 		sceneDistance = length(viewPoint.xyz / viewPoint.w);
 	}
 
-	GatherHits(origin, direction, sceneDistance);
-
-	// The length of the union of the hits: gaps and overlaps are not marched twice.
+	// The boxes the ray crosses, nearest first, with the ray in each cloud's space.
+	uint ids[MaxCloudCount];
+	float entries[MaxCloudCount];
+	float exits[MaxCloudCount];
+	vec3 localOrigins[MaxCloudCount];
+	vec3 localDirections[MaxCloudCount];
+	uint boxCount = 0u;
+	for (uint cloudIndex = 0u; cloudIndex < min(u_CloudData.Count.x, MaxCloudCount); cloudIndex++)
+	{
+		float entry, exit;
+		if (!CloudBoxInterval(cloudIndex, origin, direction, sceneDistance, entry, exit))
+			continue;
+		uint i = boxCount++;
+		for (; i > 0u && entries[i - 1u] > entry; i--)
+		{
+			ids[i] = ids[i - 1u];
+			entries[i] = entries[i - 1u];
+			exits[i] = exits[i - 1u];
+		}
+		ids[i] = cloudIndex;
+		entries[i] = entry;
+		exits[i] = exit;
+	}
+	// The length of the union of the boxes: gaps and overlaps are not marched twice.
 	float covered = 0.0;
 	float cursor = 0.0;
-	for (uint i = 0u; i < hitCount; i++)
+	for (uint i = 0u; i < boxCount; i++)
 	{
-		covered += max(hitExit[i] - max(hitEntry[i], cursor), 0.0);
-		cursor = max(cursor, hitExit[i]);
+		covered += max(exits[i] - max(entries[i], cursor), 0.0);
+		cursor = max(cursor, exits[i]);
+		const mat4 worldToLocal = u_CloudData.Clouds[ids[i]].WorldToLocal;
+		localOrigins[i] = (worldToLocal * vec4(origin, 1.0)).xyz;
+		localDirections[i] = mat3(worldToLocal) * direction;
 	}
 
 	const vec3 sunDirection = u_Scene.DirectionalLights.Direction;
@@ -139,71 +198,62 @@ void main()
 	float weight = 0.0;
 	uint steps = 0u;
 
-	uint first = 0u; // hits before this one have ended
 	cursor = 0.0;
-	for (uint segment = 0u; segment < hitCount && transmittance > 0.005; segment++)
+	for (uint segment = 0u; segment < boxCount && transmittance > 0.01; segment++)
 	{
-		if (hitExit[segment] <= cursor)
+		if (exits[segment] <= cursor)
 			continue;
-		// Extend this run while later hits start inside it.
-		float t = max(hitEntry[segment], cursor);
-		float end = hitExit[segment];
-		for (uint i = segment + 1u; i < hitCount && hitEntry[i] <= end; i++)
-			end = max(end, hitExit[i]);
+		// Extend this run while later boxes start inside it.
+		float t = max(entries[segment], cursor);
+		float end = exits[segment];
+		for (uint i = segment + 1u; i < boxCount && entries[i] <= end; i++)
+			end = max(end, exits[i]);
 		cursor = end;
 
 		// Longer steps far away, and never so short that the step budget would cut the cloud off.
 		const float wanted = clamp(t * u_March.Steps.z, u_March.Steps.x, u_March.Steps.y);
-		const float stepLength = max(wanted, covered / maxSteps);
-		const float count = ceil((end - t) / stepLength);
-		const float ds = (end - t) / count;
-		for (float s = 0.0; s < count && transmittance > 0.005; s += 1.0)
+		const float ds = max(wanted, covered / maxSteps);
+		t += jitter * ds;
+		bool empty = false;
+		while (t < end && transmittance > 0.01)
 		{
-			const float sampleT = t + (s + jitter) * ds;
 			steps++;
-			while (first < hitCount && hitExit[first] <= sampleT && hitEntry[first] <= sampleT)
-				first++;
-
-			float shape[MaxCloudCount];
-			uint present = 0u;
-			for (uint i = first; i < hitCount && hitEntry[i] <= sampleT; i++)
-			{
-				if (hitExit[i] <= sampleT)
-					continue;
-				const uint cloudIndex = hitId[i] >> 16u;
-				if ((present & (1u << cloudIndex)) == 0u)
-				{
-					present |= 1u << cloudIndex;
-					shape[cloudIndex] = 0.0;
-				}
-				const vec3 local = (u_CloudData.Clouds[cloudIndex].WorldToLocal * vec4(origin + direction * sampleT, 1.0)).xyz;
-				shape[cloudIndex] = max(shape[cloudIndex], CloudEllipsoidShape(hitId[i] & 0xffffu,
-					u_CloudData.Clouds[cloudIndex].ExtentsSoftness.w, local));
-			}
-
+			const float sampleT = t;
 			vec3 scattering = vec3(0.0);
 			vec3 absorption = vec3(0.0);
 			vec3 source = vec3(0.0);
 			float g = 0.0;
 			float gWeight = 0.0;
-			while (present != 0u)
+			for (uint i = segment; i < boxCount && entries[i] <= sampleT; i++)
 			{
-				const uint cloudIndex = uint(findLSB(present));
-				present &= present - 1u;
-				const vec3 local = (u_CloudData.Clouds[cloudIndex].WorldToLocal * vec4(origin + direction * sampleT, 1.0)).xyz;
-				const float density = CloudErode(cloudIndex, shape[cloudIndex], local);
-				const VolumeMaterial material = GetCloudMaterial(cloudIndex);
-				scattering += material.Scattering * density;
-				absorption += material.Absorption * density;
-				source += material.Emission * density;
+				if (exits[i] <= sampleT)
+					continue;
+				const uint cloudIndex = ids[i];
+				const vec3 local = localOrigins[i] + localDirections[i] * sampleT;
+				const float shape = CloudShapeAt(cloudIndex, local);
+				if (shape <= 0.0)
+					continue;
+				const float density = CloudErode(cloudIndex, shape, local);
+				if (density <= 0.0)
+					continue;
+				const vec4 scatteringG = u_CloudData.Clouds[cloudIndex].ScatteringAnisotropy;
+				scattering += scatteringG.rgb * density;
+				absorption += u_CloudData.Clouds[cloudIndex].AbsorptionErosion.rgb * density;
+				source += u_CloudData.Clouds[cloudIndex].EmissionNoiseScale.rgb * density;
 				// Multiple scattering as octaves of single scattering: each is weaker, reaches deeper and is more even.
-				const float scatteringDensity = dot(material.Scattering, vec3(1.0 / 3.0)) * density;
-				if (scatteringDensity > 0.0)
-				{
-					g += material.Anisotropy * scatteringDensity;
-					gWeight += scatteringDensity;
-				}
+				const float scatteringDensity = dot(scatteringG.rgb, vec3(1.0 / 3.0)) * density;
+				g += scatteringG.w * scatteringDensity;
+				gWeight += scatteringDensity;
 			}
+			// Empty air is crossed two steps at a time.
+			const bool wasEmpty = empty;
+			empty = gWeight <= 0.0 && dot(absorption, vec3(1.0)) <= 0.0;
+			if (empty)
+			{
+				t += wasEmpty ? 2.0 * ds : ds;
+				continue;
+			}
+			t += ds;
 
 			// One channel of extinction drives the transmittance: clouds are close to grey.
 			// shortcut: coloured extinction is averaged in raster; use per-channel transmittance if it shows.
@@ -234,9 +284,20 @@ void main()
 		}
 	}
 	// Below the early-exit threshold the cloud is opaque.
-	transmittance = transmittance <= 0.005 ? 0.0 : transmittance;
+	transmittance = transmittance <= 0.01 ? 0.0 : transmittance;
 
-	const float meanDistance = weight > 0.0 ? weightedDistance / weight : 1.0e9;
+	float meanDistance = weight > 0.0 ? weightedDistance / weight : 1.0e9;
+	if (u_CloudLayers.Count.x > 0u && transmittance > 0.0)
+	{
+		float layerDistance;
+		uint layerSteps;
+		const vec4 layers = MarchCloudLayers(origin, direction, sceneDistance, jitter, sunDirection, sunIlluminance, ambient, cosSun, layerDistance, layerSteps);
+		steps += layerSteps;
+		// Whichever is nearer goes in front.
+		radiance = meanDistance <= layerDistance ? radiance + transmittance * layers.rgb : layers.rgb + layers.a * radiance;
+		transmittance *= layers.a;
+		meanDistance = min(meanDistance, layerDistance);
+	}
 	vec4 result = vec4(radiance, transmittance);
 	const uint view = u_March.View.x;
 	if (view == 1u) // density: optical depth

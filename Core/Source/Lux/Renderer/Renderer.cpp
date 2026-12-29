@@ -633,6 +633,7 @@ namespace Lux {
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/SceneComposite.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/HeightFog.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/CloudNoiseBake.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/CloudShapeBake.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/CloudLightVolume.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/CloudShadow.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/CloudDenoise.glsl");
