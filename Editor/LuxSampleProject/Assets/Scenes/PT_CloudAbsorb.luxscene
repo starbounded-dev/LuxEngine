@@ -1,19 +1,6 @@
 FormatVersion: 1
 Scene: PT_CloudAbsorb
 Entities:
-  - Entity: 17500000000000009
-    TagComponent:
-      Tag: Behind the camera
-    Parent: 0
-    Children:
-      []
-    TransformComponent:
-      Position: [0, 0, 600]
-      Rotation: [0, 0, 0]
-      Scale: [1, 1, 1]
-    StaticMeshComponent:
-      AssetID: Meshes/Source/Default/Cube.gltf
-      Visible: true
   - Entity: 17500000000000001
     TagComponent:
       Tag: Cloud Camera

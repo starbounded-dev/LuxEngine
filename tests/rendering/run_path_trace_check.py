@@ -53,7 +53,7 @@ def noise(patch):
 
 def cloud_checks(args, labels):
     # Clouds. Captures are the linear accumulation (PTRawHDR) under a uniform sky of radiance 1, with nothing else in
-    # the scene, so an absorbing cloud shows its own transmittance. PT_CloudAbsorbDouble is PT_CloudAbsorb with twice the
+    # front of the camera, so an absorbing cloud shows its own transmittance. PT_CloudAbsorbDouble is PT_CloudAbsorb with twice the
     # absorption strength: exp(-2 sigma d) = exp(-sigma d)^2 whatever the shape.
     def cloud(label, scene, samples, frame, extra=""):
         labels.append(label)
@@ -74,6 +74,10 @@ def cloud_checks(args, labels):
     # furnace check would also pass with no cloud at all.
     cut = cloud("gi-check-cloud-cut", "PT_CloudFurnace", 16, 150, ",PTCloudScatters=1").mean(axis=2)
     check(float(cut.min()) < 0.8, f"the furnace cloud is there: limiting it to one scatter darkens it (darkest {float(cut.min()):.3f})")
+    # PT_CloudSky is only a camera, a sun, a sky and the environment cloud layers: no solid geometry, like PT_CloudAbsorb.
+    sky = cloud("gi-check-cloud-sky", "PT_CloudSky", 16, 150, ",PTCloudScatters=1").mean(axis=2)
+    covered = float((sky < 0.9).mean())
+    check(covered > 0.05, f"the sky cloud layers are path traced with no geometry in the scene (covered {covered:.3f})")
     # Noise on the absorbing cloud: the furnace estimator is exact and has none.
     few = cloud("gi-check-cloud-n16", "PT_CloudAbsorb", 16, 150)
     many = cloud("gi-check-cloud-n256", "PT_CloudAbsorb", 256, 330)

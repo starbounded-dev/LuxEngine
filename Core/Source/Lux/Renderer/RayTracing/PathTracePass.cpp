@@ -1070,7 +1070,8 @@ namespace Lux {
 				state->ResetCounter = resetCounter;
 			}
 			state->Presented.store(false, std::memory_order_release);
-			if (!scene->IsValid())
+			// Clouds are traced without any geometry; a bare sky is left to the raster frame.
+			if (!(clouds ? scene->HasTLAS() : scene->IsValid()))
 				return; // nothing to trace: leave the raster frame in scene colour
 
 			const bool stepRequested = paused && state->StepCounter != stepCounter;

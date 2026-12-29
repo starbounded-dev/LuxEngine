@@ -188,7 +188,9 @@ namespace Lux {
 		// Record builds once per frame and return the image-affecting revision to each consumer.
 		uint64_t RT_Update(Ref<RenderCommandBuffer> cb, const InstanceSnapshot& snapshot);
 
-		bool IsValid() const { return m_TLASBuilt && m_TLASDescriptor && m_InstanceCount + m_ParticleCount > 0; }
+		bool IsValid() const { return HasTLAS() && m_InstanceCount + m_ParticleCount > 0; }
+		// A scene with no geometry still has a TLAS, with nothing to hit: enough to path trace a sky with clouds.
+		bool HasTLAS() const { return m_TLASBuilt && m_TLASDescriptor; }
 		uint32_t GetInstanceCount() const { return m_InstanceCount; }
 		uint32_t GetBLASCount() const { return static_cast<uint32_t>(m_BLASes.size()); }
 		uint64_t GetTriangleCount() const { return m_TriangleCount; }

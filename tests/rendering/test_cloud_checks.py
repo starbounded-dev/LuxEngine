@@ -26,7 +26,7 @@ def images(break_label=None, broken=None):
     def capture(label, scene, options, config, frame):
         if label == break_label:
             return broken(ramp)
-        if label.endswith(("t1", "cut")):
+        if label.endswith(("t1", "cut", "sky")):
             return ramp.copy()
         if label.endswith("t2"):
             return ramp ** 2
@@ -53,6 +53,7 @@ class CloudChecks(unittest.TestCase):
                 ("gi-check-cloud-t2", lambda ramp: ramp.copy()),               # absorption ignored
                 ("gi-check-cloud-furnace", lambda ramp: ramp.copy()),          # cloud visible in the furnace
                 ("gi-check-cloud-cut", lambda ramp: np.ones_like(ramp)),       # no cloud in the furnace
+                ("gi-check-cloud-sky", lambda ramp: np.ones_like(ramp)),       # no sky layers without geometry
                 ("gi-check-cloud-n256", lambda ramp: np.full_like(ramp, np.nan)),
                 ("gi-check-cloud-fog", lambda ramp: ramp - 0.5)):              # negative radiance
             with self.subTest(label), self.assertRaises(SystemExit):
