@@ -29,7 +29,7 @@ const uint MaxCloudCount = 16u;
 
 // Marches the environment layers, lowest first. Returns radiance and transmittance, already hazed into the sky.
 vec4 MarchCloudLayers(vec3 origin, vec3 direction, float sceneDistance, float jitter, vec3 sunDirection,
-	vec3 sunIlluminance, vec3 ambient, float cosSun, out float meanDistance, out uint steps)
+	vec3 sunIlluminance, vec3 ambientBelow, vec3 ambientAbove, float cosSun, out float meanDistance, out uint steps)
 {
 	vec3 radiance = vec3(0.0);
 	float transmittance = 1.0;
@@ -76,6 +76,7 @@ vec4 MarchCloudLayers(vec3 origin, vec3 direction, float sceneDistance, float ji
 				continue;
 			}
 			const float ds = 0.5 * baseStep;
+			const float height = clamp((CloudAltitude(position) - layer.Shape.x) / layer.Shape.y, 0.0, 1.0);
 			t += ds;
 			if (density <= 0.0)
 			{
@@ -95,7 +96,7 @@ vec4 MarchCloudLayers(vec3 origin, vec3 direction, float sceneDistance, float ji
 				c *= u_March.Octaves.w;
 			}
 			const float stepTransmittance = exp(-extinction * density * ds);
-			const vec3 source = layer.ScatteringAnisotropy.rgb * (sunIlluminance * sunScattering + ambient) / extinction;
+			const vec3 source = layer.ScatteringAnisotropy.rgb * (sunIlluminance * sunScattering + mix(ambientBelow, ambientAbove, height)) / extinction;
 			const float absorbed = transmittance * (1.0 - stepTransmittance);
 			radiance += source * absorbed;
 			weightedDistance += t * absorbed;
@@ -184,9 +185,9 @@ void main()
 	const vec3 sunIlluminance = u_Scene.DirectionalLights.Radiance * u_Scene.DirectionalLights.Multiplier;
 	const float cosSun = dot(direction, sunDirection);
 	// The sky's mean radiance around a point. The irradiance map holds irradiance / pi.
-	const vec3 ambient = 0.5 * u_Scene.EnvironmentMapIntensity *
-		(textureLod(samplerCube(u_EnvIrradianceTex, r_LinearSampler), vec3(0.0, 1.0, 0.0), 0.0).rgb +
-		 textureLod(samplerCube(u_EnvIrradianceTex, r_LinearSampler), vec3(0.0, -1.0, 0.0), 0.0).rgb);
+	const vec3 ambientAbove = u_Scene.EnvironmentMapIntensity * textureLod(samplerCube(u_EnvIrradianceTex, r_LinearSampler), vec3(0.0, 1.0, 0.0), 0.0).rgb;
+	const vec3 ambientBelow = u_Scene.EnvironmentMapIntensity * textureLod(samplerCube(u_EnvIrradianceTex, r_LinearSampler), vec3(0.0, -1.0, 0.0), 0.0).rgb;
+	const vec3 ambient = 0.5 * (ambientAbove + ambientBelow);
 
 	const float maxSteps = max(u_March.Steps.w, 1.0);
 	const float jitter = InterleavedGradientNoise(vec2(pixel));
@@ -291,7 +292,7 @@ void main()
 	{
 		float layerDistance;
 		uint layerSteps;
-		const vec4 layers = MarchCloudLayers(origin, direction, sceneDistance, jitter, sunDirection, sunIlluminance, ambient, cosSun, layerDistance, layerSteps);
+		const vec4 layers = MarchCloudLayers(origin, direction, sceneDistance, jitter, sunDirection, sunIlluminance, ambientBelow, ambientAbove, cosSun, layerDistance, layerSteps);
 		steps += layerSteps;
 		// Whichever is nearer goes in front.
 		radiance = meanDistance <= layerDistance ? radiance + transmittance * layers.rgb : layers.rgb + layers.a * radiance;

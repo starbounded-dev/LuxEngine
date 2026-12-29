@@ -89,7 +89,8 @@ float SampleCloudLayerDensity(uint layerIndex, vec3 worldPosition, bool detail)
 	const float profile = smoothstep(0.0, 0.08, height) * (1.0 - smoothstep(top * 0.4, top, height));
 
 	const float base = textureLod(sampler3D(u_CloudNoise, r_RepeatSampler), p / layer.Noise.x, 0.0).r;
-	float density = CloudRemap(base * profile, 1.0 - coverage);
+	// The noise is broad around one half: this keeps coverage close to the share of sky that is cloud.
+	float density = CloudRemap(base * profile, mix(0.95, 0.15, coverage));
 	if (density <= 0.0 || !detail)
 		return density;
 	const float fine = textureLod(sampler3D(u_CloudNoise, r_RepeatSampler), p / layer.Noise.y, 0.0).r;
