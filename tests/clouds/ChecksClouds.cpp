@@ -79,7 +79,7 @@ namespace {
 		params.EllipsoidCount = 1000;
 		params.Extents = { 250.0f, 35.0f, 90.0f };
 		const auto flat = GenerateCloudShape(params);
-		bool inside = true, nested = false, onBase = false;
+		bool inside = true, nested = false, onBase = false, joined = true;
 		for (size_t i = 0; i < flat.size(); i++)
 		{
 			const glm::vec3 reach = glm::abs(flat[i].Center) + flat[i].Radii;
@@ -88,6 +88,14 @@ namespace {
 			for (size_t j = 0; j < flat.size(); j++)
 				nested |= i != j && glm::distance(flat[i].Center, flat[j].Center) + flat[i].Radii.x < flat[j].Radii.x - 0.001f;
 		}
+		for (size_t i = 1; i < flat.size(); i++)
+		{
+			bool touches = false;
+			for (size_t j = 0; j < i; j++)
+				touches |= glm::distance(flat[i].Center, flat[j].Center) < flat[i].Radii.x + flat[j].Radii.x;
+			joined &= touches;
+		}
+		Check(joined, "no ellipsoid floats apart from the cloud");
 		Check(flat.size() <= MaxCloudEllipsoids, "the count is capped");
 		Check(inside, "every ellipsoid stays inside the extents");
 		Check(onBase, "the bottom is flat on the base of the bounds");
