@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Renderer/DrawDistance.h"
 #include <ranges>
 #include "Lux/Audio/AudioAccessibility.h"
 #include "Lux/Utilities/FileSystem.h"
@@ -1170,7 +1171,8 @@ namespace Lux {
 		// that have no pose yet (a frame that renders before any update has run). Main thread only (it writes components).
 		using AnimationEventSink = std::function<void(entt::entity, const FiredAnimationEvent&)>;
 
-		void AdvanceAnimators(entt::registry& registry, float ts, bool play, bool paused, bool onlyMissingPose = false, const AnimationEventSink& onEvent = {})
+		void AdvanceAnimators(entt::registry& registry, float ts, bool play, bool paused, bool onlyMissingPose = false, const AnimationEventSink& onEvent = {},
+			const std::function<bool(entt::entity, float)>& isDue = {})
 		{
 			auto skeletonView = registry.view<SkeletonComponent>();
 			for (auto entity : skeletonView)
@@ -1189,6 +1191,17 @@ namespace Lux {
 					state.PlayMode = play;
 				}
 
+				// A distant animator waits some frames, then advances by all the time it skipped.
+				if (isDue && component.UpdateDistance > 0.0f && !component.RootMotion && state.Attachments.empty()
+					&& !state.ModelPose.empty() && !isDue(entity, component.UpdateDistance))
+				{
+					state.SkippedTime += paused ? 0.0f : ts;
+					state.FiredEvents.clear();
+					continue;
+				}
+				const float step = ts + state.SkippedTime;
+				state.SkippedTime = 0.0f;
+
 				// An animation graph chooses what plays: each layer's current state.
 				Ref<AnimationGraph> graph = component.Graph ? AssetManager::GetAsset<AnimationGraph>(component.Graph) : nullptr;
 				if (component.Graph && (!graph || graph->States.empty()))
@@ -1205,7 +1218,7 @@ namespace Lux {
 				}
 
 				// One graph transition per layer and update; the fades run inside the animator.
-				if (graph && !paused && ts > 0.0f && state.Playing)
+				if (graph && !paused && step > 0.0f && state.Playing)
 				{
 					std::vector<AnimationPlayhead> playheads;
 					const auto playhead = [](const AnimatorTrack& track)
@@ -1286,7 +1299,7 @@ namespace Lux {
 				if (component.RootMotion && !motion.empty())
 					settings.RootBone = component.RootBone.empty() ? FindRootMotionBone(*skeleton, *motion.front().Clip) : skeleton->GetBoneIndex(component.RootBone);
 
-				const glm::vec3 travel = AdvanceAnimator(state, settings, *skeleton, motion, paused ? 0.0f : ts, layers);
+				const glm::vec3 travel = AdvanceAnimator(state, settings, *skeleton, motion, paused ? 0.0f : step, layers);
 				if (onEvent)
 				{
 					for (const FiredAnimationEvent& event : state.FiredEvents)
@@ -1316,7 +1329,16 @@ namespace Lux {
 			m_Clock.FrameCount++;
 		}
 
-		AdvanceAnimators(m_Registry, scaledTs, true, m_IsPaused, false, [this](entt::entity e, const FiredAnimationEvent& event) { DispatchAnimationEvent(Entity{ e, this }, event); });
+		AdvanceAnimators(m_Registry, scaledTs, true, m_IsPaused, false, [this](entt::entity e, const FiredAnimationEvent& event) { DispatchAnimationEvent(Entity{ e, this }, event); },
+			[this](entt::entity e, float distance)
+			{
+				if (!m_HasViewPosition)
+					return true;
+				const float away = glm::distance(m_ViewPosition, glm::vec3(GetWorldSpaceTransformMatrix(Entity{ e, this })[3]));
+				const uint32_t interval = away <= distance ? 1u : away <= distance * 2.0f ? 2u : 4u;
+				// Staggered by entity, so a crowd does not all update on the same frame.
+				return (m_Clock.FrameCount + (uint32_t)e) % interval == 0;
+			});
 		ApplyBoneAttachments();
 		RefreshInactiveEntities();
 		if (simulating)
@@ -1530,7 +1552,11 @@ namespace Lux {
 				const std::span<const Particles::Collider> all = *m_ParticleColliders;
 				colliders = component.Settings.Mode == Particles::RenderMode::Sprite2D ? all.subspan(m_ParticleColliders3D) : all.first(m_ParticleColliders3D);
 			}
-			Particles::Step(*state, component.Settings, GetWorldSpaceTransformMatrix(entity), static_cast<float>(ts), gpu, colliders);
+			// An out-of-range loop can pause unseen; a one-shot keeps its timing.
+			const glm::mat4 world = GetWorldSpaceTransformMatrix(entity);
+			if (!editorPreview && component.Settings.Looping && !IsParticleSystemNear(component, glm::vec3(world[3])))
+				continue;
+			Particles::Step(*state, component.Settings, world, static_cast<float>(ts), gpu, colliders);
 		}
 
 		// A system that lost its component or its entity leaves nothing behind.
@@ -1542,6 +1568,11 @@ namespace Lux {
 				return !owner || !owner.HasComponent<ParticleSystemComponent>();
 			});
 		}
+	}
+
+	bool Scene::IsParticleSystemNear(const ParticleSystemComponent& component, const glm::vec3& position) const
+	{
+		return !m_HasViewPosition || IsWithinDrawDistance(position, 0.0f, m_ViewPosition, component.MaxDrawDistance);
 	}
 
 	void Scene::GatherParticleColliders()
@@ -3260,7 +3291,7 @@ namespace Lux {
 	// 3D Rendering Support
 	// ============================================================================
 
-	LightEnvironment Scene::CollectLightEnvironment() const
+	LightEnvironment Scene::CollectLightEnvironment(const glm::vec3* viewPosition) const
 	{
 		LightEnvironment lightEnv;
 
@@ -3317,6 +3348,10 @@ namespace Lux {
 				pl.ShadowFlags = (pointLight.CastsShadows ? PointLightShadowCasts : 0u)
 					| (pointLight.SoftShadows ? PointLightShadowSoft : 0u);
 
+				const float plFade = viewPosition ? DrawDistanceFade(pl.Position, pl.Radius, *viewPosition, pointLight.MaxDrawDistance) : 1.0f;
+				if (plFade <= 0.0f)
+					continue;
+				pl.Intensity *= plFade;
 				lightEnv.PointLights.push_back(pl);
 			}
 		}
@@ -3345,6 +3380,10 @@ namespace Lux {
 				sl.ShadowDistance = spotLight.ShadowDistance;
 				sl.ShadowResolutionTier = spotLight.ShadowResolutionTier;
 
+				const float slFade = viewPosition ? DrawDistanceFade(sl.Position, sl.Range, *viewPosition, spotLight.MaxDrawDistance) : 1.0f;
+				if (slFade <= 0.0f)
+					continue;
+				sl.Intensity *= slFade;
 				lightEnv.SpotLights.push_back(sl);
 			}
 		}
@@ -3398,6 +3437,10 @@ namespace Lux {
 				if (al.Intensity <= 0.0f || area <= 0.0f)
 					continue;
 
+				const float alFade = viewPosition ? DrawDistanceFade(al.Position, al.Range, *viewPosition, areaLight.MaxDrawDistance) : 1.0f;
+				if (alFade <= 0.0f)
+					continue;
+				al.Intensity *= alFade;
 				lightEnv.AreaLights.push_back(al);
 			}
 		}
@@ -3880,7 +3923,11 @@ namespace Lux {
 			if (!decal.Enabled || !decal.Material || decal.Opacity <= 0.0f || IsInactive(entity))
 				continue;
 			const glm::mat4 world = GetWorldSpaceTransformMatrix(Entity{ entity, const_cast<Scene*>(this) });
-			decals.push_back(MakeDecal(world, decal.Size, decal.Opacity, decal.NormalStrength, decal.AffectSurface, decal.AngleLimit, decal.SortOrder, decal.Material));
+			const float fade = m_HasViewPosition
+				? DrawDistanceFade(glm::vec3(world[3]), glm::length(decal.Size) * 0.5f, m_ViewPosition, decal.MaxDrawDistance) : 1.0f;
+			if (fade <= 0.0f)
+				continue;
+			decals.push_back(MakeDecal(world, decal.Size, decal.Opacity * fade, decal.NormalStrength, decal.AffectSurface, decal.AngleLimit, decal.SortOrder, decal.Material));
 		}
 		renderScene.SetDecals(std::move(decals));
 	}
@@ -3931,7 +3978,10 @@ namespace Lux {
 
 		// Collect light / environment / volumes (all read-only on the registry)
 		RefreshInactiveEntities();
-		packet.Lights = CollectLightEnvironment();
+		m_ViewPosition = glm::vec3(glm::inverse(packet.Camera.ViewMatrix)[3]);
+		m_HasViewPosition = true;
+		// A lightmap bake wants every light.
+		packet.Lights = CollectLightEnvironment(renderer && renderer->IsLightmapBaking() ? nullptr : &m_ViewPosition);
 		packet.SkyEnvironment = CollectEnvironment(packet.EnvironmentIntensity, packet.EnvironmentLod, packet.EnvironmentRotation);
 		packet.PostProcess = m_PostProcessSettings;
 
@@ -4323,6 +4373,8 @@ namespace Lux {
 				item.Type = Draw2DItem::Kind::Particles;
 				item.Transform = GetWorldSpaceTransformMatrix(owner);
 				item.Texture = AssetManager::GetAsset<Texture2D>(particles.Texture);
+				if (!IsParticleSystemNear(particles, glm::vec3(item.Transform[3])))
+					continue;
 				const bool gpu = found->second.GPU != nullptr;
 				packet.ParticleColliders = m_ParticleColliders;
 				// Renderer2D only blends with alpha: GPU systems and the other blend modes are drawn by the particle shader.
@@ -4438,6 +4490,8 @@ namespace Lux {
 			batch.BlendMode = particles.Settings.BlendMode;
 			batch.SoftDistance = particles.Settings.SoftDistance;
 			const glm::mat4 world = GetWorldSpaceTransformMatrix(owner);
+			if (!IsParticleSystemNear(particles, glm::vec3(world[3])))
+				continue;
 			if (found->second.GPU)
 			{
 				batch.GPU = found->second.GPU;
@@ -4701,7 +4755,10 @@ namespace Lux {
 		packet.Overlay2DViewProjection = cameraComp.Camera.GetProjectionMatrix() * sceneCamera.ViewMatrix;
 
 		RefreshInactiveEntities();
-		packet.Lights = CollectLightEnvironment();
+		m_ViewPosition = glm::vec3(glm::inverse(packet.Camera.ViewMatrix)[3]);
+		m_HasViewPosition = true;
+		// A lightmap bake wants every light.
+		packet.Lights = CollectLightEnvironment(renderer && renderer->IsLightmapBaking() ? nullptr : &m_ViewPosition);
 		packet.SkyEnvironment = CollectEnvironment(packet.EnvironmentIntensity, packet.EnvironmentLod, packet.EnvironmentRotation);
 		packet.PostProcess = m_PostProcessSettings;
 

@@ -89,6 +89,7 @@ namespace Lux
 		bool Initialized = false;
 		bool PlayMode = false; // the mode it was last advanced in (editor preview or a running scene)
 		bool Playing = true;
+		float SkippedTime = 0.0f; // not advanced yet: a distant animator updates every few frames
 		bool PreviewOverride = false; // editor only: the preview transport (play, pause, scrub) is in charge, not Start Time
 
 		// When the component runs an animation graph: its state machines.

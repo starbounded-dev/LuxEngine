@@ -388,6 +388,17 @@ namespace Lux {
 			}
 		}
 
+		// "Max Draw Distance" of a light, decal or particle system, applied to the whole selection.
+		template<typename TComponent>
+		bool DrawMaxDistanceProperty(const Ref<Scene>& scene, const std::vector<UUID>& entityIDs, TComponent& first)
+		{
+			if (!ImGuiEx::Property("Max Draw Distance", first.MaxDrawDistance, 1.0f, 0.0f, 100000.0f, "Metres from the camera beyond which this is skipped. 0 = unlimited."))
+				return false;
+			const float value = first.MaxDrawDistance = std::max(first.MaxDrawDistance, 0.0f);
+			ApplyToSelection<TComponent>(scene, entityIDs, [value](TComponent& component, Entity) { component.MaxDrawDistance = value; });
+			return true;
+		}
+
 		// Sorting layer and order in layer for a 2D renderer (sprite, circle, text). The layer list is the
 		// project's, so a layer is stored by ID and shown by name.
 		template<typename TComponent>
@@ -4961,6 +4972,7 @@ namespace Lux {
 					first.Texture = texture;
 					changed = true;
 				}
+				changed |= DrawMaxDistanceProperty(m_Context, selectedEntities, first);
 				changed |= ImGuiEx::Property("Seed", first.Seed, 0u, 0xFFFFFFFFu, "The same seed gives the same particles every time.");
 				changed |= ImGuiEx::Property("Play On Awake", first.PlayOnAwake, "Off: nothing is released until a script plays it.");
 				changed |= ImGuiEx::Property("Preview In Editor", first.PreviewInEditor, "Plays the system in the editor, outside Play.");
@@ -5798,6 +5810,7 @@ namespace Lux {
 				editFloat("Speed", &SkeletonComponent::Speed, 0.05f, -4.0f, 4.0f, "Playback rate, negative plays backwards");
 				editFloat("Start Time", &SkeletonComponent::StartTime, 0.01f, 0.0f, 3600.0f, "Seconds into the clip where playback starts; scrubs the pose in the editor while Play On Start is off");
 				editFloat("Fade Seconds", &SkeletonComponent::FadeSeconds, 0.01f, 0.0f, 10.0f, "Cross-fade length when the clip is changed");
+				editFloat("Update Distance", &SkeletonComponent::UpdateDistance, 1.0f, 0.0f, 10000.0f, "Further than this from the camera the pose updates every 2nd frame, past double every 4th. 0 = always. Root motion and bone attachments are never slowed.");
 				editBool("Root Motion", &SkeletonComponent::RootMotion, "While the scene runs, move the entity by the root bone's horizontal travel instead of animating it in place");
 				std::string rootBone = firstComponent.RootBone;
 				if (ImGuiEx::Property("Root Bone", rootBone, "Bone whose travel is the root motion; empty uses the first bone with a position track"))
@@ -5952,6 +5965,8 @@ namespace Lux {
 					});
 				}
 
+				DrawMaxDistanceProperty(m_Context, selectedEntities, firstComponent);
+
 				if (ImGuiEx::Property("Radius", firstComponent.Radius, 0.1f, 0.0f, 1000.0f))
 				{
 					ApplyToSelection<PointLightComponent>(m_Context, selectedEntities, [&firstComponent](PointLightComponent& component, Entity)
@@ -6038,6 +6053,8 @@ namespace Lux {
 						component.ColorTemperature = firstComponent.ColorTemperature;
 					});
 				}
+
+				DrawMaxDistanceProperty(m_Context, selectedEntities, firstComponent);
 
 				if (ImGuiEx::Property("Range", firstComponent.Range, 0.1f, 0.0f, 1000.0f))
 				{
@@ -6201,6 +6218,8 @@ namespace Lux {
 					});
 				}
 
+				DrawMaxDistanceProperty(m_Context, selectedEntities, firstComponent);
+
 				if (ImGuiEx::Property("Range", firstComponent.Range, 0.1f, 0.0f, 1000.0f))
 				{
 					ApplyToSelection<AreaLightComponent>(m_Context, selectedEntities, [&firstComponent](AreaLightComponent& component, Entity)
@@ -6291,6 +6310,7 @@ namespace Lux {
 					apply(&DecalComponent::AffectSurface);
 				if (ImGuiEx::Property("Angle Limit", first.AngleLimit, 0.5f, 0.0f, 90.0f, "Degrees: surfaces turned further from the projector are left alone"))
 					apply(&DecalComponent::AngleLimit);
+				DrawMaxDistanceProperty(m_Context, selectedEntities, first);
 				if (ImGuiEx::Property("Sort Order", first.SortOrder, -1000, 1000, "Higher draws on top"))
 					apply(&DecalComponent::SortOrder);
 				ImGuiEx::EndPropertyGrid();
