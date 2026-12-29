@@ -8,7 +8,12 @@
 #include <CloudSunlight.glslh>
 #include <CloudLayer.glslh>
 
-const int CloudShadowSteps = 8;
+// Define both before including to make it cheaper (transparent surfaces do).
+#ifndef CLOUD_SHADOW_STEPS
+#define CLOUD_SHADOW_STEPS 8
+#define CLOUD_SHADOW_DETAIL true
+#endif
+const int CloudShadowSteps = CLOUD_SHADOW_STEPS;
 
 float CloudSunTransmittance(vec3 world, vec3 sun)
 {
@@ -24,7 +29,7 @@ float CloudSunTransmittance(vec3 world, vec3 sun)
 		const float extinction = dot(layer.ScatteringAnisotropy.rgb + layer.AbsorptionShadow.rgb, vec3(1.0 / 3.0));
 		const float ds = min(exit - entry, layer.Shape.y * 4.0) / float(CloudShadowSteps);
 		for (int s = 0; s < CloudShadowSteps; s++)
-			depth += SampleCloudLayerDensity(i, world + sun * (entry + (float(s) + 0.5) * ds), true) * extinction * ds * layer.AbsorptionShadow.w;
+			depth += SampleCloudLayerDensity(i, world + sun * (entry + (float(s) + 0.5) * ds), CLOUD_SHADOW_DETAIL) * extinction * ds * layer.AbsorptionShadow.w;
 	}
 	return exp(-depth);
 }

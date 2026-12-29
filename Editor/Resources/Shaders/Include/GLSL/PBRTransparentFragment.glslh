@@ -11,6 +11,8 @@
 #include <ReflectionProbeLighting.glslh>
 #include <MaterialMapping.glslh>
 #include <MaterialGraph.glslh>
+#define CLOUD_SHADOW_STEPS 4
+#define CLOUD_SHADOW_DETAIL false
 #include <CloudSunShadow.glslh>
 
 // The opaque scene before transparents, pre-convolved by roughness (SceneRenderer binds it only on
