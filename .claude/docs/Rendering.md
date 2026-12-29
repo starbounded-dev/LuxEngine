@@ -287,8 +287,9 @@ Set 1 bindings 240-258 are theirs.
 The path tracer is the reference: with a cloud it switches to `PathTraceClouds.glsl` (`LUX_CLOUDS`, delta tracking in
 `PathTraceCloudTracking.glslh`, ratio-tracked shadows, its own scatter limit in `Medium.w`) and turns off Fast mode, Ray
 Reconstruction, ReSTIR DI, ray sorting and SER. Wind is frozen while path tracing unless the panel says otherwise.
-The sky layers are traced too, with no aerial haze, and a scene with no solid geometry still traces (an empty TLAS,
-`RayTracingScene::HasTLAS`). The first compile of that kernel takes minutes; raster is shown meanwhile.
+The sky layers are traced too, with the raster distance haze and range (`CloudHaze.glslh`), and a scene with no solid geometry still traces (an empty TLAS,
+`RayTracingScene::HasTLAS`). The first compile takes minutes; raster is shown meanwhile. Scenes with cutouts use `PathTraceCloudsCutout.glsl`,
+which compiles far longer, since cutout support is most of a kernel's compile.
 
 **Upscaling runs outside the graph.** `SceneRenderer::ResolveToOutput` (`Upscale-EASU` + `Upscale-RCAS`, FSR 1) is called
 by the host *after* its 2D overlays, which draw into the render-size composite framebuffer, and before presenting.

@@ -8,6 +8,8 @@
 #extension GL_EXT_samplerless_texture_functions : require
 #extension GL_EXT_control_flow_attributes : require
 
-// Used while the scene has a cloud. Handles cutouts too; no radiance cache, which only the fast mode uses.
+// Used while the scene has a cloud and no cutout; PathTraceCloudsCutout.glsl otherwise. No radiance cache, which only
+// the fast mode uses. Cutout support is most of a kernel's first compile, so scenes without it do not pay for it.
+#define LUX_PATH_TRACE_OPAQUE_ONLY
 #define LUX_CLOUDS
 #include <PathTraceDispatch.glslh>

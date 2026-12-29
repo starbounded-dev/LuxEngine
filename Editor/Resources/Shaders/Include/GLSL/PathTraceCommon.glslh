@@ -1669,7 +1669,7 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 		}
 		vec3 cloudWeight = vec3(1.0);
 		CloudCollision cloud;
-		if (!inObject && TrackClouds(origin, dir, rayEnd, cloudWeight, cloud))
+		if (!inObject && TrackClouds(origin, dir, rayEnd, bounce == 0u && !cloudScattered, cloudWeight, cloud))
 		{
 			if (cloudScatters == uint(u_Push.Medium.w)) // the cloud kernel has no radiance cache, so w holds its scatter limit
 			{
@@ -1686,6 +1686,12 @@ bool TraceBounces(inout PathState st, uint firstBounce, uint lastBounce, uint ma
 				throughput *= exp(-(fogSigmaT - vec3(sampled)) * crossed);
 			}
 			throughput *= cloudWeight;
+			if (cloud.Hazed)
+			{
+				radiance += throughput * Environment(CloudHazeDirection(dir));
+				alive = false;
+				break;
+			}
 			const vec3 point = origin + dir * cloud.T;
 			g_NEERefractiveBudget = maxBounces - bounce;
 			QueueCloudLight(throughput * MediumDirectLight(point, dir, cloud.Anisotropy));

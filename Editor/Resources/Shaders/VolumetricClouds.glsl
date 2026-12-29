@@ -10,6 +10,7 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 #include <Common.glslh>
 #include <CloudSunlight.glslh>
 #include <CloudLayer.glslh>
+#include <CloudHaze.glslh>
 
 layout(set = 1, binding = 1) uniform textureCube u_EnvIrradianceTex;
 layout(set = 1, binding = 0) uniform textureCube u_EnvRadianceTex;
@@ -43,7 +44,7 @@ vec4 MarchCloudLayers(vec3 origin, vec3 direction, float sceneDistance, float ji
 		const GPUCloudLayer layer = u_CloudLayers.Layers[i];
 		float entry, exit;
 		if (!CloudShellInterval(origin, direction, layer.Shape.x, layer.Shape.x + layer.Shape.y,
-			min(sceneDistance, 60000.0), entry, exit))
+			min(sceneDistance, CloudLayerRange), entry, exit))
 			continue;
 		// Grazing rays cross far more band than they can resolve; the haze covers what is cut.
 		exit = min(exit, entry + layer.Shape.y * 8.0);
@@ -107,8 +108,8 @@ vec4 MarchCloudLayers(vec3 origin, vec3 direction, float sceneDistance, float ji
 	if (transmittance < 1.0)
 	{
 		// Haze: distant clouds fade into the sky behind them.
-		const float haze = 1.0 - exp(-meanDistance / 45000.0) /* CloudHazeDistance in the composite */;
-		const vec3 lookup = RotateVectorAboutY(u_Scene.EnvironmentMapRotation, vec3(direction.x, max(direction.y, 0.02), direction.z));
+		const float haze = CloudHaze(meanDistance);
+		const vec3 lookup = RotateVectorAboutY(u_Scene.EnvironmentMapRotation, CloudHazeDirection(direction));
 		const vec3 sky = textureLod(samplerCube(u_EnvRadianceTex, r_LinearSampler), lookup, 0.0).rgb * u_Scene.EnvironmentMapIntensity;
 		radiance = mix(radiance, sky * (1.0 - transmittance), haze);
 	}

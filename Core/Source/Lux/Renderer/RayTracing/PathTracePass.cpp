@@ -489,7 +489,7 @@ namespace Lux {
 			// Keep the inactive sampled descriptor separate from the writable path-trace image.
 			pass->SetInput("u_ReSTIRDirect", Renderer::GetBlackTexture());
 		}
-		if (shader->GetName() == "PathTraceClouds")
+		if (shader->GetName().starts_with("PathTraceClouds"))
 		{
 			GetClouds()->Bind(pass);
 			pass->SetInput("CloudLayerData", GetClouds()->GetLayerBuffer());
@@ -907,15 +907,17 @@ namespace Lux {
 		for (const Ref<Texture2D>& texture : m_GPUMaterialTextures)
 			textureSignature.AddValue(texture ? texture->GetHash() : uint64_t(0));
 		const bool hasCutouts = instanceSnapshot->GetPathTraceLists().HasCutouts || m_ParticlesNeedCutout;
-		// Clouds have their own kernel (it handles cutouts too). The other modes know nothing about them: the fast mode and Ray
+		// Clouds have their own kernels, without and with cutouts. The other modes know nothing about them: the fast mode and Ray
 		// Reconstruction reuse earlier frames guided by a G-buffer without clouds, which would smear them.
 		const Ref<CloudRenderer> clouds = GetClouds() && GetClouds()->IsValid() ? GetClouds() : nullptr; // placed clouds or sky layers
-		if (clouds ? !EnsurePathTraceVariant("PathTraceClouds", m_PathTraceCloudsPass, m_PathTraceCloudsUnavailable)
+		Ref<ComputePass>& cloudPass = hasCutouts ? m_PathTraceCloudsCutoutPass : m_PathTraceCloudsPass;
+		if (clouds ? !EnsurePathTraceVariant(hasCutouts ? "PathTraceCloudsCutout" : "PathTraceClouds", cloudPass,
+				hasCutouts ? m_PathTraceCloudsCutoutUnavailable : m_PathTraceCloudsUnavailable)
 			: hasCutouts && !EnsurePathTraceVariant("PathTraceCutout", m_PathTraceCutoutPass, m_PathTraceCutoutUnavailable))
 			return;
 		GetOrCreatePassProfile("RTPathTrace").GPUActive = true;
 		// The SER pipeline has no any-hit stage. Keep ordinary cutouts on the query path.
-		Ref<ComputePass> pass = clouds ? m_PathTraceCloudsPass : hasCutouts ? m_PathTraceCutoutPass : m_PathTracePass;
+		Ref<ComputePass> pass = clouds ? cloudPass : hasCutouts ? m_PathTraceCutoutPass : m_PathTracePass;
 		Ref<ComputePass> serPass = !clouds && !hasCutouts && m_Options.PathTracerShaderExecutionReordering && EnsurePathTraceSER() ? m_PathTraceSERPass : nullptr;
 		const bool restirDI = !clouds && m_Options.PathTracerReSTIRDI && EnsureReSTIRDI();
 		const bool raySort = !clouds && !serPass && m_Options.PathTracerRaySort && !restirDI &&

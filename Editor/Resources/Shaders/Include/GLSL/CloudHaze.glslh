@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2025-2026 starbounded-dev
+
+// The distance haze of the sky, shared by raster and the path tracer so both match.
+#ifndef LUX_CLOUD_HAZE
+#define LUX_CLOUD_HAZE
+
+const float CloudHazeDistance = 45000.0; // metres
+const float CloudLayerRange = 60000.0;   // a ray sees no sky layer farther than this
+
+// The share of the sky that stands in front of something this far away.
+float CloudHaze(float distance)
+{
+	return 1.0 - exp(-distance / CloudHazeDistance);
+}
+
+// Where to look up that sky: never below the horizon.
+vec3 CloudHazeDirection(vec3 d)
+{
+	return vec3(d.x, max(d.y, 0.02), d.z);
+}
+
+#endif

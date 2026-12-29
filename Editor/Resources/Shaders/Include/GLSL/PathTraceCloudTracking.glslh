@@ -9,6 +9,7 @@
 
 #include <CloudDensity.glslh>
 #include <CloudLayer.glslh>
+#include <CloudHaze.glslh>
 
 // shortcut: a path through more than this many tentative collisions is cut off; raise it if very large dense clouds look cut
 const uint PT_CLOUD_MAX_STEPS = 4096u;
@@ -17,6 +18,7 @@ struct CloudCollision
 {
 	float T;          // distance along the ray
 	float Anisotropy; // of the cloud that scattered
+	bool Hazed;       // a camera ray that sees the haze in front of the sky layers instead
 };
 
 // The media are the placed clouds (boxes), then the sky's cloud layers (altitude shells).
@@ -40,7 +42,7 @@ bool CloudMediumInterval(uint medium, vec3 o, vec3 d, float tMax, out float entr
 	if (medium < u_CloudData.Count.x)
 		return CloudBoxInterval(medium, o, d, tMax, entry, exit);
 	const vec4 shape = u_CloudLayers.Layers[medium - u_CloudData.Count.x].Shape;
-	if (!CloudShellInterval(o, d, shape.x, shape.x + shape.y, tMax, entry, exit))
+	if (!CloudShellInterval(o, d, shape.x, shape.x + shape.y, min(tMax, CloudLayerRange), entry, exit))
 		return false;
 	exit = min(exit, entry + shape.y * 8.0);
 	return exit > entry;
@@ -81,8 +83,9 @@ float CloudMediumDensity(uint medium, vec3 p)
 
 // Extinction and scattering at a point. One scattering medium is picked in proportion to its share (xi in [0, 1)),
 // for its phase function; pickWeight is 1 / its probability, applied to pickedScattering.
-void CloudCoefficients(vec3 p, float xi, out vec3 sigmaT, out vec3 pickedScattering, out float anisotropy)
+void CloudCoefficients(vec3 p, float xi, out vec3 sigmaT, out vec3 pickedScattering, out float anisotropy, out bool skyLayer)
 {
+	skyLayer = false;
 	sigmaT = vec3(0.0);
 	pickedScattering = vec3(0.0);
 	anisotropy = 0.0;
@@ -92,6 +95,7 @@ void CloudCoefficients(vec3 p, float xi, out vec3 sigmaT, out vec3 pickedScatter
 		const float density = CloudMediumDensity(i, p);
 		if (density <= 0.0)
 			continue;
+		skyLayer = skyLayer || i >= u_CloudData.Count.x;
 		const VolumeMaterial material = CloudMediumMaterial(i);
 		sigmaT += density * (material.Scattering + material.Absorption);
 		const vec3 sigmaS = density * material.Scattering;
@@ -114,10 +118,10 @@ void CloudCoefficients(vec3 p, float xi, out vec3 sigmaT, out vec3 pickedScatter
 }
 
 // Delta tracking from o to tMax. True when the ray scatters in a cloud; weight must be applied to the path either way.
-bool TrackClouds(vec3 o, vec3 d, float tMax, out vec3 weight, out CloudCollision collision)
+bool TrackClouds(vec3 o, vec3 d, float tMax, bool cameraRay, out vec3 weight, out CloudCollision collision)
 {
 	weight = vec3(1.0);
-	collision = CloudCollision(tMax, 0.0);
+	collision = CloudCollision(tMax, 0.0, false);
 	float t = 0.0;
 	[[dont_unroll]] for (uint step = 0u; step < PT_CLOUD_MAX_STEPS && t < tMax; step++)
 	{
@@ -137,12 +141,15 @@ bool TrackClouds(vec3 o, vec3 d, float tMax, out vec3 weight, out CloudCollision
 		t = tentative;
 		vec3 sigmaT, sigmaS;
 		float anisotropy;
-		CloudCoefficients(o + d * t, Rand(), sigmaT, sigmaS, anisotropy);
+		bool skyLayer;
+		CloudCoefficients(o + d * t, Rand(), sigmaT, sigmaS, anisotropy, skyLayer);
 		const float real = clamp(dot(sigmaT, vec3(1.0 / 3.0)) / majorant, 0.0, 1.0);
 		if (Rand() < real)
 		{
-			weight *= sigmaS / (majorant * real);
-			collision = CloudCollision(t, anisotropy);
+			// Hazed, the albedo is left out: raster puts sky in front of whatever the layer blocks, dark or light.
+			const bool hazed = cameraRay && skyLayer && Rand() < CloudHaze(t);
+			weight *= (hazed ? sigmaT : sigmaS) / (majorant * real);
+			collision = CloudCollision(t, anisotropy, hazed);
 			return true;
 		}
 		weight *= max(vec3(majorant) - sigmaT, vec3(0.0)) / (majorant * (1.0 - real));
@@ -175,7 +182,8 @@ vec3 CloudTransmittance(vec3 o, vec3 d, float tMax)
 		t = tentative;
 		vec3 sigmaT, sigmaS;
 		float anisotropy;
-		CloudCoefficients(o + d * t, 0.0, sigmaT, sigmaS, anisotropy);
+		bool skyLayer;
+		CloudCoefficients(o + d * t, 0.0, sigmaT, sigmaS, anisotropy, skyLayer);
 		transmittance *= max(vec3(1.0) - sigmaT / majorant, vec3(0.0));
 		// Russian roulette on a nearly opaque ray.
 		const float peak = max(transmittance.r, max(transmittance.g, transmittance.b));

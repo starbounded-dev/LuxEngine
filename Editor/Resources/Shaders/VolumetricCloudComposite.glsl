@@ -7,11 +7,10 @@
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
-const float CloudHazeDistance = 45000.0; // metres; matches the sky clouds in VolumetricClouds.glsl
-
 #include <Buffers.glslh>
 #include <Common.glslh>
 #include <Samplers.glslh>
+#include <CloudHaze.glslh>
 
 layout(set = 1, binding = 0) uniform textureCube u_EnvRadianceTex;
 layout(set = 1, binding = 245) uniform texture2D u_CloudSceneDepth;
@@ -72,9 +71,9 @@ void main()
 		const vec3 view = nearPoint.xyz / nearPoint.w;
 		const float distance = depth * length(view) / max(-view.z, 1.0e-4);
 		const vec3 direction = normalize(mat3(u_Camera.InverseViewMatrix) * view);
-		const vec3 lookup = RotateVectorAboutY(u_Scene.EnvironmentMapRotation, vec3(direction.x, max(direction.y, 0.02), direction.z));
+		const vec3 lookup = RotateVectorAboutY(u_Scene.EnvironmentMapRotation, CloudHazeDirection(direction));
 		const vec3 sky = textureLod(samplerCube(u_EnvRadianceTex, r_LinearSampler), lookup, 0.0).rgb * u_Scene.EnvironmentMapIntensity;
-		scene.rgb = mix(scene.rgb, sky, 1.0 - exp(-distance / CloudHazeDistance));
+		scene.rgb = mix(scene.rgb, sky, CloudHaze(distance));
 	}
 	imageStore(o_CloudComposite, pixel, vec4(scene.rgb * cloud.a + cloud.rgb, scene.a));
 }
