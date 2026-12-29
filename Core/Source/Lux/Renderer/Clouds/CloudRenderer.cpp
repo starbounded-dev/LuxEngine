@@ -185,6 +185,8 @@ namespace Lux {
 
 		const bool bakeNoise = !m_NoiseBaked && !m_NoiseBakePass->GetPipeline()->IsNRIPipelinePending();
 		m_NoiseBaked |= bakeNoise;
+		// Samples taken before the volumes are baked must not stay in the path tracer's accumulation.
+		m_SignatureData.push_back(static_cast<uint8_t>((shapeReady ? 1 : 0) | (m_NoiseBaked ? 2 : 0)));
 		Renderer::Submit([commandBuffer, cloudBuffer = m_CloudBuffer, ellipsoidBuffer = m_EllipsoidBuffer,
 			bakePass = m_NoiseBakePass, bakeNoise,
 			shapePass = m_ShapeBakePass, reshape = std::move(reshape), lightPass = m_LightBakePass, rebuild = std::move(rebuild), sun, size, layerBuffer = m_LayerBuffer, packedLayers, cloudBytes = std::move(cloudBytes), ellipsoids = std::move(ellipsoids)]() mutable
