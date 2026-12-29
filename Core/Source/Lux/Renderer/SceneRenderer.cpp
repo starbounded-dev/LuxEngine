@@ -1292,6 +1292,7 @@ namespace Lux {
 		m_Options.MeshLODDistanceScale = std::clamp(settings.MeshLODDistanceScale, 0.25f, 4.0f);
 		m_Options.MaxDrawDistance = std::max(settings.MaxDrawDistance, 0.0f);
 		m_Options.CompactMeshIndices = settings.CompactMeshIndices;
+		m_Options.SkinnedMeshLODs = settings.SkinnedMeshLODs;
 		m_Options.EnableVariableRateShading = settings.EnableVariableRateShading;
 		m_Options.EnableMeshShaders = settings.EnableMeshShaders;
 		m_Options.EnableAsyncCompute = settings.EnableAsyncCompute;
@@ -1408,6 +1409,8 @@ namespace Lux {
 		settings.MaxDrawDistance = m_Options.MaxDrawDistance;
 		settings.CompactMeshIndices = m_Options.CompactMeshIndices;
 		MeshSource::SetCompactIndices(m_Options.CompactMeshIndices);
+		settings.SkinnedMeshLODs = m_Options.SkinnedMeshLODs;
+		MeshSource::SetSkinnedLODs(m_Options.SkinnedMeshLODs);
 		settings.EnableVariableRateShading = m_Options.EnableVariableRateShading;
 		settings.EnableMeshShaders = m_Options.EnableMeshShaders;
 		settings.EnableAsyncCompute = m_Options.EnableAsyncCompute;

@@ -151,7 +151,7 @@ namespace Lux
 			float DistanceMultiplier = 0.0f;
 		};
 
-		static uint64_t GetGeometryCacheKey(const std::vector<Vertex>& vertices, const std::vector<Index>& indices, const std::vector<Submesh>& submeshes)
+		static uint64_t GetGeometryCacheKey(const std::vector<Vertex>& vertices, const std::vector<Index>& indices, const std::vector<Submesh>& submeshes, bool skinnedLODs)
 		{
 			WordHasher64 hasher;
 			hasher.Add(vertices.data(), vertices.size() * sizeof(Vertex));
@@ -165,6 +165,8 @@ namespace Lux
 				k_LODMinimumSaving, static_cast<float>(k_LODMinimumVertexCount), static_cast<float>(k_LODMinimumIndexCount),
 				k_LODDistanceMultipliers[0], k_LODDistanceMultipliers[1], k_LODDistanceMultipliers[2], static_cast<float>(MESHOPTIMIZER_VERSION) };
 			hasher.Add(settings, sizeof(settings));
+			if (skinnedLODs) // only then, so existing caches and packs keep their key
+				hasher.Add(&skinnedLODs, sizeof(skinnedLODs));
 			return hasher.Get();
 		}
 
@@ -475,7 +477,7 @@ namespace Lux
 		if (cacheDirectory.empty() || m_FilePath.empty() || m_Vertices.empty())
 			return {};
 
-		const uint64_t key = GetGeometryCacheKey(m_Vertices, m_Indices, m_Submeshes);
+		const uint64_t key = GetGeometryCacheKey(m_Vertices, m_Indices, m_Submeshes, s_SkinnedLODs);
 		std::string prefix;
 		const std::filesystem::path path = GetGeometryCachePath(cacheDirectory, m_FilePath, key, prefix);
 		if (!FileSystem::Exists(path))
@@ -705,6 +707,7 @@ namespace Lux
 			}
 		}
 
+		const bool skinnedLODs = s_SkinnedLODs; // read once: the cache key and the levels must agree
 		// An imported mesh's LODs come from the geometry cache when it holds them for exactly this geometry.
 		std::filesystem::path cachePath;
 		std::string cachePrefix;
@@ -712,7 +715,7 @@ namespace Lux
 		if (const std::filesystem::path cacheDirectory = GetGeometryCacheDirectory(); !cacheDirectory.empty() && !m_FilePath.empty())
 		{
 			LUX_PROFILE_SCOPE("MeshSource::BuildRenderGeometry::CacheKey");
-			cacheKey = GetGeometryCacheKey(m_Vertices, m_Indices, m_Submeshes);
+			cacheKey = GetGeometryCacheKey(m_Vertices, m_Indices, m_Submeshes, skinnedLODs);
 			cachePath = GetGeometryCachePath(cacheDirectory, m_FilePath, cacheKey, cachePrefix);
 		}
 		const size_t sourceTriangleCount = renderIndices.size();
@@ -721,7 +724,7 @@ namespace Lux
 		bool bakedLODs = false;
 		if (!cachedLODs && !m_BakedLODs.empty())
 		{
-			bakedLODs = DecodeGeometryCache(m_BakedLODs.data(), m_BakedLODs.size(), GetGeometryCacheKey(m_Vertices, m_Indices, m_Submeshes),
+			bakedLODs = DecodeGeometryCache(m_BakedLODs.data(), m_BakedLODs.size(), GetGeometryCacheKey(m_Vertices, m_Indices, m_Submeshes, skinnedLODs),
 				m_Submeshes, m_SubmeshLODs, renderIndices);
 			if (!bakedLODs)
 				LUX_CORE_WARN_TAG("Mesh", "Baked LODs do not match their mesh; generating them");
@@ -746,7 +749,7 @@ namespace Lux
 				0.0f
 			});
 
-			if (submesh.IsRigged || submesh.VertexCount < k_LODMinimumVertexCount || submesh.IndexCount < k_LODMinimumIndexCount
+			if ((submesh.IsRigged && !skinnedLODs) || submesh.VertexCount < k_LODMinimumVertexCount || submesh.IndexCount < k_LODMinimumIndexCount
 				|| submesh.BaseVertex + submesh.VertexCount > m_Vertices.size() || (submesh.BaseIndex + submesh.IndexCount) / 3 > m_Indices.size())
 				continue;
 

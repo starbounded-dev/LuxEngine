@@ -239,6 +239,7 @@ namespace Lux
 			out << Yaml::Key << "MeshLODDistanceScale" << Yaml::Value << settings.MeshLODDistanceScale;
 			out << Yaml::Key << "MaxDrawDistance" << Yaml::Value << settings.MaxDrawDistance;
 			out << Yaml::Key << "CompactMeshIndices" << Yaml::Value << settings.CompactMeshIndices;
+			out << Yaml::Key << "SkinnedMeshLODs" << Yaml::Value << settings.SkinnedMeshLODs;
 			out << Yaml::Key << "VariableRateShading" << Yaml::Value << settings.EnableVariableRateShading;
 			out << Yaml::Key << "AsyncCompute" << Yaml::Value << settings.EnableAsyncCompute;
 			out << Yaml::Key << "MergedDraws" << Yaml::Value << settings.EnableMergedDraws;
@@ -360,6 +361,7 @@ namespace Lux
 				settings.MeshLODDistanceScale = rendering["MeshLODDistanceScale"].as<float>(settings.MeshLODDistanceScale);
 				settings.MaxDrawDistance = rendering["MaxDrawDistance"].as<float>(settings.MaxDrawDistance);
 				settings.CompactMeshIndices = rendering["CompactMeshIndices"].as<bool>(settings.CompactMeshIndices);
+				settings.SkinnedMeshLODs = rendering["SkinnedMeshLODs"].as<bool>(settings.SkinnedMeshLODs);
 				settings.EnableVariableRateShading = rendering["VariableRateShading"].as<bool>(settings.EnableVariableRateShading);
 				settings.EnableAsyncCompute = rendering["AsyncCompute"].as<bool>(settings.EnableAsyncCompute);
 				settings.EnableMergedDraws = rendering["MergedDraws"].as<bool>(settings.EnableMergedDraws);
@@ -553,6 +555,7 @@ namespace Lux
 			serializer.WriteRaw(settings.UpscaleSharpness);
 			serializer.WriteRaw(settings.MaxDrawDistance);
 			serializer.WriteRaw(settings.CompactMeshIndices);
+			serializer.WriteRaw(settings.SkinnedMeshLODs);
 		}
 
 		void ReadSceneRendererRuntimeSettings(FileStreamReader& stream, ProjectSceneRendererSettings& settings, uint32_t version)
@@ -736,6 +739,7 @@ namespace Lux
 			{
 				stream.ReadRaw(settings.MaxDrawDistance);
 				stream.ReadRaw(settings.CompactMeshIndices);
+				stream.ReadRaw(settings.SkinnedMeshLODs);
 			}
 
 			if (version >= 7)
