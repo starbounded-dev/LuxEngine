@@ -167,7 +167,7 @@ namespace Lux {
 		bool IsHole(float x, float z) const;
 	private:
 		void MarkRect(const TerrainRect& rect, bool heights, bool weights);
-		void BuildChunk(uint32_t chunkX, uint32_t chunkZ);
+		void BuildChunk(uint32_t chunkX, uint32_t chunkZ, bool full);
 
 		uint32_t m_Resolution;
 		float m_Size;

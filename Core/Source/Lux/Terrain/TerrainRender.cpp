@@ -6,6 +6,7 @@
 
 #include "Lux/Asset/AssetManager.h"
 #include "Lux/Core/Application.h"
+#include "Lux/Core/Timer.h"
 #include "Lux/Project/Project.h"
 #include "Lux/Renderer/MaterialAsset.h"
 #include "Lux/Renderer/Mesh.h"
@@ -132,11 +133,13 @@ namespace Lux {
 
 		if (m_HasPlants && m_FeatureMeshes.empty())
 		{
+			Timer timer;
 			BuildRoadMeshes();
 			BuildCaveMeshes();
 			if (m_PlantMeshes.empty())
 				BuildPlantMeshes();
 			BuildFarForest();
+			LUX_CORE_INFO_TAG("Terrain", "Roads, caves and forest built in {:.1f} s", timer.ElapsedMillis() * 0.001f);
 		}
 
 		if (m_HasPlants && m_TracksDirty)
@@ -149,6 +152,11 @@ namespace Lux {
 			m_ChunkMeshSources.assign((size_t)chunks * chunks, 0);
 			m_ChunkDirty.assign((size_t)chunks * chunks, 1);
 		}
+		Timer chunkTimer;
+		uint32_t built = 0;
+		// A new generated world starts on quick chunks, without LODs, and one is finished each frame: building
+		// them all properly takes many seconds.
+		uint32_t finish = 1;
 		for (uint32_t z = 0; z < chunks; z++)
 		{
 			for (uint32_t x = 0; x < chunks; x++)
@@ -158,13 +166,26 @@ namespace Lux {
 				// shortcut: releasing a very large stroke builds them all in one frame.
 				if (!m_ChunkDirty[chunk] || (m_Sculpting && m_ChunkDirty[chunk] == 2))
 					continue;
-				BuildChunk(x, z);
-				m_ChunkDirty[chunk] = m_Sculpting ? 2 : 0;
+				bool quick = m_Sculpting;
+				if (m_HasPlants && !m_Sculpting)
+				{
+					if (m_ChunkDirty[chunk] == 1)
+						quick = true;
+					else if (!finish)
+						continue;
+					else
+						finish--;
+				}
+				BuildChunk(x, z, !quick);
+				built++;
+				m_ChunkDirty[chunk] = quick ? 2 : 0;
 			}
 		}
+		if (built > 64)
+			LUX_CORE_INFO_TAG("Terrain", "{} chunks built in {:.1f} s", built, chunkTimer.ElapsedMillis() * 0.001f);
 	}
 
-	void Terrain::BuildChunk(uint32_t chunkX, uint32_t chunkZ)
+	void Terrain::BuildChunk(uint32_t chunkX, uint32_t chunkZ, bool full)
 	{
 		constexpr uint32_t side = ChunkQuads + 1;
 		const float spacing = GetSpacing();
@@ -206,7 +227,7 @@ namespace Lux {
 			}
 		}
 
-		auto meshSource = Ref<MeshSource>::Create(vertices, indices, glm::mat4(1.0f), !m_Sculpting);
+		auto meshSource = Ref<MeshSource>::Create(vertices, indices, glm::mat4(1.0f), full);
 		meshSource->GetMaterials().push_back(m_Material->Handle);
 		meshSource->ScaleLODDistances(0.125f); // LOD 1 from about 3 chunk radii instead of 24
 		AssetManager::AddMemoryOnlyAsset(meshSource);

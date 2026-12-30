@@ -959,7 +959,9 @@ namespace Lux {
 
 	static void TerrainComponent_Generate(uint64_t entityID, uint32_t seed, uint32_t resolution, float size, float heightScale, float terrace)
 	{
+		Timer timer;
 		const WorldMap& map = GeneratedWorld(seed);
+		const float generated = timer.ElapsedMillis();
 		TerrainComponent& component = GetEntity(entityID).GetComponent<TerrainComponent>();
 		Ref<Terrain> terrain;
 		if (component.Terrain && AssetManager::IsMemoryAsset(component.Terrain))
@@ -971,6 +973,14 @@ namespace Lux {
 			component.Terrain = AssetManager::AddMemoryOnlyAsset(terrain);
 		}
 		terrain->ImportWorldMap(map, heightScale, terrace);
+		// The ground that physics stands on was built from the old heights. Not for a model: nothing walks on it.
+		Entity entity = GetEntity(entityID);
+		if (Ref<PhysicsScene> physics = heightScale == 1.0f ? GetScene()->GetPhysicsScene() : nullptr)
+		{
+			physics->DestroyBody(entity);
+			physics->CreateBody(entity);
+		}
+		LUX_CORE_INFO_TAG("Terrain", "World {}: generated in {:.1f} s, ready for physics in {:.1f} s", seed, generated * 0.001f, (timer.ElapsedMillis() - generated) * 0.001f);
 	}
 
 	// Textures one ground layer from project files (paths under Assets). False when the albedo is not there.
