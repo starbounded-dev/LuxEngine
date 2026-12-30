@@ -92,7 +92,7 @@ def place(scene, tag, model, position, scale, yaw, tilt=(0.0, 0.0)):
 """)
 
 
-def scatter(scene, height, rng, tag, models, count, area, scale, sink=0.0, keep=lambda x, z, y: True, gap=0.0):
+def scatter(scene, height, rng, tag, models, count, area, scale, sink=0.0, keep=lambda x, z, y: True, gap=0.0, far=None):
     """Places `count` copies at random in `area` (x0, x1, z0, z1) on ground that is dry, not steep and not crowded."""
     placed, taken = 0, []
     variants = [f"{model}:{v.stem.rsplit('_', 1)[1]}" for model in models for v in sorted(ASSETS.glob(f"{model}/{model}_[0-9]*.gltf"))]
@@ -108,7 +108,10 @@ def scatter(scene, height, rng, tag, models, count, area, scale, sink=0.0, keep=
             continue
         taken.append((x, z))
         size = rng.uniform(*scale)
-        place(scene, f"{tag} {placed}", variants[int(rng.integers(len(variants)))], (x, y - sink * size, z), size, rng.uniform(0, 6.283))
+        variant = variants[int(rng.integers(len(variants)))]
+        if far is not None and np.hypot(x - EYE_X, z - EYE_Z) > far:  # the light copy, see thin() in the fetch script
+            variant = variant.replace(":", ":far_")
+        place(scene, f"{tag} {placed}", variant, (x, y - sink * size, z), size, rng.uniform(0, 6.283))
         placed += 1
 
 
@@ -126,9 +129,9 @@ def vegetation(scene, height):
         return not in_view and (x - camp[0]) ** 2 + (z - camp[1]) ** 2 > 36
 
     trees = ["pine_sapling_small", "fir_sapling"]
-    scatter(scene, height, rng, "Near tree", trees, 160, (-75, 80, -90, 30), (5.0, 10.0), 0.02, clear, 4.0)
+    scatter(scene, height, rng, "Near tree", trees, 160, (-75, 80, -90, 30), (5.0, 10.0), 0.02, clear, 4.0, far=70)
     scatter(scene, height, rng, "Tree", trees, 1800, (-260, 260, -520, 60), (6.0, 12.0), 0.02,
-            lambda x, z, y: clear(x, z, y) and y < 90, 5.0)
+            lambda x, z, y: clear(x, z, y) and y < 90, 5.0, far=70)
     rocks = ["rock_moss_set_01", "rock_moss_set_02"]
     scatter(scene, height, rng, "Rocks", rocks, 40, (-60, 60, -150, 40), (0.5, 1.6), 0.25, clear, 6.0)
     scatter(scene, height, rng, "Boulder", ["boulder_01"], 30, (-90, 90, -200, 40), (0.8, 3.5), 0.25, clear, 5.0)

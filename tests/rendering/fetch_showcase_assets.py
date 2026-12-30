@@ -84,6 +84,60 @@ def split(folder, name):
         (folder / f"{name}_{i}.gltf").write_text(json.dumps(variant), encoding="utf-8", newline="\n")
 
 
+def thin(folder, name, i, keep=6, grow=2.2):
+    """A light copy of a sapling for the distance: every `keep`th needle cluster, each `grow` times larger.
+
+    The scans carry over 100,000 triangles each and the engine's LOD builder cannot simplify loose alpha cards.
+    """
+    import numpy as np
+
+    gltf = json.loads((folder / f"{name}_{i}.gltf").read_text(encoding="utf-8"))
+    data = bytearray((folder / gltf["buffers"][0]["uri"]).read_bytes())
+    types = {5123: np.uint16, 5125: np.uint32, 5126: np.float32}
+
+    def read(index, width):
+        accessor = gltf["accessors"][index]
+        view = gltf["bufferViews"][accessor["bufferView"]]
+        offset = view.get("byteOffset", 0) + accessor.get("byteOffset", 0)
+        return np.frombuffer(bytes(data), types[accessor["componentType"]], accessor["count"] * width, offset).reshape(-1, width)
+
+    def append(array, component, kind, **extra):
+        data.extend(b"\0" * (-len(data) % 4))
+        gltf["bufferViews"].append({"buffer": 0, "byteOffset": len(data), "byteLength": array.nbytes})
+        gltf["accessors"].append({"bufferView": len(gltf["bufferViews"]) - 1, "componentType": component,
+                                  "count": len(array), "type": kind, **extra})
+        data.extend(array.tobytes())
+        return len(gltf["accessors"]) - 1
+
+    for primitive in gltf["meshes"][0]["primitives"]:
+        if gltf["materials"][primitive["material"]].get("alphaMode") != "MASK":
+            continue  # the trunk stays whole
+        triangles = read(primitive["indices"], 1).reshape(-1, 3).astype(np.int64)
+        positions = read(primitive["attributes"]["POSITION"], 3).copy()
+        # Clusters are the connected pieces: spread the smallest vertex index across each.
+        label = np.arange(len(positions))
+        while True:
+            spread = label.copy()
+            np.minimum.at(spread, triangles.ravel(), np.repeat(label[triangles].min(1), 3))
+            spread = spread[spread]
+            if (spread == label).all():
+                break
+            label = spread
+        counts = np.bincount(label, minlength=len(label))
+        centres = np.stack([np.bincount(label, positions[:, a], len(label)) for a in range(3)], 1)
+        centres = (centres / np.maximum(counts, 1)[:, None]).astype(np.float32)
+        positions = (centres[label] + (positions - centres[label]) * grow).astype(np.float32)
+        kept = np.unique(label[triangles[:, 0]])[::keep]
+        triangles = triangles[np.isin(label[triangles[:, 0]], kept)].astype(np.uint32)
+        primitive["attributes"]["POSITION"] = append(positions, 5126, "VEC3",
+                                                     min=positions.min(0).tolist(), max=positions.max(0).tolist())
+        primitive["indices"] = append(triangles.ravel(), 5125, "SCALAR")
+
+    gltf["buffers"] = [{"uri": f"{name}_far_{i}.bin", "byteLength": len(data)}]
+    (folder / f"{name}_far_{i}.bin").write_bytes(bytes(data))
+    (folder / f"{name}_far_{i}.gltf").write_text(json.dumps(gltf), encoding="utf-8", newline="\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--output", type=Path, default=ROOT / "bin/showcase-assets")
@@ -101,6 +155,9 @@ def main():
             if name in FOLIAGE:
                 cut_out(folder, name, files)
             split(folder, name)
+            if name in TINT:
+                for i in range(len(list(folder.glob(f"{name}_[0-9]*.gltf")))):
+                    thin(folder, name, i)
         else:
             for kind, suffix in (("Diffuse", "diff"), ("nor_gl", "nor")):
                 save(folder, f"{name}_{suffix}.jpg", files[kind]["2k"]["jpg"])
