@@ -11,7 +11,9 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 #include <CloudSunlight.glslh>
 #include <CloudLayer.glslh>
 #include <CloudHaze.glslh>
+#include <CloudLightCache.glslh>
 
+layout(set = 1, binding = 264) uniform texture3D u_CloudLightCache;
 layout(set = 1, binding = 1) uniform textureCube u_EnvIrradianceTex;
 layout(set = 1, binding = 0) uniform textureCube u_EnvRadianceTex;
 layout(set = 1, binding = 245) uniform texture2D u_CloudSceneDepth;
@@ -22,7 +24,7 @@ layout(push_constant) uniform CloudMarchSettings
 {
 	vec4 Steps;    // minimum step, maximum step (metres), extra step per metre of distance, maximum steps
 	uvec4 View;    // debug view (Lux::CloudDebugView), depth downscale, aerial perspective, sky map (CloudSkyMap.glslh): 1 + first row
-	vec4 Debug;    // x: slice 0..1, y: shade the sky light in the sky layers
+	vec4 Debug;    // x: slice 0..1, y: shade the sky light in the sky layers, z: the light cache is filled
 	vec4 Octaves;  // count, contribution, extinction, anisotropy factors
 } u_March;
 
@@ -101,7 +103,22 @@ vec4 MarchCloudLayers(vec3 origin, vec3 direction, float sceneDistance, float ji
 			}
 			misses = 0u;
 
-			const float tau = CloudLayerSunDepth(i, position, sunDirection);
+			// Near the camera both depths come from the light cache; beyond it they are marched here.
+			const bool useCache = u_March.Debug.z > 0.0 && distance(position.xz, u_CloudLayers.View.xy) < 0.45 * CloudCacheSpan;
+			vec2 depths = vec2(0.0);
+			if (useCache)
+			{
+				const float slice = float(i * CloudCacheHeights) + clamp(height * float(CloudCacheHeights), 0.5, float(CloudCacheHeights) - 0.5);
+				depths = textureLod(sampler3D(u_CloudLightCache, r_RepeatSampler),
+					vec3((position.xz + layer.WindOffsetStretch.xz) / CloudCacheSpan, slice / float(3u * CloudCacheHeights)), 0.0).rg;
+			}
+			else
+			{
+				depths.x = CloudLayerSunDepth(i, position, sunDirection);
+				if (u_March.Debug.y > 0.0)
+					depths.y = SampleCloudLayerDensity(i, position + vec3(0.0, 0.1 * layer.Shape.y, 0.0), false) * 0.35 * layer.Shape.y * extinction;
+			}
+			const float tau = depths.x;
 			float sunScattering = 0.0;
 			float a = 1.0, b = 1.0, c = 1.0;
 			for (int octave = 0; octave < int(u_March.Octaves.x); octave++)
@@ -111,22 +128,13 @@ vec4 MarchCloudLayers(vec3 origin, vec3 direction, float sceneDistance, float ji
 				b *= u_March.Octaves.z;
 				c *= u_March.Octaves.w;
 			}
+			// What a thick cloud lets through after many bounces falls off as 1 / depth, far slower than the octaves.
+			sunScattering += 0.03 / (1.0 + 0.1 * tau);
 			// Less sky light reaches a sample with much cloud over it, which shows as shape on the undersides. A thick
 			// cloud passes diffuse light roughly as 1 / (1 + depth), so this never goes black.
 			float skyShade = 1.0;
 			if (u_March.Debug.y > 0.0)
-			{
-				float above = 0.0;
-				float stepUp = layer.Shape.y * 0.05;
-				float travelled = 0.0;
-				for (int k = 0; k < 3; k++)
-				{
-					above += SampleCloudLayerDensity(i, position + vec3(0.0, travelled + 0.5 * stepUp, 0.0), false) * stepUp;
-					travelled += stepUp;
-					stepUp *= 2.0;
-				}
-				skyShade = 0.55 + 0.9 / (1.0 + 0.15 * extinction * above);
-			}
+				skyShade = 0.55 + 0.9 / (1.0 + 0.15 * depths.y);
 			const float stepTransmittance = exp(-extinction * density * ds);
 			const vec3 source = layer.ScatteringAnisotropy.rgb * (sunIlluminance * sunScattering + ambientScale * skyShade * mix(ambientBelow, ambientAbove, height)) / extinction;
 			const float absorbed = transmittance * (1.0 - stepTransmittance);
@@ -223,11 +231,18 @@ void main()
 	}
 
 	const vec3 sunDirection = u_Scene.DirectionalLights.Direction;
-	const vec3 sunIlluminance = u_Scene.DirectionalLights.Radiance * u_Scene.DirectionalLights.Multiplier;
+	// A low sun reaches the clouds through more air, which takes the blue first: they turn orange toward sunset.
+	// Clamped so that a sun high up is unchanged.
+	const float airMass = max(1.0 / (max(sunDirection.y, 0.0) + 0.08) - 1.3, 0.0);
+	const vec3 sunIlluminance = u_Scene.DirectionalLights.Radiance * u_Scene.DirectionalLights.Multiplier
+		* exp(-vec3(0.03, 0.08, 0.17) * airMass);
 	const float cosSun = dot(direction, sunDirection);
 	// The sky's mean radiance around a point. The irradiance map holds irradiance / pi.
 	const vec3 ambientAbove = u_Scene.EnvironmentMapIntensity * textureLod(samplerCube(u_EnvIrradianceTex, r_LinearSampler), vec3(0.0, 1.0, 0.0), 0.0).rgb;
-	const vec3 ambientBelow = u_Scene.EnvironmentMapIntensity * textureLod(samplerCube(u_EnvIrradianceTex, r_LinearSampler), vec3(0.0, -1.0, 0.0), 0.0).rgb;
+	// A cloud base sees the horizon as well as the ground, and the horizon is where the light is at dusk.
+	const vec3 ambientBelow = u_Scene.EnvironmentMapIntensity * 0.5 * textureLod(samplerCube(u_EnvIrradianceTex, r_LinearSampler), vec3(0.0, -1.0, 0.0), 0.0).rgb
+		+ u_Scene.EnvironmentMapIntensity * 0.25 * (textureLod(samplerCube(u_EnvIrradianceTex, r_LinearSampler), vec3(1.0, 0.0, 0.0), 0.0).rgb
+		+ textureLod(samplerCube(u_EnvIrradianceTex, r_LinearSampler), vec3(-1.0, 0.0, 0.0), 0.0).rgb);
 	const vec3 ambient = 0.5 * (ambientAbove + ambientBelow);
 
 	const float maxSteps = max(u_March.Steps.w, 1.0);

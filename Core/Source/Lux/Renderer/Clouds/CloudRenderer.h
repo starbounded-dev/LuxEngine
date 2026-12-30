@@ -44,6 +44,9 @@ namespace Lux {
 		// Optical depth toward the sun, MaxClouds volumes stacked along z (CloudSunlight.glslh).
 		const Ref<Image2D>& GetLightVolume() const { return m_LightVolume; }
 		bool IsValid() const { return m_Valid; }
+		// The sky layers' cached lighting (CloudLightCache.glslh), and whether it has been filled.
+		const Ref<Image2D>& GetLightCache() const { return m_LightCache; }
+		bool HasLightCache() const { return m_LightCacheReady; }
 		uint32_t GetCloudCount() const { return m_CloudCount; }
 		const Ref<Image2D>& GetNoiseVolume() const { return m_NoiseVolume; }
 
@@ -72,6 +75,13 @@ namespace Lux {
 		Ref<Image2D> m_LightVolume;
 		Ref<ComputePass> m_LightBakePass;
 		std::array<uint64_t, MaxClouds> m_LightHashes{}; // the inputs each volume was baked from
+		Ref<Image2D> m_LightCache;
+		Ref<ComputePass> m_LightCachePass;
+		uint64_t m_LightCacheHash = 0; // the layers it was filled from
+		glm::vec3 m_LightCacheSun{ 0.0f }; // the sun at the last full refill
+		uint32_t m_LightCacheRow = 0;
+		glm::vec2 m_LightCacheCamera{ 0.0f };
+		bool m_LightCacheReady = false;
 		std::vector<uint8_t> m_SignatureData;
 		uint32_t m_CloudCount = 0;
 		GPUCloudLayers m_LayerData;

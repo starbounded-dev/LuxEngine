@@ -2,7 +2,7 @@
 #pragma stage : comp
 #extension GL_EXT_samplerless_texture_functions : require
 
-// Spatial-only smoothing of the quarter-resolution march (its start offsets are dithered): a Gaussian that does
+// Spatial-only smoothing of the third-resolution march (its start offsets are dithered): a Gaussian that does
 // not cross scene depth edges, narrow for near clouds and wide for far ones, where the march's long strides and
 // cloud detail smaller than a pixel would otherwise show as grain and clumps. No history.
 

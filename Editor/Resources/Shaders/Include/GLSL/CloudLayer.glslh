@@ -178,19 +178,36 @@ float CloudLayerSunDepth(uint layerIndex, vec3 position, vec3 sunDirection)
 	float stepLength = layer.Shape.y * 0.04 * clamp(0.5 / max(sunDirection.y, 0.01), 1.0, 4.0);
 	// Far clouds get three longer samples instead of five.
 	int samples = 5;
-	if (distance(position.xz, u_CloudLayers.View.xy) > u_CloudLayers.View.w)
+	float growth = 2.0;
+	if (distance(position.xz, u_CloudLayers.View.xy) > min(u_CloudLayers.View.w, 10800.0))
 	{
 		samples = 3;
-		stepLength *= 31.0 / 7.0; // the same reach
+		growth = 5.0; // the same first sample and reach
 	}
 	for (int i = 0; i < samples; i++)
 	{
 		const float sampleT = travelled + 0.5 * stepLength;
 		depth += SampleCloudLayerDensity(layerIndex, position + sunDirection * sampleT, false) * stepLength;
 		travelled += stepLength;
-		stepLength *= 2.0;
+		stepLength *= growth;
 	}
 	return depth * extinction * layer.AbsorptionShadow.w;
+}
+
+// Optical depth straight up: how much cloud stands between a position and the sky's light.
+float CloudLayerSkyDepth(uint layerIndex, vec3 position)
+{
+	const GPUCloudLayer layer = u_CloudLayers.Layers[layerIndex];
+	float depth = 0.0;
+	float travelled = 0.0;
+	float stepLength = layer.Shape.y * 0.05;
+	for (int i = 0; i < 3; i++)
+	{
+		depth += SampleCloudLayerDensity(layerIndex, position + vec3(0.0, travelled + 0.5 * stepLength, 0.0), false) * stepLength;
+		travelled += stepLength;
+		stepLength *= 2.0;
+	}
+	return depth * dot(layer.ScatteringAnisotropy.rgb + layer.AbsorptionShadow.rgb, vec3(1.0 / 3.0));
 }
 
 #endif

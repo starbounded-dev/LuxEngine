@@ -283,14 +283,18 @@ the sky by distance. The layers break up the tiling noise without changing the c
 patterns for coverage, a gentle shift by the coarse one (the fine one distorts outlines), and a triangle grid
 whose corners read the shape noise at random shifts, seeded per layer. Two quality settings bound the work by horizontal
 distance from the camera: the draw distance fades clouds out, and past the detail distance the fine noise is replaced by
-its mean and the sun march takes three samples instead of five. `VolumeMaterial.glslh` holds the medium. Passes: light volume (optical depth to the sun, per
+its mean. The sun march takes three samples instead of five past the detail distance or 10.8 km.
+Near the camera the layers read their optical depth toward the sun and straight up from a light cache
+(`CloudLightCache.glsl`, a 192x192x72 RG16F volume wrapping every 24 km, eight rows refreshed per frame; all of it
+when the sun or the layers change); it holds lighting inputs only, never pixels of earlier frames. `VolumeMaterial.glslh` holds the medium. Passes: light volume (optical depth to the sun, per
 cloud), "Cloud Shadows" (ground mask read by deferred lighting, transparent surfaces look it up per
-pixel), quarter-resolution
+pixel), third-resolution
 march (no temporal history), spatial denoise (wider on distant clouds), depth-aware composite. Octaves stand in for multiple scattering. Their factors, the sky light inside placed clouds (0.7) and layers (0.7 at a low sun to 1.2) and the layers' longer sun march at a low sun are fitted to the path tracer (`tests/rendering/run_cloud_compare.py`), so a placed cloud under perfectly uniform light does not disappear in raster. A placed cloud with
 Fluid Simulation on has its atlas slab replaced by `CloudFluidSim` (`CloudFluid.glsl`): a 64³ Navier-Stokes solve
 with buoyancy and condensation, a few steps per frame after an edit, then frozen. While the
 environment clouds are on, the composite also hazes opaque surfaces toward the sky by distance (45 km, thinning above 3 km altitude). Raster shades the sky light in the sky layers by the cloud overhead
-("Sky Light Shading") and adds a back-scattering lobe to the clouds' phase function
+("Sky Light Shading"), reddens the sun on the clouds as it gets low, gives thick clouds a slow 1 / depth tail
+of sunlight, lights the bases from the horizon as well as the ground, and adds a back-scattering lobe to the clouds' phase function
 (`CloudPhase`), which the path tracer does not. The light volume is R16F and the fluid state half floats.
 Set 1 bindings 240-258 are theirs.
 For reflections and bounce light ("Clouds in Reflections", on by default) the "Cloud Sky Map" pass runs the march

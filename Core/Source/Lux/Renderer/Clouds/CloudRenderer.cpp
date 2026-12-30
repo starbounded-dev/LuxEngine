@@ -15,6 +15,9 @@ namespace Lux {
 
 	static_assert(sizeof(GPUCloudEllipsoid) == 32);
 
+	// CloudLightCache.glslh's sizes.
+	static constexpr uint32_t LightCacheSize = 192, LightCacheHeights = 24, LightCacheRowsPerFrame = 8;
+
 	CloudRenderer::CloudRenderer()
 	{
 		auto library = Renderer::GetShaderLibrary();
@@ -83,6 +86,28 @@ namespace Lux {
 		passSpec.DebugName = "CloudLightVolume";
 		passSpec.Pipeline = PipelineCompute::Create(library->Get("CloudLightVolume"));
 		m_LightBakePass = ComputePass::Create(passSpec);
+		ImageSpecification cacheSpec;
+		cacheSpec.DebugName = "CloudLightCache";
+		cacheSpec.Dimension = TextureDimension::Texture3D;
+		cacheSpec.Format = ImageFormat::RG16F;
+		cacheSpec.Usage = ImageUsage::Storage;
+		cacheSpec.Width = cacheSpec.Height = LightCacheSize;
+		cacheSpec.Depth = LightCacheHeights * 3u;
+		m_LightCache = Image2D::Create(cacheSpec);
+		m_LightCache->Invalidate();
+		passSpec.DebugName = "CloudLightCache";
+		passSpec.Pipeline = PipelineCompute::Create(library->Get("CloudLightCache"));
+		m_LightCachePass = ComputePass::Create(passSpec);
+		m_LightCachePass->SetInput("CloudLayerData", m_LayerBuffer);
+		m_LightCachePass->SetInput("u_CloudNoise", m_NoiseVolume);
+		m_LightCachePass->SetInput("r_RepeatSampler", Renderer::GetRepeatSampler());
+		m_LightCachePass->SetInput("o_CloudLightCache", m_LightCache);
+		if (!m_LightCachePass->Validate())
+		{
+			LUX_CORE_ERROR_TAG("Renderer", "CloudLightCache inputs do not match the compute pass");
+			return;
+		}
+		m_LightCachePass->Bake();
 		m_Valid = true;
 	}
 
@@ -242,6 +267,36 @@ namespace Lux {
 		if (const auto weather = raw.Weather.find(0u); weather != raw.Weather.end())
 			packedLayers.Weather = stillLayers.Weather = weather->second[0];
 		m_LayerData = packedLayers;
+
+		// The light cache refreshes a few rows a frame, and in full when what it holds is from other layers or
+		// another sun, or the camera jumped. Its shader works on the layers just packed.
+		uint32_t cacheRow = 0, cacheRows = 0;
+		if (packedLayers.Count.x > 0u && m_NoiseBaked && !m_LightCachePass->GetPipeline()->IsNRIPipelinePending())
+		{
+			uint64_t hash = 14695981039346656037ull;
+			const auto add = [&hash](const void* data, size_t length)
+			{
+				for (size_t b = 0; b < length; b++)
+					hash = (hash ^ static_cast<const uint8_t*>(data)[b]) * 1099511628211ull;
+			};
+			add(&stillLayers.Count, sizeof(stillLayers.Count));
+			add(&stillLayers.Weather, sizeof(stillLayers.Weather));
+			add(stillLayers.Layers, sizeof(stillLayers.Layers));
+			const glm::vec2 camera(view.x, view.y);
+			// A sun that creeps (a day cycle) is followed by the rows; only a jump of 3 degrees refills at once.
+			const bool refill = !m_LightCacheReady || hash != m_LightCacheHash || glm::distance(camera, m_LightCacheCamera) > 3000.0f
+				|| glm::dot(glm::vec3(sun), m_LightCacheSun) < 0.9986f;
+			if (refill)
+				m_LightCacheSun = glm::vec3(sun);
+			m_LightCacheHash = hash;
+			m_LightCacheCamera = camera;
+			cacheRow = refill ? 0u : m_LightCacheRow;
+			cacheRows = refill ? LightCacheSize : LightCacheRowsPerFrame;
+			m_LightCacheRow = (cacheRow + cacheRows) % LightCacheSize;
+			m_LightCacheReady = true;
+		}
+		else if (packedLayers.Count.x == 0u)
+			m_LightCacheReady = false;
 		stillLayers.View = { 0.0f, 0.0f, view.z, view.w }; // the camera restarts the accumulation by itself
 		const auto* layerBytes = reinterpret_cast<const uint8_t*>(&stillLayers);
 		m_SignatureData.insert(m_SignatureData.end(), layerBytes, layerBytes + sizeof(stillLayers));
@@ -254,7 +309,7 @@ namespace Lux {
 		m_SignatureData.push_back(static_cast<uint8_t>((shapeReady ? 1 : 0) | (m_NoiseBaked ? 2 : 0)));
 		Renderer::Submit([commandBuffer, cloudBuffer = m_CloudBuffer, ellipsoidBuffer = m_EllipsoidBuffer,
 			bakePass = m_NoiseBakePass, bakeNoise,
-			shapePass = m_ShapeBakePass, reshape = std::move(reshape), lightPass = m_LightBakePass, rebuild = std::move(rebuild), sun, size, layerBuffer = m_LayerBuffer, packedLayers, cloudBytes = std::move(cloudBytes), ellipsoids = std::move(ellipsoids)]() mutable
+			shapePass = m_ShapeBakePass, reshape = std::move(reshape), lightPass = m_LightBakePass, rebuild = std::move(rebuild), cachePass = m_LightCachePass, cacheRow, cacheRows, sun, size, layerBuffer = m_LayerBuffer, packedLayers, cloudBytes = std::move(cloudBytes), ellipsoids = std::move(ellipsoids)]() mutable
 		{
 			layerBuffer->RT_Get()->RT_SetData(commandBuffer, &packedLayers, static_cast<uint32_t>(sizeof(packedLayers)));
 			cloudBuffer->RT_Get()->RT_SetData(commandBuffer, cloudBytes.data(), static_cast<uint32_t>(cloudBytes.size()));
@@ -288,6 +343,14 @@ namespace Lux {
 					const struct { glm::uvec4 Target; glm::vec4 Sun; } constants = { { cloud, size, 0u, 0u }, { sun, 0.0f } };
 					Renderer::RT_DispatchCompute(*commandBuffer, *lightPass, glm::uvec3((size + 3u) / 4u), Buffer(&constants, sizeof(constants)));
 				}
+				Renderer::RT_EndGPUPerfMarker(commandBuffer);
+			}
+			if (cacheRows > 0u)
+			{
+				const struct { glm::vec4 Sun; glm::uvec4 Band; } constants = { { sun, 0.0f }, { cacheRow, 0u, 0u, 0u } };
+				Renderer::RT_BeginGPUPerfMarker(commandBuffer, "CloudLightCache");
+				cachePass->Prepare();
+				Renderer::RT_DispatchCompute(*commandBuffer, *cachePass, glm::uvec3(LightCacheSize / 8u, cacheRows / 8u, LightCacheHeights * 3u / 4u), Buffer(&constants, sizeof(constants)));
 				Renderer::RT_EndGPUPerfMarker(commandBuffer);
 			}
 		});

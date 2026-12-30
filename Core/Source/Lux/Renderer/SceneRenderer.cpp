@@ -12656,6 +12656,7 @@ namespace Lux {
 			pass->SetInput("SceneData", m_UBSScene);
 			pass->SetInput("u_EnvIrradianceTex", GetEnvironmentIrradianceMap(m_FrameEnvironment.Environment));
 			pass->SetInput("u_CloudLightVolume", m_CloudRenderer->GetLightVolume());
+			pass->SetInput("u_CloudLightCache", m_CloudRenderer->GetLightCache());
 			pass->SetInput("CloudLayerData", m_CloudRenderer->GetLayerBuffer());
 			pass->SetInput("u_EnvRadianceTex", GetEnvironmentRadianceMap(m_FrameEnvironment.Environment));
 			if (!pass->Validate())
@@ -12671,6 +12672,7 @@ namespace Lux {
 			m_CloudSkyPass->SetInput("u_CloudSceneDepth", depth);
 			m_CloudSkyPass->SetInput("u_EnvIrradianceTex", GetEnvironmentIrradianceMap(m_FrameEnvironment.Environment));
 			m_CloudSkyPass->SetInput("u_CloudLightVolume", m_CloudRenderer->GetLightVolume());
+			m_CloudSkyPass->SetInput("u_CloudLightCache", m_CloudRenderer->GetLightCache());
 			m_CloudSkyPass->SetInput("u_EnvRadianceTex", GetEnvironmentRadianceMap(m_FrameEnvironment.Environment));
 		}
 		if (m_CloudSkyPass->GetPipeline()->IsNRIPipelinePending())
@@ -12697,7 +12699,7 @@ namespace Lux {
 		} march = {
 			{ std::max(settings.MinStep, 0.1f), std::max(settings.MaxStep, settings.MinStep), std::max(settings.FarStepScale, 0.0f), static_cast<float>(settings.MaxSteps) },
 			{ 0u, 1u, 0u, 1u + firstRow }, // w: sky map
-			{ 0.0f, settings.SkyLightShading ? 1.0f : 0.0f, 0.0f, 0.0f },
+			{ 0.0f, settings.SkyLightShading ? 1.0f : 0.0f, m_CloudRenderer->HasLightCache() ? 1.0f : 0.0f, 0.0f },
 			{ static_cast<float>(std::clamp(settings.Octaves, 1u, 4u)), std::clamp(settings.OctaveContribution, 0.0f, 1.0f),
 				std::clamp(settings.OctaveExtinction, 0.0f, 1.0f), std::clamp(settings.OctaveAnisotropy, 0.0f, 1.0f) }
 		};
@@ -12718,7 +12720,8 @@ namespace Lux {
 		const Ref<Image2D> depth = m_PreDepthPass->GetDepthOutput();
 		if (!sceneColour || !depth)
 			return;
-		constexpr uint32_t downscale = static_cast<uint32_t>(SceneRendererOptions::EffectResolutionScale::Quarter);
+		// A third per axis: sharper than a quarter, and the light cache pays for the extra pixels.
+		constexpr uint32_t downscale = 3u;
 		const uint32_t width = sceneColour->GetWidth();
 		const uint32_t height = sceneColour->GetHeight();
 		const uint32_t lowWidth = (width + downscale - 1u) / downscale;
@@ -12762,6 +12765,7 @@ namespace Lux {
 			march->SetInput("SceneData", m_UBSScene);
 			march->SetInput("u_EnvIrradianceTex", GetEnvironmentIrradianceMap(m_FrameEnvironment.Environment));
 			march->SetInput("u_CloudLightVolume", m_CloudRenderer->GetLightVolume());
+			march->SetInput("u_CloudLightCache", m_CloudRenderer->GetLightCache());
 			march->SetInput("CloudLayerData", m_CloudRenderer->GetLayerBuffer());
 			march->SetInput("u_EnvRadianceTex", GetEnvironmentRadianceMap(m_FrameEnvironment.Environment));
 			spec.DebugName = "CloudDenoise";
@@ -12800,6 +12804,7 @@ namespace Lux {
 			m_CloudMarchPass->SetInput("u_CloudSceneDepth", depth);
 			m_CloudMarchPass->SetInput("u_EnvIrradianceTex", GetEnvironmentIrradianceMap(m_FrameEnvironment.Environment));
 			m_CloudMarchPass->SetInput("u_CloudLightVolume", m_CloudRenderer->GetLightVolume());
+			m_CloudMarchPass->SetInput("u_CloudLightCache", m_CloudRenderer->GetLightCache());
 			m_CloudMarchPass->SetInput("u_EnvRadianceTex", GetEnvironmentRadianceMap(m_FrameEnvironment.Environment));
 			m_CloudDenoisePass->SetInput("u_CloudSceneDepth", depth);
 			m_CloudCompositePass->SetInput("u_CloudSceneDepth", depth);
@@ -12818,7 +12823,7 @@ namespace Lux {
 			{ std::max(settings.MinStep, 0.1f), std::max(settings.MaxStep, settings.MinStep), std::max(settings.FarStepScale, 0.0f), static_cast<float>(settings.MaxSteps) },
 			// z: aerial perspective on opaque surfaces, only with environment clouds.
 			{ static_cast<uint32_t>(settings.DebugView), downscale, m_CloudLayer.Enabled && settings.DebugView == CloudDebugView::Off ? 1u : 0u, 0u },
-			{ settings.DebugSlice, settings.SkyLightShading ? 1.0f : 0.0f, 0.0f, 0.0f },
+			{ settings.DebugSlice, settings.SkyLightShading ? 1.0f : 0.0f, m_CloudRenderer->HasLightCache() ? 1.0f : 0.0f, 0.0f },
 			{ static_cast<float>(std::clamp(settings.Octaves, 1u, 4u)), std::clamp(settings.OctaveContribution, 0.0f, 1.0f),
 				std::clamp(settings.OctaveExtinction, 0.0f, 1.0f), std::clamp(settings.OctaveAnisotropy, 0.0f, 1.0f) }
 		};
