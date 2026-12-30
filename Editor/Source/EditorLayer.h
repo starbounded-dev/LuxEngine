@@ -191,6 +191,7 @@ namespace Lux
 		void MarkSceneChanged();
 		void UpdateAutosave();
 		void UpdateCloudPanel(); // F6, and the Game View takes the panel's cloud settings
+		void ApplyKeptClouds();  // puts the clouds saved during Play into the edited scene
 		CursorMode m_CursorBeforeCloudPanel = CursorMode::Normal;
 		void OfferRecovery(const std::filesystem::path& scenePath);
 		void ApplyRecovery();                                    // outside ImGui: swaps the scene
@@ -349,6 +350,7 @@ namespace Lux
 		Ref<RendererDebuggerPanel> m_RendererDebuggerPanel;
 		Ref<ProfilerPanel> m_ProfilerPanel;
 		Ref<CloudDebugPanel> m_CloudDebugPanel;
+		Ref<Scene> m_KeptClouds; // a copy of the Play scene, taken by the cloud panel's Save
 		Ref<HelpPanel> m_HelpPanel;
 		// Kept only so OnOverlayRender can read its visualisation settings; the PanelManager owns
 		// the panel and drives everything else about it.

@@ -16,6 +16,8 @@ namespace Lux {
 		// `view` draws the picture being looked at (the Game View's renderer during Play); `renderer` holds the settings.
 		void SetContext(const Ref<SceneRenderer>& renderer) { m_Renderer = renderer; }
 		void SetViewRenderer(const Ref<SceneRenderer>& view) { m_View = view; }
+		// Set during Play: keeps the clouds as they are now in the scene being edited. Empty otherwise.
+		void SetKeepHandler(std::function<void()> keep) { m_Keep = std::move(keep); if (!m_Keep) m_Kept = false; }
 		void OnImGuiRender(bool& isOpen) override;
 		void SetSceneContext(const Ref<Scene>& scene) override { m_Scene = scene; }
 
@@ -24,6 +26,8 @@ namespace Lux {
 		Ref<SceneRenderer> m_View;
 		Ref<Scene> m_Scene;
 		CloudEditorState m_State;
+		std::function<void()> m_Keep;
+		bool m_Kept = false;
 	};
 
 }

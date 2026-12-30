@@ -7563,6 +7563,55 @@ namespace Lux {
 		if (game && m_SceneRenderer)
 			game->GetOptions().Clouds = m_SceneRenderer->GetOptions().Clouds;
 		m_CloudDebugPanel->SetViewRenderer(m_SceneState == SceneState::Play && m_GameViewPanel && m_GameViewPanel->IsShown() ? game : nullptr);
+
+		// Not after the game loaded another scene: its clouds do not belong in this one.
+		std::function<void()> keep;
+		if (m_SceneState == SceneState::Play && m_ActiveScene->Handle == m_EditorScene->Handle)
+			keep = [this] { m_KeptClouds = Scene::Copy(m_ActiveScene); };
+		m_CloudDebugPanel->SetKeepHandler(std::move(keep));
+	}
+
+	// Makes `scene`'s entities with a Component match `kept`'s, by UUID.
+	template<typename Component>
+	static void KeepComponents(Scene& kept, Scene& scene)
+	{
+		std::vector<UUID> gone;
+		for (auto id : scene.GetAllEntitiesWith<Component>())
+		{
+			const UUID uuid = Entity{ id, &scene }.GetUUID();
+			Entity source = kept.TryGetEntityWithUUID(uuid);
+			if (!source || !source.HasComponent<Component>())
+				gone.push_back(uuid);
+		}
+		for (UUID uuid : gone)
+		{
+			Entity entity = scene.TryGetEntityWithUUID(uuid);
+			if (kept.TryGetEntityWithUUID(uuid))
+				entity.RemoveComponent<Component>();
+			else
+				scene.DestroyEntity(entity);
+		}
+
+		for (auto id : kept.GetAllEntitiesWith<Component>())
+		{
+			Entity source{ id, &kept };
+			Entity target = scene.TryGetEntityWithUUID(source.GetUUID());
+			if (!target)
+				target = scene.CreateEntityWithUUID(source.GetUUID(), source.Name());
+			target.Name() = source.Name();
+			target.GetComponent<TransformComponent>() = source.GetComponent<TransformComponent>();
+			target.AddOrReplaceComponent<Component>(source.GetComponent<Component>());
+		}
+	}
+
+	void EditorLayer::ApplyKeptClouds()
+	{
+		Ref<Scene> kept = std::exchange(m_KeptClouds, nullptr);
+		if (!kept || kept->Handle != m_EditorScene->Handle)
+			return;
+		KeepComponents<VolumetricCloudComponent>(*kept, *m_EditorScene);
+		KeepComponents<CloudLayerComponent>(*kept, *m_EditorScene);
+		EditorStack::Get().MarkSceneEdited("Keep Play Clouds");
 	}
 
 	void EditorLayer::BeginPlayUndoHistory()
@@ -8334,6 +8383,8 @@ namespace Lux {
 			m_ProfilerPanel->SetContext(m_SceneRenderer);
 		if (m_CloudDebugPanel)
 			m_CloudDebugPanel->SetContext(m_SceneRenderer);
+
+		ApplyKeptClouds(); // last: the edit history is the edited scene's again
 	}
 
 	void EditorLayer::OnScenePause()

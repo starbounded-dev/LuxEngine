@@ -27,7 +27,18 @@ namespace Lux {
 			if (!m_Renderer)
 				ImGuiEx::PanelEmptyState("##clouds_renderer", "No viewport renderer", "Open a scene to edit its clouds.");
 			else
+			{
+				if (m_Keep)
+				{
+					if (CloudEditorUI::PrimaryButton("Save to Scene", ImVec2(-FLT_MIN, 0.0f)))
+					{
+						m_Keep();
+						m_Kept = true;
+					}
+					ImGui::TextDisabled(m_Kept ? "Saved. Goes into the scene when Play stops." : "Without this, changes are dropped when Play stops.");
+				}
 				DrawCloudEditor(m_Scene.Raw(), *m_Renderer, m_View ? *m_View : *m_Renderer, m_State);
+			}
 		}
 		ImGui::End();
 		CloudEditorUI::PopPanelStyle();
