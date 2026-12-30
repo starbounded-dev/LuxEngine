@@ -30,7 +30,10 @@ on:
       - dev
       - 'feature/**'
       - 'fix/**'
-      # fix/** too: bug-fix branches need a push run for the merge gate (merge-gate.yml).
+      - 'feat/**'
+      - 'perf/**'
+      - 'test/**'
+      # Keep in step with PUSH_BRANCHES in merge-gate.yml: same-repository PRs are judged by this run.
     # A commit that only touches these builds nothing; editor help (Editor/Resources/Docs) is not listed,
     # because the C# API reference check reads it.
     paths-ignore:
