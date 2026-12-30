@@ -52,6 +52,7 @@ void main()
 	}
 	const vec3 ground = vec3(xz.x, u_Fog.SunMap.w, xz.y);
 	const float cloudSun = sun.y > 0.0 ? CloudSunTransmittance(ground, sun) : 1.0;
-	const float cover = u_Fog.Map2.y > 0.0 ? 1.0 - CloudSunTransmittance(ground, vec3(0.0, 1.0, 0.0)) : 0.0;
+	// Tilted, not straight up: the cloud shell's quadratic cancels to nothing for a vertical ray.
+	const float cover = u_Fog.Map2.y > 0.0 ? 1.0 - CloudSunTransmittance(ground, normalize(vec3(0.3, 1.0, 0.0))) : 0.0;
 	imageStore(o_FogSunMap, pixel, vec4(shadowHeight, occluder, cloudSun, cover));
 }

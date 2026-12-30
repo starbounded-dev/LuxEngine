@@ -3,9 +3,11 @@
 
     python tests/rendering/make_fog_project.py [--output bin/LuxFogProject]
     python tests/rendering/golden_run.py --label fog --project bin/LuxFogProject/LuxLook.luxproj \\
-        --scenes Fog_Off,Fog_Shafts,Fog_Lights,Fog_Volumes,Fog_Map,Fog_Far,Fog_Aerial,Fog_Rainbow
+        --scenes Fog_Off,Fog_Shafts,Fog_Lights,Fog_Volumes,Fog_Map,Fog_Far,Fog_Aerial,Fog_Terrain,Fog_Overcast,Fog_Lightning,Fog_Rainbow
 """
 import argparse
+import math
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -73,6 +75,53 @@ def volumes(scene):
     volume(scene, "Smoke", (4, 2, -3), (3, 4, 3), 1, 0.8, albedo=(0.5, 0.3, 0.2), noise=0.8)
 
 
+def write_terrain(path, resolution=513, size=1024.0, max_height=200.0):
+    """A .lterrain (see Terrain::Serialize): flat around the origin, hills around it, a ridge between it and the sun."""
+    heights = []
+    for j in range(resolution):
+        z = (j / (resolution - 1) - 0.5) * size
+        for i in range(resolution):
+            x = (i / (resolution - 1) - 0.5) * size
+            open_ground = min(max((math.hypot(x, z) - 70.0) / 90.0, 0.0), 1.0)
+            hills = 18.0 * (math.sin(x * 0.021) * math.cos(z * 0.017) + 1.0)
+            ridge = 110.0 * math.exp(-((z + 260.0) / 60.0) ** 2) * (0.75 + 0.25 * math.sin(x * 0.03)) * min(abs(x + 40.0) / 70.0, 1.0)
+            heights.append(int(min(0.25 + open_ground * (hills + ridge) / max_height, 1.0) * 65535))  # sample 0.25 is height zero
+    data = struct.pack("<IIIff", 0x5252544C, 1, resolution, size, max_height)
+    for _ in range(4):  # layers: no textures, a dull green
+        data += struct.pack("<I1sI1sfffff", 1, b"0", 1, b"0", 0.18, 0.2, 0.12, 0.9, 4.0)
+    data += struct.pack(f"<{len(heights)}H", *heights)
+    data += struct.pack("<I", 0x000000FF) * len(heights)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+
+
+def terrain(scene):
+    scene.add("Terrain", (0, -0.6, 0), body="""    TerrainComponent:
+      Terrain: Terrain/Fog.lterrain
+""")
+
+
+def overcast(scene):
+    terrain(scene)
+    scene.add("Clouds", (0, 0, 0), body="""    CloudLayerComponent:
+      Enabled: true
+      Low:
+        Enabled: true
+        CoverageMin: 0.55
+        CoverageMax: 0.85
+""")
+
+
+def lightning(scene):
+    # Strikes back to back, so that a capture always lands inside a flash.
+    scene.add("Lightning", (8, 30, -30), body="""    LightningComponent:
+      Intensity: 6000
+      Radius: 200
+      Interval: 0.05
+      Duration: 2
+""")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--output", type=Path, default=look.ROOT / "bin/LuxFogProject")
@@ -89,8 +138,13 @@ def main():
             camera=((0, 9.0, 30), (-0.2, 0, 0))),
         "Fog_Far": build("Fog_Far", 9, 195, "Density: 0.006; HeightFalloff: 0.01; Distance: 40", camera=((0, 6.0, 40), (-0.05, 0, 0))),
         "Fog_Aerial": build("Fog_Aerial", 4, 195, "Density: 0.0; AerialPerspective: 250", camera=((0, 6.0, 40), (-0.05, 0, 0))),
+        "Fog_Terrain": build("Fog_Terrain", 11, 180, "Density: 0.002; MapDensity: 0.04; MapHeight: 6; MapFalloff: 5; MapScale: 60; MapCoverage: 0.7; Distance: 60; AerialPerspective: 5",
+            terrain, camera=((0, 45.0, 130), (-0.16, 0, 0))),
+        "Fog_Overcast": build("Fog_Overcast", 35, 180, "Density: 0.001; RainDensity: 0.0035; RainHeight: 700; Distance: 60", overcast, camera=((0, 45.0, 130), (-0.05, 0, 0))),
+        "Fog_Lightning": build("Fog_Lightning", -8, 180, "Density: 0.02; HeightFalloff: 0.02", lightning),
         "Fog_Rainbow": build("Fog_Rainbow", 18, 0, "Density: 0.012; WaterDroplets: 1.0; HeightFalloff: 0.02"),
     }
+    write_terrain(args.output / "Assets/Terrain/Fog.lterrain")
     for name, text in scenes.items():
         (args.output / "Assets/Scenes" / f"{name}.luxscene").write_text(text, encoding="utf-8", newline="\n")
 
