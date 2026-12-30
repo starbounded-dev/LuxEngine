@@ -50,16 +50,35 @@ vec4 MarchCloudLayers(vec3 origin, vec3 direction, float sceneDistance, float ji
 	float transmittance = 1.0;
 	float weightedDistance = 0.0;
 	steps = 0u;
-	const uint count = min(u_CloudLayers.Count.x, 3u);
+	// Nearest first, by where the ray enters each band. The order of the altitudes is not enough: from between two
+	// layers, a ray just below level meets the lower one at once and the upper one again 150 km away.
+	uint order[3];
+	float entries[3];
+	float exits[3];
+	uint count = 0u;
+	for (uint i = 0u; i < min(u_CloudLayers.Count.x, 3u); i++)
+	{
+		const vec4 shape = u_CloudLayers.Layers[i].Shape;
+		float entry, exit;
+		if (!CloudShellInterval(origin, direction, shape.x, shape.x + shape.y, min(sceneDistance, u_CloudLayers.View.z), entry, exit))
+			continue;
+		uint at = count++;
+		for (; at > 0u && entries[at - 1u] > entry; at--)
+		{
+			order[at] = order[at - 1u];
+			entries[at] = entries[at - 1u];
+			exits[at] = exits[at - 1u];
+		}
+		order[at] = i;
+		entries[at] = entry;
+		exits[at] = exit;
+	}
 	for (uint n = 0u; n < count && transmittance > 0.02; n++)
 	{
-		// Seen from above, the highest layer is nearest.
-		const uint i = direction.y >= 0.0 ? n : count - 1u - n;
+		const uint i = order[n];
 		const GPUCloudLayer layer = u_CloudLayers.Layers[i];
-		float entry, exit;
-		if (!CloudShellInterval(origin, direction, layer.Shape.x, layer.Shape.x + layer.Shape.y,
-			min(sceneDistance, u_CloudLayers.View.z), entry, exit))
-			continue;
+		const float entry = entries[n];
+		float exit = exits[n];
 		// Grazing rays cross far more band than they can resolve; the haze covers what is cut.
 		exit = min(exit, entry + layer.Shape.y * 8.0);
 
