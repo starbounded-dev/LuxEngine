@@ -15,9 +15,14 @@ namespace Lux {
 		if (!isOpen)
 			return;
 
-		ImGuiEx::SetNextPanelSize(430.0f, 640.0f);
 		CloudEditorUI::PushPanelStyle();
-		if (ImGui::Begin("Clouds", &isOpen))
+		// Always floating: docked, there is no picture behind it to see through to. Placed once a session, not
+		// "first use ever": the workspace has already given the window a docking entry with no size.
+		const ImGuiViewport* main = ImGui::GetMainViewport();
+		const ImVec2 size(std::min(430.0f, main->WorkSize.x * 0.6f), std::min(640.0f, main->WorkSize.y * 0.7f));
+		ImGui::SetNextWindowSize(size, ImGuiCond_Once);
+		ImGui::SetNextWindowPos(ImVec2(main->WorkPos.x + main->WorkSize.x - size.x - 30.0f, main->WorkPos.y + 130.0f), ImGuiCond_Once);
+		if (ImGui::Begin("Clouds", &isOpen, ImGuiWindowFlags_NoDocking))
 		{
 			if (!m_Renderer)
 				ImGuiEx::PanelEmptyState("##clouds_renderer", "No viewport renderer", "Open a scene to edit its clouds.");
