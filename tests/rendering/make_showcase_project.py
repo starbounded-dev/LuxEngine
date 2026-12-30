@@ -292,7 +292,7 @@ def main():
     def layer(name, roughness, tile, tint=(1.0, 1.0, 1.0)):
         return (f"PolyHaven/{name}/{name}_diff.jpg", "0", tint, roughness, tile)
 
-    layers = [layer("forrest_ground_01", 0.98, 5.0, (0.72, 0.82, 0.5)), layer("rock_face_03", 0.9, 22.0),
+    layers = [layer("forrest_ground_01", 0.98, 5.0, (0.85, 0.92, 0.72)), layer("rock_face_03", 0.9, 22.0),
               layer("brown_mud_leaves_01", 0.85, 4.0, (0.55, 0.47, 0.4)), layer("snow_02", 0.7, 9.0)]
     height = write_terrain(args.output / "Assets/Terrain/Valley.lterrain", layers)
     # The look project is only the base: make it open on the valley and drop its test scenes.

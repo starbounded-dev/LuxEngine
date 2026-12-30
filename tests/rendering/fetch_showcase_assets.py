@@ -16,6 +16,8 @@ MODELS = ["pine_sapling_small", "fir_sapling", "rock_moss_set_01", "rock_moss_se
 TEXTURES = ["forrest_ground_01", "rock_face_03", "brown_mud_leaves_01", "snow_02"]
 # Foliage: the glTF's colour is a JPG with no alpha, so the separate alpha map is merged into it. Needs Pillow.
 # model: (name of the alpha map in the API, end of the colour image's file name)
+# The saplings' needles are scanned brownish; tint them towards a living green.
+TINT = {"pine_sapling_small": (0.68, 1.05, 0.62), "fir_sapling": (0.68, 1.05, 0.62)}
 FOLIAGE = {"grass_medium_01": ("Alpha", "grass_medium_01_diff"), "fern_02": ("Alpha", "fern_02_diff"),
            "pine_sapling_small": ("twig_alpha", "twig_diff"), "fir_sapling": ("twigs_alpha", "twigs_diff")}
 ROOT = Path(__file__).resolve().parents[2]
@@ -58,6 +60,9 @@ def cut_out(folder, name, files):
         if colour_name not in image["uri"]:
             continue
         colour = Image.open(folder / image["uri"]).convert("RGB")
+        if name in TINT:
+            bands = [band.point(lambda v, k=k: min(int(v * k), 255)) for band, k in zip(colour.split(), TINT[name])]
+            colour = Image.merge("RGB", bands)
         alpha = Image.open(folder / f"{name}_alpha.png")
         if alpha.mode.startswith("I"):  # 16-bit grey
             alpha = alpha.point(lambda v: v / 256)
