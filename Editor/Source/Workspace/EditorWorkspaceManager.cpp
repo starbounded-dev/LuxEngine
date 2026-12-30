@@ -524,7 +524,7 @@ namespace Lux
 						name == "Log" || name == dominant;
 			if (name == "Scene Hierarchy")
 				home = hierarchy;
-			if (name == "Properties")
+			if (name == "Properties" || name == "Environment" || name == "Clouds")
 				home = properties;
 			// Closed at first, so the Scene View reaches the window's edge until one of them opens.
 			if (name == "Scene Renderer" || name == "Light Settings" || name == "History" || name == "Tile Palette")
@@ -896,7 +896,7 @@ namespace Lux
 		auto category = [](std::string_view name) -> std::string_view
 		{
 			if (name == "Scene View" || name == "Game View" || name == "Scene Hierarchy" ||
-				name == "Properties")
+				name == "Properties" || name == "Environment" || name == "Clouds")
 				return "Scene";
 			if (name == "Content Browser" || name == "Node Canvas" || name == "Node Canvas 2" || name == "Sound Editor" ||
 				name == "Sound Bank Editor" || name == "Audio Mixer" || name == "Asset Manager")

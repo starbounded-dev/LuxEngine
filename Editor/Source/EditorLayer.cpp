@@ -4093,7 +4093,7 @@ namespace Lux {
 		if (!painting)
 			return false;
 
-		const bool navigating = Input::IsKeyPressed(Key::LeftAlt) || Input::IsMouseButtonDown(MouseButton::Right) || Input::IsMouseButtonDown(MouseButton::Middle);
+		const bool navigating = Input::IsKeyDown(Key::LeftAlt) || Input::IsMouseButtonDown(MouseButton::Right) || Input::IsMouseButtonDown(MouseButton::Middle);
 		const glm::vec2* bounds = m_EditorViewport->GetImageBounds();
 		const float width = bounds[1].x - bounds[0].x, height = bounds[1].y - bounds[0].y;
 		const float mouseX = Viewport::MousePosition().x - bounds[0].x, mouseY = Viewport::MousePosition().y - bounds[0].y;
@@ -4132,7 +4132,7 @@ namespace Lux {
 		m_PaintPoint = hit;
 		m_PaintStroking = down && (m_PaintStroking || pressed);
 		if (m_PaintStroking)
-			m_EnvironmentPanel->Stroke(*hit, pressed, Input::IsKeyPressed(Key::LeftShift));
+			m_EnvironmentPanel->Stroke(*hit, pressed, Input::IsKeyDown(Key::LeftShift));
 		return true;
 	}
 
