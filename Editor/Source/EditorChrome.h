@@ -16,6 +16,7 @@ namespace Lux::EditorChrome
 	// Unscaled heights; multiply by the style's _MainScale.
 	inline constexpr float StatusBarHeight = 22.0f;
 	inline constexpr float ToolButtonSize = 26.0f;
+	inline constexpr float ShelfButtonSize = 38.0f;
 	inline constexpr float ToolbarHeight = 34.0f;
 	inline constexpr float RailWidth = 42.0f;
 
@@ -30,8 +31,8 @@ namespace Lux::EditorChrome
 		Settings,
 		Maximize
 	};
-	// A square ToolButtonSize button, filled with the accent while active.
-	bool IconButton(const char* id, Icon icon, bool active, const char* tooltip);
+	// A square button, filled with the accent while active.
+	bool IconButton(const char* id, Icon icon, bool active, const char* tooltip, float size = ToolButtonSize);
 	// A ToolButtonSize tall button with a short word on it.
 	bool TextButton(const char* label, bool active, const char* tooltip);
 	// A TextButton with a caret, for a button that opens a menu, and the width it takes.

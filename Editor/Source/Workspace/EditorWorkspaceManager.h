@@ -29,6 +29,9 @@ namespace Lux
 		void DrawDockSpace(ImGuiID root, ImVec2 size);
 		void DrawPopups();
 		bool RequestShortcut(size_t slot);
+		// The Scene Focus workspace, and back to the one it was entered from.
+		bool IsSceneFocus() const { return m_Active == "default.focus"; }
+		void ToggleSceneFocus();
 		void DrawMenu();
 		void DrawPanelsMenu();
 		// The panels docked left, right or below the centre of the layout, as one group.
@@ -88,6 +91,7 @@ namespace Lux
 		void Capture();
 		void Apply(Layout& layout);
 		void BuildDefault(const std::string& id, ImGuiID root, ImVec2 size);
+		std::string m_BeforeFocus = "default.layout";
 		void Save();
 		void RequestName(Action action, const Layout& layout);
 		void DrawNamePopup();

@@ -1184,6 +1184,25 @@ namespace ImGuizmo
 		return angle;
 	}
 
+	// Lux's handles: rounded strokes over a dark edge, so they read on any scene.
+	static const ImU32 edgeColor = IM_COL32(14, 15, 17, 210);
+	static void DrawStroke(ImDrawList* drawList, const ImVec2* points, int count, ImU32 color, float thickness)
+	{
+		drawList->AddPolyline(points, count, edgeColor, false, thickness + Px(2.0f));
+		drawList->AddPolyline(points, count, color, false, thickness);
+		drawList->AddCircleFilled(points[0], thickness * 0.5f, color);
+		drawList->AddCircleFilled(points[count - 1], thickness * 0.5f, color);
+	}
+
+	// The middle handle: an amber lamp in a dark socket.
+	static void DrawCentre(ImDrawList* drawList, ImU32 color)
+	{
+		const ImVec2 centre = gContext.mScreenSquareCenter;
+		drawList->AddCircleFilled(centre, Px(7.0f), edgeColor, 24);
+		drawList->AddCircle(centre, Px(5.0f), color == IM_COL32_WHITE ? selectionColor : color, 24, Px(1.5f));
+		drawList->AddCircleFilled(centre, Px(2.0f), selectionColor, 12);
+	}
+
 	static void DrawRotationGizmo(OPERATION op, int type)
 	{
 		if (!Intersects(op, ROTATE))
@@ -1240,7 +1259,7 @@ namespace ImGuizmo
 				gContext.mRadiusSquareCenter = radiusAxis;
 			}
 
-			drawList->AddPolyline(circlePos, circleMul * halfCircleSegmentCount + 1, colors[3 - axis], false, lineThickness);
+			DrawStroke(drawList, circlePos, circleMul * halfCircleSegmentCount + 1, colors[3 - axis], lineThickness);
 		}
 		if (hasRSC)
 		{
@@ -1325,17 +1344,24 @@ namespace ImGuizmo
 				ImVec2 worldDirSSpaceNoScale = worldToPos(dirAxis * markerScale * gContext.mScreenFactor, gContext.mMVP);
 				ImVec2 worldDirSSpace = worldToPos((dirAxis * markerScale * scaleDisplay[i]) * gContext.mScreenFactor, gContext.mMVP);
 
+				const auto block = [&](const ImVec2& at, ImU32 color)
+				{
+					const ImVec2 half(circleSize, circleSize);
+					drawList->AddRectFilled(at - half - ImVec2(1.0f, 1.0f), at + half + ImVec2(1.0f, 1.0f), edgeColor, Px(3.0f));
+					drawList->AddRectFilled(at - half, at + half, color, Px(2.0f));
+				};
 				if (gContext.mbUsing && (gContext.mActualID == -1 || gContext.mActualID == gContext.mEditingID))
 				{
-					drawList->AddLine(baseSSpace, worldDirSSpaceNoScale, IM_COL32(0x40, 0x40, 0x40, 0xFF), lineThickness);
-					drawList->AddCircleFilled(worldDirSSpaceNoScale, circleSize, IM_COL32(0x40, 0x40, 0x40, 0xFF));
+					const ImVec2 rest[] = { baseSSpace, worldDirSSpaceNoScale };
+					DrawStroke(drawList, rest, 2, IM_COL32(0x40, 0x40, 0x40, 0xFF), lineThickness);
 				}
 
 				if (!hasTranslateOnAxis || gContext.mbUsing)
 				{
-					drawList->AddLine(baseSSpace, worldDirSSpace, colors[i + 1], lineThickness);
+					const ImVec2 stem[] = { baseSSpace, worldDirSSpace };
+					DrawStroke(drawList, stem, 2, colors[i + 1], lineThickness);
 				}
-				drawList->AddCircleFilled(worldDirSSpace, circleSize, colors[i + 1]);
+				block(worldDirSSpace, colors[i + 1]);
 
 				//if (gContext.mAxisFactor[i] < 0.f)
 				//{
@@ -1344,8 +1370,7 @@ namespace ImGuizmo
 			}
 		}
 
-		// draw screen cirle
-		drawList->AddCircleFilled(gContext.mScreenSquareCenter, Px(4.5f), colors[0], 32);
+		DrawCentre(drawList, colors[0]);
 
 		if (gContext.mbUsing && (gContext.mActualID == -1 || gContext.mActualID == gContext.mEditingID) && IsScaleType(type))
 		{
@@ -1403,18 +1428,20 @@ namespace ImGuizmo
 				ImVec2 baseSSpace = worldToPos(dirAxis * 0.1f * gContext.mScreenFactor, gContext.mMVP);
 				ImVec2 worldDirSSpace = worldToPos(dirAxis * gContext.mScreenFactor, gContext.mMVP);
 
-				drawList->AddLine(baseSSpace, worldDirSSpace, colors[i + 1], lineThickness);
+				const ImVec2 stem[] = { baseSSpace, worldDirSSpace };
+				DrawStroke(drawList, stem, 2, colors[i + 1], lineThickness);
 
-				// Arrow head begin
+				// Arrow head begin: an open chevron
 				ImVec2 dir(origin - worldDirSSpace);
 
 				float d = sqrtf(ImLengthSqr(dir));
 				dir /= d; // Normalize
 				dir *= arrowSize;
 
-				ImVec2 ortogonalDir(dir.y, -dir.x); // Perpendicular vector
-				ImVec2 a(worldDirSSpace + dir);
-				drawList->AddTriangleFilled(worldDirSSpace - dir, a + ortogonalDir, a - ortogonalDir, colors[i + 1]);
+				const ImVec2 ortogonalDir(dir.y, -dir.x); // Perpendicular vector
+				const ImVec2 tip = worldDirSSpace - dir * 0.6f;
+				const ImVec2 chevron[] = { tip + dir + ortogonalDir * 0.8f, tip, tip + dir - ortogonalDir * 0.8f };
+				DrawStroke(drawList, chevron, 3, colors[i + 1], lineThickness);
 				// Arrow head end
 
 				//if (gContext.mAxisFactor[i] < 0.f)
@@ -1437,7 +1464,7 @@ namespace ImGuizmo
 			}
 		}
 
-		drawList->AddCircleFilled(gContext.mScreenSquareCenter, Px(4.5f), colors[0], 32);
+		DrawCentre(drawList, colors[0]);
 
 		if (gContext.mbUsing && (gContext.mActualID == -1 || gContext.mActualID == gContext.mEditingID) && IsTranslateType(type))
 		{

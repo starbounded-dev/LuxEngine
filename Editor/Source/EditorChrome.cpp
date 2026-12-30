@@ -91,13 +91,13 @@ namespace Lux::EditorChrome
 		}
 	} // namespace
 
-	bool IconButton(const char* id, Icon icon, bool active, const char* tooltip)
+	bool IconButton(const char* id, Icon icon, bool active, const char* tooltip, float size)
 	{
 		const float scale = ImGui::GetStyle()._MainScale;
-		const bool pressed = ImGui::InvisibleButton(id, {ToolButtonSize * scale, ToolButtonSize * scale});
+		const bool pressed = ImGui::InvisibleButton(id, {size * scale, size * scale});
 		const ImU32 color = ButtonBack(active);
 		const ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
-		DrawIcon(ImGui::GetWindowDrawList(), icon, {(min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f}, scale, color);
+		DrawIcon(ImGui::GetWindowDrawList(), icon, {(min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f}, scale * size / ToolButtonSize, color);
 		ImGui::SetItemTooltip("%s", tooltip);
 		return pressed;
 	}
@@ -211,9 +211,9 @@ namespace Lux::EditorChrome
 	int ToolShelf(std::span<const ShelfItem> items, float maxHeight)
 	{
 		const float scale = ImGui::GetStyle()._MainScale;
-		const float button = ToolButtonSize * scale, spacing = 2.0f * scale, gap = 7.0f * scale;
+		const float button = ShelfButtonSize * scale, spacing = 3.0f * scale, gap = 9.0f * scale;
 		ImFont* iconFont = ImGuiEx::Fonts::Get("Default"); // only this one carries the icons
-		const float glyphSize = 16.0f * scale;
+		const float glyphSize = 23.0f * scale;
 		const ImVec2 start = ImGui::GetCursorScreenPos();
 		ImVec2 position = start;
 		int clicked = -1;
@@ -228,7 +228,7 @@ namespace Lux::EditorChrome
 			ImGui::BeginDisabled(!item.Enabled);
 			if (!item.Glyph)
 			{
-				if (IconButton(item.ID, item.Shape, item.Active, item.Tooltip.c_str()))
+				if (IconButton(item.ID, item.Shape, item.Active, item.Tooltip.c_str(), ShelfButtonSize))
 					clicked = static_cast<int>(i);
 			}
 			else
