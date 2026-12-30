@@ -194,6 +194,7 @@ namespace Lux::ImGuiEx {
 		ImGuiEx::ScopedStyle headerBorder(ImGuiStyleVar_FrameBorderSize, 0.0f);
 		ImGuiEx::ScopedStyle headerHeight(ImGuiStyleVar_FramePadding,
 										  ImVec2(ImGui::GetStyle().FramePadding.x, std::floor(ImGui::GetFontSize() * 0.38f)));
+		ImGuiEx::ScopedColour band(ImGuiCol_Header, Colors::Theme::button);
 
 		//UI::PushID();
 		ImGui::PushID(name.c_str());

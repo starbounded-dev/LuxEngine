@@ -346,7 +346,7 @@ namespace Lux {
 				const float font = ImGui::GetFontSize();
 				Eye = right - font * 1.6f;
 				Components = Eye - font * 5.6f;
-				ShowComponents = right - left >= font * 15.0f;
+				ShowComponents = right - left >= font * 18.0f; // narrower, the names get the room
 			}
 		};
 
@@ -1737,7 +1737,12 @@ namespace Lux {
 
 		// Empty label: the type icon and name are drawn manually below so the icon keeps its own
 		// category tint and the name turns accent when selected.
-		const bool opened = ImGui::TreeNodeEx(nodeID, flags, "");
+		bool opened = false;
+		{
+			ImGuiEx::ScopedStyle roomy(ImGuiStyleVar_FramePadding,
+									   ImVec2(ImGui::GetStyle().FramePadding.x, std::floor(ImGui::GetFontSize() * 0.25f)));
+			opened = ImGui::TreeNodeEx(nodeID, flags | ImGuiTreeNodeFlags_FramePadding, "");
+		}
 		ImGui::PopStyleColor(3);
 
 		const auto drawChildren = [&]

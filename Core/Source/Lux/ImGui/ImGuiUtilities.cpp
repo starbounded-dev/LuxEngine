@@ -3,6 +3,7 @@
 
 #include <lpch.h>
 #include "ImGuiUtilities.h"
+#include "ImGuiFonts.h"
 
 #include "Lux/ImGui/ImGuiEx.h"
 
@@ -517,6 +518,11 @@ namespace Lux::ImGuiEx {
 	{
 		if (ImGui::GetCurrentWindow()->SkipItems)
 			return false;
+		// The same band as a component's header in the inspector.
+		ImGuiEx::ScopedStyle tall(ImGuiStyleVar_FramePadding,
+								  ImVec2(ImGui::GetStyle().FramePadding.x, std::floor(ImGui::GetFontSize() * 0.38f)));
+		ImGuiEx::ScopedColour band(ImGuiCol_Header, Colors::Theme::button);
+		ImGuiEx::ScopedFont bold(ImGuiEx::Fonts::Get("BoldTitle"));
 		const ImVec2 cursor = ImGui::GetCursorScreenPos();
 		const auto& style = ImGui::GetStyle();
 		const bool open =
