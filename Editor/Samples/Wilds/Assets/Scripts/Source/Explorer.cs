@@ -15,7 +15,7 @@ namespace Wilds
 		/// <summary>Start on the create-world screen.</summary>
 		public bool StartInMenu = true;
 
-		const string Help = "WASD move   Shift drive   Arrows look   E fell tree   M map   C caves   Tab new world";
+		const string Help = "WASD: move   Shift: drive   Arrows: look   E: fell a tree   M: map   C: next cave   Tab: new world";
 
 		const float WorldSize = 10000.0f;
 		const float MapSize = 200.0f;
@@ -102,8 +102,8 @@ namespace Wilds
 				}
 			}
 
-			Say(m_Creating > 0 ? "Creating the world..." : $"New world. Seed: {m_Typed}_",
-				typed == m_Previewed ? "Enter explore it   0-9 another seed   R random" : "Enter show its map   0-9 type a seed   R random");
+			Say(m_Creating > 0 ? "Creating the world" : $"New world   Seed {m_Typed}_",
+				typed == m_Previewed ? "Enter: explore this world   0-9: another seed   R: random" : "Enter: show the map   0-9: type a seed   R: random");
 			m_MapYaw += ts * 0.15f;
 			m_Marker.Translation = m_Model.Entity.Translation + new Vector3(0.0f, -1000.0f, 0.0f);
 			OrbitModel();
@@ -269,7 +269,7 @@ namespace Wilds
 				UpdateMap(ts, turn);
 			else
 				UpdateWalk(ts, turn);
-			m_Info.GetComponent<UITextComponent>().Text = $"Seed {Seed}    {(int)m_Position.X}, {(int)m_Position.Z}    height {(int)m_Position.Y} m";
+			m_Info.GetComponent<UITextComponent>().Text = $"Seed {Seed}    Height {(int)m_Position.Y} m    Position {(int)m_Position.X}, {(int)m_Position.Z}";
 		}
 
 		void UpdateWalk(float ts, float turn)

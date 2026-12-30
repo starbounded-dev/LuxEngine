@@ -92,7 +92,7 @@ namespace Lux
 		ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Colors::Theme::textBrighter), "%.*s", static_cast<int>(info->Type.size()), info->Type.data());
 		ImGui::PushItemWidth(width);
 		if (info->HasValue)
-			ImGui::DragFloat(info->Category == "Noise" ? "m##value" : "##value", &node.Value, 1.0f);
+			ImGui::DragFloat("##value", &node.Value, 1.0f, 0.0f, 0.0f, info->Category == "Noise" ? "%.0f m" : "%.2f");
 		node.Inputs.resize(info->Inputs.size());
 		for (uint32_t pin = 0; pin < info->Inputs.size(); pin++)
 		{

@@ -1584,10 +1584,10 @@ namespace Lux {
 		// The same worlds a game makes with TerrainComponent.Generate, shown in the editor.
 		ImGui::SeparatorText("Generated World");
 		static int s_Seed = 4217;
-		ImGui::InputInt("Seed", &s_Seed);
 		AssetHandle recipeHandle = component.Recipe;
 		ImGuiEx::BeginPropertyGrid();
-		if (ImGuiEx::PropertyAssetReference<TerrainRecipe>("Recipe", recipeHandle, "Optional nodes that reshape the ground (.ltrecipe). Games use it too."))
+		ImGuiEx::Property("Seed", s_Seed, 0, 0, "The same seed gives the same world", false);
+		if (ImGuiEx::PropertyAssetReference<TerrainRecipe>("Recipe", recipeHandle, "Optional nodes that reshape the ground (.ltrecipe), in the editor and in the game"))
 		{
 			component.Recipe = recipeHandle;
 			ApplyToSelection<TerrainComponent>(m_Context, selectedEntities, [recipeHandle](TerrainComponent& target, Entity) { target.Recipe = recipeHandle; });
@@ -1599,8 +1599,8 @@ namespace Lux {
 		ImGui::BeginDisabled(saved);
 		const bool generate = ImGui::Button("Generate World");
 		ImGui::EndDisabled();
-		ImGui::SetItemTooltip(saved ? "Clear the Terrain field first: a generated world is only a preview and is not saved."
-			: "A 10 km world from the seed, in about 20 seconds. A preview: it is not saved with the scene.");
+		ImGui::SetItemTooltip(saved ? "Clear the Terrain field first. A generated world is a preview and is not saved"
+			: "Builds a 10 km world in about 20 seconds. Preview only: it is not saved with the scene");
 		if (generate && !selectedEntities.empty())
 		{
 			const Ref<TerrainRecipe> recipe = recipeHandle ? AssetManager::GetAsset<TerrainRecipe>(recipeHandle) : nullptr;

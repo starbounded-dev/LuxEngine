@@ -155,7 +155,7 @@ Entities:
       OffsetMin: [0, 24]
       OffsetMax: [0, 72]
     UITextComponent:
-      Text: "WASD move   Shift drive   Arrows look   E fell tree   M map   C caves   Tab new world"
+      Text: "WASD: move   Shift: drive   Arrows: look   E: fell a tree   M: map   C: next cave   Tab: new world"
       Font: 0
       Color: [1, 1, 1, 0.75]
       Size: 28
