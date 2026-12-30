@@ -3778,8 +3778,10 @@ namespace Lux {
 			for (size_t road = 0; road < terrain->GetFeatureMeshes().size(); road++)
 			{
 				inputs.StaticMeshHandle = terrain->GetFeatureMeshes()[road];
+				inputs.Visible = !IsInactive(e) && !terrain->IsFeatureHidden(road);
 				renderScene->SyncStaticMesh((uint64_t)id ^ (0xA24BAED4963EE407ull * (road + 1)), inputs);
 			}
+			inputs.Visible = !IsInactive(e);
 			if (terrain->GetTrackMesh())
 			{
 				inputs.StaticMeshHandle = terrain->GetTrackMesh();

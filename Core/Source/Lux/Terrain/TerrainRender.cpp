@@ -152,11 +152,6 @@ namespace Lux {
 			m_ChunkMeshSources.assign((size_t)chunks * chunks, 0);
 			m_ChunkDirty.assign((size_t)chunks * chunks, 1);
 		}
-		Timer chunkTimer;
-		uint32_t built = 0;
-		// A new generated world starts on quick chunks, without LODs, and one is finished each frame: building
-		// them all properly takes many seconds.
-		uint32_t finish = 1;
 		for (uint32_t z = 0; z < chunks; z++)
 		{
 			for (uint32_t x = 0; x < chunks; x++)
@@ -166,23 +161,12 @@ namespace Lux {
 				// shortcut: releasing a very large stroke builds them all in one frame.
 				if (!m_ChunkDirty[chunk] || (m_Sculpting && m_ChunkDirty[chunk] == 2))
 					continue;
-				bool quick = m_Sculpting;
-				if (m_HasPlants && !m_Sculpting)
-				{
-					if (m_ChunkDirty[chunk] == 1)
-						quick = true;
-					else if (!finish)
-						continue;
-					else
-						finish--;
-				}
-				BuildChunk(x, z, !quick);
-				built++;
-				m_ChunkDirty[chunk] = quick ? 2 : 0;
+				// shortcut: a generated world keeps chunks without LODs or meshlets, which would add many seconds to
+				// creating it and measured no faster on an RTX 4070 Ti; build them off the main thread if a weaker GPU needs them.
+				BuildChunk(x, z, !m_Sculpting && !m_HasPlants);
+				m_ChunkDirty[chunk] = m_Sculpting ? 2 : 0;
 			}
 		}
-		if (built > 64)
-			LUX_CORE_INFO_TAG("Terrain", "{} chunks built in {:.1f} s", built, chunkTimer.ElapsedMillis() * 0.001f);
 	}
 
 	void Terrain::BuildChunk(uint32_t chunkX, uint32_t chunkZ, bool full)

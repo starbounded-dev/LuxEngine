@@ -137,6 +137,8 @@ namespace Lux {
 		const std::vector<AssetHandle>& GetChunkMeshes() const { return m_ChunkMeshes; }
 		const std::vector<AssetHandle>& GetFeatureMeshes() const { return m_FeatureMeshes; }
 		AssetHandle GetTrackMesh() const { return m_TrackMesh; }
+		// A far-forest tile that real trees stand in for right now.
+		bool IsFeatureHidden(size_t index) const { return m_HiddenFeatures.contains(index); }
 		// Marks left on a generated world (local coordinates): a footprint or a piece of tyre track.
 		void AddTrack(float x, float z, float yaw, bool tyre);
 		// Fells the tree nearest the point, within 4 m; false if none stands there.
@@ -199,6 +201,7 @@ namespace Lux {
 			AssetHandle Assets[3]{};
 		};
 		std::vector<FarTile> m_FarTiles;
+		std::unordered_set<size_t> m_HiddenFeatures;
 		std::unordered_set<uint64_t> m_CutTrees; // tree cells
 		struct Track
 		{

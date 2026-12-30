@@ -365,7 +365,8 @@ namespace Lux {
 	}
 
 	namespace {
-		constexpr float TreeCell = 6.5f, TreeRadius = 420.0f, FarTileSize = 625.0f;
+		// Real trees fill whole tiles whose centre is within TreeRadius, and those tiles' stand-ins are hidden.
+		constexpr float TreeCell = 6.5f, TreeRadius = 340.0f, FarTileSize = 250.0f;
 		constexpr uint32_t TreeLayer = 1;
 		constexpr size_t MaxTracks = 1500;
 
@@ -424,9 +425,25 @@ namespace Lux {
 			m_Plants.push_back({ id * PlantMeshCount + mesh, mesh, glm::scale(transform, glm::vec3(scale)) });
 		};
 
-		place({ TreeCell, TreeRadius }, TreeLayer, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
+		const float half = 0.5f * m_Size;
+		const int32_t tiles = (int32_t)std::ceil(m_Size / FarTileSize);
+		auto isNear = [&](int32_t tx, int32_t tz)
 		{
-			if (Next(random) > TreeChance(at, up))
+			return glm::length(glm::vec2((tx + 0.5f) * FarTileSize - half - camera.x, (tz + 0.5f) * FarTileSize - half - camera.z)) < TreeRadius;
+		};
+		m_HiddenFeatures.clear();
+		for (int32_t tile = 0; tile < (int32_t)m_FarTiles.size(); tile++)
+		{
+			if (m_FarTiles[tile].Feature != SIZE_MAX && isNear(tile % tiles, tile / tiles))
+				m_HiddenFeatures.insert(m_FarTiles[tile].Feature);
+		}
+
+		place({ TreeCell, TreeRadius + FarTileSize * 0.72f }, TreeLayer, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
+		{
+			// The same rule as the far tiles, by the cell's corner.
+			const int32_t tx = (int32_t)((std::floor(at.x / TreeCell) * TreeCell + half) / FarTileSize);
+			const int32_t tz = (int32_t)((std::floor(at.z / TreeCell) * TreeCell + half) / FarTileSize);
+			if (!isNear(tx, tz) || Next(random) > TreeChance(at, up))
 				return;
 			const float yaw = 6.2831853f * Next(random), scale = 0.65f + 0.9f * Next(random), kind = Next(random);
 			const float lean = (Next(random) - 0.5f) * 0.1f;
@@ -531,7 +548,8 @@ namespace Lux {
 					const uint32_t first = (uint32_t)vertices.size();
 					const glm::vec3 up_(0.0f, 1.0f, 0.0f);
 					const glm::vec3 corners[4] = { at - side * halfWidth, at + side * halfWidth, at + side * halfWidth + up_ * top, at - side * halfWidth + up_ * top };
-					const glm::vec2 uvs[4] = { { u0, 1.0f }, { u1, 1.0f }, { u1, 0.0f }, { u0, 0.0f } };
+					// The mesh shaders sample at 1 - v, so the foot of the tree, the picture's last row, is v = 0.
+					const glm::vec2 uvs[4] = { { u0, 0.0f }, { u1, 0.0f }, { u1, 1.0f }, { u0, 1.0f } };
 					for (int i = 0; i < 4; i++)
 						vertices.push_back({ corners[i], glm::normalize(up_ + side * (i == 1 || i == 2 ? 0.6f : -0.6f)), side, up_, uvs[i] });
 					indices.push_back({ first, first + 1, first + 2 });
