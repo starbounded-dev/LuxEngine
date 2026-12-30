@@ -30,6 +30,7 @@ Welcome. This manual ships with the editor, so it works offline and always match
 - [Project Versions and Upgrades](editor/project-versions) — what happens when you open a project made by another Lux.
 - [Localization](editor/localization) — the game's text in several languages.
 - [Exporting a Game](editor/export) — building a standalone player, and its settings.
+- [Tool Shelf](editor/tool-shelf) — select, move, sculpt and paint from the Scene View, with a key for each tool.
 - [Keyboard Shortcuts](editor/shortcuts)
 
 ## Components

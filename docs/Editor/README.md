@@ -26,6 +26,7 @@ actual code (files are cited as `path:line` so a reader can jump straight to the
 | [Animation](Animation.md) | Rigged models, clips, the animation graph, blend spaces, layers and footstep events |
 | [Audio](Audio.md) | The Audio Debugger, Project Settings → Audio, the five audio components, and the acoustics viewport overlay |
 | [Fog](Fog.md) | Volumetric fog, fog volumes, weather and lightning |
+| [Tool shelf](../../Editor/Resources/Docs/editor/tool-shelf.md) | Every Scene View tool, its key and how to use it |
 | [Environment panel](Environment.md) | One-click weather, sky and water, and paint brushes |
 | [Water](Water.md) | Lakes, seas and rivers, floating bodies |
 | [Extending the Editor](Extending.md) | Recipes: add a panel, add a font, add an icon, change the accent, add a shortcut |
