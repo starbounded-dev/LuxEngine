@@ -9,10 +9,10 @@ Entities:
       []
     TransformComponent:
       Position: [0, 0, 0]
-      Rotation: [-0.5, 1.1, 0]
+      Rotation: [-0.65, -0.55, 0]
       Scale: [1, 1, 1]
     DirectionalLightComponent:
-      Intensity: 4
+      Intensity: 5
       Radiance: [1, 0.95, 0.85]
       Unit: 0
       ColorTemperature: 6500

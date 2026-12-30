@@ -3773,6 +3773,9 @@ namespace Lux {
 				inputs.StaticMeshHandle = chunks[chunk];
 				renderScene->SyncStaticMesh(chunkID, inputs);
 			}
+			// shortcut: plants follow the scene's camera, so the editor's free camera sees them only near it.
+			if (const Entity camera = const_cast<Scene*>(this)->GetPrimaryCameraEntity())
+				terrain->SyncPlants(*renderScene, inputs.WorldTransform, glm::vec3(GetWorldSpaceTransformMatrix(camera)[3]), (uint64_t)id, inputs.Visible);
 		}
 		SyncProbesAndDecals(*renderScene);
 

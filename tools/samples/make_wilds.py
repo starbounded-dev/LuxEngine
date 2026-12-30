@@ -17,7 +17,7 @@ def main():
     terrain = "    TerrainComponent:\n      Terrain: 0\n"
     canvas, info, help_text = ids(), ids(), ids()
     entities = [
-        lux.entity(ids(), "Sun", rot=(-0.5, 1.1, 0), body=lux.sun(4)),
+        lux.entity(ids(), "Sun", rot=(-0.65, -0.55, 0), body=lux.sun(5)),
         lux.entity(ids(), "Sky", body=lux.sky(1.0)),
         lux.entity(ids(), "Ground", body=terrain),
         lux.entity(ids(), "MapModel", pos=MAP_CENTRE, body=terrain),

@@ -1,0 +1,305 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2025-2026 starbounded-dev
+
+// Trees, dead wood, rocks and grass on a generated terrain: a few meshes grown in code, placed by rules
+// around the camera. Placement depends only on the seed and the position, so a plant never moves.
+#include "lpch.h"
+#include "Terrain.h"
+
+#include "Lux/Asset/AssetManager.h"
+#include "Lux/Renderer/MaterialAsset.h"
+#include "Lux/Renderer/Mesh.h"
+#include "Lux/Renderer/RenderScene.h"
+
+#include "FastNoise.h"
+
+#include <glm/gtc/matrix_transform.hpp>
+
+namespace Lux {
+
+	namespace {
+
+		enum PlantMesh : uint32_t { Trunk = 0, Crown0, Crown1, Crown2, Snag, FallenLog, Rock, Grass, PlantMeshCount };
+
+		uint32_t Hash(uint32_t a, uint32_t b, uint32_t c)
+		{
+			uint32_t h = a * 0x9E3779B9u ^ b * 0x85EBCA6Bu ^ c * 0xC2B2AE35u;
+			h = (h ^ (h >> 16)) * 0x7FEB352Du;
+			return h ^ (h >> 15);
+		}
+
+		// 0 to 1, a new value each call.
+		float Next(uint32_t& state)
+		{
+			state = Hash(state, 0x2545F491u, 1u);
+			return float(state >> 8) / 16777216.0f;
+		}
+
+		struct Builder
+		{
+			std::vector<Vertex> Vertices;
+			std::vector<Lux::Index> Indices;
+
+			// Flat shaded, so every triangle has its own vertices.
+			void Triangle(const glm::vec3& a, const glm::vec3& b, const glm::vec3& c)
+			{
+				const glm::vec3 normal = glm::normalize(glm::cross(b - a, c - a));
+				const glm::vec3 tangent = glm::normalize(b - a);
+				const uint32_t first = (uint32_t)Vertices.size();
+				for (const glm::vec3& position : { a, b, c })
+					Vertices.push_back({ position, normal, tangent, glm::cross(normal, tangent), { position.x, position.y } });
+				Indices.push_back({ first, first + 1, first + 2 });
+			}
+
+			// A tapered round stick from `from` to `to`.
+			void Stick(const glm::vec3& from, const glm::vec3& to, float radius, float tip, int sides = 6)
+			{
+				const glm::vec3 axis = glm::normalize(to - from);
+				const glm::vec3 side = glm::normalize(glm::cross(axis, std::abs(axis.y) > 0.9f ? glm::vec3(1, 0, 0) : glm::vec3(0, 1, 0)));
+				const glm::vec3 other = glm::cross(axis, side);
+				for (int k = 0; k < sides; k++)
+				{
+					const float a = 6.2831853f * k / sides, b = 6.2831853f * (k + 1) / sides;
+					const glm::vec3 da = side * std::cos(a) + other * std::sin(a), db = side * std::cos(b) + other * std::sin(b);
+					Triangle(from + da * radius, from + db * radius, to + db * tip);
+					Triangle(from + da * radius, to + db * tip, to + da * tip);
+				}
+			}
+
+			// One ragged skirt of branches: a cone with a star-shaped rim.
+			void Skirt(float base, float top, float radius, uint32_t& random)
+			{
+				constexpr int points = 14;
+				glm::vec3 rim[points];
+				for (int k = 0; k < points; k++)
+				{
+					const float angle = 6.2831853f * k / points;
+					const float reach = radius * (k % 2 ? 0.55f + 0.2f * Next(random) : 0.85f + 0.3f * Next(random));
+					rim[k] = { std::cos(angle) * reach, base - (k % 2 ? 0.0f : radius * 0.18f), std::sin(angle) * reach };
+				}
+				for (int k = 0; k < points; k++)
+				{
+					Triangle(rim[k], { 0.0f, top, 0.0f }, rim[(k + 1) % points]);
+					Triangle(rim[(k + 1) % points], { 0.0f, base + (top - base) * 0.25f, 0.0f }, rim[k]); // underside
+				}
+			}
+		};
+
+		Builder Grow(uint32_t mesh, uint32_t seed)
+		{
+			Builder out;
+			uint32_t random = Hash(seed, mesh, 7u);
+			switch (mesh)
+			{
+			case Trunk:
+				out.Stick({ 0, -0.5f, 0 }, { 0, 9.0f, 0 }, 0.3f, 0.08f);
+				break;
+			case Crown0: case Crown1: case Crown2:
+			{
+				const int skirts = 6 + int(mesh - Crown0) * 2;
+				const float width = mesh == Crown1 ? 1.9f : mesh == Crown2 ? 2.3f : 2.7f;
+				for (int s = 0; s < skirts; s++)
+				{
+					const float t = float(s) / skirts;
+					const float base = 2.0f + t * 8.0f;
+					out.Skirt(base, base + 2.6f - t, width * (1.0f - t * 0.82f), random);
+				}
+				break;
+			}
+			case Snag: // a dead tree: broken top and a few bare limbs
+				out.Stick({ 0, -0.5f, 0 }, { 0.25f, 7.0f, 0.1f }, 0.32f, 0.12f);
+				for (int k = 0; k < 5; k++)
+				{
+					const float y = 2.5f + 4.0f * Next(random), angle = 6.2831853f * Next(random);
+					out.Stick({ 0.1f, y, 0 }, { std::cos(angle) * 1.6f, y + 0.4f + Next(random), std::sin(angle) * 1.6f }, 0.09f, 0.02f, 4);
+				}
+				break;
+			case FallenLog:
+				out.Stick({ -4.0f, 0.25f, 0 }, { 4.0f, 0.3f, 0.3f }, 0.34f, 0.2f);
+				out.Stick({ -1.0f, 0.3f, 0 }, { -0.4f, 1.3f, 0.9f }, 0.1f, 0.03f, 4);
+				out.Stick({ -4.0f, 0.25f, 0 }, { -4.5f, 0.9f, -0.5f }, 0.16f, 0.03f, 4);
+				break;
+			case Rock:
+			{
+				// A knocked-about octahedron, split once.
+				const glm::vec3 p[6] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
+				const int faces[8][3] = { { 0, 2, 4 }, { 4, 2, 1 }, { 1, 2, 5 }, { 5, 2, 0 }, { 0, 4, 3 }, { 4, 1, 3 }, { 1, 5, 3 }, { 5, 0, 3 } };
+				auto lump = [&](glm::vec3 v)
+				{
+					v = glm::normalize(v);
+					const glm::ivec3 key = glm::ivec3(glm::round(v * 100.0f));
+					const float size = 0.7f + 0.6f * float(Hash((uint32_t)key.x + seed, (uint32_t)key.y, (uint32_t)key.z) >> 8) / 16777216.0f;
+					return v * size * glm::vec3(1.3f, 0.75f, 1.0f);
+				};
+				for (const auto& face : faces)
+				{
+					const glm::vec3 a = p[face[0]], b = p[face[1]], c = p[face[2]];
+					const glm::vec3 ab = lump(a + b), bc = lump(b + c), ca = lump(c + a);
+					out.Triangle(lump(a), ab, ca);
+					out.Triangle(ab, lump(b), bc);
+					out.Triangle(ca, bc, lump(c));
+					out.Triangle(ab, bc, ca);
+				}
+				break;
+			}
+			case Grass: // a tuft of bent blades, seen from both sides
+				for (int k = 0; k < 14; k++)
+				{
+					const float angle = 6.2831853f * Next(random), reach = 0.35f * Next(random), height = 0.25f + 0.35f * Next(random);
+					const glm::vec3 foot(std::cos(angle) * reach, 0.0f, std::sin(angle) * reach);
+					const glm::vec3 across(-std::sin(angle) * 0.025f, 0.0f, std::cos(angle) * 0.025f);
+					const glm::vec3 tip = foot + glm::vec3(std::cos(angle) * height * 0.45f, height, std::sin(angle) * height * 0.45f);
+					out.Triangle(foot - across, foot + across, tip);
+					out.Triangle(foot + across, foot - across, tip);
+				}
+				break;
+			}
+			return out;
+		}
+
+		struct Ring
+		{
+			float Cell;   // metres between candidate spots
+			float Radius; // metres around the camera
+		};
+
+	}
+
+	float Terrain::ForestDensity(uint32_t seed, float x, float z, float height, float up)
+	{
+		// shortcut: one forest noise shared by painting and planting; species by place come with biomes.
+		static uint32_t s_Seed = ~0u;
+		static FastNoise s_Noise;
+		if (s_Seed != seed)
+		{
+			s_Seed = seed;
+			s_Noise = FastNoise((int)(seed * 0x9E3779B9u + 17u));
+			s_Noise.SetNoiseType(FastNoise::PerlinFractal);
+			s_Noise.SetFractalOctaves(4);
+			s_Noise.SetFrequency(1.0f / 420.0f);
+		}
+		const float patch = glm::smoothstep(-0.08f, 0.14f, s_Noise.GetNoise(x, z));
+		return patch * glm::smoothstep(0.72f, 0.85f, up) * (1.0f - glm::smoothstep(1400.0f, 1750.0f, height));
+	}
+
+	void Terrain::BuildPlantMeshes()
+	{
+		const std::array<glm::vec3, PlantMeshCount> colours = { {
+			{ 0.23f, 0.15f, 0.09f }, { 0.16f, 0.32f, 0.14f }, { 0.22f, 0.38f, 0.13f }, { 0.13f, 0.28f, 0.18f },
+			{ 0.42f, 0.38f, 0.33f }, { 0.30f, 0.22f, 0.14f }, { 0.36f, 0.35f, 0.33f }, { 0.24f, 0.38f, 0.10f } } };
+		for (uint32_t i = 0; i < PlantMeshCount; i++)
+		{
+			const Builder builder = Grow(i, m_PlantSeed);
+			auto material = Ref<MaterialAsset>::Create(false);
+			material->SetAlbedoColor(colours[i]);
+			material->SetRoughness(0.95f);
+			material->SetMetalness(0.0f);
+			AssetManager::AddMemoryOnlyAsset(material);
+			auto source = Ref<MeshSource>::Create(builder.Vertices, builder.Indices, glm::mat4(1.0f), false);
+			source->GetMaterials().push_back(material->Handle);
+			AssetManager::AddMemoryOnlyAsset(source);
+			auto mesh = Ref<StaticMesh>::Create(source->Handle, false);
+			AssetManager::AddMemoryOnlyAsset(mesh);
+			m_PlantMeshes.push_back(mesh->Handle);
+			m_PlantAssets.insert(m_PlantAssets.end(), { material->Handle, source->Handle, mesh->Handle });
+		}
+	}
+
+	// Everything within reach of the camera (local coordinates).
+	void Terrain::PlacePlants(const glm::vec3& camera)
+	{
+		m_Plants.clear();
+		const float half = 0.5f * m_Size;
+		auto place = [&](const Ring& ring, uint32_t layer, auto&& grow)
+		{
+			const int32_t first = (int32_t)std::floor((camera.x - ring.Radius) / ring.Cell), last = (int32_t)std::floor((camera.x + ring.Radius) / ring.Cell);
+			const int32_t front = (int32_t)std::floor((camera.z - ring.Radius) / ring.Cell), back = (int32_t)std::floor((camera.z + ring.Radius) / ring.Cell);
+			for (int32_t cz = front; cz <= back; cz++)
+			{
+				for (int32_t cx = first; cx <= last; cx++)
+				{
+					uint32_t random = Hash(m_PlantSeed + layer, (uint32_t)cx, (uint32_t)cz);
+					const float x = (cx + Next(random)) * ring.Cell, z = (cz + Next(random)) * ring.Cell;
+					const float distance = glm::length(glm::vec2(x - camera.x, z - camera.z));
+					float height = 0.0f;
+					if (distance > ring.Radius || std::abs(x) > half - 8.0f || std::abs(z) > half - 8.0f || !GetHeight(x, z, height) || IsUnderWater(x, z, height))
+						continue;
+					const float up = GetSampleNormal((int32_t)((x + half) / GetSpacing()), (int32_t)((z + half) / GetSpacing())).y;
+					// The low bits of the cell give each plant a name that stays while the camera moves.
+					const uint64_t id = (uint64_t(layer) << 56) | (uint64_t(uint32_t(cx) & 0xFFFFFFu) << 28) | (uint32_t(cz) & 0xFFFFFFu);
+					grow(random, glm::vec3(x, height, z), up, id);
+				}
+			}
+		};
+		auto add = [&](uint64_t id, uint32_t mesh, const glm::vec3& position, float yaw, float scale, float lean)
+		{
+			glm::mat4 transform = glm::translate(glm::mat4(1.0f), position);
+			transform = glm::rotate(transform, yaw, { 0.0f, 1.0f, 0.0f });
+			transform = glm::rotate(transform, lean, { 0.0f, 0.0f, 1.0f });
+			m_Plants.push_back({ id * PlantMeshCount + mesh, mesh, glm::scale(transform, glm::vec3(scale)) });
+		};
+
+		place({ 6.5f, 550.0f }, 1, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
+		{
+			if (Next(random) > ForestDensity(m_PlantSeed, at.x, at.z, at.y, up) * 0.85f + 0.012f * (up > 0.85f && at.y < 1500.0f))
+				return;
+			const float yaw = 6.2831853f * Next(random), scale = 0.65f + 0.9f * Next(random), kind = Next(random);
+			const float lean = (Next(random) - 0.5f) * 0.1f;
+			if (kind < 0.05f)
+				add(id, Snag, at, yaw, scale, lean * 3.0f);
+			else if (kind < 0.09f)
+				add(id, FallenLog, at, yaw * 0.15f + 0.6f, scale, 0.0f); // a main wind lays them the same way
+			else
+			{
+				add(id, Trunk, at, yaw, scale, lean);
+				add(id, Crown0 + random % 3, at, yaw, scale, lean);
+			}
+		});
+		place({ 17.0f, 260.0f }, 2, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
+		{
+			if (Next(random) > 0.12f + (1.0f - up) * 0.9f)
+				return;
+			const float size = Next(random);
+			add(id, Rock, at - glm::vec3(0.0f, 0.1f, 0.0f), 6.2831853f * Next(random), 0.3f + size * size * size * 3.5f, 0.0f);
+		});
+		place({ 1.3f, 45.0f }, 3, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
+		{
+			if (up > 0.8f && at.y < 1900.0f && Next(random) < 0.75f)
+				add(id, Grass, at, 6.2831853f * Next(random), 0.7f + 0.8f * Next(random), 0.0f);
+		});
+	}
+
+	bool Terrain::IsUnderWater(float x, float z, float height) const
+	{
+		for (size_t i = 0; i + 1 < m_LakeRects.size(); i += 2)
+		{
+			const glm::vec3 &low = m_LakeRects[i], &high = m_LakeRects[i + 1];
+			if (x >= low.x && x <= high.x && z >= low.z && z <= high.z && height < low.y + 0.6f)
+				return true;
+		}
+		return false;
+	}
+
+	void Terrain::SyncPlants(RenderScene& renderScene, const glm::mat4& transform, const glm::vec3& camera, uint64_t owner, bool visible)
+	{
+		if (!m_HasPlants)
+			return;
+		if (m_PlantMeshes.empty())
+			BuildPlantMeshes();
+		const glm::vec3 local = glm::vec3(glm::inverse(transform) * glm::vec4(camera, 1.0f));
+		if (glm::length(glm::vec2(local.x - m_PlantCentre.x, local.z - m_PlantCentre.z)) > 8.0f)
+		{
+			m_PlantCentre = local;
+			PlacePlants(local);
+		}
+		StaticMeshSyncInputs inputs;
+		inputs.Visible = visible;
+		for (const PlantInstance& plant : m_Plants)
+		{
+			inputs.StaticMeshHandle = m_PlantMeshes[plant.Mesh];
+			inputs.WorldTransform = transform * plant.Transform;
+			renderScene.SyncStaticMesh(owner ^ (0xD1B54A32D192ED03ull * (plant.ID + 1)), inputs);
+		}
+	}
+
+}

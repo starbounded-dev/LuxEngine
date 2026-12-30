@@ -413,11 +413,31 @@ namespace Lux {
 				if (sample(map.Water, wx, wz) - height > 0.5f)
 					weights = realWater && map.LakeOf[std::min<size_t>(nearest, map.LakeOf.size() - 1)]
 						? glm::vec4(0.0f, 1.0f, 0.0f, 0.0f) : glm::vec4(0.0f, 0.0f, 1.0f, 0.0f);
+				else if (realWater)
+				{
+					const float half = 0.5f * m_Size;
+					const float forest = ForestDensity(map.Seed, x * GetSpacing() - half, z * GetSpacing() - half, height, up) * weights.x;
+					weights.x -= forest;
+					weights.z += forest;
+				}
 				m_Weights[Index(x, z)] = glm::packUnorm4x8(weights);
 			}
 		}
-		m_Layers[2].Tint = { 0.20f, 0.36f, 0.48f };
-		m_Layers[2].Roughness = 0.15f;
+		// Layer 2 is forest floor on the real world, so woods show from far away, and water on a model.
+		m_Layers[2].Tint = realWater ? glm::vec3(0.10f, 0.19f, 0.10f) : glm::vec3(0.20f, 0.36f, 0.48f);
+		m_Layers[2].Roughness = realWater ? 0.95f : 0.15f;
+
+		m_HasPlants = realWater;
+		m_PlantSeed = map.Seed;
+		m_PlantCentre = glm::vec3(1.0e9f);
+		m_Plants.clear();
+		m_LakeRects.clear();
+		for (const WorldLake& lake : map.Lakes)
+		{
+			const float half = 0.5f * m_Size;
+			m_LakeRects.push_back({ lake.MinX - half, lake.Level, lake.MinZ - half });
+			m_LakeRects.push_back({ lake.MaxX - half, lake.Level, lake.MaxZ - half });
+		}
 		m_LayersDirty = true;
 		MarkRect(GetFullRect(), true, true);
 	}

@@ -214,6 +214,7 @@ namespace Lux {
 	{
 		WorldMap map;
 		map.Resolution = std::max(resolution, 3u);
+		map.Seed = seed;
 		map.Size = size;
 		const uint32_t n = map.Resolution;
 		const float spacing = size / float(n - 1);

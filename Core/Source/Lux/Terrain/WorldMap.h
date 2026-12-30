@@ -19,6 +19,7 @@ namespace Lux {
 	struct WorldMap
 	{
 		uint32_t Resolution = 0;
+		uint32_t Seed = 0;
 		float Size = 0.0f;                // metres per side
 		std::vector<float> Heights;       // ground, metres
 		std::vector<float> Water;         // water surface: equals the ground where it is dry, higher in lakes

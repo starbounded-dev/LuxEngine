@@ -28,6 +28,7 @@ namespace Lux {
 	{
 		std::vector<AssetHandle> owned = m_ChunkMeshes;
 		owned.insert(owned.end(), m_ChunkMeshSources.begin(), m_ChunkMeshSources.end());
+		owned.insert(owned.end(), m_PlantAssets.begin(), m_PlantAssets.end());
 		if (m_Material)
 			owned.push_back(m_Material->Handle);
 		if (m_WeightTexture)
@@ -47,6 +48,10 @@ namespace Lux {
 			RemoveMemoryAsset(handle);
 		for (AssetHandle handle : m_ChunkMeshSources)
 			RemoveMemoryAsset(handle);
+		for (AssetHandle handle : m_PlantAssets)
+			RemoveMemoryAsset(handle);
+		m_PlantAssets.clear();
+		m_PlantMeshes.clear();
 		m_ChunkMeshes.clear();
 		m_ChunkMeshSources.clear();
 		m_ChunkDirty.clear();

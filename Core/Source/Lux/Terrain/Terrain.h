@@ -18,6 +18,7 @@ namespace Lux {
 	class StreamReader;
 	class StreamWriter;
 	struct WorldMap;
+	class RenderScene;
 
 	// One painted ground layer. Without an albedo map the tint is the colour.
 	struct TerrainLayer
@@ -108,6 +109,11 @@ namespace Lux {
 		const std::array<TerrainLayer, LayerCount>& GetLayers() const { return m_Layers; }
 		void SetLayer(uint32_t index, const TerrainLayer& layer);
 
+		// Trees, rocks and grass around `camera` (world), on a generated world. TerrainPlants.cpp.
+		void SyncPlants(RenderScene& renderScene, const glm::mat4& transform, const glm::vec3& camera, uint64_t owner, bool visible);
+		// How wooded a spot is, 0 to 1. Local position; `up` is the ground normal's y.
+		static float ForestDensity(uint32_t seed, float x, float z, float height, float up);
+
 		bool IsDirty() const { return m_Dirty; }
 		void SetDirty(bool dirty) { m_Dirty = dirty; }
 		// Bumped when a height changes (collision and picking caches).
@@ -129,6 +135,9 @@ namespace Lux {
 
 	private:
 		size_t Index(int32_t x, int32_t z) const;
+		void BuildPlantMeshes();
+		void PlacePlants(const glm::vec3& camera);
+		bool IsUnderWater(float x, float z, float height) const;
 		void MarkRect(const TerrainRect& rect, bool heights, bool weights);
 		void BuildChunk(uint32_t chunkX, uint32_t chunkZ);
 
@@ -140,6 +149,19 @@ namespace Lux {
 		std::array<TerrainLayer, LayerCount> m_Layers;
 		bool m_Dirty = false;
 		uint64_t m_HeightRevision = 1;
+
+		struct PlantInstance
+		{
+			uint64_t ID;
+			uint32_t Mesh;
+			glm::mat4 Transform; // local
+		};
+		bool m_HasPlants = false;
+		uint32_t m_PlantSeed = 0;
+		std::vector<glm::vec3> m_LakeRects; // pairs: (min x, surface, min z), (max x, surface, max z), local
+		std::vector<AssetHandle> m_PlantMeshes, m_PlantAssets; // memory only
+		std::vector<PlantInstance> m_Plants;
+		glm::vec3 m_PlantCentre{ 1.0e9f };
 
 		std::vector<AssetHandle> m_ChunkMeshes;       // static mesh per chunk, memory only
 		std::vector<AssetHandle> m_ChunkMeshSources;
