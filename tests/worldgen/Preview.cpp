@@ -32,7 +32,7 @@ static void Draw(const Lux::WorldMap& map, const std::string& path)
 			mix(52, 88, 52, (h - 250) / 150 * (1 - (h - 850) / 200));        // forest belt
 			mix(132, 128, 92, (h - 800) / 250);                             // alpine grass
 			mix(128, 118, 108, (slope - 0.55f) / 0.25f);                    // rock
-			mix(240, 244, 248, (h - 1100) / 120 * (1 - (slope - 0.8f) * 2));  // snow
+			mix(240, 244, 248, std::clamp((h - 760) / 80, 0.0f, 1.0f) * std::clamp(1 - (slope - 0.8f) * 2, 0.0f, 1.0f));  // snow
 			const bool lake = map.Water[i] > h;
 			const bool river = map.Drainage[i] * spacing * spacing > 250000.0f;
 			const float shade = lake ? 1.0f : light;
@@ -53,6 +53,12 @@ int main(int argc, char** argv)
 	bool ok = a.Heights == b.Heights && a.Water == b.Water && a.Heights != c.Heights;
 	for (size_t i = 0; i < a.Heights.size(); i++)
 		ok &= std::isfinite(a.Heights[i]) && a.Water[i] >= a.Heights[i] && a.Drainage[i] >= 1.0f;
+	// A lake is level: two wet neighbours share one surface height.
+	for (size_t i = 0; i + 1 < a.Heights.size(); i++)
+	{
+		if ((i + 1) % a.Resolution && a.Water[i] > a.Heights[i] && a.Water[i + 1] > a.Heights[i + 1])
+			ok &= a.Water[i] == a.Water[i + 1];
+	}
 	std::printf("checks %s\n", ok ? "passed" : "FAILED");
 
 	for (int arg = 2; arg < argc; arg++)

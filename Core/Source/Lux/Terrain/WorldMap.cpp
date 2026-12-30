@@ -90,6 +90,45 @@ namespace Lux {
 			}
 		}
 
+		// The same flood without steps: every lake comes out flat at its spill height.
+		void FillLevel(WorldMap& map)
+		{
+			const int n = (int)map.Resolution;
+			using Item = std::pair<float, uint32_t>;
+			std::priority_queue<Item, std::vector<Item>, std::greater<Item>> open;
+			std::vector<uint8_t> seen(map.Heights.size(), 0);
+			map.Water = map.Heights;
+			for (uint32_t i = 0; i < map.Heights.size(); i++)
+			{
+				const int x = i % n, z = i / n;
+				if (x == 0 || z == 0 || x == n - 1 || z == n - 1)
+				{
+					seen[i] = 1;
+					open.push({ map.Heights[i], i });
+				}
+			}
+			while (!open.empty())
+			{
+				const uint32_t c = open.top().second;
+				open.pop();
+				const int x = c % n, z = c / n;
+				for (int dz = -1; dz <= 1; dz++)
+				{
+					for (int dx = -1; dx <= 1; dx++)
+					{
+						if ((!dx && !dz) || x + dx < 0 || z + dz < 0 || x + dx >= n || z + dz >= n)
+							continue;
+						const uint32_t next = (z + dz) * n + (x + dx);
+						if (seen[next])
+							continue;
+						seen[next] = 1;
+						map.Water[next] = std::max(map.Heights[next], map.Water[c]);
+						open.push({ map.Water[next], next });
+					}
+				}
+			}
+		}
+
 		void Drain(WorldMap& map, const std::vector<uint32_t>& receiver, const std::vector<uint32_t>& order)
 		{
 			map.Drainage.assign(map.Heights.size(), 1.0f);
@@ -189,9 +228,23 @@ namespace Lux {
 					map.Heights[i] += (limit - map.Heights[i]) * 0.5f;
 			}
 		}
+		// Gorge walls the erosion left too steep slide the rest of the way.
+		for (uint32_t pass = 0; pass < 8; pass++)
+		{
+			for (uint32_t i : order)
+			{
+				const uint32_t r = receiver[i];
+				const float limit = map.Heights[r] + spacing * (r % n != i % n && r / n != i / n ? 1.41421356f : 1.0f);
+				if (r != i && map.Heights[i] > limit)
+					map.Heights[i] += (limit - map.Heights[i]) * 0.5f;
+			}
+		}
 		Flood(map, map.Water, receiver, order, seed);
 		Drain(map, receiver, order);
-		// The flood's tiny gradient is not a lake.
+		// The routing fill has small steps in it; lake surfaces must be level. `order` runs uphill, but
+		// not exactly in level-fill order, so fill again from the edge.
+		FillLevel(map);
+		// A shallow puddle is not a lake.
 		for (size_t i = 0; i < map.Heights.size(); i++)
 		{
 			if (map.Water[i] - map.Heights[i] < 4.0f)
