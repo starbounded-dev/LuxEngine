@@ -2,7 +2,7 @@
 #include "Lux/Terrain/WorldMap.h"
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
-#include "stb_image_write.h"
+#include <GLFW/deps/stb_image_write.h>
 
 #include <algorithm>
 #include <chrono>

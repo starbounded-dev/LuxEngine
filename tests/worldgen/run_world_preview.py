@@ -16,7 +16,7 @@ def main():
     vswhere = r"C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe"
     install = subprocess.check_output([vswhere, "-latest", "-products", "*", "-property", "installationPath"], text=True).strip()
     sources = [ROOT / "tests/worldgen/Preview.cpp", ROOT / "Core/Source/Lux/Terrain/WorldMap.cpp", ROOT / "Core/vendor/FastNoise/FastNoise.cpp"]
-    includes = [ROOT / "tests/worldgen", ROOT / "Core/Source", ROOT / "Core/vendor/FastNoise", ROOT / "Core/vendor/GLFW/deps"]
+    includes = [ROOT / "tests/worldgen", ROOT / "Core/Source", ROOT / "Core/vendor/FastNoise", ROOT / "Core/vendor"]
     command = (f'call "{install}\\VC\\Auxiliary\\Build\\vcvars64.bat" >nul && cl /nologo /std:c++20 /O2 /EHsc '
                + " ".join(f'/I"{p}"' for p in includes) + " " + " ".join(f'"{p}"' for p in sources) + " /Fe:preview.exe")
     subprocess.run(command, shell=True, check=True, cwd=out)
