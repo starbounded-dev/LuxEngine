@@ -1657,6 +1657,7 @@ namespace Lux {
 		// Water bodies (SceneRendererWater.cpp).
 		void UpdateWater();
 		void WaterPass();
+		void DispatchRTReflections(bool water);
 		void AutoExposurePass();
 		float ComputeFinalExposure(const PostProcessSettings& settings) const;
 		void CompositePass();
@@ -2973,12 +2974,20 @@ namespace Lux {
 		struct UBWater // mirrors WaterData in Water.glslh
 		{
 			glm::uvec4 Count{ 0u };
-			GPUWater Bodies[MaxWaterBodies];
+			glm::vec4 Settings{ 0.0f };
+			GPUWaterBody Bodies[MaxWaterBodies];
+			GPUWaterPatch Patches[MaxWaterPatches];
+			glm::vec4 Ripples[MaxWaterRipples];
 		};
 		Ref<UniformBufferSet> m_UBSWater;
 		uint32_t m_WaterCount = 0;
+		bool m_WaterRayTraced = false;
 		Ref<ComputePass> m_WaterRenderPass;
-		Ref<Image2D> m_WaterResult;
+		Ref<Image2D> m_WaterResult, m_WaterSurfaceDepth, m_WaterSurfaceNormal;
+		Ref<RenderPass> m_WaterDepthPass;
+		Ref<Material> m_WaterDepthMaterial;
+		Ref<Image2D> m_WaterDepthTarget;
+		glm::uvec2 m_WaterDepthSize{ 0u };
 
 		struct UBVolumetricFog // mirrors VolumetricFogData in VolumetricFog.glslh
 		{

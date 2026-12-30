@@ -35,6 +35,7 @@ namespace Lux
 		CloudDensityScale, CloudScattering, CloudScatteringStrength, CloudAbsorption, CloudAbsorptionStrength, CloudAnisotropy,
 		SkyCloudsWeatherScale, SkyCloudsSeed, SkyCloudsShadowDensity,
 		CloudFluid, CloudFluidGrowth, CloudFluidTurbulence,
+		WaterShape, WaterSize, WaterRiverWidth, WaterFlowSpeed, WaterColour, WaterClarity, WaterWaveHeight, WaterWaveLength, WaterWaveSpeed, WaterWindDirection, WaterRoughness, WaterShoreFoam, WaterCrestFoam, WaterCaustics, WaterBuoyancy, WaterDensity, WaterDrag,
 		CloudLayerFirst = 1000
 	}
 

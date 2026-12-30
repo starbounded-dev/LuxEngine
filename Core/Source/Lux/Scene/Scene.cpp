@@ -59,6 +59,7 @@
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtx/component_wise.hpp>
 #include <glm/gtx/rotate_vector.hpp>
 
 #include <algorithm>
@@ -1331,6 +1332,7 @@ namespace Lux {
 		{
 			UpdateSpriteAnimators(scaledTs);
 			UpdateParticles(scaledTs, false);
+			m_WaterClock += static_cast<float>(scaledTs);
 		}
 		AudioScriptBindings::Update(m_IsPaused);
 		ScriptGlue::UpdateInput();
@@ -1697,6 +1699,7 @@ namespace Lux {
 		{
 			UpdateSpriteAnimators(ts);
 			UpdateParticles(ts, false);
+			m_WaterClock += static_cast<float>(ts);
 		}
 		if (!m_IsPaused || m_StepFrames-- > 0)
 		{
@@ -3042,6 +3045,7 @@ namespace Lux {
 			steps = m_PhysicsScene2D->AdvanceFixedClock(ts);
 		}
 
+		const WaterBodies water = steps && m_PhysicsScene ? GatherWater() : WaterBodies{};
 		for (; steps > 0; steps--)
 		{
 			if (runScripts)
@@ -3053,7 +3057,10 @@ namespace Lux {
 				m_DrawingFixedStep = false;
 			}
 			if (m_PhysicsScene)
+			{
+				ApplyWaterForces(water, fixedTimestep);
 				m_PhysicsScene->SimulateStep(fixedTimestep);
+			}
 			if (m_PhysicsScene2D)
 				m_PhysicsScene2D->SimulateStep(fixedTimestep);
 		}
@@ -3893,6 +3900,174 @@ namespace Lux {
 		}
 	}
 
+	WaterBodies Scene::GatherWater() const
+	{
+		WaterBodies water;
+		for (auto handle : m_Registry.view<const TransformComponent, const WaterComponent>())
+		{
+			const auto& component = m_Registry.get<WaterComponent>(handle);
+			if (!component.Enabled || IsInactive(handle) || water.Bodies.size() == MaxWaterBodies)
+				continue;
+			Entity entity{ handle, const_cast<Scene*>(this) };
+
+			const float index = static_cast<float>(water.Bodies.size());
+			GPUWaterBody body;
+			body.Colour = { glm::clamp(component.Colour, 0.0f, 1.0f), std::max(component.Clarity, 0.01f) };
+			body.Waves = { std::max(component.WaveHeight, 0.0f), std::max(component.WaveLength, 0.1f), component.WaveSpeed, glm::radians(component.WindDirection) };
+			body.Surface = { glm::clamp(component.Roughness, 0.0f, 1.0f), std::max(component.ShoreFoam, 0.0f), glm::clamp(component.CrestFoam, 0.0f, 1.0f), std::max(component.Caustics, 0.0f) };
+
+			const size_t before = water.Patches.size();
+			if (component.Shape == WaterShape::River)
+			{
+				const float halfWidth = std::max(component.RiverWidth * 0.5f, 0.05f);
+				float distance = 0.0f;
+				std::optional<glm::vec3> previous;
+				for (const UUID child : entity.Children())
+				{
+					const Entity point = TryGetEntityWithUUID(child);
+					if (!point)
+						continue;
+					const glm::vec3 position = glm::vec3(GetWorldSpaceTransformMatrix(point)[3]);
+					if (previous && water.Patches.size() < MaxWaterPatches)
+					{
+						const glm::vec3 delta = position - *previous;
+						const float length = glm::length(glm::vec2(delta.x, delta.z));
+						if (length > 0.01f)
+						{
+							GPUWaterPatch patch;
+							patch.Center = { (*previous + position) * 0.5f, index };
+							// The overlap closes the wedge a bend would leave open.
+							patch.Axis = { delta.x / length, delta.z / length, length * 0.5f + halfWidth * 0.3f, halfWidth };
+							float slope = delta.y / length;
+							// A river patch is told from a lake by a nonzero rise, so a level one rises imperceptibly.
+							if (slope == 0.0f)
+								slope = 1e-6f;
+							patch.Shape = { slope, component.FlowSpeed, 0.0f, distance + length * 0.5f };
+							water.Patches.push_back(patch);
+							distance += length;
+						}
+					}
+					previous = position;
+				}
+			}
+			else if (water.Patches.size() < MaxWaterPatches)
+			{
+				const glm::mat4 world = GetWorldSpaceTransformMatrix(entity);
+				const glm::vec2 scale{ glm::length(glm::vec3(world[0])), glm::length(glm::vec3(world[2])) };
+				const glm::vec2 half = glm::max(component.Size * scale * 0.5f, glm::vec2(0.01f));
+				glm::vec2 axis{ world[0].x, world[0].z };
+				axis = glm::length(axis) > 1e-4f ? glm::normalize(axis) : glm::vec2(1.0f, 0.0f);
+				GPUWaterPatch patch;
+				patch.Center = { glm::vec3(world[3]), index };
+				patch.Axis = { axis, half };
+				patch.Shape.z = component.Shape == WaterShape::Ellipse ? 1.0f : 0.0f;
+				water.Patches.push_back(patch);
+			}
+			if (water.Patches.size() != before)
+				water.Bodies.push_back(body);
+		}
+		const float now = GetWaterTime();
+		for (const glm::vec4& ripple : m_WaterRipples)
+			if (now >= ripple.z && now - ripple.z <= 4.0f)
+				water.Ripples.push_back(ripple);
+		return water;
+	}
+
+	void Scene::ApplyWaterForces(const WaterBodies& water, float fixedTimestep)
+	{
+		bool floats = false;
+		for (auto handle : m_Registry.view<const WaterComponent>())
+			floats |= m_Registry.get<WaterComponent>(handle).Buoyancy;
+		if (water.Patches.empty() || !floats)
+			return;
+
+		// The settings of each body in `water`, in the order GatherWater took them.
+		std::vector<const WaterComponent*> settings;
+		for (auto handle : m_Registry.view<const TransformComponent, const WaterComponent>())
+		{
+			const auto& component = m_Registry.get<WaterComponent>(handle);
+			if (component.Enabled && !IsInactive(handle) && settings.size() < water.Bodies.size())
+				settings.push_back(&component);
+		}
+
+		const float time = GetWaterTime();
+		for (auto handle : m_Registry.view<const RigidBodyComponent>())
+		{
+			Entity entity{ handle, this };
+			Ref<PhysicsBody> body = m_PhysicsScene->GetBody(entity);
+			if (!body || !body->IsDynamic())
+				continue;
+
+			// The body as a box: from its collider, else its scale.
+			const glm::mat4 world = GetWorldSpaceTransformMatrix(entity);
+			const glm::vec3 scale{ glm::length(glm::vec3(world[0])), glm::length(glm::vec3(world[1])), glm::length(glm::vec3(world[2])) };
+			glm::vec3 half = scale * 0.5f, offset{ 0.0f };
+			float fill = 1.0f;
+			if (const auto* box = m_Registry.try_get<BoxColliderComponent>(handle))
+				half = box->HalfSize * scale, offset = box->Offset;
+			else if (const auto* sphere = m_Registry.try_get<SphereColliderComponent>(handle))
+				half = glm::vec3(sphere->Radius * glm::compMax(scale)), offset = sphere->Offset, fill = 0.52f;
+			else if (const auto* capsule = m_Registry.try_get<CapsuleColliderComponent>(handle))
+				half = glm::vec3(capsule->Radius, capsule->HalfHeight + capsule->Radius, capsule->Radius) * scale, offset = capsule->Offset, fill = 0.65f;
+
+			const glm::quat rotation = body->GetRotation();
+			const glm::vec3 centre = body->GetTranslation() + rotation * (offset * scale);
+			const glm::mat3 axes = glm::mat3_cast(rotation);
+			const float volume = 8.0f * half.x * half.y * half.z * fill;
+			const float mass = body->GetMass();
+			const glm::vec3 velocity = body->GetLinearVelocity(), spin = body->GetAngularVelocity();
+
+			float submerged = 0.0f;
+			const WaterComponent* in = nullptr;
+			std::optional<WaterSample> surface;
+			for (int corner = 0; corner < 8; corner++)
+			{
+				const glm::vec3 local = half * 0.5f * glm::vec3(corner & 1 ? 1.0f : -1.0f, corner & 2 ? 1.0f : -1.0f, corner & 4 ? 1.0f : -1.0f);
+				const glm::vec3 point = centre + axes * local;
+				const auto sample = SampleWater(water, { point.x, point.z }, time);
+				if (!sample || sample->Body >= settings.size() || !settings[sample->Body]->Buoyancy)
+					continue;
+				// Each corner stands for an eighth of the box, as tall as half of it.
+				const float height = std::max(std::abs(axes[0].y) * half.x + std::abs(axes[1].y) * half.y + std::abs(axes[2].y) * half.z, 0.01f);
+				const float wet = glm::clamp((sample->Height - point.y) / height + 0.5f, 0.0f, 1.0f);
+				if (wet <= 0.0f)
+					continue;
+				in = settings[sample->Body];
+				surface = sample;
+				submerged += wet / 8.0f;
+
+				// Never more than four times its weight, so a light, large body cannot be shot out of the water.
+				const float lift = std::min(in->Density * 9.81f * volume, mass * 9.81f * 4.0f) * wet / 8.0f;
+				const glm::vec3 pointVelocity = velocity + glm::cross(spin, point - body->GetTranslation());
+				const float drag = std::min(in->Drag * 2.0f, 0.5f / fixedTimestep) * mass * wet / 8.0f;
+				body->AddForce(glm::vec3(0.0f, lift, 0.0f) - (pointVelocity - sample->Flow) * drag, point, EForceMode::Force);
+			}
+			if (!in)
+			{
+				m_WaterRippleTimes.erase(entity.GetUUID());
+				continue;
+			}
+			body->AddTorque(-spin * std::min(in->Drag, 0.5f / fixedTimestep) * mass * glm::dot(half, half) * 0.3f * submerged);
+
+			// A ring when it hits the water, then while it moves through the surface.
+			const float speed = glm::length(velocity - surface->Flow);
+			const auto last = m_WaterRippleTimes.find(entity.GetUUID());
+			if (submerged < 0.98f && speed > 0.25f && (last == m_WaterRippleTimes.end() || time - last->second > 0.35f))
+			{
+				if (m_WaterRipples.size() >= MaxWaterRipples)
+					m_WaterRipples.erase(m_WaterRipples.begin());
+				m_WaterRipples.push_back({ centre.x, centre.z, time, std::min(speed * glm::compMax(half) * (last == m_WaterRippleTimes.end() ? 2.0f : 1.0f), 4.0f) });
+				m_WaterRippleTimes[entity.GetUUID()] = time;
+			}
+		}
+	}
+
+	float Scene::GetWaterTime() const
+	{
+		// Waves move in the editor too; while playing they follow the game clock, so pausing freezes them.
+		return m_IsRunning || m_PhysicsScene ? m_WaterClock : Application::Get().GetTime();
+	}
+
 	static GPUFogVolume MakeFogVolume(const glm::mat4& world, const FogVolumeComponent& volume)
 	{
 		GPUFogVolume data;
@@ -3948,22 +4123,7 @@ namespace Lux {
 		std::stable_partition(volumes.begin(), volumes.end(), [](const GPUFogVolume& v) { return v.Shape.y == 0.0f; });
 		renderScene.SetFogVolumes(std::move(volumes));
 
-		std::vector<GPUWater> water;
-		for (auto entity : m_Registry.view<const TransformComponent, const WaterComponent>())
-		{
-			const auto& body = m_Registry.get<WaterComponent>(entity);
-			if (!body.Enabled || IsInactive(entity))
-				continue;
-			const glm::mat4 world = GetWorldSpaceTransformMatrix(Entity{ entity, const_cast<Scene*>(this) });
-			const glm::vec2 scale{ glm::length(glm::vec3(world[0])), glm::length(glm::vec3(world[2])) };
-			GPUWater data;
-			data.Center = { glm::vec3(world[3]), 0.0f };
-			data.Extent = { glm::max(body.Size * scale * 0.5f, glm::vec2(0.01f)), std::max(body.WaveHeight, 0.0f), std::max(body.WaveLength, 0.1f) };
-			data.Colour = { glm::clamp(body.Colour, 0.0f, 1.0f), std::max(body.Clarity, 0.01f) };
-			data.Params = { body.WaveSpeed, glm::clamp(body.Roughness, 0.0f, 1.0f), std::max(body.Foam, 0.0f), 0.0f };
-			water.push_back(data);
-		}
-		renderScene.SetWater(std::move(water));
+		renderScene.SetWater(GatherWater(), GetWaterTime());
 
 		SceneFogTerrain fogTerrain;
 		for (auto entity : m_Registry.view<const TransformComponent, const TerrainComponent>())

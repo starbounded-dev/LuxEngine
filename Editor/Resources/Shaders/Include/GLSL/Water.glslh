@@ -1,38 +1,151 @@
 #ifndef LUX_WATER_GLSLH
 #define LUX_WATER_GLSLH
 
-struct GPUWater // mirrors Lux::GPUWater
+#include <WaterWaves.glslh>
+
+struct GPUWaterBody // mirrors Lux::GPUWaterBody
 {
-	vec4 Center; // xyz, y the surface height
-	vec4 Extent; // half size x and z, wave height, wave length
-	vec4 Colour; // rgb colour of deep water, clarity in metres
-	vec4 Params; // wave speed, roughness, foam depth, unused
+	vec4 Colour;  // rgb of deep water, clarity in metres
+	vec4 Waves;   // height, longest length, speed, wind angle
+	vec4 Surface; // roughness, shore foam depth, crest foam, caustics
 };
 
-layout(std140, set = 1, binding = 329) uniform WaterData
+struct GPUWaterPatch // mirrors Lux::GPUWaterPatch
 {
-	uvec4 Count;
-	GPUWater Bodies[8];
+	vec4 Center; // xyz, w body index
+	vec4 Axis;   // xz direction, half length, half width
+	vec4 Shape;  // rise per metre, flow speed, 1 = ellipse, distance along the river at the centre
+};
+
+layout(std140, set = 1, binding = 329) uniform WaterData // mirrors SceneRenderer::UBWater
+{
+	uvec4 Count;    // patches, ripples, reflections left to ray tracing, light shafts
+	vec4 Settings;  // time, march steps, reflection steps, unused
+	GPUWaterBody Bodies[8];
+	GPUWaterPatch Patches[64];
+	vec4 Ripples[32]; // xz, start time, strength
 } u_Water;
 
-// The nearest surface a ray from above crosses before `reach`; `body` is -1 when there is none.
-float WaterHit(vec3 origin, vec3 direction, float reach, out int body)
+struct WaterPoint
 {
-	body = -1;
+	vec2 Waves;    // position in the wave spectrum
+	float Along;   // metres along the patch from its centre
+	float Base;    // height of the still surface here
+	bool Inside;
+};
+
+WaterPoint WaterAt(int index, vec2 xz)
+{
+	const GPUWaterPatch patchData = u_Water.Patches[index];
+	const vec2 axis = patchData.Axis.xy;
+	const vec2 local = xz - patchData.Center.xz;
+	const float along = dot(local, axis);
+	const float across = dot(local, vec2(-axis.y, axis.x));
+	const vec2 unit = vec2(along / patchData.Axis.z, across / patchData.Axis.w);
+	WaterPoint point;
+	point.Along = along;
+	point.Base = patchData.Center.y + patchData.Shape.x * along;
+	point.Waves = patchData.Shape.x != 0.0 ? vec2(patchData.Shape.w + along - patchData.Shape.y * u_Water.Settings.x, across) : xz;
+	point.Inside = patchData.Shape.z > 0.5 ? dot(unit, unit) <= 1.0 : max(abs(unit.x), abs(unit.y)) <= 1.0;
+	return point;
+}
+
+// x height, yz slope along world x and z, w laplacian.
+vec4 WaterSurface(int index, vec2 xz, float footprint, int waves)
+{
+	const GPUWaterPatch patchData = u_Water.Patches[index];
+	const vec4 shape = u_Water.Bodies[int(patchData.Center.w)].Waves;
+	const WaterPoint point = WaterAt(index, xz);
+	vec4 wave = WaterWaveSum(point.Waves, u_Water.Settings.x, shape.x, shape.y, shape.z, shape.w, footprint, waves);
+	const vec2 axis = patchData.Axis.xy;
+	if (patchData.Shape.x != 0.0)
+		wave.yz = axis * wave.y + vec2(-axis.y, axis.x) * wave.z;
+
+	// Rings where something crossed the surface.
+	for (int i = 0; i < int(u_Water.Count.y); i++)
+	{
+		const vec4 ripple = u_Water.Ripples[i];
+		const float age = u_Water.Settings.x - ripple.z;
+		const vec2 offset = xz - ripple.xy;
+		const float radius = length(offset);
+		const float front = radius - 1.1 * age;
+		if (age < 0.0 || age > 4.0 || abs(front) > 0.6 || footprint > 0.3)
+			continue;
+		const float amplitude = 0.025 * ripple.w * exp(-0.9 * age) * (1.0 - smoothstep(0.3, 0.6, abs(front))) / (1.0 + radius);
+		wave.x += amplitude * sin(14.0 * front);
+		wave.yz += amplitude * 14.0 * cos(14.0 * front) * offset / max(radius, 1e-3);
+	}
+	wave.x += point.Base;
+	wave.yz += axis * patchData.Shape.x;
+	return wave;
+}
+
+struct WaterHit
+{
+	int Patch; // -1: none
+	float Distance;
+};
+
+// Where the ray from `origin` first crosses a wavy surface before `reach`. `below` is the side it starts on.
+WaterHit WaterTrace(vec3 origin, vec3 direction, float reach, bool below, float pixelAngle)
+{
+	WaterHit result = WaterHit(-1, reach);
+	const int steps = int(u_Water.Settings.y);
 	for (int i = 0; i < int(u_Water.Count.x); i++)
 	{
-		const vec4 center = u_Water.Bodies[i].Center;
-		if (origin.y <= center.y || direction.y >= -1e-5)
-			continue;
-		const float t = (center.y - origin.y) / direction.y;
-		const vec2 local = origin.xz + direction.xz * t - center.xz;
-		if (t < reach && all(lessThanEqual(abs(local), u_Water.Bodies[i].Extent.xy)))
+		const GPUWaterPatch patchData = u_Water.Patches[i];
+		const float margin = 2.0 * u_Water.Bodies[int(patchData.Center.w)].Waves.x + 0.1;
+		const vec2 axis = patchData.Axis.xy, side = vec2(-axis.y, axis.x);
+		const vec2 local = origin.xz - patchData.Center.xz;
+
+		// The part of the ray over the patch's rectangle and inside the height range of its waves.
+		float t0 = 0.0, t1 = result.Distance;
+		const vec3 position = vec3(dot(local, axis), dot(local, side), origin.y - patchData.Center.y - patchData.Shape.x * dot(local, axis));
+		const float along = dot(direction.xz, axis);
+		const vec3 velocity = vec3(along, dot(direction.xz, side), direction.y - patchData.Shape.x * along);
+		const vec3 extent = vec3(patchData.Axis.zw, margin);
+		for (int a = 0; a < 3; a++)
 		{
-			reach = t;
-			body = i;
+			const float inverse = 1.0 / (abs(velocity[a]) < 1e-6 ? 1e-6 : velocity[a]);
+			const float near = (-extent[a] - position[a]) * inverse, far = (extent[a] - position[a]) * inverse;
+			t0 = max(t0, min(near, far));
+			t1 = min(t1, max(near, far));
+		}
+		if (t0 >= t1)
+			continue;
+
+		float previous = t0;
+		for (int s = 0; s <= steps; s++)
+		{
+			// Finer near the start, where the silhouettes are seen.
+			const float fraction = float(s) / float(steps);
+			const float t = mix(t0, t1, fraction * fraction * 0.5 + fraction * 0.5);
+			const vec3 p = origin + direction * t;
+			const float footprint = t * pixelAngle / max(abs(direction.y), 0.05);
+			const float height = p.y - WaterSurface(i, p.xz, footprint, 16).x;
+			if (below ? height >= 0.0 : height <= 0.0)
+			{
+				float low = previous, high = t;
+				for (int b = 0; b < 6; b++)
+				{
+					const float middle = 0.5 * (low + high);
+					const vec3 m = origin + direction * middle;
+					const float above = m.y - WaterSurface(i, m.xz, footprint, 16).x;
+					if (below ? above >= 0.0 : above <= 0.0)
+						high = middle;
+					else
+						low = middle;
+				}
+				if (WaterAt(i, (origin + direction * high).xz).Inside)
+				{
+					result = WaterHit(i, high);
+					break;
+				}
+			}
+			previous = t;
 		}
 	}
-	return reach;
+	return result;
 }
 
 #endif

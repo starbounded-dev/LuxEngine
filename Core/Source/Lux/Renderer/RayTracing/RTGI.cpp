@@ -665,6 +665,8 @@ namespace Lux {
 		pass->SetInput("u_RRMetalRough", GetGeometryMetalRoughOutput());
 		pass->SetInput("u_RRBaseColor", GetGeometryBaseColorOutput());
 		pass->SetInput("u_RRSceneColor", GetSceneColorOutput());
+		pass->SetInput("u_WaterSurfaceDepth", Renderer::GetBlackTexture());
+		pass->SetInput("u_WaterSurfaceNormal", Renderer::GetBlackTexture());
 		PreparePathTraceEnvironment(pass, true);
 		if (!pass->Validate())
 		{
@@ -728,13 +730,18 @@ namespace Lux {
 
 	void SceneRenderer::RTReflectionsPass()
 	{
+		DispatchRTReflections(false);
+	}
+
+	void SceneRenderer::DispatchRTReflections(bool water)
+	{
 		ScopedCPUProfile cpuProfile(*this, "RTReflectionsPass");
 		ApplyRTTuning();
 		if (m_ViewportWidth == 0 || m_ViewportHeight == 0 || !m_SubmittedRenderScene || !EnsureRTReflections())
 			return;
 		if (m_RTReflResult->GetWidth() != m_ViewportWidth || m_RTReflResult->GetHeight() != m_ViewportHeight)
 			m_RTReflResult->Resize(m_ViewportWidth, m_ViewportHeight);
-		const bool denoise = m_Options.RTReflectionDenoiser && EnsureRTReflectionDenoiser();
+		const bool denoise = !water && m_Options.RTReflectionDenoiser && EnsureRTReflectionDenoiser();
 		const Ref<Image2D> depth = m_PreDepthPass->GetDepthOutput();
 		const Ref<Image2D> normal = GetGeometryNormalOutput();
 		const Ref<Image2D> metalRough = GetGeometryMetalRoughOutput();
@@ -746,6 +753,16 @@ namespace Lux {
 		m_RTReflPass->SetInput("u_RRMetalRough", metalRough);
 		m_RTReflPass->SetInput("u_RRBaseColor", baseColor);
 		m_RTReflPass->SetInput("u_RRSceneColor", sceneColor);
+		if (m_WaterCount > 0 && m_WaterSurfaceDepth)
+		{
+			m_RTReflPass->SetInput("u_WaterSurfaceDepth", m_WaterSurfaceDepth);
+			m_RTReflPass->SetInput("u_WaterSurfaceNormal", m_WaterSurfaceNormal);
+		}
+		else
+		{
+			m_RTReflPass->SetInput("u_WaterSurfaceDepth", Renderer::GetBlackTexture());
+			m_RTReflPass->SetInput("u_WaterSurfaceNormal", Renderer::GetBlackTexture());
+		}
 		if (denoise)
 		{
 			if (m_RTReflDenoisedResult->GetWidth() != m_ViewportWidth || m_RTReflDenoisedResult->GetHeight() != m_ViewportHeight)
@@ -767,8 +784,9 @@ namespace Lux {
 		constexpr uint32_t replaceEnvironment = 1u << 7u;
 		constexpr uint32_t adaptiveBudget = 1u << 8u;
 		constexpr uint32_t filterCorrection = 1u << 9u;
+		constexpr uint32_t waterOnly = 1u << 10u;
 		const uint32_t reflectionFlags = (m_Options.RTReflectionReplaceEnvironment ? replaceEnvironment : 0u)
-			| (m_Options.RTReflectionAdaptiveBudget ? adaptiveBudget : 0u) | (denoise ? filterCorrection : 0u);
+			| (m_Options.RTReflectionAdaptiveBudget ? adaptiveBudget : 0u) | (denoise ? filterCorrection : 0u) | (water ? waterOnly : 0u);
 		const uint32_t frame = m_RTReflFrame++;
 
 		Ref<RenderCommandBuffer> cb = m_CommandBuffer;

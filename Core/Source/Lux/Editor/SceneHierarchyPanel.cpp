@@ -6509,8 +6509,27 @@ namespace Lux {
 				};
 
 				ImGuiEx::BeginPropertyGrid();
-				if (ImGuiEx::Property("Size", first.Size, 1.0f, 0.1f, 100000.0f, "Metres along the world x and z axes"))
+				if (ImGuiEx::Property("Enabled", first.Enabled))
+					apply(&WaterComponent::Enabled);
+				int shape = static_cast<int>(first.Shape);
+				const char* shapes[] = { "Rectangle", "Ellipse", "River" };
+				if (ImGuiEx::PropertyDropdown("Shape", shapes, 3, &shape))
+				{
+					first.Shape = static_cast<WaterShape>(shape);
+					apply(&WaterComponent::Shape);
+				}
+				if (first.Shape == WaterShape::River)
+				{
+				if (ImGuiEx::Property("River Width", first.RiverWidth, 0.1f, 0.1f, 10000.0f, "The river runs through the child entities, in order"))
+					apply(&WaterComponent::RiverWidth);
+				if (ImGuiEx::Property("Flow Speed", first.FlowSpeed, 0.05f, -20.0f, 20.0f, "Metres per second, towards the last child"))
+					apply(&WaterComponent::FlowSpeed);
+				}
+				else
+				{
+				if (ImGuiEx::Property("Size", first.Size, 1.0f, 0.1f, 100000.0f, "Metres along the entity's x and z axes"))
 					apply(&WaterComponent::Size);
+				}
 				if (ImGuiEx::PropertyColor("Deep Colour", first.Colour))
 					apply(&WaterComponent::Colour);
 				if (ImGuiEx::Property("Clarity", first.Clarity, 0.1f, 0.05f, 200.0f, "Metres one can roughly see through"))
@@ -6521,10 +6540,25 @@ namespace Lux {
 					apply(&WaterComponent::WaveLength);
 				if (ImGuiEx::Property("Wave Speed", first.WaveSpeed, 0.01f, 0.0f, 10.0f))
 					apply(&WaterComponent::WaveSpeed);
+				if (ImGuiEx::Property("Wind Direction", first.WindDirection, 1.0f, -360.0f, 360.0f, "Degrees from +x towards +z, where the waves travel"))
+					apply(&WaterComponent::WindDirection);
 				if (ImGuiEx::Property("Roughness", first.Roughness, 0.005f, 0.0f, 1.0f))
 					apply(&WaterComponent::Roughness);
-				if (ImGuiEx::Property("Shore Foam", first.Foam, 0.01f, 0.0f, 10.0f, "Water depth that foams, 0 = none"))
-					apply(&WaterComponent::Foam);
+				if (ImGuiEx::Property("Shore Foam", first.ShoreFoam, 0.01f, 0.0f, 10.0f, "Water depth that foams, 0 = none"))
+					apply(&WaterComponent::ShoreFoam);
+				if (ImGuiEx::Property("Crest Foam", first.CrestFoam, 0.01f, 0.0f, 1.0f, "Whitecaps, and rapids on sloped river stretches"))
+					apply(&WaterComponent::CrestFoam);
+				if (ImGuiEx::Property("Caustics", first.Caustics, 0.01f, 0.0f, 1.0f, "Light patterns on the bed"))
+					apply(&WaterComponent::Caustics);
+				if (ImGuiEx::Property("Buoyancy", first.Buoyancy, "Dynamic rigid bodies float"))
+					apply(&WaterComponent::Buoyancy);
+				if (first.Buoyancy)
+				{
+				if (ImGuiEx::Property("Density", first.Density, 5.0f, 1.0f, 20000.0f, "Kilograms per cubic metre"))
+					apply(&WaterComponent::Density);
+				if (ImGuiEx::Property("Drag", first.Drag, 0.05f, 0.0f, 20.0f))
+					apply(&WaterComponent::Drag);
+				}
 				ImGuiEx::EndPropertyGrid();
 			});
 

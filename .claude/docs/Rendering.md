@@ -1388,6 +1388,18 @@ otherwise; the graph's structure hash follows the node. Things that are easy to 
   frame, into an equirectangular `.hdr` that loads as an ordinary environment map (a panorama up to
   1024 wide gets a 256 cube). Bounce 1 runs with `ProbeCaptureFirstBounce`: no probes, no sky on surfaces.
 
+## Water
+
+`SceneRendererWater.cpp`, shaders `Water.glsl` and `WaterDepth.glsl`. After screen-space reflections and before
+clouds and fog: a compute pass marches each body's waves and shades them, a depth-only fullscreen pass writes the
+surface into the scene depth (so clouds, fog, transparents, particles and DOF sort against it), then
+`RTReflections` runs once in water-only mode while ray-traced reflections are on.
+
+- The wave spectrum is `Include/GLSL/WaterWaves.glslh`, compiled by both GLSL and C++ (`Renderer/Water/Water.h`).
+  Edit it with both in mind, and keep `SampleWater` in step with `WaterSurface` in `Water.glslh`.
+- `WaterData` is set 1 binding 329; the pass images are 330 to 336.
+- Tests: `tests/rendering/run_water_unit_tests.py`, scenes from `tests/rendering/make_water_project.py`.
+
 ## Volumetric fog
 
 `SceneRendererFog.cpp`, shaders in `Shaders/Fog/`. Order per frame: sun map (terrain shadow, cloud

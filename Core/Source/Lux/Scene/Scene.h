@@ -24,6 +24,7 @@
 #include "Lux/Editor/EditorCamera.h"
 #include "Lux/Renderer/Renderer2D.h"
 #include "Lux/Renderer/PostProcessSettings.h"
+#include "Lux/Renderer/Water/Water.h"
 #include "Lux/Renderer/SceneEnvironment.h"
 
 #include "Lux/Scripting/ScriptEntityStorage.hpp"
@@ -365,6 +366,11 @@ namespace Lux {
 		Entity TryGetEntityWithUUID(UUID uuid) const;
 		Entity TryGetEntityWithTag(const std::string& tag);
 		glm::mat4 GetWorldSpaceTransformMatrix(Entity entity) const;
+
+		// The scene's water bodies, the clock their waves run on, and the surface above or below a world xz position.
+		WaterBodies GatherWater() const;
+		float GetWaterTime() const;
+		std::optional<WaterSample> SampleWaterAt(const glm::vec2& xz) const { return SampleWater(GatherWater(), xz, GetWaterTime()); }
 		// The entity a terrain chunk's render ID belongs to (GPU picking); 0 when it is not one.
 		UUID FindTerrainChunkOwner(UUID renderID) const
 		{
@@ -629,6 +635,12 @@ namespace Lux {
 		bool m_IsPaused = false;
 		int m_StepFrames = 0;
 		ScriptClock m_Clock;
+
+		// Floating, drag and current on dynamic rigid bodies, and the rings they leave; once per physics step.
+		void ApplyWaterForces(const WaterBodies& water, float fixedTimestep);
+		float m_WaterClock = 0.0f;
+		std::vector<glm::vec4> m_WaterRipples; // xz, start time, strength
+		std::unordered_map<UUID, float> m_WaterRippleTimes;
 
 		bool AddScene(AssetHandle handle);
 		void UnloadAddedScene(AssetHandle handle);

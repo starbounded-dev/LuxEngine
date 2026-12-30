@@ -122,16 +122,6 @@ def lightning(scene):
 """)
 
 
-def lake(scene):
-    """A pond around the colonnade: the ground cube's top is under water here."""
-    scene.add("Water", (0, 0.35, -8), body="""    WaterComponent:
-      Size: [60, 40]
-      WaveHeight: 0.05
-      WaveLength: 3
-      Clarity: 1.5
-""")
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--output", type=Path, default=look.ROOT / "bin/LuxFogProject")
@@ -152,8 +142,6 @@ def main():
             terrain, camera=((0, 45.0, 130), (-0.16, 0, 0))),
         "Fog_Overcast": build("Fog_Overcast", 35, 180, "Density: 0.001; RainDensity: 0.0035; RainHeight: 700; Distance: 60", overcast, camera=((0, 45.0, 130), (-0.05, 0, 0))),
         "Fog_Lightning": build("Fog_Lightning", -8, 180, "Density: 0.02; HeightFalloff: 0.02", lightning),
-        "Water_Day": build("Water_Day", 25, 195, extras=lake, camera=((0, 4.0, 18), (-0.14, 0, 0))),
-        "Water_Fog": build("Water_Fog", 8, 195, "Density: 0.02; HeightFalloff: 0.08", lake, camera=((0, 4.0, 18), (-0.14, 0, 0))),
         "Fog_Rainbow": build("Fog_Rainbow", 18, 0, "Density: 0.012; WaterDroplets: 1.0; HeightFalloff: 0.02"),
     }
     write_terrain(args.output / "Assets/Terrain/Fog.lterrain")

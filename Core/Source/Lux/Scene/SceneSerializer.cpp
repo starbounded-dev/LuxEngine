@@ -826,15 +826,24 @@ namespace Lux {
 				const auto& water = entity.GetComponent<WaterComponent>();
 				out << Yaml::Key << "WaterComponent";
 				out << Yaml::BeginMap;
+				out << Yaml::Key << "Shape" << Yaml::Value << static_cast<uint32_t>(water.Shape);
 				out << Yaml::Key << "Enabled" << Yaml::Value << water.Enabled;
 				out << Yaml::Key << "Size" << Yaml::Value << water.Size;
+				out << Yaml::Key << "RiverWidth" << Yaml::Value << water.RiverWidth;
+				out << Yaml::Key << "FlowSpeed" << Yaml::Value << water.FlowSpeed;
 				out << Yaml::Key << "Colour" << Yaml::Value << water.Colour;
 				out << Yaml::Key << "Clarity" << Yaml::Value << water.Clarity;
 				out << Yaml::Key << "WaveHeight" << Yaml::Value << water.WaveHeight;
 				out << Yaml::Key << "WaveLength" << Yaml::Value << water.WaveLength;
 				out << Yaml::Key << "WaveSpeed" << Yaml::Value << water.WaveSpeed;
+				out << Yaml::Key << "WindDirection" << Yaml::Value << water.WindDirection;
 				out << Yaml::Key << "Roughness" << Yaml::Value << water.Roughness;
-				out << Yaml::Key << "Foam" << Yaml::Value << water.Foam;
+				out << Yaml::Key << "ShoreFoam" << Yaml::Value << water.ShoreFoam;
+				out << Yaml::Key << "CrestFoam" << Yaml::Value << water.CrestFoam;
+				out << Yaml::Key << "Caustics" << Yaml::Value << water.Caustics;
+				out << Yaml::Key << "Buoyancy" << Yaml::Value << water.Buoyancy;
+				out << Yaml::Key << "Density" << Yaml::Value << water.Density;
+				out << Yaml::Key << "Drag" << Yaml::Value << water.Drag;
 				out << Yaml::EndMap;
 			}
 
@@ -1944,15 +1953,24 @@ namespace Lux {
 				if (const auto water = entity["WaterComponent"])
 				{
 					auto& component = deserializedEntity.AddComponent<WaterComponent>();
-					component.Enabled = water["Enabled"].as<bool>(true);
+					component.Shape = static_cast<WaterShape>(std::min(water["Shape"].as<uint32_t>(0u), 2u));
+					component.Enabled = water["Enabled"].as<bool>(component.Enabled);
 					component.Size = water["Size"].as<glm::vec2>(component.Size);
+					component.RiverWidth = water["RiverWidth"].as<float>(component.RiverWidth);
+					component.FlowSpeed = water["FlowSpeed"].as<float>(component.FlowSpeed);
 					component.Colour = water["Colour"].as<glm::vec3>(component.Colour);
 					component.Clarity = water["Clarity"].as<float>(component.Clarity);
 					component.WaveHeight = water["WaveHeight"].as<float>(component.WaveHeight);
 					component.WaveLength = water["WaveLength"].as<float>(component.WaveLength);
 					component.WaveSpeed = water["WaveSpeed"].as<float>(component.WaveSpeed);
+					component.WindDirection = water["WindDirection"].as<float>(component.WindDirection);
 					component.Roughness = water["Roughness"].as<float>(component.Roughness);
-					component.Foam = water["Foam"].as<float>(component.Foam);
+					component.ShoreFoam = water["ShoreFoam"].as<float>(component.ShoreFoam);
+					component.CrestFoam = water["CrestFoam"].as<float>(component.CrestFoam);
+					component.Caustics = water["Caustics"].as<float>(component.Caustics);
+					component.Buoyancy = water["Buoyancy"].as<bool>(component.Buoyancy);
+					component.Density = water["Density"].as<float>(component.Density);
+					component.Drag = water["Drag"].as<float>(component.Drag);
 				}
 
 				if (const auto volume = entity["FogVolumeComponent"])
@@ -2712,6 +2730,13 @@ namespace Lux {
 			out << Yaml::Key << "MaxDistance" << Yaml::Value << fog.MaxDistance;
 			out << Yaml::Key << "Colour" << Yaml::Value << fog.Colour;
 			out << Yaml::EndMap;
+			out << Yaml::Key << "Water" << Yaml::Value << Yaml::BeginMap;
+			out << Yaml::Key << "Enabled" << Yaml::Value << post.Water.Enabled;
+			out << Yaml::Key << "MarchSteps" << Yaml::Value << post.Water.MarchSteps;
+			out << Yaml::Key << "ReflectionSteps" << Yaml::Value << post.Water.ReflectionSteps;
+			out << Yaml::Key << "RayTracedReflections" << Yaml::Value << post.Water.RayTracedReflections;
+			out << Yaml::Key << "LightShafts" << Yaml::Value << post.Water.LightShafts;
+			out << Yaml::EndMap;
 			out << Yaml::Key << "VolumetricFog" << Yaml::Value << Yaml::BeginMap;
 			const auto& volumetric = post.VolumetricFog;
 			out << Yaml::Key << "Enabled" << Yaml::Value << volumetric.Enabled;
@@ -2859,6 +2884,15 @@ namespace Lux {
 				fog.StartDistance = heightFog["StartDistance"].as<float>(fog.StartDistance);
 				fog.MaxDistance = heightFog["MaxDistance"].as<float>(fog.MaxDistance);
 				fog.Colour = heightFog["Colour"].as<glm::vec3>(fog.Colour);
+			}
+			if (const auto water = postProcess["Water"])
+			{
+				auto& settings = post.Water;
+				settings.Enabled = water["Enabled"].as<bool>(settings.Enabled);
+				settings.MarchSteps = water["MarchSteps"].as<int>(settings.MarchSteps);
+				settings.ReflectionSteps = water["ReflectionSteps"].as<int>(settings.ReflectionSteps);
+				settings.RayTracedReflections = water["RayTracedReflections"].as<bool>(settings.RayTracedReflections);
+				settings.LightShafts = water["LightShafts"].as<bool>(settings.LightShafts);
 			}
 			if (const auto volumetric = postProcess["VolumetricFog"])
 			{

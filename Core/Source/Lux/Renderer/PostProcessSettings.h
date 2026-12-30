@@ -26,6 +26,16 @@ namespace Lux {
 		None = 2   // No tonemap (clamp); useful for debugging
 	};
 
+	// Quality of water bodies (WaterComponent holds what each one looks like).
+	struct WaterSettings
+	{
+		bool Enabled = true;
+		int MarchSteps = 24;      // along the ray through a body's waves
+		int ReflectionSteps = 32; // screen-space reflection
+		bool RayTracedReflections = true; // used while ray-traced reflections are on
+		bool LightShafts = true;  // underwater
+	};
+
 	struct HeightFogSettings
 	{
 		bool Enabled = false;
@@ -132,6 +142,7 @@ namespace Lux {
 		glm::vec3 Gain = { 1.0f, 1.0f, 1.0f };       // highlights (multiplicative)
 		HeightFogSettings HeightFog;
 		VolumetricFogSettings VolumetricFog;
+		WaterSettings Water;
 	};
 
 } // namespace Lux

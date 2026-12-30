@@ -61,6 +61,8 @@ namespace Lux
 			// Sky clouds. Each layer's values start at CloudLayerFirst + layer * CloudLayerStride.
 			SkyCloudsWeatherScale, SkyCloudsSeed, SkyCloudsShadowDensity,
 			CloudFluid, CloudFluidGrowth, CloudFluidTurbulence,
+			// Water, in WaterComponent's order.
+			WaterShape, WaterSize, WaterRiverWidth, WaterFlowSpeed, WaterColour, WaterClarity, WaterWaveHeight, WaterWaveLength, WaterWaveSpeed, WaterWindDirection, WaterRoughness, WaterShoreFoam, WaterCrestFoam, WaterCaustics, WaterBuoyancy, WaterDensity, WaterDrag,
 			CloudLayerFirst = 1000
 		};
 		constexpr int32_t CloudLayerStride = 32;
@@ -512,6 +514,29 @@ namespace Lux
 				case Property::CloudFluid: return With<VolumetricCloudComponent>(entity, [&](auto& c) { return access(c.Fluid.Enabled); });
 				case Property::CloudFluidGrowth: return With<VolumetricCloudComponent>(entity, [&](auto& c) { return access(c.Fluid.Growth, 0.0f); });
 				case Property::CloudFluidTurbulence: return With<VolumetricCloudComponent>(entity, [&](auto& c) { return access(c.Fluid.Turbulence, 0.0f); });
+				case Property::WaterShape: return With<WaterComponent>(entity, [&](auto& c)
+				{
+					int shape = static_cast<int>(c.Shape);
+					const bool done = access.Integer(shape, 0, 2);
+					c.Shape = static_cast<WaterShape>(shape);
+					return done;
+				});
+				case Property::WaterSize: return With<WaterComponent>(entity, [&](auto& c) { return access(c.Size); });
+				case Property::WaterRiverWidth: return With<WaterComponent>(entity, [&](auto& c) { return access(c.RiverWidth, 0.1f); });
+				case Property::WaterFlowSpeed: return With<WaterComponent>(entity, [&](auto& c) { return access(c.FlowSpeed); });
+				case Property::WaterColour: return With<WaterComponent>(entity, [&](auto& c) { return access(c.Colour); });
+				case Property::WaterClarity: return With<WaterComponent>(entity, [&](auto& c) { return access(c.Clarity, 0.01f); });
+				case Property::WaterWaveHeight: return With<WaterComponent>(entity, [&](auto& c) { return access(c.WaveHeight, 0.0f); });
+				case Property::WaterWaveLength: return With<WaterComponent>(entity, [&](auto& c) { return access(c.WaveLength, 0.1f); });
+				case Property::WaterWaveSpeed: return With<WaterComponent>(entity, [&](auto& c) { return access(c.WaveSpeed, 0.0f); });
+				case Property::WaterWindDirection: return With<WaterComponent>(entity, [&](auto& c) { return access(c.WindDirection); });
+				case Property::WaterRoughness: return With<WaterComponent>(entity, [&](auto& c) { return access(c.Roughness, 0.0f); });
+				case Property::WaterShoreFoam: return With<WaterComponent>(entity, [&](auto& c) { return access(c.ShoreFoam, 0.0f); });
+				case Property::WaterCrestFoam: return With<WaterComponent>(entity, [&](auto& c) { return access(c.CrestFoam, 0.0f); });
+				case Property::WaterCaustics: return With<WaterComponent>(entity, [&](auto& c) { return access(c.Caustics, 0.0f); });
+				case Property::WaterBuoyancy: return With<WaterComponent>(entity, [&](auto& c) { return access(c.Buoyancy); });
+				case Property::WaterDensity: return With<WaterComponent>(entity, [&](auto& c) { return access(c.Density, 1.0f); });
+				case Property::WaterDrag: return With<WaterComponent>(entity, [&](auto& c) { return access(c.Drag, 0.0f); });
 				case Property::CloudShadowDensity: return With<VolumetricCloudComponent>(entity, [&](auto& c) { return access(c.ShadowDensityScale, 0.0f); });
 				case Property::CloudDensityScale:
 				case Property::CloudScattering:
@@ -561,6 +586,17 @@ namespace Lux
 				return false;
 			}
 			return Apply(id, property, true, value);
+		}
+
+		// The water surface above or below a world position.
+		Coral::Bool32 Water_GetSurface(glm::vec3* position, float* height, glm::vec3* normal, glm::vec3* flow)
+		{
+			Scene* scene = CurrentScene();
+			const auto sample = scene ? scene->SampleWaterAt({ position->x, position->z }) : std::nullopt;
+			*height = sample ? sample->Height : 0.0f;
+			*normal = sample ? sample->Normal : glm::vec3(0.0f, 1.0f, 0.0f);
+			*flow = sample ? sample->Flow : glm::vec3(0.0f);
+			return sample.has_value();
 		}
 
 		// -- The UI image's texture (a handle does not fit a float) -------------------------------------
@@ -739,6 +775,7 @@ namespace Lux
 #define LUX_ADD_GAMEPLAY_CALL(Name) assembly.AddInternalCall("Lux.InternalCalls", #Name, reinterpret_cast<void*>(&Name))
 		LUX_ADD_GAMEPLAY_CALL(Property_Get);
 		LUX_ADD_GAMEPLAY_CALL(Property_Set);
+		LUX_ADD_GAMEPLAY_CALL(Water_GetSurface);
 		LUX_ADD_GAMEPLAY_CALL(UIImage_GetTexture);
 		LUX_ADD_GAMEPLAY_CALL(UIImage_SetTexture);
 		LUX_ADD_GAMEPLAY_CALL(Points_Count);

@@ -635,6 +635,7 @@ namespace Lux {
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Fog/VolumetricFogSunMap.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Fog/VolumetricFogSkyMap.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Water.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/WaterDepth.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Fog/VolumetricFogFar.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Fog/VolumetricFogMaterial.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Fog/VolumetricFogScatter.glsl");

@@ -273,6 +273,58 @@ namespace Lux
 		}
 	}
 
+	/// <summary>The outline of a body of water.</summary>
+	public enum WaterShape { Rectangle = 0, Ellipse, River }
+
+	/// <summary>A lake, sea or river. A river runs through the entity's children. Changes during Play are not saved.</summary>
+	public sealed unsafe class WaterComponent : Component
+	{
+		/// <summary>Rectangle, ellipse or river.</summary>
+		public WaterShape Shape { get => (WaterShape)Properties.Int(Entity.ID, Property.WaterShape); set => Properties.Set(Entity.ID, Property.WaterShape, (float)value); }
+		/// <summary>Metres along the entity's x and z, for a rectangle or ellipse.</summary>
+		public Vector2 Size { get => Properties.Vec2(Entity.ID, Property.WaterSize); set => Properties.Set(Entity.ID, Property.WaterSize, value); }
+		/// <summary>Width of a river in metres.</summary>
+		public float RiverWidth { get => Properties.Float(Entity.ID, Property.WaterRiverWidth); set => Properties.Set(Entity.ID, Property.WaterRiverWidth, value); }
+		/// <summary>River current in metres per second, towards the last child.</summary>
+		public float FlowSpeed { get => Properties.Float(Entity.ID, Property.WaterFlowSpeed); set => Properties.Set(Entity.ID, Property.WaterFlowSpeed, value); }
+		/// <summary>Colour of deep water, linear.</summary>
+		public Vector3 Colour { get => Properties.Vec3(Entity.ID, Property.WaterColour); set => Properties.Set(Entity.ID, Property.WaterColour, value); }
+		/// <summary>Metres one can roughly see through.</summary>
+		public float Clarity { get => Properties.Float(Entity.ID, Property.WaterClarity); set => Properties.Set(Entity.ID, Property.WaterClarity, value); }
+		/// <summary>Height of the waves in metres.</summary>
+		public float WaveHeight { get => Properties.Float(Entity.ID, Property.WaterWaveHeight); set => Properties.Set(Entity.ID, Property.WaterWaveHeight, value); }
+		/// <summary>Length of the longest wave in metres.</summary>
+		public float WaveLength { get => Properties.Float(Entity.ID, Property.WaterWaveLength); set => Properties.Set(Entity.ID, Property.WaterWaveLength, value); }
+		/// <summary>1 is the natural speed.</summary>
+		public float WaveSpeed { get => Properties.Float(Entity.ID, Property.WaterWaveSpeed); set => Properties.Set(Entity.ID, Property.WaterWaveSpeed, value); }
+		/// <summary>Degrees from +x towards +z.</summary>
+		public float WindDirection { get => Properties.Float(Entity.ID, Property.WaterWindDirection); set => Properties.Set(Entity.ID, Property.WaterWindDirection, value); }
+		/// <summary>0 mirrors, 1 is dull.</summary>
+		public float Roughness { get => Properties.Float(Entity.ID, Property.WaterRoughness); set => Properties.Set(Entity.ID, Property.WaterRoughness, value); }
+		/// <summary>Water depth that foams at the shore.</summary>
+		public float ShoreFoam { get => Properties.Float(Entity.ID, Property.WaterShoreFoam); set => Properties.Set(Entity.ID, Property.WaterShoreFoam, value); }
+		/// <summary>Whitecaps and rapids, 0 to 1.</summary>
+		public float CrestFoam { get => Properties.Float(Entity.ID, Property.WaterCrestFoam); set => Properties.Set(Entity.ID, Property.WaterCrestFoam, value); }
+		/// <summary>Light patterns on the bed, 0 to 1.</summary>
+		public float Caustics { get => Properties.Float(Entity.ID, Property.WaterCaustics); set => Properties.Set(Entity.ID, Property.WaterCaustics, value); }
+		/// <summary>Whether dynamic rigid bodies float.</summary>
+		public bool Buoyancy { get => Properties.Bool(Entity.ID, Property.WaterBuoyancy); set => Properties.Set(Entity.ID, Property.WaterBuoyancy, value); }
+		/// <summary>Kilograms per cubic metre.</summary>
+		public float Density { get => Properties.Float(Entity.ID, Property.WaterDensity); set => Properties.Set(Entity.ID, Property.WaterDensity, value); }
+		/// <summary>How strongly the water slows and carries bodies.</summary>
+		public float Drag { get => Properties.Float(Entity.ID, Property.WaterDrag); set => Properties.Set(Entity.ID, Property.WaterDrag, value); }
+
+		/// <summary>The water surface above or below <paramref name="position"/>, waves included, from any water in the scene.</summary>
+		/// <returns>False when there is no water over or under it.</returns>
+		public static bool TryGetSurface(Vector3 position, out float height, out Vector3 normal, out Vector3 flow)
+		{
+			float h; Vector3 n, f;
+			bool found = InternalCalls.Water_GetSurface(&position, &h, &n, &f);
+			height = h; normal = n; flow = f;
+			return found;
+		}
+	}
+
 	/// <summary>A cloud placed in the world. The entity's transform places it. Changes during Play are not saved.</summary>
 	public sealed partial class VolumetricCloudComponent : Component
 	{

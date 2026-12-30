@@ -9,7 +9,6 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 #include <Buffers.glslh>
 #include <Samplers.glslh>
 #include <VolumetricFog.glslh>
-#include <Water.glslh>
 #include <VolumetricFogMedium.glslh>
 #include <Atmosphere.glslh>
 
@@ -59,8 +58,6 @@ void main()
 	float travel = u_Fog.FarRange.x; // sky
 	if (deviceDepth > 1e-6)
 		travel = min(travel, LinearizeDeviceDepth(deviceDepth) * stretch);
-	int water;
-	travel = WaterHit(u_Camera.InverseViewMatrix[3].xyz, normalize(mat3(u_Camera.InverseViewMatrix) * unit), travel, water);
 
 	// Where clouds cover the pixel, the fog ends at the cloud rather than at what is behind it.
 	const ivec2 cloudTexel = ivec2(uv * vec2(textureSize(u_FogClouds, 0)));
@@ -106,9 +103,9 @@ void main()
 			* FogRainbow(normalize(mat3(u_Camera.InverseViewMatrix) * unit), u_Scene.DirectionalLights.Direction);
 
 	vec4 scene = texelFetch(u_FogScene, pixel, 0);
-	if (u_Fog.Aerial.x > 0.0 && (deviceDepth > 1e-6 || water >= 0))
+	if (u_Fog.Aerial.x > 0.0 && deviceDepth > 1e-6)
 		scene.rgb = mix(scene.rgb, AerialPerspective(scene.rgb, normalize(mat3(u_Camera.InverseViewMatrix) * unit),
-			travel), cloudTransmittance);
+			LinearizeDeviceDepth(deviceDepth) * stretch), cloudTransmittance);
 	scene.rgb = scene.rgb * fog.a + fog.rgb;
 	imageStore(o_FogResult, pixel, scene);
 }

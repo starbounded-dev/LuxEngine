@@ -1230,6 +1230,24 @@ namespace Lux {
 			EndSettingsCard();
 		}
 
+		if (m_Scene && CardHasMatch(query, "Water", { "Enable Water", "Water March Steps", "Water Reflection Steps", "Water Ray Traced Reflections", "Water Light Shafts" }))
+		{
+			if (BeginSettingsCard("card_water", LUX_ICON_SUN_O, "Water", m_CardWater, searching))
+			{
+				auto& water = m_Scene->GetPostProcessSettings().Water;
+				ImGuiEx::BeginPropertyGrid();
+				toggle("Enable Water", water.Enabled);
+				if (match("Water March Steps"))
+					ImGuiEx::Property("Water March Steps", water.MarchSteps, 4, 128);
+				if (match("Water Reflection Steps"))
+					ImGuiEx::Property("Water Reflection Steps", water.ReflectionSteps, 0, 128);
+				toggle("Water Ray Traced Reflections", water.RayTracedReflections);
+				toggle("Water Light Shafts", water.LightShafts);
+				ImGuiEx::EndPropertyGrid();
+			}
+			EndSettingsCard();
+		}
+
 		if (m_Scene && CardHasMatch(query, "Height Fog", { "Enable Height Fog", "Density at Reference Height", "Reference Height", "Height Falloff", "Fog Start Distance", "Fog Max Distance", "Fog Colour" }))
 		{
 			if (BeginSettingsCard("card_height_fog", LUX_ICON_SUN_O, "Height Fog", m_CardHeightFog, searching))
@@ -1428,6 +1446,7 @@ namespace Lux {
 		out << Yaml::Key << "ShadowsOpen" << Yaml::Value << m_CardShadows;
 		out << Yaml::Key << "PostFXOpen" << Yaml::Value << m_CardPostFX;
 		out << Yaml::Key << "ColorGradingOpen" << Yaml::Value << m_CardColorGrading;
+		out << Yaml::Key << "WaterOpen" << Yaml::Value << m_CardWater;
 		out << Yaml::Key << "HeightFogOpen" << Yaml::Value << m_CardHeightFog;
 		out << Yaml::Key << "VolumetricFogOpen" << Yaml::Value << m_CardVolumetricFog;
 		out << Yaml::Key << "QualityCategoriesOpen" << Yaml::Value << m_QualityCategoriesOpen;
@@ -1441,6 +1460,7 @@ namespace Lux {
 		m_CardShadows = state["ShadowsOpen"].as<bool>(m_CardShadows);
 		m_CardPostFX = state["PostFXOpen"].as<bool>(m_CardPostFX);
 		m_CardColorGrading = state["ColorGradingOpen"].as<bool>(m_CardColorGrading);
+		m_CardWater = state["WaterOpen"].as<bool>(m_CardWater);
 		m_CardHeightFog = state["HeightFogOpen"].as<bool>(m_CardHeightFog);
 		m_CardVolumetricFog = state["VolumetricFogOpen"].as<bool>(m_CardVolumetricFog);
 		m_QualityCategoriesOpen = state["QualityCategoriesOpen"].as<bool>(m_QualityCategoriesOpen);

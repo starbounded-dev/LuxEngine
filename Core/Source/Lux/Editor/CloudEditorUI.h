@@ -92,10 +92,10 @@ namespace Lux {
 		// Equal, centred tabs across the whole width.
 		inline void Tabs(int32_t& selected)
 		{
-			static const char* names[] = { "Clouds", "Sky", "Rendering", "Shaders" };
+			static const char* names[] = { "Clouds", "Sky", "Rendering", "Shaders", "Water" };
 			const float gap = 4.0f;
-			const float width = (ImGui::GetContentRegionAvail().x - 3.0f * gap) / 4.0f;
-			for (int32_t i = 0; i < 4; i++)
+			const float width = (ImGui::GetContentRegionAvail().x - 4.0f * gap) / 5.0f;
+			for (int32_t i = 0; i < 5; i++)
 			{
 				if (i > 0)
 					ImGui::SameLine(0.0f, gap);
@@ -251,6 +251,43 @@ namespace Lux {
 				scene.CreateEntity("Environment Clouds").AddComponent<CloudLayerComponent>().Enabled = true;
 		}
 
+		inline void DrawWaterTab(Scene& scene)
+		{
+			bool edited = false;
+			for (auto entityID : scene.GetAllEntitiesWith<WaterComponent>())
+			{
+				Entity entity{ entityID, &scene };
+				ImGui::PushID(static_cast<int>(entityID));
+				if (ImGui::CollapsingHeader(entity.Name().c_str(), ImGuiTreeNodeFlags_DefaultOpen))
+				{
+					auto& water = entity.GetComponent<WaterComponent>();
+					edited |= ImGui::Checkbox("Enabled", &water.Enabled);
+					edited |= ImGui::ColorEdit3("Deep Colour", &water.Colour.x);
+					edited |= ImGui::SliderFloat("Clarity", &water.Clarity, 0.2f, 50.0f, "%.1f m", ImGuiSliderFlags_Logarithmic);
+					edited |= ImGui::SliderFloat("Wave Height", &water.WaveHeight, 0.0f, 3.0f, "%.2f m", ImGuiSliderFlags_Logarithmic);
+					edited |= ImGui::SliderFloat("Wave Length", &water.WaveLength, 0.5f, 100.0f, "%.1f m", ImGuiSliderFlags_Logarithmic);
+					edited |= ImGui::SliderFloat("Wave Speed", &water.WaveSpeed, 0.0f, 3.0f);
+					edited |= ImGui::SliderFloat("Wind", &water.WindDirection, -180.0f, 180.0f, "%.0f deg");
+					edited |= ImGui::SliderFloat("Roughness", &water.Roughness, 0.0f, 1.0f);
+					edited |= ImGui::SliderFloat("Shore Foam", &water.ShoreFoam, 0.0f, 2.0f, "%.2f m");
+					edited |= ImGui::SliderFloat("Crest Foam", &water.CrestFoam, 0.0f, 1.0f);
+					edited |= ImGui::SliderFloat("Caustics", &water.Caustics, 0.0f, 1.0f);
+					if (water.Shape == WaterShape::River)
+						edited |= ImGui::SliderFloat("Flow", &water.FlowSpeed, -5.0f, 5.0f, "%.1f m/s");
+				}
+				ImGui::PopID();
+			}
+			if (edited)
+				EditorStack::Get().MarkSceneEdited("Edit Water");
+
+			ImGui::SeparatorText("Quality");
+			auto& quality = scene.GetPostProcessSettings().Water;
+			ImGui::SliderInt("March Steps", &quality.MarchSteps, 4, 128);
+			ImGui::SliderInt("Reflection Steps", &quality.ReflectionSteps, 0, 128);
+			ImGui::Checkbox("Ray Traced Reflections", &quality.RayTracedReflections);
+			ImGui::Checkbox("Underwater Light Shafts", &quality.LightShafts);
+		}
+
 		inline bool DrawRenderingTab(const CloudEditorContext& context)
 		{
 			CloudRenderSettings& settings = context.Settings;
@@ -393,6 +430,8 @@ namespace Lux {
 				quality = CloudEditorUI::DrawRenderingTab(context);
 			else if (state.Tab == 3)
 				CloudEditorUI::DrawShaderDataTab(scene, context);
+			else if (state.Tab == 4 && scene)
+				CloudEditorUI::DrawWaterTab(*scene);
 		}
 		ImGui::EndChild();
 		return quality;

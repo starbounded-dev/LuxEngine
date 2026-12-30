@@ -1164,24 +1164,35 @@ namespace Lux {
 		FogVolumeComponent(const FogVolumeComponent&) = default;
 	};
 
-	// Lightning strikes at the entity: an unshadowed flash now and then that lights surfaces and the volumetric fog.
-	// A flat body of water at the entity's height (Renderer: Water.glsl).
+	enum class WaterShape : uint8_t { Rectangle = 0, Ellipse, River };
+
+	// A lake, sea or river at the entity (docs/Editor/Water.md). A river runs through the entity's children, in order.
 	struct WaterComponent
 	{
 		bool Enabled = true;
-		glm::vec2 Size = { 200.0f, 200.0f }; // metres, along the world x and z axes
+		WaterShape Shape = WaterShape::Rectangle;
+		glm::vec2 Size = { 200.0f, 200.0f }; // metres along the entity's x and z (rectangle and ellipse)
+		float RiverWidth = 8.0f;
+		float FlowSpeed = 1.0f;  // river, metres per second from the first child to the last
 		glm::vec3 Colour = { 0.02f, 0.16f, 0.18f }; // of deep water
 		float Clarity = 4.0f;    // metres one can roughly see through
 		float WaveHeight = 0.12f;
 		float WaveLength = 6.0f; // of the longest wave
 		float WaveSpeed = 1.0f;
+		float WindDirection = 20.0f; // degrees from world +x towards +z, where the waves travel
 		float Roughness = 0.05f;
-		float Foam = 0.3f;       // water depth that foams along the shore, 0 = none
+		float ShoreFoam = 0.25f; // water depth that foams along the shore, 0 = none
+		float CrestFoam = 0.0f;  // 0..1, whitecaps and river rapids
+		float Caustics = 1.0f;   // strength of the light patterns on the bed
+		bool Buoyancy = true;    // dynamic rigid bodies float
+		float Density = 1000.0f; // kg per cubic metre
+		float Drag = 1.0f;       // how strongly the water slows bodies and carries them with the flow
 
 		WaterComponent() = default;
 		WaterComponent(const WaterComponent&) = default;
 	};
 
+	// Lightning strikes at the entity: an unshadowed flash now and then that lights surfaces and the volumetric fog.
 	struct LightningComponent
 	{
 		bool Enabled = true;
