@@ -1060,6 +1060,11 @@ namespace Lux {
 				out << Yaml::BeginMap;
 				out << Yaml::Key << "Terrain" << Yaml::Value;
 				AssetReference::WriteValue(out, entity.GetComponent<TerrainComponent>().Terrain);
+				if (const AssetHandle recipe = entity.GetComponent<TerrainComponent>().Recipe)
+				{
+					out << Yaml::Key << "Recipe" << Yaml::Value;
+					AssetReference::WriteValue(out, recipe);
+				}
 				out << Yaml::EndMap;
 			}
 
@@ -2132,7 +2137,12 @@ namespace Lux {
 				}
 
 				if (const auto terrainNode = entity["TerrainComponent"])
-					deserializedEntity.AddComponent<TerrainComponent>().Terrain = AssetReference::ReadValue(terrainNode["Terrain"]);
+				{
+					auto& terrain = deserializedEntity.AddComponent<TerrainComponent>();
+					terrain.Terrain = AssetReference::ReadValue(terrainNode["Terrain"]);
+					if (terrainNode["Recipe"])
+						terrain.Recipe = AssetReference::ReadValue(terrainNode["Recipe"]);
+				}
 
 				if (const auto tilemapNode = entity["TilemapComponent"])
 				{

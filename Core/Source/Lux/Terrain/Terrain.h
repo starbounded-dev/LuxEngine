@@ -167,6 +167,9 @@ namespace Lux {
 		bool GetCaveFloor(float x, float z, float& outFloor, float margin = 0.0f) const;
 		// Is the ground here inside a cave passage, so it must be left open?
 		bool IsHole(float x, float z) const;
+		// Surfaces that are not the height field but can be stood on: cave floors and walls, and roads where they
+		// ride above the ground, as bridges. Three corners a triangle, local coordinates.
+		std::vector<glm::vec3> GetSolidTriangles() const;
 	private:
 		void MarkRect(const TerrainRect& rect, bool heights, bool weights);
 		void BuildChunk(uint32_t chunkX, uint32_t chunkZ, bool full);
@@ -195,6 +198,7 @@ namespace Lux {
 		std::vector<std::vector<glm::vec3>> m_Roads; // local centre lines
 		std::vector<float> m_RoadWidths;
 		std::vector<std::vector<glm::vec3>> m_Caves; // local floor lines
+		std::vector<glm::vec4> m_CaveBounds;         // min x, min z, max x, max z of each
 		struct FarTile
 		{
 			size_t Feature = SIZE_MAX; // its place in m_FeatureMeshes

@@ -275,6 +275,7 @@ namespace Lux {
 	struct TerrainComponent
 	{
 		AssetHandle Terrain = 0;
+		AssetHandle Recipe = 0; // reshapes worlds generated on this terrain (.ltrecipe)
 
 		TerrainComponent() = default;
 		TerrainComponent(const TerrainComponent&) = default;

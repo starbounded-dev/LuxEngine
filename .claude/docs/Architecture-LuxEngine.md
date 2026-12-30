@@ -3103,6 +3103,19 @@ heights, RGBA8 layer weights and four layers. `TerrainComponent` only holds its 
 - **Editing** (brush in `EditorLayer`, settings in the Inspector) is Edit-mode only; a stroke is one custom
   undo step holding the changed rect. Dirty terrains are saved with the scene.
 
+**Generated worlds** (`Core/Source/Lux/Terrain/World*.cpp`, `TerrainPlants.cpp`, `TerrainFoliage.cpp`,
+`TerrainRecipe.cpp`). `GenerateWorldMap(seed, resolution, size, erosionSteps, recipe)` is a pure CPU function: base
+shape, optional `TerrainRecipe` (node graph asset, `.ltrecipe`, edited in the Node Canvas, referenced by
+`TerrainComponent::Recipe`), erosion, lakes, then roads and caves. `Terrain::ImportWorldMap` turns it into an ordinary
+terrain and keeps the roads, caves, lake rectangles and seed. From those it builds memory-only meshes (roads, cave
+rock, far-forest impostor tiles, tracks), which `Scene::SyncRenderSceneMirror` submits next to the chunks, and places
+near plants around the view camera (`SyncPlants`). Placement depends only on seed and position. Nothing generated is
+saved with a scene; games keep footprints and felled trees in a `SaveGame` and replay them. Physics adds cave
+passages and bridges to the height field (`GetSolidTriangles`). C# reaches it through `TerrainComponent.Generate`
+and the `TryGet*` queries.
+
+---
+
 ## Part 3: Cross-Cutting Concerns
 
 ### Smart pointers

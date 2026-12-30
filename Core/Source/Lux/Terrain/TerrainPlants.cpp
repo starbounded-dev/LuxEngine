@@ -538,6 +538,7 @@ namespace Lux {
 				const float scale = 0.65f + 0.9f * Next(random), kind = Next(random);
 				if (kind < 0.09f)
 					continue; // dead wood does not show from far away
+				Next(random); // lean, so the same kind of tree is drawn near and far
 				const bool birch = kind > 0.83f && at.y < 900.0f;
 				// Two crossed cards showing the tree's picture, a little smaller so they hide inside the real one.
 				const uint32_t picture = birch ? 3u : random % 3u;
@@ -558,7 +559,13 @@ namespace Lux {
 			}
 		}
 		if (indices.empty())
-			return;
+		{
+			if (m_FarTiles[tile].Feature == SIZE_MAX)
+				return;
+			// Its last tree was felled: a mesh with nothing to see takes the old one's place.
+			vertices.assign(3, Vertex{ { (tx + 0.5f) * FarTileSize - half, 0.0f, (tz + 0.5f) * FarTileSize - half }, { 0.0f, 1.0f, 0.0f }, { 1.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f } });
+			indices.push_back({ 0, 1, 2 });
+		}
 		AddFeatureMesh(vertices, indices, glm::vec3(1.0f), m_ImpostorTexture);
 		FarTile& entry = m_FarTiles[tile];
 		if (entry.Feature != SIZE_MAX)
@@ -728,8 +735,13 @@ namespace Lux {
 
 	bool Terrain::GetCaveFloor(float x, float z, float& outFloor, float margin) const
 	{
-		for (const std::vector<glm::vec3>& line : m_Caves)
+		for (size_t cave = 0; cave < m_Caves.size(); cave++)
 		{
+			const std::vector<glm::vec3>& line = m_Caves[cave];
+			const glm::vec4& bounds = m_CaveBounds[cave];
+			const float reach = WorldCave::HalfWidth + margin;
+			if (x < bounds.x - reach || z < bounds.y - reach || x > bounds.z + reach || z > bounds.w + reach)
+				continue;
 			// Nothing lies behind the mouth.
 			if (line.size() < 2 || (x - line[0].x) * (line[1].x - line[0].x) + (z - line[0].z) * (line[1].z - line[0].z) < 0.0f)
 				continue;
@@ -745,11 +757,64 @@ namespace Lux {
 		return false;
 	}
 
+	// A sample is left open where the ground there would stand in a passage: between its floor and roof, or
+	// higher but next to ground that is, so the climb up to it does not wall the passage off. The hill well
+	// above the roof stays whole.
 	bool Terrain::IsHole(float x, float z) const
 	{
 		float floor = 0.0f, ground = 0.0f;
-		// Only ground high above the floor: lower ground inside the passage was cut down when the world was made.
-		return GetCaveFloor(x, z, floor) && GetHeight(x, z, ground) && ground > floor + 1.0f;
+		if (!GetCaveFloor(x, z, floor) || !GetHeight(x, z, ground) || ground <= floor + 1.0f)
+			return false;
+		const float roof = floor + WorldCave::Height + 1.0f;
+		if (ground < roof)
+			return true;
+		const float step = GetSpacing();
+		for (const glm::vec2 offset : { glm::vec2(step, 0), glm::vec2(-step, 0), glm::vec2(0, step), glm::vec2(0, -step), glm::vec2(step, step), glm::vec2(-step, -step) })
+		{
+			float beside = 0.0f, besideFloor = 0.0f;
+			if (GetCaveFloor(x + offset.x, z + offset.y, besideFloor) && GetHeight(x + offset.x, z + offset.y, beside) && beside < roof)
+				return true;
+		}
+		return false;
+	}
+
+	std::vector<glm::vec3> Terrain::GetSolidTriangles() const
+	{
+		std::vector<glm::vec3> corners;
+		auto quad = [&](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, const glm::vec3& d)
+		{
+			corners.insert(corners.end(), { a, b, c, a, c, d });
+		};
+		auto across = [](const glm::vec3& along, float half)
+		{
+			return glm::normalize(glm::cross(along, glm::vec3(0.0f, 1.0f, 0.0f)) + glm::vec3(1.0e-5f, 0.0f, 0.0f)) * half;
+		};
+		for (const std::vector<glm::vec3>& line : m_Caves)
+		{
+			for (size_t i = 0; i + 1 < line.size(); i++)
+			{
+				const glm::vec3 side = across(line[i + 1] - line[i], WorldCave::HalfWidth), up(0.0f, WorldCave::Height, 0.0f);
+				quad(line[i] - side, line[i] + side, line[i + 1] + side, line[i + 1] - side);                     // floor
+				quad(line[i] - side, line[i + 1] - side, line[i + 1] - side + up, line[i] - side + up);           // walls
+				quad(line[i] + side, line[i] + side + up, line[i + 1] + side + up, line[i + 1] + side);
+				if (i + 2 == line.size())
+					quad(line[i + 1] - side, line[i + 1] + side, line[i + 1] + side + up, line[i + 1] - side + up); // end
+			}
+		}
+		for (size_t road = 0; road < m_Roads.size(); road++)
+		{
+			const std::vector<glm::vec3>& line = m_Roads[road];
+			for (size_t i = 0; i + 1 < line.size(); i++)
+			{
+				float ground = 0.0f;
+				// On dry ground the road lies on the height field, which already carries it.
+				if (!GetHeight(line[i].x, line[i].z, ground) || line[i].y < ground + 1.0f)
+					continue;
+				const glm::vec3 side = across(line[i + 1] - line[i], m_RoadWidths[road] * 0.5f), lift(0.0f, 0.45f, 0.0f);
+				quad(line[i] - side + lift, line[i] + side + lift, line[i + 1] + side + lift, line[i + 1] - side + lift);
+			}
+		}
+		return corners;
 	}
 
 	// A rock passage along each cave: rough inside and out, open at the mouth under a thick lip of rock
@@ -850,7 +915,7 @@ namespace Lux {
 		for (size_t i = 0; i + 1 < m_LakeRects.size(); i += 2)
 		{
 			const glm::vec3 &low = m_LakeRects[i], &high = m_LakeRects[i + 1];
-			if (x >= low.x && x <= high.x && z >= low.z && z <= high.z && height < low.y + 0.6f)
+			if (x >= low.x && x <= high.x && z >= low.z && z <= high.z && height < low.y + 0.3f) // the raised ground around a lake, at + 0.5, grows plants
 				return true;
 		}
 		return false;

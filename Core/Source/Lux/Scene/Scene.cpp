@@ -5260,7 +5260,9 @@ namespace Lux {
 
 	void Scene::OnRenderRuntime(Ref<SceneRenderer> renderer)
 	{
-		m_PlantViewPosition.reset();
+		// In edit mode the Game View keeps the Scene View's plants: growing them again for each view every frame is slow.
+		if (m_IsRunning)
+			m_PlantViewPosition.reset();
 		AdvanceAnimators(m_Registry, 0.0f, true, true, true);
 		Render3DRuntime(renderer);
 	}
@@ -5286,7 +5288,9 @@ namespace Lux {
 
 	std::function<void()> Scene::PrepareRenderRuntime(Ref<SceneRenderer> renderer)
 	{
-		m_PlantViewPosition.reset();
+		// In edit mode the Game View keeps the Scene View's plants: growing them again for each view every frame is slow.
+		if (m_IsRunning)
+			m_PlantViewPosition.reset();
 		AdvanceAnimators(m_Registry, 0.0f, true, true, true);
 		if (!renderer || !renderer->IsReady())
 			return {};
@@ -5403,6 +5407,7 @@ namespace Lux {
 		{
 			const AssetHandle handle = m_Registry.get<TerrainComponent>(entity).Terrain;
 			addIfValid(handle);
+			addIfValid(m_Registry.get<TerrainComponent>(entity).Recipe);
 			if (!handle || AssetManager::GetAssetType(handle) != AssetType::Terrain)
 				continue;
 			if (Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(handle))

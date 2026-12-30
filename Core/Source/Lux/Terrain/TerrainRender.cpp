@@ -131,7 +131,7 @@ namespace Lux {
 			m_LayersDirty = false;
 		}
 
-		if (m_HasPlants && m_FeatureMeshes.empty())
+		if (m_HasPlants && m_FarTiles.empty())
 		{
 			Timer timer;
 			BuildRoadMeshes();

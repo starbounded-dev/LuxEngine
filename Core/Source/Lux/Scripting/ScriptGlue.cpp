@@ -882,14 +882,14 @@ namespace Lux {
 
 	// Puts the generated world of `seed` on the entity, as a terrain that lives in memory only, so a saved
 	// .lterrain is never overwritten. The last map is kept: a world and its model generate it once.
-	static AssetHandle s_WorldRecipe = 0; // what the next worlds are reshaped by
-
-	static const WorldMap& GeneratedWorld(uint32_t seed)
+	// The seed's world as the entity's terrain recipe shapes it.
+	static const WorldMap& GeneratedWorld(uint64_t entityID, uint32_t seed)
 	{
 		static uint32_t s_Seed = 0;
 		static std::string s_Text;
 		static WorldMap s_Map;
-		const Ref<TerrainRecipe> recipe = s_WorldRecipe ? AssetManager::GetAsset<TerrainRecipe>(s_WorldRecipe) : nullptr;
+		const AssetHandle handle = GetEntity(entityID).GetComponent<TerrainComponent>().Recipe;
+		const Ref<TerrainRecipe> recipe = handle ? AssetManager::GetAsset<TerrainRecipe>(handle) : nullptr;
 		const std::string text = recipe ? recipe->ToYAML() : std::string();
 		if (s_Map.Heights.empty() || s_Seed != seed || s_Text != text)
 		{
@@ -900,18 +900,9 @@ namespace Lux {
 		return s_Map;
 	}
 
-	// A terrain recipe (.ltrecipe) for the worlds made from now on; an empty path for none.
-	static Coral::Bool32 TerrainComponent_UseRecipe(uint64_t, Coral::String path)
+	static Coral::Bool32 TerrainComponent_GetLake(uint64_t entityID, uint32_t seed, uint32_t index, glm::vec3* centre, glm::vec2* size)
 	{
-		const std::filesystem::path file = std::string(path);
-		s_WorldRecipe = !file.empty() && std::filesystem::exists(Project::GetActiveAssetDirectory() / file) ? AssetManager::ImportAsset(file) : AssetHandle(0);
-		return file.empty() || s_WorldRecipe;
-	}
-
-	// The seed's lake `index`, largest first: centre in world coordinates of a terrain at the origin, and size.
-	static Coral::Bool32 TerrainComponent_GetLake(uint64_t, uint32_t seed, uint32_t index, glm::vec3* centre, glm::vec2* size)
-	{
-		const WorldMap& map = GeneratedWorld(seed);
+		const WorldMap& map = GeneratedWorld(entityID, seed);
 		if (index >= map.Lakes.size())
 			return false;
 		const WorldLake& lake = map.Lakes[index];
@@ -921,9 +912,9 @@ namespace Lux {
 	}
 
 	// A point a `fraction` of the way along the seed's road `index`, and the way it runs there.
-	static Coral::Bool32 TerrainComponent_GetRoadPoint(uint64_t, uint32_t seed, uint32_t index, float fraction, glm::vec3* point, glm::vec3* direction)
+	static Coral::Bool32 TerrainComponent_GetRoadPoint(uint64_t entityID, uint32_t seed, uint32_t index, float fraction, glm::vec3* point, glm::vec3* direction)
 	{
-		const WorldMap& map = GeneratedWorld(seed);
+		const WorldMap& map = GeneratedWorld(entityID, seed);
 		if (index >= map.Roads.size() || map.Roads[index].Points.size() < 2)
 			return false;
 		const std::vector<glm::vec3>& line = map.Roads[index].Points;
@@ -934,9 +925,9 @@ namespace Lux {
 	}
 
 	// The mouth of the seed's cave `index` and the way in, and the floor of any cave at a point.
-	static Coral::Bool32 TerrainComponent_GetCave(uint64_t, uint32_t seed, uint32_t index, glm::vec3* mouth, glm::vec3* direction)
+	static Coral::Bool32 TerrainComponent_GetCave(uint64_t entityID, uint32_t seed, uint32_t index, glm::vec3* mouth, glm::vec3* direction)
 	{
-		const WorldMap& map = GeneratedWorld(seed);
+		const WorldMap& map = GeneratedWorld(entityID, seed);
 		if (index >= map.Caves.size() || map.Caves[index].Points.size() < 2)
 			return false;
 		const std::vector<glm::vec3>& line = map.Caves[index].Points;
@@ -975,7 +966,7 @@ namespace Lux {
 	static void TerrainComponent_Generate(uint64_t entityID, uint32_t seed, uint32_t resolution, float size, float heightScale, float terrace)
 	{
 		Timer timer;
-		const WorldMap& map = GeneratedWorld(seed);
+		const WorldMap& map = GeneratedWorld(entityID, seed);
 		const float generated = timer.ElapsedMillis();
 		TerrainComponent& component = GetEntity(entityID).GetComponent<TerrainComponent>();
 		Ref<Terrain> terrain;
@@ -1878,7 +1869,6 @@ namespace Lux {
 		LUX_ADD_ENTITY_CALL(TerrainComponent_GetCave);
 		LUX_ADD_ENTITY_CALL(TerrainComponent_AddTrack);
 		LUX_ADD_ENTITY_CALL(TerrainComponent_CutTree);
-		LUX_ADD_ENTITY_CALL(TerrainComponent_UseRecipe);
 		LUX_ADD_ENTITY_CALL(TerrainComponent_GetCaveFloor);
 
 		LUX_ADD_ENTITY_CALL(TagComponent_GetTag);

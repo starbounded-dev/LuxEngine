@@ -503,6 +503,27 @@ namespace Lux {
 			auto& part = shapes.emplace_back();
 			part.Shape = shape;
 			part.RequiresStaticBody = true;
+
+			// A generated world's cave passages and bridges, which a height field cannot be.
+			const std::vector<glm::vec3> corners = terrain->GetSolidTriangles();
+			if (corners.empty())
+				return;
+			JPH::TriangleList triangles;
+			triangles.reserve(corners.size() / 3);
+			auto vertex = [&](size_t i) { return JPH::Float3(corners[i].x * scale.x, corners[i].y * scale.y, corners[i].z * scale.z); };
+			for (size_t i = 0; i + 2 < corners.size(); i += 3)
+			{
+				// Both ways round: a passage is walked inside, and its walls bumped from either side.
+				triangles.emplace_back(vertex(i), vertex(i + 1), vertex(i + 2));
+				triangles.emplace_back(vertex(i), vertex(i + 2), vertex(i + 1));
+			}
+			const JPH::MeshShapeSettings meshSettings(triangles);
+			if (JPH::RefConst<JPH::Shape> solid = CreateShape(meshSettings, "terrain solids"))
+			{
+				auto& extra = shapes.emplace_back();
+				extra.Shape = solid;
+				extra.RequiresStaticBody = true;
+			}
 		}
 
 		static int CountPrimitiveColliders(Entity entity)

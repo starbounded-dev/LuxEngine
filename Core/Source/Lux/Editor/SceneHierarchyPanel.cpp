@@ -1542,6 +1542,32 @@ namespace Lux {
 		}
 	}
 
+	// Water on a generated world's biggest lakes, as a game adds it: their beds are dug, so without it they are pits.
+	static void ShowWorldLakes(Entity ground, const WorldMap& map)
+	{
+		Scene* scene = ground.GetScene();
+		std::vector<Entity> old;
+		for (const UUID child : ground.Children())
+		{
+			if (const Entity entity = scene->TryGetEntityWithUUID(child); entity && entity.Name().starts_with("World Lake "))
+				old.push_back(entity);
+		}
+		for (const Entity entity : old)
+			scene->DestroyEntity(entity);
+		for (size_t i = 0; i < map.Lakes.size(); i++)
+		{
+			const WorldLake& lake = map.Lakes[i];
+			Entity water = scene->CreateChildEntity(ground, std::format("World Lake {}", i + 1));
+			water.GetComponent<TransformComponent>().Translation = glm::vec3((lake.MinX + lake.MaxX - map.Size) * 0.5f, lake.Level,
+				(lake.MinZ + lake.MaxZ - map.Size) * 0.5f);
+			WaterComponent& component = water.AddComponent<WaterComponent>();
+			component.Size = { lake.MaxX - lake.MinX + 16.0f, lake.MaxZ - lake.MinZ + 16.0f };
+			component.WaveHeight = 0.25f;
+			component.WaveLength = 12.0f;
+			component.Clarity = 6.0f;
+		}
+	}
+
 	void SceneHierarchyPanel::DrawTerrainInspector(TerrainComponent& component, const std::vector<UUID>& selectedEntities)
 	{
 		ImGuiEx::BeginPropertyGrid();
@@ -1559,22 +1585,41 @@ namespace Lux {
 		ImGui::SeparatorText("Generated World");
 		static int s_Seed = 4217;
 		ImGui::InputInt("Seed", &s_Seed);
-		static AssetHandle s_Recipe = 0;
+		AssetHandle recipeHandle = component.Recipe;
 		ImGuiEx::BeginPropertyGrid();
-		ImGuiEx::PropertyAssetReference<TerrainRecipe>("Recipe", s_Recipe, "Optional nodes that reshape the ground (.ltrecipe).");
-		ImGuiEx::EndPropertyGrid();
-		if (ImGui::Button("Generate World"))
+		if (ImGuiEx::PropertyAssetReference<TerrainRecipe>("Recipe", recipeHandle, "Optional nodes that reshape the ground (.ltrecipe). Games use it too."))
 		{
-			const Ref<TerrainRecipe> recipe = s_Recipe ? AssetManager::GetAsset<TerrainRecipe>(s_Recipe) : nullptr;
+			component.Recipe = recipeHandle;
+			ApplyToSelection<TerrainComponent>(m_Context, selectedEntities, [recipeHandle](TerrainComponent& target, Entity) { target.Recipe = recipeHandle; });
+			EditorStack::Get().MarkEntitiesEdited(selectedEntities, "Terrain Recipe");
+		}
+		ImGuiEx::EndPropertyGrid();
+		// A preview must never take the place of a saved terrain.
+		const bool saved = handle && !AssetManager::IsMemoryAsset(handle);
+		ImGui::BeginDisabled(saved);
+		const bool generate = ImGui::Button("Generate World");
+		ImGui::EndDisabled();
+		ImGui::SetItemTooltip(saved ? "Clear the Terrain field first: a generated world is only a preview and is not saved."
+			: "A 10 km world from the seed, in about 20 seconds. A preview: it is not saved with the scene.");
+		if (generate && !selectedEntities.empty())
+		{
+			const Ref<TerrainRecipe> recipe = recipeHandle ? AssetManager::GetAsset<TerrainRecipe>(recipeHandle) : nullptr;
 			const WorldMap map = GenerateWorldMap((uint32_t)s_Seed, 1281, 10000.0f, 30, recipe ? recipe->Compile((uint32_t)s_Seed) : nullptr);
-			Ref<Terrain> world = Ref<Terrain>::Create(2049u, 10000.0f, 6000.0f);
-			const AssetHandle created = AssetManager::AddMemoryOnlyAsset(world);
+			// The last preview is reused, so another seed does not leave a second world in memory.
+			AssetHandle created = handle;
+			Ref<Terrain> world = terrain && terrain->GetResolution() == 2049 ? terrain : nullptr;
+			if (!world)
+			{
+				world = Ref<Terrain>::Create(2049u, 10000.0f, 6000.0f);
+				created = AssetManager::AddMemoryOnlyAsset(world);
+			}
 			world->ImportWorldMap(map);
 			component.Terrain = created;
 			ApplyToSelection<TerrainComponent>(m_Context, selectedEntities, [created](TerrainComponent& target, Entity) { target.Terrain = created; });
+			ShowWorldLakes(m_Context->GetEntityWithUUID(selectedEntities.front()), map);
+			EditorStack::Get().MarkEntitiesEdited(selectedEntities, "Generate World");
 			return;
 		}
-		ImGui::SetItemTooltip("A 10 km world from the seed, in about 20 seconds. A preview: it is not saved with the scene.");
 
 		ImGui::SeparatorText("Heightmap");
 		if (!terrain)

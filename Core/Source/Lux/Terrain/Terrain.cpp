@@ -462,6 +462,7 @@ namespace Lux {
 			m_RoadWidths.push_back(road.Width);
 		}
 		m_Caves.clear();
+		m_CaveBounds.clear();
 		for (const WorldCave& cave : map.Caves)
 		{
 			if (!realWater)
@@ -469,6 +470,9 @@ namespace Lux {
 			std::vector<glm::vec3>& line = m_Caves.emplace_back();
 			for (const glm::vec3& point : cave.Points)
 				line.push_back(point - glm::vec3(0.5f * m_Size, 0.0f, 0.5f * m_Size));
+			glm::vec4& bounds = m_CaveBounds.emplace_back(line[0].x, line[0].z, line[0].x, line[0].z);
+			for (const glm::vec3& point : line)
+				bounds = { std::min(bounds.x, point.x), std::min(bounds.y, point.z), std::max(bounds.z, point.x), std::max(bounds.w, point.z) };
 
 			// Cut the hillside down to the floor where it would cross the passage, and a step in front of the
 			// mouth. Higher ground stays, to roof it.

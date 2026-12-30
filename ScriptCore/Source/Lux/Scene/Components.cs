@@ -126,16 +126,6 @@ namespace Lux
 		}
 
 		/// <summary>
-		/// Reshapes the worlds generated from now on with a terrain recipe asset (.ltrecipe), or none for an empty
-		/// path. False if there is no such file. Friends need the same recipe to get the same world.
-		/// </summary>
-		public bool UseRecipe(string path)
-		{
-			using NativeString recipe = path;
-			return InternalCalls.TerrainComponent_UseRecipe(Entity.ID, recipe);
-		}
-
-		/// <summary>
 		/// Leaves a footprint, or a piece of tyre track, on the generated world. Marks are not saved with the
 		/// scene: keep them in a save game and add them again after <c>Generate</c>.
 		/// </summary>
