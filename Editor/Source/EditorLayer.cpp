@@ -7567,7 +7567,7 @@ namespace Lux {
 		// Not after the game loaded another scene: its clouds do not belong in this one.
 		std::function<void()> keep;
 		if (m_SceneState == SceneState::Play && m_ActiveScene->Handle == m_EditorScene->Handle)
-			keep = [this] { m_KeptClouds = Scene::Copy(m_ActiveScene); };
+			keep = [this] { KeepPlayClouds(); };
 		m_CloudDebugPanel->SetKeepHandler(std::move(keep));
 	}
 
@@ -7602,6 +7602,28 @@ namespace Lux {
 			target.GetComponent<TransformComponent>() = source.GetComponent<TransformComponent>();
 			target.AddOrReplaceComponent<Component>(source.GetComponent<Component>());
 		}
+	}
+
+	// Only the cloud entities are copied: copying a running scene would also copy its live physics and audio state.
+	void EditorLayer::KeepPlayClouds()
+	{
+		m_KeptClouds = Ref<Scene>::Create();
+		m_KeptClouds->Handle = m_ActiveScene->Handle;
+		KeepComponents<VolumetricCloudComponent>(*m_ActiveScene, *m_KeptClouds);
+		KeepComponents<CloudLayerComponent>(*m_ActiveScene, *m_KeptClouds);
+
+		// An entity that lost only its cloud must not look deleted when applied.
+		auto keepAlive = [this](auto&& ids)
+		{
+			for (auto id : ids)
+			{
+				const UUID uuid = Entity{ id, m_EditorScene.Raw() }.GetUUID();
+				if (m_ActiveScene->TryGetEntityWithUUID(uuid) && !m_KeptClouds->TryGetEntityWithUUID(uuid))
+					m_KeptClouds->CreateEntityWithUUID(uuid);
+			}
+		};
+		keepAlive(m_EditorScene->GetAllEntitiesWith<VolumetricCloudComponent>());
+		keepAlive(m_EditorScene->GetAllEntitiesWith<CloudLayerComponent>());
 	}
 
 	void EditorLayer::ApplyKeptClouds()
