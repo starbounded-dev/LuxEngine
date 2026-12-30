@@ -3468,6 +3468,8 @@ namespace Lux {
 		const float width = ImGui::GetFontSize() * 17.0f;
 		if (!m_EditorViewport->PrepareOverlay({0.0f, 0.0f}, {m_ToolShelfWidth, 0.0f}, width))
 			return;
+		// The Scene View window has no padding, and this one must not inherit that.
+		ImGuiEx::ScopedStyle optionsPadding(ImGuiStyleVar_WindowPadding, ImVec2(10.0f * scale, 8.0f * scale));
 		ImGui::SetNextWindowSize({width, 0.0f});
 		ImGui::SetNextWindowBgAlpha(0.85f);
 		m_EditorViewport->BeginOverlay("##viewport_tool_options", flags);
