@@ -16,7 +16,7 @@ namespace Lux::EditorChrome
 	// Unscaled heights; multiply by the style's _MainScale.
 	inline constexpr float StatusBarHeight = 22.0f;
 	inline constexpr float ToolButtonSize = 26.0f;
-	inline constexpr float ShelfButtonSize = 40.0f;
+	inline constexpr float ShelfButtonSize = 36.0f;
 	inline constexpr float ShelfRounding = 8.0f; // the shelf, its settings and the axis widget
 	inline constexpr float ToolbarHeight = 34.0f;
 	inline constexpr float RailWidth = 42.0f;
