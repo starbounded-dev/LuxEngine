@@ -56,6 +56,7 @@ namespace Lux {
 		bool m_ProjectRendererSettingsDirty = false;
 		bool m_DebugViewsRuntimeSuspended = false;
 		bool m_IsFocused = false;
+		int m_BakeQuality = 1; // shortcut: not saved, the editor starts on Medium
 		std::string m_SaveError;
 		std::array<float, 6> m_LastRTTimings{};
 

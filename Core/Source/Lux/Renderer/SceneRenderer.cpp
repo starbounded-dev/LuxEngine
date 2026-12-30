@@ -13509,7 +13509,7 @@ namespace Lux {
 				const uint32_t y = std::min(static_cast<uint32_t>(uv.y * spec.Height), spec.Height - 1);
 				const uint64_t offset = (static_cast<uint64_t>(y) * spec.Width + x) * sizeof(glm::uvec2);
 				if (offset + sizeof(glm::uvec2) <= pixels.Size)
-					request->ObjectID = pixels.As<glm::uvec2>()[offset / sizeof(glm::uvec2)].y;
+					request->ObjectID = pixels.As<glm::uvec2>()[offset / sizeof(glm::uvec2)].y & 0x7fffffffu; // top bit: LuxGBufferData::Baked
 				pixels.Release();
 				request->Done = true;
 			});
