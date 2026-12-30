@@ -5,14 +5,16 @@ Pixel Hop or Sound Tour) and opens this manual. **Help → Splash Screen** bring
 **Help → About Lux Studio** shows the version, the commit it was built from and the build; **Copy details** puts them on the clipboard for a bug report.
 
 The editor is made of dockable panels. Use **View → Workspaces** or **Ctrl+1–9** to switch between
-**Layout**, **Shading**, **Audio**, **Scripting**, **Debugging** and your personal layouts, in menu order.
-There is no workspace bar above the panels. The first five shortcuts select the default layouts
-on a fresh setup; the remaining shortcuts select personal layouts. Saved workspace order is retained.
+the presets and your personal layouts, in menu order (**Layout**, **Shading**, **Audio**, **Scripting**,
+**Debugging**, **Scene Focus**, **Assets**, then yours).
+There is no workspace bar above the panels. The first seven shortcuts select the presets; the remaining two select personal layouts. Saved workspace order is retained.
 Drag panel tabs and splitters to arrange your tools; the arrangement adapts when you resize the
 editor or move it between monitors.
 
-The **icons down the left edge** each open a panel and bring it to the front; clicking one whose panel is
-already in front closes it. **+** lists every panel. By default the Scene Hierarchy sits above the
+The **icons down the left edge** switch the whole editor to a preset for one kind of work: **Layout**,
+**Scene Focus**, **Assets**, **Scripting**, **Shading**, **Audio** and **Debugging**. A preset remembers the
+changes you make to it; **View → Workspaces → Restore Default** puts it back. The two icons at the bottom
+open the manual and the settings, and **View → Panels** lists every panel. By default the Scene Hierarchy sits above the
 Properties in one column on the left, with the Content Browser and Log below the Scene View.
 The three buttons at the right of the title bar hide or show all the panels on the **left**, at the
 **bottom** or on the **right** at once.
@@ -27,8 +29,7 @@ and warnings in the Log (click to open it), then the frame rate and frame time, 
 and memory the editor uses, the GPU time and the video memory.
 Hover those numbers for more detail, or click them to keep the detail over the Scene View.
 
-**Default layouts** are protected starting points. Changes to them last for this session. To keep
-an arrangement, choose **View → Workspaces → Save as Personal Layout...**, enter a name and create your personal copy.
+**Default layouts** can be restored to how they shipped at any time. To keep a second version of one, choose **View → Workspaces → Save as Personal Layout...**, enter a name and create your personal copy.
 **Personal layouts** remember their changes automatically and follow you between projects on this
 computer. Switching layouts keeps your scene, selection, open documents and unsaved work.
 
