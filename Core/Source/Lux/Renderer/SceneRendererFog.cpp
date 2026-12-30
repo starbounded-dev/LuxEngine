@@ -203,6 +203,8 @@ namespace Lux {
 		const glm::vec3 camera = glm::vec3(glm::inverse(m_SceneData.SceneCamera.ViewMatrix)[3]);
 		ub.SunMap = { std::floor(camera.x / texel) * texel, std::floor(camera.z / texel) * texel, 1.0f / sunMapWidth, fog.ReferenceHeight };
 
+		ub.Aerial = { std::max(fog.AerialPerspective, 0.0f), 0.0f, 0.0f, 0.0f };
+
 		Ref<SceneRenderer> instance = this;
 		Renderer::Submit([instance, ub, volumes]() mutable
 		{
@@ -268,6 +270,7 @@ namespace Lux {
 		const uint32_t current = m_FogFrame & 1u, previous = current ^ 1u;
 		const Ref<Environment>& environment = m_FrameEnvironment.Environment;
 		const Ref<TextureCube> irradiance = environment && environment->IrradianceMap ? environment->IrradianceMap : Renderer::GetBlackCubeTexture();
+		const Ref<TextureCube> radiance = environment && environment->RadianceMap ? environment->RadianceMap : Renderer::GetBlackCubeTexture();
 		const Ref<Image2D> clouds = m_CloudsDrawn ? m_CloudDenoisedImage : nullptr;
 		const Ref<Image2D> cloudDistance = m_CloudsDrawn ? m_CloudDistanceImage : nullptr;
 
@@ -354,6 +357,10 @@ namespace Lux {
 				apply->SetInput("u_FogIntegrated", m_FogIntegrated);
 				apply->SetInput("u_FogScene", sceneColour);
 				apply->SetInput("u_FogDepth", depth);
+				apply->SetInput("RendererData", m_UBSRendererData);
+				apply->SetInput("u_FogSunMap", m_FogSunMap);
+				apply->SetInput("u_FogTerrain", terrainTexture);
+				apply->SetInput("u_FogSky", radiance);
 				apply->SetInput("o_FogResult", m_FogResult);
 				apply->SetInput("u_FogClouds", Renderer::GetWhiteTexture());
 				apply->SetInput("u_FogCloudDistance", Renderer::GetWhiteTexture());
@@ -388,7 +395,7 @@ namespace Lux {
 			apply = m_FogApplyPass, materialA = m_FogMaterialA[current], materialHistory = m_FogMaterialA[previous],
 			shadow = m_FogShadow[current], shadowHistory = m_FogShadow[previous], result = m_FogResult, irradiance, sceneColour, depth,
 			clouds, cloudDistance, width, height, farWidth, farHeight, sunMap = m_FogSunPass, sunMapImage = m_FogSunMap, farPass = m_FogFarPass,
-			farImage = m_FogFar[current], farHistory = m_FogFar[previous], terrainTexture]() mutable
+			farImage = m_FogFar[current], farHistory = m_FogFar[previous], terrainTexture, radiance]() mutable
 		{
 			material->SetInput("o_FogMaterialA", materialA);
 			material->SetInput("o_FogShadow", shadow);
@@ -417,6 +424,8 @@ namespace Lux {
 			}
 			apply->SetInput("u_FogScene", sceneColour);
 			apply->SetInput("u_FogDepth", depth);
+			apply->SetInput("u_FogTerrain", terrainTexture);
+			apply->SetInput("u_FogSky", radiance);
 			if (clouds)
 			{
 				apply->SetInput("u_FogClouds", clouds);

@@ -2969,7 +2969,7 @@ namespace Lux {
 		static constexpr glm::uvec3 FogGrid{ 160, 88, 64 }; // FOG_GRID in VolumetricFog.glslh
 		struct UBVolumetricFog // mirrors VolumetricFogData in VolumetricFog.glslh
 		{
-			glm::vec4 Medium, Albedo, Phase, Emissive, Grid, FarRange, Noise, Counts, Terrain, Map, Map2, SunMap;
+			glm::vec4 Medium, Albedo, Phase, Emissive, Grid, FarRange, Noise, Counts, Terrain, Map, Map2, SunMap, Aerial;
 		};
 		Ref<UniformBufferSet> m_UBSVolumetricFog;
 		Ref<Image2D> m_NoFogVolume; // bound to the forward shaders while the fog is off

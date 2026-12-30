@@ -67,6 +67,7 @@ namespace Lux {
 		float RainDensity = 0.0f; // fog under clouds
 		float RainHeight = 600.0f; // where it meets them
 		bool TerrainShadows = true;
+		float AerialPerspective = 0.0f; // distant geometry fades into the sky; 1 = real distances, 0 = off
 		float NoiseStrength = 0.0f;
 		float NoiseScale = 8.0f; // metres per noise cell
 		glm::vec3 Wind{ 1.0f, 0.0f, 0.0f }; // metres per second the noise drifts
