@@ -360,12 +360,37 @@ namespace Lux {
 			return glm::mix(glm::mix(values[i], values[i + 1], u), glm::mix(values[i + from], values[i + from + 1], u), v);
 		};
 		const float scale = float(from - 1) / float(m_Resolution - 1);
+		// The full-size world gets real water in its biggest lakes: their beds stay under the surface, and
+		// low ground that the water's rectangle would also cover is raised just above it. A scaled model,
+		// and every smaller lake, shows the surface as flat ground.
+		const bool realWater = heightScale == 1.0f && terrace == 0.0f;
+		std::vector<float> ground = map.Water;
+		if (realWater)
+		{
+			const float spacing = map.Size / float(from - 1);
+			for (size_t i = 0; i < ground.size(); i++)
+			{
+				if (map.LakeOf[i])
+					ground[i] = std::min(map.Heights[i], map.Water[i] - 2.0f);
+			}
+			for (const WorldLake& lake : map.Lakes)
+			{
+				for (uint32_t z = (uint32_t)(lake.MinZ / spacing); z <= (uint32_t)(lake.MaxZ / spacing); z++)
+				{
+					for (uint32_t x = (uint32_t)(lake.MinX / spacing); x <= (uint32_t)(lake.MaxX / spacing); x++)
+					{
+						const size_t i = (size_t)z * from + x;
+						if (!map.LakeOf[i])
+							ground[i] = std::max(ground[i], lake.Level + 0.5f);
+					}
+				}
+			}
+		}
 		for (uint32_t z = 0; z < m_Resolution; z++)
 		{
 			for (uint32_t x = 0; x < m_Resolution; x++)
-				// The water surface, not the bed, so lakes lie flat until there is real water.
 			{
-				float height = sample(map.Water, x * scale, z * scale) * heightScale;
+				float height = sample(ground, x * scale, z * scale) * heightScale;
 				if (terrace > 0.0f)
 					height = std::round(height / terrace) * terrace;
 				m_Heights[Index(x, z)] = EncodeHeight(height, m_MaxHeight);
@@ -384,8 +409,10 @@ namespace Lux {
 				const float rock = 1.0f - glm::smoothstep(0.62f, 0.78f, up);
 				const float snow = glm::smoothstep(1850.0f, 2250.0f, height) * glm::smoothstep(0.4f, 0.6f, up);
 				glm::vec4 weights((1.0f - rock) * (1.0f - snow), rock * (1.0f - snow), 0.0f, snow);
-				if (sample(map.Water, x * scale, z * scale) - sample(map.Heights, x * scale, z * scale) > 0.5f)
-					weights = { 0.0f, 0.0f, 1.0f, 0.0f };
+				const uint32_t nearest = (uint32_t)(wz + 0.5f) * from + (uint32_t)(wx + 0.5f);
+				if (sample(map.Water, wx, wz) - height > 0.5f)
+					weights = realWater && map.LakeOf[std::min<size_t>(nearest, map.LakeOf.size() - 1)]
+						? glm::vec4(0.0f, 1.0f, 0.0f, 0.0f) : glm::vec4(0.0f, 0.0f, 1.0f, 0.0f);
 				m_Weights[Index(x, z)] = glm::packUnorm4x8(weights);
 			}
 		}

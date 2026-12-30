@@ -129,6 +129,56 @@ namespace Lux {
 			}
 		}
 
+		void FindLakes(WorldMap& map, float spacing)
+		{
+			const uint32_t n = map.Resolution;
+			std::vector<uint32_t> label(map.Heights.size(), 0), stack;
+			std::vector<std::pair<WorldLake, uint32_t>> found;
+			uint32_t next = 0;
+			for (uint32_t start = 0; start < label.size(); start++)
+			{
+				if (label[start] || map.Water[start] <= map.Heights[start])
+					continue;
+				WorldLake lake{ map.Size, map.Size, 0.0f, 0.0f, map.Water[start], 0 };
+				label[start] = ++next;
+				stack.assign(1, start);
+				while (!stack.empty())
+				{
+					const uint32_t c = stack.back();
+					stack.pop_back();
+					const uint32_t x = c % n, z = c / n;
+					lake.Samples++;
+					lake.MinX = std::min(lake.MinX, x * spacing);
+					lake.MaxX = std::max(lake.MaxX, x * spacing);
+					lake.MinZ = std::min(lake.MinZ, z * spacing);
+					lake.MaxZ = std::max(lake.MaxZ, z * spacing);
+					// The edge is never under water, so a wet sample has all four neighbours.
+					for (const uint32_t to : { c - 1, c + 1, c - n, c + n })
+					{
+						if (!label[to] && map.Water[to] > map.Heights[to])
+						{
+							label[to] = next;
+							stack.push_back(to);
+						}
+					}
+				}
+				found.emplace_back(lake, next);
+			}
+			std::stable_sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first.Samples > b.first.Samples; });
+			found.resize(std::min<size_t>(found.size(), WorldMap::MaxLakes));
+
+			std::vector<uint8_t> kept(next + 1, 0);
+			map.Lakes.clear();
+			for (const auto& [lake, id] : found)
+			{
+				map.Lakes.push_back(lake);
+				kept[id] = (uint8_t)map.Lakes.size();
+			}
+			map.LakeOf.resize(label.size());
+			for (size_t i = 0; i < label.size(); i++)
+				map.LakeOf[i] = kept[label[i]];
+		}
+
 		void Drain(WorldMap& map, const std::vector<uint32_t>& receiver, const std::vector<uint32_t>& order)
 		{
 			map.Drainage.assign(map.Heights.size(), 1.0f);
@@ -310,6 +360,7 @@ namespace Lux {
 			if (map.Water[i] - map.Heights[i] < 4.0f)
 				map.Water[i] = map.Heights[i];
 		}
+		FindLakes(map, spacing);
 		return map;
 	}
 

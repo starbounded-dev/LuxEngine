@@ -77,6 +77,20 @@ namespace Lux
 			return InternalCalls.TerrainComponent_SetLayer(Entity.ID, index, albedo, normal, tileSize, &tint);
 		}
 
+		/// <summary>
+		/// One of the eight biggest lakes of a seed's world, largest first, for a water body over it: the centre of its
+		/// rectangle at the surface height, and its size. For a terrain at the origin. False past the last lake.
+		/// </summary>
+		public bool TryGetLake(uint seed, uint index, out Vector3 centre, out Vector2 size)
+		{
+			Vector3 c;
+			Vector2 s;
+			bool found = InternalCalls.TerrainComponent_GetLake(Entity.ID, seed, index, &c, &s);
+			centre = c;
+			size = s;
+			return found;
+		}
+
 		/// <summary>The height of the ground at a world position. The terrain may be moved, not turned or scaled.</summary>
 		public float GetHeight(float x, float z) => InternalCalls.TerrainComponent_GetHeight(Entity.ID, x, z);
 	}

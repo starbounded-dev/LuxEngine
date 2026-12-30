@@ -17,6 +17,7 @@ namespace Wilds
 
 		TerrainComponent m_Ground;
 		TerrainComponent m_Model;
+		readonly Entity[] m_Lakes = new Entity[8];
 		Entity m_Marker;
 		Entity m_Info;
 		Vector3 m_Position;
@@ -40,7 +41,41 @@ namespace Wilds
 			Texture(0, "forrest_ground_01", new Vector3(0.6f, 0.85f, 0.45f));
 			Texture(1, "rock_face_03", new Vector3(0.8f, 0.85f, 0.95f));
 			Texture(3, "snow_02", new Vector3(1.0f));
+			FillLakes();
 			m_Position = DryStart();
+		}
+
+		bool Flooded(float x, float height, float z)
+		{
+			for (uint i = 0; i < 8; i++)
+			{
+				if (m_Ground.TryGetLake((uint)Seed, i, out Vector3 centre, out Vector2 size) && height < centre.Y + 1.0f
+					&& Mathf.Abs(x - centre.X) < size.X * 0.5f && Mathf.Abs(z - centre.Z) < size.Y * 0.5f)
+					return true;
+			}
+			return false;
+		}
+
+		void FillLakes()
+		{
+			for (uint i = 0; i < 8; i++)
+			{
+				bool found = m_Ground.TryGetLake((uint)Seed, i, out Vector3 centre, out Vector2 size);
+				if (m_Lakes[i] == null)
+				{
+					m_Lakes[i] = Entity.Create($"Lake{i}");
+					m_Lakes[i].AddComponent<WaterComponent>();
+				}
+				WaterComponent water = m_Lakes[i].GetComponent<WaterComponent>();
+				water.Enabled = found;
+				if (!found)
+					continue;
+				m_Lakes[i].Translation = centre;
+				water.Size = size;
+				water.WaveHeight = 0.25f;
+				water.WaveLength = 12.0f;
+				water.Clarity = 6.0f;
+			}
 		}
 
 		void Texture(uint layer, string name, Vector3 tint)
@@ -55,7 +90,7 @@ namespace Wilds
 				{
 					float x = Mathf.Cos(step * 0.3927f) * radius, z = Mathf.Sin(step * 0.3927f) * radius;
 					float height = m_Ground.GetHeight(x, z);
-					if (Mathf.Abs(m_Ground.GetHeight(x + 8.0f, z) - height) > 0.3f && Mathf.Abs(m_Ground.GetHeight(x, z + 8.0f) - height) > 0.3f)
+					if (!Flooded(x, height, z) && Mathf.Abs(m_Ground.GetHeight(x + 8.0f, z) - height) > 0.3f && Mathf.Abs(m_Ground.GetHeight(x, z + 8.0f) - height) > 0.3f)
 						return new Vector3(x, height, z);
 				}
 			}

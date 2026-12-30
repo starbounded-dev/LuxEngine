@@ -881,7 +881,7 @@ namespace Lux {
 
 	// Puts the generated world of `seed` on the entity, as a terrain that lives in memory only, so a saved
 	// .lterrain is never overwritten. The last map is kept: a world and its model generate it once.
-	static void TerrainComponent_Generate(uint64_t entityID, uint32_t seed, uint32_t resolution, float size, float heightScale, float terrace)
+	static const WorldMap& GeneratedWorld(uint32_t seed)
 	{
 		static uint32_t s_Seed = 0;
 		static WorldMap s_Map;
@@ -890,7 +890,24 @@ namespace Lux {
 			s_Map = GenerateWorldMap(seed);
 			s_Seed = seed;
 		}
+		return s_Map;
+	}
 
+	// The seed's lake `index`, largest first: centre in world coordinates of a terrain at the origin, and size.
+	static Coral::Bool32 TerrainComponent_GetLake(uint64_t, uint32_t seed, uint32_t index, glm::vec3* centre, glm::vec2* size)
+	{
+		const WorldMap& map = GeneratedWorld(seed);
+		if (index >= map.Lakes.size())
+			return false;
+		const WorldLake& lake = map.Lakes[index];
+		*centre = { (lake.MinX + lake.MaxX - map.Size) * 0.5f, lake.Level, (lake.MinZ + lake.MaxZ - map.Size) * 0.5f };
+		*size = { lake.MaxX - lake.MinX + 16.0f, lake.MaxZ - lake.MinZ + 16.0f };
+		return true;
+	}
+
+	static void TerrainComponent_Generate(uint64_t entityID, uint32_t seed, uint32_t resolution, float size, float heightScale, float terrace)
+	{
+		const WorldMap& map = GeneratedWorld(seed);
 		TerrainComponent& component = GetEntity(entityID).GetComponent<TerrainComponent>();
 		Ref<Terrain> terrain;
 		if (component.Terrain && AssetManager::IsMemoryAsset(component.Terrain))
@@ -901,7 +918,7 @@ namespace Lux {
 			terrain = Ref<Terrain>::Create(resolution, size, maxHeight);
 			component.Terrain = AssetManager::AddMemoryOnlyAsset(terrain);
 		}
-		terrain->ImportWorldMap(s_Map, heightScale, terrace);
+		terrain->ImportWorldMap(map, heightScale, terrace);
 	}
 
 	// Textures one ground layer from project files (paths under Assets). False when the albedo is not there.
@@ -1779,6 +1796,7 @@ namespace Lux {
 		LUX_ADD_ENTITY_CALL(TerrainComponent_Generate);
 		LUX_ADD_ENTITY_CALL(TerrainComponent_GetHeight);
 		LUX_ADD_ENTITY_CALL(TerrainComponent_SetLayer);
+		LUX_ADD_ENTITY_CALL(TerrainComponent_GetLake);
 
 		LUX_ADD_ENTITY_CALL(TagComponent_GetTag);
 		LUX_ADD_ENTITY_CALL(TagComponent_SetTag);
