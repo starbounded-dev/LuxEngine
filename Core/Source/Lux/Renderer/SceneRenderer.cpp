@@ -12475,6 +12475,7 @@ namespace Lux {
 		{
 			StorageBufferSpecification bufferSpec;
 			bufferSpec.DebugName = "NoClouds";
+			bufferSpec.GPUOnly = false;
 			m_NoCloudBuffer = StorageBufferSet::Create(bufferSpec, sizeof(GPUCloudLayers));
 			ImageSpecification imageSpec;
 			imageSpec.DebugName = "NoCloudVolume";
