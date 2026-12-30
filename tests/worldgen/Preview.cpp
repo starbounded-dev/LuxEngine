@@ -1,6 +1,8 @@
 // Draws top-down pictures of generated worlds and checks that a seed repeats.
 #include "Lux/Terrain/WorldMap.h"
 
+#include "FastNoise.h"
+
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <GLFW/deps/stb_image_write.h>
 
@@ -47,13 +49,14 @@ static void Draw(const Lux::WorldMap& map, const std::string& path)
 	stbi_write_png(path.c_str(), n, n, 3, image.data(), n * 3);
 }
 
-// What a person 1.8 m tall sees, looking at the highest summit from about 4 km away.
+// The view from a valley toward the highest summit. The fine detail and the trees are invented here to
+// stand in for what the streamed tiles will add.
 static void DrawView(const Lux::WorldMap& map, const std::string& path)
 {
-	const int n = (int)map.Resolution, width = 1600, heightPixels = 1000;
+	const int n = (int)map.Resolution, width = 3200, heightPixels = 2000;
 	const float spacing = map.Size / float(n - 1);
 	const size_t top = std::max_element(map.Heights.begin(), map.Heights.end()) - map.Heights.begin();
-	const float tx = (top % n) * spacing, tz = (top / n) * spacing;
+	const float tx = (top % n) * spacing, tz = (top / n) * spacing, highest = map.Heights[top] + 40.0f;
 
 	auto sample = [&](const std::vector<float>& values, float x, float z)
 	{
@@ -63,69 +66,153 @@ static void DrawView(const Lux::WorldMap& map, const std::string& path)
 		const size_t i = (size_t)iz * n + ix;
 		return (values[i] * (1 - u) + values[i + 1] * u) * (1 - v) + (values[i + n] * (1 - u) + values[i + n + 1] * u) * v;
 	};
+	FastNoise rough(11);
+	rough.SetNoiseType(FastNoise::PerlinFractal);
+	rough.SetFractalType(FastNoise::RigidMulti);
+	rough.SetFractalOctaves(5);
+	rough.SetFrequency(1.0f / 260.0f);
+	FastNoise soft(12);
+	soft.SetNoiseType(FastNoise::PerlinFractal);
+	soft.SetFractalOctaves(4);
+	soft.SetFrequency(1.0f / 320.0f);
+	auto slopeAt = [&](float x, float z, float& dx, float& dz)
+	{
+		dx = (sample(map.Heights, x + spacing, z) - sample(map.Heights, x - spacing, z)) / (2 * spacing);
+		dz = (sample(map.Heights, x, z + spacing) - sample(map.Heights, x, z - spacing)) / (2 * spacing);
+		return std::sqrt(dx * dx + dz * dz);
+	};
+	auto smooth = [](float a, float b, float v) { const float t = std::clamp((v - a) / (b - a), 0.0f, 1.0f); return t * t * (3 - 2 * t); };
+	// Ground with crags on the steep parts.
+	auto ground = [&](float x, float z)
+	{
+		float dx, dz;
+		const float steep = slopeAt(x, z, dx, dz);
+		return sample(map.Heights, x, z) + (rough.GetNoise(x, z) * 55.0f + rough.GetNoise(x * 5, z * 5) * 9.0f) * smooth(0.6f, 1.4f, steep);
+	};
+	auto forest = [&](float x, float z, float h, float slope)
+	{
+		return smooth(1750.0f, 1450.0f, h + soft.GetNoise(x * 2, z * 2) * 400.0f) * smooth(1.1f, 0.8f, slope)
+			* smooth(-0.12f, 0.08f, soft.GetNoise(x + 3000, z) + (h - 450.0f) / 900.0f);
+	};
 
-	// A dry spot on a circle around the summit with the most open view of it: the one where the ground
-	// in the first 2 km rises least.
 	float cx = tx, cz = tz, best = 1e9f;
 	for (int a = 0; a < 360; a++)
 	{
 		const float x = tx + std::cos(a * 0.0174533f) * 5500.0f, z = tz + std::sin(a * 0.0174533f) * 5500.0f;
-		if (x < 100 || z < 100 || x > map.Size - 100 || z > map.Size - 100)
+		if (x < 300 || z < 300 || x > map.Size - 300 || z > map.Size - 300)
 			continue;
 		const float h = sample(map.Heights, x, z);
 		if (sample(map.Water, x, z) - h > 0.5f)
 			continue;
 		float blocked = -1e9f;
-		for (float d = 100.0f; d < 2000.0f; d += 100.0f)
-			blocked = std::max(blocked, (sample(map.Heights, x + (tx - x) * d / 5500.0f, z + (tz - z) * d / 5500.0f) - h - 30.0f) / d);
+		for (float d = 60.0f; d < 3000.0f; d += 60.0f)
+			blocked = std::max(blocked, (sample(map.Heights, x + (tx - x) * d / 5500.0f, z + (tz - z) * d / 5500.0f) - h - 40.0f) / d);
 		blocked += std::max(0.0f, h - 700.0f) * 0.01f; // stand in a valley, not on the next mountain
 		if (blocked < best)
 			best = blocked, cx = x, cz = z;
 	}
-	const float eye = sample(map.Water, cx, cz) + 30.0f; // a small rise, so nearby ground does not fill the view
-	const float yaw = std::atan2(tz - cz, tx - cx), focal = width / 2 / std::tan(0.6f);
-	const float horizon = heightPixels * 0.86f;
+	const float eye = sample(map.Water, cx, cz) + 60.0f;
+	const float yaw = std::atan2(tz - cz, tx - cx), focal = width / 2 / std::tan(0.6f), horizon = heightPixels * 0.82f;
+	// A late-afternoon sun from the side, so ridges throw shadows.
+	const float sunX = std::cos(yaw + 1.9f) * 0.88f, sunY = 0.47f, sunZ = std::sin(yaw + 1.9f) * 0.88f;
 
 	std::vector<uint8_t> image((size_t)width * heightPixels * 3);
-	auto put = [&](int x, int y, float r, float g, float b)
+	auto put = [&](int x, int y, const float* c)
 	{
-		uint8_t* p = &image[((size_t)y * width + x) * 3];
-		p[0] = (uint8_t)std::clamp(r, 0.0f, 255.0f), p[1] = (uint8_t)std::clamp(g, 0.0f, 255.0f), p[2] = (uint8_t)std::clamp(b, 0.0f, 255.0f);
+		for (int k = 0; k < 3; k++)
+			image[((size_t)y * width + x) * 3 + k] = (uint8_t)(std::pow(std::clamp(c[k], 0.0f, 1.0f), 1.0f / 2.2f) * 255.0f);
 	};
+	const float zenith[3] = { 0.10f, 0.22f, 0.48f }, air[3] = { 0.44f, 0.55f, 0.70f };
 	for (int x = 0; x < width; x++)
 	{
 		const float side = (x - width / 2) / focal;
 		for (int y = 0; y < heightPixels; y++)
 		{
-			const float t = y / float(heightPixels);
-			put(x, y, 96 + 100 * t, 140 + 80 * t, 200 + 35 * t);
+			const float up = std::max((horizon - y) / focal, 0.0f);
+			const float t = std::sqrt(std::clamp(up, 0.0f, 1.0f));
+			float cloud = smooth(0.0f, 0.55f, soft.GetNoise(side / (up + 0.25f) * 330.0f + 900.0f, 1.0f / (up + 0.25f) * 900.0f)) * smooth(0.05f, 0.3f, up);
+			float c[3];
+			for (int k = 0; k < 3; k++)
+				c[k] = (air[k] + (zenith[k] - air[k]) * t) * (1 - cloud * 0.8f) + 0.85f * cloud * 0.8f;
+			put(x, y, c);
 		}
-		int drawn = heightPixels; // front to back: each step only fills what is above the nearer ground
-		for (float d = 8.0f; d < map.Size * 1.4f && drawn > 0; d += std::max(2.0f, d * 0.004f))
+		int drawn = heightPixels;
+		for (float d = 6.0f; d < map.Size * 1.4f && drawn > 0; d += std::max(1.5f, d * 0.0022f))
 		{
 			const float px = cx + (std::cos(yaw) - std::sin(yaw) * side) * d, pz = cz + (std::sin(yaw) + std::cos(yaw) * side) * d;
 			if (px < 0 || pz < 0 || px > map.Size || pz > map.Size)
 				break;
-			const float ground = sample(map.Heights, px, pz), surface = sample(map.Water, px, pz);
+			float h = ground(px, pz);
+			const float water = sample(map.Water, px, pz);
+			const bool wet = water - sample(map.Heights, px, pz) > 0.5f;
+			float dx, dz;
+			const float slope = slopeAt(px, pz, dx, dz);
+			const float trees = wet ? 0.0f : forest(px, pz, h, slope);
+			// Each tree is a little cone on a jittered 9 m grid.
+			float crown = 0.0f;
+			if (trees > 0.05f)
+			{
+				const int gx = (int)(px / 9.0f), gz = (int)(pz / 9.0f);
+				const uint32_t r = ((uint32_t)gx * 73856093u) ^ ((uint32_t)gz * 19349663u);
+				const float ox = px - (gx + 0.3f + (r % 97) / 242.0f) * 9.0f, oz = pz - (gz + 0.3f + (r / 97 % 97) / 242.0f) * 9.0f;
+				if ((r >> 20) % 100 < trees * 100)
+					crown = std::max(0.0f, 1.0f - std::sqrt(ox * ox + oz * oz) / 4.0f) * (9.0f + (r >> 8) % 11);
+			}
+			const float surface = wet ? water : h + crown;
 			const int y = std::max(0, (int)(horizon - (surface - eye) / d * focal));
 			if (y >= drawn)
 				continue;
-			const float dx = (sample(map.Heights, px + spacing, pz) - sample(map.Heights, px - spacing, pz)) / (2 * spacing);
-			const float dz = (sample(map.Heights, px, pz + spacing) - sample(map.Heights, px, pz - spacing)) / (2 * spacing);
-			const float slope = std::sqrt(dx * dx + dz * dz);
-			const float light = std::clamp((dx * 0.55f + dz * 0.55f + 0.62f) / std::sqrt(1 + slope * slope), 0.0f, 1.0f) * 0.8f + 0.35f;
-			float c[3] = { 100, 130, 66 };
+
+			float lit = 1.0f; // soft shadow: how closely the ray to the sun grazes the ground
+			for (float s = 25.0f; s < 5000.0f && lit > 0.0f; s += 12.0f + s * 0.06f)
+			{
+				const float qx = px + sunX * s, qz = pz + sunZ * s, qy = surface + 3.0f + sunY * s;
+				if (qy > highest || qx < 0 || qz < 0 || qx > map.Size || qz > map.Size)
+					break;
+				lit = std::min(lit, (qy - sample(map.Heights, qx, qz)) / (s * 0.04f));
+			}
+			lit = std::clamp(lit, 0.0f, 1.0f);
+
+			const float e = 6.0f;
+			const float nx = -(ground(px + e, pz) - ground(px - e, pz)) / (2 * e), nz = -(ground(px, pz + e) - ground(px, pz - e)) / (2 * e);
+			const float length = std::sqrt(nx * nx + nz * nz + 1);
+			const float facing = std::max(0.0f, (nx * sunX + sunY + nz * sunZ) / length);
+
+			float c[3];
+			auto set = [&](float r, float g, float b) { c[0] = r, c[1] = g, c[2] = b; };
 			auto mix = [&](float r, float g, float b, float t) { t = std::clamp(t, 0.0f, 1.0f); c[0] += (r - c[0]) * t; c[1] += (g - c[1]) * t; c[2] += (b - c[2]) * t; };
-			mix(46, 76, 48, (ground - 380) / 200 * (1 - (ground - 1700) / 300));
-			mix(132, 128, 92, (ground - 1600) / 300);
-			mix(128, 118, 108, (slope - 0.75f) / 0.3f);
-			mix(244, 247, 252, std::clamp((ground - 2100) / 250, 0.0f, 1.0f) * std::clamp((1.9f - slope) / 0.6f, 0.0f, 1.0f));
-			float shade = light;
-			if (surface - ground > 0.5f)
-				mix(52, 108, 150, 1.0f), shade = 1.0f;
-			const float haze = 1.0f - std::exp(-d / 14000.0f);
+			const float patch = soft.GetNoise(px * 3, pz * 3);
+			set(0.10f, 0.15f, 0.045f);                                                     // grass
+			mix(0.22f, 0.19f, 0.07f, patch * 2.0f);                                        // dry grass
+			mix(0.16f, 0.14f, 0.09f, smooth(1500.0f, 1900.0f, h));                         // alpine ground
+			const float band = soft.GetNoise(h * 9.0f, soft.GetNoise(px, pz) * 300.0f);    // rock strata
+			const float rock = smooth(0.7f, 1.0f, slope + patch * 0.25f + smooth(1800.0f, 2300.0f, h) * 0.5f);
+			const float blotch = soft.GetNoise(px * 2 + h * 3, pz * 2);
+			mix(0.15f + band * 0.05f + blotch * 0.09f, 0.135f + band * 0.04f + blotch * 0.07f, 0.125f + band * 0.03f + blotch * 0.05f, rock);
+			const float hollow = (sample(map.Heights, px + 24, pz) + sample(map.Heights, px - 24, pz) + sample(map.Heights, px, pz + 24) + sample(map.Heights, px, pz - 24)) / 4 - sample(map.Heights, px, pz);
+			const float snow = smooth(1750.0f, 2150.0f, h + soft.GetNoise(px, pz) * 450.0f + hollow * 25.0f) * smooth(1.9f, 1.1f, slope - hollow * 0.05f + rough.GetNoise(px * 2, pz * 2) * 0.3f);
+			mix(0.80f, 0.83f, 0.88f, snow);
+			mix(0.018f, 0.045f, 0.022f, trees * 0.55f);                                    // forest floor
+			if (crown > 0.0f)
+				set(0.02f, 0.06f + patch * 0.02f, 0.028f);
+
+			float out[3];
+			const float sun[3] = { 2.3f, 2.0f, 1.6f }, sky[3] = { 0.36f, 0.48f, 0.72f };
+			for (int k = 0; k < 3; k++)
+				out[k] = c[k] * (sun[k] * facing * lit + sky[k] * (0.45f + 0.35f / length));
+			if (wet)
+			{
+				const float shine = std::pow(1.0f - std::min(1.0f, (eye - water) / d * 3.0f), 3.0f);
+				const float ripple = soft.GetNoise(px * 40, pz * 9) * 0.04f;
+				const float deep[3] = { 0.012f, 0.05f, 0.07f };
+				for (int k = 0; k < 3; k++)
+					out[k] = deep[k] + (air[k] * 0.85f - deep[k]) * std::clamp(0.2f + 0.8f * shine + ripple, 0.0f, 1.0f);
+			}
+			const float haze = 1.0f - std::exp(-d / 17000.0f * std::exp(-surface / 3500.0f));
+			for (int k = 0; k < 3; k++)
+				out[k] += (air[k] - out[k]) * haze;
 			for (int row = y; row < drawn; row++)
-				put(x, row, c[0] * shade * (1 - haze) + 170 * haze, c[1] * shade * (1 - haze) + 195 * haze, c[2] * shade * (1 - haze) + 225 * haze);
+				put(x, row, out);
 			drawn = y;
 		}
 	}

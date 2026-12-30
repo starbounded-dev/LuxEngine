@@ -249,16 +249,41 @@ namespace Lux {
 					map.Heights[i] += (limit - map.Heights[i]) * 0.5f;
 			}
 		}
-		// Gorge walls the erosion left too steep slide the rest of the way.
-		for (uint32_t pass = 0; pass < 8; pass++)
+		// Rock that stands too steep breaks off and piles up below as scree. Harder bands hold steeper
+		// faces, which gives cliffs above fans of loose stone.
+		const FastNoise hardness = Layer(seed, 6, 900.0f, 4, FastNoise::FBM);
+		std::vector<float> talus(map.Heights.size()), change(map.Heights.size());
+		for (uint32_t z = 0; z < n; z++)
 		{
-			for (uint32_t i : order)
+			for (uint32_t x = 0; x < n; x++)
+				talus[(size_t)z * n + x] = spacing * std::clamp(1.15f + 1.6f * hardness.GetNoise(x * spacing, z * spacing), 0.75f, 2.2f);
+		}
+		const int step[8] = { -1, 1, -(int)n, (int)n, -(int)n - 1, -(int)n + 1, (int)n - 1, (int)n + 1 };
+		for (uint32_t pass = 0; pass < 60; pass++)
+		{
+			std::fill(change.begin(), change.end(), 0.0f);
+			for (uint32_t z = 1; z + 1 < n; z++)
 			{
-				const uint32_t r = receiver[i];
-				const float limit = map.Heights[r] + spacing * 1.3f * (r % n != i % n && r / n != i / n ? 1.41421356f : 1.0f);
-				if (r != i && map.Heights[i] > limit)
-					map.Heights[i] += (limit - map.Heights[i]) * 0.5f;
+				for (uint32_t x = 1; x + 1 < n; x++)
+				{
+					const size_t i = (size_t)z * n + x;
+					float excess[8], total = 0.0f, most = 0.0f;
+					for (int k = 0; k < 8; k++)
+					{
+						excess[k] = std::max(0.0f, map.Heights[i] - map.Heights[i + step[k]] - talus[i] * (k < 4 ? 1.0f : 1.41421356f));
+						total += excess[k];
+						most = std::max(most, excess[k]);
+					}
+					if (total <= 0.0f)
+						continue;
+					const float moved = most * 0.4f;
+					change[i] -= moved;
+					for (int k = 0; k < 8; k++)
+						change[i + step[k]] += moved * excess[k] / total;
+				}
 			}
+			for (size_t i = 0; i < change.size(); i++)
+				map.Heights[i] += change[i];
 		}
 		lowerEdge();
 		// Shave the teeth that grid-aligned valleys leave along high ridges.
