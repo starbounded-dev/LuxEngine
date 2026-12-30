@@ -395,7 +395,7 @@ specific state is reached, so they are verified by reading, not by glancing at t
   (entity UUID, asset handle, object pointer), not the loop index when the list can reorder or
   filter.
 - String IDs that must match each other are checked as a pair: `OpenPopup` / `BeginPopup*`, a
-  window title and its `DockBuilderDockWindow` name, the panel name used in `s_AdvancedPanels`.
+  window title and its `DockBuilderDockWindow` name, the panel's `GetWindowName()` used by `EditorWorkspaceManager`.
   Window titles are global IDs — two panels with the same title merge into one window.
 - `ImGuiEx::GenerateID()` / `GenerateLabelID()` number widgets by call order since the last
   `ImGuiEx::PushID()` and return a shared buffer. Use the result immediately, and use an explicit

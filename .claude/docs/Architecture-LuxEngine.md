@@ -659,16 +659,21 @@ Structurally:
 `RemoveComponent<T>`. Templates live in `EntityTemplates.h`, included at the bottom of `Scene.h`.
 
 **Components** (`Components.h`): `IDComponent`, `TagComponent`, `TransformComponent`,
-`RelationshipComponent`; rendering (`MeshComponent`, `StaticMeshComponent`, `SubmeshComponent`,
-`MeshTagComponent`, `SpriteRendererComponent`, `CircleRendererComponent`, `TextComponent`,
-`CameraComponent`); lighting (`DirectionalLightComponent`, `PointLightComponent`,
-`SpotLightComponent`, `AreaLightComponent`, `SkyLightComponent`, `SkyAtmosphereComponent`,
-`VolumetricCloudComponent`, `ExponentialHeightFogComponent`); physics 3D (`RigidBodyComponent`, `JointComponent`, `CharacterControllerComponent`,
+`RelationshipComponent`, `FolderComponent` (an organizational hierarchy node, kept out of the
+transform and render paths), `PrefabComponent`; rendering (`MeshComponent`, `StaticMeshComponent`,
+`SubmeshComponent`, `MeshTagComponent`, `SkeletonComponent`, `SpriteRendererComponent`,
+`CircleRendererComponent`, `SpriteAnimatorComponent`, `TilemapComponent`, `TerrainComponent`,
+`ParticleSystemComponent`, `TextComponent`, `CameraComponent`); lighting
+(`DirectionalLightComponent`, `PointLightComponent`, `SpotLightComponent`, `AreaLightComponent`,
+`SkyLightComponent`, `ReflectionProbeComponent`, `DecalComponent`); game UI (`UICanvasComponent`,
+`UIElementComponent`, `UIImageComponent`, `UIWidgetComponent`, `UITextComponent`); physics 3D
+(`RigidBodyComponent`, `JointComponent`, `CharacterControllerComponent`,
 `Box`/`Sphere`/`Capsule`/`Mesh`/`CompoundColliderComponent`); physics 2D (`RigidBody2DComponent`,
-`BoxCollider2DComponent`, `CircleCollider2DComponent`); scripting (`ScriptComponent`,
-`NativeScriptComponent`); audio (`AudioSourceComponent`, `AudioListenerComponent`);
-`FolderComponent` (a purely organizational hierarchy grouping node — non-empty marker, kept out of
-the transform/render paths); and `PrefabComponent`.
+`Box`/`Circle`/`Polygon`/`Capsule`/`Edge` `Collider2DComponent`, `Joint2DComponent`); scripting
+(`ScriptComponent`, `NativeScriptComponent`); audio (`AudioSourceComponent`,
+`AudioListenerComponent`, `AudioZoneComponent`, `AudioPortalComponent`, `AudioSurfaceComponent`,
+`MusicDirectorComponent`). Sky and fog are not components: they live in the scene's
+`PostProcessSettings`.
 
 **Prefab instances:** an instantiated (or freshly created) prefab hierarchy carries a
 `PrefabComponent{PrefabID, EntityID}` on every entity, linking each to its source entity inside the
@@ -1917,6 +1922,22 @@ connected-slot mask and invokes `Lux.Input.DispatchGamepadConnection`, raising t
 `Input.GamepadConnected` / `GamepadDisconnected`. `ScriptGlue::ResetInput` (alongside
 `AudioScriptBindings::Reset`) re-primes the mask so pads present at Play start raise nothing, and clears
 the managed handlers; `ShutdownInput` drops the type before assembly unload.
+
+**Smaller editor and asset services** (each file's header comment is the detail):
+
+| File | What it owns |
+|---|---|
+| `Editor/Source/SceneRecovery.h` | autosave: a recovery copy under the project's `Cache/Autosave`; the scene file is only written by an explicit save |
+| `Editor/Source/EditorShortcuts.h` | the one table of rebindable shortcuts that feeds key handling, menu labels and the command palette |
+| `Editor/Source/UpdateNotice.h` | whether a GitHub release is newer than this editor (standard library only, tested alone) |
+| `Editor/Source/Tools/TracyViewer.h` | finds, installs (pinned SHA-256) and opens the Tracy profiler window |
+| `Editor/Source/Tools/TextureLibrary.h` | optional CC0 texture download from Poly Haven and ambientCG into `Assets/Textures/Library/` |
+| `Core/Source/Lux/Asset/TextureImporter.h`, `TextureCompression.h` | import settings, CPU mip chains and BC7/BC5 encoding |
+| `Core/Source/Lux/Renderer/Lightmaps/LightmapUnwrap.h` | xatlas lightmap UVs for a submesh |
+| `Core/Source/Lux/Renderer/SceneProbes.h` | reflection probes and decals as the renderer takes them, built on the main thread (`Scene::SyncProbesAndDecals`) |
+| `Core/Source/Lux/Core/PlayerSettings.h` | what a player of an exported game chose in its options menu (C# `Lux.GameSettings`) |
+
+---
 
 ### 2.10 Audio
 

@@ -114,6 +114,8 @@ The full, tiered rule list these expand into is `.claude/skills/send-pr/SKILL.md
   `Renderer::SubmitResourceFree`.
 - Flag NRI/Vulkan calls outside `Renderer::Submit`, ImGui off the main thread, and ECS or
   asset-registry mutation off the main thread. Code must be right with and without a render thread.
+- Flag an engine change that leaves a `.claude/docs/` statement or a skill out of date without updating
+  it in the same PR.
 - Flag saved data that stops loading (a renamed key, a missing default) and any new install a game
   maker would need. The full list is `.claude/skills/send-pr/SKILL.md § The rule list`.
 

@@ -156,6 +156,10 @@ toggle updates `Building.md`, a new canonical helper updates `Conventions.md`.
 
 A stale architecture doc is worse than none, because it gets trusted.
 
+This is not optional and not a follow-up: whoever changes the engine updates the files that describe
+that part (these docs, and any skill that names what changed) **in the same PR**. Reviewers treat a
+missing update as a finding, and `/nightly-loop find` checks for stale statements.
+
 **Planning documents:** plans and baselines in `docs/` (`*_PLAN.md`, `RENDERER_PERF_BASELINE.md`) are
 point-in-time records, not current architecture. Do not treat them as authoritative, and do not update
 them to match code changes. `docs/Editor/` is different: it documents the current editor, so keep it up

@@ -38,6 +38,8 @@ No path-traced captures or timings while memory forbids them.
    - a build of `origin/dev` and the headless tests (`ctest`, `tests/*/run*.py`);
    - open GitHub issues for the current milestone;
    - a review of what merged into `dev` since the last report;
+   - stale agent files: for what merged, check that `.claude/docs/` and the skills still describe the
+     code (every backticked name and path still exists);
    - inside the window hours only: `python tests/run_local.py --only <name>` for affected runners,
      screenshots of the panels, golden images and timings.
 2. Merge the results into `queue.md`, ranked: crash or data loss, broken feature, wrong picture,
