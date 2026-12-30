@@ -22,6 +22,13 @@
 #include <ctime>
 #include <format>
 
+#if __has_include("BuildCommit.gen.h")
+	#include "BuildCommit.gen.h" // written before each build by scripts/write_build_commit.py
+#endif
+#ifndef LUX_BUILD_COMMIT
+	#define LUX_BUILD_COMMIT "unknown"
+#endif
+
 namespace Lux {
 
 	namespace {
@@ -193,6 +200,9 @@ namespace Lux {
 			const ImVec2 light(markMin.x + size * 0.72f, markMin.y + size * 0.28f);
 			const float corner = S(k_Rounding);
 			const ImVec2 centre(bannerMax.x - corner, bannerMin.y + corner);
+			// No edge smoothing: faint discs need none, and the clamped points would leave slivers.
+			const ImDrawListFlags smoothing = drawList->Flags;
+			drawList->Flags &= ~ImDrawListFlags_AntiAliasedFill;
 			for (int i = 1; i <= 24; i++)
 			{
 				const float radius = S(12.0f * static_cast<float>(i));
@@ -208,6 +218,7 @@ namespace Lux {
 				}
 				drawList->PathFillConvex(WithAlpha(Theme::accent, 0.011f));
 			}
+			drawList->Flags = smoothing;
 			ImGuiEx::Draw::LuxMark(drawList, markMin, size, Colors::Brand::ink, Colors::Brand::lux);
 		}
 
@@ -453,7 +464,7 @@ namespace Lux {
 		drawList->AddRectFilled(ImVec2(origin.x, bannerMax.y - S(k_StripeHeight)), bannerMax, Colors::Brand::line);
 
 		const std::pair<const char*, const char*> facts[] = { { "Version", LUX_VERSION_DISPLAY },
-			{ "Configuration", LUX_BUILD_CONFIG_NAME }, { "Platform", LUX_BUILD_PLATFORM_NAME } };
+			{ "Commit", LUX_BUILD_COMMIT }, { "Configuration", LUX_BUILD_CONFIG_NAME }, { "Platform", LUX_BUILD_PLATFORM_NAME } };
 		float y = bannerMax.y + S(20.0f);
 		for (const auto& [label, value] : facts)
 		{
@@ -474,7 +485,7 @@ namespace Lux {
 		}
 		ImGui::SameLine(0.0f, S(10.0f));
 		if (ActionButton("##about_copy", LUX_ICON_CLIPBOARD, "Copy details", nullptr, S(buttonWidth, k_SampleHeight), ButtonKind::Secondary, true))
-			ImGui::SetClipboardText(std::format("{} {} ({}, {})", LUX_EDITOR_NAME, LUX_VERSION_DISPLAY, LUX_BUILD_CONFIG_NAME, LUX_BUILD_PLATFORM_NAME).c_str());
+			ImGui::SetClipboardText(std::format("{} {}, commit {} ({}, {})", LUX_EDITOR_NAME, LUX_VERSION_DISPLAY, LUX_BUILD_COMMIT, LUX_BUILD_CONFIG_NAME, LUX_BUILD_PLATFORM_NAME).c_str());
 		ImGui::SameLine(0.0f, S(10.0f));
 		if (ActionButton("##about_close", nullptr, "Close", nullptr, S(buttonWidth, k_SampleHeight), ButtonKind::Primary, true)
 			|| ImGui::IsKeyPressed(ImGuiKey_Escape, false))

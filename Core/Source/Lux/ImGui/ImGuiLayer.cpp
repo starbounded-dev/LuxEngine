@@ -170,6 +170,10 @@ namespace Lux {
 			plexBoldTitle.Size = 16.0f;
 			ImGuiEx::Fonts::Add(plexBoldTitle);
 
+			// Section headers are bold and may start with an icon.
+			fontAwesome.FontName = "BoldTitleIcons";
+			ImGuiEx::Fonts::Add(fontAwesome);
+
 			// Appended after the UI fonts so existing Fonts[] indices are unchanged. Looked up by
 			// name (ImGuiEx::Fonts::PushFont("Mono"/"Display")).
 			// Monospace for numeric readouts (perf HUD, stats, ImPlot).
