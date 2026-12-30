@@ -428,6 +428,9 @@ Structurally:
   the GPU cost of restoring the directional cache with drawing both groups together. The
   combined path invalidates its mixed depth on every draw. Skinned meshes and instances without persistent GPUScene
   rows use the CPU shadow lists. See `Rendering.md` for the settlement and cache rules.
+- Volumetric fog (`PostProcessSettings::VolumetricFog`, off by default) replaces the height fog pass. `Scene` sends
+  `FogVolumeComponent`s and the first terrain through `RenderScene`; `LightningComponent` flashes are added to the
+  light environment. See Rendering.md and `docs/Editor/Fog.md`.
 - The renderer's fog settings supply the same homogeneous medium to raster direct lighting and
   ray-traced transport. Raster shaders read density, radius and centre from `SceneData`; the
   path tracer, ReSTIR, RT reflections, probes, RTGI and the lightmap baker use the shared path

@@ -1388,6 +1388,19 @@ otherwise; the graph's structure hash follows the node. Things that are easy to 
   frame, into an equirectangular `.hdr` that loads as an ordinary environment map (a panorama up to
   1024 wide gets a 256 cube). Bounce 1 runs with `ProbeCaptureFirstBounce`: no probes, no sky on surfaces.
 
+## Volumetric fog
+
+`SceneRendererFog.cpp`, shaders in `Shaders/Fog/`. Order per frame: sun map (terrain shadow, cloud
+transmittance and cover), terrain sky map (only when the terrain changes), material, scatter, integrate
+(160x88x64 froxels), half-resolution far march, then apply over the opaque scene and clouds. Rules:
+
+- `VolumetricFogData` (set 1, binding 300) is written every frame, all zero when off. Deferred lighting, SSR
+  and the forward passes read it, so zero must mean "no change" in every one of them.
+- `Include/GLSL/FogReflection.glslh` fogs the reflected sky. Deferred lighting and SSR must both use it, or a
+  screen-space hit subtracts something that was never added.
+- Anything the CPU writes outside an open command buffer needs a CPU-mapped buffer (`GPUOnly = false`):
+  `UpdateVolumetricFog` runs after the upload command buffer has closed.
+
 ## Optional GPU paths
 
 Project settings, all off by default; the panel is Scene Renderer, "Quality / Performance".
