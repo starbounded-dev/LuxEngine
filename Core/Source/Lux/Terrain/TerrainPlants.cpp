@@ -6,11 +6,13 @@
 #include "lpch.h"
 #include "Terrain.h"
 #include "WorldMap.h"
+#include "TerrainFoliage.h"
 
 #include "Lux/Asset/AssetManager.h"
 #include "Lux/Renderer/MaterialAsset.h"
 #include "Lux/Renderer/Mesh.h"
 #include "Lux/Renderer/RenderScene.h"
+#include "Lux/Renderer/Texture.h"
 
 #include "FastNoise.h"
 
@@ -52,23 +54,6 @@ namespace Lux {
 				Indices.push_back({ first, first + 1, first + 2 });
 			}
 
-			// Small leaves facing every way inside an ellipsoid, lit as one soft mass.
-			void Leaves(const glm::vec3& centre, const glm::vec3& radius, int count, float size, uint32_t& random)
-			{
-				for (int k = 0; k < count; k++)
-				{
-					glm::vec3 p;
-					do
-						p = glm::vec3(Next(random), Next(random), Next(random)) * 2.0f - 1.0f;
-					while (glm::dot(p, p) > 1.0f);
-					const glm::vec3 at = centre + p * radius;
-					const float a = 6.2831853f * Next(random), b = 6.2831853f * Next(random);
-					const glm::vec3 u = glm::vec3(std::cos(a), std::sin(b) * 0.6f, std::sin(a)) * size;
-					const glm::vec3 v = glm::vec3(-std::sin(a), std::cos(b) * 0.8f, std::cos(a)) * (size * 0.6f);
-					Soft(at - u, at + v, at + u, glm::normalize(p + glm::vec3(0.0f, 0.6f, 0.0f)));
-				}
-			}
-
 			// A two sided triangle with one given normal, so thin foliage is never black on its far side.
 			void Soft(const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, const glm::vec3& normal)
 			{
@@ -79,6 +64,36 @@ namespace Lux {
 					for (const glm::vec3& position : { a, back ? c : b, back ? b : c })
 						Vertices.push_back({ position, normal, tangent, glm::cross(normal, tangent), { position.x, position.y } });
 					Indices.push_back({ first, first + 1, first + 2 });
+				}
+			}
+
+			// A textured, two sided rectangle from `from` to `to`, `half` to each side, with one soft normal.
+			void Card(const glm::vec3& from, const glm::vec3& to, const glm::vec3& half, const glm::vec3& normal)
+			{
+				const glm::vec3 tangent = glm::normalize(to - from);
+				const uint32_t first = (uint32_t)Vertices.size();
+				const glm::vec3 corners[4] = { from - half, to - half, to + half, from + half };
+				const glm::vec2 uvs[4] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
+				for (int i = 0; i < 4; i++)
+					Vertices.push_back({ corners[i], normal, tangent, glm::cross(normal, tangent), uvs[i] });
+				Indices.push_back({ first, first + 1, first + 2 });
+				Indices.push_back({ first, first + 2, first + 3 });
+			}
+
+			// Cards of leaves facing every way inside an ellipsoid, lit as one soft mass.
+			void Sprays(const glm::vec3& centre, const glm::vec3& radius, int count, float size, uint32_t& random)
+			{
+				for (int k = 0; k < count; k++)
+				{
+					glm::vec3 p;
+					do
+						p = glm::vec3(Next(random), Next(random), Next(random)) * 2.0f - 1.0f;
+					while (glm::dot(p, p) > 1.0f);
+					const glm::vec3 at = centre + p * radius;
+					const float a = 6.2831853f * Next(random), b = 2.0f * Next(random) - 1.0f;
+					const glm::vec3 u = glm::normalize(glm::vec3(std::cos(a), b * 0.7f, std::sin(a))) * size;
+					const glm::vec3 v = glm::normalize(glm::cross(u, glm::vec3(0.3f * b, 1.0f, 0.3f))) * size;
+					Card(at - u, at + u, v, glm::normalize(p + glm::vec3(0.0f, 0.8f, 0.0f)));
 				}
 			}
 
@@ -125,16 +140,28 @@ namespace Lux {
 			case Trunk:
 				out.Stick({ 0, -0.5f, 0 }, { 0, 9.0f, 0 }, 0.3f, 0.08f);
 				break;
-			case Crown0: case Crown1: case Crown2:
+			case Crown0: case Crown1: case Crown2: // whorls of drooping branches, then a leading shoot
 			{
-				const int skirts = 10 + int(mesh - Crown0) * 3;
-				const float width = mesh == Crown1 ? 1.9f : mesh == Crown2 ? 2.3f : 2.7f;
-				for (int s = 0; s < skirts; s++)
+				const int whorls = 15 + int(mesh - Crown0) * 2;
+				const float width = mesh == Crown1 ? 2.1f : mesh == Crown2 ? 2.5f : 2.9f;
+				for (int w = 0; w < whorls; w++)
 				{
-					const float t = float(s) / skirts;
-					const float base = 3.2f + t * 7.6f;
-					out.Skirt(base, base + 2.6f - t, width * (1.0f - t * 0.82f), random);
+					const float t = float(w) / whorls, y = 3.0f + t * 8.2f, turn = 6.2831853f * Next(random);
+					for (int k = 0; k < 5; k++)
+					{
+						const float angle = turn + 6.2831853f * (k + 0.5f * Next(random)) / 5.0f;
+						const float length = (width * (1.0f - t * 0.85f) + 0.35f) * (0.8f + 0.4f * Next(random));
+						const glm::vec3 out_(std::cos(angle), 0.0f, std::sin(angle)), side(-out_.z, 0.0f, out_.x);
+						// Rolled a little, so branches show from the side and not only from above.
+						const float roll = (Next(random) - 0.5f) * 1.9f;
+						const glm::vec3 half = (side * std::cos(roll) + glm::vec3(0.0f, std::sin(roll), 0.0f)) * (length * 0.36f);
+						const glm::vec3 from(0.0f, y + Next(random) * 0.3f, 0.0f);
+						out.Card(from, from + out_ * length - glm::vec3(0.0f, length * (0.45f - 0.35f * t), 0.0f), half,
+							glm::normalize(out_ * 0.7f + glm::vec3(0.0f, 1.0f, 0.0f)));
+					}
 				}
+				for (const glm::vec3 half : { glm::vec3(0.75f, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, 0.75f) })
+					out.Card({ 0.0f, 9.6f, 0.0f }, { 0.0f, 12.3f, 0.0f }, half, { 0.0f, 1.0f, 0.0f });
 				break;
 			}
 			case Snag: // a dead tree: broken top and a few bare limbs
@@ -195,12 +222,12 @@ namespace Lux {
 				for (int k = 0; k < 7; k++)
 				{
 					const float angle = 6.2831853f * Next(random), y = 4.5f + 4.0f * Next(random);
-					out.Leaves({ std::cos(angle) * 1.1f * Next(random), y, std::sin(angle) * 1.1f * Next(random) }, glm::vec3(1.2f, 0.9f, 1.2f), 130, 0.13f, random);
+					out.Sprays({ std::cos(angle) * 1.1f * Next(random), y, std::sin(angle) * 1.1f * Next(random) }, glm::vec3(1.1f, 0.9f, 1.1f), 14, 0.42f, random);
 				}
 				break;
 			case Bush:
 				for (int k = 0; k < 4; k++)
-					out.Leaves({ Next(random) - 0.5f, 0.3f + 0.3f * Next(random), Next(random) - 0.5f }, glm::vec3(0.6f, 0.45f, 0.6f), 70, 0.09f, random);
+					out.Sprays({ Next(random) - 0.5f, 0.3f + 0.3f * Next(random), Next(random) - 0.5f }, glm::vec3(0.55f, 0.4f, 0.55f), 9, 0.3f, random);
 				break;
 			case Fern: // fronds that arch out from one crown, leaflets along each
 				for (int k = 0; k < 9; k++)
@@ -246,28 +273,95 @@ namespace Lux {
 		return patch * glm::smoothstep(0.72f, 0.85f, up) * (1.0f - glm::smoothstep(1400.0f, 1750.0f, height));
 	}
 
+	namespace {
+
+		AssetHandle MakeTexture(const FoliageImage& image, const char* name, std::vector<AssetHandle>& owned)
+		{
+			TextureSpecification spec;
+			spec.Format = ImageFormat::RGBA;
+			spec.Width = image.Width;
+			spec.Height = image.Height;
+			spec.SamplerWrap = TextureWrap::Clamp;
+			spec.DebugName = name;
+			Ref<Texture2D> texture = Texture2D::Create(spec, Buffer(image.Pixels.data(), (uint64_t)image.Pixels.size() * sizeof(uint32_t)));
+			texture->Handle = {};
+			AssetManager::AddMemoryOnlyAsset(texture);
+			owned.push_back(texture->Handle);
+			return texture->Handle;
+		}
+
+		// A matte memory material; with a texture, cut out along its alpha and seen from both sides.
+		AssetHandle MakeMaterial(const glm::vec3& colour, AssetHandle texture, std::vector<AssetHandle>& owned)
+		{
+			auto material = Ref<MaterialAsset>::Create(false);
+			material->SetAlbedoColor(colour);
+			material->SetRoughness(0.95f);
+			material->SetMetalness(0.0f);
+			if (texture)
+			{
+				MaterialSurfaceParameters surface = material->GetSurfaceParameters();
+				surface.AlphaMode = MaterialAlphaMode::Cutout;
+				surface.AlphaThreshold = 0.4f;
+				surface.TwoSided = true;
+				material->SetSurfaceParameters(surface);
+				material->SetAlbedoMap(texture);
+			}
+			AssetManager::AddMemoryOnlyAsset(material);
+			owned.push_back(material->Handle);
+			return material->Handle;
+		}
+
+		// The far card's picture holds this much of a tree: metres to each side and up.
+		constexpr float ImpostorHalfWidth = 3.2f, ImpostorHeight = 12.5f;
+		constexpr uint32_t ImpostorTiles = 4, ImpostorTileWidth = 128; // three spruces and a birch
+
+	}
+
 	void Terrain::BuildPlantMeshes()
 	{
 		const std::array<glm::vec3, PlantMeshCount> colours = { {
-			{ 0.23f, 0.15f, 0.09f }, { 0.16f, 0.32f, 0.14f }, { 0.22f, 0.38f, 0.13f }, { 0.13f, 0.28f, 0.18f },
+			{ 0.23f, 0.15f, 0.09f }, { 0.85f, 0.95f, 0.85f }, { 1.0f, 1.0f, 0.8f }, { 0.75f, 0.9f, 0.95f },
 			{ 0.42f, 0.38f, 0.33f }, { 0.30f, 0.22f, 0.14f }, { 0.36f, 0.35f, 0.33f }, { 0.24f, 0.38f, 0.10f },
-			{ 0.72f, 0.70f, 0.64f }, { 0.32f, 0.46f, 0.12f }, { 0.17f, 0.30f, 0.10f }, { 0.20f, 0.42f, 0.11f } } };
+			{ 0.72f, 0.70f, 0.64f }, { 1.0f, 1.0f, 0.9f }, { 0.55f, 0.65f, 0.55f }, { 0.20f, 0.42f, 0.11f } } };
+		const FoliageImage branch = PaintSpruceBranch(m_PlantSeed), spray = PaintLeafSpray(m_PlantSeed);
+		FoliageImage paintedBranch = branch, paintedSpray = spray;
+		BleedColour(paintedBranch, { 0.16f, 0.30f, 0.13f });
+		BleedColour(paintedSpray, { 0.36f, 0.50f, 0.15f });
+		const AssetHandle branchTexture = MakeTexture(paintedBranch, "Spruce branch", m_PlantAssets);
+		const AssetHandle sprayTexture = MakeTexture(paintedSpray, "Leaf spray", m_PlantAssets);
+
+		std::vector<Builder> builders;
 		for (uint32_t i = 0; i < PlantMeshCount; i++)
 		{
-			const Builder builder = Grow(i, m_PlantSeed);
-			auto material = Ref<MaterialAsset>::Create(false);
-			material->SetAlbedoColor(colours[i]);
-			material->SetRoughness(0.95f);
-			material->SetMetalness(0.0f);
-			AssetManager::AddMemoryOnlyAsset(material);
+			const bool needles = i >= Crown0 && i <= Crown2, leaves = i == BirchCrown || i == Bush;
+			const Builder& builder = builders.emplace_back(Grow(i, m_PlantSeed));
+			const AssetHandle material = MakeMaterial(colours[i], needles ? branchTexture : leaves ? sprayTexture : AssetHandle(0), m_PlantAssets);
 			auto source = Ref<MeshSource>::Create(builder.Vertices, builder.Indices, glm::mat4(1.0f), false);
-			source->GetMaterials().push_back(material->Handle);
+			source->GetMaterials().push_back(material);
 			AssetManager::AddMemoryOnlyAsset(source);
 			auto mesh = Ref<StaticMesh>::Create(source->Handle, false);
 			AssetManager::AddMemoryOnlyAsset(mesh);
 			m_PlantMeshes.push_back(mesh->Handle);
-			m_PlantAssets.insert(m_PlantAssets.end(), { material->Handle, source->Handle, mesh->Handle });
+			m_PlantAssets.insert(m_PlantAssets.end(), { source->Handle, mesh->Handle });
 		}
+
+		// Impostors: each kind of tree drawn once, from the side, for the far forest to show.
+		FoliageImage atlas{ ImpostorTiles * ImpostorTileWidth, 256, {} };
+		atlas.Pixels.assign((size_t)atlas.Width * atlas.Height, 0);
+		std::vector<float> depth(atlas.Pixels.size(), -1.0e9f);
+		for (uint32_t tile = 0; tile < ImpostorTiles; tile++)
+		{
+			const bool birch = tile == 3;
+			auto draw = [&](uint32_t mesh, const FoliageImage* texture)
+			{
+				DrawImpostor(atlas, depth, tile * ImpostorTileWidth, ImpostorTileWidth, ImpostorHalfWidth, ImpostorHeight,
+					builders[mesh].Vertices, builders[mesh].Indices, texture, colours[mesh]);
+			};
+			draw(birch ? BirchTrunk : Trunk, nullptr);
+			draw(birch ? BirchCrown : Crown0 + tile, birch ? &spray : &branch);
+		}
+		BleedColour(atlas, { 0.14f, 0.27f, 0.12f });
+		m_ImpostorTexture = MakeTexture(atlas, "Tree impostors", m_PlantAssets);
 	}
 
 	namespace {
@@ -423,28 +517,31 @@ namespace Lux {
 				float up = 1.0f;
 				if (!PlantSpot(TreeLayer, TreeCell, cx, cz, random, at, up) || Next(random) > TreeChance(at, up) || !IsOpenGround(at) || m_CutTrees.contains(CellKey(cx, cz)))
 					continue;
-				Next(random); // yaw
+				const float yaw = 6.2831853f * Next(random);
 				const float scale = 0.65f + 0.9f * Next(random), kind = Next(random);
 				if (kind < 0.09f)
 					continue; // dead wood does not show from far away
-				// A birch is slimmer and starts higher, so its stand-in is too.
 				const bool birch = kind > 0.83f && at.y < 900.0f;
-				const float radius = (birch ? 0.45f : 1.8f) * scale, base = (birch ? 5.6f : 3.2f) * scale, top = (birch ? 7.8f : 11.0f) * scale;
-				const uint32_t first = (uint32_t)vertices.size();
-				const glm::vec3 tangent(1.0f, 0.0f, 0.0f), binormal(0.0f, 0.0f, 1.0f);
-				vertices.push_back({ at + glm::vec3(0.0f, top, 0.0f), { 0.0f, 1.0f, 0.0f }, tangent, binormal, { 0.0f, 0.0f } });
-				for (const glm::vec2 side : { glm::vec2(1, 0), glm::vec2(0, 1), glm::vec2(-1, 0), glm::vec2(0, -1) })
+				// Two crossed cards showing the tree's picture, a little smaller so they hide inside the real one.
+				const uint32_t picture = birch ? 3u : random % 3u;
+				const float u0 = float(picture) / ImpostorTiles, u1 = float(picture + 1) / ImpostorTiles;
+				const float halfWidth = ImpostorHalfWidth * scale * 0.92f, top = ImpostorHeight * scale * 0.95f;
+				for (const glm::vec3 side : { glm::vec3(std::cos(yaw), 0.0f, -std::sin(yaw)), glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) })
 				{
-					const glm::vec3 normal = glm::normalize(glm::vec3(side.x, 0.45f, side.y));
-					vertices.push_back({ at + glm::vec3(side.x * radius, base, side.y * radius), normal, tangent, binormal, { 0.0f, 0.0f } });
+					const uint32_t first = (uint32_t)vertices.size();
+					const glm::vec3 up_(0.0f, 1.0f, 0.0f);
+					const glm::vec3 corners[4] = { at - side * halfWidth, at + side * halfWidth, at + side * halfWidth + up_ * top, at - side * halfWidth + up_ * top };
+					const glm::vec2 uvs[4] = { { u0, 1.0f }, { u1, 1.0f }, { u1, 0.0f }, { u0, 0.0f } };
+					for (int i = 0; i < 4; i++)
+						vertices.push_back({ corners[i], glm::normalize(up_ + side * (i == 1 || i == 2 ? 0.6f : -0.6f)), side, up_, uvs[i] });
+					indices.push_back({ first, first + 1, first + 2 });
+					indices.push_back({ first, first + 2, first + 3 });
 				}
-				for (uint32_t k = 0; k < 4; k++)
-					indices.push_back({ first, first + 1 + (k + 1) % 4, first + 1 + k });
 			}
 		}
 		if (indices.empty())
 			return;
-		AddFeatureMesh(vertices, indices, { 0.11f, 0.23f, 0.11f });
+		AddFeatureMesh(vertices, indices, glm::vec3(1.0f), m_ImpostorTexture);
 		FarTile& entry = m_FarTiles[tile];
 		if (entry.Feature != SIZE_MAX)
 		{
@@ -599,20 +696,16 @@ namespace Lux {
 		}
 	}
 
-	void Terrain::AddFeatureMesh(const std::vector<Vertex>& vertices, const std::vector<Lux::Index>& indices, const glm::vec3& colour)
+	void Terrain::AddFeatureMesh(const std::vector<Vertex>& vertices, const std::vector<Lux::Index>& indices, const glm::vec3& colour, AssetHandle texture)
 	{
-		auto material = Ref<MaterialAsset>::Create(false);
-		material->SetAlbedoColor(colour);
-		material->SetRoughness(0.9f);
-		material->SetMetalness(0.0f);
-		AssetManager::AddMemoryOnlyAsset(material);
+		std::vector<AssetHandle> material;
 		auto source = Ref<MeshSource>::Create(vertices, indices, glm::mat4(1.0f), false);
-		source->GetMaterials().push_back(material->Handle);
+		source->GetMaterials().push_back(MakeMaterial(colour, texture, material));
 		AssetManager::AddMemoryOnlyAsset(source);
 		auto mesh = Ref<StaticMesh>::Create(source->Handle, false);
 		AssetManager::AddMemoryOnlyAsset(mesh);
 		m_FeatureMeshes.push_back(mesh->Handle);
-		m_FeatureAssets.insert(m_FeatureAssets.end(), { material->Handle, source->Handle, mesh->Handle });
+		m_FeatureAssets.insert(m_FeatureAssets.end(), { material[0], source->Handle, mesh->Handle });
 	}
 
 	bool Terrain::GetCaveFloor(float x, float z, float& outFloor, float margin) const

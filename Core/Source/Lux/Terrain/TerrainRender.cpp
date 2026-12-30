@@ -134,6 +134,8 @@ namespace Lux {
 		{
 			BuildRoadMeshes();
 			BuildCaveMeshes();
+			if (m_PlantMeshes.empty())
+				BuildPlantMeshes();
 			BuildFarForest();
 		}
 
