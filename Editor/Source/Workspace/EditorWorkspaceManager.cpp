@@ -43,7 +43,8 @@ namespace Lux
 									   {"audio", "Audio"},
 									   {"scripting", "Scripting"},
 									   {"debugging", "Debugging"},
-									   {"focus", "Scene Focus"}})
+									   {"focus", "Scene Focus"},
+									   {"assets", "Assets"}})
 			m_Layouts.push_back(
 				{"default." + std::string(id), name, "default." + std::string(id), {}, {}, {}, true});
 		try
@@ -112,7 +113,24 @@ namespace Lux
 				throw std::runtime_error("Invalid or duplicate workspace identity.");
 			if (Layout* factory = Find(id); factory && factory->Factory)
 			{
-				loaded.push_back(*factory);
+				// The changes made in a preset. Anything unreadable falls back to the default arrangement.
+				Layout changed = *factory;
+				changed.Ini = node["Ini"].as<std::string>("");
+				changed.Panels = node["Panels"].as<std::string>("");
+				if (changed.Ini.size() <= 1024 * 1024 && changed.Ini.find('\0') == std::string::npos &&
+					WorkspaceDocking::ValidateIni(changed.Ini) && !changed.Panels.empty() && Yaml::Load(changed.Panels)["Panels"].IsSequence())
+				{
+					for (const auto& ratio : node["Ratios"])
+					{
+						const float fraction = ratio["Ratio"].as<float>();
+						if (changed.Ratios.size() < 1024 && std::isfinite(fraction) && fraction > 0.0f && fraction < 1.0f)
+							changed.Ratios.push_back({ratio["Node"].as<uint32_t>(), ratio["First"].as<uint32_t>(),
+													  ratio["Second"].as<uint32_t>(), fraction});
+					}
+					loaded.push_back(std::move(changed));
+				}
+				else
+					loaded.push_back(*factory);
 				continue;
 			}
 			Layout layout;
@@ -472,6 +490,9 @@ namespace Lux
 					request.Type == Action::UndoReset)
 				{
 					Apply(*Find(target));
+					// Where F11 goes back to, however Scene Focus was entered.
+					if (target == "default.focus" && m_Active != target)
+						m_BeforeFocus = m_Active;
 					m_Active = target;
 				}
 				Save();
@@ -532,6 +553,7 @@ namespace Lux
 		ImGuiID hierarchy = left;
 		const auto properties = ImGui::DockBuilderSplitNode(hierarchy, ImGuiDir_Down, 0.55f, nullptr, &hierarchy);
 		const char* dominant = id == "default.shading"	   ? "Node Canvas"
+							   : id == "default.assets"	   ? "Content Browser"
 							   : id == "default.audio"	   ? "Sound Editor"
 							   : id == "default.scripting" ? "Beam"
 														   : "Scene View";
@@ -741,6 +763,14 @@ namespace Lux
 				out << Yaml::Key << "PreservedPanels" << Yaml::Value << layout.PreservedPanels;
 				out << Yaml::Key << "LegacyPath" << Yaml::Value << layout.LegacyPath;
 				out << Yaml::Key << "Deleted" << Yaml::Value << layout.Deleted;
+			}
+			else if (!layout.Ini.empty())
+			{
+				out << Yaml::Key << "Ini" << Yaml::Value << layout.Ini;
+				out << Yaml::Key << "Panels" << Yaml::Value << layout.Panels;
+			}
+			if (!layout.Factory || !layout.Ini.empty())
+			{
 				out << Yaml::Key << "Ratios" << Yaml::Value << Yaml::BeginSeq;
 				for (const auto& split : layout.Ratios)
 				{
@@ -810,8 +840,6 @@ namespace Lux
 	{
 		if (!m_Enabled)
 			return;
-		if (!IsSceneFocus())
-			m_BeforeFocus = m_Active;
 		m_Request = Request{Action::Switch, IsSceneFocus() ? m_BeforeFocus : "default.focus", {}};
 	}
 

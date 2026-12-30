@@ -34,7 +34,7 @@ key and what it does.
 
 **F11**, or the frame button at the right of the Scene View toolbar, puts the other panels away and leaves the scene
 with one column of hierarchy, properties, environment and assets. Press it again to go back. It is also
-**Scene Focus** under View > Workspaces.
+**Scene Focus** under View > Workspaces and on the far-left bar, next to the other presets (see [The Editor at a Glance](interface)).
 
 ## Changing the keys
 

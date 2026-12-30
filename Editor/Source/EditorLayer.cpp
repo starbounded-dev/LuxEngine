@@ -3277,28 +3277,24 @@ namespace Lux {
 	{
 		struct Entry
 		{
-			const char* Panel;
+			const char* ID; // a workspace preset, or a panel below the presets
 			const char* Icon;
 			const char* Tooltip;
 		};
-		static constexpr const char* k_More = "##rail_more";
 		const std::string manualKeys = EditorShortcuts::Label(EditorShortcuts::Action::Manual);
 		const std::string manualTooltip = manualKeys.empty() ? "Manual" : "Manual (" + manualKeys + ")";
 		const Entry entries[] = {
-			{"SceneViewPanel", LUX_ICON_CUBE, "Scene View"},
-			{SCENE_HIERARCHY_PANEL_ID, LUX_ICON_SITEMAP, "Scene Hierarchy"},
-			{CONTENT_BROWSER_PANEL_ID, LUX_ICON_FOLDER_OPEN_O, "Content Browser"},
-			{"TextEditorPanel", LUX_ICON_CODE, "Beam (scripts)"},
-			{NODE_CANVAS_PANEL_ID, LUX_ICON_SHARE_ALT, "Node Canvas"},
-			{AUDIO_MIXER_PANEL_ID, LUX_ICON_VOLUME_UP, "Audio Mixer"},
-			{SCENE_RENDERER_PANEL_ID, LUX_ICON_EYE, "Scene Renderer"},
-			{k_More, LUX_ICON_PLUS, "All panels"},
-			{CONSOLE_PANEL_ID, LUX_ICON_BUG, "Log"},
-			{"ProfilerPanel", LUX_ICON_TACHOMETER, "Profiler"},
+			{"default.layout", LUX_ICON_CUBE, "Layout: build the scene"},
+			{"default.focus", LUX_ICON_ARROWS_ALT, "Scene Focus: the scene, its tools and settings"},
+			{"default.assets", LUX_ICON_FOLDER_OPEN_O, "Assets: browse and import"},
+			{"default.scripting", LUX_ICON_CODE, "Scripting: write C# in Beam"},
+			{"default.shading", LUX_ICON_SHARE_ALT, "Shading: materials in the Node Canvas"},
+			{"default.audio", LUX_ICON_VOLUME_UP, "Audio: sounds and the mixer"},
+			{"default.debugging", LUX_ICON_TACHOMETER, "Debugging: profiler and renderer"},
 			{HELP_PANEL_ID, LUX_ICON_GRADUATION_CAP, manualTooltip.c_str()},
 			{APPLICATION_SETTINGS_PANEL_ID, LUX_ICON_COG, "Application Settings"},
 		};
-		constexpr size_t topCount = 8;
+		constexpr size_t presetCount = 7;
 		const auto windowOf = [&](const char* id) -> ImGuiWindow*
 		{
 			const PanelData* panel = m_PanelManager->GetPanelData(Hash::GenerateFNVHash(id));
@@ -3309,18 +3305,17 @@ namespace Lux {
 
 		std::array<EditorChrome::RailItem, std::size(entries)> items;
 		for (size_t i = 0; i < items.size(); i++)
-			items[i] = {entries[i].Panel, entries[i].Icon, entries[i].Tooltip, inFront(windowOf(entries[i].Panel)),
-						entries[i].Panel == k_More};
+			items[i] = {entries[i].ID, entries[i].Icon, entries[i].Tooltip,
+				i < presetCount ? m_Workspaces->ActiveLayout() == entries[i].ID : inFront(windowOf(entries[i].ID)), false};
 		const std::span<const EditorChrome::RailItem> all = items;
-		const int clicked = EditorChrome::Rail(position, size, all.first(topCount), all.subspan(topCount));
-		if (clicked >= 0 && entries[clicked].Panel == k_More)
-			ImGui::OpenPopup("##rail_panels");
+		const int clicked = EditorChrome::Rail(position, size, all.first(presetCount), all.subspan(presetCount));
+		if (clicked >= 0 && clicked < static_cast<int>(presetCount))
+			m_Workspaces->Activate(entries[clicked].ID);
 		else if (clicked >= 0)
 		{
-			const char* id = entries[clicked].Panel;
+			const char* id = entries[clicked].ID;
 			ImGuiWindow* window = windowOf(id);
-			// Closing the Scene View from here would leave an empty centre.
-			if (items[clicked].Active && clicked != 0)
+			if (items[clicked].Active)
 				m_PanelManager->SetOpen(Hash::GenerateFNVHash(id), false);
 			else
 			{
@@ -3328,13 +3323,6 @@ namespace Lux {
 				if (window)
 					ImGui::FocusWindow(window);
 			}
-		}
-		const float scale = ImGui::GetStyle()._MainScale;
-		ImGuiEx::ScopedStyle padding(ImGuiStyleVar_WindowPadding, ImVec2(12.0f * scale, 10.0f * scale));
-		if (ImGui::BeginPopup("##rail_panels"))
-		{
-			m_Workspaces->DrawPanelsMenu();
-			ImGui::EndPopup();
 		}
 	}
 
