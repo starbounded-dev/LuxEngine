@@ -16,7 +16,8 @@ namespace Lux::EditorChrome
 	// Unscaled heights; multiply by the style's _MainScale.
 	inline constexpr float StatusBarHeight = 22.0f;
 	inline constexpr float ToolButtonSize = 26.0f;
-	inline constexpr float ShelfButtonSize = 38.0f;
+	inline constexpr float ShelfButtonSize = 36.0f;
+	inline constexpr float ShelfRounding = 8.0f; // the shelf, its settings and the axis widget
 	inline constexpr float ToolbarHeight = 34.0f;
 	inline constexpr float RailWidth = 42.0f;
 
@@ -29,7 +30,15 @@ namespace Lux::EditorChrome
 		Scale,
 		Snap,
 		Settings,
-		Maximize
+		Maximize,
+		Sculpt,
+		Paint,
+		Grass,
+		River,
+		Mist,
+		Tiles,
+		Collider,
+		Weather
 	};
 	// A square button, filled with the accent while active.
 	bool IconButton(const char* id, Icon icon, bool active, const char* tooltip, float size = ToolButtonSize);
@@ -57,7 +66,6 @@ namespace Lux::EditorChrome
 	{
 		const char* ID = "";
 		Icon Shape = Icon::Select;
-		const char* Glyph = nullptr; // a LUX_ICON glyph, drawn instead of Shape
 		std::string Tooltip;
 		bool Active = false;
 		bool Enabled = true;

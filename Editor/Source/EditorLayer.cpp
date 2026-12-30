@@ -2833,12 +2833,12 @@ namespace Lux {
 				const ImVec2 mn = ImGui::GetItemRectMin();
 				const ImVec2 mx = ImGui::GetItemRectMax();
 				if (primary)
-					dl->AddRectFilled(mn, mx, hovered ? Colors::Theme::highlight : Colors::Theme::accent, 5.0f * scale);
+					dl->AddRectFilled(mn, mx, hovered ? Colors::Theme::highlight : Colors::Theme::accent, 4.0f * scale);
 				else if (hovered)
-					dl->AddRectFilled(mn, mx, IM_COL32(255, 255, 255, 16), 5.0f * scale);
+					dl->AddRectFilled(mn, mx, IM_COL32(255, 255, 255, 16), 4.0f * scale);
 				DrawToolGlyph(dl, mn, mx, glyph, hovered ? hoverCol : normalCol);
 				if (active)
-					dl->AddRect(mn, mx, Colors::Theme::signal, 5.0f * scale, 0, 1.5f * scale);
+					dl->AddRect(mn, mx, Colors::Theme::signal, 4.0f * scale, 0, 1.5f * scale);
 				const bool clicked = ImGui::IsItemClicked(ImGuiMouseButton_Left);
 				ImGui::SetItemTooltip("%s", tooltip); // replaces the last item, so the click is read first
 				if (clicked)
@@ -2851,9 +2851,9 @@ namespace Lux {
 
 		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(transportSpacing, 0.0f));
 		controlButton("##tb_play", "Play", ToolGlyph::Play,
-			playing ? Colors::Theme::signal : Colors::Theme::titlebar,
-			playing ? Colors::Theme::signal : Colors::Theme::titlebar,
-			playing, [this]() { if (m_SceneState != SceneState::Play) OnScenePlay(); }, !playing);
+			playing ? Colors::Theme::titlebar : Colors::Theme::text,
+			playing ? Colors::Theme::titlebar : Colors::Theme::textBrighter,
+			false, [this]() { if (m_SceneState != SceneState::Play) OnScenePlay(); }, playing);
 		ImGui::SameLine();
 		controlButton("##tb_simulate", "Simulate physics", ToolGlyph::Simulate,
 			simulating ? Colors::Theme::accent : Colors::Theme::textDarker,
@@ -3378,22 +3378,21 @@ namespace Lux {
 			Action Shortcut;
 			const char* ID;
 			Icon Shape;
-			const char* Glyph;
 			const char* Help;
 			bool Divider;
 		};
-		static const Entry entries[] = { // not constexpr: the icon macros are casts
-			{ EditorTool::Select, Action::GizmoNone, "##tool_select", Icon::Select, nullptr, "Click an object to select it.", false },
-			{ EditorTool::Move, Action::GizmoTranslate, "##tool_move", Icon::Move, nullptr, "Drag the arrows to move the selection.", false },
-			{ EditorTool::Rotate, Action::GizmoRotate, "##tool_rotate", Icon::Rotate, nullptr, "Drag the rings to turn the selection.", false },
-			{ EditorTool::Scale, Action::GizmoScale, "##tool_scale", Icon::Scale, nullptr, "Drag the handles to resize the selection.", false },
-			{ EditorTool::Sculpt, Action::ToolSculpt, "##tool_sculpt", Icon::Select, LUX_ICON_AREA_CHART, "Raise, lower, smooth and flatten terrain.", true },
-			{ EditorTool::PaintTerrain, Action::ToolPaintTerrain, "##tool_paint", Icon::Select, LUX_ICON_PAINT_BRUSH, "Paint the terrain's layers.", false },
-			{ EditorTool::Grass, Action::ToolGrass, "##tool_grass", Icon::Select, LUX_ICON_LEAF, "Paint grass, trees, rocks or any mesh. Shift erases.", false },
-			{ EditorTool::River, Action::ToolRiver, "##tool_river", Icon::Select, LUX_ICON_TINT, "Click along a river's course.", false },
-			{ EditorTool::Mist, Action::ToolMist, "##tool_mist", Icon::Select, LUX_ICON_CLOUD, "Click to place a body of mist.", false },
-			{ EditorTool::Tiles, Action::ToolTiles, "##tool_tiles", Icon::Select, LUX_ICON_TH, "Paint the selected tilemap.", true },
-			{ EditorTool::Collider2D, Action::ToolCollider2D, "##tool_collider2d", Icon::Select, LUX_ICON_OBJECT_UNGROUP, "Shape the selected entity's 2D colliders.", false },
+		static constexpr Entry entries[] = {
+			{ EditorTool::Select, Action::GizmoNone, "##tool_select", Icon::Select, "Click an object to select it.", false },
+			{ EditorTool::Move, Action::GizmoTranslate, "##tool_move", Icon::Move, "Drag the arrows to move the selection.", false },
+			{ EditorTool::Rotate, Action::GizmoRotate, "##tool_rotate", Icon::Rotate, "Drag the rings to turn the selection.", false },
+			{ EditorTool::Scale, Action::GizmoScale, "##tool_scale", Icon::Scale, "Drag the handles to resize the selection.", false },
+			{ EditorTool::Sculpt, Action::ToolSculpt, "##tool_sculpt", Icon::Sculpt, "Raise, lower, smooth and flatten terrain.", true },
+			{ EditorTool::PaintTerrain, Action::ToolPaintTerrain, "##tool_paint", Icon::Paint, "Paint the terrain's layers.", false },
+			{ EditorTool::Grass, Action::ToolGrass, "##tool_grass", Icon::Grass, "Paint grass, trees, rocks or any mesh. Shift erases.", false },
+			{ EditorTool::River, Action::ToolRiver, "##tool_river", Icon::River, "Click along a river's course.", false },
+			{ EditorTool::Mist, Action::ToolMist, "##tool_mist", Icon::Mist, "Click to place a body of mist.", false },
+			{ EditorTool::Tiles, Action::ToolTiles, "##tool_tiles", Icon::Tiles, "Paint the selected tilemap.", true },
+			{ EditorTool::Collider2D, Action::ToolCollider2D, "##tool_collider2d", Icon::Collider, "Shape the selected entity's 2D colliders.", false },
 		};
 
 		const float scale = ImGui::GetStyle()._MainScale;
@@ -3405,16 +3404,16 @@ namespace Lux {
 			const std::string keys = EditorShortcuts::Label(entry.Shortcut);
 			std::string tooltip = EditorShortcuts::Name(entry.Shortcut) + std::string(keys.empty() ? "" : " (" + keys + ")") + "\n" + entry.Help;
 			// Moving objects also works during Play; the brushes edit the scene being authored.
-			items[i] = { entry.ID, entry.Shape, entry.Glyph, std::move(tooltip), m_ActiveTool == entry.Tool,
+			items[i] = { entry.ID, entry.Shape, std::move(tooltip), m_ActiveTool == entry.Tool,
 				editing || entry.Tool <= EditorTool::Scale, entry.Divider };
 		}
 		// Not a mouse tool: it opens the panel and leaves the current tool in hand.
-		items[std::size(entries)] = { "##tool_snap", Icon::Snap, nullptr,
+		items[std::size(entries)] = { "##tool_snap", Icon::Snap,
 			std::format("Snap while dragging (or hold Ctrl)\nMove {:g}, rotate {:g} degrees, scale {:g}. Change them in the Scene View settings.",
 				m_TranslationSnapValue, m_RotationSnapValue, m_ScaleSnapValue), m_UseGizmoSnap, true, false };
 		// Beside the transform tools it belongs to.
 		std::rotate(items.begin() + 4, items.begin() + std::size(entries), items.begin() + std::size(entries) + 1);
-		items.back() = { "##tool_weather", Icon::Select, LUX_ICON_SUN_O, "Sky and weather\nOpens the Environment panel.", false, editing, true };
+		items.back() = { "##tool_weather", Icon::Weather, "Sky and weather\nOpens the Environment panel.", false, editing, true };
 
 		const glm::vec2* bounds = m_EditorViewport->GetImageBounds();
 		const float maxHeight = bounds[1].y - bounds[0].y - 24.0f * scale;
@@ -3424,7 +3423,8 @@ namespace Lux {
 			return;
 		ImGui::SetNextWindowBgAlpha(0.85f);
 		{
-			ImGuiEx::ScopedStyle padding(ImGuiStyleVar_WindowPadding, ImVec2(3.0f * scale, 3.0f * scale));
+			ImGuiEx::ScopedStyleStack padding(ImGuiStyleVar_WindowPadding, ImVec2(4.0f * scale, 4.0f * scale),
+				ImGuiStyleVar_WindowRounding, EditorChrome::ShelfRounding * scale);
 			m_EditorViewport->BeginOverlay("##viewport_tool_shelf", flags);
 			const int clicked = EditorChrome::ToolShelf(items, maxHeight);
 			m_ToolShelfWidth = ImGui::GetWindowWidth() + ImGui::GetStyle().ItemSpacing.x;
@@ -3447,7 +3447,8 @@ namespace Lux {
 		if (!m_EditorViewport->PrepareOverlay({0.0f, 0.0f}, {m_ToolShelfWidth, 0.0f}, width))
 			return;
 		// The Scene View window has no padding, and this one must not inherit that.
-		ImGuiEx::ScopedStyle optionsPadding(ImGuiStyleVar_WindowPadding, ImVec2(10.0f * scale, 8.0f * scale));
+		ImGuiEx::ScopedStyleStack optionsStyle(ImGuiStyleVar_WindowPadding, ImVec2(12.0f * scale, 8.0f * scale),
+			ImGuiStyleVar_WindowRounding, EditorChrome::ShelfRounding * scale);
 		ImGui::SetNextWindowSize({width, 0.0f});
 		ImGui::SetNextWindowBgAlpha(0.85f);
 		m_EditorViewport->BeginOverlay("##viewport_tool_options", flags);
@@ -3738,8 +3739,8 @@ namespace Lux {
 
 		// A plate in the editor's own panel colour, with square chips on the axes.
 		const ImVec2 plateMax(winMin.x + windowExtent, winMin.y + windowExtent);
-		drawList->AddRectFilled(winMin, plateMax, IM_COL32(21, 23, 26, ImGui::IsWindowHovered() ? 235 : 170), 10.0f * scale);
-		drawList->AddRect(winMin, plateMax, Colors::Theme::borderSubtle, 10.0f * scale);
+		drawList->AddRectFilled(winMin, plateMax, IM_COL32(21, 23, 26, ImGui::IsWindowHovered() ? 235 : 170), EditorChrome::ShelfRounding * scale);
+		drawList->AddRect(winMin, plateMax, Colors::Theme::borderSubtle, EditorChrome::ShelfRounding * scale);
 		for (int idx = 0; idx < 6; idx++)
 		{
 			const int axis = order[idx];
