@@ -222,7 +222,7 @@ namespace Lux {
 					const float x = (cx + Next(random)) * ring.Cell, z = (cz + Next(random)) * ring.Cell;
 					const float distance = glm::length(glm::vec2(x - camera.x, z - camera.z));
 					float height = 0.0f;
-					if (distance > ring.Radius || std::abs(x) > half - 8.0f || std::abs(z) > half - 8.0f || !GetHeight(x, z, height) || IsUnderWater(x, z, height))
+					if (distance > ring.Radius || std::abs(x) > half - 8.0f || std::abs(z) > half - 8.0f || !GetHeight(x, z, height) || IsUnderWater(x, z, height) || IsRoad(x, z))
 						continue;
 					const float up = GetSampleNormal((int32_t)((x + half) / GetSpacing()), (int32_t)((z + half) / GetSpacing())).y;
 					// The low bits of the cell give each plant a name that stays while the camera moves.
@@ -267,6 +267,69 @@ namespace Lux {
 			if (up > 0.8f && at.y < 1900.0f && Next(random) < 0.75f)
 				add(id, Grass, at, 6.2831853f * Next(random), 0.7f + 0.8f * Next(random), 0.0f);
 		});
+	}
+
+	bool Terrain::IsRoad(float x, float z) const
+	{
+		if (!m_RoadSide)
+			return false;
+		const float toSample = float(m_RoadSide - 1) / m_Size;
+		const uint32_t i = std::min((uint32_t)std::max((x + 0.5f * m_Size) * toSample + 0.5f, 0.0f), m_RoadSide - 1);
+		const uint32_t j = std::min((uint32_t)std::max((z + 0.5f * m_Size) * toSample + 0.5f, 0.0f), m_RoadSide - 1);
+		return m_RoadAt[(size_t)j * m_RoadSide + i] != 0;
+	}
+
+	// A flat ribbon along each road, with a yellow line on the highways.
+	void Terrain::BuildRoadMeshes()
+	{
+		auto ribbon = [&](const std::vector<glm::vec3>& line, float width, float lift, const glm::vec3& colour)
+		{
+			std::vector<Vertex> vertices;
+			std::vector<Lux::Index> indices;
+			for (size_t i = 0; i < line.size(); i++)
+			{
+				const glm::vec3 along = glm::normalize(line[std::min(i + 1, line.size() - 1)] - line[i ? i - 1 : 0] + glm::vec3(1.0e-5f, 0.0f, 0.0f));
+				const glm::vec3 across = glm::normalize(glm::cross(along, glm::vec3(0.0f, 1.0f, 0.0f))) * (width * 0.5f);
+				// Several points across, so the ground cannot bulge through between the edges.
+				constexpr uint32_t points = 5;
+				for (uint32_t k = 0; k < points; k++)
+				{
+					const float side = -1.0f + 2.0f * float(k) / float(points - 1);
+					glm::vec3 p = line[i] + across * side;
+					float ground = p.y;
+					GetHeight(p.x, p.z, ground);
+					p.y = std::max(line[i].y - 0.3f, ground) + lift; // never under the ground, level across bridges
+					vertices.push_back({ p, { 0.0f, 1.0f, 0.0f }, along, across, { side, (float)i } });
+				}
+				for (uint32_t k = 0; i && k + 1 < points; k++)
+				{
+					const uint32_t v = (uint32_t)vertices.size() - 2 * points + k;
+					indices.push_back({ v, v + 1, v + points + 1 });
+					indices.push_back({ v, v + points + 1, v + points });
+				}
+			}
+			if (indices.empty())
+				return;
+			auto material = Ref<MaterialAsset>::Create(false);
+			material->SetAlbedoColor(colour);
+			material->SetRoughness(0.9f);
+			material->SetMetalness(0.0f);
+			AssetManager::AddMemoryOnlyAsset(material);
+			auto source = Ref<MeshSource>::Create(vertices, indices, glm::mat4(1.0f), false);
+			source->GetMaterials().push_back(material->Handle);
+			AssetManager::AddMemoryOnlyAsset(source);
+			auto mesh = Ref<StaticMesh>::Create(source->Handle, false);
+			AssetManager::AddMemoryOnlyAsset(mesh);
+			m_RoadMeshes.push_back(mesh->Handle);
+			m_RoadAssets.insert(m_RoadAssets.end(), { material->Handle, source->Handle, mesh->Handle });
+		};
+		for (size_t i = 0; i < m_Roads.size(); i++)
+		{
+			const bool highway = m_RoadWidths[i] > 10.0f;
+			ribbon(m_Roads[i], m_RoadWidths[i], 0.45f, highway ? glm::vec3(0.16f, 0.16f, 0.17f) : glm::vec3(0.45f, 0.34f, 0.22f));
+			if (highway)
+				ribbon(m_Roads[i], 0.35f, 0.5f, { 0.85f, 0.65f, 0.1f });
+		}
 	}
 
 	bool Terrain::IsUnderWater(float x, float z, float height) const

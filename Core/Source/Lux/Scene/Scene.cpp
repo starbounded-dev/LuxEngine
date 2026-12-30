@@ -3773,6 +3773,13 @@ namespace Lux {
 				inputs.StaticMeshHandle = chunks[chunk];
 				renderScene->SyncStaticMesh(chunkID, inputs);
 			}
+			// Roads draw with their own materials, not the ground's.
+			inputs.ComponentMaterialTable = nullptr;
+			for (size_t road = 0; road < terrain->GetRoadMeshes().size(); road++)
+			{
+				inputs.StaticMeshHandle = terrain->GetRoadMeshes()[road];
+				renderScene->SyncStaticMesh((uint64_t)id ^ (0xA24BAED4963EE407ull * (road + 1)), inputs);
+			}
 			// shortcut: plants follow the scene's camera, so the editor's free camera sees them only near it.
 			if (const Entity camera = const_cast<Scene*>(this)->GetPrimaryCameraEntity())
 				terrain->SyncPlants(*renderScene, inputs.WorldTransform, glm::vec3(GetWorldSpaceTransformMatrix(camera)[3]), (uint64_t)id, inputs.Visible);

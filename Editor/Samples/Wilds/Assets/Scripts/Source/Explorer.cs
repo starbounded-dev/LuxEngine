@@ -42,7 +42,14 @@ namespace Wilds
 			Texture(1, "rock_face_03", new Vector3(0.8f, 0.85f, 0.95f));
 			Texture(3, "snow_02", new Vector3(1.0f));
 			FillLakes();
-			m_Position = DryStart();
+			// Begin on a road, looking along it.
+			if (m_Ground.TryGetRoadPoint((uint)Seed, 0, 0.35f, out Vector3 road, out Vector3 along))
+			{
+				m_Position = road;
+				m_Yaw = Mathf.Atan2(-along.X, -along.Z);
+			}
+			else
+				m_Position = DryStart();
 		}
 
 		bool Flooded(float x, float height, float z)

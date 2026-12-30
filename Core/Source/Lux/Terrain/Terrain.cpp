@@ -5,6 +5,8 @@
 #include "Terrain.h"
 
 #include "WorldMap.h"
+#include "Lux/Asset/AssetManager.h"
+#include "Lux/Project/Project.h"
 
 #include "Lux/Asset/AssetReference.h"
 #include "Lux/Serialization/StreamReader.h"
@@ -438,6 +440,35 @@ namespace Lux {
 			m_LakeRects.push_back({ lake.MinX - half, lake.Level, lake.MinZ - half });
 			m_LakeRects.push_back({ lake.MaxX - half, lake.Level, lake.MaxZ - half });
 		}
+
+		m_RoadAt = map.RoadAt;
+		m_RoadSide = map.Resolution;
+		m_Roads.clear();
+		m_RoadWidths.clear();
+		for (const WorldRoad& road : map.Roads)
+		{
+			if (!realWater)
+			{
+				// A model shows its roads as pale lines in the ground.
+				const float toVertex = float(m_Resolution - 1) / map.Size;
+				for (const glm::vec3& point : road.Points)
+					m_Weights[Index((uint32_t)(point.x * toVertex + 0.5f), (uint32_t)(point.z * toVertex + 0.5f))] = glm::packUnorm4x8({ 0.0f, 0.0f, 0.0f, 1.0f });
+				continue;
+			}
+			const float half = 0.5f * m_Size;
+			std::vector<glm::vec3>& line = m_Roads.emplace_back();
+			for (const glm::vec3& point : road.Points)
+				line.push_back({ point.x - half, point.y * heightScale, point.z - half });
+			m_RoadWidths.push_back(road.Width);
+		}
+		// Old road meshes belong to the old world.
+		for (AssetHandle handle : m_RoadAssets)
+		{
+			if (Project::GetActive())
+				Project::GetAssetManager()->RemoveAsset(handle);
+		}
+		m_RoadAssets.clear();
+		m_RoadMeshes.clear();
 		m_LayersDirty = true;
 		MarkRect(GetFullRect(), true, true);
 	}

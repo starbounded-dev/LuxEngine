@@ -131,13 +131,16 @@ namespace Lux {
 		void UpdateRenderData();
 		void ReleaseRenderData();
 		const std::vector<AssetHandle>& GetChunkMeshes() const { return m_ChunkMeshes; }
+		const std::vector<AssetHandle>& GetRoadMeshes() const { return m_RoadMeshes; }
 		const Ref<MaterialTable>& GetMaterialTable() const { return m_MaterialTable; }
 
 	private:
 		size_t Index(int32_t x, int32_t z) const;
 		void BuildPlantMeshes();
+		void BuildRoadMeshes();
 		void PlacePlants(const glm::vec3& camera);
 		bool IsUnderWater(float x, float z, float height) const;
+		bool IsRoad(float x, float z) const;
 		void MarkRect(const TerrainRect& rect, bool heights, bool weights);
 		void BuildChunk(uint32_t chunkX, uint32_t chunkZ);
 
@@ -160,6 +163,11 @@ namespace Lux {
 		uint32_t m_PlantSeed = 0;
 		std::vector<glm::vec3> m_LakeRects; // pairs: (min x, surface, min z), (max x, surface, max z), local
 		std::vector<AssetHandle> m_PlantMeshes, m_PlantAssets; // memory only
+		std::vector<uint8_t> m_RoadAt; // the world map's, m_RoadSide samples per side
+		uint32_t m_RoadSide = 0;
+		std::vector<std::vector<glm::vec3>> m_Roads; // local centre lines
+		std::vector<float> m_RoadWidths;
+		std::vector<AssetHandle> m_RoadMeshes, m_RoadAssets; // memory only
 		std::vector<PlantInstance> m_Plants;
 		glm::vec3 m_PlantCentre{ 1.0e9f };
 

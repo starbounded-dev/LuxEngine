@@ -362,6 +362,7 @@ namespace Lux {
 				map.Water[i] = map.Heights[i];
 		}
 		FindLakes(map, spacing);
+		BuildWorldRoads(map);
 		return map;
 	}
 

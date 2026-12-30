@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <glm/glm.hpp>
+
 #include <cstdint>
 #include <vector>
 
@@ -13,6 +15,13 @@ namespace Lux {
 	{
 		float MinX = 0.0f, MinZ = 0.0f, MaxX = 0.0f, MaxZ = 0.0f, Level = 0.0f;
 		uint32_t Samples = 0;
+	};
+
+	// A road's centre line in metres from the map's corner, y the height of its surface.
+	struct WorldRoad
+	{
+		std::vector<glm::vec3> Points;
+		float Width = 6.0f; // highways are wider
 	};
 
 	// The coarse map of a whole generated world. Row-major, Resolution samples per side.
@@ -27,8 +36,14 @@ namespace Lux {
 		std::vector<WorldLake> Lakes;     // the largest first, at most MaxLakes
 		std::vector<uint8_t> LakeOf;      // 1 + index into Lakes, 0 elsewhere
 
+		std::vector<WorldRoad> Roads;
+		std::vector<uint8_t> RoadAt;      // 1 on and right beside a road
+
 		static constexpr uint32_t MaxLakes = 8; // the renderer's limit of water bodies
 	};
+
+	// Lays roads between level places and shapes the ground under them. GenerateWorldMap calls it.
+	void BuildWorldRoads(WorldMap& map);
 
 	// The same arguments give the same map on the same build. Resolution is at least 3.
 	WorldMap GenerateWorldMap(uint32_t seed, uint32_t resolution = 1281, float size = 10000.0f, uint32_t erosionSteps = 30);

@@ -91,6 +91,20 @@ namespace Lux
 			return found;
 		}
 
+		/// <summary>
+		/// A point a fraction (0 to 1) of the way along the seed's road, and the direction it runs there. The first
+		/// roads are highways. For a terrain at the origin. False past the last road.
+		/// </summary>
+		public bool TryGetRoadPoint(uint seed, uint road, float fraction, out Vector3 point, out Vector3 direction)
+		{
+			Vector3 p;
+			Vector3 d;
+			bool found = InternalCalls.TerrainComponent_GetRoadPoint(Entity.ID, seed, road, fraction, &p, &d);
+			point = p;
+			direction = d;
+			return found;
+		}
+
 		/// <summary>The height of the ground at a world position. The terrain may be moved, not turned or scaled.</summary>
 		public float GetHeight(float x, float z) => InternalCalls.TerrainComponent_GetHeight(Entity.ID, x, z);
 	}

@@ -905,6 +905,19 @@ namespace Lux {
 		return true;
 	}
 
+	// A point a `fraction` of the way along the seed's road `index`, and the way it runs there.
+	static Coral::Bool32 TerrainComponent_GetRoadPoint(uint64_t, uint32_t seed, uint32_t index, float fraction, glm::vec3* point, glm::vec3* direction)
+	{
+		const WorldMap& map = GeneratedWorld(seed);
+		if (index >= map.Roads.size() || map.Roads[index].Points.size() < 2)
+			return false;
+		const std::vector<glm::vec3>& line = map.Roads[index].Points;
+		const size_t i = (size_t)(std::clamp(fraction, 0.0f, 1.0f) * float(line.size() - 2));
+		*point = line[i] - glm::vec3(map.Size * 0.5f, 0.0f, map.Size * 0.5f);
+		*direction = glm::normalize(line[i + 1] - line[i] + glm::vec3(1.0e-5f, 0.0f, 0.0f));
+		return true;
+	}
+
 	static void TerrainComponent_Generate(uint64_t entityID, uint32_t seed, uint32_t resolution, float size, float heightScale, float terrace)
 	{
 		const WorldMap& map = GeneratedWorld(seed);
@@ -1797,6 +1810,7 @@ namespace Lux {
 		LUX_ADD_ENTITY_CALL(TerrainComponent_GetHeight);
 		LUX_ADD_ENTITY_CALL(TerrainComponent_SetLayer);
 		LUX_ADD_ENTITY_CALL(TerrainComponent_GetLake);
+		LUX_ADD_ENTITY_CALL(TerrainComponent_GetRoadPoint);
 
 		LUX_ADD_ENTITY_CALL(TagComponent_GetTag);
 		LUX_ADD_ENTITY_CALL(TagComponent_SetTag);

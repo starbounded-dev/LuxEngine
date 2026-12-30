@@ -29,6 +29,7 @@ namespace Lux {
 		std::vector<AssetHandle> owned = m_ChunkMeshes;
 		owned.insert(owned.end(), m_ChunkMeshSources.begin(), m_ChunkMeshSources.end());
 		owned.insert(owned.end(), m_PlantAssets.begin(), m_PlantAssets.end());
+		owned.insert(owned.end(), m_RoadAssets.begin(), m_RoadAssets.end());
 		if (m_Material)
 			owned.push_back(m_Material->Handle);
 		if (m_WeightTexture)
@@ -51,6 +52,10 @@ namespace Lux {
 		for (AssetHandle handle : m_PlantAssets)
 			RemoveMemoryAsset(handle);
 		m_PlantAssets.clear();
+		for (AssetHandle handle : m_RoadAssets)
+			RemoveMemoryAsset(handle);
+		m_RoadAssets.clear();
+		m_RoadMeshes.clear();
 		m_PlantMeshes.clear();
 		m_ChunkMeshes.clear();
 		m_ChunkMeshSources.clear();
@@ -114,6 +119,9 @@ namespace Lux {
 			m_Material->SetTerrainSurface(surface);
 			m_LayersDirty = false;
 		}
+
+		if (m_HasPlants && m_RoadMeshes.empty())
+			BuildRoadMeshes();
 
 		const uint32_t chunks = GetChunksPerSide();
 		if (m_ChunkMeshes.empty())
