@@ -2,6 +2,7 @@
 
 The **start screen** creates or opens a project, lists recent ones, opens a sample game (Coin Run,
 Pixel Hop or Sound Tour) and opens this manual. **Help → Splash Screen** brings it back.
+**Help → About Lux Studio** shows the version and build; **Copy details** puts them on the clipboard for a bug report.
 
 The editor is made of dockable panels. Use **View → Workspaces** or **Ctrl+1–9** to switch between
 **Layout**, **Shading**, **Audio**, **Scripting**, **Debugging** and your personal layouts, in menu order.

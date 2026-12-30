@@ -44,6 +44,7 @@ namespace Lux {
 		constexpr float k_ActionHeight = 48.0f;
 		constexpr float k_FieldHeight = 44.0f;
 		constexpr float k_RowHeight = 52.0f;
+		constexpr float k_SampleHeight = 36.0f;
 		constexpr float k_RowGap = 6.0f;
 		constexpr float k_TileSize = 34.0f;
 		constexpr float k_FooterHeight = 48.0f;
@@ -188,6 +189,25 @@ namespace Lux {
 			const float clear = S(k_MarkClearSpace);
 			const ImVec2 markMin(bannerMax.x - S(markInset) - size, bannerMin.y + S(markInset));
 			drawList->AddRectFilled(ImVec2(markMin.x - clear, markMin.y - clear), ImVec2(markMin.x + size + clear, markMin.y + size + clear), Colors::Brand::ground);
+			// The light cell lights the banner: faint discs that add up towards the mark.
+			const ImVec2 light(markMin.x + size * 0.72f, markMin.y + size * 0.28f);
+			const float corner = S(k_Rounding);
+			const ImVec2 centre(bannerMax.x - corner, bannerMin.y + corner);
+			for (int i = 1; i <= 24; i++)
+			{
+				const float radius = S(12.0f * static_cast<float>(i));
+				for (int step = 0; step < 64; step++)
+				{
+					const float angle = IM_PI * 2.0f * static_cast<float>(step) / 64.0f;
+					ImVec2 point(std::min(light.x + std::cos(angle) * radius, bannerMax.x), std::max(light.y + std::sin(angle) * radius, bannerMin.y));
+					// Keep the glow inside the card's rounded top corner.
+					const float dx = point.x - centre.x, dy = point.y - centre.y;
+					if (const float length = std::sqrt(dx * dx + dy * dy); dx > 0.0f && dy < 0.0f && length > corner)
+						point = ImVec2(centre.x + dx * corner / length, centre.y + dy * corner / length);
+					drawList->PathLineTo(point);
+				}
+				drawList->PathFillConvex(WithAlpha(Theme::accent, 0.011f));
+			}
 			ImGuiEx::Draw::LuxMark(drawList, markMin, size, Colors::Brand::ink, Colors::Brand::lux);
 		}
 
@@ -400,6 +420,73 @@ namespace Lux {
 		ImGui::End();
 	}
 
+	void DrawAboutCard(bool& open, const std::function<void()>& openManual)
+	{
+		constexpr float width = 520.0f;
+		constexpr float bannerHeight = 150.0f;
+		s_UiScale = ImGui::GetStyle()._MainScale;
+
+		const char* popup = "About " LUX_EDITOR_NAME;
+		if (open && !ImGui::IsPopupOpen(popup))
+			ImGui::OpenPopup(popup);
+		ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+		ImGui::SetNextWindowSize(ImVec2(S(width), 0.0f));
+
+		ImGuiEx::ScopedStyle rounding(ImGuiStyleVar_WindowRounding, S(k_Rounding));
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+		const bool visible = ImGui::BeginPopupModal(popup, nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove
+			| ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize);
+		ImGui::PopStyleVar();
+		if (!visible)
+			return;
+
+		ImGuiEx::ScopedStyle spacing(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
+		ImDrawList* drawList = ImGui::GetWindowDrawList();
+		const ImVec2 origin = ImGui::GetCursorScreenPos();
+		const ImVec2 bannerMax(origin.x + S(width), origin.y + S(bannerHeight));
+		drawList->AddRectFilled(origin, bannerMax, Colors::Brand::ground, S(k_Rounding), ImDrawFlags_RoundCornersTop);
+		drawList->PushClipRect(origin, bannerMax, true);
+		DrawBannerArt(drawList, origin, bannerMax, 300.0f, k_BannerMarkSize, k_BannerMarkInset);
+		DrawTextOnGround(drawList, "Display", 40.0f, ImVec2(origin.x + S(k_PadX), origin.y + S(50.0f)), Colors::Brand::ink, LUX_EDITOR_NAME);
+		DrawTextOnGround(drawList, "Small", k_SubtitleSize, ImVec2(origin.x + S(k_PadX), origin.y + S(104.0f)), Colors::Brand::inkMuted, "Built on LuxEngine");
+		drawList->PopClipRect();
+		drawList->AddRectFilled(ImVec2(origin.x, bannerMax.y - S(k_StripeHeight)), bannerMax, Colors::Brand::line);
+
+		const std::pair<const char*, const char*> facts[] = { { "Version", LUX_VERSION_DISPLAY },
+			{ "Configuration", LUX_BUILD_CONFIG_NAME }, { "Platform", LUX_BUILD_PLATFORM_NAME } };
+		float y = bannerMax.y + S(20.0f);
+		for (const auto& [label, value] : facts)
+		{
+			DrawText(drawList, "Small", k_NoteSize, ImVec2(origin.x + S(k_PadX), y), Theme::textCaption, label);
+			DrawText(drawList, "Mono", k_NoteSize, ImVec2(origin.x + S(k_PadX + 130.0f), y), Theme::textBrighter, value);
+			y += S(26.0f);
+		}
+		DrawText(drawList, "Small", k_SmallSize, ImVec2(origin.x + S(k_PadX), y + S(10.0f)), Theme::textCaption,
+			"Inspired by Hazel architecture and editor workflows.");
+
+		const float buttonsY = y - origin.y + S(46.0f);
+		const float buttonWidth = (width - 2.0f * k_PadX - 2.0f * 10.0f) / 3.0f;
+		ImGui::SetCursorPos(ImVec2(S(k_PadX), buttonsY));
+		if (ActionButton("##about_manual", LUX_ICON_BOOK, "Manual", nullptr, S(buttonWidth, k_SampleHeight), ButtonKind::Secondary, true) && openManual)
+		{
+			openManual();
+			open = false;
+		}
+		ImGui::SameLine(0.0f, S(10.0f));
+		if (ActionButton("##about_copy", LUX_ICON_CLIPBOARD, "Copy details", nullptr, S(buttonWidth, k_SampleHeight), ButtonKind::Secondary, true))
+			ImGui::SetClipboardText(std::format("{} {} ({}, {})", LUX_EDITOR_NAME, LUX_VERSION_DISPLAY, LUX_BUILD_CONFIG_NAME, LUX_BUILD_PLATFORM_NAME).c_str());
+		ImGui::SameLine(0.0f, S(10.0f));
+		if (ActionButton("##about_close", nullptr, "Close", nullptr, S(buttonWidth, k_SampleHeight), ButtonKind::Primary, true)
+			|| ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+			open = false;
+		ImGui::SetCursorPos(ImVec2(0.0f, buttonsY + S(k_SampleHeight)));
+		ImGui::Dummy(S(width, k_BodyBottomPad));
+
+		if (!open)
+			ImGui::CloseCurrentPopup();
+		ImGui::EndPopup();
+	}
+
 	void SplashScreen::DrawHome(bool projectOpen)
 	{
 		const std::vector<RecentProject> recentProjects = m_Callbacks.GetRecentProjects ? m_Callbacks.GetRecentProjects() : std::vector<RecentProject>{};
@@ -473,7 +560,10 @@ namespace Lux {
 					ImGui::Dummy(S(k_LeftColumnWidth, 24.0f));
 					captionDrawn = true;
 				}
-				if (ImGui::Selectable(sample, false, 0, ImVec2(S(k_LeftColumnWidth), 0.0f)))
+				else
+					ImGui::Dummy(S(0.0f, 6.0f));
+				const std::string id = std::string("##splash_sample_") + sample;
+				if (ActionButton(id.c_str(), LUX_ICON_GAMEPAD, sample, nullptr, S(k_LeftColumnWidth, k_SampleHeight), ButtonKind::Secondary, false))
 					pendingSample = std::filesystem::absolute(project);
 			}
 			if (!pendingSample.empty() && m_Callbacks.OpenProject)
@@ -581,8 +671,9 @@ namespace Lux {
 				ImGui::EndPopup();
 			}
 
-			if (hovered && exists)
-				drawList->AddRectFilled(min, max, Theme::backgroundHover, S(k_ControlRounding));
+			// Every project is its own card.
+			drawList->AddRectFilled(min, max, hovered && exists ? Theme::backgroundHover : Theme::background, S(k_ControlRounding));
+			drawList->AddRect(min, max, hovered && exists ? Theme::muted : Theme::borderSubtle, S(k_ControlRounding));
 
 			// Project tile: the mark in accent for the most recent project, muted for the rest.
 			const ImVec2 tileMin(min.x + S(12.0f), min.y + S((k_RowHeight - k_TileSize) * 0.5f));

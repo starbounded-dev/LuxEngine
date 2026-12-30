@@ -1962,29 +1962,7 @@ namespace Lux {
 
 	void EditorLayer::UI_AboutPopup()
 	{
-		if (m_ShowAboutPopup)
-			ImGui::OpenPopup("About " LUX_EDITOR_NAME);
-
-		ImGuiViewport* mainViewport = ImGui::GetMainViewport();
-		ImGui::SetNextWindowPos(mainViewport->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-
-		if (ImGui::BeginPopupModal("About " LUX_EDITOR_NAME, &m_ShowAboutPopup, ImGuiWindowFlags_AlwaysAutoResize))
-		{
-			ImGui::TextUnformatted(LUX_EDITOR_NAME " " LUX_VERSION_DISPLAY);
-			ImGui::TextDisabled("Built on LuxEngine");
-			ImGui::Separator();
-			ImGui::Text("Configuration: %s", Application::GetConfigurationName());
-			ImGui::Text("Platform: %s", Application::GetPlatformName());
-			ImGui::TextWrapped("Credits: Inspired by Hazel architecture and editor workflows.");
-
-			if (ImGui::Button("Close"))
-			{
-				m_ShowAboutPopup = false;
-				ImGui::CloseCurrentPopup();
-			}
-
-			ImGui::EndPopup();
-		}
+		DrawAboutCard(m_ShowAboutPopup, [this] { OpenHelpTopic(HelpPanel::HomeTopic); });
 	}
 
 #if LUX_ENABLE_PROFILING

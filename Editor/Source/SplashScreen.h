@@ -12,6 +12,9 @@
 
 namespace Lux {
 
+	// The Help > About card. Call every frame; it shows while `open` and clears it when dismissed.
+	void DrawAboutCard(bool& open, const std::function<void()>& openManual);
+
 	// Blender-style splash: a centered card over the (dimmed) editor with a banner, New/Open on the
 	// left and recent projects on the right, plus the startup preferences in a footer. It shows at
 	// startup (UserPreferences::ShowSplashScreen) and from Help → Splash Screen; clicking outside it
