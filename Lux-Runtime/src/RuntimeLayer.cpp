@@ -405,13 +405,12 @@ namespace Lux
 		if (m_ShowCloudPanel)
 		{
 			ImGui::SetNextWindowPos(ImVec2(20.0f, 20.0f), ImGuiCond_FirstUseEver);
-			ImGui::SetNextWindowSize(ImVec2(420.0f, 640.0f), ImGuiCond_FirstUseEver);
-			if (ImGui::Begin("Clouds (F6)", &m_ShowCloudPanel) && ImGui::BeginTabBar("##cloud_tabs"))
-			{
-				DrawCloudEditorTabs(m_RuntimeScene.Raw(), *m_SceneRenderer, *m_SceneRenderer, m_CloudPanelState);
-				ImGui::EndTabBar();
-			}
+			ImGui::SetNextWindowSize(ImVec2(430.0f, 640.0f), ImGuiCond_FirstUseEver);
+			CloudEditorUI::PushPanelStyle();
+			if (ImGui::Begin("Clouds (F6)", &m_ShowCloudPanel))
+				DrawCloudEditor(m_RuntimeScene.Raw(), *m_SceneRenderer, *m_SceneRenderer, m_CloudPanelState);
 			ImGui::End();
+			CloudEditorUI::PopPanelStyle();
 		}
 		if (m_ShowCloudPanel == wasOpen)
 			return;

@@ -297,7 +297,7 @@ black when there is nothing). Deferred lighting swaps the clear sky along the re
 `RTReflections` and `RTGITrace` see it through `Environment()` (`LUX_CLOUD_SKY_MAP`, never the path tracer).
 Transparent surfaces, ReSTIR GI and radiance cascades still see the clear sky.
 `Lux/Editor/CloudEditorUI.h` is the cloud panel, shared by the editor ("Clouds") and the F6 overlay in Play and in
-Debug/Release players (Dist has no ImGui). Its "Shader Data" tab writes `CloudRenderSettings::Raw`, which
+Debug/Release players (Dist has no ImGui). Its "Shaders" tab writes `CloudRenderSettings::Raw`, which
 `CloudRenderer::Update` lays over the packed buffers; never saved.
 The path tracer is the reference: with a cloud it switches to `PathTraceClouds.glsl` (`LUX_CLOUDS`, delta tracking in
 `PathTraceCloudTracking.glslh`, ratio-tracked shadows, its own scatter limit in `Medium.w`) and turns off Fast mode, Ray
