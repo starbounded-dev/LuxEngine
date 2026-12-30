@@ -19,10 +19,11 @@ namespace Lux {
 		SceneRendererPanel() = default;
 		virtual ~SceneRendererPanel() = default;
 
+		void EndLightingComparison();
 		void SetContext(const Ref<SceneRenderer>& context);
 		// The scene owns the post-processing settings (exposure model, grading, tonemap)
 		// now that the per-volume system is gone, so the panel needs it to edit them.
-		virtual void SetSceneContext(const Ref<Scene>& context) override { m_Scene = context; }
+		virtual void SetSceneContext(const Ref<Scene>& context) override { if (m_Scene != context) EndLightingComparison(); m_Scene = context; }
 		void SetDebugViewCallbacks(std::function<void()> onResetDebugViews, std::function<void()> onDebugViewsChanged);
 		void SetDebugViewsRuntimeSuspended(bool suspended);
 		virtual void OnImGuiRender(bool& isOpen) override;
@@ -42,6 +43,11 @@ namespace Lux {
 		void ApplyProjectSettingsToContext();
 		void SyncProjectSettingsFromContext();
 		bool SaveProjectRendererSettings();
+
+		struct LightingPreview
+		{
+			bool Active = false, RTGI = false, Lightmaps = false, RealtimeGI = false;
+		} m_LightingPreview;
 
 		Ref<SceneRenderer> m_Context;
 		Ref<Scene> m_Scene;

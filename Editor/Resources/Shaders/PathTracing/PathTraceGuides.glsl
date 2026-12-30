@@ -22,16 +22,19 @@ layout(rgba16f, set = 1, binding = 225) uniform writeonly image2D o_PTFReflectan
 
 layout(push_constant) uniform PathTraceGuidesPush
 {
-	uvec4 Glass; // x: 1 = the scene has refractive glass
+	uvec4 Params; // x: glass, y: trace stride and phase from Counts.w, zero for a full refresh
 } u_Push;
 
 void main()
 {
-	const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+	const uint grid = u_Push.Params.y;
+	const uint stride = max(bitfieldExtract(grid, 8, 4), 1u);
+	const uvec2 phase = uvec2(bitfieldExtract(grid, 12, 4), bitfieldExtract(grid, 16, 4));
+	const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy * stride + phase);
 	const ivec2 size = imageSize(o_PTFLight);
 	if (any(greaterThanEqual(pixel, size)))
 		return;
-	const PTFSurface s = PTFReadSurface(pixel, size, u_Push.Glass.x != 0u);
+	const PTFSurface s = PTFReadSurface(pixel, size, u_Push.Params.x != 0u);
 	const vec4 accumulated = texelFetch(u_PTFAccumulated, pixel, 0);
 	imageStore(o_PTFLight, pixel, min(vec4(accumulated.rgb / s.Reflectance, accumulated.a), vec4(65504.0)));
 	imageStore(o_PTFGuide, pixel, vec4(s.Normal, s.Depth));

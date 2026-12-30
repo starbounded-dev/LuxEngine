@@ -179,10 +179,28 @@ namespace Lux {
 
 	}
 
+	void SceneRendererPanel::EndLightingComparison()
+	{
+		if (!m_Context)
+			return;
+		auto& options = m_Context->GetOptions();
+		options.PathTracerDiffHeatmap = false;
+		if (m_LightingPreview.Active)
+		{
+			options.EnableRTGI = m_LightingPreview.RTGI;
+			options.EnableLightmaps = m_LightingPreview.Lightmaps;
+			options.EnableRealtimeGI = m_LightingPreview.RealtimeGI;
+			m_LightingPreview = {};
+		}
+	}
+
 	void SceneRendererPanel::SetContext(const Ref<SceneRenderer>& context)
 	{
 		if (m_Context != context)
+		{
+			EndLightingComparison();
 			m_LastRTTimings.fill(0.0f);
+		}
 		m_Context = context;
 		ApplyProjectSettingsToContext();
 	}
@@ -754,6 +772,14 @@ namespace Lux {
 				// What this card changes is saved into the scene at its end, except by the Diff buttons (debug setups).
 				const SceneRayTracingSettings rayTracingBefore = options;
 				bool diffSetup = false;
+				const auto beginComparison = [&]()
+				{
+					EndLightingComparison();
+					m_LightingPreview = { true, options.EnableRTGI, options.EnableLightmaps, options.EnableRealtimeGI };
+					options.EnablePathTracer = true;
+					options.PathTracerDiffHeatmap = true;
+					diffSetup = true;
+				};
 				ImGuiEx::BeginPropertyGrid(2, ImGui::GetFontSize() * 14.0f, ImGui::GetFontSize() * 28.0f);
 				if (const uint32_t compiling = RHIDevice::WarmingPipelineCount(); compiling > 0)
 				{
@@ -765,6 +791,11 @@ namespace Lux {
 				auto* pathTracing = m_Scene ? &m_Scene->GetPathTracingSettings() : nullptr;
 				if (toggle("Enable Path Tracer", options.EnablePathTracer, "Trace camera rays and light bounces. Turn off to preview raster lighting, probes and baked lightmaps."))
 				{
+					if (!options.EnablePathTracer)
+					{
+						diffSetup = m_LightingPreview.Active;
+						EndLightingComparison();
+					}
 					options.PathTracerResetCounter++;
 					if (pathTracing)
 					{
@@ -799,7 +830,11 @@ namespace Lux {
 					}
 				}
 				toggle("Uniform Environment (furnace test)", options.PathTracerUniformEnvironment, "Testing aid: lights the scene with a plain white sky to check that materials neither gain nor lose energy.");
-				toggle("Diff vs Raster (heat map)", options.PathTracerDiffHeatmap, "Colours each pixel by how much the normal renderer differs from the path tracer.");
+				if (toggle("Diff vs Raster (heat map)", options.PathTracerDiffHeatmap, "Colours each pixel by how much the normal renderer differs from the path tracer.") && !options.PathTracerDiffHeatmap)
+				{
+					diffSetup = m_LightingPreview.Active;
+					EndLightingComparison();
+				}
 				if (match("Diff Scale"))
 					ImGuiEx::Property("Diff Scale", options.PathTracerDiffScale, 0.01f, 0.01f, 1.0f, "Error shown as the hottest colour of the diff heat map.");
 				if (match("Diff Peak (HDR)"))
@@ -827,6 +862,9 @@ namespace Lux {
 				toggle("Pause Accumulation", options.PathTracerPaused, "Freezes the image as it is.");
 				ImGui::EndDisabled();
 				toggle("Fast Path Tracing", options.PathTracerFast, "Trace one pixel in each 4 by 4 block per frame and reconstruct the rest from geometry and previous frames. Dark areas take time to settle.");
+				ImGui::BeginDisabled(!options.PathTracerFast);
+				toggle("Faster Noise Filter", options.PathTracerFasterFilter, "Fast Path Tracing only. Cleans up the picture by reading half as many pixels: quicker, with a little more noise until a view settles.");
+				ImGui::EndDisabled();
 				if (match("DLSS Ray Reconstruction"))
 				{
 					ImGui::BeginDisabled(!SceneRenderer::HasRayReconstruction());
@@ -1032,9 +1070,7 @@ namespace Lux {
 				ImGuiEx::EndPropertyGrid();
 				if (match("Diff RTGI") && ImGui::Button("Diff RTGI", ImVec2(-FLT_MIN, 0.0f)) && m_Context)
 				{
-					options.EnablePathTracer = true;
-					options.PathTracerDiffHeatmap = true;
-					diffSetup = true;
+					beginComparison();
 					options.EnableRTGI = true;
 					options.EnableLightmaps = false;
 					options.EnableRealtimeGI = false;
@@ -1054,9 +1090,7 @@ namespace Lux {
 				ImGuiEx::EndPropertyGrid();
 				if (match("Diff Realtime GI") && ImGui::Button("Diff Realtime GI", ImVec2(-FLT_MIN, 0.0f)) && m_Context)
 				{
-					options.EnablePathTracer = true;
-					options.PathTracerDiffHeatmap = true;
-					diffSetup = true;
+					beginComparison();
 					options.EnableRealtimeGI = true;
 					options.EnableLightmaps = false;
 				}
@@ -1064,7 +1098,7 @@ namespace Lux {
 				ImGui::Separator();
 				ImGui::TextWrapped("Lightmaps");
 				ImGuiEx::BeginPropertyGrid(2, ImGui::GetFontSize() * 14.0f, ImGui::GetFontSize() * 28.0f);
-				toggle("Use Lightmaps", options.EnableLightmaps, "Apply baked indirect light to matching surfaces in raster mode. Turn off Enable Path Tracer to see it.");
+				toggle("Use Lightmaps", options.EnableLightmaps, "Use baked diffuse light in raster mode. Fast Path Tracing can reuse it where the live lighting agrees. Full Path Tracing stays independent.");
 				const bool baking = m_Context && m_Context->IsLightmapBaking();
 				struct BakeQuality { uint32_t Samples; float TexelsPerMetre; };
 				constexpr BakeQuality bakeQualities[] = { { 64, 8.0f }, { 128, 16.0f }, { 512, 24.0f }, { 1024, 32.0f } };
@@ -1095,9 +1129,10 @@ namespace Lux {
 				if (!baking && m_Context && m_Context->HasLightmap() && match("Use Lightmaps") &&
 					(!options.EnableLightmaps || options.EnablePathTracer) && ImGui::Button("Preview Baked Lighting", ImVec2(-FLT_MIN, 0.0f)))
 				{
+					diffSetup = m_LightingPreview.Active;
+					EndLightingComparison();
 					options.EnableLightmaps = true;
 					options.EnablePathTracer = false;
-					options.PathTracerDiffHeatmap = false;
 					++options.PathTracerResetCounter;
 					if (pathTracing && pathTracing->Enabled)
 					{
@@ -1108,8 +1143,7 @@ namespace Lux {
 				if (match("Diff Lightmap") && ImGui::Button("Diff Lightmap", ImVec2(-FLT_MIN, 0.0f)) && m_Context)
 				{
 					// The raster frame with the lightmap against the path-traced reference.
-					options.EnablePathTracer = true;
-					options.PathTracerDiffHeatmap = true;
+					beginComparison();
 					options.EnableLightmaps = true;
 				}
 				if (m_Scene && !diffSetup)

@@ -53,8 +53,10 @@ namespace Lux {
 		uint64_t ReconstructionFrame = 0;
 		bool TracePipelineAvailable = true;
 		std::atomic<bool> ReconstructionActive{ false };
+		std::atomic<bool> ReprojectedHistory{ false }; // current mean lives in PathTraceFast::Accum
 		std::atomic<bool> Presented{ false };        // the last frame showed a path-traced image
 		std::atomic<uint32_t> FramesPerSample{ 1 };  // Frame counts dispatches; the fast mode takes several to sample every pixel once
+		uint32_t GridAge = 0;                        // consecutive stationary baked phases, render thread only
 		uint32_t Sequence = 0;                       // fast mode: never restarts, so a moving camera keeps getting new random numbers
 		glm::mat4 ViewProjection{ 1.0f };            // camera of the guides kept by the last resolve
 	};
@@ -155,6 +157,8 @@ namespace Lux {
 	{
 		if (!m_Options.EnablePathTracer || GetPathTraceSampleCount() == 0 || IsUsingRayReconstruction())
 			return nullptr;
+		if (m_PathTraceState->ReprojectedHistory.load(std::memory_order_acquire) && m_PathTraceFast)
+			return m_PathTraceFast.As<PathTraceFast>()->Accum;
 		return m_PathTraceAccumImage;
 	}
 
@@ -690,8 +694,7 @@ namespace Lux {
 			pass->SetInput("u_PTFMetalRough", GetGeometryMetalRoughOutput());
 		};
 		setGuides(fast->Reproject);
-		for (auto& pass : fast->Resolve)
-			setGuides(pass);
+		setGuides(fast->Guides);
 		return fast;
 	}
 
@@ -879,8 +882,10 @@ namespace Lux {
 			if (m_PathTraceDiffImage)
 				m_PathTraceDiffImage->Resize(m_ViewportWidth, m_ViewportHeight);
 		}
-		const uint32_t momentsWidth = trackVariance ? m_ViewportWidth : 1u;
-		const uint32_t momentsHeight = trackVariance ? m_ViewportHeight : 1u;
+		// Fast sampling and the full-resolution variance estimator are mutually exclusive.
+		const bool tileHistory = m_Options.PathTracerFast && m_Options.PathTracerRadianceCache && m_Lightmap && m_Options.EnableLightmaps;
+		const uint32_t momentsWidth = trackVariance ? m_ViewportWidth : (tileHistory ? (m_ViewportWidth + 3u) / 4u : 1u);
+		const uint32_t momentsHeight = trackVariance ? m_ViewportHeight : (tileHistory ? (m_ViewportHeight + 3u) / 4u : 1u);
 		if (m_PathTraceMomentsImage->GetWidth() != momentsWidth || m_PathTraceMomentsImage->GetHeight() != momentsHeight)
 			m_PathTraceMomentsImage->Resize(momentsWidth, momentsHeight);
 
@@ -955,6 +960,7 @@ namespace Lux {
 			&& adaptiveThreshold == 0.0f && projection[3][3] != 1.0f;
 		const bool glass = m_Options.PathTracerGlass && instanceSnapshot->HasGlass();
 		const bool radianceCache = m_Options.PathTracerRadianceCache;
+		const uint32_t fasterFilter = m_Options.PathTracerFasterFilter ? 1u : 0u;
 		auto fast = wantsFast ? EnsurePathTraceFast() : Ref<PathTraceFast>{};
 		if (fast)
 		{
@@ -1007,6 +1013,17 @@ namespace Lux {
 		Ref<ComputePass> restirPasses[2] = { restirDI ? m_ReSTIRDIPasses[0] : nullptr, restirDI ? m_ReSTIRDIPasses[1] : nullptr };
 		const Ref<Texture2D> defaultDirect = Renderer::GetBlackTexture();
 		const Ref<Image2D> restirDirect = restirDI ? m_ReSTIRDirect : nullptr;
+		// Only when the tracer covers deferred lighting does scene colour still hold
+		// the G-buffer emission and baked diffuse term. Never feed a lit frame back.
+		const bool bakedDiffuse = fast && radianceCache && sceneColor && m_Lightmap && m_Options.EnableLightmaps
+			&& !m_Options.EnableRealtimeGI && !restirDI && !uniformEnvironment && !IsLightmapBaking()
+			&& m_LightmapRectState == LightmapRectState::Uploaded && !m_LightmapRectItems.empty()
+			&& m_DebugViewMode == DebugViewMode::Final && !m_FrameEnvironment.PostProcess.HeightFog.Enabled
+			&& !m_Options.EnableRTGI && !m_Options.EnableRTReflections && !m_Options.EnableRTCaustics
+			&& GetMeshPass(MeshPassType::Transparent).DrawList.empty();
+		const bool readBake = bakedDiffuse && PathTracerCoversRaster();
+		if (bakedDiffuse)
+			signatureHasher.AddValue(m_Lightmap.Raw());
 		if (wavefront)
 			PreparePathTraceEnvironment(wavefront);
 		if (restirDI)
@@ -1034,6 +1051,12 @@ namespace Lux {
 			signatureHasher.AddValue(ser);
 			signatureHasher.AddValue(reconstruct);
 			signatureHasher.AddValue(static_cast<bool>(fast));
+			if (fast)
+			{
+				signatureHasher.AddValue(glass);
+				signatureHasher.AddValue(fasterFilter);
+				signatureHasher.AddValue(radianceCache);
+			}
 			if (!fast)
 				signatureHasher.AddValue(view);
 			const uint64_t dispatchSignature = signatureHasher.Get();
@@ -1044,6 +1067,8 @@ namespace Lux {
 			const glm::mat4 viewProjection = projection * view;
 			const bool restart = state->Signature != dispatchSignature || resetRequested;
 			const bool moved = fast && (restart || sceneChanged || state->ViewProjection != viewProjection);
+			if (moved || !readBake || paused)
+				state->GridAge = 0;
 			if (sceneChanged || moved || restart)
 			{
 				state->Frame = 0;
@@ -1170,6 +1195,9 @@ namespace Lux {
 					state->ReSTIRParity ^= 1u;
 				}
 
+				// Alternate the two HDR histories on motion. Trace and filter directly in the
+				// new history, avoiding a full RGBA32F copy after every reprojection.
+				bool alternate = fast && state->ReprojectedHistory.load(std::memory_order_relaxed);
 				glm::uvec2 traced(width, height);
 				uint32_t advance = 1;
 				if (fast)
@@ -1182,9 +1210,11 @@ namespace Lux {
 						reproject.Params.y = glass ? 1.0f : 0.0f;
 						reproject.Params.x = restart ? 0.0f : sceneChanged ? 4.0f : PathTraceFast::CarriedSamples;
 						Renderer::RT_BeginGPUPerfMarker(cb, "RTPathTraceReproject");
+						fast->Reproject->SetInput("u_PTFPrevAccum", alternate ? fast->Accum : accum);
+						fast->Reproject->SetInput("o_PTFAccum", alternate ? accum : fast->Accum);
 						fast->Reproject->Prepare();
 						Renderer::RT_DispatchCompute(*cb, *fast->Reproject, glm::uvec3((width + 7u) / 8u, (height + 7u) / 8u, 1u), Buffer(&reproject, sizeof(reproject)));
-						Renderer::RT_CopyImage(cb, fast->Accum, accum);
+						alternate = !alternate;
 						Renderer::RT_EndGPUPerfMarker(cb);
 						state->ViewProjection = viewProjection;
 					}
@@ -1196,6 +1226,8 @@ namespace Lux {
 						fast->CacheSweep->Prepare();
 						Renderer::RT_DispatchCompute(*cb, *fast->CacheSweep, glm::uvec3(slice / 256u * (everything ? PathTraceFast::CacheSlices : 1u), 1u, 1u), Buffer(&sweep, sizeof(sweep)));
 						push.Medium.w = radianceCache ? static_cast<float>(PathTraceFast::CacheBits) : 0.0f;
+						if (readBake && !restart && !sceneChanged)
+							push.Counts.w |= 1u << 20u;
 					}
 					// Never 0: the accumulation was cleared above, and most pixels do not trace in the first frame.
 					push.SizeFrameBounces.z = ++state->Sequence;
@@ -1203,12 +1235,20 @@ namespace Lux {
 						advance = state->FramesPerSample; // one step is one whole sample
 					else
 					{
+						// Bits 21..31 count stationary phases. The first sweep initializes every tile.
+						if (!moved && (push.Counts.w & (1u << 20u)) != 0u)
+							push.Counts.w |= (++state->GridAge & 2047u) << 21u;
+						else
+							state->GridAge = 0;
 						const glm::uvec2 offset = k_FastOffsets[state->Sequence % std::size(k_FastOffsets)];
 						push.Counts.w |= PathTraceFast::Stride << 8u | offset.x << 12u | offset.y << 16u;
 						traced = (traced + PathTraceFast::Stride - 1u) / PathTraceFast::Stride;
 					}
 				}
 
+				const Ref<Image2D>& history = alternate ? fast->Accum : accum;
+				if (!wavefront && !ser)
+					pass->SetInput("o_PathTraceAccum", history);
 				Renderer::RT_BeginGPUPerfMarker(cb, "RTPathTrace");
 				if (wavefront)
 				{
@@ -1235,7 +1275,9 @@ namespace Lux {
 				else
 				{
 					cb->RT_BeginMarker(ser ? "PathTraceSER" : "PathTrace");
-					if (restirDirect)
+					if ((push.Counts.w & (1u << 20u)) != 0u)
+						activeTrace->SetInput("u_ReSTIRDirect", sceneColor);
+					else if (restirDirect)
 						activeTrace->SetInput("u_ReSTIRDirect", restirDirect);
 					else
 						activeTrace->SetInput("u_ReSTIRDirect", defaultDirect);
@@ -1247,17 +1289,24 @@ namespace Lux {
 					cb->RT_EndMarker();
 				}
 				Renderer::RT_EndGPUPerfMarker(cb);
+				state->ReprojectedHistory.store(alternate, std::memory_order_release);
 				state->Frame += advance;
 
 				if (fast)
 				{
 					Renderer::RT_BeginGPUPerfMarker(cb, "RTPathTraceResolve");
-					const glm::uvec4 guides(glass, 0u, 0u, 0u);
+					// Reprojection or a full step changes every pixel. Otherwise only the current
+					// phase of each block changed, so the other guides and light values stay valid.
+					const bool incremental = !moved && !paused && accumulated != 0u;
+					const glm::uvec2 guideSize = incremental ? traced : glm::uvec2(width, height);
+					const uint32_t grid = incremental ? push.Counts.w & 0x000fff00u : 0u;
+					const glm::uvec4 guides(glass, grid, 0u, 0u);
+					fast->Guides->SetInput("u_PTFAccumulated", history);
 					fast->Guides->Prepare();
-					Renderer::RT_DispatchCompute(*cb, *fast->Guides, glm::uvec3((width + 7u) / 8u, (height + 7u) / 8u, 1u), Buffer(&guides, sizeof(guides)));
+					Renderer::RT_DispatchCompute(*cb, *fast->Guides, glm::uvec3((guideSize.x + 7u) / 8u, (guideSize.y + 7u) / 8u, 1u), Buffer(&guides, sizeof(guides)));
 					for (uint32_t i = 0; i < PathTraceFast::Iterations; i++)
 					{
-						const glm::uvec4 resolve(PathTraceFast::Steps[i], i == 0u, i + 1u == PathTraceFast::Iterations, 0u);
+						const glm::uvec4 resolve(PathTraceFast::Steps[i], i == 0u, i + 1u == PathTraceFast::Iterations, fasterFilter | grid);
 						fast->Resolve[i]->Prepare();
 						Renderer::RT_DispatchCompute(*cb, *fast->Resolve[i], glm::uvec3((width + 7u) / 8u, (height + 7u) / 8u, 1u), Buffer(&resolve, sizeof(resolve)));
 					}
