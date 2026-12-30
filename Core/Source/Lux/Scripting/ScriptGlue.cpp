@@ -904,6 +904,24 @@ namespace Lux {
 		terrain->ImportWorldMap(s_Map, heightScale, terrace);
 	}
 
+	// Textures one ground layer from project files (paths under Assets). False when the albedo is not there.
+	static Coral::Bool32 TerrainComponent_SetLayer(uint64_t entityID, uint32_t index, Coral::String albedo, Coral::String normal, float tileSize, glm::vec3* tint)
+	{
+		const AssetHandle handle = GetEntity(entityID).GetComponent<TerrainComponent>().Terrain;
+		Ref<Terrain> terrain = handle && AssetManager::IsMemoryAsset(handle) ? AssetManager::GetMemoryAsset(handle).As<Terrain>() : nullptr;
+		const std::filesystem::path albedoPath = std::string(albedo), normalPath = std::string(normal);
+		if (!terrain || index >= Terrain::LayerCount || !std::filesystem::exists(Project::GetActiveAssetDirectory() / albedoPath))
+			return false;
+		TerrainLayer layer = terrain->GetLayers()[index];
+		layer.Albedo = AssetManager::ImportAsset(albedoPath);
+		if (std::filesystem::exists(Project::GetActiveAssetDirectory() / normalPath))
+			layer.Normal = AssetManager::ImportAsset(normalPath);
+		layer.Tint = *tint;
+		layer.TileSize = tileSize;
+		terrain->SetLayer(index, layer);
+		return true;
+	}
+
 	// The ground's height at a world position, for a terrain that is moved but not turned or scaled.
 	static float TerrainComponent_GetHeight(uint64_t entityID, float x, float z)
 	{
@@ -1757,6 +1775,7 @@ namespace Lux {
 
 		LUX_ADD_ENTITY_CALL(TerrainComponent_Generate);
 		LUX_ADD_ENTITY_CALL(TerrainComponent_GetHeight);
+		LUX_ADD_ENTITY_CALL(TerrainComponent_SetLayer);
 
 		LUX_ADD_ENTITY_CALL(TagComponent_GetTag);
 		LUX_ADD_ENTITY_CALL(TagComponent_SetTag);

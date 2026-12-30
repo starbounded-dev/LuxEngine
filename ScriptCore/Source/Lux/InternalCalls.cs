@@ -195,6 +195,7 @@ namespace Lux
 		#region TransformComponent
 		internal static delegate*<ulong, uint, uint, float, float, float, void> TerrainComponent_Generate;
 		internal static delegate*<ulong, float, float, float> TerrainComponent_GetHeight;
+		internal static delegate*<ulong, uint, NativeString, NativeString, float, Vector3*, Bool32> TerrainComponent_SetLayer;
 
 		internal static delegate*<ulong, Vector3*, void> TransformComponent_GetTranslation;
 		internal static delegate*<ulong, Vector3*, void> TransformComponent_SetTranslation;

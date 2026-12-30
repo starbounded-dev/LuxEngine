@@ -67,6 +67,16 @@ namespace Lux
 		public void Generate(uint seed, uint resolution = 2049, float size = 10000.0f, float heightScale = 1.0f, float terrace = 0.0f)
 			=> InternalCalls.TerrainComponent_Generate(Entity.ID, seed, resolution, size, heightScale, terrace);
 
+		/// <summary>
+		/// Textures one of the four ground layers of a generated terrain: 0 grass, 1 rock, 2 lake, 3 snow. Paths are
+		/// under Assets and <paramref name="tint"/> multiplies the colour. Returns false, changing nothing, when the albedo file is not there.
+		/// </summary>
+		public bool SetLayer(uint index, string albedoPath, string normalPath, Vector3 tint, float tileSize = 8.0f)
+		{
+			using NativeString albedo = albedoPath, normal = normalPath;
+			return InternalCalls.TerrainComponent_SetLayer(Entity.ID, index, albedo, normal, tileSize, &tint);
+		}
+
 		/// <summary>The height of the ground at a world position. The terrain may be moved, not turned or scaled.</summary>
 		public float GetHeight(float x, float z) => InternalCalls.TerrainComponent_GetHeight(Entity.ID, x, z);
 	}
