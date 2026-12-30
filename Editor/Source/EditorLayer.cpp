@@ -100,6 +100,7 @@
 #include "Panels/AssetManagerPanel.h"
 #include "Panels/ProjectSettingsWindow.h"
 #include "Lux/Editor/SceneHierarchyPanel.h"
+#include "Lux/Terrain/WorldMap.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -1269,6 +1270,24 @@ namespace Lux {
 		};
 		goldenHooks.IsBakingProbes = [this]() { return m_ProbeBaker.IsBaking(); };
 		goldenHooks.SaveScene = [this]() { SaveScene(); };
+		goldenHooks.GenerateWorld = [this](uint32_t seed)
+		{
+			Entity ground = m_ActiveScene->TryGetEntityWithTag("Ground");
+			Entity camera = m_ActiveScene->GetPrimaryCameraEntity();
+			if (!ground || !ground.HasComponent<TerrainComponent>() || !camera)
+				return false;
+			const WorldMap map = SceneHierarchyPanel::GenerateWorld(ground, seed);
+			if (!map.Roads.empty() && map.Roads.front().Points.size() > 8)
+			{
+				const std::vector<glm::vec3>& road = map.Roads.front().Points;
+				const size_t i = road.size() * 35 / 100;
+				const glm::vec3 along = road[i + 4] - road[i];
+				auto& transform = camera.GetComponent<TransformComponent>();
+				transform.Translation = road[i] + glm::vec3(-0.5f * map.Size, 6.0f, -0.5f * map.Size);
+				transform.SetRotationEuler({ -0.06f, std::atan2(-along.x, -along.z), 0.0f });
+			}
+			return true;
+		};
 		goldenHooks.OpenProject = [this](const std::filesystem::path& path) { OpenProject(path); };
 		goldenHooks.OpenScene = [this](const std::filesystem::path& path)
 		{

@@ -25,6 +25,8 @@ namespace Lux {
 		SceneHierarchyPanel(const Ref<Scene>& scene, SelectionContext selectionContext = SelectionContext::Scene, bool isWindow = true);
 
 		void SetContext(const Ref<Scene>& scene);
+		// The inspector's Generate World button: a previewed world, with water on its lakes, on a terrain entity.
+		static struct WorldMap GenerateWorld(Entity ground, uint32_t seed);
 		virtual void SetSceneContext(const Ref<Scene>& context) override { SetContext(context); }
 		Ref<Scene> GetSceneContext() const { return m_Context; }
 

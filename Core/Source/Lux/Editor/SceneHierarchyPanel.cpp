@@ -1568,6 +1568,23 @@ namespace Lux {
 		}
 	}
 
+	WorldMap SceneHierarchyPanel::GenerateWorld(Entity ground, uint32_t seed)
+	{
+		TerrainComponent& component = ground.GetComponent<TerrainComponent>();
+		const Ref<TerrainRecipe> recipe = component.Recipe ? AssetManager::GetAsset<TerrainRecipe>(component.Recipe) : nullptr;
+		WorldMap map = GenerateWorldMap(seed, 1281, 10000.0f, 30, recipe ? recipe->Compile(seed) : nullptr);
+		// The last preview is reused, so another seed does not leave a second world in memory.
+		Ref<Terrain> world = component.Terrain && AssetManager::IsMemoryAsset(component.Terrain) ? AssetManager::GetAsset<Terrain>(component.Terrain) : nullptr;
+		if (!world || world->GetResolution() != 2049)
+		{
+			world = Ref<Terrain>::Create(2049u, 10000.0f, 6000.0f);
+			component.Terrain = AssetManager::AddMemoryOnlyAsset(world);
+		}
+		world->ImportWorldMap(map);
+		ShowWorldLakes(ground, map);
+		return map;
+	}
+
 	void SceneHierarchyPanel::DrawTerrainInspector(TerrainComponent& component, const std::vector<UUID>& selectedEntities)
 	{
 		ImGuiEx::BeginPropertyGrid();
@@ -1603,20 +1620,10 @@ namespace Lux {
 			: "Builds a 10 km world in about 20 seconds. Preview only: it is not saved with the scene");
 		if (generate && !selectedEntities.empty())
 		{
-			const Ref<TerrainRecipe> recipe = recipeHandle ? AssetManager::GetAsset<TerrainRecipe>(recipeHandle) : nullptr;
-			const WorldMap map = GenerateWorldMap((uint32_t)s_Seed, 1281, 10000.0f, 30, recipe ? recipe->Compile((uint32_t)s_Seed) : nullptr);
-			// The last preview is reused, so another seed does not leave a second world in memory.
-			AssetHandle created = handle;
-			Ref<Terrain> world = terrain && terrain->GetResolution() == 2049 ? terrain : nullptr;
-			if (!world)
-			{
-				world = Ref<Terrain>::Create(2049u, 10000.0f, 6000.0f);
-				created = AssetManager::AddMemoryOnlyAsset(world);
-			}
-			world->ImportWorldMap(map);
-			component.Terrain = created;
+			const Entity ground = m_Context->GetEntityWithUUID(selectedEntities.front());
+			GenerateWorld(ground, (uint32_t)s_Seed);
+			const AssetHandle created = ground.GetComponent<TerrainComponent>().Terrain;
 			ApplyToSelection<TerrainComponent>(m_Context, selectedEntities, [created](TerrainComponent& target, Entity) { target.Terrain = created; });
-			ShowWorldLakes(m_Context->GetEntityWithUUID(selectedEntities.front()), map);
 			EditorStack::Get().MarkEntitiesEdited(selectedEntities, "Generate World");
 			return;
 		}
