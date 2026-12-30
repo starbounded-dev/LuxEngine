@@ -1190,6 +1190,9 @@ namespace Lux {
 		// Haze (1 none, 2 clear, 10 thick), then the sun's azimuth and its angle from straight up in radians, used
 		// when the sun does not follow a light.
 		glm::vec3 TurbidityAzimuthInclination = { 2.0f, 0.25f, 0.9f };
+		// Night sky, drawn behind the clouds; neither lights the scene (use a weak directional light for moonlight).
+		float Stars = 0.0f;    // brightness; 0: none
+		float MoonSize = 0.0f; // degrees across; 0: no moon. It sits where the first directional light comes from.
 
 		SkyLightComponent() = default;
 		SkyLightComponent(const SkyLightComponent&) = default;

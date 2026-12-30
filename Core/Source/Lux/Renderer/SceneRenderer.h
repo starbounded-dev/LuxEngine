@@ -244,6 +244,8 @@ namespace Lux {
 		std::vector<PointLight> PointLights;
 		std::vector<SpotLight>  SpotLights;
 		std::vector<AreaLight>  AreaLights; // every area light; the renderer keeps the nearest MaxAreaLights
+		float Stars = 0.0f;    // SkyLightComponent's night sky
+		float MoonSize = 0.0f; // degrees across
 
 		uint64_t GetPointLightsSize() const
 		{

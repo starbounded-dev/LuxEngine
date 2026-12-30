@@ -170,7 +170,7 @@ def vegetation(scene, height):
 VARIANTS = {
     "Valley": ((27, 58), (0.1, 0.4), ()),
     "Valley_Rainbow": ((16, 14), (0.2, 0.5), ("WaterDroplets: 1", "Density: 0.004", "HeightFalloff: 0.008")),
-    "Valley_Night": ((38, 205), (0.05, 0.25), ("Density: 0.001",)),
+    "Valley_Night": ((21, 164), (0.0, 0.12), ("Density: 0.001",)),
     "Valley_Storm": ((24, 58), (0.7, 0.95), ("RainDensity: 0.0012", "RainHeight: 700", "Density: 0.004", "HeightFalloff: 0.008")),
 }
 
@@ -180,11 +180,11 @@ def valley(height, name):
     scene = look.Scene(name)
     scene.sun(*sun)
     if name == "Valley_Night":  # moonlight: a weak blue light standing in for the sun
-        scene.parts[-1] = scene.parts[-1].replace("Intensity: 9.4248", "Intensity: 0.25").replace("[1, 0.95, 0.88]", "[0.45, 0.6, 1]")
+        scene.parts[-1] = scene.parts[-1].replace("Intensity: 9.4248", "Intensity: 0.6").replace("[1, 0.95, 0.88]", "[0.45, 0.6, 1]")
     scene.parts[-1] = scene.parts[-1].replace("[1, 0.95, 0.88]", "[1, 0.82, 0.6]")  # a low, warm sun
     scene.sky()
     if name == "Valley_Night":
-        scene.parts[-1] = scene.parts[-1].replace("Intensity: 1\n", "Intensity: 0.4\n")
+        scene.parts[-1] = scene.parts[-1].replace("Intensity: 1\n", "Intensity: 0.4\n      Stars: 1.2\n      MoonSize: 2.2\n")
     scene.add("Terrain", (0, TERRAIN_Y, 0), body="""    TerrainComponent:
       Terrain: Terrain/Valley.lterrain
 """)

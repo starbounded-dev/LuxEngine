@@ -3273,6 +3273,17 @@ namespace Lux {
 	{
 		LightEnvironment lightEnv;
 
+		auto skyLights = m_Registry.view<const SkyLightComponent>();
+		for (auto entity : skyLights)
+		{
+			const auto& skyLight = skyLights.get<const SkyLightComponent>(entity);
+			if (!skyLight.Enabled || IsInactive(entity))
+				continue;
+			lightEnv.Stars = skyLight.Stars;
+			lightEnv.MoonSize = skyLight.MoonSize;
+			break;
+		}
+
 		// Collect directional lights
 		{
 			auto view = m_Registry.view<const TransformComponent, const DirectionalLightComponent>();

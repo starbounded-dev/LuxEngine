@@ -26,6 +26,9 @@ Raster and ray-traced rendering only: the path tracer does not draw it, and it n
   there to clear an interior. Up to 32 per scene.
 - **Lightning**: strikes at random moments and lights the fog, the clouds and the scene. No shadows.
 
+**Night sky**, on the Sky Light: **Stars** (brightness) and **Moon Size** (degrees; the moon sits where the first
+directional light comes from, so make that light weak and blue). Both are behind the clouds and light nothing.
+
 Reflections of the sky show the height fog. Hills come from the Terrain component; terrain is taken as unrotated.
 
 ## Limits
