@@ -276,7 +276,7 @@ def valley(height, name):
       Primary: true
 """)
     fog = ("Density: 0.0005", "HeightFalloff: 0.03", "Distance: 220", "FarDistance: 5000", "Anisotropy: 0.65",
-           "MapDensity: 0.016", "MapHeight: 9", "MapFalloff: 5", "MapScale: 140", "MapCoverage: 0.6",
+           "MapDensity: 0.012", "MapHeight: 9", "MapFalloff: 5", "MapScale: 140", "MapCoverage: 0.45",
            "MapFollowsTerrain: false", "AerialPerspective: 4", "NoiseStrength: 0.6", "NoiseScale: 14")
     fog = dict(line.split(": ") for line in fog + weather)
     head = f"FormatVersion: 1\nScene: {name}\nPostProcess:\n  VolumetricFog:\n    Enabled: true\n"
