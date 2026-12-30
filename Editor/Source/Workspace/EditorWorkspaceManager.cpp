@@ -42,7 +42,8 @@ namespace Lux
 									   {"shading", "Shading"},
 									   {"audio", "Audio"},
 									   {"scripting", "Scripting"},
-									   {"debugging", "Debugging"}})
+									   {"debugging", "Debugging"},
+									   {"focus", "Scene Focus"}})
 			m_Layouts.push_back(
 				{"default." + std::string(id), name, "default." + std::string(id), {}, {}, {}, true});
 		try
@@ -501,6 +502,24 @@ namespace Lux
 		// one does not stretch them.
 		const float font = ImGui::GetFontSize();
 		const auto share = [](float wanted, float whole, float most) { return whole > 0.0f ? std::min(wanted / whole, most) : most; };
+		// Scene Focus: the scene takes the window but for one column of what there is to change in it.
+		if (id == "default.focus")
+		{
+			const auto column = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, share(font * 22.0f, size.x, 0.28f), nullptr, &center);
+			ImGuiID top = column;
+			const auto settings = ImGui::DockBuilderSplitNode(top, ImGuiDir_Down, 0.65f, nullptr, &top);
+			for (const auto& [panelID, panel] : m_Panels->GetPanels(PanelCategory::View))
+			{
+				const std::string_view name = panel.Name;
+				const bool inColumn = name == "Properties" || name == "Environment" || name == "Content Browser";
+				ImGui::DockBuilderDockWindow(panel.GetWindowName(), name == "Scene Hierarchy" ? top : inColumn || name == "Clouds" ? settings : center);
+				m_Panels->SetOpen(panelID, inColumn || name == "Scene Hierarchy" || name == "Scene View");
+			}
+			ImGui::DockBuilderFinish(root);
+			ImGui::SetWindowFocus("Scene View");
+			m_Docking.Reset();
+			return;
+		}
 		// Both sides the same width.
 		const float side = font * 20.0f;
 		const float leftWidth = share(side, size.x, 0.2f);
@@ -785,6 +804,15 @@ namespace Lux
 	void EditorWorkspaceManager::DrawPopups()
 	{
 		DrawNamePopup();
+	}
+
+	void EditorWorkspaceManager::ToggleSceneFocus()
+	{
+		if (!m_Enabled)
+			return;
+		if (!IsSceneFocus())
+			m_BeforeFocus = m_Active;
+		m_Request = Request{Action::Switch, IsSceneFocus() ? m_BeforeFocus : "default.focus", {}};
 	}
 
 	bool EditorWorkspaceManager::RequestShortcut(size_t slot)

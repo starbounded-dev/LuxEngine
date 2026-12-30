@@ -12,6 +12,7 @@ key and what it does.
 | **Move** | W | Drag the arrows. |
 | **Rotate** | E | Drag the rings. |
 | **Scale** | R | Drag the handles. |
+| **Snap** | | Snaps moves, turns and sizes to steps. Holding **Ctrl** does the same. |
 | **Sculpt Terrain** | T | Drag to raise, lower, smooth or flatten. **Shift** swaps raise and lower. |
 | **Paint Terrain** | Y | Drag to paint one of the terrain's layers. |
 | **Grass and Meshes** | G | Drag to paint grass or any mesh. **Shift** erases. |
@@ -28,6 +29,12 @@ key and what it does.
 - A drag or click that sculpts or paints is one undo step (**Ctrl+Z**).
 - Start with the radius. **Advanced** under the grass brush holds size variation and the random seed.
 - The command palette (**Ctrl+Shift+P**) lists every tool.
+
+## Scene Focus
+
+**F11**, or the frame button at the right of the Scene View toolbar, puts the other panels away and leaves the scene
+with one column of hierarchy, properties, environment and assets. Press it again to go back. It is also
+**Scene Focus** under View > Workspaces.
 
 ## Changing the keys
 

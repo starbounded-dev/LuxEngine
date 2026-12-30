@@ -55,6 +55,7 @@ namespace Lux::EditorShortcuts {
 			{ "ToolCollider2D", "Tool: 2D Collider",      { Key::C } },
 			{ "BrushSmaller",   "Brush: Smaller",         { Key::LeftBracket } },
 			{ "BrushLarger",    "Brush: Larger",          { Key::RightBracket } },
+			{ "SceneFocus",     "Scene Focus",            { Key::F11 } },
 		};
 		static_assert(std::size(k_Entries) == k_ActionCount, "One entry per action.");
 

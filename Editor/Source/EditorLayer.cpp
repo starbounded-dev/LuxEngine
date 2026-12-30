@@ -3112,14 +3112,11 @@ namespace Lux {
 									 ImGui::IsPopupOpen("##viewport_settings_popup"), "Scene View settings"))
 			openUnder("##viewport_settings_popup");
 		ImGui::SetCursorScreenPos({x + button + spacing, y});
-		const bool alone = !m_Workspaces || !(m_Workspaces->IsSideShown(ImGuiDir_Left) || m_Workspaces->IsSideShown(ImGuiDir_Right) ||
-											  m_Workspaces->IsSideShown(ImGuiDir_Down));
-		if (EditorChrome::IconButton("##viewport_maximize", EditorChrome::Icon::Maximize, false,
-									 alone ? "Show the panels again" : "Hide the panels around the Scene View") &&
+		const bool focused = m_Workspaces && m_Workspaces->IsSceneFocus();
+		if (EditorChrome::IconButton("##viewport_maximize", EditorChrome::Icon::Maximize, focused,
+									 focused ? "Leave Scene Focus" : "Scene Focus: the scene with its tools and settings, the other panels put away") &&
 			m_Workspaces)
-			for (const ImGuiDir side : {ImGuiDir_Left, ImGuiDir_Right, ImGuiDir_Down})
-				if (alone ? side != ImGuiDir_Right || m_Workspaces->HasHiddenPanels(side) : m_Workspaces->IsSideShown(side))
-					m_Workspaces->ToggleSide(side);
+			m_Workspaces->ToggleSceneFocus();
 
 		const float transport = button * 3.0f + spacing * 2.0f;
 		const float transportX = ImFloor(std::min(origin.x + (right - origin.x - transport) * 0.5f, x - gap - transport));
@@ -3129,19 +3126,7 @@ namespace Lux {
 			ImGui::SetCursorScreenPos({transportX, y});
 			UI_TransportButtons(button, spacing);
 		}
-		const float toolsRight = origin.x + edge + button + gap;
-		if (toolsRight <= (showTransport ? transportX : x))
-		{
-			ImGui::SetCursorScreenPos({origin.x + edge, y});
-			const std::string snapHelp =
-				std::format("Snap while dragging (or hold Ctrl)\nMove {:g}, rotate {:g} degrees, scale {:g}. Change them in the settings on the right.",
-							m_TranslationSnapValue, m_RotationSnapValue, m_ScaleSnapValue);
-			if (EditorChrome::IconButton("##tool_snap", EditorChrome::Icon::Snap, m_UseGizmoSnap, snapHelp.c_str()))
-			{
-				m_UseGizmoSnap = !m_UseGizmoSnap;
-				SaveEditorPreferences();
-			}
-		}
+		const float toolsRight = origin.x + edge;
 
 		// Reserves room for a control to the left of the last one.
 		const float limit = showTransport ? transportX + transport + gap : toolsRight;
@@ -3421,7 +3406,7 @@ namespace Lux {
 
 		const float scale = ImGui::GetStyle()._MainScale;
 		const bool editing = m_SceneState == SceneState::Edit;
-		std::array<EditorChrome::ShelfItem, std::size(entries) + 1> items;
+		std::array<EditorChrome::ShelfItem, std::size(entries) + 2> items; // the tools, then snapping and weather
 		for (size_t i = 0; i < std::size(entries); i++)
 		{
 			const Entry& entry = entries[i];
@@ -3432,6 +3417,11 @@ namespace Lux {
 				editing || entry.Tool <= EditorTool::Scale, entry.Divider };
 		}
 		// Not a mouse tool: it opens the panel and leaves the current tool in hand.
+		items[std::size(entries)] = { "##tool_snap", Icon::Snap, nullptr,
+			std::format("Snap while dragging (or hold Ctrl)\nMove {:g}, rotate {:g} degrees, scale {:g}. Change them in the Scene View settings.",
+				m_TranslationSnapValue, m_RotationSnapValue, m_ScaleSnapValue), m_UseGizmoSnap, true, false };
+		// Beside the transform tools it belongs to.
+		std::rotate(items.begin() + 4, items.begin() + std::size(entries), items.begin() + std::size(entries) + 1);
 		items.back() = { "##tool_weather", Icon::Select, LUX_ICON_SUN_O, "Sky and weather\nOpens the Environment panel.", false, editing, true };
 
 		const glm::vec2* bounds = m_EditorViewport->GetImageBounds();
@@ -3447,10 +3437,15 @@ namespace Lux {
 			const int clicked = EditorChrome::ToolShelf(items, maxHeight);
 			m_ToolShelfWidth = ImGui::GetWindowWidth() + ImGui::GetStyle().ItemSpacing.x;
 			ImGui::End();
-			if (clicked == static_cast<int>(std::size(entries)))
+			if (clicked == 4)
+			{
+				m_UseGizmoSnap = !m_UseGizmoSnap;
+				SaveEditorPreferences();
+			}
+			else if (clicked == static_cast<int>(items.size()) - 1)
 				m_PanelManager->SetOpen(Hash::GenerateFNVHash("EnvironmentPanel"), true);
 			else if (clicked >= 0)
-				SetTool(entries[clicked].Tool);
+				SetTool(entries[clicked > 4 ? clicked - 1 : clicked].Tool);
 		}
 
 		// Select, move, rotate and scale have no settings of their own (snapping is in the toolbar).
@@ -3747,23 +3742,23 @@ namespace Lux {
 			camera.SetOrbitState(camera.GetFocalPoint(), camera.GetDistance(), pitch, yaw);
 		}
 
-		// A soft disc while the pointer is over it, so the knobs read against any scene.
-		if (ImGui::IsWindowHovered())
-			drawList->AddCircleFilled(center, windowExtent * 0.5f, IM_COL32(255, 255, 255, 22), 48);
+		// A plate in the editor's own panel colour, with square chips on the axes.
+		const ImVec2 plateMax(winMin.x + windowExtent, winMin.y + windowExtent);
+		drawList->AddRectFilled(winMin, plateMax, IM_COL32(21, 23, 26, ImGui::IsWindowHovered() ? 235 : 170), 10.0f * scale);
+		drawList->AddRect(winMin, plateMax, Colors::Theme::borderSubtle, 10.0f * scale);
 		for (int idx = 0; idx < 6; idx++)
 		{
 			const int axis = order[idx];
 			const Projected& p = projected[axis];
 			const bool positive = axis < 3, hovered = axis == hoveredAxis;
-			// Positive axes carry a stem and a lettered knob; negative ones are a smaller hollow dot.
-			const float radius = k_OrientationTipRadius * scale * (positive ? 1.0f : 0.7f);
+			// Positive axes carry a stem and a lettered chip; negative ones are a small tick.
+			const float half = k_OrientationTipRadius * scale * (positive || hovered ? 0.85f : 0.4f);
+			const ImVec2 lo(p.tip.x - half, p.tip.y - half), hi(p.tip.x + half, p.tip.y + half);
 			if (positive)
 				drawList->AddLine(center, p.tip, p.color, 2.0f * scale);
-			drawList->AddCircleFilled(p.tip, radius, positive || hovered ? p.color : Colors::Theme::titlebar);
-			if (!positive)
-				drawList->AddCircle(p.tip, radius, p.color, 0, 1.5f * scale);
+			drawList->AddRectFilled(lo, hi, p.color, 3.0f * scale);
 			if (hovered)
-				drawList->AddCircle(p.tip, radius + 2.0f * scale, Colors::Theme::textBrighter, 0, 1.5f * scale);
+				drawList->AddRect(lo, hi, Colors::Theme::textBrighter, 3.0f * scale, 0, 1.5f * scale);
 			if (positive || hovered)
 			{
 				ImGuiEx::Fonts::PushFont("Small");
@@ -3934,6 +3929,7 @@ namespace Lux {
 		case Action::ToolCollider2D:   SetTool(EditorTool::Collider2D); break;
 		case Action::BrushSmaller:     ScaleBrush(1.0f / 1.2f); break;
 		case Action::BrushLarger:      ScaleBrush(1.2f); break;
+		case Action::SceneFocus:       if (m_Workspaces) m_Workspaces->ToggleSceneFocus(); break;
 		case Action::ReloadShaders:  Renderer::ReloadShaders(true); break;
 		case Action::ReloadScripts:  ReloadScriptsWithFeedback(); break;
 		case Action::PauseGame:      OnScenePause(); break;

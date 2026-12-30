@@ -680,17 +680,17 @@ namespace Lux {
 		set(ImGuiCol_FrameBgActive, Colors::Theme::propertyField);
 
 		// Tabs: the selected tab joins its panel, and only the focused panel carries the accent line.
-		set(ImGuiCol_Tab, Colors::Theme::titlebar);
+		set(ImGuiCol_Tab, Colors::Theme::background);
 		set(ImGuiCol_TabHovered, Colors::Theme::backgroundHover);
 		set(ImGuiCol_TabSelected, Colors::Theme::background);
 		set(ImGuiCol_TabSelectedOverline, Colors::Theme::accent);
-		set(ImGuiCol_TabDimmed, Colors::Theme::titlebar);
+		set(ImGuiCol_TabDimmed, Colors::Theme::background);
 		set(ImGuiCol_TabDimmedSelected, Colors::Theme::background);
 		set(ImGuiCol_TabDimmedSelectedOverline, Colors::Theme::background);
 
-		set(ImGuiCol_TitleBg, Colors::Theme::titlebar);
-		set(ImGuiCol_TitleBgActive, Colors::Theme::titlebar);
-		set(ImGuiCol_TitleBgCollapsed, Colors::Theme::titlebar);
+		set(ImGuiCol_TitleBg, Colors::Theme::background);
+		set(ImGuiCol_TitleBgActive, Colors::Theme::background);
+		set(ImGuiCol_TitleBgCollapsed, Colors::Theme::background);
 
 		set(ImGuiCol_ResizeGrip, Colors::Theme::borderSubtle);
 		set(ImGuiCol_ResizeGripHovered, Colors::Theme::muted);
