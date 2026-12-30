@@ -1,19 +1,57 @@
 # Water plan
 
-Point-in-time record (2026-12-30). The last part of the Red Dead Redemption 2 atmosphere work.
+Point-in-time record (2026-12-30), branch `feature/water` from `feature/volumetric-fog` (1468c21d).
+It is the water part of the Red Dead Redemption 2 atmosphere work, plus what a complete water feature
+needs in this engine. The talk covers water reflections only (slides 71-72): screen-space rays without
+volumetrics, then fog applied along the reflected ray.
 
-## What is built now
+## Goal
 
-- A **Water** component: a flat, rectangular body of water at the entity's height. Up to 8 per scene.
-- One compute pass after screen-space reflections and before clouds and fog: analytic ray and plane, waves as a
-  sum of sines (normals, with a small parallax correction), refraction of the opaque scene with depth absorption,
-  screen-space reflections with the sky (and height fog) behind them, a sun glint, shoreline foam and a soft edge.
-- The volumetric fog ends at the water surface, not at the lake bed.
+Lakes, ponds, seas and rivers that look real in raster (ray tracing where it helps), can be edited in
+the editor, changed in game and driven from C#, float rigid bodies, and cost nothing when a scene has
+no water. No path tracing.
 
-A compute pass was chosen over the glass refraction path: that one needs a mesh, a material and vertex
-displacement for waves, and has no shoreline depth or screen-space reflections.
+## Design
 
-## Not built
+- **No water mesh.** A compute pass intersects the view ray with each body and marches the wave
+  heightfield. No LOD system, real wave silhouettes, any body size.
+- **One wave source.** `Renderer/Water/WaterWaves.h` builds a seeded directional spectrum on the CPU.
+  The GPU gets the same waves in a uniform buffer; buoyancy and C# height queries evaluate the same
+  formula on the CPU. No GPU readback. Sharpened sines, height only, so a query is one evaluation.
+  An FFT ocean was not chosen: it needs readback or a second CPU path for floating objects.
+- **Bodies are patches.** A rectangle or ellipse is one patch. A river is one sloped patch per pair of
+  neighbouring child entities of the water entity (move them with the normal gizmo), with flow along
+  each segment.
+- **The surface writes depth.** After the compute pass, a full-screen pass writes the water depth into
+  the scene depth, so clouds, fog, transparent meshes, particles and depth of field sort against it.
+  The compute pass keeps the bed depth it read for refraction. Hi-Z is built earlier, so culling still
+  sees the bed.
+- **Reflection order:** ray traced (when the GPU supports it and it is on), else screen-space; a miss
+  takes the reflection probe or the sky with clouds and fog. Fog along the reflected ray is added to
+  every source.
 
-Rivers and flow, geometric waves and an FFT ocean, planar reflections, caustics, seeing the surface from below,
-buoyancy, C# access, water over transparent objects (they draw on top), water in the path tracer.
+## Stages
+
+| Stage | What it adds |
+|---|---|
+| W1 | Component, wave spectrum, marched surface, depth write, lake rectangle and ellipse |
+| W2 | Refraction, per-channel absorption and scattering, light through wave crests, sun glint |
+| W3 | Reflections: screen-space, probes, sky, clouds, fog, ray traced option |
+| W4 | Foam on shores, crests and fast river water; caustics on the bed |
+| W5 | Underwater: seen from below, total internal reflection, haze, light shafts, waterline |
+| W6 | Rivers with slope and flow |
+| W7 | Buoyancy, drag, current pushing bodies, ripple rings where bodies cross the surface |
+| W8 | Inspector, in-game panel, quality settings, serialization, C# API |
+| W9 | Tests, a test scene and pictures, Release export, GPU timings, docs, README |
+
+## Choices made without asking (easy to change later)
+
+- Settings that describe one lake live on the component; quality settings live with the renderer.
+- Water is not drawn for orthographic cameras.
+- Planar reflections are left out: they render the scene a second time. Screen-space and ray-traced
+  reflections cover the same need.
+
+## Not planned
+
+Waterfalls, splash particles, breaking surf, boats' wakes as a fluid simulation, characters swimming
+(the character controller ignores water), water in the path tracer.
