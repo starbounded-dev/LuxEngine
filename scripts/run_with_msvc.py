@@ -25,6 +25,9 @@ def find_vcvars():
 
 
 def msvc_env():
+    # vcvars64 run twice overflows cmd's line limit, so an x64 prompt is used as it is.
+    if os.environ.get("VSCMD_ARG_TGT_ARCH") == "x64":
+        return dict(os.environ)
     dump = subprocess.check_output(f'cmd /d /s /c ""{find_vcvars()}" >nul && set"', text=True, stderr=subprocess.DEVNULL)  # vcvars nags about vswhere on PATH
     env = {k: v for k, v in os.environ.items() if k.lower() != "path"}  # the var may be "PATH" or "Path"
     env.update(line.split("=", 1) for line in dump.splitlines() if "=" in line and not line.startswith("="))
