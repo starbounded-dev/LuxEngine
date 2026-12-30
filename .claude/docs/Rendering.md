@@ -289,7 +289,7 @@ Near the camera the layers read their optical depth toward the sun and straight 
 when the sun or the layers change); it holds lighting inputs only, never pixels of earlier frames. `VolumeMaterial.glslh` holds the medium. Passes: light volume (optical depth to the sun, per
 cloud), "Cloud Shadows" (ground mask read by deferred lighting, transparent surfaces look it up per
 pixel), third-resolution
-march (no temporal history), spatial denoise (wider on distant clouds), depth-aware composite. Octaves stand in for multiple scattering. Their factors, the sky light inside placed clouds (0.7) and layers (0.7 at a low sun to 1.2) and the layers' longer sun march at a low sun are fitted to the path tracer (`tests/rendering/run_cloud_compare.py`), so a placed cloud under perfectly uniform light does not disappear in raster. A placed cloud with
+march (no temporal history unless "Rebuild over 4 Frames" is on, below), spatial denoise (wider on distant clouds), depth-aware composite. Octaves stand in for multiple scattering. Their factors, the sky light inside placed clouds (0.7) and layers (0.7 at a low sun to 1.2) and the layers' longer sun march at a low sun are fitted to the path tracer (`tests/rendering/run_cloud_compare.py`), so a placed cloud under perfectly uniform light does not disappear in raster. A placed cloud with
 Fluid Simulation on has its atlas slab replaced by `CloudFluidSim` (`CloudFluid.glsl`): a 64³ Navier-Stokes solve
 with buoyancy and condensation, a few steps per frame after an edit, then frozen. While the
 environment clouds are on, the composite also hazes opaque surfaces toward the sky by distance (45 km, thinning above 3 km altitude). Raster shades the sky light in the sky layers by the cloud overhead
@@ -297,6 +297,10 @@ environment clouds are on, the composite also hazes opaque surfaces toward the s
 of sunlight, lights the bases from the horizon as well as the ground, and adds a back-scattering lobe to the clouds' phase function
 (`CloudPhase`), which the path tracer does not. The light volume is R16F and the fluid state half floats.
 Set 1 bindings 240-258 are theirs.
+"Rebuild over 4 Frames" (`CloudReconstruction`, off by default) is the one temporal path: the march traces one
+corner of each 2x2 tile of a half-resolution image per frame and `CloudReconstruct.glsl` reprojects the rest from
+the last frame by cloud distance, clamped to this frame's neighbouring rays at a like scene depth. Wind is not
+reprojected. Bindings 266-270 are its.
 For reflections and bounce light ("Clouds in Reflections", on by default) the "Cloud Sky Map" pass runs the march
 shader over a 1024x512 latitude-longitude map from the camera, one eighth of the rows each frame, read with a cubic B-spline (`CloudSkyMap.glslh`, set 1 binding 262,
 black when there is nothing). Deferred lighting and the transparent pass swap the clear sky along the reflection for it on smooth surfaces

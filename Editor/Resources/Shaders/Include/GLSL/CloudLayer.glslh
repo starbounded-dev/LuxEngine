@@ -163,7 +163,14 @@ float SampleCloudLayerDensity(uint layerIndex, vec3 worldPosition, bool detail)
 	const float coarse = smoothstep(0.75 * u_CloudLayers.View.w, u_CloudLayers.View.w, away);
 	float fine = 0.5;
 	if (coarse < 1.0)
-		fine = mix(textureLod(sampler3D(u_CloudNoise, r_RepeatSampler), p / layer.Noise.y, 0.0).r, 0.5, coarse);
+	{
+		// Two flat lookups push the fine noise around, which curls the edges instead of leaving round bumps
+		// (after Red Dead Redemption 2's detail displacement).
+		const float a = textureLod(sampler3D(u_CloudNoise, r_RepeatSampler), vec3(p.xy / (layer.Noise.y * 1.7), 0.19), 0.0).r - 0.5;
+		const float b = textureLod(sampler3D(u_CloudNoise, r_RepeatSampler), vec3(p.xz / (layer.Noise.y * 1.7), 0.71), 0.0).r - 0.5;
+		const vec3 pushed = p + vec3(a, b, a - b) * layer.Noise.y * 0.8;
+		fine = mix(textureLod(sampler3D(u_CloudNoise, r_RepeatSampler), pushed / layer.Noise.y, 0.0).r, 0.5, coarse);
+	}
 	return CloudRemap(density, (1.0 - fine) * layer.Noise.z) * fade;
 }
 

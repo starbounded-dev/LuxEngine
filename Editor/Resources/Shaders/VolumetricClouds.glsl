@@ -24,7 +24,8 @@ layout(push_constant) uniform CloudMarchSettings
 {
 	vec4 Steps;    // minimum step, maximum step (metres), extra step per metre of distance, maximum steps
 	uvec4 View;    // debug view (Lux::CloudDebugView), depth downscale, aerial perspective, sky map (CloudSkyMap.glslh): 1 + first row
-	vec4 Debug;    // x: slice 0..1, y: shade the sky light in the sky layers, z: the light cache is filled
+	vec4 Debug;    // x: slice 0..1, y: shade the sky light in the sky layers, z: the light cache is filled,
+	               // w: rebuilding over 4 frames, 1 + the tile corner (x + 2y) traced this frame
 	vec4 Octaves;  // count, contribution, extinction, anisotropy factors
 } u_March;
 
@@ -174,7 +175,15 @@ void main()
 	// The full-resolution texel at the middle of this pixel's footprint; the composite assumes the same one.
 	const ivec2 depthSize = textureSize(u_CloudSceneDepth, 0);
 	const int downscale = int(u_March.View.y);
-	const ivec2 depthPixel = min(pixel * downscale + downscale / 2, depthSize - 1);
+	// Rebuilding over 4 frames (CloudReconstruct.glsl), this ray stands for one corner of a 2x2 tile of the
+	// half-resolution image.
+	ivec2 gridPixel = pixel;
+	if (u_March.Debug.w > 0.0 && !skyMap)
+	{
+		const int corner = int(u_March.Debug.w) - 1;
+		gridPixel = pixel * 2 + ivec2(corner & 1, corner >> 1);
+	}
+	const ivec2 depthPixel = min(gridPixel * downscale + downscale / 2, depthSize - 1);
 	const vec2 uv = (vec2(depthPixel) + 0.5) / vec2(depthSize);
 	const vec2 ndc = vec2(2.0 * uv.x - 1.0, 1.0 - 2.0 * uv.y);
 	const vec4 nearPoint = u_Camera.InverseProjectionMatrix * vec4(ndc, 1.0, 1.0);
@@ -246,7 +255,7 @@ void main()
 	const vec3 ambient = 0.5 * (ambientAbove + ambientBelow);
 
 	const float maxSteps = max(u_March.Steps.w, 1.0);
-	const float jitter = skyMap ? 0.5 : InterleavedGradientNoise(vec2(pixel));
+	const float jitter = skyMap ? 0.5 : InterleavedGradientNoise(vec2(gridPixel));
 
 	vec3 radiance = vec3(0.0);
 	float transmittance = 1.0;

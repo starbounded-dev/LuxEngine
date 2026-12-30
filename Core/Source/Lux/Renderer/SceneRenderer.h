@@ -2963,6 +2963,10 @@ namespace Lux {
 		bool m_CloudsDrawn = false; // this frame, so height fog can end at the cloud
 		Ref<ComputePass> m_CloudMarchPass;
 		Ref<ComputePass> m_CloudCompositePass;
+		// Rebuild over 4 frames (CloudReconstruct.glsl): this frame's rays, and last frame's image.
+		Ref<ComputePass> m_CloudReconstructPass;
+		Ref<Image2D> m_CloudRayImage, m_CloudRayDistanceImage, m_CloudHistoryImage;
+		uint32_t m_CloudHistoryFrames = 0; // 0: there is no history yet
 		Ref<Image2D> m_CloudColorImage;    // quarter resolution: radiance, transmittance
 		Ref<Image2D> m_CloudDistanceImage; // quarter resolution: mean hit distance
 		Ref<Image2D> m_CloudCompositeImage;

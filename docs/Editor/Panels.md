@@ -342,6 +342,10 @@ Tabs for placed clouds (add, remove, shape and look), sky layers, render setting
 **Save to Scene** keeps the clouds as they are: they go into the edited scene when Play stops, as one undo step.
 Without it they are dropped. Debug and Release players show the same panel on `F6` but cannot save.
 
+**Rebuild over 4 Frames** (render settings, off by default) draws the clouds at half resolution and traces one pixel in
+four each frame, filling the rest from the frame before. Clouds are sharper and cost less, but fast movement can leave
+trails.
+
 ---
 
 ## Material Editor
