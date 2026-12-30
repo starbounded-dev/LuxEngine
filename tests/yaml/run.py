@@ -11,7 +11,6 @@ Checks: Lux::Yaml against the reference; every asset parsed, re-written with Yam
 re-parsed against it; and Lux::Yaml's self-tests.
 """
 import argparse
-import os
 from pathlib import Path
 import platform
 import shutil

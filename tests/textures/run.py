@@ -3,7 +3,6 @@
 
     python tests/textures/run.py
 """
-import os
 from pathlib import Path
 import platform
 import subprocess
