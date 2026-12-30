@@ -12758,6 +12758,7 @@ namespace Lux {
 			denoise->SetInput("Camera", m_UBSCamera);
 			denoise->SetInput("u_CloudSceneDepth", depth);
 			denoise->SetInput("u_CloudColor", m_CloudColorImage);
+			denoise->SetInput("u_CloudDistance", m_CloudDistanceImage);
 			denoise->SetInput("o_CloudDenoised", m_CloudDenoisedImage);
 			spec.DebugName = "VolumetricCloudComposite";
 			spec.Pipeline = PipelineCompute::Create(library->Get("VolumetricCloudComposite"));

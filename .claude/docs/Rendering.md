@@ -286,7 +286,7 @@ distance from the camera: the draw distance fades clouds out, and past the detai
 its mean and the sun march takes three samples instead of five. `VolumeMaterial.glslh` holds the medium. Passes: light volume (optical depth to the sun, per
 cloud), "Cloud Shadows" (ground mask read by deferred lighting, transparent surfaces look it up per
 pixel), quarter-resolution
-march (no temporal history), spatial denoise, depth-aware composite. Octaves stand in for multiple scattering. Their factors, the sky light inside placed clouds (0.7) and layers (0.7 at a low sun to 1.2) and the layers' longer sun march at a low sun are fitted to the path tracer (`tests/rendering/run_cloud_compare.py`), so a placed cloud under perfectly uniform light does not disappear in raster. A placed cloud with
+march (no temporal history), spatial denoise (wider on distant clouds), depth-aware composite. Octaves stand in for multiple scattering. Their factors, the sky light inside placed clouds (0.7) and layers (0.7 at a low sun to 1.2) and the layers' longer sun march at a low sun are fitted to the path tracer (`tests/rendering/run_cloud_compare.py`), so a placed cloud under perfectly uniform light does not disappear in raster. A placed cloud with
 Fluid Simulation on has its atlas slab replaced by `CloudFluidSim` (`CloudFluid.glsl`): a 64³ Navier-Stokes solve
 with buoyancy and condensation, a few steps per frame after an edit, then frozen. While the
 environment clouds are on, the composite also hazes opaque surfaces toward the sky by distance (fixed 45 km). The light volume is R16F and the fluid state half floats.
