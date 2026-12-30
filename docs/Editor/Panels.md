@@ -333,6 +333,17 @@ single light entity.
 
 ---
 
+## Clouds
+
+**Class:** `CloudDebugPanel` · `Editor/Source/Panels/CloudDebugPanel.{h,cpp}`, content in `Core/Source/Lux/Editor/CloudEditorUI.h`.
+**Registered as:** "Clouds", closed by default; `F6` toggles it, also during Play.
+
+Tabs for placed clouds (add, remove, shape and look), sky layers, render settings and shader data. During Play,
+**Save to Scene** keeps the clouds as they are: they go into the edited scene when Play stops, as one undo step.
+Without it they are dropped. Debug and Release players show the same panel on `F6` but cannot save.
+
+---
+
 ## Material Editor
 
 **Classes:** `MaterialEditorPanel`, `MaterialPreview`, `MaterialThumbnailer` ·
