@@ -1845,7 +1845,7 @@ namespace Lux {
 
 					glm::mat4 transform = m_ActiveScene->GetWorldSpaceTransformMatrix(selectedEntity);
 
-					const bool controlSnap = Input::IsKeyPressed(Key::LeftControl) || Input::IsKeyPressed(Key::RightControl);
+					const bool controlSnap = Input::IsKeyDown(Key::LeftControl) || Input::IsKeyDown(Key::RightControl);
 					bool snap = m_UseGizmoSnap || controlSnap;
 					float snapValue = m_GizmoType == ImGuizmo::OPERATION::ROTATE ? m_RotationSnapValue
 						: m_GizmoType == ImGuizmo::OPERATION::SCALE ? m_ScaleSnapValue : m_TranslationSnapValue;
@@ -3583,9 +3583,9 @@ namespace Lux {
 	static EditorShortcuts::Chord CurrentChord(KeyCode key)
 	{
 		return { key,
-			Input::IsKeyPressed(Key::LeftControl) || Input::IsKeyPressed(Key::RightControl),
-			Input::IsKeyPressed(Key::LeftShift) || Input::IsKeyPressed(Key::RightShift),
-			Input::IsKeyPressed(Key::LeftAlt) || Input::IsKeyPressed(Key::RightAlt) };
+			Input::IsKeyDown(Key::LeftControl) || Input::IsKeyDown(Key::RightControl),
+			Input::IsKeyDown(Key::LeftShift) || Input::IsKeyDown(Key::RightShift),
+			Input::IsKeyDown(Key::LeftAlt) || Input::IsKeyDown(Key::RightAlt) };
 	}
 
 	// A key bound without Ctrl or Alt is typing while a text field is active. F1 and up never type.
@@ -3647,10 +3647,10 @@ namespace Lux {
 			[this](KeyPressedEvent& key)
 			{
 				const bool control =
-					Input::IsKeyPressed(Key::LeftControl) || Input::IsKeyPressed(Key::RightControl);
+					Input::IsKeyDown(Key::LeftControl) || Input::IsKeyDown(Key::RightControl);
 				const bool shift =
-					Input::IsKeyPressed(Key::LeftShift) || Input::IsKeyPressed(Key::RightShift);
-				const bool alt = Input::IsKeyPressed(Key::LeftAlt) || Input::IsKeyPressed(Key::RightAlt);
+					Input::IsKeyDown(Key::LeftShift) || Input::IsKeyDown(Key::RightShift);
+				const bool alt = Input::IsKeyDown(Key::LeftAlt) || Input::IsKeyDown(Key::RightAlt);
 				if (!Project::GetActive() || !control || shift || alt || key.GetKeyCode() < Key::D1 ||
 					key.GetKeyCode() > Key::D9 || ImGui::GetTopMostPopupModal() ||
 					(m_EditorViewport && m_EditorViewport->GetCamera().IsMouseCaptured()))
@@ -3685,8 +3685,8 @@ namespace Lux {
 		// while a popup is open that key must not also edit the scene underneath it. Ctrl/Shift
 		// chords stay live: an open popup (the narrow-window Controls menu, a panel's More overflow)
 		// must not swallow Save, Undo or Open Project.
-		bool control = Input::IsKeyPressed(Key::LeftControl) || Input::IsKeyPressed(Key::RightControl);
-		bool shift = Input::IsKeyPressed(Key::LeftShift) || Input::IsKeyPressed(Key::RightShift);
+		bool control = Input::IsKeyDown(Key::LeftControl) || Input::IsKeyDown(Key::RightControl);
+		bool shift = Input::IsKeyDown(Key::LeftShift) || Input::IsKeyDown(Key::RightShift);
 		if (ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup) && !control && !shift)
 			return true;
 
@@ -3761,7 +3761,7 @@ namespace Lux {
 				&& m_SceneHierarchyPanel->GetSelectedEntity() && m_SceneHierarchyPanel->GetSelectedEntity().HasComponent<TerrainComponent>();
 			const bool painting = m_SceneState == SceneState::Edit && m_EnvironmentPanel && m_EnvironmentPanel->IsPainting();
 			if (m_EditorViewport && m_EditorViewport->IsHovered() && !paintingTiles && !sculpting && !painting && !m_Collider2DTool.IsHot()
-				&& (m_Collider2DTool.IsEditing() || !ImGuizmo::IsOver()) && !Input::IsKeyPressed(Key::LeftAlt))
+				&& (m_Collider2DTool.IsEditing() || !ImGuizmo::IsOver()) && !Input::IsKeyDown(Key::LeftAlt))
 			{
 				if (m_SceneHierarchyPanel && !RequestGPUPick())
 					m_SceneHierarchyPanel->SetSelectedEntity(CastMousePick());
@@ -3803,17 +3803,17 @@ namespace Lux {
 			return false;
 
 		TerrainBrush brush = m_SceneHierarchyPanel->GetTerrainTool().Brush;
-		if (Input::IsKeyPressed(Key::LeftShift) && brush.Mode <= TerrainBrushMode::Lower)
+		if (Input::IsKeyDown(Key::LeftShift) && brush.Mode <= TerrainBrushMode::Lower)
 			brush.Mode = brush.Mode == TerrainBrushMode::Raise ? TerrainBrushMode::Lower : TerrainBrushMode::Raise;
 
 		const bool down = Input::IsMouseButtonDown(MouseButton::Left);
 		const bool pressed = down && !m_TerrainMouseWasDown;
 		m_TerrainMouseWasDown = down;
-		const bool navigating = Input::IsKeyPressed(Key::LeftAlt) || Input::IsMouseButtonDown(MouseButton::Right) || Input::IsMouseButtonDown(MouseButton::Middle);
+		const bool navigating = Input::IsKeyDown(Key::LeftAlt) || Input::IsMouseButtonDown(MouseButton::Right) || Input::IsMouseButtonDown(MouseButton::Middle);
 
 		const glm::vec2* bounds = m_EditorViewport->GetImageBounds();
 		const float width = bounds[1].x - bounds[0].x, height = bounds[1].y - bounds[0].y;
-		const float mouseX = Input::GetMouseX() - bounds[0].x, mouseY = Input::GetMouseY() - bounds[0].y;
+		const float mouseX = Viewport::MousePosition().x - bounds[0].x, mouseY = Viewport::MousePosition().y - bounds[0].y;
 		if (!m_EditorViewport->IsHovered() || navigating || width <= 1.0f || height <= 1.0f || mouseX < 0.0f || mouseY < 0.0f || mouseX > width || mouseY > height)
 			return true;
 
@@ -3894,7 +3894,7 @@ namespace Lux {
 		const bool navigating = Input::IsKeyPressed(Key::LeftAlt) || Input::IsMouseButtonDown(MouseButton::Right) || Input::IsMouseButtonDown(MouseButton::Middle);
 		const glm::vec2* bounds = m_EditorViewport->GetImageBounds();
 		const float width = bounds[1].x - bounds[0].x, height = bounds[1].y - bounds[0].y;
-		const float mouseX = Input::GetMouseX() - bounds[0].x, mouseY = Input::GetMouseY() - bounds[0].y;
+		const float mouseX = Viewport::MousePosition().x - bounds[0].x, mouseY = Viewport::MousePosition().y - bounds[0].y;
 		if (!m_EditorViewport->IsHovered() || navigating || width <= 1.0f || height <= 1.0f || mouseX < 0.0f || mouseY < 0.0f || mouseX > width || mouseY > height)
 			return true;
 
@@ -3993,7 +3993,7 @@ namespace Lux {
 		const glm::vec2 cellSize = target.GetComponent<TilemapComponent>().CellSize;
 		const EditorCamera& camera = m_EditorViewport->GetCamera();
 
-		const bool navigating = Input::IsKeyPressed(Key::LeftAlt) || Input::IsMouseButtonDown(MouseButton::Right) || Input::IsMouseButtonDown(MouseButton::Middle);
+		const bool navigating = Input::IsKeyDown(Key::LeftAlt) || Input::IsMouseButtonDown(MouseButton::Right) || Input::IsMouseButtonDown(MouseButton::Middle);
 		const bool down = m_EditorViewport->IsHovered() && !navigating && !ImGuizmo::IsOver() && Input::IsMouseButtonDown(MouseButton::Left);
 
 		// The mouse ray against the tilemap's plane (local z = 0); the NDC comes from the image, as in CastMousePick.
@@ -4001,7 +4001,7 @@ namespace Lux {
 		glm::ivec2 cell(0);
 		const glm::vec2* bounds = m_EditorViewport->GetImageBounds();
 		const float width = bounds[1].x - bounds[0].x, height = bounds[1].y - bounds[0].y;
-		const float mouseX = Input::GetMouseX() - bounds[0].x, mouseY = Input::GetMouseY() - bounds[0].y;
+		const float mouseX = Viewport::MousePosition().x - bounds[0].x, mouseY = Viewport::MousePosition().y - bounds[0].y;
 		if (m_EditorViewport->IsHovered() && width > 1.0f && height > 1.0f && mouseX >= 0.0f && mouseY >= 0.0f && mouseX <= width && mouseY <= height)
 		{
 			const glm::mat4 inverseViewProjection = glm::inverse(camera.GetViewProjection());
@@ -4055,7 +4055,7 @@ namespace Lux {
 
 		// Where the mouse ray meets the z = 0 plane, where 2D lives; straight ahead when it does not.
 		const glm::vec2* bounds = m_EditorViewport->GetImageBounds();
-		const glm::vec2 uv = (glm::vec2(Input::GetMouseX(), Input::GetMouseY()) - bounds[0]) / (bounds[1] - bounds[0]);
+		const glm::vec2 uv = (Viewport::MousePosition() - bounds[0]) / (bounds[1] - bounds[0]);
 		glm::vec3 origin, direction;
 		if (GetPickRay(uv, origin, direction))
 		{
@@ -4102,7 +4102,7 @@ namespace Lux {
 		const glm::vec2 size = bounds[1] - bounds[0];
 		if (size.x <= 1.0f || size.y <= 1.0f)
 			return false;
-		const glm::vec2 uv = (glm::vec2(Input::GetMouseX(), Input::GetMouseY()) - bounds[0]) / size;
+		const glm::vec2 uv = (Viewport::MousePosition() - bounds[0]) / size;
 		if (uv.x < 0.0f || uv.y < 0.0f || uv.x >= 1.0f || uv.y >= 1.0f)
 			return false;
 		// What the ID buffer does not hold (sprites, icons, glass) keeps the CPU ray, taken now with this click's camera.
@@ -4202,7 +4202,7 @@ namespace Lux {
 		if (size.x <= 1.0f || size.y <= 1.0f)
 			return {};
 
-		const glm::vec2 uv = (glm::vec2(Input::GetMouseX(), Input::GetMouseY()) - viewportBounds[0]) / size;
+		const glm::vec2 uv = (Viewport::MousePosition() - viewportBounds[0]) / size;
 		if (uv.x < 0.0f || uv.y < 0.0f || uv.x > 1.0f || uv.y > 1.0f)
 			return {};
 		return CastPick(uv);

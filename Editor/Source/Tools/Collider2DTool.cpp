@@ -61,7 +61,8 @@ namespace Lux
 		const glm::mat4 body = glm::translate(glm::mat4(1.0f), transform.Translation)
 			* glm::rotate(glm::mat4(1.0f), transform.GetRotationEuler().z, glm::vec3(0.0f, 0.0f, 1.0f));
 		const glm::mat4 viewProjection = camera.GetViewProjection();
-		const glm::vec2 mouse(Input::GetMouseX(), Input::GetMouseY());
+		const ImVec2 cursor = ImGui::GetMousePos(); // the space imageBounds is in, unlike Input::GetMouseX
+		const glm::vec2 mouse(cursor.x, cursor.y);
 
 		const auto toScreen = [&](glm::vec2 local, glm::vec2& screen)
 		{
@@ -74,7 +75,7 @@ namespace Lux
 
 		std::vector<Collider2DHandles::Handle> handles = Collider2DHandles::Get(selected);
 		const float radius = unit * 0.32f;
-		const bool navigating = Input::IsKeyPressed(Key::LeftAlt) || Input::IsMouseButtonDown(MouseButton::Right) || Input::IsMouseButtonDown(MouseButton::Middle);
+		const bool navigating = Input::IsKeyDown(Key::LeftAlt) || Input::IsMouseButtonDown(MouseButton::Right) || Input::IsMouseButtonDown(MouseButton::Middle);
 		const Collider2DHandles::Handle* hovered = nullptr;
 		if (viewportHovered && !navigating && !m_Hot)
 		{
@@ -92,7 +93,7 @@ namespace Lux
 
 		if (pressed && hovered && !m_Drag)
 		{
-			if (Input::IsKeyPressed(Key::LeftShift) || Input::IsKeyPressed(Key::RightShift))
+			if (Input::IsKeyDown(Key::LeftShift) || Input::IsKeyDown(Key::RightShift))
 			{
 				if (Collider2DHandles::Remove(selected, *hovered))
 				{
