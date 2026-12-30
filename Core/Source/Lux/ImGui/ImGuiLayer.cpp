@@ -679,18 +679,18 @@ namespace Lux {
 		set(ImGuiCol_FrameBgHovered, Colors::Theme::propertyField);
 		set(ImGuiCol_FrameBgActive, Colors::Theme::propertyField);
 
-		// Tabs: the selected tab joins its panel, and only the focused panel carries the accent line.
-		set(ImGuiCol_Tab, Colors::Theme::background);
+		// Tabs: a dark strip, and the selected tab joins its panel.
+		set(ImGuiCol_Tab, Colors::Theme::titlebar);
 		set(ImGuiCol_TabHovered, Colors::Theme::backgroundHover);
 		set(ImGuiCol_TabSelected, Colors::Theme::background);
 		set(ImGuiCol_TabSelectedOverline, Colors::Theme::accent);
-		set(ImGuiCol_TabDimmed, Colors::Theme::background);
+		set(ImGuiCol_TabDimmed, Colors::Theme::titlebar);
 		set(ImGuiCol_TabDimmedSelected, Colors::Theme::background);
 		set(ImGuiCol_TabDimmedSelectedOverline, Colors::Theme::background);
 
-		set(ImGuiCol_TitleBg, Colors::Theme::background);
-		set(ImGuiCol_TitleBgActive, Colors::Theme::background);
-		set(ImGuiCol_TitleBgCollapsed, Colors::Theme::background);
+		set(ImGuiCol_TitleBg, Colors::Theme::titlebar);
+		set(ImGuiCol_TitleBgActive, Colors::Theme::titlebar);
+		set(ImGuiCol_TitleBgCollapsed, Colors::Theme::titlebar);
 
 		set(ImGuiCol_ResizeGrip, Colors::Theme::borderSubtle);
 		set(ImGuiCol_ResizeGripHovered, Colors::Theme::muted);
@@ -740,13 +740,13 @@ namespace Lux {
 		style.FrameBorderSize = 0.0f;
 		style.GrabRounding = 2.0f;
 		style.GrabMinSize = 7.0f;
-		style.TabRounding = 8.0f;
+		style.TabRounding = 4.0f;
 		// The close button shows on hover, so a tab's name sits in its middle.
 		style.TabCloseButtonMinWidthSelected = 0.0f;
 		style.TabCloseButtonMinWidthUnselected = 0.0f;
 		style.TabBarBorderSize = 0.0f;
-		style.WindowMenuButtonPosition = ImGuiDir_None;
-		style.TabBarOverlineSize = 2.0f;
+		style.WindowMenuButtonPosition = ImGuiDir_Left; // the dock's tab list, ahead of the tabs
+		style.TabBarOverlineSize = 0.0f;
 		style.ScrollbarRounding = 4.0f;
 		style.ScrollbarSize = 8.0f;
 		style.PopupRounding = 8.0f;
