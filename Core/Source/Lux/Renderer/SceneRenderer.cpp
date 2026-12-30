@@ -10992,10 +10992,15 @@ namespace Lux {
 		// the environment bindings in BeginScene for the race a main-thread Set caused.
 		Renderer::Submit([material = m_SkyboxMaterial, radianceMap, lod = m_FrameEnvironment.SkyboxLod,
 			intensity = m_FrameEnvironment.EnvironmentIntensity, rotation = m_FrameEnvironment.EnvironmentRotation,
-			sky = m_FrameEnvironment.Environment->Sky]() mutable
+			sky = m_FrameEnvironment.Environment->Sky,
+			stars = m_SceneData.SceneLightEnvironment.Stars, moonSize = m_SceneData.SceneLightEnvironment.MoonSize,
+			moonDirection = m_SceneData.SceneLightEnvironment.DirectionalLights[0].Direction]() mutable
 		{
-			// A blurred sky has no sharp sun in it.
-			material->Set("u_Uniforms.SunDiscRadiance", sky && lod <= 0.0f ? Environment::ClearSky::DiscRadiance : 0.0f);
+			// A blurred sky has no sharp sun in it, and under a moon the light is the moon's.
+			material->Set("u_Uniforms.SunDiscRadiance", sky && lod <= 0.0f && moonSize <= 0.0f ? Environment::ClearSky::DiscRadiance : 0.0f);
+			material->Set("u_Uniforms.MoonDirection", moonDirection);
+			material->Set("u_Uniforms.MoonSize", glm::radians(moonSize));
+			material->Set("u_Uniforms.Stars", stars);
 			material->Set("u_Uniforms.SunDirection", sky ? sky->SunDirection : glm::vec3(0.0f, 1.0f, 0.0f));
 			material->Set("u_Uniforms.Turbidity", sky ? sky->Turbidity : 1.0f);
 			material->Set("u_Uniforms.TextureLod", lod);

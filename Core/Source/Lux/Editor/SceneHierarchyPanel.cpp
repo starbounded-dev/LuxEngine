@@ -6745,6 +6745,22 @@ namespace Lux {
 					});
 				}
 
+				if (ImGuiEx::Property("Stars", firstComponent.Stars, 0.01f, 0.0f, 10.0f, "Brightness of the stars; 0 is none"))
+				{
+					ApplyToSelection<SkyLightComponent>(m_Context, selectedEntities, [&firstComponent](SkyLightComponent& component, Entity)
+					{
+						component.Stars = firstComponent.Stars;
+					});
+				}
+
+				if (ImGuiEx::Property("Moon Size", firstComponent.MoonSize, 0.05f, 0.0f, 20.0f, "Degrees across; 0 is no moon. It sits where the first directional light comes from"))
+				{
+					ApplyToSelection<SkyLightComponent>(m_Context, selectedEntities, [&firstComponent](SkyLightComponent& component, Entity)
+					{
+						component.MoonSize = firstComponent.MoonSize;
+					});
+				}
+
 				if (firstComponent.DynamicSky)
 				{
 					if (ImGuiEx::Property("Turbidity", firstComponent.TurbidityAzimuthInclination.x, 0.01f, 1.0f, 20.0f, "Haze: 1 is perfectly clean air, 2 a clear day, 10 thick haze"))

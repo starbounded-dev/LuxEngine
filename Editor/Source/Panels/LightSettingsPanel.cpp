@@ -228,6 +228,8 @@ namespace Lux {
 				ImGuiEx::BeginPropertyGrid(2, ImGui::GetFontSize() * 12.0f, ImGui::GetFontSize() * 28.0f);
 				ImGuiEx::Property("Intensity", light.Intensity, 0.1f, 0.0f, 100.0f);
 				ImGuiEx::Property("Lod", light.Lod, 0.01f, 0.0f, 10.0f);
+				ImGuiEx::Property("Stars", light.Stars, 0.01f, 0.0f, 10.0f, "Brightness of the stars; 0 is none");
+				ImGuiEx::Property("Moon Size", light.MoonSize, 0.05f, 0.0f, 20.0f, "Degrees across; 0 is no moon. It sits where the first directional light comes from");
 				if (ImGuiEx::Property("Dynamic Sky", light.DynamicSky) && light.DynamicSky)
 					light.SceneEnvironment = 0;
 				if (light.DynamicSky)

@@ -1,17 +1,18 @@
 #ifndef LUX_VOLUMETRIC_FOG_MEDIUM_GLSLH
 #define LUX_VOLUMETRIC_FOG_MEDIUM_GLSLH
 
+#include <LuxNoise.glslh>
+
 // The scene-wide fog away from placed volumes: height fog, the fog map and rain fog, and the sun's way through
 // terrain and clouds. Include after Buffers.glslh, Samplers.glslh and VolumetricFog.glslh.
 
 layout(set = 1, binding = 320) uniform texture2D u_FogTerrain; // world height of the terrain
 layout(set = 1, binding = 321) uniform texture2D u_FogSunMap;  // terrain shadow height, occluder distance, cloud sun transmittance, cloud cover
 
-float FogHash2(vec2 p)
+// Integer hashed: a float hash rounded differently on the two sides of a lattice line, a seam in the mist.
+float FogHash2(vec2 cell)
 {
-	p = fract(p * vec2(123.34, 456.21));
-	p += dot(p, p + 45.32);
-	return fract(p.x * p.y);
+	return LuxHashCell(ivec3(ivec2(cell), 0)).x;
 }
 
 float FogNoise2(vec2 p)

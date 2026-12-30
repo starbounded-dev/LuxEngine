@@ -183,7 +183,7 @@ def vegetation(scene, height):
 VARIANTS = {
     "Valley": ((27, 58), (0.1, 0.4), ()),
     "Valley_Rainbow": ((16, 14), (0.2, 0.5), ("WaterDroplets: 1", "Density: 0.004", "HeightFalloff: 0.008")),
-    "Valley_Night": ((38, 205), (0.05, 0.25), ("Density: 0.001",)),
+    "Valley_Night": ((21, 164), (0.0, 0.12), ("Density: 0.001",)),
     "Valley_Storm": ((24, 58), (0.7, 0.95), ("RainDensity: 0.0012", "RainHeight: 700", "Density: 0.004", "HeightFalloff: 0.008")),
 }
 
@@ -193,11 +193,11 @@ def valley(height, name):
     scene = look.Scene(name)
     scene.sun(*sun)
     if name == "Valley_Night":  # moonlight: a weak blue light standing in for the sun
-        scene.parts[-1] = scene.parts[-1].replace("Intensity: 9.4248", "Intensity: 0.25").replace("[1, 0.95, 0.88]", "[0.45, 0.6, 1]")
+        scene.parts[-1] = scene.parts[-1].replace("Intensity: 9.4248", "Intensity: 0.6").replace("[1, 0.95, 0.88]", "[0.45, 0.6, 1]")
     scene.parts[-1] = scene.parts[-1].replace("[1, 0.95, 0.88]", "[1, 0.82, 0.6]")  # a low, warm sun
     scene.sky()
     if name == "Valley_Night":
-        scene.parts[-1] = scene.parts[-1].replace("Intensity: 1\n", "Intensity: 0.4\n")
+        scene.parts[-1] = scene.parts[-1].replace("Intensity: 1\n", "Intensity: 0.4\n      Stars: 1.2\n      MoonSize: 2.2\n")
     scene.add("Terrain", (0, TERRAIN_Y, 0), body="""    TerrainComponent:
       Terrain: Terrain/Valley.lterrain
 """)
@@ -273,6 +273,25 @@ def valley(height, name):
       Blend: 1
 """)
     if name == "Valley_Storm":
+        # Rain: drops with trails, falling from a box ahead of the camera (turned over, so they leave downwards).
+        scene.add("Rain", (EYE_X, height(EYE_X, EYE_Z) + 18, EYE_Z - 22), (3.14159265, 0, 0), body="""    ParticleSystemComponent:
+      Seed: 9
+      PreviewInEditor: true
+      Looping: true
+      Duration: 5
+      Prewarm: true
+      Rate: 9000
+      MaxParticles: 16000
+      Lifetime: [1.5, 1.7]
+      Speed: [11, 13]
+      Size: [0.012, 0.018]
+      Shape: 2
+      BoxSize: [56, 1, 48]
+      TrailLength: 0.05
+      WorldSpace: true
+      StartColor: [0.72, 0.78, 0.9, 0.45]
+      Blend: 0
+""")
         # Strikes back to back, so that a capture always lands inside a flash.
         scene.add("Lightning", (-45, 70, -150), body="""    LightningComponent:
       Intensity: 60000
@@ -292,7 +311,7 @@ def valley(height, name):
       Primary: true
 """)
     fog = ("Density: 0.0005", "HeightFalloff: 0.03", "Distance: 220", "FarDistance: 5000", "Anisotropy: 0.65",
-           "MapDensity: 0.016", "MapHeight: 9", "MapFalloff: 5", "MapScale: 140", "MapCoverage: 0.6",
+           "MapDensity: 0.012", "MapHeight: 9", "MapFalloff: 5", "MapScale: 140", "MapCoverage: 0.45",
            "MapFollowsTerrain: false", "AerialPerspective: 4", "NoiseStrength: 0.6", "NoiseScale: 14")
     fog = dict(line.split(": ") for line in fog + weather)
     head = f"FormatVersion: 1\nScene: {name}\nPostProcess:\n  VolumetricFog:\n    Enabled: true\n"

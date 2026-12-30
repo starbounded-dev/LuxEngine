@@ -965,6 +965,8 @@ namespace Lux {
 				out << Yaml::Key << "Lod" << Yaml::Value << skyLight.Lod;
 				out << Yaml::Key << "Rotation" << Yaml::Value << skyLight.Rotation;
 				out << Yaml::Key << "DynamicSky" << Yaml::Value << skyLight.DynamicSky;
+				out << Yaml::Key << "Stars" << Yaml::Value << skyLight.Stars;
+				out << Yaml::Key << "MoonSize" << Yaml::Value << skyLight.MoonSize;
 				if (skyLight.DynamicSky)
 				{
 					out << Yaml::Key << "SunFollowsLight" << Yaml::Value << skyLight.SunFollowsLight;
@@ -2073,6 +2075,8 @@ namespace Lux {
 					component.Rotation = skyLight["Rotation"].as<float>(0.0f);
 					component.DynamicSky = skyLight["DynamicSky"].as<bool>(false);
 					component.SunFollowsLight = skyLight["SunFollowsLight"].as<bool>(true);
+					component.Stars = skyLight["Stars"].as<float>(0.0f);
+					component.MoonSize = skyLight["MoonSize"].as<float>(0.0f);
 					component.TurbidityAzimuthInclination = skyLight["TurbidityAzimuthInclination"].as<glm::vec3>(SkyLightComponent().TurbidityAzimuthInclination);
 					// Older scenes could hold these angles in degrees: anything past a full turn in radians was read as degrees.
 					for (float* angle : { &component.TurbidityAzimuthInclination.y, &component.TurbidityAzimuthInclination.z })
