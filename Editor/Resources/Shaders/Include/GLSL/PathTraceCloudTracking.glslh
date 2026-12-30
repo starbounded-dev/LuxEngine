@@ -149,7 +149,7 @@ bool TrackClouds(vec3 o, vec3 d, float tMax, bool cameraRay, out vec3 weight, ou
 		if (Rand() < real)
 		{
 			// Hazed, the albedo is left out: raster puts sky in front of whatever the layer blocks, dark or light.
-			const bool hazed = cameraRay && skyLayer && Rand() < CloudHaze(t);
+			const bool hazed = cameraRay && skyLayer && Rand() < CloudHaze(t, o.y, o.y + d.y * t);
 			weight *= (hazed ? sigmaT : sigmaS) / (majorant * real);
 			collision = CloudCollision(t, anisotropy, hazed);
 			return true;

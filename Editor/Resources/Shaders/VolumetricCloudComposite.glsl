@@ -73,7 +73,7 @@ void main()
 		const vec3 direction = normalize(mat3(u_Camera.InverseViewMatrix) * view);
 		const vec3 lookup = RotateVectorAboutY(u_Scene.EnvironmentMapRotation, CloudHazeDirection(direction));
 		const vec3 sky = textureLod(samplerCube(u_EnvRadianceTex, r_LinearSampler), lookup, 0.0).rgb * u_Scene.EnvironmentMapIntensity;
-		scene.rgb = mix(scene.rgb, sky, CloudHaze(distance));
+		scene.rgb = mix(scene.rgb, sky, CloudHaze(distance, u_Camera.InverseViewMatrix[3].y, u_Camera.InverseViewMatrix[3].y + direction.y * distance));
 	}
 	imageStore(o_CloudComposite, pixel, vec4(scene.rgb * cloud.a + cloud.rgb, scene.a));
 }

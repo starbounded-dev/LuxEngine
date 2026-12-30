@@ -7,10 +7,24 @@
 
 const float CloudHazeDistance = 45000.0; // metres
 
-// The share of the sky that stands in front of something this far away.
-float CloudHaze(float distance)
+// The air is evenly hazy up to CloudHazeTop and clears above it, so that a view down from high up is not washed out.
+const float CloudHazeTop = 3000.0;   // metres
+const float CloudHazeFalloff = 3000.0;
+
+// The integral of the haze density from the ground to this altitude.
+float CloudHazeColumn(float altitude)
 {
-	return 1.0 - exp(-distance / CloudHazeDistance);
+	return altitude <= CloudHazeTop ? altitude
+		: CloudHazeTop + CloudHazeFalloff * (1.0 - exp((CloudHazeTop - altitude) / CloudHazeFalloff));
+}
+
+// The share of the sky that stands in front of something this far away, seen from one altitude to another.
+float CloudHaze(float distance, float fromAltitude, float toAltitude)
+{
+	const float rise = toAltitude - fromAltitude;
+	const float density = abs(rise) > 1.0 ? (CloudHazeColumn(toAltitude) - CloudHazeColumn(fromAltitude)) / rise
+		: exp(min(CloudHazeTop - fromAltitude, 0.0) / CloudHazeFalloff);
+	return 1.0 - exp(-distance * density / CloudHazeDistance);
 }
 
 // Where to look up that sky: never below the horizon.

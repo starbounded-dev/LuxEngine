@@ -33,7 +33,7 @@ Entities:
       Rotation: [-0.9, 0.6, 0]
       Scale: [1, 1, 1]
     DirectionalLightComponent:
-      Intensity: 2
+      Intensity: 5
       Radiance: [1, 1, 1]
       Unit: 0
       UseColorTemperature: false

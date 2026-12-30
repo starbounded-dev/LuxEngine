@@ -30,6 +30,13 @@ const uint MaxCloudCount = 16u;
 // The share of the sky light that gets inside a placed cloud, fitted to the path tracer (run_cloud_compare.py).
 const float CloudAmbientOcclusion = 0.7;
 
+// Cloud droplets also throw some light back, which keeps a cloud bright with the sun behind the viewer; one forward
+// lobe cannot. Raster only: the path tracer keeps the single lobe.
+float CloudPhase(float cosSun, float g, float c)
+{
+	return mix(VolumePhaseHG(cosSun, g * c), VolumePhaseHG(cosSun, -0.25 * c), 0.3);
+}
+
 // Marches the environment layers, lowest first. Returns radiance and transmittance, already hazed into the sky.
 vec4 MarchCloudLayers(vec3 origin, vec3 direction, float sceneDistance, float jitter, vec3 sunDirection,
 	vec3 sunIlluminance, vec3 ambientBelow, vec3 ambientAbove, float cosSun, out float meanDistance, out uint steps)
@@ -97,7 +104,7 @@ vec4 MarchCloudLayers(vec3 origin, vec3 direction, float sceneDistance, float ji
 			float a = 1.0, b = 1.0, c = 1.0;
 			for (int octave = 0; octave < int(u_March.Octaves.x); octave++)
 			{
-				sunScattering += a * exp(-tau * b) * VolumePhaseHG(cosSun, layer.ScatteringAnisotropy.w * c);
+				sunScattering += a * exp(-tau * b) * CloudPhase(cosSun, layer.ScatteringAnisotropy.w, c);
 				a *= u_March.Octaves.y;
 				b *= u_March.Octaves.z;
 				c *= u_March.Octaves.w;
@@ -114,7 +121,7 @@ vec4 MarchCloudLayers(vec3 origin, vec3 direction, float sceneDistance, float ji
 	if (transmittance < 1.0)
 	{
 		// Haze: distant clouds fade into the sky behind them.
-		const float haze = CloudHaze(meanDistance);
+		const float haze = CloudHaze(meanDistance, origin.y, origin.y + direction.y * meanDistance);
 		const vec3 lookup = RotateVectorAboutY(u_Scene.EnvironmentMapRotation, CloudHazeDirection(direction));
 		const vec3 sky = textureLod(samplerCube(u_EnvRadianceTex, r_LinearSampler), lookup, 0.0).rgb * u_Scene.EnvironmentMapIntensity;
 		radiance = mix(radiance, sky * (1.0 - transmittance), haze);
@@ -289,7 +296,7 @@ void main()
 				float a = 1.0, b = 1.0, c = 1.0;
 				for (int octave = 0; octave < int(u_March.Octaves.x); octave++)
 				{
-					sunScattering += a * exp(-tau * b) * VolumePhaseHG(cosSun, g / gWeight * c);
+					sunScattering += a * exp(-tau * b) * CloudPhase(cosSun, g / gWeight, c);
 					a *= u_March.Octaves.y;
 					b *= u_March.Octaves.z;
 					c *= u_March.Octaves.w;
