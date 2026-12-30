@@ -135,13 +135,13 @@ def vegetation(scene, height):
     rocks = ["rock_moss_set_01", "rock_moss_set_02"]
     scatter(scene, height, rng, "Rocks", rocks, 40, (-60, 60, -150, 40), (0.5, 1.6), 0.25, clear, 6.0)
     scatter(scene, height, rng, "Boulder", ["boulder_01"], 30, (-90, 90, -200, 40), (0.8, 3.5), 0.25, clear, 5.0)
-    scatter(scene, height, rng, "Grass", ["grass_medium_01"], 2600, (EYE_X - 18, EYE_X + 18, EYE_Z - 34, EYE_Z + 2), (2.6, 4.2), 0.02,
+    scatter(scene, height, rng, "Grass", ["grass_medium_01"], 7000, (EYE_X - 24, EYE_X + 24, EYE_Z - 40, EYE_Z + 2), (3.0, 5.2), 0.04,
             lambda x, z, y: (x - camp[0]) ** 2 + (z - camp[1]) ** 2 > 6)
     scatter(scene, height, rng, "Fern", ["fern_02"], 220, (EYE_X - 20, EYE_X + 20, EYE_Z - 30, EYE_Z), (0.8, 1.5), 0.0,
             lambda x, z, y: (x - camp[0]) ** 2 + (z - camp[1]) ** 2 > 9, 1.2)
     # Further out: bigger tufts and young firs, so the valley floor stays grown over into the distance.
     camp_clear = lambda x, z, y: (x - camp[0]) ** 2 + (z - camp[1]) ** 2 > 36
-    scatter(scene, height, rng, "Meadow", ["grass_medium_01"], 2200, (-60, 70, -190, 2), (4.0, 6.5), 0.02, camp_clear)
+    scatter(scene, height, rng, "Meadow", ["grass_medium_01"], 7000, (-65, 75, -200, -4), (5.0, 8.5), 0.04, camp_clear)
     scatter(scene, height, rng, "Young fir", ["fir_sapling"], 110, (-70, 80, -260, -10), (1.2, 3.0), 0.02, camp_clear, 7.0)
     scatter(scene, height, rng, "Meadow rock", rocks, 35, (-50, 55, -200, -5), (0.6, 2.0), 0.3, camp_clear, 8.0)
     place(scene, "Fallen trunk", "dead_tree_trunk:0", (-3.0, height(-3, 20) + 0.15, 20), 1.6, 0.5)
