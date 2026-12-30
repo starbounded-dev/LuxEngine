@@ -143,7 +143,7 @@ def vegetation(scene, height):
     scatter(scene, height, rng, "Meadow rock", rocks, 35, (-50, 55, -200, -5), (0.6, 2.0), 0.3, camp_clear, 8.0)
     place(scene, "Fallen trunk", "dead_tree_trunk:0", (-3.0, height(-3, 20) + 0.15, 20), 1.6, 0.5)
     place(scene, "Stump", "tree_stump_01:0", (-11.0, height(-11, 11) - 0.05, 11), 1.2, 2.1)
-    place(scene, "Foreground rock", "boulder_01:0", (9.0, height(9, 24) - 0.3, 24), 1.8, 1.1)
+    place(scene, "Foreground rock", "boulder_01:0", (9.0, height(9, 18) - 0.3, 18), 1.8, 1.1)
     # A ring of stones and two logs around the fire.
     for i in range(9):
         a = i / 9 * 6.283
@@ -163,8 +163,9 @@ def vegetation(scene, height):
 
 
 # Each scene is the same valley in other weather: sun (elevation, yaw), cloud cover, extra fog settings.
+# The day keeps the low clouds only: the higher layers read as streaks against a clear sky.
 VARIANTS = {
-    "Valley": ((27, 58), (0.02, 0.2), ()),
+    "Valley": ((27, 58), (0.1, 0.4), ()),
     "Valley_Rainbow": ((16, 14), (0.2, 0.5), ("WaterDroplets: 1", "Density: 0.004", "HeightFalloff: 0.008")),
     "Valley_Night": ((38, 205), (0.05, 0.25), ("Density: 0.001",)),
     "Valley_Storm": ((24, 58), (0.7, 0.95), ("RainDensity: 0.0012", "RainHeight: 700", "Density: 0.004", "HeightFalloff: 0.008")),
@@ -176,12 +177,23 @@ def valley(height, name):
     scene = look.Scene(name)
     scene.sun(*sun)
     if name == "Valley_Night":  # moonlight: a weak blue light standing in for the sun
-        scene.parts[-1] = scene.parts[-1].replace("Intensity: 9.4248", "Intensity: 0.12").replace("[1, 0.95, 0.88]", "[0.45, 0.6, 1]")
+        scene.parts[-1] = scene.parts[-1].replace("Intensity: 9.4248", "Intensity: 0.25").replace("[1, 0.95, 0.88]", "[0.45, 0.6, 1]")
     scene.parts[-1] = scene.parts[-1].replace("[1, 0.95, 0.88]", "[1, 0.82, 0.6]")  # a low, warm sun
     scene.sky()
+    if name == "Valley_Night":
+        scene.parts[-1] = scene.parts[-1].replace("Intensity: 1\n", "Intensity: 0.4\n")
     scene.add("Terrain", (0, TERRAIN_Y, 0), body="""    TerrainComponent:
       Terrain: Terrain/Valley.lterrain
 """)
+    upper = "" if name == "Valley" else """      Middle:
+        Enabled: true
+        CoverageMin: 0.0
+        CoverageMax: 0.2
+      High:
+        Enabled: true
+        CoverageMin: 0.2
+        CoverageMax: 0.55
+"""
     scene.add("Clouds", body=f"""    CloudLayerComponent:
       Seed: 11
       ShadowDensityScale: 0.2
@@ -190,15 +202,7 @@ def valley(height, name):
         Enabled: true
         CoverageMin: {coverage[0]}
         CoverageMax: {coverage[1]}
-      Middle:
-        Enabled: true
-        CoverageMin: 0.0
-        CoverageMax: 0.2
-      High:
-        Enabled: true
-        CoverageMin: 0.2
-        CoverageMax: 0.55
-""")
+{upper}""")
     # A sculpted cumulus of its own, over the far end of the valley.
     scene.add("Hero cloud", (-230, 330, -900), body="""    VolumetricCloudComponent:
       Seed: 4
@@ -257,7 +261,7 @@ def valley(height, name):
       Interval: 0.05
       Duration: 2
 """)
-    scene.add("Camera", (EYE_X, height(EYE_X, EYE_Z) + 4.0, EYE_Z), (-0.035, 0.04, 0), body="""    CameraComponent:
+    scene.add("Camera", (EYE_X, height(EYE_X, EYE_Z) + 6.5, EYE_Z), (-0.07, 0.04, 0), body="""    CameraComponent:
       Camera:
         ProjectionType: 0
         PerspectiveFOV: 58
