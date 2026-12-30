@@ -632,6 +632,25 @@ namespace Lux {
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/DOF.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/SceneComposite.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/HeightFog.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Fog/VolumetricFogSunMap.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Fog/VolumetricFogSkyMap.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Water.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/WaterDepth.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Fog/VolumetricFogFar.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Fog/VolumetricFogMaterial.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Fog/VolumetricFogScatter.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Fog/VolumetricFogIntegrate.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Fog/VolumetricFogApply.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/CloudNoiseBake.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/CloudShapeBake.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/CloudFluid.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/CloudLightVolume.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/CloudLightCache.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/CloudShadow.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/CloudDenoise.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/CloudReconstruct.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/VolumetricClouds.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/VolumetricCloudComposite.glsl");
 
 		// Light-culling
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PreDepth.glsl");
@@ -699,6 +718,7 @@ namespace Lux {
 			TextureSpecification spec;
 			spec.SamplerWrap = TextureWrap::Clamp;
 			spec.GenerateMips = false; // a lookup table, always read at mip 0
+			spec.FlipVertically = false; // the shaders read roughness along v, from the file's top row
 			s_Data->BRDFLutTexture = Texture2D::Create(spec, std::filesystem::path("Resources/Renderer/BRDF_LUT.png"));
 		}
 

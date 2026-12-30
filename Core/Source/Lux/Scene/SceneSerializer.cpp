@@ -31,6 +31,34 @@
 
 namespace Lux {
 
+	static constexpr const char* CloudLayerKeys[] = { "Low", "Middle", "High" };
+
+	static void WriteVolumeMaterial(Yaml::Writer& out, const VolumeMaterial& material)
+	{
+		out << Yaml::Key << "Material" << Yaml::Value << Yaml::BeginMap;
+		out << Yaml::Key << "DensityScale" << Yaml::Value << material.DensityScale;
+		out << Yaml::Key << "ScatteringColor" << Yaml::Value << material.ScatteringColor;
+		out << Yaml::Key << "ScatteringStrength" << Yaml::Value << material.ScatteringStrength;
+		out << Yaml::Key << "AbsorptionColor" << Yaml::Value << material.AbsorptionColor;
+		out << Yaml::Key << "AbsorptionStrength" << Yaml::Value << material.AbsorptionStrength;
+		out << Yaml::Key << "Anisotropy" << Yaml::Value << material.Anisotropy;
+		out << Yaml::Key << "Emission" << Yaml::Value << material.Emission;
+		out << Yaml::EndMap;
+	}
+
+	static void ReadVolumeMaterial(const Yaml::Node& node, VolumeMaterial& material)
+	{
+		if (!node)
+			return;
+		material.DensityScale = node["DensityScale"].as<float>(material.DensityScale);
+		material.ScatteringColor = node["ScatteringColor"].as<glm::vec3>(material.ScatteringColor);
+		material.ScatteringStrength = node["ScatteringStrength"].as<float>(material.ScatteringStrength);
+		material.AbsorptionColor = node["AbsorptionColor"].as<glm::vec3>(material.AbsorptionColor);
+		material.AbsorptionStrength = node["AbsorptionStrength"].as<float>(material.AbsorptionStrength);
+		material.Anisotropy = node["Anisotropy"].as<float>(material.Anisotropy);
+		material.Emission = node["Emission"].as<glm::vec3>(material.Emission);
+	}
+
 	namespace {
 
 		static void SerializeMaterialTable(Yaml::Writer& out, const Ref<MaterialTable>& materialTable)
@@ -793,6 +821,68 @@ namespace Lux {
 				out << Yaml::EndMap;
 			}
 
+			if (entity.HasComponent<WaterComponent>())
+			{
+				const auto& water = entity.GetComponent<WaterComponent>();
+				out << Yaml::Key << "WaterComponent";
+				out << Yaml::BeginMap;
+				out << Yaml::Key << "Shape" << Yaml::Value << static_cast<uint32_t>(water.Shape);
+				out << Yaml::Key << "Enabled" << Yaml::Value << water.Enabled;
+				out << Yaml::Key << "Size" << Yaml::Value << water.Size;
+				out << Yaml::Key << "RiverWidth" << Yaml::Value << water.RiverWidth;
+				out << Yaml::Key << "FlowSpeed" << Yaml::Value << water.FlowSpeed;
+				out << Yaml::Key << "Colour" << Yaml::Value << water.Colour;
+				out << Yaml::Key << "Clarity" << Yaml::Value << water.Clarity;
+				out << Yaml::Key << "WaveHeight" << Yaml::Value << water.WaveHeight;
+				out << Yaml::Key << "WaveLength" << Yaml::Value << water.WaveLength;
+				out << Yaml::Key << "WaveSpeed" << Yaml::Value << water.WaveSpeed;
+				out << Yaml::Key << "WindDirection" << Yaml::Value << water.WindDirection;
+				out << Yaml::Key << "Roughness" << Yaml::Value << water.Roughness;
+				out << Yaml::Key << "ShoreFoam" << Yaml::Value << water.ShoreFoam;
+				out << Yaml::Key << "CrestFoam" << Yaml::Value << water.CrestFoam;
+				out << Yaml::Key << "Caustics" << Yaml::Value << water.Caustics;
+				out << Yaml::Key << "Buoyancy" << Yaml::Value << water.Buoyancy;
+				out << Yaml::Key << "Density" << Yaml::Value << water.Density;
+				out << Yaml::Key << "Drag" << Yaml::Value << water.Drag;
+				out << Yaml::EndMap;
+			}
+
+			if (entity.HasComponent<FogVolumeComponent>())
+			{
+				const auto& volume = entity.GetComponent<FogVolumeComponent>();
+				out << Yaml::Key << "FogVolumeComponent";
+				out << Yaml::BeginMap;
+				out << Yaml::Key << "Enabled" << Yaml::Value << volume.Enabled;
+				out << Yaml::Key << "Shape" << Yaml::Value << static_cast<uint32_t>(volume.Shape);
+				out << Yaml::Key << "Blend" << Yaml::Value << static_cast<uint32_t>(volume.Blend);
+				out << Yaml::Key << "Size" << Yaml::Value << volume.Size;
+				out << Yaml::Key << "Albedo" << Yaml::Value << volume.Albedo;
+				out << Yaml::Key << "Wind" << Yaml::Value << volume.Wind;
+				out << Yaml::Key << "Density" << Yaml::Value << volume.Density;
+				out << Yaml::Key << "Anisotropy" << Yaml::Value << volume.Anisotropy;
+				out << Yaml::Key << "Softness" << Yaml::Value << volume.Softness;
+				out << Yaml::Key << "AmbientIntensity" << Yaml::Value << volume.AmbientIntensity;
+				out << Yaml::Key << "EmissiveIntensity" << Yaml::Value << volume.EmissiveIntensity;
+				out << Yaml::Key << "NoiseStrength" << Yaml::Value << volume.NoiseStrength;
+				out << Yaml::Key << "NoiseScale" << Yaml::Value << volume.NoiseScale;
+				out << Yaml::EndMap;
+			}
+
+			if (entity.HasComponent<LightningComponent>())
+			{
+				const auto& lightning = entity.GetComponent<LightningComponent>();
+				out << Yaml::Key << "LightningComponent";
+				out << Yaml::BeginMap;
+				out << Yaml::Key << "Enabled" << Yaml::Value << lightning.Enabled;
+				out << Yaml::Key << "Colour" << Yaml::Value << lightning.Colour;
+				out << Yaml::Key << "Intensity" << Yaml::Value << lightning.Intensity;
+				out << Yaml::Key << "Radius" << Yaml::Value << lightning.Radius;
+				out << Yaml::Key << "Interval" << Yaml::Value << lightning.Interval;
+				out << Yaml::Key << "Duration" << Yaml::Value << lightning.Duration;
+				out << Yaml::Key << "BoltLength" << Yaml::Value << lightning.BoltLength;
+				out << Yaml::EndMap;
+			}
+
 			if (entity.HasComponent<DecalComponent>())
 			{
 				const auto& decal = entity.GetComponent<DecalComponent>();
@@ -810,6 +900,59 @@ namespace Lux {
 				out << Yaml::EndMap;
 			}
 
+			if (entity.HasComponent<VolumetricCloudComponent>())
+			{
+				const auto& cloud = entity.GetComponent<VolumetricCloudComponent>();
+				out << Yaml::Key << "VolumetricCloudComponent";
+				out << Yaml::BeginMap;
+				if (!cloud.Enabled)
+					out << Yaml::Key << "Enabled" << Yaml::Value << cloud.Enabled;
+				out << Yaml::Key << "Seed" << Yaml::Value << cloud.Shape.Seed;
+				out << Yaml::Key << "EllipsoidCount" << Yaml::Value << cloud.Shape.EllipsoidCount;
+				out << Yaml::Key << "Extents" << Yaml::Value << cloud.Shape.Extents;
+				out << Yaml::Key << "DropCoreEllipsoids" << Yaml::Value << cloud.Shape.DropCoreEllipsoids;
+				out << Yaml::Key << "FluidSimulation" << Yaml::Value << cloud.Fluid.Enabled;
+				out << Yaml::Key << "FluidGrowth" << Yaml::Value << cloud.Fluid.Growth;
+				out << Yaml::Key << "FluidTurbulence" << Yaml::Value << cloud.Fluid.Turbulence;
+				out << Yaml::Key << "Softness" << Yaml::Value << cloud.Softness;
+				out << Yaml::Key << "Erosion" << Yaml::Value << cloud.Erosion;
+				out << Yaml::Key << "NoiseScale" << Yaml::Value << cloud.NoiseScale;
+				out << Yaml::Key << "Wind" << Yaml::Value << cloud.Wind;
+				WriteVolumeMaterial(out, cloud.Material);
+				out << Yaml::Key << "ShadowDensityScale" << Yaml::Value << cloud.ShadowDensityScale;
+				out << Yaml::EndMap;
+			}
+
+			if (entity.HasComponent<CloudLayerComponent>())
+			{
+				const auto& layer = entity.GetComponent<CloudLayerComponent>();
+				out << Yaml::Key << "CloudLayerComponent";
+				out << Yaml::BeginMap;
+				out << Yaml::Key << "Enabled" << Yaml::Value << layer.Enabled;
+				out << Yaml::Key << "WeatherScale" << Yaml::Value << layer.WeatherScale;
+				out << Yaml::Key << "Seed" << Yaml::Value << layer.Seed;
+				out << Yaml::Key << "ShadowDensityScale" << Yaml::Value << layer.ShadowDensityScale;
+				for (size_t i = 0; i < layer.Layers.size(); i++)
+				{
+					const CloudLayer& sheet = layer.Layers[i];
+					out << Yaml::Key << CloudLayerKeys[i] << Yaml::Value << Yaml::BeginMap;
+					out << Yaml::Key << "Enabled" << Yaml::Value << sheet.Enabled;
+					out << Yaml::Key << "BaseAltitude" << Yaml::Value << sheet.BaseAltitude;
+					out << Yaml::Key << "Thickness" << Yaml::Value << sheet.Thickness;
+					out << Yaml::Key << "CoverageMin" << Yaml::Value << sheet.CoverageMin;
+					out << Yaml::Key << "CoverageMax" << Yaml::Value << sheet.CoverageMax;
+					out << Yaml::Key << "CloudType" << Yaml::Value << sheet.CloudType;
+					out << Yaml::Key << "NoiseScale" << Yaml::Value << sheet.NoiseScale;
+					out << Yaml::Key << "DetailScale" << Yaml::Value << sheet.DetailScale;
+					out << Yaml::Key << "Erosion" << Yaml::Value << sheet.Erosion;
+					out << Yaml::Key << "Stretch" << Yaml::Value << sheet.Stretch;
+					out << Yaml::Key << "Wind" << Yaml::Value << sheet.Wind;
+					WriteVolumeMaterial(out, sheet.Material);
+					out << Yaml::EndMap;
+				}
+				out << Yaml::EndMap;
+			}
+
 			if (entity.HasComponent<SkyLightComponent>())
 			{
 				const auto& skyLight = entity.GetComponent<SkyLightComponent>();
@@ -823,6 +966,8 @@ namespace Lux {
 				out << Yaml::Key << "Lod" << Yaml::Value << skyLight.Lod;
 				out << Yaml::Key << "Rotation" << Yaml::Value << skyLight.Rotation;
 				out << Yaml::Key << "DynamicSky" << Yaml::Value << skyLight.DynamicSky;
+				out << Yaml::Key << "Stars" << Yaml::Value << skyLight.Stars;
+				out << Yaml::Key << "MoonSize" << Yaml::Value << skyLight.MoonSize;
 				if (skyLight.DynamicSky)
 				{
 					out << Yaml::Key << "SunFollowsLight" << Yaml::Value << skyLight.SunFollowsLight;
@@ -1808,6 +1953,59 @@ namespace Lux {
 						component.BakedEnvironment = AssetReference::ReadValue(baked);
 				}
 
+				if (const auto water = entity["WaterComponent"])
+				{
+					auto& component = deserializedEntity.AddComponent<WaterComponent>();
+					component.Shape = static_cast<WaterShape>(std::min(water["Shape"].as<uint32_t>(0u), 2u));
+					component.Enabled = water["Enabled"].as<bool>(component.Enabled);
+					component.Size = water["Size"].as<glm::vec2>(component.Size);
+					component.RiverWidth = water["RiverWidth"].as<float>(component.RiverWidth);
+					component.FlowSpeed = water["FlowSpeed"].as<float>(component.FlowSpeed);
+					component.Colour = water["Colour"].as<glm::vec3>(component.Colour);
+					component.Clarity = water["Clarity"].as<float>(component.Clarity);
+					component.WaveHeight = water["WaveHeight"].as<float>(component.WaveHeight);
+					component.WaveLength = water["WaveLength"].as<float>(component.WaveLength);
+					component.WaveSpeed = water["WaveSpeed"].as<float>(component.WaveSpeed);
+					component.WindDirection = water["WindDirection"].as<float>(component.WindDirection);
+					component.Roughness = water["Roughness"].as<float>(component.Roughness);
+					component.ShoreFoam = water["ShoreFoam"].as<float>(component.ShoreFoam);
+					component.CrestFoam = water["CrestFoam"].as<float>(component.CrestFoam);
+					component.Caustics = water["Caustics"].as<float>(component.Caustics);
+					component.Buoyancy = water["Buoyancy"].as<bool>(component.Buoyancy);
+					component.Density = water["Density"].as<float>(component.Density);
+					component.Drag = water["Drag"].as<float>(component.Drag);
+				}
+
+				if (const auto volume = entity["FogVolumeComponent"])
+				{
+					auto& component = deserializedEntity.AddComponent<FogVolumeComponent>();
+					component.Enabled = volume["Enabled"].as<bool>(true);
+					component.Shape = static_cast<FogVolumeShape>(std::min(volume["Shape"].as<uint32_t>(0u), 1u));
+					component.Blend = static_cast<FogVolumeBlend>(std::min(volume["Blend"].as<uint32_t>(0u), 1u));
+					component.Size = volume["Size"].as<glm::vec3>(component.Size);
+					component.Albedo = volume["Albedo"].as<glm::vec3>(component.Albedo);
+					component.Wind = volume["Wind"].as<glm::vec3>(component.Wind);
+					component.Density = volume["Density"].as<float>(component.Density);
+					component.Anisotropy = volume["Anisotropy"].as<float>(component.Anisotropy);
+					component.Softness = volume["Softness"].as<float>(component.Softness);
+					component.AmbientIntensity = volume["AmbientIntensity"].as<float>(component.AmbientIntensity);
+					component.EmissiveIntensity = volume["EmissiveIntensity"].as<float>(component.EmissiveIntensity);
+					component.NoiseStrength = volume["NoiseStrength"].as<float>(component.NoiseStrength);
+					component.NoiseScale = volume["NoiseScale"].as<float>(component.NoiseScale);
+				}
+
+				if (const auto lightning = entity["LightningComponent"])
+				{
+					auto& component = deserializedEntity.AddComponent<LightningComponent>();
+					component.Enabled = lightning["Enabled"].as<bool>(true);
+					component.Colour = lightning["Colour"].as<glm::vec3>(component.Colour);
+					component.Intensity = lightning["Intensity"].as<float>(component.Intensity);
+					component.Radius = lightning["Radius"].as<float>(component.Radius);
+					component.Interval = lightning["Interval"].as<float>(component.Interval);
+					component.Duration = lightning["Duration"].as<float>(component.Duration);
+					component.BoltLength = lightning["BoltLength"].as<float>(0.0f);
+				}
+
 				if (const auto decal = entity["DecalComponent"])
 				{
 					auto& component = deserializedEntity.AddComponent<DecalComponent>();
@@ -1822,6 +2020,53 @@ namespace Lux {
 					component.SortOrder = decal["SortOrder"].as<int32_t>(0);
 				}
 
+				if (const auto cloud = entity["VolumetricCloudComponent"])
+				{
+					auto& component = deserializedEntity.AddComponent<VolumetricCloudComponent>();
+					component.Enabled = cloud["Enabled"].as<bool>(true);
+					component.Shape.Seed = cloud["Seed"].as<uint32_t>(component.Shape.Seed);
+					component.Shape.EllipsoidCount = std::min(cloud["EllipsoidCount"].as<uint32_t>(component.Shape.EllipsoidCount), MaxCloudEllipsoids);
+					component.Shape.Extents = glm::max(cloud["Extents"].as<glm::vec3>(component.Shape.Extents), glm::vec3(0.1f));
+					component.Shape.DropCoreEllipsoids = cloud["DropCoreEllipsoids"].as<bool>(false);
+					component.Softness = cloud["Softness"].as<float>(component.Softness);
+					component.Fluid.Enabled = cloud["FluidSimulation"].as<bool>(false);
+					component.Fluid.Growth = std::clamp(cloud["FluidGrowth"].as<float>(component.Fluid.Growth), 0.0f, 1.0f);
+					component.Fluid.Turbulence = std::clamp(cloud["FluidTurbulence"].as<float>(component.Fluid.Turbulence), 0.0f, 1.0f);
+					component.Erosion = cloud["Erosion"].as<float>(component.Erosion);
+					component.NoiseScale = cloud["NoiseScale"].as<float>(component.NoiseScale);
+					component.Wind = cloud["Wind"].as<glm::vec3>(component.Wind);
+					ReadVolumeMaterial(cloud["Material"], component.Material);
+					component.ShadowDensityScale = cloud["ShadowDensityScale"].as<float>(component.ShadowDensityScale);
+				}
+
+				if (const auto layer = entity["CloudLayerComponent"])
+				{
+					auto& component = deserializedEntity.AddComponent<CloudLayerComponent>();
+					component.Enabled = layer["Enabled"].as<bool>(false);
+					component.WeatherScale = std::max(layer["WeatherScale"].as<float>(component.WeatherScale), 1.0f);
+					component.Seed = layer["Seed"].as<uint32_t>(component.Seed);
+					component.ShadowDensityScale = layer["ShadowDensityScale"].as<float>(component.ShadowDensityScale);
+					for (size_t i = 0; i < component.Layers.size(); i++)
+					{
+						const auto node = layer[CloudLayerKeys[i]];
+						if (!node)
+							continue;
+						CloudLayer& sheet = component.Layers[i];
+						sheet.Enabled = node["Enabled"].as<bool>(sheet.Enabled);
+						sheet.BaseAltitude = node["BaseAltitude"].as<float>(sheet.BaseAltitude);
+						sheet.Thickness = std::max(node["Thickness"].as<float>(sheet.Thickness), 1.0f);
+						sheet.CoverageMin = node["CoverageMin"].as<float>(sheet.CoverageMin);
+						sheet.CoverageMax = node["CoverageMax"].as<float>(sheet.CoverageMax);
+						sheet.CloudType = node["CloudType"].as<float>(sheet.CloudType);
+						sheet.NoiseScale = std::max(node["NoiseScale"].as<float>(sheet.NoiseScale), 1.0f);
+						sheet.DetailScale = std::max(node["DetailScale"].as<float>(sheet.DetailScale), 1.0f);
+						sheet.Erosion = node["Erosion"].as<float>(sheet.Erosion);
+						sheet.Stretch = std::max(node["Stretch"].as<float>(sheet.Stretch), 1.0f);
+						sheet.Wind = node["Wind"].as<glm::vec3>(sheet.Wind);
+						ReadVolumeMaterial(node["Material"], sheet.Material);
+					}
+				}
+
 				if (const auto skyLight = entity["SkyLightComponent"])
 				{
 					auto& component = deserializedEntity.AddComponent<SkyLightComponent>();
@@ -1832,6 +2077,8 @@ namespace Lux {
 					component.Rotation = skyLight["Rotation"].as<float>(0.0f);
 					component.DynamicSky = skyLight["DynamicSky"].as<bool>(false);
 					component.SunFollowsLight = skyLight["SunFollowsLight"].as<bool>(true);
+					component.Stars = skyLight["Stars"].as<float>(0.0f);
+					component.MoonSize = skyLight["MoonSize"].as<float>(0.0f);
 					component.TurbidityAzimuthInclination = skyLight["TurbidityAzimuthInclination"].as<glm::vec3>(SkyLightComponent().TurbidityAzimuthInclination);
 					// Older scenes could hold these angles in degrees: anything past a full turn in radians was read as degrees.
 					for (float* angle : { &component.TurbidityAzimuthInclination.y, &component.TurbidityAzimuthInclination.z })
@@ -2489,6 +2736,48 @@ namespace Lux {
 			out << Yaml::Key << "MaxDistance" << Yaml::Value << fog.MaxDistance;
 			out << Yaml::Key << "Colour" << Yaml::Value << fog.Colour;
 			out << Yaml::EndMap;
+			out << Yaml::Key << "Water" << Yaml::Value << Yaml::BeginMap;
+			out << Yaml::Key << "Enabled" << Yaml::Value << post.Water.Enabled;
+			out << Yaml::Key << "MarchSteps" << Yaml::Value << post.Water.MarchSteps;
+			out << Yaml::Key << "ReflectionSteps" << Yaml::Value << post.Water.ReflectionSteps;
+			out << Yaml::Key << "RayTracedReflections" << Yaml::Value << post.Water.RayTracedReflections;
+			out << Yaml::Key << "LightShafts" << Yaml::Value << post.Water.LightShafts;
+			out << Yaml::EndMap;
+			out << Yaml::Key << "VolumetricFog" << Yaml::Value << Yaml::BeginMap;
+			const auto& volumetric = post.VolumetricFog;
+			out << Yaml::Key << "Enabled" << Yaml::Value << volumetric.Enabled;
+			out << Yaml::Key << "Density" << Yaml::Value << volumetric.Density;
+			out << Yaml::Key << "ReferenceHeight" << Yaml::Value << volumetric.ReferenceHeight;
+			out << Yaml::Key << "HeightFalloff" << Yaml::Value << volumetric.HeightFalloff;
+			out << Yaml::Key << "StartDistance" << Yaml::Value << volumetric.StartDistance;
+			out << Yaml::Key << "Distance" << Yaml::Value << volumetric.Distance;
+			out << Yaml::Key << "FarDistance" << Yaml::Value << volumetric.FarDistance;
+			out << Yaml::Key << "Anisotropy" << Yaml::Value << volumetric.Anisotropy;
+			out << Yaml::Key << "SecondOctave" << Yaml::Value << volumetric.SecondOctave;
+			out << Yaml::Key << "BackScatter" << Yaml::Value << volumetric.BackScatter;
+			out << Yaml::Key << "SunIntensity" << Yaml::Value << volumetric.SunIntensity;
+			out << Yaml::Key << "AmbientIntensity" << Yaml::Value << volumetric.AmbientIntensity;
+			out << Yaml::Key << "Smoothing" << Yaml::Value << volumetric.Smoothing;
+			out << Yaml::Key << "Albedo" << Yaml::Value << volumetric.Albedo;
+			out << Yaml::Key << "WaterDroplets" << Yaml::Value << volumetric.WaterDroplets;
+			out << Yaml::Key << "MapDensity" << Yaml::Value << volumetric.MapDensity;
+			out << Yaml::Key << "MapHeight" << Yaml::Value << volumetric.MapHeight;
+			out << Yaml::Key << "MapFalloff" << Yaml::Value << volumetric.MapFalloff;
+			out << Yaml::Key << "MapScale" << Yaml::Value << volumetric.MapScale;
+			out << Yaml::Key << "MapCoverage" << Yaml::Value << volumetric.MapCoverage;
+			out << Yaml::Key << "RainDensity" << Yaml::Value << volumetric.RainDensity;
+			out << Yaml::Key << "RainHeight" << Yaml::Value << volumetric.RainHeight;
+			out << Yaml::Key << "MapFollowsTerrain" << Yaml::Value << volumetric.MapFollowsTerrain;
+			out << Yaml::Key << "AerialPerspective" << Yaml::Value << volumetric.AerialPerspective;
+			out << Yaml::Key << "SkyOcclusion" << Yaml::Value << volumetric.SkyOcclusion;
+			out << Yaml::Key << "TerrainShadows" << Yaml::Value << volumetric.TerrainShadows;
+			out << Yaml::Key << "NoiseStrength" << Yaml::Value << volumetric.NoiseStrength;
+			out << Yaml::Key << "NoiseScale" << Yaml::Value << volumetric.NoiseScale;
+			out << Yaml::Key << "Wind" << Yaml::Value << volumetric.Wind;
+			out << Yaml::Key << "Emissive" << Yaml::Value << volumetric.Emissive;
+			out << Yaml::Key << "SunShadows" << Yaml::Value << volumetric.SunShadows;
+			out << Yaml::Key << "LocalLights" << Yaml::Value << volumetric.LocalLights;
+			out << Yaml::EndMap;
 			out << Yaml::EndMap;
 		}
 	}
@@ -2601,6 +2890,51 @@ namespace Lux {
 				fog.StartDistance = heightFog["StartDistance"].as<float>(fog.StartDistance);
 				fog.MaxDistance = heightFog["MaxDistance"].as<float>(fog.MaxDistance);
 				fog.Colour = heightFog["Colour"].as<glm::vec3>(fog.Colour);
+			}
+			if (const auto water = postProcess["Water"])
+			{
+				auto& settings = post.Water;
+				settings.Enabled = water["Enabled"].as<bool>(settings.Enabled);
+				settings.MarchSteps = water["MarchSteps"].as<int>(settings.MarchSteps);
+				settings.ReflectionSteps = water["ReflectionSteps"].as<int>(settings.ReflectionSteps);
+				settings.RayTracedReflections = water["RayTracedReflections"].as<bool>(settings.RayTracedReflections);
+				settings.LightShafts = water["LightShafts"].as<bool>(settings.LightShafts);
+			}
+			if (const auto volumetric = postProcess["VolumetricFog"])
+			{
+				auto& fog = post.VolumetricFog;
+				fog.Enabled = volumetric["Enabled"].as<bool>(fog.Enabled);
+				fog.Density = volumetric["Density"].as<float>(fog.Density);
+				fog.ReferenceHeight = volumetric["ReferenceHeight"].as<float>(fog.ReferenceHeight);
+				fog.HeightFalloff = volumetric["HeightFalloff"].as<float>(fog.HeightFalloff);
+				fog.StartDistance = volumetric["StartDistance"].as<float>(fog.StartDistance);
+				fog.Distance = volumetric["Distance"].as<float>(fog.Distance);
+				fog.FarDistance = volumetric["FarDistance"].as<float>(fog.FarDistance);
+				fog.Anisotropy = volumetric["Anisotropy"].as<float>(fog.Anisotropy);
+				fog.SecondOctave = volumetric["SecondOctave"].as<float>(fog.SecondOctave);
+				fog.BackScatter = volumetric["BackScatter"].as<float>(fog.BackScatter);
+				fog.SunIntensity = volumetric["SunIntensity"].as<float>(fog.SunIntensity);
+				fog.AmbientIntensity = volumetric["AmbientIntensity"].as<float>(fog.AmbientIntensity);
+				fog.Smoothing = volumetric["Smoothing"].as<float>(fog.Smoothing);
+				fog.Albedo = volumetric["Albedo"].as<glm::vec3>(fog.Albedo);
+				fog.MapDensity = volumetric["MapDensity"].as<float>(fog.MapDensity);
+				fog.MapHeight = volumetric["MapHeight"].as<float>(fog.MapHeight);
+				fog.MapFalloff = volumetric["MapFalloff"].as<float>(fog.MapFalloff);
+				fog.MapScale = volumetric["MapScale"].as<float>(fog.MapScale);
+				fog.MapCoverage = volumetric["MapCoverage"].as<float>(fog.MapCoverage);
+				fog.RainDensity = volumetric["RainDensity"].as<float>(fog.RainDensity);
+				fog.RainHeight = volumetric["RainHeight"].as<float>(fog.RainHeight);
+				fog.MapFollowsTerrain = volumetric["MapFollowsTerrain"].as<bool>(fog.MapFollowsTerrain);
+				fog.AerialPerspective = volumetric["AerialPerspective"].as<float>(fog.AerialPerspective);
+				fog.SkyOcclusion = volumetric["SkyOcclusion"].as<bool>(fog.SkyOcclusion);
+				fog.TerrainShadows = volumetric["TerrainShadows"].as<bool>(fog.TerrainShadows);
+				fog.NoiseStrength = volumetric["NoiseStrength"].as<float>(fog.NoiseStrength);
+				fog.WaterDroplets = volumetric["WaterDroplets"].as<float>(fog.WaterDroplets);
+				fog.NoiseScale = volumetric["NoiseScale"].as<float>(fog.NoiseScale);
+				fog.Wind = volumetric["Wind"].as<glm::vec3>(fog.Wind);
+				fog.Emissive = volumetric["Emissive"].as<glm::vec3>(fog.Emissive);
+				fog.SunShadows = volumetric["SunShadows"].as<bool>(fog.SunShadows);
+				fog.LocalLights = volumetric["LocalLights"].as<bool>(fog.LocalLights);
 			}
 		}
 		scene->SetPostProcessSettings(post);

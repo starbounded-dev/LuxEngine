@@ -30,7 +30,13 @@ namespace Lux
 		UITextAlignHorizontal, UITextAlignVertical, UITextWrap, UITextLineSpacing, WidgetMaxLength,
 		TextScreenSpace, TextDropShadow, TextShadowDistance, TextShadowColor,
 		MeshVisible,
-		SkyDynamic, SkyFollowsSun, SkyParameters, SkyLod
+		SkyDynamic, SkyFollowsSun, SkyParameters, SkyLod,
+		CloudSeed, CloudEllipsoidCount, CloudExtents, CloudSoftness, CloudErosion, CloudNoiseScale, CloudWind, CloudShadowDensity,
+		CloudDensityScale, CloudScattering, CloudScatteringStrength, CloudAbsorption, CloudAbsorptionStrength, CloudAnisotropy,
+		SkyCloudsWeatherScale, SkyCloudsSeed, SkyCloudsShadowDensity,
+		CloudFluid, CloudFluidGrowth, CloudFluidTurbulence,
+		WaterShape, WaterSize, WaterRiverWidth, WaterFlowSpeed, WaterColour, WaterClarity, WaterWaveHeight, WaterWaveLength, WaterWaveSpeed, WaterWindDirection, WaterRoughness, WaterShoreFoam, WaterCrestFoam, WaterCaustics, WaterBuoyancy, WaterDensity, WaterDrag,
+		CloudLayerFirst = 1000
 	}
 
 	// One setting that crosses to native as four floats; a scene-wide one has no entity (0).

@@ -43,6 +43,8 @@ Welcome. This manual ships with the editor, so it works offline and always match
 - [Camera](components/camera)
 - [Lights](components/lights)
 - [Reflection Probes and Decals](components/probes-and-decals)
+- [Volumetric Clouds](components/volumetric-clouds)
+- [Water](components/water)
 - [Physics](components/physics)
 - [Physics Layers](components/physics-layers)
 - [Audio](components/audio)

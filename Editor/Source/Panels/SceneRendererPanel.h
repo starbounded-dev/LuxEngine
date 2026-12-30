@@ -69,7 +69,9 @@ namespace Lux {
 		bool m_CardPathTracing = false;
 		bool m_CardPostFX = false;
 		bool m_CardColorGrading = false;
+		bool m_CardWater = false;
 		bool m_CardHeightFog = false;
+		bool m_CardVolumetricFog = false;
 		bool m_QualityCategoriesOpen = false;
 	};
 

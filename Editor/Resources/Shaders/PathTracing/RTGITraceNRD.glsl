@@ -4,4 +4,5 @@
 #extension GL_EXT_nonuniform_qualifier : require
 
 #define LUX_RTGI_NRD
+#define LUX_CLOUD_SKY_MAP
 #include <RTGITraceCommon.glslh>

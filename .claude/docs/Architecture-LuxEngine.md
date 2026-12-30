@@ -420,14 +420,19 @@ Structurally:
 
 - `SceneRenderer` owns a `RenderGraph` and rebuilds its description each frame, caching the compile
   behind a structure hash. The pipeline is deferred PBR: G-buffer, clustered (froxel) light culling,
-  HZB + GPU mesh culling (with GPU LOD through persistent main-view and shadow cull groups), GTAO, SSR, volumetric clouds, sky atmosphere, transparent forward, particles, then
-  post (TAA, auto-exposure, bloom, composite, SMAA, DOF).
+  HZB + GPU mesh culling (with GPU LOD through persistent main-view and shadow cull groups), GTAO, SSR, transparent forward, particles, height fog, then
+  post (auto-exposure, bloom, composite, SMAA, DOF).
 - Shadow groups separate moving and static instances of each submesh. The GPU culls the moving
   groups for the dynamic overlay even when the static depth is cached. On a cache miss the same
   dispatch includes the static groups. During sustained movement `SceneRenderer` compares
   the GPU cost of restoring the directional cache with drawing both groups together. The
   combined path invalidates its mixed depth on every draw. Skinned meshes and instances without persistent GPUScene
   rows use the CPU shadow lists. See `Rendering.md` for the settlement and cache rules.
+- Volumetric fog (`PostProcessSettings::VolumetricFog`, off by default) replaces the height fog pass. `Scene` sends
+  `FogVolumeComponent`s and the first terrain through `RenderScene`; `LightningComponent` flashes are added to the
+  light environment. See Rendering.md and `docs/Editor/Fog.md`.
+- Water (`WaterComponent`): `Scene::GatherWater` turns components into `WaterBodies` (`Renderer/Water/Water.h`), used
+  by the renderer, by buoyancy in `Scene::StepPhysics` and by C# height queries. See `docs/Editor/Water.md`.
 - The renderer's fog settings supply the same homogeneous medium to raster direct lighting and
   ray-traced transport. Raster shaders read density, radius and centre from `SceneData`; the
   path tracer, ReSTIR, RT reflections, probes, RTGI and the lightmap baker use the shared path
@@ -648,6 +653,12 @@ Structurally:
   buffers use GPU-only storage with staged CPU initialization so the tracker tracks their
   transitions.
 
+**Volumetric clouds** live in `Renderer/Clouds/` (`CloudRenderer`, `CloudTypes.h`, `CloudGPUData.h`). Scene data
+reaches them only through `FrameRenderPacket` (`Clouds`, `CloudLayer`); `SceneRenderer` creates the renderer while
+a frame has clouds and frees it otherwise. `CloudDensity.glslh` and `CloudLayer.glslh` are the density functions
+shared between renderers. The environment layers are a `CloudLayerComponent` on one entity per edited scene
+(`Scene::EnsureCloudLayer`). Passes and bindings: `Rendering.md`.
+
 ### 2.4 Scene / ECS
 
 `Scene` (`Core/Source/Lux/Scene/Scene.h`) derives `Asset` and owns the `entt::registry`, the
@@ -662,8 +673,8 @@ Structurally:
 `RelationshipComponent`; rendering (`MeshComponent`, `StaticMeshComponent`, `SubmeshComponent`,
 `MeshTagComponent`, `SpriteRendererComponent`, `CircleRendererComponent`, `TextComponent`,
 `CameraComponent`); lighting (`DirectionalLightComponent`, `PointLightComponent`,
-`SpotLightComponent`, `AreaLightComponent`, `SkyLightComponent`, `SkyAtmosphereComponent`,
-`VolumetricCloudComponent`, `ExponentialHeightFogComponent`); physics 3D (`RigidBodyComponent`, `JointComponent`, `CharacterControllerComponent`,
+`SpotLightComponent`, `AreaLightComponent`, `SkyLightComponent`,
+`VolumetricCloudComponent`); physics 3D (`RigidBodyComponent`, `JointComponent`, `CharacterControllerComponent`,
 `Box`/`Sphere`/`Capsule`/`Mesh`/`CompoundColliderComponent`); physics 2D (`RigidBody2DComponent`,
 `BoxCollider2DComponent`, `CircleCollider2DComponent`); scripting (`ScriptComponent`,
 `NativeScriptComponent`); audio (`AudioSourceComponent`, `AudioListenerComponent`);

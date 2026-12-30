@@ -8,6 +8,7 @@
 #include "Lux/Renderer/SceneRenderer.h"
 #include "Lux/Serialization/AssetPack.h"
 #include "Lux/VR/VRSession.h"
+#include "Lux/Editor/CloudEditorUI.h"
 #include "Lux/Core/SimulationThread.h"
 
 #include <filesystem>
@@ -106,6 +107,11 @@ namespace Lux
 		uint32_t m_LoadingFrames = 0;
 		bool m_ShowDebugDisplay = false;
 		bool m_ShowAudioAccessibility = false;
+		// F6: the cloud panel over the running game. What it changes lasts until the scene is left.
+		void DrawCloudPanel();
+		bool m_ShowCloudPanel = false;
+		CursorMode m_CloudPanelCursor = CursorMode::Normal;
+		CloudEditorState m_CloudPanelState;
 		bool m_AccessibilityWasPaused = false;
 		CursorMode m_AccessibilityCursor = CursorMode::Normal;
 	};

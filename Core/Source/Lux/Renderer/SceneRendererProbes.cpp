@@ -96,6 +96,7 @@ namespace Lux {
 			bind(instance->m_DeferredLightingPass);
 			bind(instance->m_GeometryPassTransparent);
 			bind(instance->m_SSRPass);
+			bind(instance->m_WaterRenderPass);
 		});
 	}
 

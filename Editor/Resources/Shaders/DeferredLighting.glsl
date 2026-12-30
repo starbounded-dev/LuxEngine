@@ -28,6 +28,10 @@ void main()
 #include <LuxGBuffer.glslh>
 #include <MaterialLobes.glslh>
 #include <ReflectionProbeLighting.glslh>
+#include <CloudSkyMap.glslh>
+#include <VolumetricFog.glslh>
+#include <FogSkyOcclusion.glslh>
+#include <FogReflection.glslh>
 
 layout(location = 0) in vec2 v_TexCoord;
 layout(location = 1) in vec2 v_ClipPosition;
@@ -46,6 +50,7 @@ layout(set = 1, binding = 16) uniform texture2D u_AmbientOcclusion;
 layout(set = 1, binding = 17) uniform texture2D u_DepthTexture;
 // The ray-traced directional shadow mask (r: visibility), white while RTShadows is off.
 layout(set = 1, binding = 18) uniform texture2D u_RTShadowMask;
+layout(set = 1, binding = 253) uniform texture2D u_CloudShadowMask; // CloudShadow.glsl; white with no cloud
 
 layout(set = 3, binding = 5) uniform texture2D u_BRDFLUTTexture;
 
@@ -87,6 +92,11 @@ vec3 IBL(vec3 F0, vec3 Lr, float ao)
 
 // `normal` is the side of the surface the receiver bias offsets toward: the shading normal for
 // reflected light, the back face for transmitted light.
+float CloudShadow()
+{
+	return texture(sampler2D(u_CloudShadowMask, r_PointSampler), v_TexCoord).r;
+}
+
 vec3 CalculateDirectionalShadow(vec3 worldPosition, vec3 viewPosition, vec3 normal)
 {
 	if (u_Scene.DirectionalLights.Multiplier <= 0.0)
@@ -190,7 +200,7 @@ vec3 CalculateDirLightTransmission(vec3 worldPosition, vec3 viewPosition)
 
 	vec3 Lradiance = u_Scene.DirectionalLights.Radiance * u_Scene.DirectionalLights.Multiplier;
 	return LuxDiffuseTransmissionLobe(m_Params.Normal, Li) * Lradiance *
-		DirectionalFogTransmittance(worldPosition, Li) * CalculateDirectionalShadow(worldPosition, viewPosition, -m_Params.Normal);
+		DirectionalFogTransmittance(worldPosition, Li) * CloudShadow() * CalculateDirectionalShadow(worldPosition, viewPosition, -m_Params.Normal);
 }
 
 vec3 DebugGradient(float value)
@@ -274,7 +284,7 @@ void main()
 	// (faces turned away from it, or no sun).
 	vec3 directLighting = CalculateDirLights(F0, worldPosition);
 	if (any(greaterThan(directLighting, vec3(0.0))))
-		directLighting *= CalculateDirectionalShadow(worldPosition, viewPosition, m_Params.Normal);
+		directLighting *= CloudShadow() * CalculateDirectionalShadow(worldPosition, viewPosition, m_Params.Normal);
 	if (diffuseTransmission > 0.0)
 		directLighting += CalculateDirLightTransmission(worldPosition, viewPosition);
 	directLighting += CalculatePointLightsShadowed(F0, worldPosition, u_SpotShadowTexture);
@@ -286,8 +296,31 @@ void main()
 		? texture(sampler2D(u_RTShadowMask, r_PointSampler), v_TexCoord).a
 		: texture(sampler2D(u_AmbientOcclusion, r_PointSampler), v_TexCoord).r;
 	float ambientOcclusion = max(gbuffer.AmbientOcclusion, 0.0) * screenSpaceAO;
+	ambientOcclusion *= FogSkyVisibility(worldPosition, r_LinearSampler); // hills hide part of the sky
 	vec3 iblLighting = LuxApplyLobesIBL(IBL(F0, Lr, ambientOcclusion), u_EnvRadianceTex, u_EnvIrradianceTex,
 		m_Params.Normal, m_Params.View, u_Scene.EnvironmentMapRotation, ambientOcclusion) * u_Scene.EnvironmentMapIntensity;
+	// Clouds in the sky's reflection: swap the clear sky along Lr for the clouded one, before the probes.
+	const float cloudWeight = CloudSkyRoughnessWeight(m_Params.Roughness);
+	const vec4 cloud = CloudSkyLookup(r_LinearSampler, Lr);
+	if (cloudWeight > 0.0 && cloud.a < 1.0)
+	{
+		const float roughness = max(m_Params.Roughness, 0.045);
+		const vec3 clearSky = LuxSampleSpecularEnvironment(u_EnvRadianceTex, Lr, roughness, u_Scene.EnvironmentMapRotation) * u_Scene.EnvironmentMapIntensity;
+		const vec2 brdf = SampleLinearLOD(u_BRDFLUTTexture, vec2(m_Params.NdotV, roughness), 0.0).rg;
+		iblLighting += cloudWeight * LuxSpecularIBLReflectance(F0, roughness, m_Params.NdotV, brdf)
+			* LuxSpecularOcclusion(m_Params.NdotV, ambientOcclusion, roughness) * (cloud.rgb - clearSky * (1.0 - cloud.a));
+	}
+	// Fog in the sky's reflection: swap the sky along Lr, clouds included, for the same sky seen through the fog.
+	if (u_Fog.Medium.x > 0.0)
+	{
+		const float roughness = max(m_Params.Roughness, 0.045);
+		vec3 sky = LuxSampleSpecularEnvironment(u_EnvRadianceTex, Lr, roughness, u_Scene.EnvironmentMapRotation) * u_Scene.EnvironmentMapIntensity;
+		sky = mix(sky, sky * cloud.a + cloud.rgb, cloudWeight);
+		const vec2 brdf = SampleLinearLOD(u_BRDFLUTTexture, vec2(m_Params.NdotV, roughness), 0.0).rg;
+		iblLighting += LuxSpecularIBLReflectance(F0, roughness, m_Params.NdotV, brdf)
+			* LuxSpecularOcclusion(m_Params.NdotV, ambientOcclusion, roughness)
+			* (FogReflectedSky(sky, worldPosition, Lr, roughness, u_EnvRadianceTex, r_LinearSampler) - sky);
+	}
 	// Ambient light arriving at the back face, from the irradiance about -N.
 	if (diffuseTransmission > 0.0 && !gbuffer.Baked)
 	{

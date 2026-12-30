@@ -1,0 +1,34 @@
+#ifndef LUX_CLOUD_SUNLIGHT_GLSLH
+#define LUX_CLOUD_SUNLIGHT_GLSLH
+
+// Optical depth toward the sun from any world position, read from the per-cloud light volumes. Used by the
+// march and by anything else clouds shadow. Also bind u_CloudLightVolume and r_LinearSampler.
+
+#include <CloudDensity.glslh>
+
+layout(set = 1, binding = 252) uniform texture3D u_CloudLightVolume;
+
+float CloudSunOpticalDepth(vec3 worldPosition, vec3 sunDirection)
+{
+	const vec3 atlas = vec3(textureSize(sampler3D(u_CloudLightVolume, r_LinearSampler), 0));
+	float depth = 0.0;
+	for (uint cloudIndex = 0u; cloudIndex < u_CloudData.Count.x; cloudIndex++)
+	{
+		float entry, exit;
+		if (!CloudBoxInterval(cloudIndex, worldPosition, sunDirection, 1.0e9, entry, exit))
+			continue;
+		// The ray enters at the position itself when that is inside the box.
+		const vec3 local = (u_CloudData.Clouds[cloudIndex].WorldToLocal * vec4(worldPosition + sunDirection * entry, 1.0)).xyz;
+		const vec3 unit = local / u_CloudData.Clouds[cloudIndex].ExtentsSoftness.xyz * 0.5 + 0.5;
+		const float size = atlas.x;
+		// Clamped half a voxel inside its slab, or linear filtering would read the neighbouring cloud.
+		vec3 texel = clamp(unit * size, vec3(0.5), vec3(size - 0.5));
+		texel.z += float(u_CloudData.Clouds[cloudIndex].Range.z) * size;
+		// The shadow density scale is raster-only: 1 matches the path tracer.
+		depth += textureLod(sampler3D(u_CloudLightVolume, r_LinearSampler), texel / atlas, 0.0).r
+			* u_CloudData.Clouds[cloudIndex].WindOffsetShadowScale.w;
+	}
+	return depth;
+}
+
+#endif

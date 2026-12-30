@@ -73,6 +73,7 @@
 #include "Panels/TextureLibraryPanel.h"
 #include "Panels/RendererDebuggerPanel.h"
 #include "Panels/AudioDebugPanel.h"
+#include "Panels/CloudDebugPanel.h"
 #include "Panels/GameViewPanel.h"
 #include "Lux/Renderer/UI/Font.h"
 #include "Lux/Renderer/DebugPalette.h"
@@ -652,6 +653,7 @@ namespace Lux {
 		});
 		m_RendererDebuggerPanel = m_PanelManager->AddPanel<RendererDebuggerPanel>(PanelCategory::View, RENDERER_DEBUGGER_PANEL_ID, "Renderer Debugger", false);
 		m_ProfilerPanel = m_PanelManager->AddPanel<ProfilerPanel>(PanelCategory::View, "ProfilerPanel", "Profiler", false);
+		m_CloudDebugPanel = m_PanelManager->AddPanel<CloudDebugPanel>(PanelCategory::View, "CloudDebugPanel", "Clouds", false);
 
 		// The offline manual. Inspector help buttons (Core) reach it through EditorDocs.
 		m_HelpPanel = m_PanelManager->AddPanel<HelpPanel>(PanelCategory::View, HELP_PANEL_ID, "Help", false);
@@ -897,6 +899,7 @@ namespace Lux {
 		fbSpec.ClearColorOnLoad = true;
 		fbSpec.DebugName = "EditorFramebuffer";
 		m_EditorScene = Ref<Scene>::Create();
+		m_EditorScene->EnsureCloudLayer();
 		m_ActiveScene = m_EditorScene;
 
 		SceneRendererSpecification sceneRendererSpec;
@@ -922,6 +925,8 @@ namespace Lux {
 			m_RendererDebuggerPanel->SetContext(m_SceneRenderer);
 		if (m_ProfilerPanel)
 			m_ProfilerPanel->SetContext(m_SceneRenderer);
+		if (m_CloudDebugPanel)
+			m_CloudDebugPanel->SetContext(m_SceneRenderer);
 
 		m_PanelManager->SetSceneContext(m_EditorScene);
 		m_PanelManager->OnProjectChanged(Project::GetActive());
@@ -1351,6 +1356,7 @@ namespace Lux {
 		m_SceneRenderer.reset();
 		m_RendererDebuggerPanel.reset();
 		m_ProfilerPanel.reset();
+		m_CloudDebugPanel.reset();
 		EditorDocs::SetOpenTopicHandler(nullptr);
 		m_HelpPanel.reset();
 		m_AudioDebugPanel.reset();
@@ -1672,6 +1678,7 @@ namespace Lux {
 			if (m_FocusSceneViewRequested)
 				m_PanelManager->SetOpen(Hash::GenerateFNVHash("SceneViewPanel"), true);
 			Application::Get().GetImGuiLayer()->AllowInputEvents(false);
+			UpdateCloudPanel();
 			m_PanelManager->OnImGuiRender();
 
 			// After the panels have drawn (and possibly signalled an edit), decide whether to record
@@ -4738,6 +4745,7 @@ namespace Lux {
 			drawIconForView(m_ActiveScene->GetAllEntitiesWith<TransformComponent, AreaLightComponent>(), EditorResources::PointLightIcon);
 			drawIconForView(m_ActiveScene->GetAllEntitiesWith<TransformComponent, ReflectionProbeComponent>(), EditorResources::SkyLightIcon);
 			drawIconForView(m_ActiveScene->GetAllEntitiesWith<TransformComponent, DecalComponent>(), EditorResources::SpriteIcon);
+			drawIconForView(m_ActiveScene->GetAllEntitiesWith<TransformComponent, VolumetricCloudComponent>(), EditorResources::SkyLightIcon);
 
 			// The boxes of selected probes and decals (their size; a decal also shows where it projects).
 			{
@@ -4765,6 +4773,31 @@ namespace Lux {
 					{
 						glm::vec3 scale;
 						drawBox(RigidTransform(transform, scale), entity.GetComponent<ReflectionProbeComponent>().Size, { 0.4f, 0.8f, 1.0f, 1.0f });
+					}
+					if (entity.HasComponent<VolumetricCloudComponent>())
+					{
+						// The bounds and three rings per ellipsoid.
+						const CloudShapeParams& shape = entity.GetComponent<VolumetricCloudComponent>().Shape;
+						drawBox(transform, glm::max(shape.Extents, glm::vec3(0.1f)) * 2.0f, { 0.8f, 0.85f, 1.0f, 1.0f });
+						constexpr uint32_t segments = 16;
+						for (const CloudEllipsoid& ellipsoid : GenerateCloudShape(shape))
+						{
+							for (int axis = 0; axis < 3; axis++)
+							{
+								glm::vec3 previous{};
+								for (uint32_t i = 0; i <= segments; i++)
+								{
+									const float angle = glm::two_pi<float>() * static_cast<float>(i) / static_cast<float>(segments);
+									glm::vec3 offset{ 0.0f };
+									offset[axis] = std::cos(angle);
+									offset[(axis + 1) % 3] = std::sin(angle);
+									const glm::vec3 point = glm::vec3(transform * glm::vec4(ellipsoid.Center + offset * ellipsoid.Radii, 1.0f));
+									if (i > 0)
+										m_Renderer2D->DrawLine(previous, point, { 0.55f, 0.65f, 0.9f, 0.6f });
+									previous = point;
+								}
+							}
+						}
 					}
 					if (entity.HasComponent<DecalComponent>())
 					{
@@ -6761,6 +6794,7 @@ namespace Lux {
 	void EditorLayer::NewScene()
 	{
 		m_EditorScene = CreateRef<Scene>();
+		m_EditorScene->EnsureCloudLayer();
 		m_ActiveScene = m_EditorScene;
 		m_PanelManager->SetSceneContext(m_ActiveScene);
 		m_EditorScenePath = std::filesystem::path();
@@ -6782,6 +6816,8 @@ namespace Lux {
 			m_RendererDebuggerPanel->SetContext(m_SceneRenderer);
 		if (m_ProfilerPanel)
 			m_ProfilerPanel->SetContext(m_SceneRenderer);
+		if (m_CloudDebugPanel)
+			m_CloudDebugPanel->SetContext(m_SceneRenderer);
 	}
 
 	void EditorLayer::OpenScene()
@@ -6825,6 +6861,7 @@ namespace Lux {
 	void EditorLayer::ApplyEditorScene(Ref<Scene> scene, const std::filesystem::path& path)
 	{
 		m_EditorScene = scene;
+		m_EditorScene->EnsureCloudLayer();
 		m_ActiveScene = m_EditorScene;
 		m_PanelManager->SetSceneContext(m_EditorScene);
 		m_EditorScenePath = path;
@@ -6843,6 +6880,8 @@ namespace Lux {
 			m_RendererDebuggerPanel->SetContext(m_SceneRenderer);
 		if (m_ProfilerPanel)
 			m_ProfilerPanel->SetContext(m_SceneRenderer);
+		if (m_CloudDebugPanel)
+			m_CloudDebugPanel->SetContext(m_SceneRenderer);
 
 		ResetUndoHistory();
 		m_EntityBookmarks.clear();   // bookmarks are per-scene UUIDs
@@ -7470,6 +7509,7 @@ namespace Lux {
 	void EditorLayer::AdoptEditorScene(const Ref<Scene>& scene)
 	{
 		m_EditorScene = scene;
+		m_EditorScene->EnsureCloudLayer();
 		m_ActiveScene = m_EditorScene;
 		m_PanelManager->SetSceneContext(m_EditorScene);
 
@@ -7487,10 +7527,113 @@ namespace Lux {
 			m_RendererDebuggerPanel->SetContext(m_SceneRenderer);
 		if (m_ProfilerPanel)
 			m_ProfilerPanel->SetContext(m_SceneRenderer);
+		if (m_CloudDebugPanel)
+			m_CloudDebugPanel->SetContext(m_SceneRenderer);
 
 		// Keep the settings baseline aligned with the (unchanged) renderer after a scene restore, so a
 		// scene undo/redo never looks like a settings change.
 		CaptureRendererSettingsBaseline();
+	}
+
+	void EditorLayer::UpdateCloudPanel()
+	{
+		if (!m_CloudDebugPanel)
+			return;
+
+		// F6 shows the cloud panel, in Play as well: the game gets its cursor back when it closes.
+		if (ImGui::IsKeyPressed(ImGuiKey_F6, false))
+		{
+			const uint32_t panel = Hash::GenerateFNVHash("CloudDebugPanel");
+			const auto* data = m_PanelManager->GetPanelData(panel);
+			const bool open = data && !data->IsOpen;
+			m_PanelManager->SetOpen(panel, open);
+			if (open)
+			{
+				ImGui::SetWindowFocus("Clouds");
+				m_CursorBeforeCloudPanel = Input::GetCursorMode();
+				Input::SetCursorMode(CursorMode::Normal);
+			}
+			else if (m_SceneState == SceneState::Play)
+				Input::SetCursorMode(m_CursorBeforeCloudPanel);
+		}
+
+		// The Game View has its own renderer: it takes the cloud settings edited here, and during Play it is the
+		// picture being looked at.
+		Ref<SceneRenderer> game = m_GameViewPanel ? m_GameViewPanel->GetRenderer() : nullptr;
+		if (game && m_SceneRenderer)
+			game->GetOptions().Clouds = m_SceneRenderer->GetOptions().Clouds;
+		m_CloudDebugPanel->SetViewRenderer(m_SceneState == SceneState::Play && m_GameViewPanel && m_GameViewPanel->IsShown() ? game : nullptr);
+
+		// Not after the game loaded another scene: its clouds do not belong in this one.
+		std::function<void()> keep;
+		if (m_SceneState == SceneState::Play && m_ActiveScene->Handle == m_EditorScene->Handle)
+			keep = [this] { KeepPlayClouds(); };
+		m_CloudDebugPanel->SetKeepHandler(std::move(keep));
+	}
+
+	// Makes `scene`'s entities with a Component match `kept`'s, by UUID.
+	template<typename Component>
+	static void KeepComponents(Scene& kept, Scene& scene)
+	{
+		std::vector<UUID> gone;
+		for (auto id : scene.GetAllEntitiesWith<Component>())
+		{
+			const UUID uuid = Entity{ id, &scene }.GetUUID();
+			Entity source = kept.TryGetEntityWithUUID(uuid);
+			if (!source || !source.HasComponent<Component>())
+				gone.push_back(uuid);
+		}
+		for (UUID uuid : gone)
+		{
+			Entity entity = scene.TryGetEntityWithUUID(uuid);
+			if (kept.TryGetEntityWithUUID(uuid))
+				entity.RemoveComponent<Component>();
+			else
+				scene.DestroyEntity(entity);
+		}
+
+		for (auto id : kept.GetAllEntitiesWith<Component>())
+		{
+			Entity source{ id, &kept };
+			Entity target = scene.TryGetEntityWithUUID(source.GetUUID());
+			if (!target)
+				target = scene.CreateEntityWithUUID(source.GetUUID(), source.Name());
+			target.Name() = source.Name();
+			target.GetComponent<TransformComponent>() = source.GetComponent<TransformComponent>();
+			target.AddOrReplaceComponent<Component>(source.GetComponent<Component>());
+		}
+	}
+
+	// Only the cloud entities are copied: copying a running scene would also copy its live physics and audio state.
+	void EditorLayer::KeepPlayClouds()
+	{
+		m_KeptClouds = Ref<Scene>::Create();
+		m_KeptClouds->Handle = m_ActiveScene->Handle;
+		KeepComponents<VolumetricCloudComponent>(*m_ActiveScene, *m_KeptClouds);
+		KeepComponents<CloudLayerComponent>(*m_ActiveScene, *m_KeptClouds);
+
+		// An entity that lost only its cloud must not look deleted when applied.
+		auto keepAlive = [this](auto&& ids)
+		{
+			for (auto id : ids)
+			{
+				const UUID uuid = Entity{ id, m_EditorScene.Raw() }.GetUUID();
+				if (m_ActiveScene->TryGetEntityWithUUID(uuid) && !m_KeptClouds->TryGetEntityWithUUID(uuid))
+					m_KeptClouds->CreateEntityWithUUID(uuid);
+			}
+		};
+		keepAlive(m_EditorScene->GetAllEntitiesWith<VolumetricCloudComponent>());
+		keepAlive(m_EditorScene->GetAllEntitiesWith<CloudLayerComponent>());
+	}
+
+	void EditorLayer::ApplyKeptClouds()
+	{
+		Ref<Scene> kept = std::exchange(m_KeptClouds, nullptr);
+		if (!kept || kept->Handle != m_EditorScene->Handle)
+			return;
+		KeepComponents<VolumetricCloudComponent>(*kept, *m_EditorScene);
+		KeepComponents<CloudLayerComponent>(*kept, *m_EditorScene);
+		EditorStack::Get().MarkSceneEdited("Keep Play Clouds");
 	}
 
 	void EditorLayer::BeginPlayUndoHistory()
@@ -7641,6 +7784,8 @@ namespace Lux {
 			m_RendererDebuggerPanel->SetContext(m_SceneRenderer);
 		if (m_ProfilerPanel)
 			m_ProfilerPanel->SetContext(m_SceneRenderer);
+		if (m_CloudDebugPanel)
+			m_CloudDebugPanel->SetContext(m_SceneRenderer);
 	}
 
 	std::filesystem::path EditorLayer::RecoveryPath(const std::filesystem::path& scenePath) const
@@ -8169,6 +8314,8 @@ namespace Lux {
 			m_RendererDebuggerPanel->SetContext(m_SceneRenderer);
 		if (m_ProfilerPanel)
 			m_ProfilerPanel->SetContext(m_SceneRenderer);
+		if (m_CloudDebugPanel)
+			m_CloudDebugPanel->SetContext(m_SceneRenderer);
 
 		// The game is played in the Game View: open it if it was closed and bring it to the front.
 		if (PanelData* gameViewData = m_PanelManager->GetPanelData(Hash::GenerateFNVHash(GAME_VIEW_PANEL_ID)))
@@ -8207,6 +8354,8 @@ namespace Lux {
 			m_RendererDebuggerPanel->SetContext(m_SceneRenderer);
 		if (m_ProfilerPanel)
 			m_ProfilerPanel->SetContext(m_SceneRenderer);
+		if (m_CloudDebugPanel)
+			m_CloudDebugPanel->SetContext(m_SceneRenderer);
 
 		BeginPlayUndoHistory();   // transient play-mode undo, over the runtime scene
 	}
@@ -8254,6 +8403,10 @@ namespace Lux {
 			m_RendererDebuggerPanel->SetContext(m_SceneRenderer);
 		if (m_ProfilerPanel)
 			m_ProfilerPanel->SetContext(m_SceneRenderer);
+		if (m_CloudDebugPanel)
+			m_CloudDebugPanel->SetContext(m_SceneRenderer);
+
+		ApplyKeptClouds(); // last: the edit history is the edited scene's again
 	}
 
 	void EditorLayer::OnScenePause()
@@ -8279,6 +8432,8 @@ namespace Lux {
 		if (selectedEntity)
 		{
 			Entity newEntity = m_EditorScene->DuplicateEntity(selectedEntity);
+			if (!newEntity)
+				return;
 			if (m_SceneHierarchyPanel)
 				m_SceneHierarchyPanel->SetSelectedEntity(newEntity);
 			EditorStack::Get().MarkSceneEdited("Duplicate Entity");

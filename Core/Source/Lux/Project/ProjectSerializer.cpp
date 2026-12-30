@@ -145,7 +145,7 @@ namespace Lux
 
 		// In Lux::QualityCategory order.
 		constexpr const char* s_QualityCategoryKeys[ProjectSceneRendererSettings::QualityCategoryCount] = {
-			"Shadows", "AmbientOcclusion", "Reflections", "AntiAliasing", "Textures", "ResolutionScale", "PostProcessing"
+			"Shadows", "AmbientOcclusion", "Reflections", "AntiAliasing", "Textures", "ResolutionScale", "PostProcessing", "Atmosphere"
 		};
 
 		const char* ShadowResolutionToString(uint32_t resolution)
@@ -239,6 +239,15 @@ namespace Lux
 			out << Yaml::Key << "MeshLODDistanceScale" << Yaml::Value << settings.MeshLODDistanceScale;
 			out << Yaml::Key << "VariableRateShading" << Yaml::Value << settings.EnableVariableRateShading;
 			out << Yaml::Key << "AsyncCompute" << Yaml::Value << settings.EnableAsyncCompute;
+			out << Yaml::Key << "CloudMaxSteps" << Yaml::Value << settings.CloudMaxSteps;
+			out << Yaml::Key << "CloudOctaves" << Yaml::Value << settings.CloudOctaves;
+			out << Yaml::Key << "CloudLightVolumeSize" << Yaml::Value << settings.CloudLightVolumeSize;
+			out << Yaml::Key << "CloudPathTraceMaxScatters" << Yaml::Value << settings.CloudPathTraceMaxScatters;
+			out << Yaml::Key << "CloudDrawDistance" << Yaml::Value << settings.CloudDrawDistance;
+			out << Yaml::Key << "CloudDetailDistance" << Yaml::Value << settings.CloudDetailDistance;
+			out << Yaml::Key << "CloudSkyReflections" << Yaml::Value << settings.CloudSkyReflections;
+			out << Yaml::Key << "CloudSkyLightShading" << Yaml::Value << settings.CloudSkyLightShading;
+			out << Yaml::Key << "CloudReconstruction" << Yaml::Value << settings.CloudReconstruction;
 			out << Yaml::Key << "MergedDraws" << Yaml::Value << settings.EnableMergedDraws;
 			out << Yaml::Key << "GPUAnimatedCulling" << Yaml::Value << settings.EnableGPUAnimatedCulling;
 			out << Yaml::Key << "GPUPicking" << Yaml::Value << settings.EnableGPUPicking;
@@ -358,6 +367,15 @@ namespace Lux
 				settings.MeshLODDistanceScale = rendering["MeshLODDistanceScale"].as<float>(settings.MeshLODDistanceScale);
 				settings.EnableVariableRateShading = rendering["VariableRateShading"].as<bool>(settings.EnableVariableRateShading);
 				settings.EnableAsyncCompute = rendering["AsyncCompute"].as<bool>(settings.EnableAsyncCompute);
+				settings.CloudMaxSteps = rendering["CloudMaxSteps"].as<uint32_t>(settings.CloudMaxSteps);
+				settings.CloudOctaves = rendering["CloudOctaves"].as<uint32_t>(settings.CloudOctaves);
+				settings.CloudLightVolumeSize = rendering["CloudLightVolumeSize"].as<uint32_t>(settings.CloudLightVolumeSize);
+				settings.CloudPathTraceMaxScatters = rendering["CloudPathTraceMaxScatters"].as<uint32_t>(settings.CloudPathTraceMaxScatters);
+				settings.CloudDrawDistance = rendering["CloudDrawDistance"].as<float>(settings.CloudDrawDistance);
+				settings.CloudDetailDistance = rendering["CloudDetailDistance"].as<float>(settings.CloudDetailDistance);
+				settings.CloudSkyReflections = rendering["CloudSkyReflections"].as<bool>(settings.CloudSkyReflections);
+				settings.CloudSkyLightShading = rendering["CloudSkyLightShading"].as<bool>(settings.CloudSkyLightShading);
+				settings.CloudReconstruction = rendering["CloudReconstruction"].as<bool>(settings.CloudReconstruction);
 				settings.EnableMergedDraws = rendering["MergedDraws"].as<bool>(settings.EnableMergedDraws);
 				settings.EnableGPUAnimatedCulling = rendering["GPUAnimatedCulling"].as<bool>(settings.EnableGPUAnimatedCulling);
 				settings.EnableGPUPicking = rendering["GPUPicking"].as<bool>(settings.EnableGPUPicking);
@@ -547,6 +565,15 @@ namespace Lux
 			serializer.WriteRaw(settings.EnableGPU2DParticles);
 			serializer.WriteRaw(settings.CustomRenderScale);
 			serializer.WriteRaw(settings.UpscaleSharpness);
+			serializer.WriteRaw(settings.CloudMaxSteps);
+			serializer.WriteRaw(settings.CloudOctaves);
+			serializer.WriteRaw(settings.CloudLightVolumeSize);
+			serializer.WriteRaw(settings.CloudPathTraceMaxScatters);
+			serializer.WriteRaw(settings.CloudDrawDistance);
+			serializer.WriteRaw(settings.CloudDetailDistance);
+			serializer.WriteRaw(settings.CloudSkyReflections);
+			serializer.WriteRaw(settings.CloudSkyLightShading);
+			serializer.WriteRaw(settings.CloudReconstruction);
 		}
 
 		void ReadSceneRendererRuntimeSettings(FileStreamReader& stream, ProjectSceneRendererSettings& settings, uint32_t version)
@@ -725,6 +752,25 @@ namespace Lux
 			{
 				stream.ReadRaw(settings.CustomRenderScale);
 				stream.ReadRaw(settings.UpscaleSharpness);
+			}
+			if (version >= 40)
+			{
+				stream.ReadRaw(settings.CloudMaxSteps);
+				stream.ReadRaw(settings.CloudOctaves);
+				stream.ReadRaw(settings.CloudLightVolumeSize);
+				stream.ReadRaw(settings.CloudPathTraceMaxScatters);
+			}
+			if (version >= 41)
+			{
+				stream.ReadRaw(settings.CloudDrawDistance);
+				stream.ReadRaw(settings.CloudDetailDistance);
+			}
+			if (version >= 42)
+				stream.ReadRaw(settings.CloudSkyReflections);
+			if (version >= 43)
+			{
+				stream.ReadRaw(settings.CloudSkyLightShading);
+				stream.ReadRaw(settings.CloudReconstruction);
 			}
 
 			if (version >= 7)

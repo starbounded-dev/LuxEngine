@@ -1,0 +1,20 @@
+#ifndef LUX_FOG_SKY_OCCLUSION_GLSLH
+#define LUX_FOG_SKY_OCCLUSION_GLSLH
+
+// The share of the sky light that reaches a point, from the terrain's sky map. Include after VolumetricFog.glslh.
+
+layout(set = 1, binding = 328) uniform texture2D u_FogSkyMap; // visibility, ground height
+
+float FogSkyVisibility(vec3 world, sampler linearSampler)
+{
+	if (u_Fog.Aerial.y == 0.0)
+		return 1.0;
+	const vec2 uv = (world.xz - u_Fog.Terrain.xy) * u_Fog.Terrain.z;
+	if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))))
+		return 1.0;
+	const vec2 probe = textureLod(sampler2D(u_FogSkyMap, linearSampler), uv, 0.0).rg;
+	// High above the ground the hills no longer hide the sky.
+	return mix(probe.r, 1.0, clamp((world.y - probe.g) / 80.0, 0.0, 1.0));
+}
+
+#endif

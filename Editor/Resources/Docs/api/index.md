@@ -29,6 +29,7 @@ Everything a script can use from the `Lux` namespace, generated from the scripti
 - [CharacterControllerComponent](CharacterControllerComponent) — A character that walks on the world instead of being pushed around by it (a Jolt virtual character): it climbs steps and slopes, rides moving platforms and stops at walls.
 - [CircleCollider2DComponent](CircleCollider2DComponent) — A circle shape for the entity's 2D rigid body.
 - [CircleRendererComponent](CircleRendererComponent) — Draws a circle or ring (2D).
+- [CloudLayerComponent](CloudLayerComponent) — The clouds across the whole sky, on the scene's Environment Clouds entity.
 - [Component](Component) — The base of the component classes scripts read and change.
 - [DirectionalLightComponent](DirectionalLightComponent) — A light like the sun: parallel rays from the direction the entity faces.
 - [EdgeCollider2DComponent](EdgeCollider2DComponent) — A 2D collider made of a line through points, for ground and walls.
@@ -58,6 +59,7 @@ Everything a script can use from the `Lux` namespace, generated from the scripti
 - [UIImageComponent](UIImageComponent) — Fills an element with a color or a texture.
 - [UITextComponent](UITextComponent) — Text inside an element.
 - [UIWidgetComponent](UIWidgetComponent) — Behaviour of an element: a button, toggle, slider, progress bar, text input or scroll list.
+- [VolumetricCloudComponent](VolumetricCloudComponent) — A cloud placed in the world.
 
 ## Input
 
@@ -105,6 +107,8 @@ Everything a script can use from the `Lux` namespace, generated from the scripti
 
 - [Application](Application) — The running game: quitting it, pausing it, and being told when the window gains or loses focus, the view is resized, or the game ends.
 - [CapsuleDirection2D](CapsuleDirection2D) — The long axis of a 2D capsule.
+- [CloudHeight](CloudHeight) — Which sheet of the sky clouds.
+- [CloudSheet](CloudSheet) — One layer of the sky clouds, as [`CloudLayerComponent.Layer`](CloudLayerComponent) returns it.
 - [CollisionDetection](CollisionDetection) — How a fast 3D body looks for what it hits.
 - [Color](Color) — A linear RGBA color with components from 0 to 1.
 - [Coroutine](Coroutine) — A routine started with [`Entity.StartCoroutine`](Entity): a method that returns `System.Collections.IEnumerator` and pauses at each `yield return`.
