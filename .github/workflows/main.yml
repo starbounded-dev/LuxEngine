@@ -34,6 +34,8 @@ on:
       - 'perf/**'
       - 'test/**'
       # Keep in step with PUSH_BRANCHES in merge-gate.yml: same-repository PRs are judged by this run.
+    # On a branch with an open PR, a later push of only these files leaves the new head without a run, and
+    # the merge gate fails: push such commits together with the next code change.
     # A commit that only touches these builds nothing; editor help (Editor/Resources/Docs) is not listed,
     # because the C# API reference check reads it.
     paths-ignore:
