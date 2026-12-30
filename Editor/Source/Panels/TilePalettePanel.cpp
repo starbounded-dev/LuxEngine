@@ -40,6 +40,7 @@ namespace Lux
 		{
 			EndStroke();
 			m_Target = next;
+			m_Tile = 0; // the palette, which clamps it, may not be on screen; 0 is in every tile set
 			m_Layer = 0;
 			// The click that selected the tilemap must not paint on it: a stroke needs a fresh press.
 			m_WasDown = true;

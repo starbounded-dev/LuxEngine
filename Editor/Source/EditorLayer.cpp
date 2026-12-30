@@ -733,8 +733,8 @@ namespace Lux {
 		m_TilePalettePanel = m_PanelManager->AddPanel<TilePalettePanel>(PanelCategory::View, TILE_PALETTE_PANEL_ID, "Tile Palette", false);
 		m_SceneHierarchyPanel->SetOpenTilePaletteCallback([this]()
 		{
-			if (PanelData* panelData = m_PanelManager->GetPanelData(Hash::GenerateFNVHash(TILE_PALETTE_PANEL_ID)))
-				panelData->IsOpen = true;
+			m_PanelManager->SetOpen(Hash::GenerateFNVHash(TILE_PALETTE_PANEL_ID), true);
+			SetTool(EditorTool::Tiles);
 		});
 
 		m_SceneHierarchyPanel->SetOpenTerrainToolCallback([this](bool paint) { SetTool(paint ? EditorTool::PaintTerrain : EditorTool::Sculpt); });
@@ -3344,6 +3344,9 @@ namespace Lux {
 		// Not in the middle of a drag: it would orphan the stroke's undo step.
 		if (ImGuizmo::IsUsing() || Input::IsMouseButtonDown(MouseButton::Left))
 			return;
+		// The brushes edit the authored scene: their keys and palette commands do nothing during Play.
+		if (tool > EditorTool::Scale && m_SceneState != SceneState::Edit)
+			return;
 		m_ActiveTool = tool;
 		m_GizmoType = tool == EditorTool::Move ? ImGuizmo::OPERATION::TRANSLATE
 			: tool == EditorTool::Rotate ? ImGuizmo::OPERATION::ROTATE
@@ -3998,6 +4001,11 @@ namespace Lux {
 				terrain = AssetManager::GetAsset<Terrain>(handle);
 		}
 
+		// Read before any early return: the click that selects a terrain must not count as a new press next frame.
+		const bool down = Input::IsMouseButtonDown(MouseButton::Left);
+		const bool pressed = down && !m_TerrainMouseWasDown;
+		m_TerrainMouseWasDown = down;
+
 		// A stroke ends with the button, or with the tool or selection it belongs to.
 		if (m_TerrainStroke && (m_TerrainStroke->Terrain != handle || !Input::IsMouseButtonDown(MouseButton::Left)))
 			EndTerrainStroke();
@@ -4008,9 +4016,6 @@ namespace Lux {
 		if (Input::IsKeyDown(Key::LeftShift) && brush.Mode <= TerrainBrushMode::Lower)
 			brush.Mode = brush.Mode == TerrainBrushMode::Raise ? TerrainBrushMode::Lower : TerrainBrushMode::Raise;
 
-		const bool down = Input::IsMouseButtonDown(MouseButton::Left);
-		const bool pressed = down && !m_TerrainMouseWasDown;
-		m_TerrainMouseWasDown = down;
 		const bool navigating = Input::IsKeyDown(Key::LeftAlt) || Input::IsMouseButtonDown(MouseButton::Right) || Input::IsMouseButtonDown(MouseButton::Middle);
 
 		const glm::vec2* bounds = m_EditorViewport->GetImageBounds();
