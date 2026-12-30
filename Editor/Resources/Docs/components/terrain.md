@@ -23,6 +23,27 @@ A terrain has four ground layers: grass, rock, dirt and snow colours to start wi
 
 The sculpted terrain is saved in its `.lterrain` file when you save the scene. In Play and in exported games it is a static collider. Exporting includes the terrain and its textures.
 
+## Generated worlds
+
+A whole 10 km world from one number: mountains, lakes, forests, roads and caves. The same seed gives the same world.
+
+**In the editor:** leave the **Terrain** field empty, set a **Seed** under **Generated World** and press **Generate World**. It takes about 20 seconds. This is a preview: it is not saved with the scene.
+
+**In a game:**
+
+```csharp
+TerrainComponent ground = GetComponent<TerrainComponent>();
+ground.Generate(4217);
+```
+
+The biggest lakes are dug for water: add a `WaterComponent` where `TryGetLake` says. `TryGetRoadPoint`, `TryGetCave` and `GetHeight` find places to stand. `AddTrack` and `CutTree` change the world; keep those in a `SaveGame` and apply them again after generating. The **Wilds** sample does all of this.
+
+## Terrain recipes
+
+A recipe reshapes generated worlds with noise and math nodes, before erosion weathers the result. Create a **Terrain Recipe** in the Content Browser, double-click it to edit, and put it in the Terrain component's **Recipe** field. The editor and the game both use it.
+
+A new recipe passes the generator's **Height** straight to **Output**, which changes nothing. Try **Height** and a **Perlin** times a **Number** into **Add**, or **Height** through **Terrace**.
+
 ## Not there yet
 
-Procedural generation, erosion, foliage, holes, streaming, very large worlds, editing from C#, and layer blending in the path tracer and forward-lit views.
+Climates other than temperate mountain forest, digging, streaming, worlds past 10 km, sculpting that moves roads or trees, and layer blending in the path tracer and forward-lit views. In an exported game the scanned ground textures a script sets by path are not included.

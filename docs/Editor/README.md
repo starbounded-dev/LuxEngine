@@ -27,6 +27,7 @@ actual code (files are cited as `path:line` so a reader can jump straight to the
 | [Audio](Audio.md) | The Audio Debugger, Project Settings → Audio, the five audio components, and the acoustics viewport overlay |
 | [Fog](Fog.md) | Volumetric fog, fog volumes, weather and lightning |
 | [Water](Water.md) | Lakes, seas and rivers, floating bodies |
+| [Terrain](Terrain.md) | Sculpted terrain, generated worlds, terrain recipes, and where the code is |
 | [Extending the Editor](Extending.md) | Recipes: add a panel, add a font, add an icon, change the accent, add a shortcut |
 
 ---
