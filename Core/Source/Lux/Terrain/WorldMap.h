@@ -6,6 +6,7 @@
 #include <glm/glm.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 namespace Lux {
@@ -58,7 +59,9 @@ namespace Lux {
 	// Chooses hillsides with caves. GenerateWorldMap calls it.
 	void BuildWorldCaves(WorldMap& map);
 
+	// `recipe`, from TerrainRecipe::Compile, reshapes the ground before erosion.
 	// The same arguments give the same map on the same build. Resolution is at least 3.
-	WorldMap GenerateWorldMap(uint32_t seed, uint32_t resolution = 1281, float size = 10000.0f, uint32_t erosionSteps = 30);
+	WorldMap GenerateWorldMap(uint32_t seed, uint32_t resolution = 1281, float size = 10000.0f, uint32_t erosionSteps = 30,
+		const std::function<float(float x, float z, float height)>& recipe = {});
 
 }

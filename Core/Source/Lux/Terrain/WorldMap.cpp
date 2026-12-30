@@ -210,7 +210,8 @@ namespace Lux {
 
 	}
 
-	WorldMap GenerateWorldMap(uint32_t seed, uint32_t resolution, float size, uint32_t erosionSteps)
+	WorldMap GenerateWorldMap(uint32_t seed, uint32_t resolution, float size, uint32_t erosionSteps,
+		const std::function<float(float, float, float)>& recipe)
 	{
 		WorldMap map;
 		map.Resolution = std::max(resolution, 3u);
@@ -243,6 +244,15 @@ namespace Lux {
 		const float tallest = *std::max_element(massif.begin(), massif.end());
 		for (size_t i = 0; i < massif.size(); i++)
 			map.Heights[i] += massif[i] / std::max(tallest, 0.001f) * summit;
+
+		if (recipe)
+		{
+			for (uint32_t z = 0; z < n; z++)
+			{
+				for (uint32_t x = 0; x < n; x++)
+					map.Heights[(size_t)z * n + x] = recipe(x * spacing - 0.5f * size, z * spacing - 0.5f * size, map.Heights[(size_t)z * n + x]);
+			}
+		}
 
 		// The edge is where water leaves, so it never erodes by itself. Without this it stays at its old
 		// height and becomes a wall hundreds of metres tall around the worn land.

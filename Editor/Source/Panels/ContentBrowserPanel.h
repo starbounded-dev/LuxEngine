@@ -294,6 +294,7 @@ namespace Lux {
 		AssetHandle CreateAnimationGraph();
 	public:
 		AssetHandle CreateParticleGraph(); // also the Particle Editor's New Graph
+		void CreateTerrainRecipe();
 	private:
 		AssetHandle CreateDialogueTable();
 		AssetHandle CreateStringTable();

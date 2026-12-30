@@ -71,6 +71,7 @@ namespace Lux
 				case AssetType::Animation:
 				case AssetType::AnimationGraph:
 				case AssetType::ParticleGraph:
+				case AssetType::TerrainRecipe:
 					return true;
 				default:
 					return false;

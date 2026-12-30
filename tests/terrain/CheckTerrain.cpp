@@ -24,6 +24,7 @@
 #include "Lux/Terrain/WorldMap.h"
 #include "Lux/Serialization/FileStream.h"
 #include "Lux/Terrain/Terrain.h"
+#include "Lux/Terrain/TerrainRecipe.h"
 
 #include <cmath>
 #include <cstdio>
@@ -117,6 +118,30 @@ namespace {
 		return SceneSerializer(scene).Serialize(out / "Assets" / "Scenes" / "T.luxscene") ? 0 : 1;
 	}
 
+	// Generated worlds: the same seed is the same world, and a recipe changes only what it says.
+	void CheckWorlds()
+	{
+		const WorldMap world = GenerateWorldMap(7u, 257, 10000.0f, 4);
+		Check(world.Heights == GenerateWorldMap(7u, 257, 10000.0f, 4).Heights, "a seed always makes the same world");
+
+		TerrainRecipe recipe;
+		recipe.MakeDefault();
+		Check(world.Heights == GenerateWorldMap(7u, 257, 10000.0f, 4, recipe.Compile(7u)).Heights, "the default recipe changes nothing");
+
+		const uint32_t add = recipe.AddNode("Add", { 0.0f, 0.0f })->ID;
+		const uint32_t number = recipe.AddNode("Number", { 0.0f, 0.0f })->ID;
+		const uint32_t height = recipe.Nodes[0].ID, output = recipe.Nodes[1].ID;
+		recipe.Connect(height, add, 0);
+		recipe.Connect(number, add, 1);
+		recipe.Connect(add, output, 0);
+		Check(!recipe.CanConnect(add, add, 0) && !recipe.CanConnect(output, add, 0), "a recipe refuses loops and pins that do not exist");
+		Check(recipe.Compile(7u)(0.0f, 0.0f, 25.0f) == 125.0f, "a recipe adds a number to the height");
+
+		TerrainRecipe loaded;
+		Check(loaded.FromYAML(recipe.ToYAML()) && loaded.ToYAML() == recipe.ToYAML(), "a recipe saves and loads");
+		Check(!loaded.FromYAML("not: a recipe"), "text that is not a recipe is refused");
+	}
+
 	// `CheckTerrain <dir> --world <seed>`: a project holding that seed's 10 km world, seen from a valley.
 	int WriteWorld(const std::filesystem::path& out, uint32_t seed)
 	{
@@ -188,6 +213,8 @@ int main(int argc, char** argv)
 		std::_Exit(WriteSample(out, std::filesystem::absolute(argv[3])));
 
 	Ref<Terrain> terrain = Ref<Terrain>::Create(129, 128.0f, 100.0f);
+	CheckWorlds();
+
 	Check(terrain->GetResolution() == 129 && terrain->GetChunksPerSide() == 2, "resolution is 64 n + 1");
 	Check(std::abs(Height(*terrain, 0.0f, 0.0f)) < 0.01f, "a new terrain is flat at y = 0");
 

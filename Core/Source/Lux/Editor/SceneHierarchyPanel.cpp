@@ -4,6 +4,7 @@
 #include "lpch.h"
 #include "Lux/Asset/TerrainSerializer.h"
 #include "Lux/Terrain/WorldMap.h"
+#include "Lux/Terrain/TerrainRecipe.h"
 #include "Lux/ImGui/AudioWidgets.h"
 
 #include "SceneHierarchyPanel.h"
@@ -1558,9 +1559,14 @@ namespace Lux {
 		ImGui::SeparatorText("Generated World");
 		static int s_Seed = 4217;
 		ImGui::InputInt("Seed", &s_Seed);
+		static AssetHandle s_Recipe = 0;
+		ImGuiEx::BeginPropertyGrid();
+		ImGuiEx::PropertyAssetReference<TerrainRecipe>("Recipe", s_Recipe, "Optional nodes that reshape the ground (.ltrecipe).");
+		ImGuiEx::EndPropertyGrid();
 		if (ImGui::Button("Generate World"))
 		{
-			const WorldMap map = GenerateWorldMap((uint32_t)s_Seed);
+			const Ref<TerrainRecipe> recipe = s_Recipe ? AssetManager::GetAsset<TerrainRecipe>(s_Recipe) : nullptr;
+			const WorldMap map = GenerateWorldMap((uint32_t)s_Seed, 1281, 10000.0f, 30, recipe ? recipe->Compile((uint32_t)s_Seed) : nullptr);
 			Ref<Terrain> world = Ref<Terrain>::Create(2049u, 10000.0f, 6000.0f);
 			const AssetHandle created = AssetManager::AddMemoryOnlyAsset(world);
 			world->ImportWorldMap(map);

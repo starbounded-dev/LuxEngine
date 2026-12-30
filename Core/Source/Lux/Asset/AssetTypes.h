@@ -54,7 +54,9 @@ namespace Lux {
 		// A sculpted heightmap with painted layers (.lterrain).
 		Terrain,
 		// The text of a game in several languages (.lstrings).
-		StringTable
+		StringTable,
+		// Noise and math nodes that reshape a generated world (.ltrecipe).
+		TerrainRecipe
 	};
 
 	namespace Utils {
@@ -63,6 +65,7 @@ namespace Lux {
 		{
 			if (assetType == "None")                return AssetType::None;
 			if (assetType == "StringTable")         return AssetType::StringTable;
+			if (assetType == "TerrainRecipe")       return AssetType::TerrainRecipe;
 			if (assetType == "Scene")               return AssetType::Scene;
 			if (assetType == "Prefab")              return AssetType::Prefab;
 			if (assetType == "Mesh")                return AssetType::Mesh;
@@ -121,6 +124,7 @@ namespace Lux {
 			case AssetType::Animation:           return "Animation";
 			case AssetType::AnimationGraph:      return "AnimationGraph";
 			case AssetType::ParticleGraph:       return "ParticleGraph";
+			case AssetType::TerrainRecipe:       return "TerrainRecipe";
 			case AssetType::AudioProject:        return "AudioProject";
 			case AssetType::DialogueTable:      return "DialogueTable";
 			case AssetType::AudioSurfaceTable: return "AudioSurfaceTable";
