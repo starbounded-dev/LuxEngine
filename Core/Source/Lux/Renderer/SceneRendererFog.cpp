@@ -93,7 +93,7 @@ namespace Lux {
 		if (!VolumetricFogActive())
 		{
 			m_FogHistoryValid = false;
-			m_FogMaterialPass = m_FogScatterPass = m_FogIntegratePass = m_FogApplyPass = m_FogSunPass = m_FogFarPass = nullptr;
+			m_FogMaterialPass = m_FogScatterPass = m_FogIntegratePass = m_FogApplyPass = m_FogSunPass = m_FogFarPass = m_FogSkyPass = nullptr;
 			m_FogSunMap = m_FogFar[0] = m_FogFar[1] = nullptr;
 			m_FogTerrainTexture = nullptr;
 			m_FogTerrainKey = 0;
@@ -189,6 +189,7 @@ namespace Lux {
 				spec.GenerateMips = false;
 				m_FogTerrainTexture = Texture2D::Create(spec, Buffer(heights.data(), heights.size() * sizeof(float)));
 				m_FogTerrainKey = key;
+				m_FogSkyDirty = true;
 			}
 			ub.Terrain = { position.x - width * 0.5f, position.z - width * 0.5f, 1.0f / width, fog.MapFollowsTerrain ? 1.0f : 0.0f };
 		}
@@ -203,7 +204,7 @@ namespace Lux {
 		const glm::vec3 camera = glm::vec3(glm::inverse(m_SceneData.SceneCamera.ViewMatrix)[3]);
 		ub.SunMap = { std::floor(camera.x / texel) * texel, std::floor(camera.z / texel) * texel, 1.0f / sunMapWidth, fog.ReferenceHeight };
 
-		ub.Aerial = { std::max(fog.AerialPerspective, 0.0f), 0.0f, 0.0f, 0.0f };
+		ub.Aerial = { std::max(fog.AerialPerspective, 0.0f), m_FogTerrainTexture && fog.SkyOcclusion ? 1.0f : 0.0f, 0.0f, 0.0f };
 
 		Ref<SceneRenderer> instance = this;
 		Renderer::Submit([instance, ub, volumes]() mutable
@@ -295,8 +296,14 @@ namespace Lux {
 			auto apply = create("VolumetricFogApply");
 			auto sunMap = create("VolumetricFogSunMap");
 			auto farPass = create("VolumetricFogFar");
-			if (material && scatter && integrate && apply && sunMap && farPass)
+			auto skyPass = create("VolumetricFogSkyMap");
+			if (material && scatter && integrate && apply && sunMap && farPass && skyPass)
 			{
+				skyPass->SetInput("u_FogTerrain", terrainTexture);
+				skyPass->SetInput("o_FogSkyMap", m_FogSkyMap);
+				skyPass->SetInput("r_LinearSampler", Renderer::GetClampSampler());
+				scatter->SetInput("u_FogSkyMap", m_FogSkyMap);
+				farPass->SetInput("u_FogSkyMap", m_FogSkyMap);
 				sunMap->SetInput("SceneData", m_UBSScene);
 				sunMap->SetInput("u_FogTerrain", terrainTexture);
 				sunMap->SetInput("o_FogSunMap", m_FogSunMap);
@@ -365,7 +372,7 @@ namespace Lux {
 				apply->SetInput("u_FogClouds", Renderer::GetWhiteTexture());
 				apply->SetInput("u_FogCloudDistance", Renderer::GetWhiteTexture());
 			}
-			for (Ref<ComputePass> pass : { sunMap, material, scatter, integrate, farPass, apply })
+			for (Ref<ComputePass> pass : { sunMap, skyPass, material, scatter, integrate, farPass, apply })
 			{
 				if (!pass || !pass->Validate())
 				{
@@ -381,21 +388,26 @@ namespace Lux {
 			m_FogApplyPass = apply;
 			m_FogSunPass = sunMap;
 			m_FogFarPass = farPass;
+			m_FogSkyPass = skyPass;
+			m_FogSkyDirty = true;
 		}
 
-		for (Ref<ComputePass> pass : { m_FogSunPass, m_FogMaterialPass, m_FogScatterPass, m_FogIntegratePass, m_FogFarPass, m_FogApplyPass })
+		for (Ref<ComputePass> pass : { m_FogSunPass, m_FogSkyPass, m_FogMaterialPass, m_FogScatterPass, m_FogIntegratePass, m_FogFarPass, m_FogApplyPass })
 			if (pass->GetPipeline()->IsNRIPipelinePending())
 				return;
 
 		BindFogClouds(m_FogSunPass);
 		m_FogHistoryValid = true;
+		const bool redoSky = m_FogSkyDirty && m_FogTerrainTexture;
+		if (redoSky)
+			m_FogSkyDirty = false;
 		GetOrCreatePassProfile("VolumetricFog").GPUActive = true;
 		// Inputs that change between frames are set here: the render thread reads them in Prepare.
 		Renderer::Submit([cb = m_CommandBuffer, material = m_FogMaterialPass, scatter = m_FogScatterPass, integrate = m_FogIntegratePass,
 			apply = m_FogApplyPass, materialA = m_FogMaterialA[current], materialHistory = m_FogMaterialA[previous],
 			shadow = m_FogShadow[current], shadowHistory = m_FogShadow[previous], result = m_FogResult, irradiance, sceneColour, depth,
 			clouds, cloudDistance, width, height, farWidth, farHeight, sunMap = m_FogSunPass, sunMapImage = m_FogSunMap, farPass = m_FogFarPass,
-			farImage = m_FogFar[current], farHistory = m_FogFar[previous], terrainTexture, radiance]() mutable
+			farImage = m_FogFar[current], farHistory = m_FogFar[previous], terrainTexture, radiance, skyPass = m_FogSkyPass, redoSky]() mutable
 		{
 			material->SetInput("o_FogMaterialA", materialA);
 			material->SetInput("o_FogShadow", shadow);
@@ -444,6 +456,11 @@ namespace Lux {
 			};
 			Renderer::RT_BeginGPUPerfMarker(cb, "VolumetricFog");
 			dispatch(sunMap, { FogSunMapSize, FogSunMapSize, 1u });
+			if (redoSky)
+			{
+				skyPass->SetInput("u_FogTerrain", terrainTexture);
+				dispatch(skyPass, { FogSkyMapSize, FogSkyMapSize, 1u });
+			}
 			dispatch(material, FogGrid);
 			dispatch(scatter, FogGrid);
 			dispatch(integrate, { FogGrid.x, FogGrid.y, 1u });

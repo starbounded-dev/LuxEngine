@@ -20,7 +20,7 @@ layout(std140, set = 1, binding = 300) uniform VolumetricFogData
 	vec4 Map;       // fog map: extinction, start height, falloff distance, metres per patch
 	vec4 Map2;      // fog map coverage, rain extinction, rain height, terrain shadows
 	vec4 SunMap;    // xz centre, 1 / width (zero: none), reference height
-	vec4 Aerial;    // x aerial perspective distance scale
+	vec4 Aerial;    // x aerial perspective distance scale, y sky occlusion
 } u_Fog;
 
 const uvec3 FOG_GRID = uvec3(160, 88, 64); // mirrored by SceneRenderer::FogGrid

@@ -2981,10 +2981,13 @@ namespace Lux {
 		Ref<ComputePass> m_FogMaterialPass, m_FogScatterPass, m_FogIntegratePass, m_FogApplyPass;
 		Ref<StorageBufferSet> m_SBSFogVolumes;
 		static constexpr uint32_t FogSunMapSize = 256, FogTerrainSize = 512;
+		static constexpr uint32_t FogSkyMapSize = 128;
 		Ref<Image2D> m_FogSunMap, m_FogFar[2];
 		Ref<Texture2D> m_FogTerrainTexture;
 		uint64_t m_FogTerrainKey = 0;
-		Ref<ComputePass> m_FogSunPass, m_FogFarPass;
+		Ref<ComputePass> m_FogSunPass, m_FogFarPass, m_FogSkyPass;
+		Ref<Image2D> m_FogSkyMap; // sky visibility over the terrain, redone when it changes
+		bool m_FogSkyDirty = false;
 		uint32_t m_FogFrame = 0;
 		float m_FogTime = 0.0f;
 		bool m_FogHistoryValid = false;

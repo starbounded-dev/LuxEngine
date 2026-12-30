@@ -29,6 +29,8 @@ void main()
 #include <MaterialLobes.glslh>
 #include <ReflectionProbeLighting.glslh>
 #include <CloudSkyMap.glslh>
+#include <VolumetricFog.glslh>
+#include <FogSkyOcclusion.glslh>
 
 layout(location = 0) in vec2 v_TexCoord;
 layout(location = 1) in vec2 v_ClipPosition;
@@ -289,6 +291,7 @@ void main()
 		? texture(sampler2D(u_RTShadowMask, r_PointSampler), v_TexCoord).a
 		: texture(sampler2D(u_AmbientOcclusion, r_PointSampler), v_TexCoord).r;
 	float ambientOcclusion = max(gbuffer.AmbientOcclusion, 0.0) * screenSpaceAO;
+	ambientOcclusion *= FogSkyVisibility(worldPosition, r_LinearSampler); // hills hide part of the sky
 	vec3 iblLighting = LuxApplyLobesIBL(IBL(F0, Lr, ambientOcclusion), u_EnvRadianceTex, u_EnvIrradianceTex,
 		m_Params.Normal, m_Params.View, u_Scene.EnvironmentMapRotation, ambientOcclusion) * u_Scene.EnvironmentMapIntensity;
 	// Clouds in the sky's reflection: swap the clear sky along Lr for the clouded one, before the probes.

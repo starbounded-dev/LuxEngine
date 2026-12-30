@@ -1305,6 +1305,7 @@ namespace Lux {
 					ImGuiEx::Property("Fog Rain Height", fog.RainHeight, 1.0f, 1.0f, 20000.0f);
 				toggle("Fog Map Follows Terrain", fog.MapFollowsTerrain);
 				toggle("Fog Terrain Shadows", fog.TerrainShadows);
+				toggle("Fog Sky Occlusion", fog.SkyOcclusion);
 				if (match("Fog Aerial Perspective"))
 					ImGuiEx::Property("Fog Aerial Perspective", fog.AerialPerspective, 0.5f, 0.0f, 1000.0f);
 				if (match("Fog Rainbow"))

@@ -530,7 +530,7 @@ namespace Lux {
 			"RTCausticPhotons",
 			"RTCausticResolve",
 			"HeightFog",
-			"VolumetricFogSunMap",
+			"VolumetricFogSunMap", "VolumetricFogSkyMap",
 			"VolumetricFogFar",
 			"VolumetricFogMaterial",
 			"VolumetricFogScatter",
@@ -2503,6 +2503,17 @@ namespace Lux {
 			// Rebound every frame in BeginScene: the resolved GTAO image, or white when GTAO is off.
 			m_DeferredLightingPass->SetInput("u_AmbientOcclusion", Renderer::GetWhiteTexture());
 			m_DeferredLightingPass->SetInput("u_CloudShadowMask", Renderer::GetWhiteTexture());
+			{
+				ImageSpecification sky;
+				sky.DebugName = "FogSkyMap";
+				sky.Format = ImageFormat::RGBA32F;
+				sky.Usage = ImageUsage::Storage;
+				sky.Width = sky.Height = FogSkyMapSize;
+				m_FogSkyMap = Image2D::Create(sky);
+				m_FogSkyMap->Invalidate();
+			}
+			m_DeferredLightingPass->SetInput("VolumetricFogData", m_UBSVolumetricFog);
+			m_DeferredLightingPass->SetInput("u_FogSkyMap", m_FogSkyMap);
 			m_DeferredLightingPass->SetInput("u_RTShadowMask", Renderer::GetWhiteTexture()); // the ray-traced directional shadow mask while that option is on
 			m_DeferredLightingPass->SetInput("r_PointSampler", Renderer::GetPointSampler());
 			m_DeferredLightingPass->SetInput("r_LinearSampler", Renderer::GetClampSampler());
@@ -12502,6 +12513,8 @@ namespace Lux {
 		{
 			StorageBufferSpecification bufferSpec;
 			bufferSpec.DebugName = "NoClouds";
+			// Written before the frame's command buffer is open, so through the CPU mapping.
+			bufferSpec.GPUOnly = false;
 			m_NoCloudBuffer = StorageBufferSet::Create(bufferSpec, sizeof(GPUCloudLayers));
 			ImageSpecification imageSpec;
 			imageSpec.DebugName = "NoCloudVolume";

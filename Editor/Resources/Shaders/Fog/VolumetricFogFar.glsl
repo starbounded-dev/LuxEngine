@@ -11,6 +11,7 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 #include <Samplers.glslh>
 #include <VolumetricFog.glslh>
 #include <VolumetricFogMedium.glslh>
+#include <FogSkyOcclusion.glslh>
 
 layout(set = 1, binding = 1) uniform textureCube u_EnvIrradianceTex;
 layout(set = 1, binding = 314) uniform texture2D u_FogDepth;
@@ -65,7 +66,7 @@ void main()
 			const float extinction = FogHeightDensity(world.y) + FogMapDensity(world);
 			if (extinction <= 1e-7)
 				continue;
-			vec3 light = sky;
+			vec3 light = sky * FogSkyVisibility(world, r_LinearSampler);
 			if (u_Scene.DirectionalLights.Multiplier > 0.0)
 				light += sun * FogSunMapVisibility(world) * FogPhase(cosSun, u_Fog.Albedo.w, extinction);
 			const float stepTransmittance = exp(-extinction * stepLength);

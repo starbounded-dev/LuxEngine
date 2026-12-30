@@ -2707,6 +2707,7 @@ namespace Lux {
 			out << Yaml::Key << "RainHeight" << Yaml::Value << volumetric.RainHeight;
 			out << Yaml::Key << "MapFollowsTerrain" << Yaml::Value << volumetric.MapFollowsTerrain;
 			out << Yaml::Key << "AerialPerspective" << Yaml::Value << volumetric.AerialPerspective;
+			out << Yaml::Key << "SkyOcclusion" << Yaml::Value << volumetric.SkyOcclusion;
 			out << Yaml::Key << "TerrainShadows" << Yaml::Value << volumetric.TerrainShadows;
 			out << Yaml::Key << "NoiseStrength" << Yaml::Value << volumetric.NoiseStrength;
 			out << Yaml::Key << "NoiseScale" << Yaml::Value << volumetric.NoiseScale;
@@ -2854,6 +2855,7 @@ namespace Lux {
 				fog.RainHeight = volumetric["RainHeight"].as<float>(fog.RainHeight);
 				fog.MapFollowsTerrain = volumetric["MapFollowsTerrain"].as<bool>(fog.MapFollowsTerrain);
 				fog.AerialPerspective = volumetric["AerialPerspective"].as<float>(fog.AerialPerspective);
+				fog.SkyOcclusion = volumetric["SkyOcclusion"].as<bool>(fog.SkyOcclusion);
 				fog.TerrainShadows = volumetric["TerrainShadows"].as<bool>(fog.TerrainShadows);
 				fog.NoiseStrength = volumetric["NoiseStrength"].as<float>(fog.NoiseStrength);
 				fog.WaterDroplets = volumetric["WaterDroplets"].as<float>(fog.WaterDroplets);

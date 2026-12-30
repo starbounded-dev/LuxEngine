@@ -13,6 +13,7 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 #include <Cluster.glslh>
 #include <PBR.glslh>
 #include <VolumetricFog.glslh>
+#include <FogSkyOcclusion.glslh>
 
 layout(set = 1, binding = 1) uniform textureCube u_EnvIrradianceTex;
 layout(set = 1, binding = 3) uniform texture2D u_SpotShadowTexture;
@@ -118,7 +119,7 @@ void main()
 	// The irradiance cube holds the sky's light over PI; above and below average to an isotropic ambient.
 	const vec3 sky = 0.5 * (textureLod(samplerCube(u_EnvIrradianceTex, r_LinearSampler), vec3(0.0, 1.0, 0.0), 0.0).rgb
 		+ textureLod(samplerCube(u_EnvIrradianceTex, r_LinearSampler), vec3(0.0, -1.0, 0.0), 0.0).rgb);
-	light += sky * u_Scene.EnvironmentMapIntensity * u_Fog.Phase.z * materialB.z;
+	light += sky * u_Scene.EnvironmentMapIntensity * u_Fog.Phase.z * materialB.z * FogSkyVisibility(FroxelWorldPosition(cell, 0.5), r_LinearSampler);
 
 	if (u_Fog.Grid.w != 0.0)
 	{

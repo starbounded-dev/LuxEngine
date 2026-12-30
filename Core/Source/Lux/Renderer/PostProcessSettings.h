@@ -67,6 +67,7 @@ namespace Lux {
 		float RainDensity = 0.0f; // fog under clouds
 		float RainHeight = 600.0f; // where it meets them
 		bool TerrainShadows = true;
+		bool SkyOcclusion = true; // hills hide part of the sky light from the ground and the fog
 		float AerialPerspective = 0.0f; // distant geometry fades into the sky; 1 = real distances, 0 = off
 		float NoiseStrength = 0.0f;
 		float NoiseScale = 8.0f; // metres per noise cell
