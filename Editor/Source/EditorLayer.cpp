@@ -1701,6 +1701,9 @@ namespace Lux {
 			if (m_ShowImGuiStyleEditor)
 				ImGui::ShowStyleEditor();
 			UI_AboutPopup();
+#if LUX_ENABLE_PROFILING
+			UI_TracyPopup();
+#endif
 			UI_ProjectDialogs();
 
 			// Command palette overlay — drawn late, brings itself to front via SetNextWindowFocus.
@@ -1977,9 +1980,14 @@ namespace Lux {
 		{
 			m_TracyMessage = TracyViewer::Launch(executable);
 			m_ShowTracyPopup = !m_TracyMessage.empty();
+			if (m_ShowTracyPopup)
+				LUX_CONSOLE_LOG_ERROR("Open Tracy: {}", m_TracyMessage);
 		}
 		else
+		{
+			LUX_CONSOLE_LOG_WARN("Open Tracy: Tracy {} is not installed.", TracyViewer::Version());
 			m_ShowTracyPopup = true;
+		}
 	}
 
 	void EditorLayer::UI_TracyPopup()
@@ -1990,7 +1998,10 @@ namespace Lux {
 			if (m_TracyMessage.empty())
 				OpenTracy();
 			else
+			{
+				LUX_CONSOLE_LOG_ERROR("Open Tracy: {}", m_TracyMessage);
 				m_ShowTracyPopup = true; // also when the download was hidden
+			}
 		}
 
 		constexpr const char* title = "Open Tracy";
@@ -2021,7 +2032,10 @@ namespace Lux {
 		if (offer)
 		{
 			if (ImGui::Button("Download and open"))
+			{
+				LUX_CONSOLE_LOG_INFO("Open Tracy: downloading Tracy {}...", version);
 				m_TracyInstall = std::async(std::launch::async, &TracyViewer::Install);
+			}
 			ImGui::SameLine();
 		}
 		// A download goes on when hidden, and Tracy opens once it is done.
