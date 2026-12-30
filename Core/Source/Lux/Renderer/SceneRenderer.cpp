@@ -2431,6 +2431,7 @@ namespace Lux {
 			// Rebound every frame in TransparentForwardPass: the pre-convolved scene with refraction, black without.
 			m_GeometryPassTransparent->SetInput("u_RefractionSource", Renderer::GetBlackTexture());
 			BindTransparentCloudShadows(nullptr);
+			m_GeometryPassTransparent->SetInput("u_CloudSkyMap", Renderer::GetBlackTexture());
 			m_GeometryPassTransparent->SetInput("AreaLightData", m_UBSAreaLights);
 			m_GeometryPassTransparent->SetInput("u_LTCMatrixTexture", Renderer::GetLTCMatrixTexture());
 			m_GeometryPassTransparent->SetInput("u_LTCAmplitudeTexture", Renderer::GetLTCAmplitudeTexture());
@@ -12502,6 +12503,8 @@ namespace Lux {
 		m_CloudSkyReady = false;
 		if (m_DeferredLightingPass)
 			m_DeferredLightingPass->SetInput("u_CloudSkyMap", Renderer::GetBlackTexture()); // until CloudSkyMapPass
+		if (m_GeometryPassTransparent)
+			m_GeometryPassTransparent->SetInput("u_CloudSkyMap", Renderer::GetBlackTexture());
 		// White until CloudShadowsPass writes this frame's mask.
 		if (m_DeferredLightingPass)
 			m_DeferredLightingPass->SetInput("u_CloudShadowMask", Renderer::GetWhiteTexture());
@@ -12670,6 +12673,8 @@ namespace Lux {
 
 		m_CloudSkyReady = true;
 		m_DeferredLightingPass->SetInput("u_CloudSkyMap", m_CloudSkyImage);
+		if (m_GeometryPassTransparent)
+			m_GeometryPassTransparent->SetInput("u_CloudSkyMap", m_CloudSkyImage);
 		// The first frame fills the whole map.
 		const uint32_t firstRow = m_CloudSkyAge == 0u ? 0u : (m_CloudSkyAge % refreshFrames) * bandRows;
 		const uint32_t rows = m_CloudSkyAge == 0u ? height : bandRows;

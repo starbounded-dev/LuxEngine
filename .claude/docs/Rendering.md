@@ -293,9 +293,10 @@ environment clouds are on, the composite also hazes opaque surfaces toward the s
 Set 1 bindings 240-258 are theirs.
 For reflections and bounce light ("Clouds in Reflections", on by default) the "Cloud Sky Map" pass runs the march
 shader over a 1024x512 latitude-longitude map from the camera, one eighth of the rows each frame, read with a cubic B-spline (`CloudSkyMap.glslh`, set 1 binding 262,
-black when there is nothing). Deferred lighting swaps the clear sky along the reflection for it on smooth surfaces;
+black when there is nothing). Deferred lighting and the transparent pass swap the clear sky along the reflection for it on smooth surfaces
+(glass also sees it when its refracted ray leaves the screen);
 `RTReflections` and `RTGITrace` see it through `Environment()` (`LUX_CLOUD_SKY_MAP`, never the path tracer).
-Transparent surfaces, ReSTIR GI and radiance cascades still see the clear sky.
+SSR misses, ReSTIR GI and radiance cascades still see the clear sky.
 `Lux/Editor/CloudEditorUI.h` is the cloud panel, shared by the editor ("Clouds") and the F6 overlay in Play and in
 Debug/Release players (Dist has no ImGui). Its "Shaders" tab writes `CloudRenderSettings::Raw`, which
 `CloudRenderer::Update` lays over the packed buffers; never saved.
