@@ -25,6 +25,7 @@
 #include "Lux/Asset/AssetManager.h"
 #include "Lux/Terrain/Terrain.h"
 #include "Lux/Terrain/WorldMap.h"
+#include "Lux/Terrain/TerrainRecipe.h"
 
 #include "Lux/Physics2D/ContactListener2D.h"
 
@@ -881,16 +882,30 @@ namespace Lux {
 
 	// Puts the generated world of `seed` on the entity, as a terrain that lives in memory only, so a saved
 	// .lterrain is never overwritten. The last map is kept: a world and its model generate it once.
+	static AssetHandle s_WorldRecipe = 0; // what the next worlds are reshaped by
+
 	static const WorldMap& GeneratedWorld(uint32_t seed)
 	{
 		static uint32_t s_Seed = 0;
+		static std::string s_Text;
 		static WorldMap s_Map;
-		if (s_Map.Heights.empty() || s_Seed != seed)
+		const Ref<TerrainRecipe> recipe = s_WorldRecipe ? AssetManager::GetAsset<TerrainRecipe>(s_WorldRecipe) : nullptr;
+		const std::string text = recipe ? recipe->ToYAML() : std::string();
+		if (s_Map.Heights.empty() || s_Seed != seed || s_Text != text)
 		{
-			s_Map = GenerateWorldMap(seed);
+			s_Map = GenerateWorldMap(seed, 1281, 10000.0f, 30, recipe ? recipe->Compile(seed) : nullptr);
 			s_Seed = seed;
+			s_Text = text;
 		}
 		return s_Map;
+	}
+
+	// A terrain recipe (.ltrecipe) for the worlds made from now on; an empty path for none.
+	static Coral::Bool32 TerrainComponent_UseRecipe(uint64_t, Coral::String path)
+	{
+		const std::filesystem::path file = std::string(path);
+		s_WorldRecipe = !file.empty() && std::filesystem::exists(Project::GetActiveAssetDirectory() / file) ? AssetManager::ImportAsset(file) : AssetHandle(0);
+		return file.empty() || s_WorldRecipe;
 	}
 
 	// The seed's lake `index`, largest first: centre in world coordinates of a terrain at the origin, and size.
@@ -1863,6 +1878,7 @@ namespace Lux {
 		LUX_ADD_ENTITY_CALL(TerrainComponent_GetCave);
 		LUX_ADD_ENTITY_CALL(TerrainComponent_AddTrack);
 		LUX_ADD_ENTITY_CALL(TerrainComponent_CutTree);
+		LUX_ADD_ENTITY_CALL(TerrainComponent_UseRecipe);
 		LUX_ADD_ENTITY_CALL(TerrainComponent_GetCaveFloor);
 
 		LUX_ADD_ENTITY_CALL(TagComponent_GetTag);
