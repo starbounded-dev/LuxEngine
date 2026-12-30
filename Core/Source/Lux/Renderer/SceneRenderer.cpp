@@ -2835,6 +2835,7 @@ namespace Lux {
 			m_SSRPass->SetInput("u_BaseColor", GetGeometryBaseColorOutput());
 			// Replaced every frame with the frame's environment and ambient occlusion, as deferred lighting's are.
 			m_SSRPass->SetInput("u_EnvRadianceTex", Renderer::GetBlackCubeTexture());
+			m_SSRPass->SetInput("u_CloudSkyMap", Renderer::GetBlackTexture());
 			m_SSRPass->SetInput("u_AmbientOcclusion", Renderer::GetWhiteTexture());
 			m_SSRPass->SetInput("u_BRDFLUTTexture", Renderer::GetBRDFLutTexture());
 			m_SSRPass->SetInput("SceneData", m_UBSScene);
@@ -12505,6 +12506,8 @@ namespace Lux {
 			m_DeferredLightingPass->SetInput("u_CloudSkyMap", Renderer::GetBlackTexture()); // until CloudSkyMapPass
 		if (m_GeometryPassTransparent)
 			m_GeometryPassTransparent->SetInput("u_CloudSkyMap", Renderer::GetBlackTexture());
+		if (m_SSRPass)
+			m_SSRPass->SetInput("u_CloudSkyMap", Renderer::GetBlackTexture());
 		// White until CloudShadowsPass writes this frame's mask.
 		if (m_DeferredLightingPass)
 			m_DeferredLightingPass->SetInput("u_CloudShadowMask", Renderer::GetWhiteTexture());
@@ -12675,6 +12678,8 @@ namespace Lux {
 		m_DeferredLightingPass->SetInput("u_CloudSkyMap", m_CloudSkyImage);
 		if (m_GeometryPassTransparent)
 			m_GeometryPassTransparent->SetInput("u_CloudSkyMap", m_CloudSkyImage);
+		if (m_SSRPass)
+			m_SSRPass->SetInput("u_CloudSkyMap", m_CloudSkyImage);
 		// The first frame fills the whole map.
 		const uint32_t firstRow = m_CloudSkyAge == 0u ? 0u : (m_CloudSkyAge % refreshFrames) * bandRows;
 		const uint32_t rows = m_CloudSkyAge == 0u ? height : bandRows;

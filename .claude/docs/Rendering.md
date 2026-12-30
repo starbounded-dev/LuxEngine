@@ -296,7 +296,8 @@ shader over a 1024x512 latitude-longitude map from the camera, one eighth of the
 black when there is nothing). Deferred lighting and the transparent pass swap the clear sky along the reflection for it on smooth surfaces
 (glass also sees it when its refracted ray leaves the screen);
 `RTReflections` and `RTGITrace` see it through `Environment()` (`LUX_CLOUD_SKY_MAP`, never the path tracer).
-SSR misses, ReSTIR GI and radiance cascades still see the clear sky.
+SSR takes the same clouded sky out where a screen hit replaces it; ReSTIR GI and radiance cascades still see
+the clear sky.
 `Lux/Editor/CloudEditorUI.h` is the cloud panel, shared by the editor ("Clouds") and the F6 overlay in Play and in
 Debug/Release players (Dist has no ImGui). Its "Shaders" tab writes `CloudRenderSettings::Raw`, which
 `CloudRenderer::Update` lays over the packed buffers; never saved.

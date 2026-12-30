@@ -35,7 +35,7 @@ namespace Lux {
 						m_Keep();
 						m_Kept = true;
 					}
-					ImGui::TextDisabled(m_Kept ? "Saved. Goes into the scene when Play stops." : "Without this, changes are dropped when Play stops.");
+					ImGui::TextDisabled(m_Kept ? "Saved for when Play stops. Press again after more edits." : "Without this, changes are dropped when Play stops.");
 				}
 				DrawCloudEditor(m_Scene.Raw(), *m_Renderer, m_View ? *m_View : *m_Renderer, m_State);
 			}

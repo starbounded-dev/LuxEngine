@@ -139,7 +139,7 @@ float SampleCloudLayerDensity(uint layerIndex, vec3 worldPosition, bool detail)
 	// The noise repeats every Noise.x metres, which shows as a lattice from high up. So the ground is cut into
 	// triangles, each corner reads the noise at its own random shift, and a point blends its three corners,
 	// mostly the nearest one. The sum is rescaled to keep the noise's contrast, so blends do not turn to mush.
-	const vec2 grid = mat2(1.0, 0.0, -0.57735, 1.15470) * p.xz / (layer.Noise.x * 1.125);
+	const vec2 grid = mat2(1.0, 0.0, -0.57735, 1.15470) * p.xz / (layer.Noise.x * 0.75);
 	const vec2 cell = floor(grid);
 	const vec2 f = grid - cell;
 	const bool lower = f.x + f.y < 1.0;
