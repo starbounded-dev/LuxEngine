@@ -55,3 +55,18 @@ no water. No path tracing.
 
 Waterfalls, splash particles, breaking surf, boats' wakes as a fluid simulation, characters swimming
 (the character controller ignores water), water in the path tracer.
+
+## Status (2026-12-30)
+
+W1 to W9 are built. Measured on an RTX 4070 Ti, Release, 1920x1080: the water pass is 1.8 ms on a lake or sea
+and 2.5 ms underwater; a scene without water has no water pass.
+
+Checked: `tests/rendering/run_water_unit_tests.py`, `tests/water/run_water_checks.py` (save, load, copy, prefab,
+floating, sinking, current, ripples), pictures of the test scenes with no validation messages, ray-traced
+reflections, and a Release export.
+
+Not checked: Debug validation run, Linux, the inspector, Renderer card and F6 tab clicked by hand, the C# calls
+from a script, rings and foam in motion, a camera crossing the waterline.
+
+Known: the exported test game lost the GPU on 3 of 4 starts both with and without water (issue 276).
+Clouds do not shade the sun on water from their shadow map; the cloud sky map toward the sun is used instead.

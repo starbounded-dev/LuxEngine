@@ -84,6 +84,9 @@ def main():
     parser.add_argument("--output", type=Path, default=look.ROOT / "bin/LuxWaterProject")
     args = parser.parse_args()
     subprocess.run([sys.executable, str(Path(look.__file__)), "--output", str(args.output)], check=True)
+    # An export of this project starts on the lake.
+    project = args.output / "LuxLook.luxproj"
+    project.write_text(project.read_text(encoding="utf-8").replace("Scenes/Look_Noon.luxscene", "Scenes/Water_Lake.luxscene"), encoding="utf-8", newline="\n")
     materials = args.output / "Assets/Materials"
     look.write_material(materials, "Sand", (0.55, 0.45, 0.3), 0, 0.9)
     look.write_material(materials, "Rock", (0.22, 0.2, 0.18), 0, 0.75)
