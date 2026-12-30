@@ -114,23 +114,32 @@ namespace Lux
 			if (Layout* factory = Find(id); factory && factory->Factory)
 			{
 				// The changes made in a preset. Anything unreadable falls back to the default arrangement.
+				// shortcut: a visited preset is stored whole, so new defaults reach it only through Restore Default.
 				Layout changed = *factory;
-				changed.Ini = node["Ini"].as<std::string>("");
-				changed.Panels = node["Panels"].as<std::string>("");
-				if (changed.Ini.size() <= 1024 * 1024 && changed.Ini.find('\0') == std::string::npos &&
-					WorkspaceDocking::ValidateIni(changed.Ini) && !changed.Panels.empty() && Yaml::Load(changed.Panels)["Panels"].IsSequence())
+				try
 				{
-					for (const auto& ratio : node["Ratios"])
+					changed.Ini = node["Ini"].as<std::string>("");
+					changed.Panels = node["Panels"].as<std::string>("");
+					if (changed.Ini.size() <= 1024 * 1024 && changed.Ini.find('\0') == std::string::npos &&
+						WorkspaceDocking::ValidateIni(changed.Ini) && !changed.Panels.empty() &&
+						Yaml::Load(changed.Panels)["Panels"].IsSequence())
 					{
-						const float fraction = ratio["Ratio"].as<float>();
-						if (changed.Ratios.size() < 1024 && std::isfinite(fraction) && fraction > 0.0f && fraction < 1.0f)
-							changed.Ratios.push_back({ratio["Node"].as<uint32_t>(), ratio["First"].as<uint32_t>(),
-													  ratio["Second"].as<uint32_t>(), fraction});
+						for (const auto& ratio : node["Ratios"])
+						{
+							const float fraction = ratio["Ratio"].as<float>();
+							if (changed.Ratios.size() < 1024 && std::isfinite(fraction) && fraction > 0.0f && fraction < 1.0f)
+								changed.Ratios.push_back({ratio["Node"].as<uint32_t>(), ratio["First"].as<uint32_t>(),
+														  ratio["Second"].as<uint32_t>(), fraction});
+						}
 					}
-					loaded.push_back(std::move(changed));
+					else
+						changed = *factory;
 				}
-				else
-					loaded.push_back(*factory);
+				catch (const std::exception&)
+				{
+					changed = *factory;
+				}
+				loaded.push_back(std::move(changed));
 				continue;
 			}
 			Layout layout;
@@ -576,7 +585,7 @@ namespace Lux
 				home = center;
 			if (name == dominant || name == "Scene View" || name == "Game View")
 				home = center;
-			if (id == "default.shading" && name == "Scene View")
+			if ((id == "default.shading" || id == "default.assets") && name == "Scene View")
 			{
 				open = true;
 				home = right;
