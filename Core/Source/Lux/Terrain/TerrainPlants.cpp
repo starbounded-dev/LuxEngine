@@ -271,8 +271,11 @@ namespace Lux {
 	}
 
 	namespace {
-		constexpr float TreeCell = 6.5f, TreeRadius = 420.0f;
+		constexpr float TreeCell = 6.5f, TreeRadius = 420.0f, FarTileSize = 625.0f;
 		constexpr uint32_t TreeLayer = 1;
+		constexpr size_t MaxTracks = 1500;
+
+		uint64_t CellKey(int32_t cx, int32_t cz) { return (uint64_t(uint32_t(cx)) << 32) | uint32_t(cz); }
 	}
 
 	// The one spot a placement cell offers. Near and far plants both come from here, so they agree.
@@ -333,6 +336,13 @@ namespace Lux {
 				return;
 			const float yaw = 6.2831853f * Next(random), scale = 0.65f + 0.9f * Next(random), kind = Next(random);
 			const float lean = (Next(random) - 0.5f) * 0.1f;
+			if (m_CutTrees.contains(CellKey((int32_t)std::floor(at.x / TreeCell), (int32_t)std::floor(at.z / TreeCell))))
+			{
+				// A stump is left.
+				glm::mat4 transform = glm::translate(glm::mat4(1.0f), at);
+				m_Plants.push_back({ id * PlantMeshCount + Trunk, Trunk, glm::scale(transform, glm::vec3(scale * 1.3f, scale * 0.07f, scale * 1.3f)) });
+				return;
+			}
 			if (kind < 0.05f)
 				add(id, Snag, at, yaw, scale, lean * 3.0f);
 			else if (kind < 0.09f)
@@ -385,54 +395,156 @@ namespace Lux {
 	}
 
 	// Stand-ins for every tree of the world, so woods reach the horizon: one small pyramid each, sized to
-	// hide inside the real crown once the camera is close. They are built once, a mesh per 625 m tile so
-	// that tiles out of view are not drawn.
+	// hide inside the real crown once the camera is close. A mesh per 625 m tile, so that tiles out of view
+	// are not drawn and a felled tree rebuilds only its own.
 	void Terrain::BuildFarForest()
 	{
-		constexpr float tile = 625.0f;
+		const int32_t tiles = (int32_t)std::ceil(m_Size / FarTileSize);
+		m_FarTiles.assign((size_t)tiles * tiles, {});
+		for (int32_t tile = 0; tile < tiles * tiles; tile++)
+			BuildFarTile(tile);
+	}
+
+	void Terrain::BuildFarTile(int32_t tile)
+	{
 		const float half = 0.5f * m_Size;
-		const int32_t tiles = (int32_t)std::ceil(m_Size / tile);
-		for (int32_t tz = 0; tz < tiles; tz++)
+		const int32_t tiles = (int32_t)std::ceil(m_Size / FarTileSize), tx = tile % tiles, tz = tile / tiles;
+		std::vector<Vertex> vertices;
+		std::vector<Lux::Index> indices;
+		// Cells belong to the tile their corner is in, so none is counted twice.
+		const int32_t x0 = (int32_t)std::ceil((tx * FarTileSize - half) / TreeCell), x1 = (int32_t)std::ceil((std::min((tx + 1) * FarTileSize, m_Size) - half) / TreeCell);
+		const int32_t z0 = (int32_t)std::ceil((tz * FarTileSize - half) / TreeCell), z1 = (int32_t)std::ceil((std::min((tz + 1) * FarTileSize, m_Size) - half) / TreeCell);
+		for (int32_t cz = z0; cz < z1; cz++)
 		{
-			for (int32_t tx = 0; tx < tiles; tx++)
+			for (int32_t cx = x0; cx < x1; cx++)
 			{
-				std::vector<Vertex> vertices;
-				std::vector<Lux::Index> indices;
-				// Cells belong to the tile their corner is in, so none is counted twice.
-				const int32_t x0 = (int32_t)std::ceil((tx * tile - half) / TreeCell), x1 = (int32_t)std::ceil((std::min((tx + 1) * tile, m_Size) - half) / TreeCell);
-				const int32_t z0 = (int32_t)std::ceil((tz * tile - half) / TreeCell), z1 = (int32_t)std::ceil((std::min((tz + 1) * tile, m_Size) - half) / TreeCell);
-				for (int32_t cz = z0; cz < z1; cz++)
+				uint32_t random = 0;
+				glm::vec3 at{ 0.0f };
+				float up = 1.0f;
+				if (!PlantSpot(TreeLayer, TreeCell, cx, cz, random, at, up) || Next(random) > TreeChance(at, up) || !IsOpenGround(at) || m_CutTrees.contains(CellKey(cx, cz)))
+					continue;
+				Next(random); // yaw
+				const float scale = 0.65f + 0.9f * Next(random), kind = Next(random);
+				if (kind < 0.09f)
+					continue; // dead wood does not show from far away
+				// A birch is slimmer and starts higher, so its stand-in is too.
+				const bool birch = kind > 0.83f && at.y < 900.0f;
+				const float radius = (birch ? 0.45f : 1.8f) * scale, base = (birch ? 5.6f : 3.2f) * scale, top = (birch ? 7.8f : 11.0f) * scale;
+				const uint32_t first = (uint32_t)vertices.size();
+				const glm::vec3 tangent(1.0f, 0.0f, 0.0f), binormal(0.0f, 0.0f, 1.0f);
+				vertices.push_back({ at + glm::vec3(0.0f, top, 0.0f), { 0.0f, 1.0f, 0.0f }, tangent, binormal, { 0.0f, 0.0f } });
+				for (const glm::vec2 side : { glm::vec2(1, 0), glm::vec2(0, 1), glm::vec2(-1, 0), glm::vec2(0, -1) })
 				{
-					for (int32_t cx = x0; cx < x1; cx++)
-					{
-						uint32_t random = 0;
-						glm::vec3 at{ 0.0f };
-						float up = 1.0f;
-						if (!PlantSpot(TreeLayer, TreeCell, cx, cz, random, at, up) || Next(random) > TreeChance(at, up) || !IsOpenGround(at))
-							continue;
-						Next(random); // yaw
-						const float scale = 0.65f + 0.9f * Next(random), kind = Next(random);
-						if (kind < 0.09f)
-							continue; // dead wood does not show from far away
-						// A birch is slimmer and starts higher, so its stand-in is too.
-						const bool birch = kind > 0.83f && at.y < 900.0f;
-						const float radius = (birch ? 0.45f : 1.8f) * scale, base = (birch ? 5.6f : 3.2f) * scale, top = (birch ? 7.8f : 11.0f) * scale;
-						const uint32_t first = (uint32_t)vertices.size();
-						const glm::vec3 tangent(1.0f, 0.0f, 0.0f), binormal(0.0f, 0.0f, 1.0f);
-						vertices.push_back({ at + glm::vec3(0.0f, top, 0.0f), { 0.0f, 1.0f, 0.0f }, tangent, binormal, { 0.0f, 0.0f } });
-						for (const glm::vec2 side : { glm::vec2(1, 0), glm::vec2(0, 1), glm::vec2(-1, 0), glm::vec2(0, -1) })
-						{
-							const glm::vec3 normal = glm::normalize(glm::vec3(side.x, 0.45f, side.y));
-							vertices.push_back({ at + glm::vec3(side.x * radius, base, side.y * radius), normal, tangent, binormal, { 0.0f, 0.0f } });
-						}
-						for (uint32_t k = 0; k < 4; k++)
-							indices.push_back({ first, first + 1 + (k + 1) % 4, first + 1 + k });
-					}
+					const glm::vec3 normal = glm::normalize(glm::vec3(side.x, 0.45f, side.y));
+					vertices.push_back({ at + glm::vec3(side.x * radius, base, side.y * radius), normal, tangent, binormal, { 0.0f, 0.0f } });
 				}
-				if (!indices.empty())
-					AddFeatureMesh(vertices, indices, { 0.11f, 0.23f, 0.11f });
+				for (uint32_t k = 0; k < 4; k++)
+					indices.push_back({ first, first + 1 + (k + 1) % 4, first + 1 + k });
 			}
 		}
+		if (indices.empty())
+			return;
+		AddFeatureMesh(vertices, indices, { 0.11f, 0.23f, 0.11f });
+		FarTile& entry = m_FarTiles[tile];
+		if (entry.Feature != SIZE_MAX)
+		{
+			// Take the new mesh into the old one's place and drop the old.
+			m_FeatureMeshes[entry.Feature] = m_FeatureMeshes.back();
+			m_FeatureMeshes.pop_back();
+			for (const AssetHandle handle : entry.Assets)
+			{
+				AssetManager::RemoveAsset(handle);
+				std::erase(m_FeatureAssets, handle);
+			}
+		}
+		else
+			entry.Feature = m_FeatureMeshes.size() - 1;
+		std::copy(m_FeatureAssets.end() - 3, m_FeatureAssets.end(), entry.Assets);
+	}
+
+	bool Terrain::CutTree(float x, float z)
+	{
+		if (!m_HasPlants)
+			return false;
+		const int32_t cx = (int32_t)std::floor(x / TreeCell), cz = (int32_t)std::floor(z / TreeCell);
+		float nearest = 4.0f;
+		uint64_t found = 0;
+		glm::vec3 spot{ 0.0f };
+		bool any = false;
+		for (int32_t dz = -1; dz <= 1; dz++)
+		{
+			for (int32_t dx = -1; dx <= 1; dx++)
+			{
+				uint32_t random = 0;
+				glm::vec3 at{ 0.0f };
+				float up = 1.0f;
+				const uint64_t key = CellKey(cx + dx, cz + dz);
+				if (m_CutTrees.contains(key) || !PlantSpot(TreeLayer, TreeCell, cx + dx, cz + dz, random, at, up) || Next(random) > TreeChance(at, up) || !IsOpenGround(at))
+					continue;
+				const float distance = glm::length(glm::vec2(at.x - x, at.z - z));
+				if (distance < nearest)
+					nearest = distance, found = key, spot = at, any = true;
+			}
+		}
+		if (!any)
+			return false;
+		m_CutTrees.insert(found);
+		m_PlantCentre = glm::vec3(1.0e9f); // place the plants again
+		if (!m_FarTiles.empty())
+		{
+			const int32_t tiles = (int32_t)std::ceil(m_Size / FarTileSize);
+			const int32_t tx = (int32_t)(((int32_t)std::floor(spot.x / TreeCell) * TreeCell + 0.5f * m_Size) / FarTileSize);
+			const int32_t tz = (int32_t)(((int32_t)std::floor(spot.z / TreeCell) * TreeCell + 0.5f * m_Size) / FarTileSize);
+			BuildFarTile(std::clamp(tz, 0, tiles - 1) * tiles + std::clamp(tx, 0, tiles - 1));
+		}
+		return true;
+	}
+
+	void Terrain::AddTrack(float x, float z, float yaw, bool tyre)
+	{
+		// The oldest marks fade out of the world first.
+		if (m_Tracks.size() == MaxTracks)
+			m_Tracks.erase(m_Tracks.begin());
+		m_Tracks.push_back({ x, z, yaw, tyre });
+		m_TracksDirty = true;
+	}
+
+	// shortcut: one mesh of all marks, rebuilt whenever one is added; split into blocks if MaxTracks grows.
+	void Terrain::BuildTracks()
+	{
+		std::vector<Vertex> vertices;
+		std::vector<Lux::Index> indices;
+		for (const Track& track : m_Tracks)
+		{
+			const glm::vec2 ahead(-std::sin(track.Yaw), -std::cos(track.Yaw)), side(-ahead.y, ahead.x);
+			const float length = track.Tyre ? 0.6f : 0.16f, width = track.Tyre ? 0.16f : 0.07f;
+			const uint32_t first = (uint32_t)vertices.size();
+			for (const glm::vec2 corner : { glm::vec2(-1, -1), glm::vec2(1, -1), glm::vec2(1, 1), glm::vec2(-1, 1) })
+			{
+				const glm::vec2 p = glm::vec2(track.X, track.Z) + side * (corner.x * width) + ahead * (corner.y * length);
+				float height = 0.0f;
+				GetHeight(p.x, p.y, height);
+				const float lift = IsRoad(p.x, p.y) ? 0.5f : 0.04f;
+				vertices.push_back({ { p.x, height + lift, p.y }, { 0.0f, 1.0f, 0.0f }, { 1.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f } });
+			}
+			indices.push_back({ first, first + 2, first + 1 });
+			indices.push_back({ first, first + 3, first + 2 });
+		}
+		for (const AssetHandle handle : m_TrackAssets)
+		{
+			if (handle)
+				AssetManager::RemoveAsset(handle);
+		}
+		std::fill(std::begin(m_TrackAssets), std::end(m_TrackAssets), AssetHandle(0));
+		m_TrackMesh = 0;
+		m_TracksDirty = false;
+		if (indices.empty())
+			return;
+		AddFeatureMesh(vertices, indices, { 0.05f, 0.04f, 0.03f });
+		m_TrackMesh = m_FeatureMeshes.back();
+		m_FeatureMeshes.pop_back();
+		std::copy(m_FeatureAssets.end() - 3, m_FeatureAssets.end(), m_TrackAssets);
+		m_FeatureAssets.erase(m_FeatureAssets.end() - 3, m_FeatureAssets.end());
 	}
 
 	bool Terrain::IsRoad(float x, float z) const

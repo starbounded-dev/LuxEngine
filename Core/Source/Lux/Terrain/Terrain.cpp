@@ -499,6 +499,10 @@ namespace Lux {
 		}
 		m_FeatureAssets.clear();
 		m_FeatureMeshes.clear();
+		m_FarTiles.clear();
+		m_CutTrees.clear();
+		m_Tracks.clear();
+		m_TracksDirty = true;
 		m_LayersDirty = true;
 		MarkRect(GetFullRect(), true, true);
 	}

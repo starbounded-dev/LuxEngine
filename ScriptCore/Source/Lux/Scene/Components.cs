@@ -125,6 +125,15 @@ namespace Lux
 			return found;
 		}
 
+		/// <summary>
+		/// Leaves a footprint, or a piece of tyre track, on the generated world. Marks are not saved with the
+		/// scene: keep them in a save game and add them again after <c>Generate</c>.
+		/// </summary>
+		public void AddTrack(float x, float z, float yaw, bool tyre) => InternalCalls.TerrainComponent_AddTrack(Entity.ID, x, z, yaw, tyre);
+
+		/// <summary>Fells the generated tree nearest the point, within 4 m. False if none stands there.</summary>
+		public bool CutTree(float x, float z) => InternalCalls.TerrainComponent_CutTree(Entity.ID, x, z);
+
 		/// <summary>The height of the ground at a world position. The terrain may be moved, not turned or scaled.</summary>
 		public float GetHeight(float x, float z) => InternalCalls.TerrainComponent_GetHeight(Entity.ID, x, z);
 	}

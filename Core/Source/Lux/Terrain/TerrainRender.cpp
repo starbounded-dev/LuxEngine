@@ -30,6 +30,7 @@ namespace Lux {
 		owned.insert(owned.end(), m_ChunkMeshSources.begin(), m_ChunkMeshSources.end());
 		owned.insert(owned.end(), m_PlantAssets.begin(), m_PlantAssets.end());
 		owned.insert(owned.end(), m_FeatureAssets.begin(), m_FeatureAssets.end());
+		owned.insert(owned.end(), std::begin(m_TrackAssets), std::end(m_TrackAssets));
 		if (m_Material)
 			owned.push_back(m_Material->Handle);
 		if (m_WeightTexture)
@@ -56,6 +57,14 @@ namespace Lux {
 			RemoveMemoryAsset(handle);
 		m_FeatureAssets.clear();
 		m_FeatureMeshes.clear();
+		m_FarTiles.clear();
+		for (AssetHandle& handle : m_TrackAssets)
+		{
+			RemoveMemoryAsset(handle);
+			handle = 0;
+		}
+		m_TrackMesh = 0;
+		m_TracksDirty = true;
 		m_PlantMeshes.clear();
 		m_ChunkMeshes.clear();
 		m_ChunkMeshSources.clear();
@@ -126,6 +135,9 @@ namespace Lux {
 			BuildCaveMeshes();
 			BuildFarForest();
 		}
+
+		if (m_HasPlants && m_TracksDirty)
+			BuildTracks();
 
 		const uint32_t chunks = GetChunksPerSide();
 		if (m_ChunkMeshes.empty())

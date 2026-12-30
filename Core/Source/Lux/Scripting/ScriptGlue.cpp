@@ -941,6 +941,22 @@ namespace Lux {
 		return true;
 	}
 
+	static void TerrainComponent_AddTrack(uint64_t entityID, float x, float z, float yaw, Coral::Bool32 tyre)
+	{
+		Entity entity = GetEntity(entityID);
+		const glm::vec3 origin = entity.GetComponent<TransformComponent>().Translation;
+		if (Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(entity.GetComponent<TerrainComponent>().Terrain))
+			terrain->AddTrack(x - origin.x, z - origin.z, yaw, tyre);
+	}
+
+	static Coral::Bool32 TerrainComponent_CutTree(uint64_t entityID, float x, float z)
+	{
+		Entity entity = GetEntity(entityID);
+		const glm::vec3 origin = entity.GetComponent<TransformComponent>().Translation;
+		Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(entity.GetComponent<TerrainComponent>().Terrain);
+		return terrain && terrain->CutTree(x - origin.x, z - origin.z);
+	}
+
 	static void TerrainComponent_Generate(uint64_t entityID, uint32_t seed, uint32_t resolution, float size, float heightScale, float terrace)
 	{
 		const WorldMap& map = GeneratedWorld(seed);
@@ -1835,6 +1851,8 @@ namespace Lux {
 		LUX_ADD_ENTITY_CALL(TerrainComponent_GetLake);
 		LUX_ADD_ENTITY_CALL(TerrainComponent_GetRoadPoint);
 		LUX_ADD_ENTITY_CALL(TerrainComponent_GetCave);
+		LUX_ADD_ENTITY_CALL(TerrainComponent_AddTrack);
+		LUX_ADD_ENTITY_CALL(TerrainComponent_CutTree);
 		LUX_ADD_ENTITY_CALL(TerrainComponent_GetCaveFloor);
 
 		LUX_ADD_ENTITY_CALL(TagComponent_GetTag);

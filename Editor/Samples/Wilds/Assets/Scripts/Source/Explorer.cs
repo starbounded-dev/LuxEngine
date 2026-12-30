@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+using System.Collections.Generic;
 using Lux;
 
 namespace Wilds
@@ -11,6 +12,10 @@ namespace Wilds
 		public float DriveSpeed = 40.0f;
 		public float TurnSpeed = 1.6f;
 		public float EyeHeight = 2.0f;
+		/// <summary>Start on the create-world screen.</summary>
+		public bool StartInMenu = true;
+
+		const string Help = "WASD move   Shift drive   Arrows look   E fell tree   M map   C caves   Tab new world";
 
 		const float WorldSize = 10000.0f;
 		const float MapSize = 200.0f;
@@ -24,6 +29,16 @@ namespace Wilds
 		float m_Yaw, m_Pitch, m_MapYaw;
 		bool m_Map;
 		int m_Cave;
+		bool m_Menu;
+		string m_Typed = "";
+		int m_Previewed = -1;
+		int m_Creating; // frames left before the world is made, so the message is on screen first
+		bool m_Built;
+		SaveGame m_Save;
+		readonly List<float> m_Tracks = new(); // x, z, yaw, tyre
+		readonly List<float> m_Cuts = new();   // x, z
+		float m_Walked;
+		bool m_Left;
 
 		void OnCreate()
 		{
@@ -31,7 +46,124 @@ namespace Wilds
 			m_Model = Entity.Find("MapModel").GetComponent<TerrainComponent>();
 			m_Marker = Entity.Find("MapMarker");
 			m_Info = Entity.Find("InfoText");
-			Build();
+			if (StartInMenu)
+				OpenMenu();
+			else
+				Build();
+		}
+
+		void OnDestroy() => Save();
+
+		void Say(string info, string help)
+		{
+			m_Info.GetComponent<UITextComponent>().Text = info;
+			Entity.Find("HelpText").GetComponent<UITextComponent>().Text = help;
+		}
+
+		void OpenMenu()
+		{
+			Save();
+			m_Menu = true;
+			m_Typed = Seed.ToString();
+			m_Previewed = -1;
+			m_Creating = 3; // show this seed's map straight away
+		}
+
+		// The create-world screen: type a seed, look at its map, then walk into it. The same number is the
+		// same world on any computer, so friends can share it.
+		void UpdateMenu(float ts)
+		{
+			for (int digit = 0; digit <= 9; digit++)
+			{
+				if (Input.IsKeyPressed((KeyCode)((int)KeyCode.D0 + digit)) && m_Typed.Length < 6)
+					m_Typed += digit;
+			}
+			if (Input.IsKeyPressed(KeyCode.Backspace) && m_Typed.Length > 0)
+				m_Typed = m_Typed[..^1];
+			if (Input.IsKeyPressed(KeyCode.R))
+				m_Typed = Random.Range(0, 1000000).ToString();
+
+			int typed = int.TryParse(m_Typed, out int value) ? value : 0;
+			if (Input.IsKeyPressed(KeyCode.Enter) && m_Creating == 0)
+				m_Creating = 3;
+			if (m_Creating > 0 && --m_Creating == 0)
+			{
+				if (typed != m_Previewed)
+				{
+					Seed = typed;
+					m_Model.Generate((uint)Seed, 257, MapSize, MapSize / WorldSize * 1.3f, 1.0f);
+					m_Previewed = typed;
+				}
+				else
+				{
+					m_Menu = false;
+					Build();
+					return;
+				}
+			}
+
+			Say(m_Creating > 0 ? "Creating the world..." : $"New world. Seed: {m_Typed}_",
+				typed == m_Previewed ? "Enter explore it   0-9 another seed   R random" : "Enter show its map   0-9 type a seed   R random");
+			m_MapYaw += ts * 0.15f;
+			m_Marker.Translation = m_Model.Entity.Translation + new Vector3(0.0f, -1000.0f, 0.0f);
+			OrbitModel();
+		}
+
+		void OrbitModel()
+		{
+			Vector3 centre = m_Model.Entity.Translation;
+			Vector3 behind = new Vector3(Mathf.Sin(m_MapYaw), 0.0f, Mathf.Cos(m_MapYaw));
+			Translation = centre + behind * 190.0f + new Vector3(0.0f, 190.0f, 0.0f);
+			Rotation = new Vector3(-0.74f, m_MapYaw, 0.0f);
+		}
+
+		// What a person changed in a world stays changed: footprints, tyre tracks and felled trees.
+		void Restore()
+		{
+			m_Save = SaveGame.Open($"wilds-{Seed}");
+			m_Tracks.Clear();
+			m_Tracks.AddRange(m_Save.Get("tracks", System.Array.Empty<float>()));
+			m_Cuts.Clear();
+			m_Cuts.AddRange(m_Save.Get("cuts", System.Array.Empty<float>()));
+			for (int i = 0; i + 3 < m_Tracks.Count; i += 4)
+				m_Ground.AddTrack(m_Tracks[i], m_Tracks[i + 1], m_Tracks[i + 2], m_Tracks[i + 3] > 0.5f);
+			for (int i = 0; i + 1 < m_Cuts.Count; i += 2)
+				m_Ground.CutTree(m_Cuts[i], m_Cuts[i + 1]);
+		}
+
+		void Save()
+		{
+			if (m_Save == null || !m_Built)
+				return;
+			m_Save.Set("tracks", m_Tracks.ToArray());
+			m_Save.Set("cuts", m_Cuts.ToArray());
+			m_Save.Write();
+		}
+
+		void Mark(float x, float z, bool tyre)
+		{
+			m_Ground.AddTrack(x, z, m_Yaw, tyre);
+			m_Tracks.AddRange(new[] { x, z, m_Yaw, tyre ? 1.0f : 0.0f });
+			if (m_Tracks.Count > 6000)
+				m_Tracks.RemoveRange(0, 4);
+		}
+
+		// Footprints every stride, or two tyre tracks while driving.
+		void LeaveTracks(float moved, bool driving, Vector3 right)
+		{
+			m_Walked += moved;
+			if (m_Walked < (driving ? 1.1f : 0.75f))
+				return;
+			m_Walked = 0.0f;
+			if (driving)
+			{
+				Mark(m_Position.X - right.X * 0.8f, m_Position.Z - right.Z * 0.8f, true);
+				Mark(m_Position.X + right.X * 0.8f, m_Position.Z + right.Z * 0.8f, true);
+				return;
+			}
+			m_Left = !m_Left;
+			float aside = m_Left ? -0.18f : 0.18f;
+			Mark(m_Position.X + right.X * aside, m_Position.Z + right.Z * aside, false);
 		}
 
 		void Build()
@@ -43,6 +175,9 @@ namespace Wilds
 			Texture(1, "rock_face_03", new Vector3(0.8f, 0.85f, 0.95f));
 			Texture(3, "snow_02", new Vector3(1.0f));
 			FillLakes();
+			Restore();
+			m_Built = true;
+			Say("", Help);
 			// Begin on a road, looking along it.
 			if (m_Ground.TryGetRoadPoint((uint)Seed, 0, 0.35f, out Vector3 road, out Vector3 along))
 			{
@@ -107,6 +242,16 @@ namespace Wilds
 
 		void OnUpdate(float ts)
 		{
+			if (m_Menu)
+			{
+				UpdateMenu(ts);
+				return;
+			}
+			if (Input.IsKeyPressed(KeyCode.Tab))
+			{
+				OpenMenu();
+				return;
+			}
 			if (Input.IsKeyPressed(KeyCode.M))
 				m_Map = !m_Map;
 			// C visits the next cave.
@@ -119,12 +264,6 @@ namespace Wilds
 			}
 			else if (Input.IsKeyPressed(KeyCode.C))
 				m_Cave = 0;
-			if (Input.IsKeyPressed(KeyCode.N))
-			{
-				Seed = Random.Range(0, 100000);
-				Build();
-			}
-
 			float turn = (Input.IsKeyDown(KeyCode.Left) ? 1.0f : 0.0f) - (Input.IsKeyDown(KeyCode.Right) ? 1.0f : 0.0f);
 			if (m_Map)
 				UpdateMap(ts, turn);
@@ -144,6 +283,7 @@ namespace Wilds
 			float speed = (Input.IsKeyDown(KeyCode.LeftShift) ? DriveSpeed : WalkSpeed) * ts;
 			Vector3 ahead = new Vector3(-Mathf.Sin(m_Yaw), 0.0f, -Mathf.Cos(m_Yaw));
 			Vector3 right = new Vector3(Mathf.Cos(m_Yaw), 0.0f, -Mathf.Sin(m_Yaw));
+			Vector3 from = m_Position;
 			m_Position += (ahead * forward + right * side) * speed;
 			float edge = WorldSize * 0.5f - 20.0f;
 			m_Position.X = Mathf.Clamp(m_Position.X, -edge, edge);
@@ -153,6 +293,20 @@ namespace Wilds
 			if (m_Ground.TryGetCaveFloor(m_Position.X, m_Position.Z, out float floor) && m_Position.Y < floor + 4.0f)
 				ground = floor;
 			m_Position.Y = ground;
+
+			float moved = new Vector2(m_Position.X - from.X, m_Position.Z - from.Z).Length();
+			if (moved > 0.0f)
+				LeaveTracks(moved, Input.IsKeyDown(KeyCode.LeftShift), right);
+			if (Input.IsKeyPressed(KeyCode.E))
+			{
+				float x = m_Position.X + ahead.X * 2.5f, z = m_Position.Z + ahead.Z * 2.5f;
+				if (m_Ground.CutTree(x, z))
+				{
+					m_Cuts.Add(x);
+					m_Cuts.Add(z);
+					Save();
+				}
+			}
 
 			Translation = m_Position + new Vector3(0.0f, EyeHeight, 0.0f);
 			Rotation = new Vector3(m_Pitch, m_Yaw, 0.0f);
@@ -167,9 +321,7 @@ namespace Wilds
 			float z = centre.Z + m_Position.Z / WorldSize * MapSize;
 			m_Marker.Translation = new Vector3(x, m_Model.GetHeight(x, z) + 4.0f, z);
 
-			Vector3 behind = new Vector3(Mathf.Sin(m_MapYaw), 0.0f, Mathf.Cos(m_MapYaw));
-			Translation = centre + behind * 190.0f + new Vector3(0.0f, 190.0f, 0.0f);
-			Rotation = new Vector3(-0.74f, m_MapYaw, 0.0f);
+			OrbitModel();
 		}
 	}
 }
