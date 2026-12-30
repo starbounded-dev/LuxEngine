@@ -3900,7 +3900,7 @@ namespace Lux {
 		const float density = std::max(volume.Density, 0.0f);
 		data.Scattering = { glm::clamp(volume.Albedo, 0.0f, 1.0f) * density, density };
 		data.Medium = { glm::clamp(volume.Anisotropy, -0.95f, 0.95f), std::max(volume.EmissiveIntensity, 0.0f),
-			std::max(volume.AmbientIntensity, 0.0f), std::max(volume.WaterDroplets, 0.0f) };
+			std::max(volume.AmbientIntensity, 0.0f), 0.0f };
 		data.Shape = { static_cast<float>(volume.Shape), static_cast<float>(volume.Blend), glm::clamp(volume.Softness, 0.001f, 1.0f),
 			glm::clamp(volume.NoiseStrength, 0.0f, 1.0f) };
 		data.Wind = { volume.Wind, std::max(volume.NoiseScale, 0.05f) };
@@ -3947,6 +3947,19 @@ namespace Lux {
 		// Additive volumes first, so that an alpha one can carve an interior out of them.
 		std::stable_partition(volumes.begin(), volumes.end(), [](const GPUFogVolume& v) { return v.Shape.y == 0.0f; });
 		renderScene.SetFogVolumes(std::move(volumes));
+
+		SceneFogTerrain fogTerrain;
+		for (auto entity : m_Registry.view<const TransformComponent, const TerrainComponent>())
+		{
+			const AssetHandle handle = m_Registry.get<TerrainComponent>(entity).Terrain;
+			if (!handle || IsInactive(entity) || AssetManager::GetAssetType(handle) != AssetType::Terrain)
+				continue;
+			fogTerrain.Asset = AssetManager::GetAsset<Terrain>(handle);
+			fogTerrain.World = GetWorldSpaceTransformMatrix(Entity{ entity, const_cast<Scene*>(this) });
+			if (fogTerrain.Asset)
+				break;
+		}
+		renderScene.SetFogTerrain(std::move(fogTerrain));
 	}
 
 	void Scene::RenderProbeView(Ref<SceneRenderer> renderer, const SceneRendererCamera& camera)

@@ -16,6 +16,10 @@ layout(std140, set = 1, binding = 300) uniform VolumetricFogData
 	vec4 FarRange;  // end of the analytic far fog, start distance, 1 / viewport size (zero: fog off)
 	vec4 Noise;     // xyz wind in metres per second, w metres per noise cell
 	vec4 Counts;    // noise strength, fog volumes, seconds since last frame, water droplets in the scene fog
+	vec4 Terrain;   // xz corner, 1 / width, follow the terrain with the fog map
+	vec4 Map;       // fog map: extinction, start height, falloff distance, metres per patch
+	vec4 Map2;      // fog map coverage, rain extinction, rain height, terrain shadows
+	vec4 SunMap;    // xz centre, 1 / width (zero: none), reference height
 } u_Fog;
 
 const uvec3 FOG_GRID = uvec3(160, 88, 64); // mirrored by SceneRenderer::FogGrid
@@ -84,7 +88,7 @@ vec3 FogBowColour(float t)
 vec3 FogRainbow(vec3 view, vec3 toSun)
 {
 	const float angle = degrees(acos(clamp(dot(view, -toSun), -1.0, 1.0)));
-	return (FogBowColour((angle - 40.4) / 2.2) + 0.4 * FogBowColour((53.5 - angle) / 3.2)) * 0.6;
+	return (FogBowColour((angle - 40.4) / 2.2) + 0.4 * FogBowColour((53.5 - angle) / 3.2)) * 0.12;
 }
 
 #endif

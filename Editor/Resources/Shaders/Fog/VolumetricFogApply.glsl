@@ -2,8 +2,7 @@
 #pragma stage : comp
 #extension GL_EXT_samplerless_texture_functions : require
 
-// Volumetric fog, step 4: lay it over the opaque scene, the sky and the clouds. Past the froxels the height fog
-// is integrated in closed form, lit by the sun and sky without shadows.
+// Volumetric fog, step 5: lay the froxels and the far march over the opaque scene, the sky and the clouds.
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
@@ -11,7 +10,6 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 #include <Samplers.glslh>
 #include <VolumetricFog.glslh>
 
-layout(set = 1, binding = 1) uniform textureCube u_EnvIrradianceTex;
 layout(set = 1, binding = 312) uniform texture3D u_FogIntegrated;
 layout(set = 1, binding = 313) uniform texture2D u_FogScene;
 layout(set = 1, binding = 314) uniform texture2D u_FogDepth;
@@ -19,15 +17,7 @@ layout(rgba16f, set = 1, binding = 315) uniform writeonly image2D o_FogResult;
 // Quarter-resolution clouds: their transmittance (a) and mean hit distance. White without clouds.
 layout(set = 1, binding = 316) uniform texture2D u_FogClouds;
 layout(set = 1, binding = 317) uniform texture2D u_FogCloudDistance;
-
-float HeightTransmittance(float entryHeight, float exitHeight, float distance)
-{
-	const vec2 exponents = -u_Fog.Medium.z * (vec2(entryHeight, exitHeight) - u_Fog.Medium.y);
-	const float difference = abs(exponents.y - exponents.x);
-	const float span = difference > 1e-3 ? (1.0 - exp(-difference)) / difference : exp(-0.5 * difference);
-	const float peak = u_Fog.Medium.x * exp(clamp(max(exponents.x, exponents.y), -80.0, 40.0));
-	return exp(-min(distance * peak * span, 80.0));
-}
+layout(set = 1, binding = 325) uniform texture2D u_FogFar;
 
 void main()
 {
@@ -56,23 +46,36 @@ void main()
 	vec4 fog = textureLod(sampler3D(u_FogIntegrated, r_LinearSampler), vec3(uv, (w - 0.5) / float(FOG_GRID.z)), 0.0);
 	fog = mix(vec4(0.0, 0.0, 0.0, 1.0), fog, clamp(w, 0.0, 1.0));
 
-	const float nearEnd = u_Fog.Medium.w * stretch;
-	if (travel > nearEnd)
+	// The half-resolution march behind the froxels: of the four nearest texels, weigh those at this pixel's depth.
+	if (travel > u_Fog.Medium.w * stretch)
 	{
-		const float originHeight = u_Camera.InverseViewMatrix[3].y;
-		const vec3 direction = normalize(mat3(u_Camera.InverseViewMatrix) * unit);
-		const float transmittance = HeightTransmittance(originHeight + nearEnd * direction.y, originHeight + travel * direction.y, travel - nearEnd);
-		const vec3 sky = 0.5 * (textureLod(samplerCube(u_EnvIrradianceTex, r_LinearSampler), vec3(0.0, 1.0, 0.0), 0.0).rgb
-			+ textureLod(samplerCube(u_EnvIrradianceTex, r_LinearSampler), vec3(0.0, -1.0, 0.0), 0.0).rgb);
-		vec3 source = sky * u_Scene.EnvironmentMapIntensity * u_Fog.Phase.z;
-		if (u_Scene.DirectionalLights.Multiplier > 0.0)
-			source += u_Scene.DirectionalLights.Radiance * u_Scene.DirectionalLights.Multiplier * u_Fog.Phase.w
-				* (FogPhase(dot(direction, u_Scene.DirectionalLights.Direction), u_Fog.Albedo.w, FogHeightDensity(originHeight + nearEnd * direction.y))
-					+ u_Fog.Counts.w * FogRainbow(direction, u_Scene.DirectionalLights.Direction));
-		const vec3 radiance = u_Fog.Albedo.rgb * source + u_Fog.Emissive.rgb;
-		fog.rgb += fog.a * radiance * (1.0 - transmittance);
-		fog.a *= transmittance;
+		const ivec2 farSize = textureSize(u_FogFar, 0);
+		const vec2 position = (vec2(pixel) - 1.0) * 0.5;
+		const ivec2 base = ivec2(floor(position));
+		const vec2 f = position - vec2(base);
+		const float linear = deviceDepth > 1e-6 ? LinearizeDeviceDepth(deviceDepth) : 1.0e6;
+		vec4 sum = vec4(0.0);
+		float total = 0.0;
+		for (int i = 0; i < 4; i++)
+		{
+			const ivec2 offset = ivec2(i & 1, i >> 1);
+			const ivec2 texel = clamp(base + offset, ivec2(0), farSize - 1);
+			const float sampleDevice = texelFetch(u_FogDepth, min(texel * 2 + 1, textureSize(u_FogDepth, 0) - 1), 0).r;
+			const float sampleDepth = sampleDevice > 1e-6 ? LinearizeDeviceDepth(sampleDevice) : 1.0e6;
+			const vec2 bilinear = mix(1.0 - f, f, vec2(offset));
+			const float weight = max(bilinear.x * bilinear.y, 1e-3) * exp(-abs(sampleDepth - linear) / linear * 20.0) + 1e-8;
+			sum += texelFetch(u_FogFar, texel, 0) * weight;
+			total += weight;
+		}
+		const vec4 far = sum / total;
+		fog.rgb += fog.a * far.rgb;
+		fog.a *= far.a;
 	}
+
+	// The rainbow is as strong as the fog in front of the pixel is thick.
+	if (u_Fog.Counts.w > 0.0 && u_Scene.DirectionalLights.Multiplier > 0.0)
+		fog.rgb += u_Fog.Counts.w * (1.0 - fog.a) * u_Scene.DirectionalLights.Radiance * u_Scene.DirectionalLights.Multiplier
+			* FogRainbow(normalize(mat3(u_Camera.InverseViewMatrix) * unit), u_Scene.DirectionalLights.Direction);
 
 	vec4 scene = texelFetch(u_FogScene, pixel, 0);
 	scene.rgb = scene.rgb * fog.a + fog.rgb;

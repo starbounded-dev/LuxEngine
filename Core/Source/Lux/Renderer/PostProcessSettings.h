@@ -58,6 +58,15 @@ namespace Lux {
 		bool SunShadows = true;
 		bool LocalLights = true;
 		float WaterDroplets = 0.0f; // rainbow strength in the scene fog
+		float MapDensity = 0.0f; // patches of ground fog; 0 = no fog map
+		float MapHeight = 0.0f;  // top of the thick part, above the terrain when following it
+		float MapFalloff = 8.0f; // metres over which it thins out above that
+		float MapScale = 120.0f; // metres per patch
+		float MapCoverage = 0.5f;
+		bool MapFollowsTerrain = true;
+		float RainDensity = 0.0f; // fog under clouds
+		float RainHeight = 600.0f; // where it meets them
+		bool TerrainShadows = true;
 		float NoiseStrength = 0.0f;
 		float NoiseScale = 8.0f; // metres per noise cell
 		glm::vec3 Wind{ 1.0f, 0.0f, 0.0f }; // metres per second the noise drifts

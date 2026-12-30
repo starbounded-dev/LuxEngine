@@ -10,12 +10,13 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 #include <Buffers.glslh>
 #include <Samplers.glslh>
 #include <VolumetricFog.glslh>
+#include <VolumetricFogMedium.glslh>
 
 layout(set = 1, binding = 2) uniform texture2DArray u_ShadowMapTexture;
 layout(set = 3, binding = 8) uniform sampler r_ShadowSampler;
 
 layout(rgba16f, set = 1, binding = 301) uniform writeonly image3D o_FogMaterialA; // rgb scattering, a extinction
-layout(rgba16f, set = 1, binding = 302) uniform writeonly image3D o_FogMaterialB; // g, emissive, ambient, water droplets
+layout(rgba16f, set = 1, binding = 302) uniform writeonly image3D o_FogMaterialB; // g, emissive, ambient, unused
 layout(r16f, set = 1, binding = 303) uniform writeonly image3D o_FogShadow;
 layout(set = 1, binding = 304) uniform texture3D u_FogMaterialHistory;
 layout(set = 1, binding = 305) uniform texture3D u_FogShadowHistory;
@@ -86,9 +87,9 @@ void main()
 
 	float extinction = 0.0;
 	if (length(world - u_Camera.InverseViewMatrix[3].xyz) >= u_Fog.FarRange.y)
-		extinction = FogHeightDensity(world.y) * FogNoise(world, u_Fog.Noise.xyz, u_Fog.Noise.w, u_Fog.Counts.x);
+		extinction = FogHeightDensity(world.y) * FogNoise(world, u_Fog.Noise.xyz, u_Fog.Noise.w, u_Fog.Counts.x) + FogMapDensity(world);
 	vec4 materialA = vec4(u_Fog.Albedo.rgb * extinction, extinction);
-	vec4 materialB = vec4(u_Fog.Albedo.w, 1.0, 1.0, u_Fog.Counts.w);
+	vec4 materialB = vec4(u_Fog.Albedo.w, 1.0, 1.0, 0.0);
 	// How far the noise in this froxel moved since last frame, for the reprojection.
 	vec3 motion = u_Fog.Counts.x > 0.0 ? u_Fog.Noise.xyz * u_Fog.Counts.z : vec3(0.0);
 
@@ -119,7 +120,7 @@ void main()
 		}
 	}
 
-	float shadow = SunVisibility(world, depth);
+	float shadow = SunVisibility(world, depth) * FogSunMapVisibility(world);
 
 	if (u_Fog.Emissive.w > 0.0)
 	{

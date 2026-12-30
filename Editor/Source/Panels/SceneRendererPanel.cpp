@@ -1254,7 +1254,7 @@ namespace Lux {
 			EndSettingsCard();
 		}
 
-		if (m_Scene && CardHasMatch(query, "Volumetric Fog", { "Fog Enable Volumetric Fog", "Fog Rainbow", "Fog Noise Strength", "Fog Noise Scale", "Fog Wind", "Fog Albedo", "Fog Emissive", "Fog Sun Shadows", "Fog Local Lights", "Fog Density", "Fog Reference Height", "Fog Height Falloff", "Fog Start Distance", "Fog Volume Distance", "Fog Far Distance", "Fog Anisotropy", "Fog Soft Lobe Weight", "Fog Back Scatter", "Fog Sun Intensity", "Fog Ambient Intensity", "Fog Smoothing" }))
+		if (m_Scene && CardHasMatch(query, "Volumetric Fog", { "Fog Enable Volumetric Fog", "Fog Rainbow", "Fog Map Density", "Fog Map Height", "Fog Map Falloff", "Fog Map Patch Size", "Fog Map Coverage", "Fog Map Follows Terrain", "Fog Rain Density", "Fog Rain Height", "Fog Terrain Shadows", "Fog Noise Strength", "Fog Noise Scale", "Fog Wind", "Fog Albedo", "Fog Emissive", "Fog Sun Shadows", "Fog Local Lights", "Fog Density", "Fog Reference Height", "Fog Height Falloff", "Fog Start Distance", "Fog Volume Distance", "Fog Far Distance", "Fog Anisotropy", "Fog Soft Lobe Weight", "Fog Back Scatter", "Fog Sun Intensity", "Fog Ambient Intensity", "Fog Smoothing" }))
 		{
 			if (BeginSettingsCard("card_volumetric_fog", LUX_ICON_SUN_O, "Volumetric Fog", m_CardVolumetricFog, searching))
 			{
@@ -1289,6 +1289,22 @@ namespace Lux {
 					ImGuiEx::PropertyColor("Fog Albedo", fog.Albedo);
 				if (match("Fog Emissive"))
 					ImGuiEx::PropertyColor("Fog Emissive", fog.Emissive);
+				if (match("Fog Map Density"))
+					ImGuiEx::Property("Fog Map Density", fog.MapDensity, 0.001f, 0.0f, 10.0f);
+				if (match("Fog Map Height"))
+					ImGuiEx::Property("Fog Map Height", fog.MapHeight, 0.1f, -10000.0f, 10000.0f);
+				if (match("Fog Map Falloff"))
+					ImGuiEx::Property("Fog Map Falloff", fog.MapFalloff, 0.1f, 0.1f, 1000.0f);
+				if (match("Fog Map Patch Size"))
+					ImGuiEx::Property("Fog Map Patch Size", fog.MapScale, 1.0f, 1.0f, 10000.0f);
+				if (match("Fog Map Coverage"))
+					ImGuiEx::Property("Fog Map Coverage", fog.MapCoverage, 0.01f, 0.0f, 1.0f);
+				if (match("Fog Rain Density"))
+					ImGuiEx::Property("Fog Rain Density", fog.RainDensity, 0.001f, 0.0f, 1.0f);
+				if (match("Fog Rain Height"))
+					ImGuiEx::Property("Fog Rain Height", fog.RainHeight, 1.0f, 1.0f, 20000.0f);
+				toggle("Fog Map Follows Terrain", fog.MapFollowsTerrain);
+				toggle("Fog Terrain Shadows", fog.TerrainShadows);
 				if (match("Fog Rainbow"))
 					ImGuiEx::Property("Fog Rainbow", fog.WaterDroplets, 0.01f, 0.0f, 2.0f);
 				if (match("Fog Noise Strength"))

@@ -530,6 +530,8 @@ namespace Lux {
 			"RTCausticPhotons",
 			"RTCausticResolve",
 			"HeightFog",
+			"VolumetricFogSunMap",
+			"VolumetricFogFar",
 			"VolumetricFogMaterial",
 			"VolumetricFogScatter",
 			"VolumetricFogIntegrate",

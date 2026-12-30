@@ -113,7 +113,7 @@ void main()
 	vec3 light = vec3(0.0);
 	if (u_Scene.DirectionalLights.Multiplier > 0.0)
 		light += u_Scene.DirectionalLights.Radiance * u_Scene.DirectionalLights.Multiplier * u_Fog.Phase.w * texelFetch(u_FogShadow, ivec3(cell), 0).r
-			* (FogPhase(dot(view, u_Scene.DirectionalLights.Direction), g, materialA.a) + materialB.w * FogRainbow(view, u_Scene.DirectionalLights.Direction));
+			* FogPhase(dot(view, u_Scene.DirectionalLights.Direction), g, materialA.a);
 
 	// The irradiance cube holds the sky's light over PI; above and below average to an isotropic ambient.
 	const vec3 sky = 0.5 * (textureLod(samplerCube(u_EnvIrradianceTex, r_LinearSampler), vec3(0.0, 1.0, 0.0), 0.0).rgb

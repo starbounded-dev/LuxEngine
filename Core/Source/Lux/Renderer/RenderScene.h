@@ -126,6 +126,8 @@ namespace Lux {
 		void SetDecals(std::vector<SceneDecal> decals);
 		void SetFogVolumes(std::vector<GPUFogVolume> volumes) { m_FogVolumes = std::move(volumes); }
 		const std::vector<GPUFogVolume>& GetFogVolumes() const { return m_FogVolumes; }
+		void SetFogTerrain(SceneFogTerrain terrain) { m_FogTerrain = std::move(terrain); }
+		const SceneFogTerrain& GetFogTerrain() const { return m_FogTerrain; }
 		const std::vector<SceneReflectionProbe>& GetReflectionProbes() const { return m_ReflectionProbes; }
 		// In draw order.
 		const std::vector<SceneDecal>& GetDecals() const { return m_Decals; }
@@ -187,6 +189,7 @@ namespace Lux {
 		std::vector<SceneReflectionProbe> m_ReflectionProbes;
 		std::vector<SceneDecal> m_Decals;
 		std::vector<GPUFogVolume> m_FogVolumes;
+		SceneFogTerrain m_FogTerrain;
 
 		// This frame's and last frame's records, in sync order. Last frame's proxies were all synced,
 		// so EndSync kept them and the Proxy pointers are valid.

@@ -6366,8 +6366,6 @@ namespace Lux {
 					apply(&FogVolumeComponent::AmbientIntensity);
 				if (ImGuiEx::Property("Emissive Intensity", first.EmissiveIntensity, 0.01f, 0.0f, 100.0f, "Scales the scene fog's emissive colour"))
 					apply(&FogVolumeComponent::EmissiveIntensity);
-				if (ImGuiEx::Property("Water Droplets", first.WaterDroplets, 0.01f, 0.0f, 1.0f, "Rainbow strength"))
-					apply(&FogVolumeComponent::WaterDroplets);
 				if (ImGuiEx::Property("Noise Strength", first.NoiseStrength, 0.01f, 0.0f, 1.0f))
 					apply(&FogVolumeComponent::NoiseStrength);
 				if (ImGuiEx::Property("Noise Scale", first.NoiseScale, 0.05f, 0.05f, 1000.0f, "Metres per noise cell"))

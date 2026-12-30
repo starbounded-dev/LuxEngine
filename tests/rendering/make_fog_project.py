@@ -3,7 +3,7 @@
 
     python tests/rendering/make_fog_project.py [--output bin/LuxFogProject]
     python tests/rendering/golden_run.py --label fog --project bin/LuxFogProject/LuxLook.luxproj \\
-        --scenes Fog_Off,Fog_Shafts,Fog_Lights,Fog_Volumes,Fog_Rainbow
+        --scenes Fog_Off,Fog_Shafts,Fog_Lights,Fog_Volumes,Fog_Map,Fog_Far,Fog_Rainbow
 """
 import argparse
 import subprocess
@@ -85,6 +85,9 @@ def main():
         "Fog_Shafts": build("Fog_Shafts", 22, 195, haze),
         "Fog_Lights": build("Fog_Lights", -8, 180, "Density: 0.05; HeightFalloff: 0.05", night_lamps),
         "Fog_Volumes": build("Fog_Volumes", 30, 140, "Density: 0.004", volumes),
+        "Fog_Map": build("Fog_Map", 12, 205, "Density: 0.001; MapDensity: 0.08; MapHeight: 1.5; MapFalloff: 1.5; MapScale: 25; MapCoverage: 0.55",
+            camera=((0, 9.0, 30), (-0.2, 0, 0))),
+        "Fog_Far": build("Fog_Far", 9, 195, "Density: 0.006; HeightFalloff: 0.01; Distance: 40", camera=((0, 6.0, 40), (-0.05, 0, 0))),
         "Fog_Rainbow": build("Fog_Rainbow", 18, 0, "Density: 0.012; WaterDroplets: 1.0; HeightFalloff: 0.02"),
     }
     for name, text in scenes.items():

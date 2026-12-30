@@ -1156,7 +1156,6 @@ namespace Lux {
 		float Softness = 0.3f;                 // share of the radius that fades out
 		float AmbientIntensity = 1.0f;         // lower it for interiors
 		float EmissiveIntensity = 0.0f;        // scales the scene fog's emissive colour
-		float WaterDroplets = 0.0f;            // strength of rainbows in this volume
 		float NoiseStrength = 0.0f;
 		float NoiseScale = 2.0f;               // metres per noise cell
 		glm::vec3 Wind = { 0.0f, 0.0f, 0.0f }; // metres per second the noise drifts

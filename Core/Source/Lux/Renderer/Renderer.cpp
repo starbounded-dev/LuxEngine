@@ -632,6 +632,8 @@ namespace Lux {
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/DOF.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/SceneComposite.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/HeightFog.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Fog/VolumetricFogSunMap.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Fog/VolumetricFogFar.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Fog/VolumetricFogMaterial.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Fog/VolumetricFogScatter.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Fog/VolumetricFogIntegrate.glsl");

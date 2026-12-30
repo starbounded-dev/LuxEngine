@@ -2969,16 +2969,22 @@ namespace Lux {
 		static constexpr glm::uvec3 FogGrid{ 160, 88, 64 }; // FOG_GRID in VolumetricFog.glslh
 		struct UBVolumetricFog // mirrors VolumetricFogData in VolumetricFog.glslh
 		{
-			glm::vec4 Medium, Albedo, Phase, Emissive, Grid, FarRange, Noise, Counts;
+			glm::vec4 Medium, Albedo, Phase, Emissive, Grid, FarRange, Noise, Counts, Terrain, Map, Map2, SunMap;
 		};
 		Ref<UniformBufferSet> m_UBSVolumetricFog;
 		Ref<Image2D> m_NoFogVolume; // bound to the forward shaders while the fog is off
 		void BindForwardFog(Ref<RenderPass> pass);
 		void BindForwardPasses();
+		void BindFogClouds(Ref<ComputePass> pass);
 		Ref<Image2D> m_FogMaterialA[2], m_FogShadow[2]; // this frame's and last frame's, by m_FogFrame & 1
 		Ref<Image2D> m_FogMaterialB, m_FogScatter, m_FogIntegrated, m_FogResult;
 		Ref<ComputePass> m_FogMaterialPass, m_FogScatterPass, m_FogIntegratePass, m_FogApplyPass;
 		Ref<StorageBufferSet> m_SBSFogVolumes;
+		static constexpr uint32_t FogSunMapSize = 256, FogTerrainSize = 512;
+		Ref<Image2D> m_FogSunMap, m_FogFar[2];
+		Ref<Texture2D> m_FogTerrainTexture;
+		uint64_t m_FogTerrainKey = 0;
+		Ref<ComputePass> m_FogSunPass, m_FogFarPass;
 		uint32_t m_FogFrame = 0;
 		float m_FogTime = 0.0f;
 		bool m_FogHistoryValid = false;

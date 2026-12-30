@@ -837,7 +837,6 @@ namespace Lux {
 				out << Yaml::Key << "Softness" << Yaml::Value << volume.Softness;
 				out << Yaml::Key << "AmbientIntensity" << Yaml::Value << volume.AmbientIntensity;
 				out << Yaml::Key << "EmissiveIntensity" << Yaml::Value << volume.EmissiveIntensity;
-				out << Yaml::Key << "WaterDroplets" << Yaml::Value << volume.WaterDroplets;
 				out << Yaml::Key << "NoiseStrength" << Yaml::Value << volume.NoiseStrength;
 				out << Yaml::Key << "NoiseScale" << Yaml::Value << volume.NoiseScale;
 				out << Yaml::EndMap;
@@ -1939,7 +1938,6 @@ namespace Lux {
 					component.Softness = volume["Softness"].as<float>(component.Softness);
 					component.AmbientIntensity = volume["AmbientIntensity"].as<float>(component.AmbientIntensity);
 					component.EmissiveIntensity = volume["EmissiveIntensity"].as<float>(component.EmissiveIntensity);
-					component.WaterDroplets = volume["WaterDroplets"].as<float>(component.WaterDroplets);
 					component.NoiseStrength = volume["NoiseStrength"].as<float>(component.NoiseStrength);
 					component.NoiseScale = volume["NoiseScale"].as<float>(component.NoiseScale);
 				}
@@ -2700,6 +2698,15 @@ namespace Lux {
 			out << Yaml::Key << "Smoothing" << Yaml::Value << volumetric.Smoothing;
 			out << Yaml::Key << "Albedo" << Yaml::Value << volumetric.Albedo;
 			out << Yaml::Key << "WaterDroplets" << Yaml::Value << volumetric.WaterDroplets;
+			out << Yaml::Key << "MapDensity" << Yaml::Value << volumetric.MapDensity;
+			out << Yaml::Key << "MapHeight" << Yaml::Value << volumetric.MapHeight;
+			out << Yaml::Key << "MapFalloff" << Yaml::Value << volumetric.MapFalloff;
+			out << Yaml::Key << "MapScale" << Yaml::Value << volumetric.MapScale;
+			out << Yaml::Key << "MapCoverage" << Yaml::Value << volumetric.MapCoverage;
+			out << Yaml::Key << "RainDensity" << Yaml::Value << volumetric.RainDensity;
+			out << Yaml::Key << "RainHeight" << Yaml::Value << volumetric.RainHeight;
+			out << Yaml::Key << "MapFollowsTerrain" << Yaml::Value << volumetric.MapFollowsTerrain;
+			out << Yaml::Key << "TerrainShadows" << Yaml::Value << volumetric.TerrainShadows;
 			out << Yaml::Key << "NoiseStrength" << Yaml::Value << volumetric.NoiseStrength;
 			out << Yaml::Key << "NoiseScale" << Yaml::Value << volumetric.NoiseScale;
 			out << Yaml::Key << "Wind" << Yaml::Value << volumetric.Wind;
@@ -2837,6 +2844,15 @@ namespace Lux {
 				fog.AmbientIntensity = volumetric["AmbientIntensity"].as<float>(fog.AmbientIntensity);
 				fog.Smoothing = volumetric["Smoothing"].as<float>(fog.Smoothing);
 				fog.Albedo = volumetric["Albedo"].as<glm::vec3>(fog.Albedo);
+				fog.MapDensity = volumetric["MapDensity"].as<float>(fog.MapDensity);
+				fog.MapHeight = volumetric["MapHeight"].as<float>(fog.MapHeight);
+				fog.MapFalloff = volumetric["MapFalloff"].as<float>(fog.MapFalloff);
+				fog.MapScale = volumetric["MapScale"].as<float>(fog.MapScale);
+				fog.MapCoverage = volumetric["MapCoverage"].as<float>(fog.MapCoverage);
+				fog.RainDensity = volumetric["RainDensity"].as<float>(fog.RainDensity);
+				fog.RainHeight = volumetric["RainHeight"].as<float>(fog.RainHeight);
+				fog.MapFollowsTerrain = volumetric["MapFollowsTerrain"].as<bool>(fog.MapFollowsTerrain);
+				fog.TerrainShadows = volumetric["TerrainShadows"].as<bool>(fog.TerrainShadows);
 				fog.NoiseStrength = volumetric["NoiseStrength"].as<float>(fog.NoiseStrength);
 				fog.WaterDroplets = volumetric["WaterDroplets"].as<float>(fog.WaterDroplets);
 				fog.NoiseScale = volumetric["NoiseScale"].as<float>(fog.NoiseScale);
