@@ -3787,8 +3787,9 @@ namespace Lux {
 				inputs.StaticMeshHandle = terrain->GetTrackMesh();
 				renderScene->SyncStaticMesh((uint64_t)id ^ 0x9FB21C651E98DF25ull, inputs);
 			}
-			// shortcut: plants follow the scene's camera, so the editor's free camera sees them only near it.
-			if (const Entity camera = const_cast<Scene*>(this)->GetPrimaryCameraEntity())
+			if (m_PlantViewPosition)
+				terrain->SyncPlants(*renderScene, inputs.WorldTransform, *m_PlantViewPosition, (uint64_t)id, inputs.Visible);
+			else if (const Entity camera = const_cast<Scene*>(this)->GetPrimaryCameraEntity())
 				terrain->SyncPlants(*renderScene, inputs.WorldTransform, glm::vec3(GetWorldSpaceTransformMatrix(camera)[3]), (uint64_t)id, inputs.Visible);
 		}
 		SyncProbesAndDecals(*renderScene);
@@ -5245,18 +5246,21 @@ namespace Lux {
 
 	void Scene::OnRenderEditor(Ref<SceneRenderer> renderer, const EditorCamera& camera, const std::function<bool(Entity)>& isSelected)
 	{
+		m_PlantViewPosition = camera.GetPosition();
 		AdvanceAnimators(m_Registry, 0.0f, false, true, true);
 		Render3D(camera, renderer, isSelected);
 	}
 
 	void Scene::OnRenderSimulation(Ref<SceneRenderer> renderer, const EditorCamera& camera, const std::function<bool(Entity)>& isSelected)
 	{
+		m_PlantViewPosition = camera.GetPosition();
 		AdvanceAnimators(m_Registry, 0.0f, true, true, true);
 		Render3D(camera, renderer, isSelected);
 	}
 
 	void Scene::OnRenderRuntime(Ref<SceneRenderer> renderer)
 	{
+		m_PlantViewPosition.reset();
 		AdvanceAnimators(m_Registry, 0.0f, true, true, true);
 		Render3DRuntime(renderer);
 	}
@@ -5270,6 +5274,7 @@ namespace Lux {
 
 	std::function<void()> Scene::PrepareRenderEditor(Ref<SceneRenderer> renderer, const EditorCamera& camera, const std::function<bool(Entity)>& isSelected)
 	{
+		m_PlantViewPosition = camera.GetPosition();
 		AdvanceAnimators(m_Registry, 0.0f, false, true, true);
 		if (!renderer || !renderer->IsReady())
 			return {};
@@ -5281,6 +5286,7 @@ namespace Lux {
 
 	std::function<void()> Scene::PrepareRenderRuntime(Ref<SceneRenderer> renderer)
 	{
+		m_PlantViewPosition.reset();
 		AdvanceAnimators(m_Registry, 0.0f, true, true, true);
 		if (!renderer || !renderer->IsReady())
 			return {};

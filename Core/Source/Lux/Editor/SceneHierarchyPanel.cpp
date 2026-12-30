@@ -3,6 +3,7 @@
 
 #include "lpch.h"
 #include "Lux/Asset/TerrainSerializer.h"
+#include "Lux/Terrain/WorldMap.h"
 #include "Lux/ImGui/AudioWidgets.h"
 
 #include "SceneHierarchyPanel.h"
@@ -1552,6 +1553,24 @@ namespace Lux {
 		ImGuiEx::EndPropertyGrid();
 
 		Ref<Terrain> terrain = handle && AssetManager::GetAssetType(handle) == AssetType::Terrain ? AssetManager::GetAsset<Terrain>(handle) : nullptr;
+
+		// The same worlds a game makes with TerrainComponent.Generate, shown in the editor.
+		ImGui::SeparatorText("Generated World");
+		static int s_Seed = 4217;
+		ImGui::InputInt("Seed", &s_Seed);
+		if (ImGui::Button("Generate World"))
+		{
+			const WorldMap map = GenerateWorldMap((uint32_t)s_Seed);
+			Ref<Terrain> world = Ref<Terrain>::Create(2049u, 10000.0f, 6000.0f);
+			const AssetHandle created = AssetManager::AddMemoryOnlyAsset(world);
+			world->ImportWorldMap(map);
+			component.Terrain = created;
+			ApplyToSelection<TerrainComponent>(m_Context, selectedEntities, [created](TerrainComponent& target, Entity) { target.Terrain = created; });
+			return;
+		}
+		ImGui::SetItemTooltip("A 10 km world from the seed, in about 20 seconds. A preview: it is not saved with the scene.");
+
+		ImGui::SeparatorText("Heightmap");
 		if (!terrain)
 		{
 			if (ImGui::Button("New Terrain"))

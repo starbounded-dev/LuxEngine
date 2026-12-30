@@ -534,6 +534,8 @@ namespace Lux {
 		// Moves every entity attached to a bone (SkeletonComponent::State.Attachments) to that bone's world transform.
 		// The running-scene updates call it; the golden capture calls it to check the follow-the-bone path.
 		void ApplyBoneAttachments();
+		// The editor's camera, so that a generated world grows its plants around it. None in the game.
+		std::optional<glm::vec3> m_PlantViewPosition;
 		void OnRenderEditor(Ref<SceneRenderer> renderer, const EditorCamera& camera, const std::function<bool(Entity)>& isSelected = nullptr);
 		void OnRenderSimulation(Ref<SceneRenderer> renderer, const EditorCamera& camera, const std::function<bool(Entity)>& isSelected = nullptr);
 		void OnRenderRuntime(Ref<SceneRenderer> renderer);
