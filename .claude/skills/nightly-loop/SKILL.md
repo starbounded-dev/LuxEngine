@@ -40,6 +40,8 @@ No path-traced captures or timings while memory forbids them.
    - a review of what merged into `dev` since the last report;
    - stale agent files: for what merged, check that `.claude/docs/` and the skills still describe the
      code (every backticked name and path still exists);
+   - one section of `Rendering.md` or `Architecture-LuxEngine.md`, checked sentence by sentence
+     against the code; note the line reached in `doc-check.md` and fix what is wrong in a `loop` PR;
    - inside the window hours only: `python tests/run_local.py --only <name>` for affected runners,
      screenshots of the panels, golden images and timings.
 2. Merge the results into `queue.md`, ranked: crash or data loss, broken feature, wrong picture,
