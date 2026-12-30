@@ -1,0 +1,203 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2025-2026 starbounded-dev
+
+#include "lpch.h"
+#include "WorldMap.h"
+
+#include "FastNoise.h"
+
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <queue>
+
+namespace Lux {
+
+	namespace {
+
+		// Priority-flood from the map edge (Barnes et al. 2014): raises pits to their spill height, so
+		// water always has a way out. `order` lists the samples from the outlets uphill.
+		void Flood(const WorldMap& map, std::vector<float>& water, std::vector<uint32_t>& receiver, std::vector<uint32_t>& order, uint32_t jitter)
+		{
+			const int n = (int)map.Resolution;
+			const std::vector<float>& h = map.Heights;
+			using Item = std::pair<float, uint32_t>;
+			std::priority_queue<Item, std::vector<Item>, std::greater<Item>> open;
+			std::vector<uint8_t> seen(h.size(), 0);
+			water = h;
+			order.clear();
+			order.reserve(h.size());
+			for (uint32_t i = 0; i < h.size(); i++)
+			{
+				receiver[i] = i;
+				const int x = i % n, z = i / n;
+				if (x == 0 || z == 0 || x == n - 1 || z == n - 1)
+				{
+					seen[i] = 1;
+					open.push({ h[i], i });
+				}
+			}
+			while (!open.empty())
+			{
+				const uint32_t c = open.top().second;
+				open.pop();
+				order.push_back(c);
+				const int x = c % n, z = c / n;
+				for (int dz = -1; dz <= 1; dz++)
+				{
+					for (int dx = -1; dx <= 1; dx++)
+					{
+						if ((!dx && !dz) || x + dx < 0 || z + dz < 0 || x + dx >= n || z + dz >= n)
+							continue;
+						const uint32_t next = (z + dz) * n + (x + dx);
+						if (seen[next])
+							continue;
+						seen[next] = 1;
+						// Uneven steps across flats make rivers wander there instead of running straight.
+						water[next] = std::max(h[next], water[c] + 0.001f + 0.02f * float((next * 0x9E3779B9u ^ jitter) >> 24) / 255.0f);
+						receiver[next] = c;
+						open.push({ water[next], next });
+					}
+				}
+			}
+
+			// Send each sample down its steepest neighbour rather than the one that found it.
+			for (uint32_t i : order)
+			{
+				if (receiver[i] == i)
+					continue;
+				const int x = i % n, z = i / n;
+				float best = 0.0f;
+				for (int dz = -1; dz <= 1; dz++)
+				{
+					for (int dx = -1; dx <= 1; dx++)
+					{
+						if ((!dx && !dz) || x + dx < 0 || z + dz < 0 || x + dx >= n || z + dz >= n)
+							continue;
+						const uint32_t next = (z + dz) * n + (x + dx);
+						// A little chance in the choice keeps valleys from running in straight grid lines.
+						uint32_t mix = (next * 0x9E3779B9u) ^ jitter;
+						mix = (mix ^ (mix >> 15)) * 0x85EBCA6Bu;
+						const float chance = 0.35f + float(mix >> 16) / 65536.0f;
+						const float slope = chance * (water[i] - water[next]) / (dx && dz ? 1.41421356f : 1.0f);
+						if (slope > best)
+						{
+							best = slope;
+							receiver[i] = next;
+						}
+					}
+				}
+			}
+		}
+
+		void Drain(WorldMap& map, const std::vector<uint32_t>& receiver, const std::vector<uint32_t>& order)
+		{
+			map.Drainage.assign(map.Heights.size(), 1.0f);
+			for (size_t k = order.size(); k-- > 0;)
+			{
+				const uint32_t i = order[k];
+				if (receiver[i] != i)
+					map.Drainage[receiver[i]] += map.Drainage[i];
+			}
+		}
+
+		float SmoothStep(float a, float b, float x)
+		{
+			const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
+			return t * t * (3.0f - 2.0f * t);
+		}
+
+		// Each layer has its own seed, so changing one never moves the others.
+		FastNoise Layer(uint32_t seed, uint32_t layer, float wavelength, int octaves, FastNoise::FractalType type)
+		{
+			FastNoise noise((int)((seed ^ (layer * 0x9E3779B9u)) * 0x85EBCA6Bu));
+			noise.SetNoiseType(FastNoise::PerlinFractal);
+			noise.SetFractalType(type);
+			noise.SetFractalOctaves(octaves);
+			noise.SetFrequency(1.0f / wavelength);
+			noise.SetGradientPerturbAmp(wavelength * 0.15f);
+			return noise;
+		}
+
+	}
+
+	WorldMap GenerateWorldMap(uint32_t seed, uint32_t resolution, float size, uint32_t erosionSteps)
+	{
+		WorldMap map;
+		map.Resolution = std::max(resolution, 3u);
+		map.Size = size;
+		const uint32_t n = map.Resolution;
+		const float spacing = size / float(n - 1);
+		map.Heights.resize((size_t)n * n);
+
+		const FastNoise warp = Layer(seed, 1, 2500.0f, 3, FastNoise::FBM);
+		const FastNoise land = Layer(seed, 2, 5000.0f, 5, FastNoise::FBM);
+		const FastNoise range = Layer(seed, 3, 4000.0f, 3, FastNoise::FBM);
+		const FastNoise ridge = Layer(seed, 4, 2200.0f, 6, FastNoise::RigidMulti);
+		const FastNoise hills = Layer(seed, 5, 700.0f, 5, FastNoise::FBM);
+		for (uint32_t z = 0; z < n; z++)
+		{
+			for (uint32_t x = 0; x < n; x++)
+			{
+				float px = x * spacing, pz = z * spacing;
+				warp.GradientPerturbFractal(px, pz);
+				const float mountains = SmoothStep(-0.15f, 0.35f, range.GetNoise(px, pz));
+				const float peak = std::max(0.0f, ridge.GetNoise(px, pz) * 0.5f + 0.5f);
+				map.Heights[(size_t)z * n + x] = 220.0f + land.GetNoise(px, pz) * 260.0f
+					+ mountains * peak * peak * 1500.0f + hills.GetNoise(px, pz) * (30.0f + 70.0f * mountains);
+			}
+		}
+
+		// Stream-power erosion (Braun and Willett 2013, implicit): valleys cut where much water flows.
+		std::vector<uint32_t> receiver(map.Heights.size()), order;
+		for (uint32_t step = 0; step < erosionSteps; step++)
+		{
+			Flood(map, map.Water, receiver, order, seed);
+			Drain(map, receiver, order);
+			for (uint32_t i : order)
+			{
+				const uint32_t r = receiver[i];
+				if (r == i || map.Heights[i] <= map.Heights[r])
+					continue;
+				const bool diagonal = i % n != r % n && i / n != r / n;
+				const float cut = 0.008f * std::sqrt(map.Drainage[i]) * (diagonal ? 0.7071f : 1.0f);
+				map.Heights[i] = (map.Heights[i] + cut * map.Heights[r]) / (1.0f + cut);
+			}
+			// Sediment settles in shallow water, so only the deep basins stay lakes.
+			for (size_t i = 0; i < map.Heights.size(); i++)
+			{
+				const float depth = map.Water[i] - map.Heights[i];
+				if (depth < 9.0f)
+					map.Heights[i] += depth * 0.2f;
+			}
+			// Soil creeps down hillsides, which rounds off the gullies where little water runs.
+			for (uint32_t z = 1; z + 1 < n; z++)
+			{
+				for (uint32_t x = 1; x + 1 < n; x++)
+				{
+					const size_t i = (size_t)z * n + x;
+					if (map.Drainage[i] < 40.0f)
+						map.Heights[i] += ((map.Heights[i - 1] + map.Heights[i + 1] + map.Heights[i - n] + map.Heights[i + n]) * 0.25f - map.Heights[i]) * 0.3f;
+				}
+			}
+			// Loose slopes slide: nothing but rock stays steeper than about 45 degrees.
+			for (uint32_t i : order)
+			{
+				const uint32_t r = receiver[i];
+				const float limit = map.Heights[r] + spacing * (r % n != i % n && r / n != i / n ? 1.41421356f : 1.0f);
+				if (r != i && map.Heights[i] > limit)
+					map.Heights[i] += (limit - map.Heights[i]) * 0.5f;
+			}
+		}
+		Flood(map, map.Water, receiver, order, seed);
+		Drain(map, receiver, order);
+		// The flood's tiny gradient is not a lake.
+		for (size_t i = 0; i < map.Heights.size(); i++)
+		{
+			if (map.Water[i] - map.Heights[i] < 4.0f)
+				map.Water[i] = map.Heights[i];
+		}
+		return map;
+	}
+
+}
