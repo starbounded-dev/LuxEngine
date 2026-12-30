@@ -235,7 +235,9 @@ namespace Lux {
 				warp.GradientPerturbFractal(px, pz);
 				const float mountains = SmoothStep(-0.15f, 0.35f, range.GetNoise(px, pz));
 				const float peak = std::max(0.0f, ridge.GetNoise(px, pz) * 0.5f + 0.5f);
-				massif[(size_t)z * n + x] = mountains * peak * peak * peak;
+				// The great peaks stay inside the world: one cut off by its edge looks like a sheer wall.
+				const float inland = SmoothStep(0.0f, 0.18f, std::min({ x, z, n - 1 - x, n - 1 - z }) / float(n - 1));
+				massif[(size_t)z * n + x] = mountains * peak * peak * peak * inland;
 				map.Heights[(size_t)z * n + x] = 300.0f + land.GetNoise(px, pz) * 260.0f + hills.GetNoise(px, pz) * (30.0f + 120.0f * mountains);
 			}
 		}
