@@ -52,11 +52,19 @@ namespace Lux::EditorChrome
 	// Items of `top` that would run into `bottom` are left out.
 	int Rail(ImVec2 position, ImVec2 size, std::span<const RailItem> top, std::span<const RailItem> bottom);
 
-	// Width of the tools, without window padding.
-	float ToolStripWidth();
-	// Select, move, rotate, scale and snapping, on one row of the current window. gizmoType is an
-	// ImGuizmo::OPERATION, or -1 to select. Returns true when snapping was toggled.
-	bool ToolStrip(int& gizmoType, bool& snap, const std::string& snapHelp);
+	struct ShelfItem
+	{
+		const char* ID = "";
+		Icon Shape = Icon::Select;
+		const char* Glyph = nullptr; // a LUX_ICON glyph, drawn instead of Shape
+		std::string Tooltip;
+		bool Active = false;
+		bool Enabled = true;
+		bool Divider = false; // a gap above the item
+	};
+	// The editing tools, one column of square buttons in the current window, wrapping into more columns
+	// past maxHeight so none is left out. Returns the clicked item or -1.
+	int ToolShelf(std::span<const ShelfItem> items, float maxHeight);
 
 	struct Status
 	{

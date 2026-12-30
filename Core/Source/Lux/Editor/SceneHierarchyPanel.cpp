@@ -1590,22 +1590,14 @@ namespace Lux {
 
 		ImGui::TextDisabled("%.0f m, %u x %u samples, %.0f m tall", terrain->GetSize(), terrain->GetResolution(), terrain->GetResolution(), terrain->GetMaxHeight());
 
-		ImGui::SeparatorText("Sculpt and Paint");
-		ImGui::Checkbox("Brush", &m_TerrainTool.Active);
-		ImGui::SetItemTooltip("Left drag in the Scene View. Shift swaps Raise and Lower.");
-		TerrainBrush& brush = m_TerrainTool.Brush;
-		const char* modes[] = { "Raise", "Lower", "Smooth", "Flatten", "Paint" };
-		int mode = (int)brush.Mode;
-		if (ImGui::Combo("Mode", &mode, modes, 5))
-			brush.Mode = (TerrainBrushMode)mode;
-		ImGui::SliderFloat("Radius", &brush.Radius, 1.0f, 100.0f, "%.0f m");
-		ImGui::SliderFloat("Strength", &brush.Strength, 0.05f, 1.0f, "%.2f");
-		if (brush.Mode == TerrainBrushMode::Paint)
+		if (m_OpenTerrainToolCallback)
 		{
-			int layer = (int)brush.Layer;
-			const char* layers[] = { "Layer 1", "Layer 2", "Layer 3", "Layer 4" };
-			if (ImGui::Combo("Paint With", &layer, layers, 4))
-				brush.Layer = (uint32_t)layer;
+			if (ImGui::Button("Sculpt##terrain_tool"))
+				m_OpenTerrainToolCallback(false);
+			ImGui::SameLine();
+			if (ImGui::Button("Paint##terrain_tool"))
+				m_OpenTerrainToolCallback(true);
+			ImGui::SetItemTooltip("The brushes are on the Scene View's tool shelf.");
 		}
 
 		ImGui::SeparatorText("Layers");

@@ -42,11 +42,6 @@ namespace Lux
 			return;
 
 		const float unit = ImGui::GetFontSize();
-		ImGui::SetCursorScreenPos(ImVec2(imageBounds[0].x + unit * 0.5f, imageBounds[1].y - ImGui::GetFrameHeight() - unit * 0.5f));
-		if (ImGui::Button(m_Enabled ? "Done Editing##collider2d" : "Edit Collider##collider2d"))
-			m_Enabled = !m_Enabled;
-		m_Hot = ImGui::IsItemHovered();
-		ImGui::SetItemTooltip("Drag the handles to shape the 2D collider. Shift+click removes a polygon or edge point.");
 		if (!m_Editing)
 		{
 			EndDrag();
@@ -77,7 +72,7 @@ namespace Lux
 		const float radius = unit * 0.32f;
 		const bool navigating = Input::IsKeyDown(Key::LeftAlt) || Input::IsMouseButtonDown(MouseButton::Right) || Input::IsMouseButtonDown(MouseButton::Middle);
 		const Collider2DHandles::Handle* hovered = nullptr;
-		if (viewportHovered && !navigating && !m_Hot)
+		if (viewportHovered && !navigating)
 		{
 			float best = radius * 1.6f;
 			for (const auto& handle : handles)

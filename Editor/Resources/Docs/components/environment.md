@@ -17,12 +17,13 @@ Rain is a particle system with **Follow Camera** on, so it stays around the play
 
 ## Paint
 
-Turn **Brush On** and drag in the Scene View. Alt still orbits. It paints on terrain, else on the level plane at
+Pick **Grass and Meshes** (G), **River** (V) or **Mist** (M) on the Scene View's tool shelf and drag. The settings sit
+beside the shelf, and `[` `]` size the brush. Alt still orbits. It paints on terrain, else on the level plane at
 height zero.
 
 | Brush | Drag or click |
 |---|---|
-| Grass & Meshes | Fills the circle to **Density** copies per square metre. Shift erases. **Mesh** empty means grass; set it to paint trees or rocks, sized by Min and Max Size |
+| Grass & Meshes | Fills the circle to **Density** copies per square metre. Shift erases. **Mesh** empty means grass; set it to paint trees or rocks, sized by Min and Max Size under **Advanced** |
 | River | Each click adds a point; the river flows towards the last one. **New River** starts another |
 | Mist | Each click places a mist patch |
 

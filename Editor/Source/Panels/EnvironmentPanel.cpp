@@ -158,8 +158,7 @@ namespace Lux {
 
 				ImGuiEx::EndPropertyGrid();
 				ImGui::Separator();
-
-				DrawBrush();
+				ImGui::TextDisabled("Paint grass, rivers and mist with the Scene View's tool shelf.");
 
 				ImGui::TextDisabled("Grass");
 				ImGuiEx::BeginPropertyGrid(2, ImGui::GetFontSize() * 8.0f, ImGui::GetFontSize() * 24.0f);
@@ -257,36 +256,42 @@ namespace Lux {
 			Edited();
 	}
 
-	void EnvironmentPanel::DrawBrush()
+	void EnvironmentPanel::ScaleBrush(float factor)
 	{
-		ImGui::TextDisabled("Paint");
-		ImGuiEx::BeginPropertyGrid(2, ImGui::GetFontSize() * 8.0f, ImGui::GetFontSize() * 24.0f);
-		ImGuiEx::Property("Brush On", m_Painting, "Drag in the Scene View to paint. Shift erases grass and meshes. Alt still orbits.", false);
-		ImGuiEx::EndPropertyGrid();
-		static constexpr const char* brushes[] = { "Grass & Meshes", "River", "Mist" };
-		for (int i = 0; i < IM_ARRAYSIZE(brushes); i++)
-		{
-			if (i > 0)
-				ImGui::SameLine();
-			if (ImGui::RadioButton(brushes[i], static_cast<int>(m_Brush) == i))
-				m_Brush = static_cast<Brush>(i);
-		}
-		ImGuiEx::BeginPropertyGrid(2, ImGui::GetFontSize() * 8.0f, ImGui::GetFontSize() * 24.0f);
+		if (m_Brush == Brush::River)
+			m_RiverWidth = std::clamp(m_RiverWidth * factor, 1.0f, 100.0f);
+		else
+			m_BrushRadius = std::clamp(m_BrushRadius * factor, 0.5f, 50.0f);
+	}
+
+	void EnvironmentPanel::DrawBrushOptions()
+	{
+		ImGuiEx::BeginPropertyGrid(2, ImGui::GetFontSize() * 6.0f);
 		if (m_Brush == Brush::River)
 			ImGuiEx::Property("Width", m_RiverWidth, 0.25f, 1.0f, 100.0f, "Click along the river's course; it flows towards the last click.", false);
 		else
-			ImGuiEx::Property("Brush Radius", m_BrushRadius, 0.25f, 0.5f, 50.0f, "Metres.", false);
+			ImGuiEx::Property("Radius", m_BrushRadius, 0.25f, 0.5f, 50.0f, "Metres.", false);
 		if (m_Brush == Brush::Grass)
 		{
 			ImGuiEx::Property("Density", m_Density, 0.1f, 0.05f, 20.0f, "Copies per square metre.", false);
 			AssetHandle mesh = m_BrushMesh;
-			if (ImGuiEx::PropertyAssetReference<MeshSource>("Mesh", mesh, "Empty: grass. Or a tree, rock or any other mesh, sized by Min and Max Size below."))
+			if (ImGuiEx::PropertyAssetReference<MeshSource>("Mesh", mesh, "Empty: grass. Or a tree, rock or any other mesh, sized under Advanced."))
 				m_BrushMesh = mesh;
 		}
 		ImGuiEx::EndPropertyGrid();
 		if (m_Brush == Brush::River && ImGui::Button("New River", ImVec2(-FLT_MIN, 0.0f)))
 			m_River = 0;
-		ImGui::Separator();
+		if (m_Brush == Brush::Grass && ImGui::TreeNode("Advanced##brush"))
+		{
+			ImGuiEx::BeginPropertyGrid(2, ImGui::GetFontSize() * 6.0f);
+			ImGuiEx::Property("Min Size", m_Grass.ScaleMin, 0.05f, 0.1f, 10.0f, "", false);
+			ImGuiEx::Property("Max Size", m_Grass.ScaleMax, 0.05f, 0.1f, 10.0f, "", false);
+			ImGuiEx::Property("Seed", m_Grass.Seed, 0u, 0xFFFFFFFFu, "The same seed gives the same layout.", false);
+			ImGuiEx::EndPropertyGrid();
+			ImGui::TreePop();
+		}
+		if (!m_GrassResult.empty())
+			ImGui::TextDisabled("%s", m_GrassResult.c_str());
 	}
 
 }

@@ -9,7 +9,6 @@
 #include "Lux/ImGui/ImGuiFonts.h"
 
 #include <imgui/imgui_internal.h>
-#include <ImGuizmo.h>
 
 #include <algorithm>
 #include <format>
@@ -18,10 +17,6 @@ namespace Lux::EditorChrome
 {
 	namespace
 	{
-		constexpr int k_ToolCount = 5;
-		constexpr float k_ToolSpacing = 2.0f;
-		constexpr float k_SnapGap = 10.0f;
-
 		// The fill behind a button; returns the color its content takes.
 		ImU32 ButtonBack(bool active)
 		{
@@ -213,41 +208,43 @@ namespace Lux::EditorChrome
 		return clicked;
 	}
 
-	float ToolStripWidth()
-	{
-		return (ToolButtonSize * k_ToolCount + k_ToolSpacing * (k_ToolCount - 2) + k_SnapGap) *
-			   ImGui::GetStyle()._MainScale;
-	}
-
-	bool ToolStrip(int& gizmoType, bool& snap, const std::string& snapHelp)
+	int ToolShelf(std::span<const ShelfItem> items, float maxHeight)
 	{
 		const float scale = ImGui::GetStyle()._MainScale;
-		struct Tool
+		const float button = ToolButtonSize * scale, spacing = 2.0f * scale, gap = 7.0f * scale;
+		ImFont* iconFont = ImGuiEx::Fonts::Get("Default"); // only this one carries the icons
+		const float glyphSize = 16.0f * scale;
+		const ImVec2 start = ImGui::GetCursorScreenPos();
+		ImVec2 position = start;
+		int clicked = -1;
+		for (size_t i = 0; i < items.size(); i++)
 		{
-			const char* ID;
-			Icon Shape;
-			const char* Tooltip;
-			int Type;
-		};
-		const Tool tools[] = {{"##tool_select", Icon::Select, "Select (Q)", -1},
-							  {"##tool_move", Icon::Move, "Move (W)", ImGuizmo::TRANSLATE},
-							  {"##tool_rotate", Icon::Rotate, "Rotate (E)", ImGuizmo::ROTATE},
-							  {"##tool_scale", Icon::Scale, "Scale (R)", ImGuizmo::SCALE}};
-		for (const Tool& tool : tools)
-		{
-			if (IconButton(tool.ID, tool.Shape, gizmoType == tool.Type, tool.Tooltip))
-				gizmoType = tool.Type;
-			ImGui::SameLine(0.0f, (tool.Type == ImGuizmo::SCALE ? k_SnapGap : k_ToolSpacing) * scale);
+			const ShelfItem& item = items[i];
+			if (item.Divider && position.y > start.y)
+				position.y += gap;
+			if (position.y > start.y && position.y + button > start.y + maxHeight)
+				position = {position.x + button + spacing, start.y};
+			ImGui::SetCursorScreenPos(position);
+			ImGui::BeginDisabled(!item.Enabled);
+			if (!item.Glyph)
+			{
+				if (IconButton(item.ID, item.Shape, item.Active, item.Tooltip.c_str()))
+					clicked = static_cast<int>(i);
+			}
+			else
+			{
+				if (ImGui::InvisibleButton(item.ID, {button, button}))
+					clicked = static_cast<int>(i);
+				const ImU32 color = ImGui::GetColorU32(ButtonBack(item.Active));
+				const ImVec2 size = iconFont->CalcTextSizeA(glyphSize, FLT_MAX, 0.0f, item.Glyph);
+				ImGui::GetWindowDrawList()->AddText(iconFont, glyphSize,
+					{ImFloor(position.x + (button - size.x) * 0.5f), ImFloor(position.y + (button - size.y) * 0.5f)}, color, item.Glyph);
+				ImGui::SetItemTooltip("%s", item.Tooltip.c_str());
+			}
+			ImGui::EndDisabled();
+			position.y += button + spacing;
 		}
-		// A divider between the tools and the switch beside them.
-		const ImVec2 cursor = ImGui::GetCursorScreenPos();
-		const float x = cursor.x - k_SnapGap * scale * 0.5f;
-		ImGui::GetWindowDrawList()->AddLine({x, cursor.y + 6.0f * scale}, {x, cursor.y + (ToolButtonSize - 6.0f) * scale},
-											IM_COL32(255, 255, 255, 30));
-		const bool toggled = IconButton("##tool_snap", Icon::Snap, snap, snapHelp.c_str());
-		if (toggled)
-			snap = !snap;
-		return toggled;
+		return clicked;
 	}
 
 	StatusAction StatusBar(ImVec2 position, ImVec2 size, const Status& status)

@@ -737,6 +737,8 @@ namespace Lux {
 				panelData->IsOpen = true;
 		});
 
+		m_SceneHierarchyPanel->SetOpenTerrainToolCallback([this](bool paint) { SetTool(paint ? EditorTool::PaintTerrain : EditorTool::Sculpt); });
+
 		m_ParticleEditorPanel = m_PanelManager->AddPanel<ParticleEditorPanel>(PanelCategory::View, PARTICLE_EDITOR_PANEL_ID, "Particle Editor", false);
 		m_ParticleEditorPanel->SetGraphCallbacks([contentBrowserPanel]() mutable { return contentBrowserPanel->CreateParticleGraph(); }, openGraph);
 		m_SceneHierarchyPanel->SetOpenParticleEditorCallback([this]()
@@ -1819,6 +1821,7 @@ namespace Lux {
 					m_Collider2DTool.OnViewport(selected, m_EditorViewport->GetCamera(), m_EditorViewport->GetImageBounds(), m_EditorViewport->IsHovered());
 				}
 
+				UI_ToolShelf();
 				UI_ViewportPerformanceHUD();
 				UI_AcousticMaterialLegend();
 				UI_RoomAcousticsReadout();
@@ -2172,6 +2175,13 @@ namespace Lux {
 			[this] { return SelectionManager::GetSelectionCount(SelectionContext::Scene) > 0; });
 		add("Create Prefab from Selection", "Edit", "", [this] { CreatePrefabFromSelection(); },
 			[this] { return SelectionManager::GetSelectionCount(SelectionContext::Scene) > 0; });
+
+		using Action = EditorShortcuts::Action;
+		for (const auto& [tool, action] : { std::pair{ EditorTool::Select, Action::GizmoNone }, { EditorTool::Move, Action::GizmoTranslate },
+			{ EditorTool::Rotate, Action::GizmoRotate }, { EditorTool::Scale, Action::GizmoScale }, { EditorTool::Sculpt, Action::ToolSculpt },
+			{ EditorTool::PaintTerrain, Action::ToolPaintTerrain }, { EditorTool::Grass, Action::ToolGrass }, { EditorTool::River, Action::ToolRiver },
+			{ EditorTool::Mist, Action::ToolMist }, { EditorTool::Tiles, Action::ToolTiles }, { EditorTool::Collider2D, Action::ToolCollider2D } })
+			add(EditorShortcuts::Name(action), "Scene", EditorShortcuts::Label(action), [this, tool = tool] { SetTool(tool); });
 
 		// A toggle-open command for every registered panel, resolved by ID at run time.
 		for (auto& [id, panelData] : m_PanelManager->GetPanels(PanelCategory::View))
@@ -2915,7 +2925,7 @@ namespace Lux {
 										 : availableWidth - ImGui::GetStyle().ItemSpacing.x * 2.0f);
 		if (width < 1.0f)
 			return;
-		if (!m_EditorViewport->PrepareOverlay({0.0f, 1.0f}, {}, width))
+		if (!m_EditorViewport->PrepareOverlay({0.0f, 1.0f}, {m_ToolShelfWidth, 0.0f}, width))
 			return;
 		ImGui::SetNextWindowSize({width, 0.0f});
 		ImGui::SetNextWindowBgAlpha(0.48f);
@@ -3119,15 +3129,18 @@ namespace Lux {
 			ImGui::SetCursorScreenPos({transportX, y});
 			UI_TransportButtons(button, spacing);
 		}
-		const float toolsRight = origin.x + edge + EditorChrome::ToolStripWidth() + gap;
+		const float toolsRight = origin.x + edge + button + gap;
 		if (toolsRight <= (showTransport ? transportX : x))
 		{
 			ImGui::SetCursorScreenPos({origin.x + edge, y});
 			const std::string snapHelp =
 				std::format("Snap while dragging (or hold Ctrl)\nMove {:g}, rotate {:g} degrees, scale {:g}. Change them in the settings on the right.",
 							m_TranslationSnapValue, m_RotationSnapValue, m_ScaleSnapValue);
-			if (EditorChrome::ToolStrip(m_GizmoType, m_UseGizmoSnap, snapHelp))
+			if (EditorChrome::IconButton("##tool_snap", EditorChrome::Icon::Snap, m_UseGizmoSnap, snapHelp.c_str()))
+			{
+				m_UseGizmoSnap = !m_UseGizmoSnap;
 				SaveEditorPreferences();
+			}
 		}
 
 		// Reserves room for a control to the left of the last one.
@@ -3323,6 +3336,187 @@ namespace Lux {
 		{
 			m_Workspaces->DrawPanelsMenu();
 			ImGui::EndPopup();
+		}
+	}
+
+	void EditorLayer::SetTool(EditorTool tool)
+	{
+		// Not in the middle of a drag: it would orphan the stroke's undo step.
+		if (ImGuizmo::IsUsing() || Input::IsMouseButtonDown(MouseButton::Left))
+			return;
+		m_ActiveTool = tool;
+		m_GizmoType = tool == EditorTool::Move ? ImGuizmo::OPERATION::TRANSLATE
+			: tool == EditorTool::Rotate ? ImGuizmo::OPERATION::ROTATE
+			: tool == EditorTool::Scale ? ImGuizmo::OPERATION::SCALE : -1;
+		m_Collider2DTool.SetEnabled(tool == EditorTool::Collider2D);
+
+		if (m_TilePalettePanel)
+			m_TilePalettePanel->SetPainting(tool == EditorTool::Tiles);
+		if (tool == EditorTool::Tiles)
+			m_PanelManager->SetOpen(Hash::GenerateFNVHash(TILE_PALETTE_PANEL_ID), true);
+
+		if (m_EnvironmentPanel)
+		{
+			using Brush = EnvironmentPanel::Brush;
+			m_EnvironmentPanel->SetBrush(tool == EditorTool::Grass ? std::optional(Brush::Grass)
+				: tool == EditorTool::River ? std::optional(Brush::River)
+				: tool == EditorTool::Mist ? std::optional(Brush::Mist) : std::nullopt);
+		}
+
+		if (tool != EditorTool::Sculpt && tool != EditorTool::PaintTerrain)
+			return;
+		if (tool == EditorTool::PaintTerrain)
+			m_TerrainBrush.Mode = TerrainBrushMode::Paint;
+		else if (m_TerrainBrush.Mode == TerrainBrushMode::Paint)
+			m_TerrainBrush.Mode = TerrainBrushMode::Raise;
+		// With a single terrain there is nothing to choose.
+		const Entity selected = m_SceneHierarchyPanel ? m_SceneHierarchyPanel->GetSelectedEntity() : Entity{};
+		if (m_SceneState != SceneState::Edit || !m_SceneHierarchyPanel || (selected && selected.HasComponent<TerrainComponent>()))
+			return;
+		auto terrains = m_ActiveScene->GetAllEntitiesWith<TerrainComponent>();
+		if (terrains.size() == 1)
+			m_SceneHierarchyPanel->SetSelectedEntity(Entity{ *terrains.begin(), m_ActiveScene.Raw() });
+	}
+
+	void EditorLayer::ScaleBrush(float factor)
+	{
+		if (m_ActiveTool == EditorTool::Sculpt || m_ActiveTool == EditorTool::PaintTerrain)
+			m_TerrainBrush.Radius = std::clamp(m_TerrainBrush.Radius * factor, 1.0f, 100.0f);
+		else if (m_EnvironmentPanel && m_EnvironmentPanel->IsPainting())
+			m_EnvironmentPanel->ScaleBrush(factor);
+	}
+
+	// The tools down the Scene View's left edge, with the chosen tool's settings beside them.
+	void EditorLayer::UI_ToolShelf()
+	{
+		m_ToolShelfWidth = 0.0f;
+		using Action = EditorShortcuts::Action;
+		using Icon = EditorChrome::Icon;
+		struct Entry
+		{
+			EditorTool Tool;
+			Action Shortcut;
+			const char* ID;
+			Icon Shape;
+			const char* Glyph;
+			const char* Help;
+			bool Divider;
+		};
+		static const Entry entries[] = { // not constexpr: the icon macros are casts
+			{ EditorTool::Select, Action::GizmoNone, "##tool_select", Icon::Select, nullptr, "Click an object to select it.", false },
+			{ EditorTool::Move, Action::GizmoTranslate, "##tool_move", Icon::Move, nullptr, "Drag the arrows to move the selection.", false },
+			{ EditorTool::Rotate, Action::GizmoRotate, "##tool_rotate", Icon::Rotate, nullptr, "Drag the rings to turn the selection.", false },
+			{ EditorTool::Scale, Action::GizmoScale, "##tool_scale", Icon::Scale, nullptr, "Drag the handles to resize the selection.", false },
+			{ EditorTool::Sculpt, Action::ToolSculpt, "##tool_sculpt", Icon::Select, LUX_ICON_AREA_CHART, "Raise, lower, smooth and flatten terrain.", true },
+			{ EditorTool::PaintTerrain, Action::ToolPaintTerrain, "##tool_paint", Icon::Select, LUX_ICON_PAINT_BRUSH, "Paint the terrain's layers.", false },
+			{ EditorTool::Grass, Action::ToolGrass, "##tool_grass", Icon::Select, LUX_ICON_LEAF, "Paint grass, trees, rocks or any mesh. Shift erases.", false },
+			{ EditorTool::River, Action::ToolRiver, "##tool_river", Icon::Select, LUX_ICON_TINT, "Click along a river's course.", false },
+			{ EditorTool::Mist, Action::ToolMist, "##tool_mist", Icon::Select, LUX_ICON_CLOUD, "Click to place a body of mist.", false },
+			{ EditorTool::Tiles, Action::ToolTiles, "##tool_tiles", Icon::Select, LUX_ICON_TH, "Paint the selected tilemap.", true },
+			{ EditorTool::Collider2D, Action::ToolCollider2D, "##tool_collider2d", Icon::Select, LUX_ICON_OBJECT_UNGROUP, "Shape the selected entity's 2D colliders.", false },
+		};
+
+		const float scale = ImGui::GetStyle()._MainScale;
+		const bool editing = m_SceneState == SceneState::Edit;
+		std::array<EditorChrome::ShelfItem, std::size(entries) + 1> items;
+		for (size_t i = 0; i < std::size(entries); i++)
+		{
+			const Entry& entry = entries[i];
+			const std::string keys = EditorShortcuts::Label(entry.Shortcut);
+			std::string tooltip = EditorShortcuts::Name(entry.Shortcut) + std::string(keys.empty() ? "" : " (" + keys + ")") + "\n" + entry.Help;
+			// Moving objects also works during Play; the brushes edit the scene being authored.
+			items[i] = { entry.ID, entry.Shape, entry.Glyph, std::move(tooltip), m_ActiveTool == entry.Tool,
+				editing || entry.Tool <= EditorTool::Scale, entry.Divider };
+		}
+		// Not a mouse tool: it opens the panel and leaves the current tool in hand.
+		items.back() = { "##tool_weather", Icon::Select, LUX_ICON_SUN_O, "Sky and weather\nOpens the Environment panel.", false, editing, true };
+
+		const glm::vec2* bounds = m_EditorViewport->GetImageBounds();
+		const float maxHeight = bounds[1].y - bounds[0].y - 24.0f * scale;
+		constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking |
+			ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing;
+		if (!m_EditorViewport->PrepareOverlay({0.0f, 0.0f}))
+			return;
+		ImGui::SetNextWindowBgAlpha(0.85f);
+		{
+			ImGuiEx::ScopedStyle padding(ImGuiStyleVar_WindowPadding, ImVec2(3.0f * scale, 3.0f * scale));
+			m_EditorViewport->BeginOverlay("##viewport_tool_shelf", flags);
+			const int clicked = EditorChrome::ToolShelf(items, maxHeight);
+			m_ToolShelfWidth = ImGui::GetWindowWidth() + ImGui::GetStyle().ItemSpacing.x;
+			ImGui::End();
+			if (clicked == static_cast<int>(std::size(entries)))
+				m_PanelManager->SetOpen(Hash::GenerateFNVHash("EnvironmentPanel"), true);
+			else if (clicked >= 0)
+				SetTool(entries[clicked].Tool);
+		}
+
+		// Select, move, rotate and scale have no settings of their own (snapping is in the toolbar).
+		if (!editing || m_ActiveTool <= EditorTool::Scale)
+			return;
+		const float width = ImGui::GetFontSize() * 17.0f;
+		if (!m_EditorViewport->PrepareOverlay({0.0f, 0.0f}, {m_ToolShelfWidth, 0.0f}, width))
+			return;
+		ImGui::SetNextWindowSize({width, 0.0f});
+		ImGui::SetNextWindowBgAlpha(0.85f);
+		m_EditorViewport->BeginOverlay("##viewport_tool_options", flags);
+		DrawToolOptions();
+		m_ToolShelfWidth += ImGui::GetWindowWidth() + ImGui::GetStyle().ItemSpacing.x;
+		ImGui::End();
+	}
+
+	void EditorLayer::DrawToolOptions()
+	{
+		const Entity selected = m_SceneHierarchyPanel ? m_SceneHierarchyPanel->GetSelectedEntity() : Entity{};
+		switch (m_ActiveTool)
+		{
+		case EditorTool::Sculpt:
+		case EditorTool::PaintTerrain:
+		{
+			if (!selected || !selected.HasComponent<TerrainComponent>())
+			{
+				ImGui::TextWrapped("Select a terrain, or create one from the Scene Hierarchy.");
+				return;
+			}
+			TerrainBrush& brush = m_TerrainBrush;
+			if (m_ActiveTool == EditorTool::Sculpt)
+			{
+				static constexpr const char* modes[] = { "Raise", "Lower", "Smooth", "Flatten" };
+				for (int i = 0; i < IM_ARRAYSIZE(modes); i++)
+				{
+					if (i > 0)
+						ImGui::SameLine();
+					if (ImGui::RadioButton(modes[i], static_cast<int>(brush.Mode) == i))
+						brush.Mode = static_cast<TerrainBrushMode>(i);
+				}
+			}
+			else
+			{
+				int layer = static_cast<int>(brush.Layer);
+				if (ImGui::Combo("Layer##terrain_brush", &layer, "Layer 1\0Layer 2\0Layer 3\0Layer 4\0"))
+					brush.Layer = static_cast<uint32_t>(layer);
+			}
+			ImGui::SliderFloat("Radius##terrain_brush", &brush.Radius, 1.0f, 100.0f, "%.0f m");
+			ImGui::SliderFloat("Strength##terrain_brush", &brush.Strength, 0.05f, 1.0f, "%.2f");
+			ImGui::TextDisabled(m_ActiveTool == EditorTool::Sculpt ? "Shift swaps Raise and Lower." : "Layer textures are in Properties.");
+			return;
+		}
+		case EditorTool::Grass:
+		case EditorTool::River:
+		case EditorTool::Mist:
+			if (m_EnvironmentPanel)
+				m_EnvironmentPanel->DrawBrushOptions();
+			return;
+		case EditorTool::Tiles:
+			if (!selected || !selected.HasComponent<TilemapComponent>())
+				ImGui::TextWrapped("Select an entity with a Tilemap.");
+			else if (ImGui::Button("Open Tile Palette##tool_options", ImVec2(-FLT_MIN, 0.0f)))
+				m_PanelManager->SetOpen(Hash::GenerateFNVHash(TILE_PALETTE_PANEL_ID), true);
+			return;
+		case EditorTool::Collider2D:
+			ImGui::TextWrapped("Select an entity with a 2D collider and drag its handles. Shift+click removes a point.");
+			return;
+		default:
+			return;
 		}
 	}
 
@@ -3712,7 +3906,6 @@ namespace Lux {
 		// Undo and redo also stay with ImGui's own in-field undo.
 		const bool typing = ImGui::GetIO().WantTextInput;
 
-		const bool gizmoFree = !ImGuizmo::IsUsing();
 		switch (action)
 		{
 		case Action::NewScene:    NewScene(); break;
@@ -3725,10 +3918,19 @@ namespace Lux {
 		case Action::Undo: if (!typing) UndoSceneEdit(); break;
 		case Action::Redo:
 		case Action::RedoAlternate: if (!typing) RedoSceneEdit(); break;
-		case Action::GizmoNone:      if (gizmoFree) m_GizmoType = -1; break;
-		case Action::GizmoTranslate: if (gizmoFree) m_GizmoType = ImGuizmo::OPERATION::TRANSLATE; break;
-		case Action::GizmoRotate:    if (gizmoFree) m_GizmoType = ImGuizmo::OPERATION::ROTATE; break;
-		case Action::GizmoScale:     if (gizmoFree) m_GizmoType = ImGuizmo::OPERATION::SCALE; break;
+		case Action::GizmoNone:      SetTool(EditorTool::Select); break;
+		case Action::GizmoTranslate: SetTool(EditorTool::Move); break;
+		case Action::GizmoRotate:    SetTool(EditorTool::Rotate); break;
+		case Action::GizmoScale:     SetTool(EditorTool::Scale); break;
+		case Action::ToolSculpt:       SetTool(EditorTool::Sculpt); break;
+		case Action::ToolPaintTerrain: SetTool(EditorTool::PaintTerrain); break;
+		case Action::ToolGrass:        SetTool(EditorTool::Grass); break;
+		case Action::ToolRiver:        SetTool(EditorTool::River); break;
+		case Action::ToolMist:         SetTool(EditorTool::Mist); break;
+		case Action::ToolTiles:        SetTool(EditorTool::Tiles); break;
+		case Action::ToolCollider2D:   SetTool(EditorTool::Collider2D); break;
+		case Action::BrushSmaller:     ScaleBrush(1.0f / 1.2f); break;
+		case Action::BrushLarger:      ScaleBrush(1.2f); break;
 		case Action::ReloadShaders:  Renderer::ReloadShaders(true); break;
 		case Action::ReloadScripts:  ReloadScriptsWithFeedback(); break;
 		case Action::PauseGame:      OnScenePause(); break;
@@ -3757,7 +3959,8 @@ namespace Lux {
 		if (e.GetMouseButton() == MouseButton::Left)
 		{
 			const bool paintingTiles = m_TilePalettePanel && m_SceneState == SceneState::Edit && m_TilePalettePanel->IsPainting();
-			const bool sculpting = m_SceneState == SceneState::Edit && m_SceneHierarchyPanel && m_SceneHierarchyPanel->GetTerrainTool().Active
+			const bool sculpting = m_SceneState == SceneState::Edit && m_SceneHierarchyPanel
+				&& (m_ActiveTool == EditorTool::Sculpt || m_ActiveTool == EditorTool::PaintTerrain)
 				&& m_SceneHierarchyPanel->GetSelectedEntity() && m_SceneHierarchyPanel->GetSelectedEntity().HasComponent<TerrainComponent>();
 			const bool painting = m_SceneState == SceneState::Edit && m_EnvironmentPanel && m_EnvironmentPanel->IsPainting();
 			if (m_EditorViewport && m_EditorViewport->IsHovered() && !paintingTiles && !sculpting && !painting && !m_Collider2DTool.IsHot()
@@ -3787,9 +3990,8 @@ namespace Lux {
 		Entity selected = m_SceneHierarchyPanel ? m_SceneHierarchyPanel->GetSelectedEntity() : Entity{};
 		Ref<Terrain> terrain;
 		AssetHandle handle = 0;
-		// The environment brush wins over the terrain brush: one drag does one thing.
-		if (m_SceneState == SceneState::Edit && m_SceneHierarchyPanel && m_SceneHierarchyPanel->GetTerrainTool().Active
-			&& !(m_EnvironmentPanel && m_EnvironmentPanel->IsPainting()) && selected && selected.HasComponent<TerrainComponent>())
+		if (m_SceneState == SceneState::Edit && (m_ActiveTool == EditorTool::Sculpt || m_ActiveTool == EditorTool::PaintTerrain)
+			&& selected && selected.HasComponent<TerrainComponent>())
 		{
 			handle = selected.GetComponent<TerrainComponent>().Terrain;
 			if (handle && AssetManager::GetAssetType(handle) == AssetType::Terrain)
@@ -3802,7 +4004,7 @@ namespace Lux {
 		if (!terrain || !m_EditorViewport)
 			return false;
 
-		TerrainBrush brush = m_SceneHierarchyPanel->GetTerrainTool().Brush;
+		TerrainBrush brush = m_TerrainBrush;
 		if (Input::IsKeyDown(Key::LeftShift) && brush.Mode <= TerrainBrushMode::Lower)
 			brush.Mode = brush.Mode == TerrainBrushMode::Raise ? TerrainBrushMode::Lower : TerrainBrushMode::Raise;
 
@@ -3872,7 +4074,7 @@ namespace Lux {
 			before->GetBytes() + after->GetBytes());
 	}
 
-	// The Scene View's mouse paints grass, meshes, rivers and mist while the Environment panel's brush is on.
+	// The Scene View's mouse paints grass, meshes, rivers and mist while one of those tools is chosen.
 	// Returns whether it is, in which case selection and the gizmo step aside. Edit state only.
 	bool EditorLayer::UpdateEnvironmentPainting()
 	{
@@ -5376,7 +5578,7 @@ namespace Lux {
 		const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking |
 			ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize |
 			ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs;
-		if (!m_EditorViewport->PrepareOverlay({0.0f, 0.0f}, {}, width))
+		if (!m_EditorViewport->PrepareOverlay({0.0f, 0.0f}, {m_ToolShelfWidth, 0.0f}, width))
 			return;
 		ImGui::SetNextWindowSize({width, 0.0f});
 		ImGui::SetNextWindowBgAlpha(0.48f);

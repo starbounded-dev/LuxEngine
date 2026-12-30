@@ -20,6 +20,7 @@ namespace Lux::EditorShortcuts {
 		Undo, Redo, RedoAlternate, Duplicate, ReloadScripts, ReloadShaders,
 		GizmoNone, GizmoTranslate, GizmoRotate, GizmoScale, BookmarkEntity,
 		CommandPalette, Manual, PauseGame, StepFrame,
+		ToolSculpt, ToolPaintTerrain, ToolGrass, ToolRiver, ToolMist, ToolTiles, ToolCollider2D, BrushSmaller, BrushLarger,
 		Count
 	};
 
