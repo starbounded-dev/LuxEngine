@@ -116,6 +116,19 @@ namespace {
 		Env::ApplyWeather(*loaded, Env::Weather::Storm, view);
 		Check(Single(loaded) && rain.GetComponent<ParticleSystemComponent>().Enabled, "and a second storm reuses the same entities");
 
+		// What undo does: a scene snapshot taken before a preset brings the old fog back.
+		std::string meta;
+		const auto snapshots = SceneSerializer(loaded).SerializeEntitySnapshots(meta);
+		const float density = loaded->GetPostProcessSettings().VolumetricFog.Density;
+		std::vector<std::string> blocks;
+		for (const auto& [id, block] : snapshots)
+			blocks.push_back(block);
+		Env::ApplyWeather(*loaded, Env::Weather::Rainbow, view);
+		Ref<Scene> undone = Ref<Scene>::Create();
+		Check(SceneSerializer(undone).DeserializeFromSnapshots(meta, blocks)
+			&& undone->GetPostProcessSettings().VolumetricFog.Density == density
+			&& undone->GetPostProcessSettings().VolumetricFog.WaterDroplets == 0.0f, "an undo snapshot holds the fog settings");
+
 		Env::GrassSettings grass;
 		grass.Count = 200;
 		const int first = Env::ScatterGrass(*loaded, view, grass, AssetHandle(123));
@@ -131,8 +144,8 @@ namespace {
 			"the brush fills to its density and no further");
 		Check(Env::EraseMeshes(*loaded, spot, 3.01f) == 57 && folder.Children().size() == 50, "erasing takes only what is in the circle");
 
-		Env::AddRiverPoint(*loaded, { 0.0f, 0.0f, 0.0f }, 6.0f);
-		Entity river = Env::AddRiverPoint(*loaded, { 10.0f, 0.0f, 5.0f }, 6.0f);
+		Entity river = Env::AddRiverPoint(*loaded, {}, { 0.0f, 0.0f, 0.0f }, 6.0f);
+		Env::AddRiverPoint(*loaded, river, { 10.0f, 0.0f, 5.0f }, 6.0f);
 		const auto flow = loaded->SampleWaterAt({ 10.0f, 5.0f });
 		Check(river.Children().size() == 2 && flow, "two clicks make a river with water at the second");
 	}

@@ -17,7 +17,8 @@ namespace Lux {
 		// `view` says where the editor camera looks; new things are placed there.
 		explicit EnvironmentPanel(std::function<EnvironmentTools::View()> view) : m_View(std::move(view)) {}
 		void OnImGuiRender(bool& isOpen) override;
-		void SetSceneContext(const Ref<Scene>& scene) override { m_Scene = scene; }
+		void SetSceneContext(const Ref<Scene>& scene) override { m_Scene = scene; m_River = 0; }
+		void OnClose() override { m_Painting = false; } // a closed panel holds no brush
 
 		// The Scene View brush. The editor asks IsPainting, then reports the ground point under the mouse.
 		bool IsPainting() const { return m_Painting && m_Scene; }
@@ -42,6 +43,7 @@ namespace Lux {
 		float m_BrushRadius = 4.0f, m_Density = 2.0f, m_RiverWidth = 8.0f;
 		AssetHandle m_BrushMesh = 0; // 0: the grass tuft
 		glm::vec3 m_LastDab{ 0.0f };
+		UUID m_River = 0; // the river the next click extends
 	};
 
 }

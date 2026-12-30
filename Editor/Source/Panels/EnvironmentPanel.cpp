@@ -4,7 +4,6 @@
 #include "lpch.h"
 #include "EnvironmentPanel.h"
 
-#include "../ProjectTemplate.h"
 #include "Lux/Asset/AssetManager.h"
 #include "Lux/Utilities/FileSystem.h"
 #include "Lux/Editor/EditorStack.h"
@@ -53,10 +52,7 @@ namespace Lux {
 	void EnvironmentPanel::OnImGuiRender(bool& isOpen)
 	{
 		if (!isOpen)
-		{
-			m_Painting = false; // a closed panel holds no brush
 			return;
-		}
 
 		if (ImGui::Begin("Environment", &isOpen))
 		{
@@ -191,12 +187,17 @@ namespace Lux {
 
 		// Projects made before the tuft existed do not have it yet.
 		const std::filesystem::path folder = std::filesystem::path("Meshes") / "Source" / "Default";
-		std::string error;
-		if (!ProjectTemplate::CopyDefaultMeshes(FileSystem::GetWorkingDirectory() / "Resources" / "Meshes" / "Default",
-			Project::GetActiveAssetDirectory() / folder, error))
+		std::error_code error;
+		std::filesystem::create_directories(Project::GetActiveAssetDirectory() / folder, error);
+		for (const char* file : { "GrassTuft.gltf", "GrassTuft.bin" })
 		{
-			m_GrassResult = error;
-			return 0;
+			std::filesystem::copy_file(FileSystem::GetWorkingDirectory() / "Resources" / "Meshes" / "Default" / file,
+				Project::GetActiveAssetDirectory() / folder / file, std::filesystem::copy_options::skip_existing, error);
+			if (error)
+			{
+				m_GrassResult = std::format("Could not copy {}: {}", file, error.message());
+				return 0;
+			}
 		}
 		const AssetHandle mesh = assets->GetOrImportAsset(folder / "GrassTuft.gltf");
 		if (!mesh || AssetManager::GetAssetType(mesh) != AssetType::MeshSource)
@@ -226,7 +227,7 @@ namespace Lux {
 			return;
 		m_LastDab = point;
 		if (m_Brush == Brush::River)
-			Env::AddRiverPoint(scene, point, m_RiverWidth);
+			m_River = Env::AddRiverPoint(scene, scene.TryGetEntityWithUUID(m_River), point, m_RiverWidth).GetUUID();
 		else if (m_Brush == Brush::Mist)
 			Env::StampMist(scene, point, m_BrushRadius);
 		else if (erase)
@@ -238,8 +239,13 @@ namespace Lux {
 		else
 		{
 			const AssetHandle mesh = m_BrushMesh ? m_BrushMesh : GrassMesh();
-			if (!mesh || Env::PaintMeshes(scene, point, m_BrushRadius, m_Density, m_Grass, mesh,
-				m_BrushMesh ? Env::PaintedMeshFolder : Env::PaintedGrassFolder) == 0)
+			if (!mesh)
+				return;
+			const int painted = Env::PaintMeshes(scene, point, m_BrushRadius, m_Density, m_Grass, mesh,
+				m_BrushMesh ? Env::PaintedMeshFolder : Env::PaintedGrassFolder);
+			if (Env::MeshCopies(scene) >= Env::MaxGrass)
+				m_GrassResult = std::format("{} copies: erase some to paint more.", Env::MaxGrass);
+			if (painted == 0)
 				return;
 		}
 		m_Stroked = true;
@@ -278,6 +284,8 @@ namespace Lux {
 				m_BrushMesh = mesh;
 		}
 		ImGuiEx::EndPropertyGrid();
+		if (m_Brush == Brush::River && ImGui::Button("New River", ImVec2(-FLT_MIN, 0.0f)))
+			m_River = 0;
 		ImGui::Separator();
 	}
 

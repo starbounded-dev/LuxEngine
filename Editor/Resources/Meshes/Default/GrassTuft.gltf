@@ -39,9 +39,9 @@
    "doubleSided": false,
    "pbrMetallicRoughness": {
     "baseColorFactor": [
-     0.16,
-     0.26,
-     0.05,
+     0.36,
+     0.47,
+     0.17,
      1
     ],
     "metallicFactor": 0,

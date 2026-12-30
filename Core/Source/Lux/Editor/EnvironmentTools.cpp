@@ -41,6 +41,15 @@ namespace Lux::EnvironmentTools {
 
 	}
 
+	int MeshCopies(Scene& scene)
+	{
+		size_t count = 0;
+		for (const char* name : { "Grass", PaintedGrassFolder, PaintedMeshFolder })
+			if (Entity folder = FindNamed<FolderComponent>(scene, name))
+				count += folder.Children().size();
+		return static_cast<int>(count);
+	}
+
 	float GroundHeight(Scene& scene, const glm::vec3& point)
 	{
 		for (auto e : scene.GetAllEntitiesWith<TerrainComponent>())
@@ -300,15 +309,6 @@ namespace Lux::EnvironmentTools {
 			return folder;
 		}
 
-		size_t MeshCount(Scene& scene)
-		{
-			size_t count = 0;
-			for (const char* name : { "Grass", PaintedGrassFolder, PaintedMeshFolder })
-				if (Entity folder = FindNamed<FolderComponent>(scene, name))
-					count += folder.Children().size();
-			return count;
-		}
-
 		// Copies at random in the circle, on ground that is not too steep, under `folder`. Call SortEntities after.
 		int Place(Scene& scene, Entity folder, const glm::vec3& centre, float radius, int count, const GrassSettings& settings, AssetHandle mesh, std::mt19937& rng)
 		{
@@ -326,7 +326,7 @@ namespace Lux::EnvironmentTools {
 				if (std::hypot(dx, dz) * 0.5f > settings.MaxSlope)
 					continue;
 
-				Entity copy = scene.CreateEntityWithID(UUID(), "Grass Tuft", false);
+				Entity copy = scene.CreateEntityWithID(UUID(), folder.GetName() == PaintedMeshFolder ? "Painted Mesh" : "Grass Tuft", false);
 				copy.AddComponent<StaticMeshComponent>().StaticMesh = mesh;
 				auto& transform = copy.GetComponent<TransformComponent>();
 				transform.Translation = p - glm::vec3(0.0f, 0.02f, 0.0f);
@@ -346,7 +346,7 @@ namespace Lux::EnvironmentTools {
 			scene.DestroyEntity(old);
 
 		std::mt19937 rng(settings.Seed);
-		const int count = std::clamp(settings.Count, 0, std::max(0, MaxGrass - static_cast<int>(MeshCount(scene))));
+		const int count = std::clamp(settings.Count, 0, std::max(0, MaxGrass - MeshCopies(scene)));
 		const int placed = Place(scene, Folder(scene, "Grass"), view.Point, settings.Radius, count, settings, mesh, rng);
 		scene.SortEntities();
 		return placed;
@@ -365,7 +365,7 @@ namespace Lux::EnvironmentTools {
 			inside += glm::length(glm::vec2(p.x - centre.x, p.z - centre.z)) <= radius;
 		}
 		const int wanted = static_cast<int>(std::ceil(glm::pi<float>() * radius * radius * density));
-		const int count = std::clamp(wanted - inside, 0, std::max(0, MaxGrass - static_cast<int>(MeshCount(scene))));
+		const int count = std::clamp(wanted - inside, 0, std::max(0, MaxGrass - MeshCopies(scene)));
 		if (count == 0)
 			return 0;
 		std::mt19937 rng(static_cast<uint32_t>(static_cast<uint64_t>(UUID()))); // every dab differs
@@ -397,10 +397,9 @@ namespace Lux::EnvironmentTools {
 		return static_cast<int>(hit.size());
 	}
 
-	Entity AddRiverPoint(Scene& scene, const glm::vec3& point, float width)
+	Entity AddRiverPoint(Scene& scene, Entity river, const glm::vec3& point, float width)
 	{
-		Entity river = FindNamed<WaterComponent>(scene, "Painted River");
-		if (!river)
+		if (!river || !river.HasComponent<WaterComponent>())
 		{
 			river = scene.CreateEntity("Painted River");
 			auto& body = river.AddComponent<WaterComponent>();

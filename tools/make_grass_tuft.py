@@ -42,7 +42,8 @@ gltf = {
     "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0, "name": "GrassTuft"}],
     "meshes": [{"name": "GrassTuft", "primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}, "indices": 3, "material": 0}]}],
     "materials": [{"name": "Grass", "doubleSided": False,
-                   "pbrMetallicRoughness": {"baseColorFactor": [0.16, 0.26, 0.05, 1], "metallicFactor": 0, "roughnessFactor": 0.9}}],
+                   # The importer stores the factor as the material colour, which the shader reads as sRGB.
+                   "pbrMetallicRoughness": {"baseColorFactor": [0.36, 0.47, 0.17, 1], "metallicFactor": 0, "roughnessFactor": 0.9}}],
     "accessors": [
         {"bufferView": 0, "componentType": 5126, "count": count, "type": "VEC3",
          "min": [min(p[i] for p in positions) for i in range(3)], "max": [max(p[i] for p in positions) for i in range(3)]},

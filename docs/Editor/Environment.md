@@ -7,7 +7,7 @@ needs; a second use reuses it. The same tools are under **Create Environment** i
 ## Weather
 
 **Clear, Misty, Rainbow, Night, Storm** set the sun, sky, clouds and fog; Storm adds rain and lightning, Night adds
-the moon and stars. They overwrite those settings. Undo restores them.
+the moon and stars. They overwrite those settings; Undo brings them back.
 
 ## Rows
 
@@ -23,7 +23,7 @@ height zero.
 | Brush | Drag or click |
 |---|---|
 | Grass & Meshes | Fills the circle to **Density** copies per square metre. Shift erases. **Mesh** empty means grass; set it to paint trees or rocks, sized by Min and Max Size |
-| River | Each click adds a point; the river flows towards the last one |
+| River | Each click adds a point; the river flows towards the last one. **New River** starts another |
 | Mist | Each click places a mist patch |
 
 Painted copies go under the **Painted Grass** and **Painted Meshes** folders.

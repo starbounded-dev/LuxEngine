@@ -348,6 +348,15 @@ trails.
 
 ---
 
+## Environment
+
+**Class:** `EnvironmentPanel` · `Editor/Source/Panels/EnvironmentPanel.{h,cpp}`, tools in `Core/Source/Lux/Editor/EnvironmentTools.{h,cpp}`.
+**Registered as:** "Environment", closed by default.
+
+Weather presets, one row per effect, the paint brush and the grass scatter. See [Environment panel](Environment.md).
+
+---
+
 ## Material Editor
 
 **Classes:** `MaterialEditorPanel`, `MaterialPreview`, `MaterialThumbnailer` ·

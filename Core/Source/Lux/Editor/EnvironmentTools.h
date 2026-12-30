@@ -62,8 +62,10 @@ namespace Lux::EnvironmentTools {
 	// them up; EraseMeshes removes scattered and painted copies in the circle. Both return how many changed.
 	int PaintMeshes(Scene& scene, const glm::vec3& centre, float radius, float density, const GrassSettings& settings, AssetHandle mesh, const char* folder);
 	int EraseMeshes(Scene& scene, const glm::vec3& centre, float radius);
-	// Adds a point to the painted river, creating the river on the first.
-	Entity AddRiverPoint(Scene& scene, const glm::vec3& point, float width);
+	// Adds a point to `river`, creating a river at the point when it is null. Returns the river.
+	Entity AddRiverPoint(Scene& scene, Entity river, const glm::vec3& point, float width);
+	// Scattered and painted copies in the scene; the tools stop at MaxGrass.
+	int MeshCopies(Scene& scene);
 	Entity StampMist(Scene& scene, const glm::vec3& point, float radius);
 
 	inline constexpr const char* PaintedGrassFolder = "Painted Grass";

@@ -3787,8 +3787,9 @@ namespace Lux {
 		Entity selected = m_SceneHierarchyPanel ? m_SceneHierarchyPanel->GetSelectedEntity() : Entity{};
 		Ref<Terrain> terrain;
 		AssetHandle handle = 0;
+		// The environment brush wins over the terrain brush: one drag does one thing.
 		if (m_SceneState == SceneState::Edit && m_SceneHierarchyPanel && m_SceneHierarchyPanel->GetTerrainTool().Active
-			&& selected && selected.HasComponent<TerrainComponent>())
+			&& !(m_EnvironmentPanel && m_EnvironmentPanel->IsPainting()) && selected && selected.HasComponent<TerrainComponent>())
 		{
 			handle = selected.GetComponent<TerrainComponent>().Terrain;
 			if (handle && AssetManager::GetAssetType(handle) == AssetType::Terrain)
