@@ -94,7 +94,7 @@ WaterHit WaterTrace(vec3 origin, vec3 direction, float reach, bool below, float 
 	for (int i = 0; i < int(u_Water.Count.x); i++)
 	{
 		const GPUWaterPatch patchData = u_Water.Patches[i];
-		const float margin = 2.0 * u_Water.Bodies[int(patchData.Center.w)].Waves.x + 0.1;
+		const float margin = 1.75 * u_Water.Bodies[int(patchData.Center.w)].Waves.x + 0.1;
 		const vec2 axis = patchData.Axis.xy, side = vec2(-axis.y, axis.x);
 		const vec2 local = origin.xz - patchData.Center.xz;
 
@@ -122,7 +122,7 @@ WaterHit WaterTrace(vec3 origin, vec3 direction, float reach, bool below, float 
 			const float t = mix(t0, t1, fraction * fraction * 0.5 + fraction * 0.5);
 			const vec3 p = origin + direction * t;
 			const float footprint = t * pixelAngle / max(abs(direction.y), 0.05);
-			const float height = p.y - WaterSurface(i, p.xz, footprint, 16).x;
+			const float height = p.y - WaterSurface(i, p.xz, footprint, 12).x;
 			if (below ? height >= 0.0 : height <= 0.0)
 			{
 				float low = previous, high = t;
@@ -130,7 +130,7 @@ WaterHit WaterTrace(vec3 origin, vec3 direction, float reach, bool below, float 
 				{
 					const float middle = 0.5 * (low + high);
 					const vec3 m = origin + direction * middle;
-					const float above = m.y - WaterSurface(i, m.xz, footprint, 16).x;
+					const float above = m.y - WaterSurface(i, m.xz, footprint, 20).x;
 					if (below ? above >= 0.0 : above <= 0.0)
 						high = middle;
 					else

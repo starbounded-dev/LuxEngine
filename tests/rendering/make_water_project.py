@@ -94,7 +94,7 @@ def main():
         "Water_Lake": build("Water_Lake", 35, 215, lake, view),
         "Water_Sunset": build("Water_Sunset", 6, 185, lambda s: lake(s, 0.14), view),
         "Water_Sea": build("Water_Sea", 14, 195, sea, ((0, 6, 20), (-0.12, 0, 0))),
-        "Water_Under": build("Water_Under", 55, 200, lambda s: lake(s, 0.15), ((0, -1.4, 13), (0.1, 0.1, 0))),
+        "Water_Under": build("Water_Under", 55, 200, lambda s: lake(s, 0.15), ((0, -1.6, 13), (0.3, 0.1, 0))),
         "Water_River": build("Water_River", 40, 150, river, ((0, 5, 24), (-0.22, 0, 0))),
     }
     for name, text in scenes.items():

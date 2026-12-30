@@ -95,7 +95,13 @@ vec3 FarReflection(vec3 origin, vec3 direction, float roughness)
 	return remaining > 0.0 ? result + remaining * SkyRadiance(origin, direction, roughness) : result;
 }
 
-vec3 Reflection(vec3 origin, vec3 direction, float roughness)
+// What a ray that leaves the screen or hits nothing sees.
+vec3 Missed(vec3 origin, vec3 direction, float roughness, bool sky, vec3 otherwise)
+{
+	return sky ? FarReflection(origin, direction, roughness) : otherwise;
+}
+
+vec3 Reflection(vec3 origin, vec3 direction, float roughness, bool sky, vec3 otherwise)
 {
 	const int steps = int(u_Water.Settings.z);
 	float travelled = 0.0, stepLength = 0.2;
@@ -128,21 +134,23 @@ vec3 Reflection(vec3 origin, vec3 direction, float roughness)
 		// A ray that passed far behind something did not hit it.
 		if (hitDepth - LinearizeDeviceDepth(textureLod(sampler2D(u_WaterDepth, r_PointSampler), uv, 0.0).r) > 0.3 + 0.03 * hitDepth)
 			continue;
-		const vec3 hit = FogAlongRay(textureLod(sampler2D(u_WaterScene, r_LinearSampler), uv, 0.0).rgb, origin, direction, high, roughness,
-			u_EnvRadianceTex, r_LinearSampler);
+		vec3 hit = textureLod(sampler2D(u_WaterScene, r_LinearSampler), uv, 0.0).rgb;
+		if (sky)
+			hit = FogAlongRay(hit, origin, direction, high, roughness, u_EnvRadianceTex, r_LinearSampler);
 		const vec2 edge = smoothstep(vec2(0.0), vec2(0.08), min(uv, 1.0 - uv));
-		return edge.x * edge.y >= 1.0 ? hit : mix(FarReflection(origin, direction, roughness), hit, edge.x * edge.y);
+		return edge.x * edge.y >= 1.0 ? hit : mix(Missed(origin, direction, roughness, sky, otherwise), hit, edge.x * edge.y);
 	}
-	return FarReflection(origin, direction, roughness);
+	return Missed(origin, direction, roughness, sky, otherwise);
 }
 
 // How waves above focus the sunlight on a point `depth` below the surface.
-float Caustics(int body, vec2 waveSpace, float depth)
+float Caustics(int body, vec2 waveSpace, float depth, float footprint, int waves)
 {
 	const vec4 shape = u_Water.Bodies[body].Waves;
-	const float laplacian = WaterWaveSum(waveSpace, u_Water.Settings.x, shape.x, shape.y, shape.z, shape.w, 0.02 * depth, WATER_WAVES).w;
-	const float focus = 1.0 / max(abs(1.0 - min(depth, 4.0) * 0.25 * laplacian), 0.3);
-	return mix(clamp(focus * focus, 0.3, 3.0), 1.0, smoothstep(3.0, 12.0, depth));
+	const float laplacian = WaterWaveSum(waveSpace, u_Water.Settings.x, shape.x, shape.y, shape.z, shape.w, max(footprint, max(0.22, 0.08 * depth)), waves).w;
+	// Lit area shrinks where the refracted rays converge. Kept below the fold, where the light gathers in thin lines.
+	const float focus = 1.0 / max(1.0 - clamp(min(depth, 3.0) * 0.22 * laplacian, -1.5, 0.78), 0.22);
+	return mix(focus, 1.0, smoothstep(3.0, 12.0, depth));
 }
 
 void main()
@@ -227,8 +235,8 @@ void main()
 			if (water.Surface.w > 0.0 && sunSeen > 0.0 && through < 1.0e6 && depth > 0.02)
 			{
 				const vec2 entry = bedPoint.xz + sun.xz * (depth / max(sun.y, 0.2));
-				const float focus = Caustics(body, WaterAt(index, entry).Waves, depth);
-				bed *= mix(1.0, focus, clamp(water.Surface.w, 0.0, 1.0) * sunSeen * 0.6 * smoothstep(0.02, 0.3, depth));
+				const float focus = Caustics(body, WaterAt(index, entry).Waves, depth, through * pixelAngle, WATER_WAVES);
+				bed *= mix(1.0, focus, clamp(water.Surface.w, 0.0, 1.0) * sunSeen * 0.85 * smoothstep(0.02, 0.3, depth));
 			}
 			// Light goes down to the bed and comes back to the eye.
 			const vec3 transmittance = exp(-absorb * (path + depth));
@@ -236,7 +244,7 @@ void main()
 			colour = bed * transmittance + inScatter * (1.0 - exp(-absorb * path));
 			// Light through the crests, towards the sun.
 			const float crest = clamp(wave.x - WaterAt(index, surface.xz).Base, 0.0, 1.0e3) / max(water.Waves.x, 0.01);
-			colour += water.Colour.rgb * sunColour * sunSeen * crest * pow(max(dot(direction.xz, normalize(sun.xz + 1e-5)), 0.0), 2.0) * 0.6;
+			colour += water.Colour.rgb * sunColour * sunSeen * crest * crest * pow(max(dot(direction.xz, normalize(sun.xz + 1e-5)), 0.0), 2.0) * 0.2;
 
 			vec3 mirrored = reflect(direction, normal);
 			mirrored.y = max(mirrored.y, 0.02);
@@ -250,10 +258,10 @@ void main()
 			const vec2 foamSpace = WaterAt(index, surface.xz).Waves;
 			const float speckle = 0.65 * Noise(foamSpace * 3.0 - flow) + 0.35 * Noise(foamSpace * 9.0 + flow * 1.7);
 			if (water.Surface.y > 0.0 && vertical < water.Surface.y)
-				foam = smoothstep(0.25, 0.75, speckle + 0.5 - vertical / water.Surface.y);
+				foam = 0.8 * smoothstep(0.45, 0.95, speckle + 0.35 * (1.0 - 2.0 * vertical / water.Surface.y));
 			if (water.Surface.z > 0.0)
 			{
-				const float steep = smoothstep(0.55, 1.4, crest) + 0.25 * abs(u_Water.Patches[index].Shape.y) * smoothstep(0.02, 0.15, abs(u_Water.Patches[index].Shape.x));
+				const float steep = smoothstep(0.35, 0.9, crest) + 0.25 * abs(u_Water.Patches[index].Shape.y) * smoothstep(0.02, 0.15, abs(u_Water.Patches[index].Shape.x));
 				foam = max(foam, clamp(steep * water.Surface.z, 0.0, 1.0) * smoothstep(0.45, 0.8, speckle));
 			}
 			foam *= 1.0 - smoothstep(0.3, 1.5, footprint); // farther than the speckles can be seen
@@ -265,15 +273,15 @@ void main()
 			if (u_Water.Count.z != 0u && roughness < 0.6)
 				surfaceNormal = vec4(normal, reflectance);
 			else
-				colour += fresnel * Reflection(surface, mirrored, roughness);
+				colour += fresnel * Reflection(surface, mirrored, roughness, true, vec3(0.0));
 
 			// The sun's glint.
 			const vec3 halfway = normalize(sun - direction);
-			const float alpha = max(roughness * roughness, 0.006);
+			const float alpha = max(roughness * roughness, 0.018);
 			const float NdotH = max(dot(normal, halfway), 0.0);
 			const float denominator = NdotH * NdotH * (alpha * alpha - 1.0) + 1.0;
 			const float distribution = alpha * alpha / (3.14159265 * denominator * denominator);
-			colour += sunColour * sunSeen * min(distribution * fresnel * 0.25 / max(NdotV, 0.1), 40.0);
+			colour += sunColour * sunSeen * min(distribution * fresnel * 0.25 / max(NdotV, 0.1), 12.0);
 
 			colour = mix(colour, irradiance * 0.85 + sunColour * sunSeen * max(sun.y, 0.0) * 0.1, foam);
 			scene.rgb = mix(scene.rgb, colour, edge);
@@ -289,7 +297,11 @@ void main()
 				const vec3 refracted = refract(direction, inward, WATER_IOR);
 				const vec3 bounce = water.Colour.rgb * irradiance;
 				if (dot(refracted, refracted) < 0.5)
-					seen = bounce; // total internal reflection
+					{
+					// Total internal reflection: the bed again, as far as the screen holds it.
+					const vec3 down = reflect(direction, inward);
+					seen = Reflection(surface, down, roughness, false, bounce);
+				}
 				else
 				{
 					const float cosine = clamp(dot(refracted, normal), 0.0, 1.0);
@@ -309,14 +321,14 @@ void main()
 				float sum = 0.0;
 				const float reach = min(distance, 25.0);
 				const float jitter = Noise(vec2(pixel) * 0.73);
-				for (int i = 0; i < 24; i++)
+				for (int i = 0; i < 12; i++)
 				{
-					const vec3 p = origin + direction * (reach * (float(i) + jitter) / 24.0);
+					const vec3 p = origin + direction * (reach * (float(i) + jitter) / 12.0);
 					const float depth = max(WaterAt(index, p.xz).Base - p.y, 0.0);
 					const vec2 entry = p.xz + sun.xz * (depth / max(sun.y, 0.2));
-					sum += SunShadow(p) * Caustics(body, WaterAt(index, entry).Waves, max(depth, 0.5)) * exp(-absorb.g * depth);
+					sum += SunShadow(p) * Caustics(body, WaterAt(index, entry).Waves, max(depth, 0.5), 0.0, 10) * exp(-absorb.g * depth);
 				}
-				lit *= sum / 24.0;
+				lit *= sum / 12.0;
 			}
 			const vec3 glow = water.Colour.rgb * (ambient + sunColour * lit * max(sun.y, 0.0) / 3.14159265);
 			scene.rgb = seen * transmittance + glow * (1.0 - transmittance);
