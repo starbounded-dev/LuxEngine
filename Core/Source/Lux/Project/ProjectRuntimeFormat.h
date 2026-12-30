@@ -41,7 +41,7 @@ namespace Lux
 			// 40: the cloud quality values close the scene-renderer block
 			// 41: the cloud draw and detail distances follow them
 			// 42: clouds in reflections
-			uint32_t Version = 42;
+			uint32_t Version = 43;
 		};
 
 		struct Audio

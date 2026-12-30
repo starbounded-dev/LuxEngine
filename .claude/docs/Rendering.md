@@ -289,7 +289,8 @@ pixel), quarter-resolution
 march (no temporal history), spatial denoise (wider on distant clouds), depth-aware composite. Octaves stand in for multiple scattering. Their factors, the sky light inside placed clouds (0.7) and layers (0.7 at a low sun to 1.2) and the layers' longer sun march at a low sun are fitted to the path tracer (`tests/rendering/run_cloud_compare.py`), so a placed cloud under perfectly uniform light does not disappear in raster. A placed cloud with
 Fluid Simulation on has its atlas slab replaced by `CloudFluidSim` (`CloudFluid.glsl`): a 64³ Navier-Stokes solve
 with buoyancy and condensation, a few steps per frame after an edit, then frozen. While the
-environment clouds are on, the composite also hazes opaque surfaces toward the sky by distance (45 km, thinning above 3 km altitude). Raster adds a back-scattering lobe to the clouds' phase function
+environment clouds are on, the composite also hazes opaque surfaces toward the sky by distance (45 km, thinning above 3 km altitude). Raster shades the sky light in the sky layers by the cloud overhead
+("Sky Light Shading") and adds a back-scattering lobe to the clouds' phase function
 (`CloudPhase`), which the path tracer does not. The light volume is R16F and the fluid state half floats.
 Set 1 bindings 240-258 are theirs.
 For reflections and bounce light ("Clouds in Reflections", on by default) the "Cloud Sky Map" pass runs the march

@@ -22,7 +22,7 @@ layout(push_constant) uniform CloudMarchSettings
 {
 	vec4 Steps;    // minimum step, maximum step (metres), extra step per metre of distance, maximum steps
 	uvec4 View;    // debug view (Lux::CloudDebugView), depth downscale, aerial perspective, sky map (CloudSkyMap.glslh): 1 + first row
-	vec4 Debug;    // x: slice 0..1
+	vec4 Debug;    // x: slice 0..1, y: shade the sky light in the sky layers
 	vec4 Octaves;  // count, contribution, extinction, anisotropy factors
 } u_March;
 
@@ -109,8 +109,24 @@ vec4 MarchCloudLayers(vec3 origin, vec3 direction, float sceneDistance, float ji
 				b *= u_March.Octaves.z;
 				c *= u_March.Octaves.w;
 			}
+			// Less sky light reaches a sample with much cloud over it, which shows as shape on the undersides. A thick
+			// cloud passes diffuse light roughly as 1 / (1 + depth), so this never goes black.
+			float skyShade = 1.0;
+			if (u_March.Debug.y > 0.0)
+			{
+				float above = 0.0;
+				float stepUp = layer.Shape.y * 0.05;
+				float travelled = 0.0;
+				for (int k = 0; k < 3; k++)
+				{
+					above += SampleCloudLayerDensity(i, position + vec3(0.0, travelled + 0.5 * stepUp, 0.0), false) * stepUp;
+					travelled += stepUp;
+					stepUp *= 2.0;
+				}
+				skyShade = 0.55 + 0.9 / (1.0 + 0.15 * extinction * above);
+			}
 			const float stepTransmittance = exp(-extinction * density * ds);
-			const vec3 source = layer.ScatteringAnisotropy.rgb * (sunIlluminance * sunScattering + ambientScale * mix(ambientBelow, ambientAbove, height)) / extinction;
+			const vec3 source = layer.ScatteringAnisotropy.rgb * (sunIlluminance * sunScattering + ambientScale * skyShade * mix(ambientBelow, ambientAbove, height)) / extinction;
 			const float absorbed = transmittance * (1.0 - stepTransmittance);
 			radiance += source * absorbed;
 			weightedDistance += t * absorbed;

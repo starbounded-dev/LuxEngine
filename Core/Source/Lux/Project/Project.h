@@ -128,6 +128,7 @@ namespace Lux
 		float CloudDrawDistance = 60000.0f;   // metres
 		float CloudDetailDistance = 20000.0f; // metres
 		bool CloudSkyReflections = true;
+		bool CloudSkyLightShading = true;
 		bool EnableFrustumCulling = true;
 		bool EnableOcclusionCulling = true;
 		bool EnableGPUDrivenRendering = true;

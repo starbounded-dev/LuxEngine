@@ -1312,6 +1312,7 @@ namespace Lux {
 		m_Options.Clouds.DrawDistance = std::clamp(settings.CloudDrawDistance, 1000.0f, 200000.0f);
 		m_Options.Clouds.DetailDistance = std::clamp(settings.CloudDetailDistance, 100.0f, 200000.0f);
 		m_Options.Clouds.SkyReflections = settings.CloudSkyReflections;
+		m_Options.Clouds.SkyLightShading = settings.CloudSkyLightShading;
 		m_Options.EnableOcclusionCulling = settings.EnableOcclusionCulling;
 		m_Options.OcclusionDepthBias = std::clamp(settings.OcclusionDepthBias, 0.0f, 0.1f);
 		m_Options.OcclusionBoundsScale = std::clamp(settings.OcclusionBoundsScale, 1.0f, 2.0f);
@@ -1431,6 +1432,7 @@ namespace Lux {
 		settings.CloudDrawDistance = m_Options.Clouds.DrawDistance;
 		settings.CloudDetailDistance = m_Options.Clouds.DetailDistance;
 		settings.CloudSkyReflections = m_Options.Clouds.SkyReflections;
+		settings.CloudSkyLightShading = m_Options.Clouds.SkyLightShading;
 		settings.CloudPathTraceMaxScatters = m_Options.Clouds.PathTraceMaxScatters;
 		settings.EnableOcclusionCulling = m_Options.EnableOcclusionCulling;
 		settings.OcclusionDepthBias = m_Options.OcclusionDepthBias;
@@ -12695,7 +12697,7 @@ namespace Lux {
 		} march = {
 			{ std::max(settings.MinStep, 0.1f), std::max(settings.MaxStep, settings.MinStep), std::max(settings.FarStepScale, 0.0f), static_cast<float>(settings.MaxSteps) },
 			{ 0u, 1u, 0u, 1u + firstRow }, // w: sky map
-			glm::vec4(0.0f),
+			{ 0.0f, settings.SkyLightShading ? 1.0f : 0.0f, 0.0f, 0.0f },
 			{ static_cast<float>(std::clamp(settings.Octaves, 1u, 4u)), std::clamp(settings.OctaveContribution, 0.0f, 1.0f),
 				std::clamp(settings.OctaveExtinction, 0.0f, 1.0f), std::clamp(settings.OctaveAnisotropy, 0.0f, 1.0f) }
 		};
@@ -12816,7 +12818,7 @@ namespace Lux {
 			{ std::max(settings.MinStep, 0.1f), std::max(settings.MaxStep, settings.MinStep), std::max(settings.FarStepScale, 0.0f), static_cast<float>(settings.MaxSteps) },
 			// z: aerial perspective on opaque surfaces, only with environment clouds.
 			{ static_cast<uint32_t>(settings.DebugView), downscale, m_CloudLayer.Enabled && settings.DebugView == CloudDebugView::Off ? 1u : 0u, 0u },
-			{ settings.DebugSlice, 0.0f, 0.0f, 0.0f },
+			{ settings.DebugSlice, settings.SkyLightShading ? 1.0f : 0.0f, 0.0f, 0.0f },
 			{ static_cast<float>(std::clamp(settings.Octaves, 1u, 4u)), std::clamp(settings.OctaveContribution, 0.0f, 1.0f),
 				std::clamp(settings.OctaveExtinction, 0.0f, 1.0f), std::clamp(settings.OctaveAnisotropy, 0.0f, 1.0f) }
 		};

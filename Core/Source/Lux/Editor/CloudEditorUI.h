@@ -269,7 +269,8 @@ namespace Lux {
 			ImGuiEx::BeginPropertyGrid();
 			quality |= ImGuiEx::Property("Draw Distance", settings.DrawDistance, 500.0f, 1000.0f, 200000.0f, "Metres. Clouds fade out here", true, defaults.DrawDistance);
 			quality |= ImGuiEx::Property("Detail Distance", settings.DetailDistance, 250.0f, 100.0f, 200000.0f, "Metres. Past it clouds drop their finest noise and take longer strides", true, defaults.DetailDistance);
-			quality |= ImGuiEx::Property("Clouds in Reflections", settings.SkyReflections, "Smooth surfaces reflect the clouds, and ray-traced bounce light sees them");
+			ImGuiEx::Property("Sky Light Shading", settings.SkyLightShading, "Darker under the thick parts of sky clouds, lighter under the thin");
+		quality |= ImGuiEx::Property("Clouds in Reflections", settings.SkyReflections, "Smooth surfaces reflect the clouds, and ray-traced bounce light sees them");
 			ImGuiEx::EndPropertyGrid();
 			ImGui::SeparatorText("Fine tuning");
 			ImGuiEx::BeginPropertyGrid();
