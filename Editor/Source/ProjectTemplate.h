@@ -9,10 +9,10 @@
 
 namespace Lux::ProjectTemplate
 {
-	inline constexpr std::array<const char*, 14> DefaultMeshFiles = {
+	inline constexpr std::array<const char*, 16> DefaultMeshFiles = {
 		"Capsule.gltf", "Capsule.bin", "Cone.gltf", "Cone.bin", "Cube.gltf", "Cube.bin",
 		"Cylinder.gltf", "Cylinder.bin", "Plane.gltf", "Plane.bin", "Sphere.gltf", "Sphere.bin",
-		"Torus.gltf", "Torus.bin"
+		"Torus.gltf", "Torus.bin", "GrassTuft.gltf", "GrassTuft.bin"
 	};
 
 	// Only source geometry belongs in a new project: imported materials, registries and cached

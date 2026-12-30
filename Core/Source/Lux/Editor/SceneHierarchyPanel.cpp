@@ -6,6 +6,7 @@
 #include "Lux/ImGui/AudioWidgets.h"
 
 #include "SceneHierarchyPanel.h"
+#include "EnvironmentTools.h"
 #include "Lux/Scene/NativeScripts.h"
 #include "ParticleWidgets.h"
 
@@ -1263,6 +1264,29 @@ namespace Lux {
 		{
 			Entity folder = createEntity("Folder");
 			folder.AddComponent<FolderComponent>();
+		}
+
+		if (ImGui::BeginMenu("Create Environment"))
+		{
+			const auto apply = [&](const char* name, auto&& tool)
+			{
+				if (!ImGui::MenuItem(name))
+					return;
+				if (Entity entity = tool())
+					SetSelectedEntity(entity);
+				EditorStack::Get().MarkSceneEdited("Create Environment");
+			};
+			Scene& scene = *m_Context;
+			const EnvironmentTools::View view;
+			apply("Clouds", [&] { return EnvironmentTools::Clouds(scene); });
+			apply("Fog", [&] { EnvironmentTools::Fog(scene); return Entity{}; });
+			apply("Mist", [&] { return EnvironmentTools::MistVolume(scene, view); });
+			apply("Water", [&] { return EnvironmentTools::Water(scene, view); });
+			apply("Rain", [&] { return EnvironmentTools::Rain(scene); });
+			apply("Lightning", [&] { return EnvironmentTools::Lightning(scene, view); });
+			apply("Moon", [&] { EnvironmentTools::Moon(scene, 2.2f); return EnvironmentTools::Sky(scene); });
+			apply("Stars", [&] { EnvironmentTools::Stars(scene, 1.2f); return EnvironmentTools::Sky(scene); });
+			ImGui::EndMenu();
 		}
 
 		if (ImGui::BeginMenu("Create Effects"))
@@ -5141,6 +5165,7 @@ namespace Lux {
 				changed |= ImGuiEx::Property("Seed", first.Seed, 0u, 0xFFFFFFFFu, "The same seed gives the same particles every time.");
 				changed |= ImGuiEx::Property("Play On Awake", first.PlayOnAwake, "Off: nothing is released until a script plays it.");
 				changed |= ImGuiEx::Property("Preview In Editor", first.PreviewInEditor, "Plays the system in the editor, outside Play.");
+				changed |= ImGuiEx::Property("Follow Camera", first.FollowCamera, "The position is an offset from the camera, so rain or snow stays around the player.");
 				if (s.Mode == RenderMode::Sprite2D)
 					DrawSortingProperties(m_Context, first, selectedEntities);
 				ImGuiEx::EndPropertyGrid();

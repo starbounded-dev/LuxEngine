@@ -1,0 +1,116 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "tools/make_grass_tuft.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "GrassTuft"
+  }
+ ],
+ "meshes": [
+  {
+   "name": "GrassTuft",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "Grass",
+   "doubleSided": false,
+   "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     0.16,
+     0.26,
+     0.05,
+     1
+    ],
+    "metallicFactor": 0,
+    "roughnessFactor": 0.9
+   }
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 240,
+   "type": "VEC3",
+   "min": [
+    -0.30330655103901827,
+    0.0,
+    -0.3260983059389879
+   ],
+   "max": [
+    0.20157842440376905,
+    0.37805590619554647,
+    0.21725296903666352
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 240,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 240,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 864,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 2880
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 2880,
+   "byteLength": 2880
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 5760,
+   "byteLength": 1920
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 7680,
+   "byteLength": 1728
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 9408,
+   "uri": "GrassTuft.bin"
+  }
+ ]
+}

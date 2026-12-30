@@ -431,6 +431,9 @@ Structurally:
 - Volumetric fog (`PostProcessSettings::VolumetricFog`, off by default) replaces the height fog pass. `Scene` sends
   `FogVolumeComponent`s and the first terrain through `RenderScene`; `LightningComponent` flashes are added to the
   light environment. See Rendering.md and `docs/Editor/Fog.md`.
+- `Editor/EnvironmentTools` (namespace `EnvironmentTools`) is the one place that sets up sky, weather, water, grass
+  and brush strokes on a `Scene`; the Environment panel and the hierarchy's create menu call it, callers record undo.
+  A `ParticleSystemComponent` with `FollowCamera` is offset by the view: the primary camera while running, else the editor's.
 - Water (`WaterComponent`): `Scene::GatherWater` turns components into `WaterBodies` (`Renderer/Water/Water.h`), used
   by the renderer, by buoyancy in `Scene::StepPhysics` and by C# height queries. See `docs/Editor/Water.md`.
 - The renderer's fog settings supply the same homogeneous medium to raster direct lighting and

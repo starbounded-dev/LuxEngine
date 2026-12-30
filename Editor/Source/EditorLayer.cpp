@@ -74,6 +74,7 @@
 #include "Panels/RendererDebuggerPanel.h"
 #include "Panels/AudioDebugPanel.h"
 #include "Panels/CloudDebugPanel.h"
+#include "Panels/EnvironmentPanel.h"
 #include "Panels/GameViewPanel.h"
 #include "Lux/Renderer/UI/Font.h"
 #include "Lux/Renderer/DebugPalette.h"
@@ -910,6 +911,13 @@ namespace Lux {
 		m_EditorViewport->Init(m_ActiveScene, fbSpec, sceneRendererSpec);
 		m_EditorViewport->SetToolbar([this] { UI_SceneToolbar(); });
 		m_GameViewPanel->SetToolbar([this] { UI_GameToolbar(); });
+		m_EnvironmentPanel = m_PanelManager->AddPanel<EnvironmentPanel>(PanelCategory::View, "EnvironmentPanel", "Environment", false, [this]
+		{
+			const EditorCamera& camera = m_EditorViewport->GetCamera();
+			const glm::vec3 forward = camera.GetForwardDirection();
+			return EnvironmentTools::View{ camera.GetFocalPoint(), std::atan2(-forward.x, -forward.z) };
+		});
+		m_EnvironmentPanel->SetSceneContext(m_EditorScene);
 		m_PanelManager->AddPanel<SceneViewPanel>(PanelCategory::View, "SceneViewPanel", "Scene View", true, m_EditorViewport, [this](bool& open) { UI_DrawSceneView(open); });
 		RegisterCommands();
 		m_Framebuffer = m_EditorViewport->GetFramebuffer();
@@ -1803,7 +1811,7 @@ namespace Lux {
 				}
 
 				const bool paintingTiles = UpdateTilePainting();
-				const bool sculptingTerrain = UpdateTerrainSculpting(ImGui::GetIO().DeltaTime);
+				const bool sculptingTerrain = UpdateTerrainSculpting(ImGui::GetIO().DeltaTime) | UpdateEnvironmentPainting();
 				if (m_ActiveScene)
 				{
 					const Entity selected = m_SceneHierarchyPanel && m_SceneState == SceneState::Edit && !paintingTiles
@@ -3751,7 +3759,8 @@ namespace Lux {
 			const bool paintingTiles = m_TilePalettePanel && m_SceneState == SceneState::Edit && m_TilePalettePanel->IsPainting();
 			const bool sculpting = m_SceneState == SceneState::Edit && m_SceneHierarchyPanel && m_SceneHierarchyPanel->GetTerrainTool().Active
 				&& m_SceneHierarchyPanel->GetSelectedEntity() && m_SceneHierarchyPanel->GetSelectedEntity().HasComponent<TerrainComponent>();
-			if (m_EditorViewport && m_EditorViewport->IsHovered() && !paintingTiles && !sculpting && !m_Collider2DTool.IsHot()
+			const bool painting = m_SceneState == SceneState::Edit && m_EnvironmentPanel && m_EnvironmentPanel->IsPainting();
+			if (m_EditorViewport && m_EditorViewport->IsHovered() && !paintingTiles && !sculpting && !painting && !m_Collider2DTool.IsHot()
 				&& (m_Collider2DTool.IsEditing() || !ImGuizmo::IsOver()) && !Input::IsKeyPressed(Key::LeftAlt))
 			{
 				if (m_SceneHierarchyPanel && !RequestGPUPick())
@@ -3860,6 +3869,86 @@ namespace Lux {
 		};
 		PushUndoCommand("Terrain Brush", [apply, before]() { apply(*before); }, [apply, after]() { apply(*after); },
 			before->GetBytes() + after->GetBytes());
+	}
+
+	// The Scene View's mouse paints grass, meshes, rivers and mist while the Environment panel's brush is on.
+	// Returns whether it is, in which case selection and the gizmo step aside. Edit state only.
+	bool EditorLayer::UpdateEnvironmentPainting()
+	{
+		m_PaintPoint.reset();
+		const bool down = Input::IsMouseButtonDown(MouseButton::Left);
+		const bool pressed = down && !m_PaintMouseWasDown;
+		m_PaintMouseWasDown = down;
+		if (!m_EnvironmentPanel)
+			return false;
+		const bool painting = m_SceneState == SceneState::Edit && m_EnvironmentPanel->IsPainting() && m_EditorViewport;
+		if (!painting || !down)
+		{
+			m_PaintStroking = false;
+			m_EnvironmentPanel->EndStroke();
+		}
+		if (!painting)
+			return false;
+
+		const bool navigating = Input::IsKeyPressed(Key::LeftAlt) || Input::IsMouseButtonDown(MouseButton::Right) || Input::IsMouseButtonDown(MouseButton::Middle);
+		const glm::vec2* bounds = m_EditorViewport->GetImageBounds();
+		const float width = bounds[1].x - bounds[0].x, height = bounds[1].y - bounds[0].y;
+		const float mouseX = Input::GetMouseX() - bounds[0].x, mouseY = Input::GetMouseY() - bounds[0].y;
+		if (!m_EditorViewport->IsHovered() || navigating || width <= 1.0f || height <= 1.0f || mouseX < 0.0f || mouseY < 0.0f || mouseX > width || mouseY > height)
+			return true;
+
+		glm::vec3 origin, direction;
+		if (!GetPickRay({ mouseX / width, mouseY / height }, origin, direction))
+			return true;
+
+		// The terrain under the mouse, else the level plane at height zero.
+		std::optional<glm::vec3> hit;
+		for (auto e : m_ActiveScene->GetAllEntitiesWith<TerrainComponent>())
+		{
+			Entity entity{ e, m_ActiveScene.Raw() };
+			const AssetHandle handle = entity.GetComponent<TerrainComponent>().Terrain;
+			if (!handle || AssetManager::GetAssetType(handle) != AssetType::Terrain)
+				continue;
+			const Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(handle);
+			const glm::mat4 world = m_ActiveScene->GetWorldSpaceTransformMatrix(entity);
+			const glm::mat4 inverseWorld = glm::inverse(world);
+			const glm::vec3 localOrigin = inverseWorld * glm::vec4(origin, 1.0f);
+			const glm::vec3 localDirection = inverseWorld * glm::vec4(direction, 0.0f);
+			float distance = 0.0f;
+			if (terrain && terrain->Raycast(localOrigin, localDirection, distance))
+			{
+				hit = glm::vec3(world * glm::vec4(localOrigin + localDirection * distance, 1.0f));
+				break;
+			}
+		}
+		if (!hit && std::abs(direction.y) > 1.0e-4f && -origin.y / direction.y > 0.0f)
+			hit = origin - direction * (origin.y / direction.y);
+		if (!hit)
+			return true;
+
+		m_PaintPoint = hit;
+		m_PaintStroking = down && (m_PaintStroking || pressed);
+		if (m_PaintStroking)
+			m_EnvironmentPanel->Stroke(*hit, pressed, Input::IsKeyPressed(Key::LeftShift));
+		return true;
+	}
+
+	void EditorLayer::DrawEnvironmentBrush()
+	{
+		if (!m_PaintPoint)
+			return;
+		constexpr int segments = 64;
+		const float radius = m_EnvironmentPanel->GetBrushRadius();
+		glm::vec3 previous(0.0f);
+		for (int i = 0; i <= segments; i++)
+		{
+			const float angle = glm::two_pi<float>() * i / segments;
+			glm::vec3 point = *m_PaintPoint + glm::vec3(std::cos(angle), 0.0f, std::sin(angle)) * radius;
+			point.y = EnvironmentTools::GroundHeight(*m_ActiveScene, point) + 0.1f;
+			if (i > 0)
+				m_Renderer2D->DrawLine(previous, point, { 0.4f, 0.9f, 0.4f, 1.0f }, true);
+			previous = point;
+		}
 	}
 
 	// The brush circle, laid on the ground.
@@ -4338,6 +4427,7 @@ namespace Lux {
 			m_TilePalettePanel->DrawOverlay(*m_Renderer2D, m_ActiveScene->GetWorldSpaceTransformMatrix(m_TilePalettePanel->GetTarget()));
 
 		DrawTerrainBrush();
+		DrawEnvironmentBrush();
 
 		if (m_ShowTileGrid2D && viewportCamera.Is2DMode() && m_SceneState == SceneState::Edit)
 		{

@@ -52,6 +52,7 @@ namespace Lux
 	class RendererDebuggerPanel;
 	class ProfilerPanel;
 	class CloudDebugPanel;
+	class EnvironmentPanel;
 	class HelpPanel;
 	class AudioDebugPanel;
 	class ParticleEditorPanel;
@@ -133,6 +134,8 @@ namespace Lux
 		bool UpdateTerrainSculpting(float deltaTime);
 		void EndTerrainStroke();
 		void DrawTerrainBrush();
+		bool UpdateEnvironmentPainting();
+		void DrawEnvironmentBrush();
 		struct TerrainStroke
 		{
 			AssetHandle Terrain = 0;
@@ -147,6 +150,9 @@ namespace Lux
 		float m_TerrainBrushRadius = 0.0f;
 		glm::mat4 m_TerrainBrushWorld{ 1.0f };
 		AssetHandle m_TerrainBrushTerrain = 0;
+		Ref<EnvironmentPanel> m_EnvironmentPanel;
+		bool m_PaintMouseWasDown = false, m_PaintStroking = false;
+		std::optional<glm::vec3> m_PaintPoint; // under the mouse while the environment brush is on
 		// View and (unreversed) projection of the camera the viewport is rendering through.
 		void GetViewportCameraMatrices(glm::mat4& outView, glm::mat4& outProjection);
 		bool RayIntersectsEntity(Entity entity, const glm::vec3& rayOrigin, const glm::vec3& rayDirection, float& outDistance) const;
