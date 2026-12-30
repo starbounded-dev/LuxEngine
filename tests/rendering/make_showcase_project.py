@@ -257,6 +257,25 @@ def valley(height, name):
       Blend: 1
 """)
     if name == "Valley_Storm":
+        # Rain: drops with trails, falling from a box ahead of the camera (turned over, so they leave downwards).
+        scene.add("Rain", (EYE_X, height(EYE_X, EYE_Z) + 18, EYE_Z - 22), (3.14159265, 0, 0), body="""    ParticleSystemComponent:
+      Seed: 9
+      PreviewInEditor: true
+      Looping: true
+      Duration: 5
+      Prewarm: true
+      Rate: 9000
+      MaxParticles: 16000
+      Lifetime: [1.5, 1.7]
+      Speed: [11, 13]
+      Size: [0.012, 0.018]
+      Shape: 2
+      BoxSize: [56, 1, 48]
+      TrailLength: 0.05
+      WorldSpace: true
+      StartColor: [0.72, 0.78, 0.9, 0.45]
+      Blend: 0
+""")
         # Strikes back to back, so that a capture always lands inside a flash.
         scene.add("Lightning", (-45, 70, -150), body="""    LightningComponent:
       Intensity: 60000
