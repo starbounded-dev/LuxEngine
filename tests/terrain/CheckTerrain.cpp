@@ -21,6 +21,7 @@
 #include "Lux/Scene/Entity.h"
 #include "Lux/Scene/Scene.h"
 #include "Lux/Scene/SceneSerializer.h"
+#include "Lux/Terrain/WorldMap.h"
 #include "Lux/Serialization/FileStream.h"
 #include "Lux/Terrain/Terrain.h"
 
@@ -116,6 +117,55 @@ namespace {
 		return SceneSerializer(scene).Serialize(out / "Assets" / "Scenes" / "T.luxscene") ? 0 : 1;
 	}
 
+	// `CheckTerrain <dir> --world <seed>`: a project holding that seed's 10 km world, seen from a valley.
+	int WriteWorld(const std::filesystem::path& out, uint32_t seed)
+	{
+		std::filesystem::create_directories(out / "Assets" / "Scenes");
+		std::ofstream(out / "Terrain.luxproj", std::ios::binary) << "Project:\n  Name: Terrain\n  AssetDirectory: Assets\n  AssetRegistry: Assets/AssetRegistry.lzr\n  AutoSave: false\n  StartScene: Scenes/T.luxscene\n";
+		Ref<Project> project = Project::Load(out / "Terrain.luxproj");
+		if (!project)
+			return 1;
+
+		const WorldMap map = GenerateWorldMap(seed);
+		Ref<Terrain> terrain = Ref<Terrain>::Create(2049, map.Size, 6000.0f);
+		terrain->ImportWorldMap(map);
+		{
+			FileStreamWriter writer(out / "Assets" / "Ground.lterrain");
+			terrain->Serialize(writer);
+		}
+		const AssetHandle handle = AssetManager::ImportAsset("Ground.lterrain");
+
+		// Look at the highest summit from the lowest ground 4.5 km away from it.
+		const size_t top = std::max_element(map.Heights.begin(), map.Heights.end()) - map.Heights.begin();
+		const float spacing = map.Size / float(map.Resolution - 1), half = map.Size * 0.5f;
+		const glm::vec2 summit((top % map.Resolution) * spacing - half, (top / map.Resolution) * spacing - half);
+		glm::vec3 eye(0.0f, 1.0e9f, 0.0f);
+		for (int degrees = 0; degrees < 360; degrees++)
+		{
+			const glm::vec2 at = summit + 4500.0f * glm::vec2(std::cos(glm::radians((float)degrees)), std::sin(glm::radians((float)degrees)));
+			float height = 0.0f;
+			if (terrain->GetHeight(at.x, at.y, height) && height < eye.y)
+				eye = { at.x, height, at.y };
+		}
+		eye.y += 150.0f;
+
+		Ref<Scene> scene = Ref<Scene>::Create();
+		scene->CreateEntity("Ground").AddComponent<TerrainComponent>().Terrain = handle;
+		Entity sun = scene->CreateEntity("Sun");
+		// Low, from behind and to the side of the viewer, so the faces in view are lit and ridges throw shadows.
+		const float yaw = std::atan2(eye.x - summit.x, eye.z - summit.y);
+		sun.Transform().SetRotationEuler({ glm::radians(-28.0f), yaw + glm::radians(65.0f), 0.0f });
+		sun.AddComponent<DirectionalLightComponent>().Intensity = 4.0f;
+		scene->CreateEntity("Sky").AddComponent<SkyLightComponent>();
+		Entity camera = scene->CreateEntity("Camera");
+		camera.Transform().Translation = eye;
+		camera.Transform().SetRotationEuler({ glm::radians(12.0f), yaw, 0.0f });
+		auto& view = camera.AddComponent<CameraComponent>();
+		view.Primary = true;
+		view.Camera.SetPerspectiveFarClip(20000.0f);
+		return SceneSerializer(scene).Serialize(out / "Assets" / "Scenes" / "T.luxscene") ? 0 : 1;
+	}
+
 	float Height(const Terrain& terrain, float x, float z)
 	{
 		float height = -1000.0f;
@@ -132,6 +182,8 @@ int main(int argc, char** argv)
 	const std::filesystem::path out = std::filesystem::absolute(argv[1]);
 	std::filesystem::create_directories(out / "Assets");
 	InitializeCore(out / "logs");
+	if (argc > 3 && std::string(argv[2]) == "--world")
+		std::_Exit(WriteWorld(out, (uint32_t)std::strtoul(argv[3], nullptr, 10)));
 	if (argc > 3 && std::string(argv[2]) == "--sample")
 		std::_Exit(WriteSample(out, std::filesystem::absolute(argv[3])));
 

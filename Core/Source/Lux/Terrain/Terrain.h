@@ -17,6 +17,7 @@ namespace Lux {
 
 	class StreamReader;
 	class StreamWriter;
+	struct WorldMap;
 
 	// One painted ground layer. Without an albedo map the tint is the colour.
 	struct TerrainLayer
@@ -97,6 +98,10 @@ namespace Lux {
 		TerrainPatch CropPatch(const TerrainPatch& source, const TerrainRect& rect) const;
 		void ApplyPatch(const TerrainPatch& patch);
 		TerrainRect GetFullRect() const { return { { 0, 0 }, { (int32_t)m_Resolution, (int32_t)m_Resolution } }; }
+
+		// Takes the shape of a generated world, resampled to this terrain's resolution and size, and paints
+		// grass, rock, water (layer 2: there is no water surface yet, so lakes are flat ground) and snow by height and slope.
+		void ImportWorldMap(const WorldMap& map);
 
 		const std::array<TerrainLayer, LayerCount>& GetLayers() const { return m_Layers; }
 		void SetLayer(uint32_t index, const TerrainLayer& layer);

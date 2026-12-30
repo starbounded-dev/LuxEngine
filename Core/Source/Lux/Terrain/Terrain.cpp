@@ -4,6 +4,8 @@
 #include "lpch.h"
 #include "Terrain.h"
 
+#include "WorldMap.h"
+
 #include "Lux/Asset/AssetReference.h"
 #include "Lux/Serialization/StreamReader.h"
 #include "Lux/Serialization/StreamWriter.h"
@@ -75,7 +77,7 @@ namespace Lux {
 	}
 
 	Terrain::Terrain(uint32_t resolution, float size, float maxHeight)
-		: m_Resolution(RoundResolution(resolution)), m_Size(std::clamp(size, 16.0f, 8192.0f)), m_MaxHeight(std::clamp(maxHeight, 1.0f, 4000.0f))
+		: m_Resolution(RoundResolution(resolution)), m_Size(std::clamp(size, 16.0f, 16384.0f)), m_MaxHeight(std::clamp(maxHeight, 1.0f, 8000.0f))
 	{
 		const size_t samples = (size_t)m_Resolution * m_Resolution;
 		m_Heights.assign(samples, EncodeHeight(0.0f, m_MaxHeight));
@@ -347,6 +349,43 @@ namespace Lux {
 		return patch;
 	}
 
+	void Terrain::ImportWorldMap(const WorldMap& map)
+	{
+		const uint32_t from = map.Resolution;
+		auto sample = [&](const std::vector<float>& values, float x, float z)
+		{
+			const uint32_t ix = std::min((uint32_t)x, from - 2), iz = std::min((uint32_t)z, from - 2);
+			const float u = x - float(ix), v = z - float(iz);
+			const size_t i = (size_t)iz * from + ix;
+			return glm::mix(glm::mix(values[i], values[i + 1], u), glm::mix(values[i + from], values[i + from + 1], u), v);
+		};
+		const float scale = float(from - 1) / float(m_Resolution - 1);
+		for (uint32_t z = 0; z < m_Resolution; z++)
+		{
+			for (uint32_t x = 0; x < m_Resolution; x++)
+				// The water surface, not the bed, so lakes lie flat until there is real water.
+				m_Heights[Index(x, z)] = EncodeHeight(sample(map.Water, x * scale, z * scale), m_MaxHeight);
+		}
+		for (int32_t z = 0; z < (int32_t)m_Resolution; z++)
+		{
+			for (int32_t x = 0; x < (int32_t)m_Resolution; x++)
+			{
+				const float height = GetSampleHeight(x, z);
+				const float up = GetSampleNormal(x, z).y;
+				const float rock = 1.0f - glm::smoothstep(0.62f, 0.78f, up);
+				const float snow = glm::smoothstep(1850.0f, 2250.0f, height) * glm::smoothstep(0.4f, 0.6f, up);
+				glm::vec4 weights((1.0f - rock) * (1.0f - snow), rock * (1.0f - snow), 0.0f, snow);
+				if (sample(map.Water, x * scale, z * scale) - sample(map.Heights, x * scale, z * scale) > 0.5f)
+					weights = { 0.0f, 0.0f, 1.0f, 0.0f };
+				m_Weights[Index(x, z)] = glm::packUnorm4x8(weights);
+			}
+		}
+		m_Layers[2].Tint = { 0.20f, 0.36f, 0.48f };
+		m_Layers[2].Roughness = 0.15f;
+		m_LayersDirty = true;
+		MarkRect(GetFullRect(), true, true);
+	}
+
 	void Terrain::ApplyPatch(const TerrainPatch& patch)
 	{
 		if (patch.Rect.IsEmpty())
@@ -404,8 +443,8 @@ namespace Lux {
 		stream.ReadRaw(terrainSize);
 		stream.ReadRaw(maxHeight);
 		if (magic != k_Magic || version != k_Version || resolution < ChunkQuads + 1 || resolution > MaxResolution
-			|| RoundResolution(resolution) != resolution || !(terrainSize >= 16.0f && terrainSize <= 8192.0f)
-			|| !(maxHeight >= 1.0f && maxHeight <= 4000.0f))
+			|| RoundResolution(resolution) != resolution || !(terrainSize >= 16.0f && terrainSize <= 16384.0f)
+			|| !(maxHeight >= 1.0f && maxHeight <= 8000.0f))
 			return false;
 		const size_t samples = (size_t)resolution * resolution;
 		uint64_t remaining = size - headerBytes;
