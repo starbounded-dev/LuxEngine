@@ -276,12 +276,13 @@ def valley(height, name):
       StartColor: [0.72, 0.78, 0.9, 0.45]
       Blend: 0
 """)
-        # Strikes back to back, so that a capture always lands inside a flash.
-        scene.add("Lightning", (-45, 70, -150), body="""    LightningComponent:
-      Intensity: 60000
+        # A strike every few seconds. For a still picture, set Interval 0.1 and Duration 0.1 so one is always lit.
+        scene.add("Lightning", (-70, 130, -340), body="""    LightningComponent:
+      Intensity: 30000
       Radius: 1500
-      Interval: 0.05
-      Duration: 2
+      BoltLength: 135
+      Interval: 6
+      Duration: 0.7
 """)
     scene.add("Camera", (EYE_X, height(EYE_X, EYE_Z) + 6.5, EYE_Z), (-0.07, 0.04, 0), body="""    CameraComponent:
       Camera:

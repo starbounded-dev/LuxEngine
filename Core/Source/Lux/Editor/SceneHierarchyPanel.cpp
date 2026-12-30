@@ -6397,6 +6397,8 @@ namespace Lux {
 					apply(&LightningComponent::Interval);
 				if (ImGuiEx::Property("Duration", first.Duration, 0.01f, 0.05f, 5.0f, "Seconds a strike flickers"))
 					apply(&LightningComponent::Duration);
+				if (ImGuiEx::Property("Bolt Length", first.BoltLength, 1.0f, 0.0f, 10000.0f, "Metres of bolt drawn downwards during a strike; 0 is none. Needs volumetric fog"))
+					apply(&LightningComponent::BoltLength);
 				ImGuiEx::EndPropertyGrid();
 			});
 

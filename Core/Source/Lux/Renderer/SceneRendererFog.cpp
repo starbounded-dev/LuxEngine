@@ -205,6 +205,8 @@ namespace Lux {
 		ub.SunMap = { std::floor(camera.x / texel) * texel, std::floor(camera.z / texel) * texel, 1.0f / sunMapWidth, fog.ReferenceHeight };
 
 		ub.Aerial = { std::max(fog.AerialPerspective, 0.0f), m_FogTerrainTexture && fog.SkyOcclusion ? 1.0f : 0.0f, 0.0f, 0.0f };
+		ub.Bolt = m_SceneData.SceneLightEnvironment.Bolt;
+		ub.BoltColour = m_SceneData.SceneLightEnvironment.BoltColour;
 
 		Ref<SceneRenderer> instance = this;
 		Renderer::Submit([instance, ub, volumes]() mutable

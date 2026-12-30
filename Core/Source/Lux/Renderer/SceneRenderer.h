@@ -246,6 +246,8 @@ namespace Lux {
 		std::vector<AreaLight>  AreaLights; // every area light; the renderer keeps the nearest MaxAreaLights
 		float Stars = 0.0f;    // SkyLightComponent's night sky
 		float MoonSize = 0.0f; // degrees across
+		glm::vec4 Bolt{ 0.0f };       // the lightning bolt on screen: xyz its top, w its length
+		glm::vec4 BoltColour{ 0.0f }; // rgb radiance (0: no bolt), w its shape
 
 		uint64_t GetPointLightsSize() const
 		{
@@ -2971,7 +2973,7 @@ namespace Lux {
 		static constexpr glm::uvec3 FogGrid{ 160, 88, 64 }; // FOG_GRID in VolumetricFog.glslh
 		struct UBVolumetricFog // mirrors VolumetricFogData in VolumetricFog.glslh
 		{
-			glm::vec4 Medium, Albedo, Phase, Emissive, Grid, FarRange, Noise, Counts, Terrain, Map, Map2, SunMap, Aerial;
+			glm::vec4 Medium, Albedo, Phase, Emissive, Grid, FarRange, Noise, Counts, Terrain, Map, Map2, SunMap, Aerial, Bolt, BoltColour;
 		};
 		Ref<UniformBufferSet> m_UBSVolumetricFog;
 		Ref<Image2D> m_NoFogVolume; // bound to the forward shaders while the fog is off
