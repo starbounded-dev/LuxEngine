@@ -638,7 +638,7 @@ namespace Lux {
 			ImGuiEx::ScopedID id(label.c_str());
 			const float available = ImGui::GetContentRegionAvail().x;
 			const float spacing = ImGui::GetStyle().ItemSpacing.x * 0.5f;
-			const float buttonWidth = ImGui::GetFontSize() * 0.8f;
+			const float buttonWidth = ImGui::GetFontSize() * 1.15f;
 			// Room for "-180.00", so the label only leaves the row in a very thin panel.
 			const float minimumAxis = buttonWidth + ImGui::GetFontSize() * 2.8f;
 			const float labelColumn = ImGui::GetFontSize() * 4.4f;
@@ -666,7 +666,8 @@ namespace Lux {
 					ImGui::SameLine(0.0f, spacing);
 				ImGui::BeginGroup();
 				{
-					ImGuiEx::ScopedColour axisLetter(ImGuiCol_Text, colors[axis]);
+					ImGuiEx::ScopedColourStack chip(ImGuiCol_Text, Colors::Theme::titlebar, ImGuiCol_Button, colors[axis],
+													ImGuiCol_ButtonHovered, colors[axis], ImGuiCol_ButtonActive, Colors::Theme::textBrighter);
 					ImGuiEx::ScopedStyle letter(ImGuiStyleVar_FramePadding, ImVec2(0.0f, ImGui::GetStyle().FramePadding.y));
 					if (ImGui::Button(axes[axis], {buttonWidth, 0.0f}))
 					{
@@ -710,26 +711,32 @@ namespace Lux {
 
 			ImGui::PushID((void*)typeid(TComponent).hash_code());
 
-			(void)icon; // texture section icons dropped for the flat concept look
-
-			// Collapsible section: a clipped label + chevron drawn over an empty-label node, on a bar that
-			// sets one component apart from the next.
+			// Collapsible section: an edge-to-edge band that sets one component apart from the next.
+			const float lineHeight = std::floor(ImGui::GetFontSize() * 2.0f);
 			{
-				const ImVec2 min = ImGui::GetCursorScreenPos();
-				ImGui::GetWindowDrawList()->AddRectFilled(min, {min.x + ImGui::GetContentRegionAvail().x, min.y + ImGui::GetFrameHeight()},
-														  Colors::Theme::groupHeader, ImGui::GetStyle().FrameRounding);
+				const ImGuiWindow* window = ImGui::GetCurrentWindow();
+				const float top = ImGui::GetCursorScreenPos().y;
+				ImDrawList* drawList = ImGui::GetWindowDrawList();
+				drawList->PushClipRect(window->InnerRect.Min, window->InnerRect.Max, false);
+				drawList->AddRectFilled({window->InnerRect.Min.x, top}, {window->InnerRect.Max.x, top + lineHeight},
+										Colors::Theme::button);
+				drawList->PopClipRect();
 			}
-			ImGui::PushStyleColor(ImGuiCol_Header, IM_COL32(255, 255, 255, 10));
+			ImGui::PushStyleColor(ImGuiCol_Header, IM_COL32_BLACK_TRANS);
 			ImGui::PushStyleColor(ImGuiCol_HeaderHovered, IM_COL32(255, 255, 255, 16));
 			ImGui::PushStyleColor(ImGuiCol_HeaderActive, IM_COL32(255, 255, 255, 22));
 			const ImGuiTreeNodeFlags sectionFlags = ImGuiTreeNodeFlags_SpanAvailWidth
 				| ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_FramePadding;
-			const bool open = ImGui::TreeNodeEx("##section", sectionFlags, "");
+			bool open = false;
+			{
+				ImGuiEx::ScopedStyle tall(ImGuiStyleVar_FramePadding,
+										  ImVec2(ImGui::GetStyle().FramePadding.x, (lineHeight - ImGui::GetFontSize()) * 0.5f));
+				open = ImGui::TreeNodeEx("##section", sectionFlags, "");
+			}
 			ImGui::PopStyleColor(3);
 
 			const ImRect sectionRect = ImGuiEx::GetItemRect();
 			const ImVec2 afterHeader = ImGui::GetCursorScreenPos();
-			const float lineHeight = ImGui::GetFrameHeight();
 			const float settingsX = sectionRect.Max.x - lineHeight;
 			const float labelRight = settingsX -
 									 (ComponentDocTopic<TComponent>::Topic.empty() ? 0.0f : lineHeight) -
@@ -752,7 +759,7 @@ namespace Lux {
 					});
 
 					ImGui::SameLine();
-					ImGui::SetCursorScreenPos(ImVec2(labelX, secRect.Min.y));
+					ImGui::SetCursorScreenPos(ImVec2(labelX, secRect.Min.y + (lineHeight - ImGui::GetFrameHeight()) * 0.5f));
 					{
 						ImGuiEx::ScopedItemFlags mixedFlag(ImGuiItemFlags_MixedValue, mixed);
 						if (ImGui::Checkbox("##ComponentEnabled", &enabled))
@@ -768,6 +775,16 @@ namespace Lux {
 						ImGui::SetTooltip("%s", enabled ? "Enabled - untick to switch this component off" : "Disabled - tick to switch this component on");
 
 					labelX = ImGui::GetItemRectMax().x + g.Style.ItemInnerSpacing.x;
+				}
+
+				if (icon)
+				{
+					const float size = g.FontSize;
+					const float iconY = secRect.Min.y + (secRect.GetHeight() - size) * 0.5f;
+					ImGui::GetWindowDrawList()->AddImage(ImGuiEx::GetTextureID(icon), {labelX, iconY},
+														 {labelX + size, iconY + size}, {0, 0}, {1, 1},
+														 enabled ? Colors::Theme::textBrighter : Colors::Theme::textDarker);
+					labelX += size + g.Style.ItemInnerSpacing.x * 1.5f;
 				}
 
 				ImGuiEx::Fonts::PushFont("BoldTitle");
@@ -841,7 +858,11 @@ namespace Lux {
 			if (open)
 			{
 				ImGui::Unindent(); // rows use the panel's full width
+				ImGuiEx::PushInspectorStyle();
+				ImGui::Spacing();
 				drawUI(firstComponent, entityIDs, entityIDs.size() > 1);
+				ImGui::Spacing();
+				ImGuiEx::PopInspectorStyle();
 				ImGui::Indent();
 				ImGui::TreePop();
 			}

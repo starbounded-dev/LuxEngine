@@ -124,9 +124,27 @@ namespace Lux::ImGuiEx {
 		}
 	}
 
+	void PushInspectorStyle()
+	{
+		// Multiples of the font size, so the rows grow with the DPI scale.
+		const float font = ImGui::GetFontSize();
+		const ImGuiStyle& style = ImGui::GetStyle();
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {style.FramePadding.x, std::floor(font * 0.28f)});
+		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {style.ItemSpacing.x, std::floor(font * 0.38f)});
+		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+		ImGui::PushStyleColor(ImGuiCol_Border, Colors::Theme::borderSubtle);
+	}
+
+	void PopInspectorStyle()
+	{
+		ImGui::PopStyleColor();
+		ImGui::PopStyleVar(3);
+	}
+
 	void BeginPropertyGrid(uint32_t columns, float labelWidth, float maxControlWidth)
 	{
 		PushID();
+		PushInspectorStyle();
 		const float width = ImGui::GetContentRegionAvail().x;
 		ImGui::Columns(columns);
 		if (columns == 2 && labelWidth > 0.0f)
@@ -150,6 +168,7 @@ namespace Lux::ImGuiEx {
 			ScopedColour divider(ImGuiCol_Separator, IM_COL32_BLACK_TRANS);
 			ImGui::Columns(1);
 		}
+		PopInspectorStyle();
 		ImGui::Spacing();
 		PopID();
 	}
