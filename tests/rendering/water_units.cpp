@@ -58,5 +58,12 @@ int main()
 	Check(std::abs((up.Height - down.Height) - 0.8f) < 1e-4f, "river surface slopes");
 	Check(down.Flow.x > 1.9f && down.Flow.y < 0.0f && down.Normal.x > 0.0f, "river flows and tilts downhill");
 
+	// Still water in a sloped stretch keeps the river's wave space, as the shader does.
+	water.Bodies[0].Waves.x = 0.5f;
+	water.Patches[0].Shape.y = 0.0f;
+	const float still = SampleWater(water, { 1.0f, 2.0f }, 0.0f)->Height;
+	const float expected = WaterMath::WaterWaveSum({ 11.0f, 2.0f }, 0.0f, 0.5f, 8.0f, 1.0f, 0.3f, 0.0f, WaterMath::WATER_WAVES).x - 0.05f;
+	Check(std::abs(still - (2.0f + expected)) < 1e-4f, "a river that does not flow matches the shader");
+
 	return s_Failures;
 }

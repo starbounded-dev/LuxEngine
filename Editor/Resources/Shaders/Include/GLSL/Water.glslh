@@ -86,6 +86,9 @@ struct WaterHit
 	float Distance;
 };
 
+// One count for marching, refining and the side test: a mismatch refines onto the march step and bands the surface.
+const int WATER_TRACE_WAVES = 16;
+
 // Where the ray from `origin` first crosses a wavy surface before `reach`. `below` is the side it starts on.
 WaterHit WaterTrace(vec3 origin, vec3 direction, float reach, bool below, float pixelAngle)
 {
@@ -122,7 +125,7 @@ WaterHit WaterTrace(vec3 origin, vec3 direction, float reach, bool below, float 
 			const float t = mix(t0, t1, fraction * fraction * 0.5 + fraction * 0.5);
 			const vec3 p = origin + direction * t;
 			const float footprint = t * pixelAngle / max(abs(direction.y), 0.05);
-			const float height = p.y - WaterSurface(i, p.xz, footprint, 12).x;
+			const float height = p.y - WaterSurface(i, p.xz, footprint, WATER_TRACE_WAVES).x;
 			if (below ? height >= 0.0 : height <= 0.0)
 			{
 				float low = previous, high = t;
@@ -130,7 +133,7 @@ WaterHit WaterTrace(vec3 origin, vec3 direction, float reach, bool below, float 
 				{
 					const float middle = 0.5 * (low + high);
 					const vec3 m = origin + direction * middle;
-					const float above = m.y - WaterSurface(i, m.xz, footprint, 20).x;
+					const float above = m.y - WaterSurface(i, m.xz, footprint, WATER_TRACE_WAVES).x;
 					if (below ? above >= 0.0 : above <= 0.0)
 						high = middle;
 					else

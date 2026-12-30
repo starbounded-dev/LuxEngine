@@ -134,6 +134,9 @@ vec3 Reflection(vec3 origin, vec3 direction, float roughness, bool sky, vec3 oth
 		// A ray that passed far behind something did not hit it.
 		if (hitDepth - LinearizeDeviceDepth(textureLod(sampler2D(u_WaterDepth, r_PointSampler), uv, 0.0).r) > 0.3 + 0.03 * hitDepth)
 			continue;
+		// Only what stands above the water can be seen mirrored in it; the depth buffer also holds what is under.
+		if (sky && FogWorldPosition(uv, LinearizeDeviceDepth(textureLod(sampler2D(u_WaterDepth, r_PointSampler), uv, 0.0).r)).y < origin.y - 0.1)
+			continue;
 		vec3 hit = textureLod(sampler2D(u_WaterScene, r_LinearSampler), uv, 0.0).rgb;
 		if (sky)
 			hit = FogAlongRay(hit, origin, direction, high, roughness, u_EnvRadianceTex, r_LinearSampler);
@@ -174,7 +177,7 @@ void main()
 
 	int below = -1;
 	for (int i = 0; i < int(u_Water.Count.x) && below < 0; i++)
-		if (WaterAt(i, origin.xz).Inside && origin.y < WaterSurface(i, origin.xz, 0.0, 16).x && origin.y > WaterAt(i, origin.xz).Base - 200.0)
+		if (WaterAt(i, origin.xz).Inside && origin.y < WaterSurface(i, origin.xz, 0.0, WATER_TRACE_WAVES).x && origin.y > WaterAt(i, origin.xz).Base - 200.0)
 			below = i;
 
 	const WaterHit hit = WaterTrace(origin, direction, behind, below >= 0, pixelAngle);

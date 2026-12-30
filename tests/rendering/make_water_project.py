@@ -43,18 +43,37 @@ def shore(scene):
         scene.mesh(f"Box {i}", "Cube", "Box", (x, height / 2 - 1, z), (5, height, 5), (0, 0.4 * i, 0))
 
 
-def build(name, elevation, yaw, extras, camera):
+def build(name, elevation, yaw, extras, camera, fog=""):
     scene = look.Scene(name)
     scene.sun(elevation, yaw)
     scene.sky()
     extras(scene)
     scene.camera(*camera)
-    return f"FormatVersion: 1\nScene: {name}\nEntities:\n" + "".join(scene.parts)
+    post = "PostProcess:\n  VolumetricFog:\n    Enabled: true\n" + "".join(f"    {line}\n" for line in fog.split("; ")) if fog else ""
+    return f"FormatVersion: 1\nScene: {name}\n{post}Entities:\n" + "".join(scene.parts)
 
 
 def lake(scene, height=0.08):
     shore(scene)
     water(scene, (10, 0, 0), size=(68, 140), WaveHeight=height, WaveLength=5, Clarity=5, ShoreFoam=0.2)
+
+
+def clouds(scene):
+    lake(scene)
+    scene.add("Environment Clouds", body="""    CloudLayerComponent:
+      Enabled: true
+      Low:
+        Enabled: true
+        CoverageMin: 0.45
+        CoverageMax: 0.8
+""")
+
+
+def glass(scene):
+    """Transparent panes above and through the surface."""
+    lake(scene)
+    for i, x in enumerate((-2.5, 0.5, 3.5)):
+        scene.mesh(f"Pane {i}", "Cube", "Glass", (x, 0.7 - 0.6 * i, 8), (2, 2, 0.1))
 
 
 def sea(scene):
@@ -90,6 +109,9 @@ def main():
     materials = args.output / "Assets/Materials"
     look.write_material(materials, "Sand", (0.55, 0.45, 0.3), 0, 0.9)
     look.write_material(materials, "Rock", (0.22, 0.2, 0.18), 0, 0.75)
+    look.write_material(materials, "Glass", (0.9, 0.3, 0.2), 0, 0.1)
+    pane = materials / "Glass.lmat"
+    pane.write_text(pane.read_text(encoding="utf-8").replace("Transparent: false", "Transparent: true\n  Transparency: 0.5"), encoding="utf-8", newline="\n")
 
     view = ((2, 3.2, 17), (-0.17, 0.05, 0))
     scenes = {
@@ -98,6 +120,11 @@ def main():
         "Water_Sunset": build("Water_Sunset", 6, 185, lambda s: lake(s, 0.14), view),
         "Water_Sea": build("Water_Sea", 14, 195, sea, ((0, 6, 20), (-0.12, 0, 0))),
         "Water_Under": build("Water_Under", 55, 200, lambda s: lake(s, 0.15), ((0, -1.6, 13), (0.3, 0.1, 0))),
+        "Water_Fog": build("Water_Fog", 8, 195, lake, view, fog="Density: 0.02; HeightFalloff: 0.08"),
+        "Water_Clouds": build("Water_Clouds", 30, 200, clouds, view),
+        "Water_Glass": build("Water_Glass", 35, 215, glass, view),
+        "Water_UnderFog": build("Water_UnderFog", 55, 200, lambda s: lake(s, 0.15), ((0, -1.6, 13), (0.3, 0.1, 0)), fog="Density: 0.05; HeightFalloff: 0.05"),
+        "Water_Line": build("Water_Line", 35, 215, lambda s: lake(s, 0.15), ((0, 0.02, 14), (0, 0.1, 0))),
         "Water_River": build("Water_River", 40, 150, river, ((0, 5, 24), (-0.22, 0, 0))),
     }
     for name, text in scenes.items():

@@ -48,9 +48,18 @@ namespace Lux {
 		glm::vec4 Shape{ 0.0f };  // rise per metre along the axis, flow speed, 1 = ellipse, distance along the river at the centre
 	};
 
+	// What buoyancy needs of a body; index matches GPUWaterBody.
+	struct WaterPhysics
+	{
+		float Density = 1000.0f;
+		float Drag = 1.0f;
+		bool Buoyancy = true;
+	};
+
 	struct WaterBodies
 	{
 		std::vector<GPUWaterBody> Bodies;
+		std::vector<WaterPhysics> Physics;
 		std::vector<GPUWaterPatch> Patches;
 		std::vector<glm::vec4> Ripples; // xz, start time, strength
 	};
@@ -78,7 +87,7 @@ namespace Lux {
 				continue;
 			const uint32_t index = static_cast<uint32_t>(patch.Center.w);
 			const GPUWaterBody& body = water.Bodies[index];
-			const bool river = patch.Shape.y != 0.0f;
+			const bool river = patch.Shape.x != 0.0f; // the test Water.glslh makes
 			const glm::vec2 waveSpace = river ? glm::vec2(patch.Shape.w + along - patch.Shape.y * time, across) : xz;
 			const glm::vec4 wave = WaterMath::WaterWaveSum(waveSpace, time, body.Waves.x, body.Waves.y, body.Waves.z, body.Waves.w, 0.0f, WaterMath::WATER_WAVES);
 			const float height = patch.Center.y + patch.Shape.x * along + wave.x;

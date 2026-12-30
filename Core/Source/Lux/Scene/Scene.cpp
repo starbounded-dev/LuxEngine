@@ -3964,7 +3964,10 @@ namespace Lux {
 				water.Patches.push_back(patch);
 			}
 			if (water.Patches.size() != before)
+			{
 				water.Bodies.push_back(body);
+				water.Physics.push_back({ component.Density, component.Drag, component.Buoyancy });
+			}
 		}
 		const float now = GetWaterTime();
 		for (const glm::vec4& ripple : m_WaterRipples)
@@ -3975,20 +3978,8 @@ namespace Lux {
 
 	void Scene::ApplyWaterForces(const WaterBodies& water, float fixedTimestep)
 	{
-		bool floats = false;
-		for (auto handle : m_Registry.view<const WaterComponent>())
-			floats |= m_Registry.get<WaterComponent>(handle).Buoyancy;
-		if (water.Patches.empty() || !floats)
+		if (std::none_of(water.Physics.begin(), water.Physics.end(), [](const WaterPhysics& body) { return body.Buoyancy; }))
 			return;
-
-		// The settings of each body in `water`, in the order GatherWater took them.
-		std::vector<const WaterComponent*> settings;
-		for (auto handle : m_Registry.view<const TransformComponent, const WaterComponent>())
-		{
-			const auto& component = m_Registry.get<WaterComponent>(handle);
-			if (component.Enabled && !IsInactive(handle) && settings.size() < water.Bodies.size())
-				settings.push_back(&component);
-		}
 
 		const float time = GetWaterTime();
 		for (auto handle : m_Registry.view<const RigidBodyComponent>())
@@ -4018,21 +4009,21 @@ namespace Lux {
 			const glm::vec3 velocity = body->GetLinearVelocity(), spin = body->GetAngularVelocity();
 
 			float submerged = 0.0f;
-			const WaterComponent* in = nullptr;
+			const WaterPhysics* in = nullptr;
 			std::optional<WaterSample> surface;
 			for (int corner = 0; corner < 8; corner++)
 			{
 				const glm::vec3 local = half * 0.5f * glm::vec3(corner & 1 ? 1.0f : -1.0f, corner & 2 ? 1.0f : -1.0f, corner & 4 ? 1.0f : -1.0f);
 				const glm::vec3 point = centre + axes * local;
 				const auto sample = SampleWater(water, { point.x, point.z }, time);
-				if (!sample || sample->Body >= settings.size() || !settings[sample->Body]->Buoyancy)
+				if (!sample || !water.Physics[sample->Body].Buoyancy)
 					continue;
 				// Each corner stands for an eighth of the box, as tall as half of it.
 				const float height = std::max(std::abs(axes[0].y) * half.x + std::abs(axes[1].y) * half.y + std::abs(axes[2].y) * half.z, 0.01f);
 				const float wet = glm::clamp((sample->Height - point.y) / height + 0.5f, 0.0f, 1.0f);
 				if (wet <= 0.0f)
 					continue;
-				in = settings[sample->Body];
+				in = &water.Physics[sample->Body];
 				surface = sample;
 				submerged += wet / 8.0f;
 

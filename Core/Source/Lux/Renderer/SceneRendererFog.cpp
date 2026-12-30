@@ -219,7 +219,7 @@ namespace Lux {
 		ScopedCPUProfile cpuProfile(*this, "VolumetricFog");
 		const Ref<Image2D> sceneColour = GetSceneColorOutput();
 		const Ref<Image2D> depth = m_PreDepthPass->GetDepthOutput();
-		if (!sceneColour || !depth || !m_FogIntegrated || !m_ShadowMapPass)
+		if (!sceneColour || !depth || !m_FogIntegrated || !m_ShadowMapPass || m_CameraUnderwater)
 			return;
 		const uint32_t width = sceneColour->GetWidth();
 		const uint32_t height = sceneColour->GetHeight();

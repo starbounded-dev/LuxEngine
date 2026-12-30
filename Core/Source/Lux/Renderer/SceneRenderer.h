@@ -2982,6 +2982,7 @@ namespace Lux {
 		Ref<UniformBufferSet> m_UBSWater;
 		uint32_t m_WaterCount = 0;
 		bool m_WaterRayTraced = false;
+		bool m_CameraUnderwater = false; // the air fog passes stay out of the water
 		Ref<ComputePass> m_WaterRenderPass;
 		Ref<Image2D> m_WaterResult, m_WaterSurfaceDepth, m_WaterSurfaceNormal;
 		Ref<RenderPass> m_WaterDepthPass;

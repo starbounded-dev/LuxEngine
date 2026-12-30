@@ -125,6 +125,13 @@ namespace {
 	void CheckPhysics()
 	{
 		Ref<Scene> scene = Ref<Scene>::Create();
+		// A river still being made (one point) is no body, and must not lend its settings to the next one.
+		Entity unfinished = scene->CreateEntity("Unfinished");
+		auto& pending = unfinished.AddComponent<WaterComponent>();
+		pending.Shape = WaterShape::River;
+		pending.Buoyancy = false;
+		pending.Density = 10.0f;
+
 		Entity lake = scene->CreateEntity("Lake");
 		auto& water = lake.AddComponent<WaterComponent>();
 		water.Size = { 40.0f, 40.0f };

@@ -12986,7 +12986,7 @@ namespace Lux {
 		ScopedCPUProfile cpuProfile(*this, "HeightFog");
 		const Ref<Image2D> sceneColour = GetSceneColorOutput();
 		const Ref<Image2D> depth = m_PreDepthPass->GetDepthOutput();
-		if (!sceneColour || !depth || m_HeightFogUnavailable)
+		if (!sceneColour || !depth || m_HeightFogUnavailable || m_CameraUnderwater)
 			return;
 		const uint32_t width = sceneColour->GetWidth();
 		const uint32_t height = sceneColour->GetHeight();

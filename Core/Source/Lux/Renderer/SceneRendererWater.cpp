@@ -36,6 +36,7 @@ namespace Lux {
 		const RenderScene* scene = m_SubmittedRenderScene.Raw();
 		m_WaterCount = 0;
 		m_WaterRayTraced = false;
+		m_CameraUnderwater = false;
 		// Like the fog: the path tracer replaces scene colour, and the rays need a perspective camera.
 		if (scene && settings.Enabled && !PathTracerCoversRaster() && m_CameraUB.IsOrthographic == 0)
 		{
@@ -46,6 +47,9 @@ namespace Lux {
 			const size_t ripples = std::min<size_t>(water.Ripples.size(), MaxWaterRipples);
 			std::copy_n(water.Ripples.begin(), ripples, ub.Ripples);
 			ub.Count.y = static_cast<uint32_t>(ripples);
+			const glm::vec3 camera = glm::vec3(m_CameraUB.InverseView[3]);
+			const auto surface = SampleWater(water, { camera.x, camera.z }, scene->GetWaterTime());
+			m_CameraUnderwater = m_WaterCount && surface && camera.y < surface->Height;
 			m_WaterRayTraced = m_WaterCount && settings.RayTracedReflections && m_Options.EnableRTReflections
 				&& RHIDevice::SupportsRayQuery() && EnsureRTReflections();
 		}

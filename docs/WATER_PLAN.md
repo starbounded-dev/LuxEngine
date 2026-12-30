@@ -28,7 +28,8 @@ no water. No path tracing.
   sees the bed.
 - **Reflection order:** ray traced (when the GPU supports it and it is on), else screen-space; a miss
   takes the reflection probe or the sky with clouds and fog. Fog along the reflected ray is added to
-  every source.
+  screen-space hits and the sky, not to probe or ray-traced reflections.
+- **Under water** the air fog passes are skipped; the water has its own haze.
 
 ## Stages
 
@@ -58,15 +59,17 @@ Waterfalls, splash particles, breaking surf, boats' wakes as a fluid simulation,
 
 ## Status (2026-12-30)
 
-W1 to W9 are built. Measured on an RTX 4070 Ti, Release, 1920x1080: the water pass is 1.8 ms on a lake or sea
-and 2.5 ms underwater; a scene without water has no water pass.
+W1 to W9 are built. Measured on an RTX 4070 Ti, Release, 1920x1080: the water pass is 1.4 to 2.0 ms above water
+and 2.7 ms underwater; a scene without water has no water pass.
 
 Checked: `tests/rendering/run_water_unit_tests.py`, `tests/water/run_water_checks.py` (save, load, copy, prefab,
-floating, sinking, current, ripples), pictures of the test scenes with no validation messages, ray-traced
-reflections, and a Release export.
+floating, sinking, current, ripples), pictures of the test scenes (with fog, clouds, transparent panes, from the
+waterline and underwater), ray-traced reflections, a Debug run with synchronization validation (nothing from the
+water; the fog's 3D textures give a forward-compatibility warning), and a Release export.
 
-Not checked: Debug validation run, Linux, the inspector, Renderer card and F6 tab clicked by hand, the C# calls
-from a script, rings and foam in motion, a camera crossing the waterline.
+Not checked: Linux, the inspector, Renderer card and F6 tab clicked by hand, the C# calls from a script, rings
+and foam in motion, particles over water.
 
-Known: the exported test game lost the GPU on 3 of 4 starts both with and without water (issue 276).
-Clouds do not shade the sun on water from their shadow map; the cloud sky map toward the sun is used instead.
+Known: the exported test game lost the GPU on 3 of 4 starts, also with no water in the scene. It looks like
+issue 276; it was not compared against the fog branch. Cloud shade on the water's sun glint comes from the cloud
+sky map as seen from the camera, not from the cloud shadow map.
