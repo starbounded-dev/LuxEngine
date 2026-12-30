@@ -646,6 +646,7 @@ namespace Lux {
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/CloudLightCache.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/CloudShadow.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/CloudDenoise.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/CloudReconstruct.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/VolumetricClouds.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/VolumetricCloudComposite.glsl");
 

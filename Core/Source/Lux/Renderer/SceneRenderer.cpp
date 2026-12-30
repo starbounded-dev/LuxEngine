@@ -1319,6 +1319,7 @@ namespace Lux {
 		m_Options.Clouds.DetailDistance = std::clamp(settings.CloudDetailDistance, 100.0f, 200000.0f);
 		m_Options.Clouds.SkyReflections = settings.CloudSkyReflections;
 		m_Options.Clouds.SkyLightShading = settings.CloudSkyLightShading;
+		m_Options.Clouds.Reconstruction = settings.CloudReconstruction;
 		m_Options.EnableOcclusionCulling = settings.EnableOcclusionCulling;
 		m_Options.OcclusionDepthBias = std::clamp(settings.OcclusionDepthBias, 0.0f, 0.1f);
 		m_Options.OcclusionBoundsScale = std::clamp(settings.OcclusionBoundsScale, 1.0f, 2.0f);
@@ -1439,6 +1440,7 @@ namespace Lux {
 		settings.CloudDetailDistance = m_Options.Clouds.DetailDistance;
 		settings.CloudSkyReflections = m_Options.Clouds.SkyReflections;
 		settings.CloudSkyLightShading = m_Options.Clouds.SkyLightShading;
+		settings.CloudReconstruction = m_Options.Clouds.Reconstruction;
 		settings.CloudPathTraceMaxScatters = m_Options.Clouds.PathTraceMaxScatters;
 		settings.EnableOcclusionCulling = m_Options.EnableOcclusionCulling;
 		settings.OcclusionDepthBias = m_Options.OcclusionDepthBias;
@@ -12560,12 +12562,17 @@ namespace Lux {
 		{
 			BindTransparentCloudShadows(nullptr);
 			// The last cloud went away: release its buffers, volumes, targets and pipelines.
+			m_CloudHistoryFrames = 0;
 			m_CloudRenderer = nullptr;
 			m_CloudMarchPass = nullptr;
 			m_CloudCompositePass = nullptr;
 			m_CloudColorImage = nullptr;
 			m_CloudDistanceImage = nullptr;
 			m_CloudCompositeImage = nullptr;
+			m_CloudReconstructPass = nullptr;
+			m_CloudRayImage = nullptr;
+			m_CloudRayDistanceImage = nullptr;
+			m_CloudHistoryImage = nullptr;
 			m_CloudShadowPass = nullptr;
 			m_CloudDenoisePass = nullptr;
 			m_CloudShadowImage = nullptr;
@@ -12763,8 +12770,10 @@ namespace Lux {
 		const Ref<Image2D> depth = m_PreDepthPass->GetDepthOutput();
 		if (!sceneColour || !depth)
 			return;
-		// A third per axis: sharper than a quarter, and the light cache pays for the extra pixels.
-		constexpr uint32_t downscale = 3u;
+		// A third per axis: sharper than a quarter, and the light cache pays for the extra pixels. Rebuilding over
+		// 4 frames shows half resolution and traces a quarter of it each frame (CloudReconstruct.glsl).
+		const bool rebuild = m_Options.Clouds.Reconstruction && m_Options.Clouds.DebugView == CloudDebugView::Off;
+		const uint32_t downscale = rebuild ? 2u : 3u;
 		const uint32_t width = sceneColour->GetWidth();
 		const uint32_t height = sceneColour->GetHeight();
 		const uint32_t lowWidth = (width + downscale - 1u) / downscale;
@@ -12790,6 +12799,19 @@ namespace Lux {
 		ensureImage(m_CloudDistanceImage, "CloudDistance", ImageFormat::RED32F, lowWidth, lowHeight);
 		ensureImage(m_CloudDenoisedImage, "CloudDenoised", ImageFormat::RGBA16F, lowWidth, lowHeight);
 		ensureImage(m_CloudCompositeImage, "CloudComposite", ImageFormat::RGBA16F, width, height);
+		const uint32_t rayWidth = rebuild ? (lowWidth + 1u) / 2u : lowWidth;
+		const uint32_t rayHeight = rebuild ? (lowHeight + 1u) / 2u : lowHeight;
+		if (rebuild)
+		{
+			const bool resized = !m_CloudHistoryImage || m_CloudHistoryImage->GetWidth() != lowWidth || m_CloudHistoryImage->GetHeight() != lowHeight;
+			ensureImage(m_CloudRayImage, "CloudRays", ImageFormat::RGBA16F, rayWidth, rayHeight);
+			ensureImage(m_CloudRayDistanceImage, "CloudRayDistance", ImageFormat::RED32F, rayWidth, rayHeight);
+			ensureImage(m_CloudHistoryImage, "CloudHistory", ImageFormat::RGBA16F, lowWidth, lowHeight);
+			if (resized)
+				m_CloudHistoryFrames = 0;
+		}
+		else
+			m_CloudHistoryFrames = 0;
 
 		if (!m_CloudMarchPass)
 		{
@@ -12854,8 +12876,46 @@ namespace Lux {
 			m_CloudCompositePass->SetInput("u_EnvRadianceTex", GetEnvironmentRadianceMap(m_FrameEnvironment.Environment));
 			m_CloudCompositePass->SetInput("u_CloudSceneColor", sceneColour);
 		}
+		m_CloudMarchPass->SetInput("o_CloudColor", rebuild ? m_CloudRayImage : m_CloudColorImage);
+		m_CloudMarchPass->SetInput("o_CloudDistance", rebuild ? m_CloudRayDistanceImage : m_CloudDistanceImage);
+		if (rebuild)
+		{
+			if (!m_CloudReconstructPass)
+			{
+				auto library = Renderer::GetShaderLibrary();
+				if (!library->GetShaders().contains("CloudReconstruct"))
+					return;
+				ComputePassSpecification spec;
+				spec.DebugName = "CloudReconstruct";
+				spec.Pipeline = PipelineCompute::Create(library->Get("CloudReconstruct"));
+				auto pass = ComputePass::Create(spec);
+				pass->SetInput("Camera", m_UBSCamera);
+				pass->SetInput("r_LinearSampler", Renderer::GetClampSampler());
+				pass->SetInput("u_CloudSceneDepth", depth);
+				pass->SetInput("u_CloudFresh", m_CloudRayImage);
+				pass->SetInput("u_CloudFreshDistance", m_CloudRayDistanceImage);
+				pass->SetInput("u_CloudHistory", m_CloudHistoryImage);
+				pass->SetInput("o_CloudColor", m_CloudColorImage);
+				pass->SetInput("o_CloudDistance", m_CloudDistanceImage);
+				if (!pass->Validate())
+				{
+					LUX_CORE_ERROR_TAG("Renderer", "CloudReconstruct inputs do not match the compute pass");
+					return;
+				}
+				pass->Bake();
+				m_CloudReconstructPass = pass;
+			}
+			else
+				m_CloudReconstructPass->SetInput("u_CloudSceneDepth", depth);
+		}
 
 		const CloudRenderSettings& settings = m_Options.Clouds;
+		// The corner of each 2x2 tile traced this frame: opposite corners first, so two frames already cover well.
+		constexpr uint32_t corners[4] = { 0u, 3u, 1u, 2u };
+		const uint32_t corner = corners[m_CloudHistoryFrames % 4u];
+		const glm::uvec4 phase(corner & 1u, corner >> 1u, m_CloudHistoryFrames > 0u ? 1u : 0u, 0u);
+		if (rebuild)
+			m_CloudHistoryFrames++;
 		const struct
 		{
 			glm::vec4 Steps;
@@ -12866,7 +12926,7 @@ namespace Lux {
 			{ std::max(settings.MinStep, 0.1f), std::max(settings.MaxStep, settings.MinStep), std::max(settings.FarStepScale, 0.0f), static_cast<float>(settings.MaxSteps) },
 			// z: aerial perspective on opaque surfaces, only with environment clouds.
 			{ static_cast<uint32_t>(settings.DebugView), downscale, m_CloudLayer.Enabled && settings.DebugView == CloudDebugView::Off && !VolumetricFogActive() ? 1u : 0u, 0u },
-			{ settings.DebugSlice, settings.SkyLightShading ? 1.0f : 0.0f, m_CloudRenderer->HasLightCache() ? 1.0f : 0.0f, 0.0f },
+			{ settings.DebugSlice, settings.SkyLightShading ? 1.0f : 0.0f, m_CloudRenderer->HasLightCache() ? 1.0f : 0.0f, rebuild ? 1.0f + corner : 0.0f },
 			{ static_cast<float>(std::clamp(settings.Octaves, 1u, 4u)), std::clamp(settings.OctaveContribution, 0.0f, 1.0f),
 				std::clamp(settings.OctaveExtinction, 0.0f, 1.0f), std::clamp(settings.OctaveAnisotropy, 0.0f, 1.0f) }
 		};
@@ -12875,15 +12935,26 @@ namespace Lux {
 		GetOrCreatePassProfile("VolumetricClouds").GPUActive = true;
 		for (const char* stage : { "CloudMarch", "CloudDenoise", "CloudComposite" })
 			GetOrCreatePassProfile(stage).GPUActive = true;
+		if (rebuild)
+			GetOrCreatePassProfile("CloudReconstruct").GPUActive = true;
 		m_CloudsDrawn = settings.DebugView == CloudDebugView::Off;
 		Renderer::Submit([cb = m_CommandBuffer, marchPass = m_CloudMarchPass, compositePass = m_CloudCompositePass,
-			result = m_CloudCompositeImage, sceneColour, march, denoisePass = m_CloudDenoisePass, denoise, width, height, lowWidth, lowHeight]() mutable
+			result = m_CloudCompositeImage, sceneColour, march, denoisePass = m_CloudDenoisePass, denoise, width, height, lowWidth, lowHeight,
+			rayWidth, rayHeight, phase, reconstructPass = rebuild ? m_CloudReconstructPass : nullptr, color = m_CloudColorImage, history = m_CloudHistoryImage]() mutable
 		{
 			Renderer::RT_BeginGPUPerfMarker(cb, "VolumetricClouds");
 			Renderer::RT_BeginGPUPerfMarker(cb, "CloudMarch");
 			marchPass->Prepare();
-			Renderer::RT_DispatchCompute(*cb, *marchPass, glm::uvec3((lowWidth + 7u) / 8u, (lowHeight + 7u) / 8u, 1u), Buffer(&march, sizeof(march)));
+			Renderer::RT_DispatchCompute(*cb, *marchPass, glm::uvec3((rayWidth + 7u) / 8u, (rayHeight + 7u) / 8u, 1u), Buffer(&march, sizeof(march)));
 			Renderer::RT_EndGPUPerfMarker(cb);
+			if (reconstructPass)
+			{
+				Renderer::RT_BeginGPUPerfMarker(cb, "CloudReconstruct");
+				reconstructPass->Prepare();
+				Renderer::RT_DispatchCompute(*cb, *reconstructPass, glm::uvec3((lowWidth + 7u) / 8u, (lowHeight + 7u) / 8u, 1u), Buffer(&phase, sizeof(phase)));
+				Renderer::RT_EndGPUPerfMarker(cb);
+				Renderer::RT_CopyImage(cb, color, history);
+			}
 			Renderer::RT_BeginGPUPerfMarker(cb, "CloudDenoise");
 			denoisePass->Prepare();
 			Renderer::RT_DispatchCompute(*cb, *denoisePass, glm::uvec3((lowWidth + 7u) / 8u, (lowHeight + 7u) / 8u, 1u), Buffer(&denoise, sizeof(denoise)));

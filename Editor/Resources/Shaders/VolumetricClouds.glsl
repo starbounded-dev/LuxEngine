@@ -24,7 +24,8 @@ layout(push_constant) uniform CloudMarchSettings
 {
 	vec4 Steps;    // minimum step, maximum step (metres), extra step per metre of distance, maximum steps
 	uvec4 View;    // debug view (Lux::CloudDebugView), depth downscale, aerial perspective, sky map (CloudSkyMap.glslh): 1 + first row
-	vec4 Debug;    // x: slice 0..1, y: shade the sky light in the sky layers, z: the light cache is filled
+	vec4 Debug;    // x: slice 0..1, y: shade the sky light in the sky layers, z: the light cache is filled,
+	               // w: rebuilding over 4 frames, 1 + the tile corner (x + 2y) traced this frame
 	vec4 Octaves;  // count, contribution, extinction, anisotropy factors
 } u_March;
 
@@ -49,16 +50,35 @@ vec4 MarchCloudLayers(vec3 origin, vec3 direction, float sceneDistance, float ji
 	float transmittance = 1.0;
 	float weightedDistance = 0.0;
 	steps = 0u;
-	const uint count = min(u_CloudLayers.Count.x, 3u);
+	// Nearest first, by where the ray enters each band. The order of the altitudes is not enough: from between two
+	// layers, a ray just below level meets the lower one at once and the upper one again 150 km away.
+	uint order[3];
+	float entries[3];
+	float exits[3];
+	uint count = 0u;
+	for (uint i = 0u; i < min(u_CloudLayers.Count.x, 3u); i++)
+	{
+		const vec4 shape = u_CloudLayers.Layers[i].Shape;
+		float entry, exit;
+		if (!CloudShellInterval(origin, direction, shape.x, shape.x + shape.y, min(sceneDistance, u_CloudLayers.View.z), entry, exit))
+			continue;
+		uint at = count++;
+		for (; at > 0u && entries[at - 1u] > entry; at--)
+		{
+			order[at] = order[at - 1u];
+			entries[at] = entries[at - 1u];
+			exits[at] = exits[at - 1u];
+		}
+		order[at] = i;
+		entries[at] = entry;
+		exits[at] = exit;
+	}
 	for (uint n = 0u; n < count && transmittance > 0.02; n++)
 	{
-		// Seen from above, the highest layer is nearest.
-		const uint i = direction.y >= 0.0 ? n : count - 1u - n;
+		const uint i = order[n];
 		const GPUCloudLayer layer = u_CloudLayers.Layers[i];
-		float entry, exit;
-		if (!CloudShellInterval(origin, direction, layer.Shape.x, layer.Shape.x + layer.Shape.y,
-			min(sceneDistance, u_CloudLayers.View.z), entry, exit))
-			continue;
+		const float entry = entries[n];
+		float exit = exits[n];
 		// Grazing rays cross far more band than they can resolve; the haze covers what is cut.
 		exit = min(exit, entry + layer.Shape.y * 8.0);
 
@@ -174,7 +194,15 @@ void main()
 	// The full-resolution texel at the middle of this pixel's footprint; the composite assumes the same one.
 	const ivec2 depthSize = textureSize(u_CloudSceneDepth, 0);
 	const int downscale = int(u_March.View.y);
-	const ivec2 depthPixel = min(pixel * downscale + downscale / 2, depthSize - 1);
+	// Rebuilding over 4 frames (CloudReconstruct.glsl), this ray stands for one corner of a 2x2 tile of the
+	// half-resolution image.
+	ivec2 gridPixel = pixel;
+	if (u_March.Debug.w > 0.0 && !skyMap)
+	{
+		const int corner = int(u_March.Debug.w) - 1;
+		gridPixel = pixel * 2 + ivec2(corner & 1, corner >> 1);
+	}
+	const ivec2 depthPixel = min(gridPixel * downscale + downscale / 2, depthSize - 1);
 	const vec2 uv = (vec2(depthPixel) + 0.5) / vec2(depthSize);
 	const vec2 ndc = vec2(2.0 * uv.x - 1.0, 1.0 - 2.0 * uv.y);
 	const vec4 nearPoint = u_Camera.InverseProjectionMatrix * vec4(ndc, 1.0, 1.0);
@@ -246,7 +274,7 @@ void main()
 	const vec3 ambient = 0.5 * (ambientAbove + ambientBelow);
 
 	const float maxSteps = max(u_March.Steps.w, 1.0);
-	const float jitter = skyMap ? 0.5 : InterleavedGradientNoise(vec2(pixel));
+	const float jitter = skyMap ? 0.5 : InterleavedGradientNoise(vec2(gridPixel));
 
 	vec3 radiance = vec3(0.0);
 	float transmittance = 1.0;

@@ -32,6 +32,20 @@ float CloudAltitude(vec3 p)
 	return p.y + dot(p.xz, p.xz) / (2.0 * CloudPlanetRadius);
 }
 
+// The two roots of a t^2 + b t + c, lesser first (a > 0, discriminant > 0). Written so that neither subtracts two
+// nearly equal numbers: straight up, a is tiny and the textbook form loses the near root entirely.
+vec2 CloudRoots(float a, float b, float c, float discriminant)
+{
+	const float root = sqrt(discriminant);
+	if (b >= 0.0)
+	{
+		const float sum = -b - root;
+		return vec2(sum / (2.0 * a), 2.0 * c / sum);
+	}
+	const float sum = -b + root;
+	return vec2(2.0 * c / sum, sum / (2.0 * a));
+}
+
 // The first stretch of the ray between two altitudes, clipped to [0, tMax].
 bool CloudShellInterval(vec3 origin, vec3 direction, float low, float high, float tMax, out float entry, out float exit)
 {
@@ -43,16 +57,16 @@ bool CloudShellInterval(vec3 origin, vec3 direction, float low, float high, floa
 	const float highDiscriminant = b * b - 4.0 * a * (altitude - high);
 	if (highDiscriminant <= 0.0)
 		return false;
-	const float highRoot = sqrt(highDiscriminant);
-	entry = max((-b - highRoot) / (2.0 * a), 0.0);
-	exit = min((-b + highRoot) / (2.0 * a), tMax);
+	const vec2 highRoots = CloudRoots(a, b, altitude - high, highDiscriminant);
+	entry = max(highRoots.x, 0.0);
+	exit = min(highRoots.y, tMax);
 
 	const float lowDiscriminant = b * b - 4.0 * a * (altitude - low);
 	if (lowDiscriminant > 0.0)
 	{
-		const float lowRoot = sqrt(lowDiscriminant);
-		const float inside = (-b - lowRoot) / (2.0 * a);
-		const float outside = (-b + lowRoot) / (2.0 * a);
+		const vec2 lowRoots = CloudRoots(a, b, altitude - low, lowDiscriminant);
+		const float inside = lowRoots.x;
+		const float outside = lowRoots.y;
 		if (entry >= inside && entry < outside)
 			entry = outside; // starts below the band
 		else if (inside > entry)
@@ -163,7 +177,14 @@ float SampleCloudLayerDensity(uint layerIndex, vec3 worldPosition, bool detail)
 	const float coarse = smoothstep(0.75 * u_CloudLayers.View.w, u_CloudLayers.View.w, away);
 	float fine = 0.5;
 	if (coarse < 1.0)
-		fine = mix(textureLod(sampler3D(u_CloudNoise, r_RepeatSampler), p / layer.Noise.y, 0.0).r, 0.5, coarse);
+	{
+		// Two flat lookups push the fine noise around, which curls the edges instead of leaving round bumps
+		// (after Red Dead Redemption 2's detail displacement).
+		const float a = textureLod(sampler3D(u_CloudNoise, r_RepeatSampler), vec3(p.xy / (layer.Noise.y * 1.7), 0.19), 0.0).r - 0.5;
+		const float b = textureLod(sampler3D(u_CloudNoise, r_RepeatSampler), vec3(p.xz / (layer.Noise.y * 1.7), 0.71), 0.0).r - 0.5;
+		const vec3 pushed = p + vec3(a, b, a - b) * layer.Noise.y * 0.8;
+		fine = mix(textureLod(sampler3D(u_CloudNoise, r_RepeatSampler), pushed / layer.Noise.y, 0.0).r, 0.5, coarse);
+	}
 	return CloudRemap(density, (1.0 - fine) * layer.Noise.z) * fade;
 }
 
