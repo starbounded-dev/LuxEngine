@@ -37,7 +37,8 @@ CHECKS = ["InputActions", "SaveGame", "FixedStep", "FixedBeforeStep", "FallAndLa
           "Clock", "Transform", "ActiveEnabled", "Find", "Queries", "Components", "Timers", "Application", "GameSettings", "Quitting", "SceneLoading",
           "Physics2DFixed", "Physics2DLanding", "Contacts2D", "Queries2D", "Triggers2D", "Joint2D", "SpriteAnimator", "SpriteAnimatorScript", "UIComponents", "UIEvents", "UIDisabled", "ParticleEmit", "ParticlePlay", "ParticleStop", "ParticleClear", "ParticleGraph", "Joint3D", "Localization",
           "NativeScript", "NegativeScale", "ColliderDisabled", "SwitchedOffBody",
-          "CameraRays", "Duplicate", "WorldTransform", "BodySettings", "Shapes2D", "JointMotor", "GameplaySettings"]
+          "CameraRays", "Duplicate", "WorldTransform", "BodySettings", "Shapes2D", "JointMotor", "GameplaySettings",
+          "WaterSurface", "WaterFloat", "WaterSet"]
 NAMESPACE = "PlayTest"
 SCENE_HANDLE = 7300000000000000001
 PREFAB_HANDLE = 7300000000000000002
@@ -353,6 +354,8 @@ def write_project(project, keep=None, runtime_config="dist", simulation_thread=F
     e.append(entity(next(ids), "Motor2D", (36, 0, 100), body=body2d(1) + "    CircleCollider2DComponent:\n      Radius: 0.5\n"
                     "    Joint2DComponent:\n      JointType: 1\n      ConnectedEntity: 0\n      ConnectedAnchor: [36, 0]\n      MaxMotorForce: 1000\n"))
     e.append(entity(next(ids), "Settings", (0, 1, -112), script="SettingsCheck"))
+    e.append(entity(next(ids), "Water", (100, 0, -120), script="WaterCheck", body="    WaterComponent:\n      Size: [20, 20]\n      WaveHeight: 0\n"))
+    e.append(entity(next(ids), "Floater", (100, 1.5, -120), body=rigid("dynamic") + box((0.5, 0.5, 0.5))))
     e.append(entity(next(ids), "Finisher", (0, 1, 30), script="Finisher"))
     # The instance, as saved before the prefab gained PrefabAdded.
     instance, instance_old, instance_own = next(ids), next(ids), next(ids)

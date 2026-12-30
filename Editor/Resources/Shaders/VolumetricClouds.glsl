@@ -40,6 +40,14 @@ float CloudPhase(float cosSun, float g, float c)
 	return mix(VolumePhaseHG(cosSun, g * c), VolumePhaseHG(cosSun, -0.25 * c), 0.3);
 }
 
+// How much of the sun still reaches an altitude. After it sets the planet is in the way, later for a high cloud than
+// a low one: from height h the horizon lies sqrt(2h / radius) below level. A moon is a directional light above the
+// horizon and lights the clouds as any other.
+float CloudSunAboveHorizon(float sunHeight, float altitude)
+{
+	return smoothstep(-0.06, 0.02, sunHeight + sqrt(2.0 * max(altitude, 0.0) / CloudPlanetRadius));
+}
+
 // Marches the environment layers, lowest first. Returns radiance and transmittance, already hazed into the sky.
 vec4 MarchCloudLayers(vec3 origin, vec3 direction, float sceneDistance, float jitter, vec3 sunDirection,
 	vec3 sunIlluminance, vec3 ambientBelow, vec3 ambientAbove, float cosSun, out float meanDistance, out uint steps)
@@ -77,6 +85,7 @@ vec4 MarchCloudLayers(vec3 origin, vec3 direction, float sceneDistance, float ji
 	{
 		const uint i = order[n];
 		const GPUCloudLayer layer = u_CloudLayers.Layers[i];
+		const vec3 layerSun = sunIlluminance * CloudSunAboveHorizon(sunDirection.y, layer.Shape.x + 0.5 * layer.Shape.y);
 		const float entry = entries[n];
 		float exit = exits[n];
 		// Grazing rays cross far more band than they can resolve; the haze covers what is cut.
@@ -156,7 +165,7 @@ vec4 MarchCloudLayers(vec3 origin, vec3 direction, float sceneDistance, float ji
 			if (u_March.Debug.y > 0.0)
 				skyShade = 0.55 + 0.9 / (1.0 + 0.15 * depths.y);
 			const float stepTransmittance = exp(-extinction * density * ds);
-			const vec3 source = layer.ScatteringAnisotropy.rgb * (sunIlluminance * sunScattering + ambientScale * skyShade * mix(ambientBelow, ambientAbove, height)) / extinction;
+			const vec3 source = layer.ScatteringAnisotropy.rgb * (layerSun * sunScattering + ambientScale * skyShade * mix(ambientBelow, ambientAbove, height)) / extinction;
 			const float absorbed = transmittance * (1.0 - stepTransmittance);
 			radiance += source * absorbed;
 			weightedDistance += t * absorbed;
@@ -363,7 +372,7 @@ void main()
 					c *= u_March.Octaves.w;
 				}
 			}
-			source += scattering * (sunIlluminance * sunScattering + CloudAmbientOcclusion * ambient);
+			source += scattering * (sunIlluminance * CloudSunAboveHorizon(sunDirection.y, origin.y + direction.y * sampleT) * sunScattering + CloudAmbientOcclusion * ambient);
 			radiance += transmittance * source * (1.0 - stepTransmittance) / extinction;
 			const float absorbed = transmittance * (1.0 - stepTransmittance);
 			weightedDistance += sampleT * absorbed;

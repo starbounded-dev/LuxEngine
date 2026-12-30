@@ -37,3 +37,7 @@ of the Red Dead Redemption 2 talk it follows.
 ## Test scenes
 
 `python tests/rendering/make_fog_project.py` writes a small project with one scene per feature.
+
+`python tests/rendering/make_showcase_project.py` writes `bin/LuxShowcase`, a mountain valley that puts the
+clouds, fog, lights and particles together (scenes `Valley`, `Valley_Rainbow`, `Valley_Night`, `Valley_Storm`).
+It downloads about 120 MB of CC0 models and textures from Poly Haven once; the credits are written next to them.
