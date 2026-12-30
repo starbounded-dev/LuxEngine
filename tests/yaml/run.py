@@ -37,6 +37,9 @@ TARGETS = {
     },
 }
 
+sys.path.insert(0, str(ROOT / "scripts"))
+from run_with_msvc import msvc_env  # noqa: E402
+
 
 def run(command, **kwargs):
     return subprocess.run(list(map(str, command)), check=True, **kwargs)
@@ -45,19 +48,6 @@ def run(command, **kwargs):
 def corpus():
     tracked = run(["git", "-C", ROOT, "ls-files"], capture_output=True, text=True).stdout.splitlines()
     return sorted(path for path in tracked if path.endswith(EXTENSIONS) and "/vendor/" not in path)
-
-
-def vcvars():
-    """Path to vcvars64.bat of the newest Visual Studio with the C++ toolset."""
-    vswhere = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Microsoft Visual Studio/Installer/vswhere.exe"
-    if vswhere.exists():
-        install = run([vswhere, "-latest", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
-                       "-property", "installationPath"], capture_output=True, text=True).stdout.strip()
-        if install:
-            return Path(install) / "VC/Auxiliary/Build/vcvars64.bat"
-    for candidate in sorted(Path(r"C:\Program Files\Microsoft Visual Studio").glob("*/*/VC/Auxiliary/Build/vcvars64.bat"), reverse=True):
-        return candidate
-    sys.exit("error: no Visual Studio C++ toolset found")
 
 
 def build(name):
@@ -73,9 +63,9 @@ def build(name):
         if exe.exists() and exe.stat().st_mtime >= newest:
             return exe
         flags = " ".join([*(f'/D{d}' for d in target["defines"]), *(f'/I "{i}"' for i in target["includes"])])
-        command = (f'call "{vcvars()}" >nul 2>nul && cl /nologo /EHsc /O2 /MD /std:c++20 /utf-8 {flags} '
+        command = (f'cl /nologo /EHsc /O2 /MD /std:c++20 /utf-8 {flags} '
                    f'/Fo"{out_dir}\\\\" /Fe"{exe}" ' + " ".join(f'"{source}"' for source in sources))
-        result = subprocess.run(command, shell=True, capture_output=True, text=True)
+        result = subprocess.run(command, shell=True, capture_output=True, text=True, env=msvc_env())
         if result.returncode != 0:
             sys.exit(f"build of {name} failed:\n{result.stdout[-4000:]}")
     else:
