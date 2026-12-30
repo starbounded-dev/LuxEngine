@@ -46,8 +46,11 @@ These keep the normal picture and replace one part of it with rays: **Ray-Traced
 ## Baked lighting (lightmaps)
 
 1. Place the objects that never move. The bake covers the static meshes of the scene.
-2. Press **Bake Lightmaps** and wait for the progress bar.
-3. Press **Preview Baked Lighting**. It turns the path tracer off and applies the lightmap.
+2. Pick a **Bake Quality**: Preview, Medium (the default), High or Very High. Higher bakes sharper lighting with less noise and takes longer.
+3. Press **Bake Lightmaps** and wait for the progress bar.
+4. Press **Preview Baked Lighting**. It turns the path tracer off and applies the lightmap.
+
+Normal maps shade the baked light by where most of it comes from. Lightmaps baked before this have no direction: bake again to get it.
 
 The editor reloads the saved lightmap when you reopen the scene. Use **Preview Baked Lighting** for a stable view with no live path tracing. Switch **Enable Path Tracer** back on to check reflections and changes to lighting. Leave **Use Lightmaps** on with **Fast Path Tracing** to reuse diffuse bounce lighting where the live estimate agrees with the bake. Direct lights and reflections still update. Moving geometry temporarily disables the shortcut. Full path tracing ignores the bake.
 

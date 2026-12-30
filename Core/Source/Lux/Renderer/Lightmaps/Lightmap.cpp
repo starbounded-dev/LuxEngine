@@ -14,7 +14,7 @@ namespace Lux {
 	namespace {
 
 		constexpr char k_Magic[4] = { 'L', 'X', 'L', 'M' };
-		constexpr uint32_t k_Version = 1;
+		constexpr uint32_t k_Version = 2; // 1: the fourth channel was 1.0, not a light direction
 		constexpr size_t k_EntryBatchSize = 256;
 
 		struct FileHeader
@@ -33,6 +33,20 @@ namespace Lux {
 			float Rect[4];
 		};
 
+	}
+
+	uint16_t LightmapData::EncodeDirection(const glm::vec3& direction)
+	{
+		const float length = glm::length(direction);
+		const uint32_t strength = static_cast<uint32_t>(std::min(length, 1.0f) * 15.0f + 0.5f);
+		if (strength == 0)
+			return 0;
+		const glm::vec3 n = direction / (std::abs(direction.x) + std::abs(direction.y) + std::abs(direction.z));
+		glm::vec2 e(n.x, n.y);
+		if (n.z < 0.0f)
+			e = glm::vec2((1.0f - std::abs(n.y)) * (n.x >= 0.0f ? 1.0f : -1.0f), (1.0f - std::abs(n.x)) * (n.y >= 0.0f ? 1.0f : -1.0f));
+		const glm::uvec2 q(glm::clamp(e * 0.5f + 0.5f, 0.0f, 1.0f) * 63.0f + 0.5f);
+		return static_cast<uint16_t>((strength << 12) | (q.x << 6) | q.y);
 	}
 
 	std::vector<uint32_t> LightmapData::PackedForGPU() const
@@ -92,7 +106,7 @@ namespace Lux {
 
 		FileHeader header = {};
 		file.read(reinterpret_cast<char*>(&header), sizeof(header));
-		if (!file || std::memcmp(header.Magic, k_Magic, 4) != 0 || header.Version != k_Version || header.Width == 0 || header.Height == 0
+		if (!file || std::memcmp(header.Magic, k_Magic, 4) != 0 || (header.Version != 1 && header.Version != k_Version) || header.Width == 0 || header.Height == 0
 			|| header.Width > 8192 || header.Height > 8192 || header.EntryCount > 1000000)
 			return nullptr;
 
@@ -116,6 +130,11 @@ namespace Lux {
 		file.read(reinterpret_cast<char*>(result->Texels.data()), static_cast<std::streamsize>(result->Texels.size() * sizeof(uint16_t)));
 		if (!file)
 			return nullptr;
+		if (header.Version == 1)
+		{
+			for (size_t i = 3; i < result->Texels.size(); i += 4)
+				result->Texels[i] = 0; // no direction
+		}
 		return result;
 	}
 

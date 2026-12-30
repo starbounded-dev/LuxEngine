@@ -98,5 +98,6 @@ void main()
 	gbuffer.Specular = 0.5;
 	gbuffer.MaterialID = 0xffffffffu;
 	gbuffer.ObjectID = 0u;
+	gbuffer.Baked = false;
 	EncodeGBuffer(gbuffer, o_GBufferBaseColor, o_GBufferViewNormal, o_GBufferMetalRoughAO, o_GBufferMaterialObjectID);
 }

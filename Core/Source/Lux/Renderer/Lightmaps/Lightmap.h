@@ -14,8 +14,8 @@
 
 namespace Lux {
 
-	// A baked lightmap atlas for one scene: the mean incident radiance (irradiance / pi) per texel as
-	// RGBA16F, and where each lit submesh instance sits in it. The renderer adds
+	// A baked lightmap atlas for one scene: per texel the mean incident radiance (irradiance / pi) as RGB16F
+	// and, in the fourth 16 bits, where that light mostly comes from (EncodeDirection), and where each lit submesh instance sits in it. The renderer adds
 	// albedo * (1 - metalness) * radiance as indirect diffuse (GBuffer_Static.glsl).
 	//
 	// Stored as a sidecar file `<project assets>/Lightmaps/<scene name>.lxlm` found by convention (no asset type);
@@ -34,6 +34,10 @@ namespace Lux {
 		uint32_t Height = 0;
 		std::vector<uint16_t> Texels; // RGBA16F, Width * Height * 4
 		std::vector<Entry> Entries;
+
+		// World-space mean light direction (length 0..1: how directional) in 16 bits: 4 of length, then 6 + 6 octahedral.
+		// Zero means none. Decoded by DecodeLightmapDirection in GBufferStaticFragment.glslh.
+		static uint16_t EncodeDirection(const glm::vec3& direction);
 
 		// The atlas as the renderer reads it: one uvec2 per texel, (r | g << 16, b | a << 16).
 		std::vector<uint32_t> PackedForGPU() const;
