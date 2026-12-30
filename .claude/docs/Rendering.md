@@ -276,12 +276,12 @@ jump flood → auto exposure → bloom → composite → SMAA → DOF. Aerial pe
 
 **Volumetric clouds** (`Renderer/Clouds/`, `docs/VOLUMETRIC_CLOUDS_PLAN.md`): `SceneRenderer` owns a `CloudRenderer`
 only while the frame has a placed cloud or an enabled environment layer; with neither there is no pass and no memory.
-Placed clouds are ellipsoid unions baked into a 64³-per-cloud shape atlas (`CloudShapeBake.glsl`, rebuilt only when
+Placed clouds start as ellipsoids, blended, noise-warped and covered in billows as they are baked into a 64³-per-cloud shape atlas (`CloudShapeBake.glsl`, rebuilt only when
 the shape changes) and eroded by a tiling 64³ noise volume (`CloudDensity.glslh`). The environment layers are up to
 three procedural bands over a curved ground (`CloudLayer.glslh`), lit by a short march toward the sun and hazed into
 the sky by distance. The layers break up the tiling noise without changing the clouds' shape: two weather
-patterns for coverage, a gentle shift by the coarse one (the fine one distorts outlines), and kilometre-wide regions
-that read the shape noise turned, seeded per layer. Two quality settings bound the work by horizontal
+patterns for coverage, a gentle shift by the coarse one (the fine one distorts outlines), and a triangle grid
+whose corners read the shape noise at random shifts, seeded per layer. Two quality settings bound the work by horizontal
 distance from the camera: the draw distance fades clouds out, and past the detail distance the fine noise is replaced by
 its mean and the sun march takes three samples instead of five. `VolumeMaterial.glslh` holds the medium. Passes: light volume (optical depth to the sun, per
 cloud), "Cloud Shadows" (ground mask read by deferred lighting, transparent surfaces look it up per
