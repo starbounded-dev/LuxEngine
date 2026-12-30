@@ -31,6 +31,7 @@ void main()
 #include <CloudSkyMap.glslh>
 #include <VolumetricFog.glslh>
 #include <FogSkyOcclusion.glslh>
+#include <FogReflection.glslh>
 
 layout(location = 0) in vec2 v_TexCoord;
 layout(location = 1) in vec2 v_ClipPosition;
@@ -304,6 +305,17 @@ void main()
 		const vec2 brdf = SampleLinearLOD(u_BRDFLUTTexture, vec2(m_Params.NdotV, roughness), 0.0).rg;
 		iblLighting += cloudWeight * LuxSpecularIBLReflectance(F0, roughness, m_Params.NdotV, brdf)
 			* LuxSpecularOcclusion(m_Params.NdotV, ambientOcclusion, roughness) * (cloud.rgb - clearSky * (1.0 - cloud.a));
+	}
+	// Fog in the sky's reflection: swap the sky along Lr, clouds included, for the same sky seen through the fog.
+	if (u_Fog.Medium.x > 0.0)
+	{
+		const float roughness = max(m_Params.Roughness, 0.045);
+		vec3 sky = LuxSampleSpecularEnvironment(u_EnvRadianceTex, Lr, roughness, u_Scene.EnvironmentMapRotation) * u_Scene.EnvironmentMapIntensity;
+		sky = mix(sky, sky * cloud.a + cloud.rgb, cloudWeight);
+		const vec2 brdf = SampleLinearLOD(u_BRDFLUTTexture, vec2(m_Params.NdotV, roughness), 0.0).rg;
+		iblLighting += LuxSpecularIBLReflectance(F0, roughness, m_Params.NdotV, brdf)
+			* LuxSpecularOcclusion(m_Params.NdotV, ambientOcclusion, roughness)
+			* (FogReflectedSky(sky, worldPosition, Lr, roughness, u_EnvRadianceTex, r_LinearSampler) - sky);
 	}
 	// Ambient light arriving at the back face, from the irradiance about -N.
 	if (diffuseTransmission > 0.0)

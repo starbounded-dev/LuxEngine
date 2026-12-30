@@ -1,0 +1,23 @@
+#ifndef LUX_FOG_REFLECTION_GLSLH
+#define LUX_FOG_REFLECTION_GLSLH
+
+// Height fog between a reflecting surface and the sky it mirrors: what the fog volumes and the far march do for the
+// view ray, in closed form for a reflected one. Include after VolumetricFog.glslh. Deferred lighting and SSR must
+// both use it, or a screen-space hit would replace something that was never there.
+vec3 FogReflectedSky(vec3 sky, vec3 origin, vec3 direction, float roughness, textureCube environment, sampler linearSampler)
+{
+	if (u_Fog.Medium.x <= 0.0)
+		return sky;
+	const float k = u_Fog.Medium.z * direction.y;
+	const float depth = FogHeightDensity(origin.y) * (abs(k) < 1e-4 ? u_Fog.FarRange.x : (1.0 - exp(clamp(-k * u_Fog.FarRange.x, -80.0, 40.0))) / k);
+	// The roughest mip of the sky stands for the light arriving at the fog.
+	const vec3 ambient = textureLod(samplerCube(environment, linearSampler), vec3(0.0, 1.0, 0.0), 16.0).rgb
+		* u_Scene.EnvironmentMapIntensity * u_Fog.Phase.z;
+	vec3 light = ambient;
+	if (u_Scene.DirectionalLights.Multiplier > 0.0)
+		light += u_Scene.DirectionalLights.Radiance * u_Scene.DirectionalLights.Multiplier * u_Fog.Phase.w
+			* FogPhase(dot(direction, u_Scene.DirectionalLights.Direction), u_Fog.Albedo.w * (1.0 - roughness), u_Fog.Medium.x); // a rough lobe averages the glare around the sun
+	return mix(u_Fog.Albedo.rgb * light + u_Fog.Emissive.rgb, sky, exp(-depth));
+}
+
+#endif

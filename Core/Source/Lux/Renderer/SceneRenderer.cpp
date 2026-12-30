@@ -2861,6 +2861,7 @@ namespace Lux {
 			m_SSRPass->SetInput("u_BRDFLUTTexture", Renderer::GetBRDFLutTexture());
 			m_SSRPass->SetInput("SceneData", m_UBSScene);
 			m_SSRPass->SetInput("Camera", m_UBSCamera);
+			m_SSRPass->SetInput("VolumetricFogData", m_UBSVolumetricFog);
 			m_SSRPass->SetInput("ScreenData", m_UBSScreenData);
 			m_SSRPass->SetInput("r_DefaultSampler", Renderer::GetDefaultSampler());
 			m_SSRPass->SetInput("r_PointSampler", Renderer::GetPointSampler());

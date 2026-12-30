@@ -16,6 +16,8 @@
 #include <PBR.glslh>
 #include <ReflectionProbes.glslh>
 #include <CloudSkyMap.glslh>
+#include <VolumetricFog.glslh>
+#include <FogReflection.glslh>
 
 // Screen-space reflections replace part of the sky's (environment map's) specular light; they are not added on
 // top of the lit image. Where the ray finds a hit, the output is the difference between the light that hit
@@ -412,6 +414,7 @@ void main()
 	// Deferred lighting put the clouded sky there, so that is what a hit replaces.
 	const vec4 cloud = CloudSkyLookup(r_LinearSampler, reflectionWorld);
 	environment = mix(environment, environment * cloud.a + cloud.rgb, CloudSkyRoughnessWeight(roughness));
+	environment = FogReflectedSky(environment, (u_Camera.InverseViewMatrix * vec4(positionVS.xyz, 1.0)).xyz, reflectionWorld, roughness, u_EnvRadianceTex, r_LinearSampler);
 	// Deferred lighting's probe blend (ReflectionProbeLighting.glslh), specular only.
 	if (u_ProbeHeader.x > 0u)
 	{
