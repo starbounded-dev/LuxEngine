@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2025-2026 starbounded-dev
+
+// Where a generated world has caves: level passages running into steep hillsides. Only their paths are
+// chosen here; the terrain grows the rock around them.
+#include "lpch.h"
+#include "WorldMap.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace Lux {
+
+	void BuildWorldCaves(WorldMap& map)
+	{
+		map.Caves.clear();
+		if (map.Resolution < 257)
+			return;
+		const float spacing = map.Size / float(map.Resolution - 1);
+		auto height = [&](glm::vec2 p)
+		{
+			const uint32_t x = (uint32_t)std::clamp(p.x / spacing + 0.5f, 0.0f, float(map.Resolution - 1));
+			const uint32_t z = (uint32_t)std::clamp(p.y / spacing + 0.5f, 0.0f, float(map.Resolution - 1));
+			return map.Heights[(size_t)z * map.Resolution + x];
+		};
+
+		// Steep, dry, low hillsides, the ones nearest a road first: someone has to find them.
+		struct Spot { float Away; glm::vec2 Mouth, Into; };
+		std::vector<Spot> spots;
+		for (float z = 400.0f; z < map.Size - 400.0f; z += 6.0f * spacing)
+		{
+			for (float x = 400.0f; x < map.Size - 400.0f; x += 6.0f * spacing)
+			{
+				const glm::vec2 mouth(x, z);
+				const float ground = height(mouth);
+				const size_t i = (size_t)(z / spacing + 0.5f) * map.Resolution + (size_t)(x / spacing + 0.5f);
+				if (ground > 1400.0f || map.Water[i] > ground)
+					continue;
+				const glm::vec2 uphill(height(mouth + glm::vec2(12.0f, 0.0f)) - height(mouth - glm::vec2(12.0f, 0.0f)),
+					height(mouth + glm::vec2(0.0f, 12.0f)) - height(mouth - glm::vec2(0.0f, 12.0f)));
+				if (glm::length(uphill) < 14.0f)
+					continue;
+				const glm::vec2 into = glm::normalize(uphill);
+				// Rock over the passage a little way in, and open ground in front of the mouth.
+				if (height(mouth + into * 10.0f) < ground + 7.0f || height(mouth + into * 25.0f) < ground + 14.0f || height(mouth + into * 70.0f) < ground + 14.0f || height(mouth - into * 15.0f) > ground + 2.0f || height(mouth - into * 15.0f) < ground - 5.0f)
+					continue;
+				float away = 1.0e9f;
+				for (const WorldRoad& road : map.Roads)
+				{
+					for (size_t k = 0; k < road.Points.size(); k += 8)
+						away = std::min(away, glm::distance(mouth, glm::vec2(road.Points[k].x, road.Points[k].z)));
+				}
+				if (away > 40.0f)
+					spots.push_back({ away, mouth, into });
+			}
+		}
+		std::stable_sort(spots.begin(), spots.end(), [](const Spot& a, const Spot& b) { return a.Away < b.Away; });
+
+		for (const Spot& spot : spots)
+		{
+			if (map.Caves.size() == WorldMap::MaxCaves)
+				break;
+			if (std::any_of(map.Caves.begin(), map.Caves.end(), [&](const WorldCave& cave)
+				{ return glm::distance(spot.Mouth, glm::vec2(cave.Points.front().x, cave.Points.front().z)) < 700.0f; }))
+				continue;
+			// Wind a little, and stop before the passage would break out of the hill.
+			WorldCave cave;
+			const float floor = height(spot.Mouth) - 0.5f;
+			const glm::vec2 side(-spot.Into.y, spot.Into.x);
+			const float phase = std::fmod(spot.Mouth.x + spot.Mouth.y, 6.2831853f);
+			for (float along = 0.0f; along <= 90.0f; along += 3.0f)
+			{
+				const glm::vec2 p = spot.Mouth + spot.Into * along + side * (std::sin(along * 0.06f + phase) - std::sin(phase)) * 9.0f * std::min(along / 30.0f, 1.0f);
+				if (along > 30.0f && height(p) < floor + 14.0f)
+					break;
+				cave.Points.push_back({ p.x, floor, p.y });
+			}
+			map.Caves.push_back(std::move(cave));
+		}
+	}
+
+}

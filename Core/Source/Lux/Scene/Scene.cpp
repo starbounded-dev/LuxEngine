@@ -3775,9 +3775,9 @@ namespace Lux {
 			}
 			// Roads draw with their own materials, not the ground's.
 			inputs.ComponentMaterialTable = nullptr;
-			for (size_t road = 0; road < terrain->GetRoadMeshes().size(); road++)
+			for (size_t road = 0; road < terrain->GetFeatureMeshes().size(); road++)
 			{
-				inputs.StaticMeshHandle = terrain->GetRoadMeshes()[road];
+				inputs.StaticMeshHandle = terrain->GetFeatureMeshes()[road];
 				renderScene->SyncStaticMesh((uint64_t)id ^ (0xA24BAED4963EE407ull * (road + 1)), inputs);
 			}
 			// shortcut: plants follow the scene's camera, so the editor's free camera sees them only near it.

@@ -24,6 +24,13 @@ namespace Lux {
 		float Width = 6.0f; // highways are wider
 	};
 
+	// A level passage into a hillside: its floor's centre line, from the mouth inwards.
+	struct WorldCave
+	{
+		std::vector<glm::vec3> Points;
+		static constexpr float HalfWidth = 5.0f, Height = 7.0f;
+	};
+
 	// The coarse map of a whole generated world. Row-major, Resolution samples per side.
 	struct WorldMap
 	{
@@ -39,11 +46,17 @@ namespace Lux {
 		std::vector<WorldRoad> Roads;
 		std::vector<uint8_t> RoadAt;      // 1 on and right beside a road
 
+		std::vector<WorldCave> Caves;
+
+		static constexpr uint32_t MaxCaves = 6;
 		static constexpr uint32_t MaxLakes = 8; // the renderer's limit of water bodies
 	};
 
 	// Lays roads between level places and shapes the ground under them. GenerateWorldMap calls it.
 	void BuildWorldRoads(WorldMap& map);
+
+	// Chooses hillsides with caves. GenerateWorldMap calls it.
+	void BuildWorldCaves(WorldMap& map);
 
 	// The same arguments give the same map on the same build. Resolution is at least 3.
 	WorldMap GenerateWorldMap(uint32_t seed, uint32_t resolution = 1281, float size = 10000.0f, uint32_t erosionSteps = 30);

@@ -15,6 +15,9 @@
 
 namespace Lux {
 
+	struct Vertex;
+	struct Index;
+
 	class StreamReader;
 	class StreamWriter;
 	struct WorldMap;
@@ -131,16 +134,25 @@ namespace Lux {
 		void UpdateRenderData();
 		void ReleaseRenderData();
 		const std::vector<AssetHandle>& GetChunkMeshes() const { return m_ChunkMeshes; }
-		const std::vector<AssetHandle>& GetRoadMeshes() const { return m_RoadMeshes; }
+		const std::vector<AssetHandle>& GetFeatureMeshes() const { return m_FeatureMeshes; }
 		const Ref<MaterialTable>& GetMaterialTable() const { return m_MaterialTable; }
 
 	private:
 		size_t Index(int32_t x, int32_t z) const;
 		void BuildPlantMeshes();
 		void BuildRoadMeshes();
+		void BuildCaveMeshes();
+		// Adds a plain one-colour memory mesh to the feature meshes.
+		void AddFeatureMesh(const std::vector<Vertex>& vertices, const std::vector<Lux::Index>& indices, const glm::vec3& colour);
 		void PlacePlants(const glm::vec3& camera);
 		bool IsUnderWater(float x, float z, float height) const;
 		bool IsRoad(float x, float z) const;
+		// The floor of the cave passage under or over this point.
+	public:
+		bool GetCaveFloor(float x, float z, float& outFloor, float margin = 0.0f) const;
+		// Is the ground here inside a cave passage, so it must be left open?
+		bool IsHole(float x, float z) const;
+	private:
 		void MarkRect(const TerrainRect& rect, bool heights, bool weights);
 		void BuildChunk(uint32_t chunkX, uint32_t chunkZ);
 
@@ -167,7 +179,8 @@ namespace Lux {
 		uint32_t m_RoadSide = 0;
 		std::vector<std::vector<glm::vec3>> m_Roads; // local centre lines
 		std::vector<float> m_RoadWidths;
-		std::vector<AssetHandle> m_RoadMeshes, m_RoadAssets; // memory only
+		std::vector<std::vector<glm::vec3>> m_Caves; // local floor lines
+		std::vector<AssetHandle> m_FeatureMeshes, m_FeatureAssets; // roads and caves, memory only
 		std::vector<PlantInstance> m_Plants;
 		glm::vec3 m_PlantCentre{ 1.0e9f };
 

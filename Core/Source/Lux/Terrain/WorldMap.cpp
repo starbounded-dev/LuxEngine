@@ -363,6 +363,7 @@ namespace Lux {
 		}
 		FindLakes(map, spacing);
 		BuildWorldRoads(map);
+		BuildWorldCaves(map);
 		return map;
 	}
 

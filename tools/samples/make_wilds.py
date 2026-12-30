@@ -26,7 +26,7 @@ def main():
         lux.entity(canvas, "HUD", children=(info, help_text), body=lux.canvas()),
         lux.entity(info, "InfoText", parent=canvas, body=lux.ui_text("", 32, (1, 1, 1, 0.9), (0, 1), (1, 1), (32, -72), (-32, -24), 0, 1)),
         lux.entity(help_text, "HelpText", parent=canvas, body=lux.ui_text(
-            "WASD move   Shift drive   Arrows look   M map   N new world", 28, (1, 1, 1, 0.75), (0, 0), (1, 0), (0, 24), (0, 72), 1, 1)),
+            "WASD move   Shift drive   Arrows look   M map   C caves   N new world", 28, (1, 1, 1, 0.75), (0, 0), (1, 0), (0, 24), (0, 72), 1, 1)),
     ]
     scene = project.scene("World", entities)
     project.script_project(["Explorer.cs"])

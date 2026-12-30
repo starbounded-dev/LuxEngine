@@ -918,6 +918,29 @@ namespace Lux {
 		return true;
 	}
 
+	// The mouth of the seed's cave `index` and the way in, and the floor of any cave at a point.
+	static Coral::Bool32 TerrainComponent_GetCave(uint64_t, uint32_t seed, uint32_t index, glm::vec3* mouth, glm::vec3* direction)
+	{
+		const WorldMap& map = GeneratedWorld(seed);
+		if (index >= map.Caves.size() || map.Caves[index].Points.size() < 2)
+			return false;
+		const std::vector<glm::vec3>& line = map.Caves[index].Points;
+		*mouth = line[0] - glm::vec3(map.Size * 0.5f, 0.0f, map.Size * 0.5f);
+		*direction = glm::normalize(line[1] - line[0]);
+		return true;
+	}
+
+	static Coral::Bool32 TerrainComponent_GetCaveFloor(uint64_t entityID, float x, float z, float* floor)
+	{
+		Entity entity = GetEntity(entityID);
+		Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(entity.GetComponent<TerrainComponent>().Terrain);
+		const glm::vec3 origin = entity.GetComponent<TransformComponent>().Translation;
+		if (!terrain || !terrain->GetCaveFloor(x - origin.x, z - origin.z, *floor))
+			return false;
+		*floor += origin.y;
+		return true;
+	}
+
 	static void TerrainComponent_Generate(uint64_t entityID, uint32_t seed, uint32_t resolution, float size, float heightScale, float terrace)
 	{
 		const WorldMap& map = GeneratedWorld(seed);
@@ -1811,6 +1834,8 @@ namespace Lux {
 		LUX_ADD_ENTITY_CALL(TerrainComponent_SetLayer);
 		LUX_ADD_ENTITY_CALL(TerrainComponent_GetLake);
 		LUX_ADD_ENTITY_CALL(TerrainComponent_GetRoadPoint);
+		LUX_ADD_ENTITY_CALL(TerrainComponent_GetCave);
+		LUX_ADD_ENTITY_CALL(TerrainComponent_GetCaveFloor);
 
 		LUX_ADD_ENTITY_CALL(TagComponent_GetTag);
 		LUX_ADD_ENTITY_CALL(TagComponent_SetTag);

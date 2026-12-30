@@ -461,14 +461,44 @@ namespace Lux {
 				line.push_back({ point.x - half, point.y * heightScale, point.z - half });
 			m_RoadWidths.push_back(road.Width);
 		}
-		// Old road meshes belong to the old world.
-		for (AssetHandle handle : m_RoadAssets)
+		m_Caves.clear();
+		for (const WorldCave& cave : map.Caves)
+		{
+			if (!realWater)
+				break;
+			std::vector<glm::vec3>& line = m_Caves.emplace_back();
+			for (const glm::vec3& point : cave.Points)
+				line.push_back(point - glm::vec3(0.5f * m_Size, 0.0f, 0.5f * m_Size));
+
+			// Cut the hillside down to the floor where it would cross the passage, and a step in front of the
+			// mouth. Higher ground stays, to roof it.
+			std::vector<glm::vec3> cut = line;
+			cut.push_back(line[0] - glm::normalize(line[1] - line[0]) * 4.0f);
+			const float half = 0.5f * m_Size, reach = WorldCave::HalfWidth + 1.0f;
+			for (const glm::vec3& point : cut)
+			{
+				const int32_t cx = (int32_t)((point.x + half) / GetSpacing()), cz = (int32_t)((point.z + half) / GetSpacing());
+				for (int32_t z = cz - 2; z <= cz + 3; z++)
+				{
+					for (int32_t x = cx - 2; x <= cx + 3; x++)
+					{
+						const float height = GetSampleHeight(x, z);
+						if (std::hypot(x * GetSpacing() - half - point.x, z * GetSpacing() - half - point.z) < reach
+							&& x >= 0 && z >= 0 && x < (int32_t)m_Resolution && z < (int32_t)m_Resolution
+							&& height > point.y - 0.1f && height < point.y + WorldCave::Height + 1.0f)
+							m_Heights[Index(x, z)] = EncodeHeight(point.y - 0.1f, m_MaxHeight);
+					}
+				}
+			}
+		}
+		// Old road and cave meshes belong to the old world.
+		for (AssetHandle handle : m_FeatureAssets)
 		{
 			if (Project::GetActive())
 				Project::GetAssetManager()->RemoveAsset(handle);
 		}
-		m_RoadAssets.clear();
-		m_RoadMeshes.clear();
+		m_FeatureAssets.clear();
+		m_FeatureMeshes.clear();
 		m_LayersDirty = true;
 		MarkRect(GetFullRect(), true, true);
 	}

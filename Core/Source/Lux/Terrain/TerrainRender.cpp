@@ -29,7 +29,7 @@ namespace Lux {
 		std::vector<AssetHandle> owned = m_ChunkMeshes;
 		owned.insert(owned.end(), m_ChunkMeshSources.begin(), m_ChunkMeshSources.end());
 		owned.insert(owned.end(), m_PlantAssets.begin(), m_PlantAssets.end());
-		owned.insert(owned.end(), m_RoadAssets.begin(), m_RoadAssets.end());
+		owned.insert(owned.end(), m_FeatureAssets.begin(), m_FeatureAssets.end());
 		if (m_Material)
 			owned.push_back(m_Material->Handle);
 		if (m_WeightTexture)
@@ -52,10 +52,10 @@ namespace Lux {
 		for (AssetHandle handle : m_PlantAssets)
 			RemoveMemoryAsset(handle);
 		m_PlantAssets.clear();
-		for (AssetHandle handle : m_RoadAssets)
+		for (AssetHandle handle : m_FeatureAssets)
 			RemoveMemoryAsset(handle);
-		m_RoadAssets.clear();
-		m_RoadMeshes.clear();
+		m_FeatureAssets.clear();
+		m_FeatureMeshes.clear();
 		m_PlantMeshes.clear();
 		m_ChunkMeshes.clear();
 		m_ChunkMeshSources.clear();
@@ -120,8 +120,11 @@ namespace Lux {
 			m_LayersDirty = false;
 		}
 
-		if (m_HasPlants && m_RoadMeshes.empty())
+		if (m_HasPlants && m_FeatureMeshes.empty())
+		{
 			BuildRoadMeshes();
+			BuildCaveMeshes();
+		}
 
 		const uint32_t chunks = GetChunksPerSide();
 		if (m_ChunkMeshes.empty())
@@ -178,8 +181,12 @@ namespace Lux {
 				const uint32_t v10 = v00 + 1;
 				const uint32_t v01 = v00 + side;
 				const uint32_t v11 = v01 + 1;
-				indices.push_back({ v00, v01, v11 });
-				indices.push_back({ v00, v11, v10 });
+				// A triangle that climbs from a cave's floor to the hill above it is left out.
+				auto open = [&](uint32_t v) { return IsHole(vertices[v].Position.x, vertices[v].Position.z); };
+				if (!open(v00) && !open(v01) && !open(v11))
+					indices.push_back({ v00, v01, v11 });
+				if (!open(v00) && !open(v11) && !open(v10))
+					indices.push_back({ v00, v11, v10 });
 			}
 		}
 

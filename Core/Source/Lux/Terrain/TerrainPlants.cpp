@@ -5,6 +5,7 @@
 // around the camera. Placement depends only on the seed and the position, so a plant never moves.
 #include "lpch.h"
 #include "Terrain.h"
+#include "WorldMap.h"
 
 #include "Lux/Asset/AssetManager.h"
 #include "Lux/Renderer/MaterialAsset.h"
@@ -222,7 +223,8 @@ namespace Lux {
 					const float x = (cx + Next(random)) * ring.Cell, z = (cz + Next(random)) * ring.Cell;
 					const float distance = glm::length(glm::vec2(x - camera.x, z - camera.z));
 					float height = 0.0f;
-					if (distance > ring.Radius || std::abs(x) > half - 8.0f || std::abs(z) > half - 8.0f || !GetHeight(x, z, height) || IsUnderWater(x, z, height) || IsRoad(x, z))
+					float floor = 0.0f;
+					if (distance > ring.Radius || std::abs(x) > half - 8.0f || std::abs(z) > half - 8.0f || !GetHeight(x, z, height) || IsUnderWater(x, z, height) || IsRoad(x, z) || IsHole(x, z) || GetCaveFloor(x, z, floor, 8.0f))
 						continue;
 					const float up = GetSampleNormal((int32_t)((x + half) / GetSpacing()), (int32_t)((z + half) / GetSpacing())).y;
 					// The low bits of the cell give each plant a name that stays while the camera moves.
@@ -310,18 +312,7 @@ namespace Lux {
 			}
 			if (indices.empty())
 				return;
-			auto material = Ref<MaterialAsset>::Create(false);
-			material->SetAlbedoColor(colour);
-			material->SetRoughness(0.9f);
-			material->SetMetalness(0.0f);
-			AssetManager::AddMemoryOnlyAsset(material);
-			auto source = Ref<MeshSource>::Create(vertices, indices, glm::mat4(1.0f), false);
-			source->GetMaterials().push_back(material->Handle);
-			AssetManager::AddMemoryOnlyAsset(source);
-			auto mesh = Ref<StaticMesh>::Create(source->Handle, false);
-			AssetManager::AddMemoryOnlyAsset(mesh);
-			m_RoadMeshes.push_back(mesh->Handle);
-			m_RoadAssets.insert(m_RoadAssets.end(), { material->Handle, source->Handle, mesh->Handle });
+			AddFeatureMesh(vertices, indices, colour);
 		};
 		for (size_t i = 0; i < m_Roads.size(); i++)
 		{
@@ -329,6 +320,141 @@ namespace Lux {
 			ribbon(m_Roads[i], m_RoadWidths[i], 0.45f, highway ? glm::vec3(0.16f, 0.16f, 0.17f) : glm::vec3(0.45f, 0.34f, 0.22f));
 			if (highway)
 				ribbon(m_Roads[i], 0.35f, 0.5f, { 0.85f, 0.65f, 0.1f });
+		}
+	}
+
+	void Terrain::AddFeatureMesh(const std::vector<Vertex>& vertices, const std::vector<Lux::Index>& indices, const glm::vec3& colour)
+	{
+		auto material = Ref<MaterialAsset>::Create(false);
+		material->SetAlbedoColor(colour);
+		material->SetRoughness(0.9f);
+		material->SetMetalness(0.0f);
+		AssetManager::AddMemoryOnlyAsset(material);
+		auto source = Ref<MeshSource>::Create(vertices, indices, glm::mat4(1.0f), false);
+		source->GetMaterials().push_back(material->Handle);
+		AssetManager::AddMemoryOnlyAsset(source);
+		auto mesh = Ref<StaticMesh>::Create(source->Handle, false);
+		AssetManager::AddMemoryOnlyAsset(mesh);
+		m_FeatureMeshes.push_back(mesh->Handle);
+		m_FeatureAssets.insert(m_FeatureAssets.end(), { material->Handle, source->Handle, mesh->Handle });
+	}
+
+	bool Terrain::GetCaveFloor(float x, float z, float& outFloor, float margin) const
+	{
+		for (const std::vector<glm::vec3>& line : m_Caves)
+		{
+			// Nothing lies behind the mouth.
+			if (line.size() < 2 || (x - line[0].x) * (line[1].x - line[0].x) + (z - line[0].z) * (line[1].z - line[0].z) < 0.0f)
+				continue;
+			for (const glm::vec3& point : line)
+			{
+				if (std::hypot(x - point.x, z - point.z) < WorldCave::HalfWidth + margin)
+				{
+					outFloor = point.y;
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	bool Terrain::IsHole(float x, float z) const
+	{
+		float floor = 0.0f, ground = 0.0f;
+		// Only ground high above the floor: lower ground inside the passage was cut down when the world was made.
+		return GetCaveFloor(x, z, floor) && GetHeight(x, z, ground) && ground > floor + 1.0f;
+	}
+
+	// A rock passage along each cave: rough inside and out, open at the mouth under a thick lip of rock
+	// that overhangs it, closed at the far end.
+	void Terrain::BuildCaveMeshes()
+	{
+		constexpr uint32_t arch = 13; // points over the roof, floor to floor
+		constexpr float shell = 2.5f; // rock thickness
+		for (const std::vector<glm::vec3>& line : m_Caves)
+		{
+			if (line.size() < 2)
+				continue;
+			std::vector<glm::vec3> inner, outer; // arch points, ring by ring
+			for (size_t i = 0; i < line.size(); i++)
+			{
+				const glm::vec3 along = glm::normalize(line[std::min(i + 1, line.size() - 1)] - line[i ? i - 1 : 0]);
+				const glm::vec3 across = glm::normalize(glm::cross(along, glm::vec3(0.0f, 1.0f, 0.0f)));
+				// Wider and lumpier at the mouth.
+				const float flare = 1.0f + 0.35f * std::max(1.0f - float(i) / 4.0f, 0.0f);
+				for (uint32_t k = 0; k < arch; k++)
+				{
+					const float angle = 3.14159265f * float(k) / float(arch - 1);
+					uint32_t random = Hash(m_PlantSeed, (uint32_t)(i + 1), k);
+					const float rough = 0.8f + 0.4f * Next(random);
+					const glm::vec3 out = across * (std::cos(angle) * WorldCave::HalfWidth * flare) + glm::vec3(0.0f, std::sin(angle) * WorldCave::Height * flare, 0.0f);
+					inner.push_back(line[i] + out * rough);
+					outer.push_back(line[i] + out * rough + glm::normalize(out) * (shell * (0.7f + 0.6f * Next(random))));
+				}
+			}
+
+			std::vector<Vertex> vertices;
+			std::vector<Lux::Index> indices;
+			// Flat shaded, both faces, so no angle sees through the rock.
+			auto triangle = [&](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c)
+			{
+				const glm::vec3 cross = glm::cross(b - a, c - a);
+				if (glm::dot(cross, cross) < 1.0e-6f)
+					return;
+				const glm::vec3 normal = glm::normalize(cross), tangent = glm::normalize(b - a);
+				for (const bool back : { false, true })
+				{
+					const uint32_t first = (uint32_t)vertices.size();
+					for (const glm::vec3& p : { a, back ? c : b, back ? b : c })
+						vertices.push_back({ p, back ? -normal : normal, tangent, glm::cross(normal, tangent), { p.x, p.z } });
+					indices.push_back({ first, first + 1, first + 2 });
+				}
+			};
+			auto quad = [&](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, const glm::vec3& d)
+			{
+				triangle(a, b, c);
+				triangle(a, c, d);
+			};
+			const size_t rings = line.size();
+			for (size_t i = 0; i + 1 < rings; i++)
+			{
+				for (uint32_t k = 0; k + 1 < arch; k++)
+				{
+					const size_t a = i * arch + k, b = a + arch;
+					quad(inner[a], inner[a + 1], inner[b + 1], inner[b]);
+					quad(outer[a], outer[b], outer[b + 1], outer[a + 1]);
+				}
+			}
+			// The floor, a little wider than the walls, starting a step outside the mouth. Neighbouring pieces share
+			// their edges, so it has no cracks.
+			const glm::vec3 into = glm::normalize(line[1] - line[0]);
+			std::vector<glm::vec3> centre{ line[0] - into * 2.5f };
+			centre.insert(centre.end(), line.begin(), line.end());
+			auto edge = [&](size_t i)
+			{
+				const glm::vec3 along = glm::normalize(centre[std::min(i + 1, centre.size() - 1)] - centre[i ? i - 1 : 0]);
+				return glm::normalize(glm::cross(along, glm::vec3(0.0f, 1.0f, 0.0f))) * (WorldCave::HalfWidth + 1.5f);
+			};
+			for (size_t i = 0; i + 1 < centre.size(); i++)
+			{
+				const glm::vec3 lift(0.0f, 0.05f, 0.0f);
+				quad(centre[i] - edge(i) + lift, centre[i] + edge(i) + lift, centre[i + 1] + edge(i + 1) + lift, centre[i + 1] - edge(i + 1) + lift);
+			}
+			for (uint32_t k = 0; k + 1 < arch; k++)
+			{
+				// A broad rock face around the mouth, which the hillside swallows: it covers where the ground was cut.
+				// Its rim leans back into the hill, unevenly, so it reads as rock and catches some light.
+				auto face = [&](uint32_t point)
+				{
+					uint32_t random = Hash(m_PlantSeed, 977u, point);
+					return outer[point] + glm::normalize(outer[point] - line[0]) * (3.0f + 3.0f * Next(random)) + into * (1.0f + 3.5f * Next(random));
+				};
+				quad(inner[k], outer[k], outer[k + 1], inner[k + 1]);
+				quad(outer[k], face(k), face(k + 1), outer[k + 1]);
+				const size_t last = (rings - 1) * arch;
+				triangle(line.back(), inner[last + k], inner[last + k + 1]); // back wall
+			}
+			AddFeatureMesh(vertices, indices, { 0.42f, 0.38f, 0.33f });
 		}
 	}
 

@@ -23,6 +23,7 @@ namespace Wilds
 		Vector3 m_Position;
 		float m_Yaw, m_Pitch, m_MapYaw;
 		bool m_Map;
+		int m_Cave;
 
 		void OnCreate()
 		{
@@ -108,6 +109,16 @@ namespace Wilds
 		{
 			if (Input.IsKeyPressed(KeyCode.M))
 				m_Map = !m_Map;
+			// C visits the next cave.
+			if (Input.IsKeyPressed(KeyCode.C) && m_Ground.TryGetCave((uint)Seed, (uint)(m_Cave % 6), out Vector3 mouth, out Vector3 into))
+			{
+				m_Position = mouth - into * 14.0f;
+				m_Position.Y = m_Ground.GetHeight(m_Position.X, m_Position.Z);
+				m_Yaw = Mathf.Atan2(-into.X, -into.Z);
+				m_Cave++;
+			}
+			else if (Input.IsKeyPressed(KeyCode.C))
+				m_Cave = 0;
 			if (Input.IsKeyPressed(KeyCode.N))
 			{
 				Seed = Random.Range(0, 100000);
@@ -137,7 +148,11 @@ namespace Wilds
 			float edge = WorldSize * 0.5f - 20.0f;
 			m_Position.X = Mathf.Clamp(m_Position.X, -edge, edge);
 			m_Position.Z = Mathf.Clamp(m_Position.Z, -edge, edge);
-			m_Position.Y = m_Ground.GetHeight(m_Position.X, m_Position.Z);
+			float ground = m_Ground.GetHeight(m_Position.X, m_Position.Z);
+			// Walking in through a cave mouth keeps to its floor; walking over the hill above does not.
+			if (m_Ground.TryGetCaveFloor(m_Position.X, m_Position.Z, out float floor) && m_Position.Y < floor + 4.0f)
+				ground = floor;
+			m_Position.Y = ground;
 
 			Translation = m_Position + new Vector3(0.0f, EyeHeight, 0.0f);
 			Rotation = new Vector3(m_Pitch, m_Yaw, 0.0f);

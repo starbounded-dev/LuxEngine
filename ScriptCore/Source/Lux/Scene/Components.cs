@@ -105,6 +105,26 @@ namespace Lux
 			return found;
 		}
 
+		/// <summary>The mouth of the seed's cave and the direction into it. For a terrain at the origin.</summary>
+		public bool TryGetCave(uint seed, uint cave, out Vector3 mouth, out Vector3 direction)
+		{
+			Vector3 m;
+			Vector3 d;
+			bool found = InternalCalls.TerrainComponent_GetCave(Entity.ID, seed, cave, &m, &d);
+			mouth = m;
+			direction = d;
+			return found;
+		}
+
+		/// <summary>The floor of the cave passage at a world position, if one runs under it.</summary>
+		public bool TryGetCaveFloor(float x, float z, out float floor)
+		{
+			float f;
+			bool found = InternalCalls.TerrainComponent_GetCaveFloor(Entity.ID, x, z, &f);
+			floor = f;
+			return found;
+		}
+
 		/// <summary>The height of the ground at a world position. The terrain may be moved, not turned or scaled.</summary>
 		public float GetHeight(float x, float z) => InternalCalls.TerrainComponent_GetHeight(Entity.ID, x, z);
 	}
