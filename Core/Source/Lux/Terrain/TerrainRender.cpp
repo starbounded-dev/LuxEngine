@@ -30,7 +30,8 @@ namespace Lux {
 		owned.insert(owned.end(), m_ChunkMeshSources.begin(), m_ChunkMeshSources.end());
 		owned.insert(owned.end(), m_PlantAssets.begin(), m_PlantAssets.end());
 		owned.insert(owned.end(), m_FeatureAssets.begin(), m_FeatureAssets.end());
-		owned.insert(owned.end(), std::begin(m_TrackAssets), std::end(m_TrackAssets));
+		if (m_TrackMesh)
+			owned.insert(owned.end(), std::begin(m_TrackAssets), std::end(m_TrackAssets));
 		if (m_Material)
 			owned.push_back(m_Material->Handle);
 		if (m_WeightTexture)
