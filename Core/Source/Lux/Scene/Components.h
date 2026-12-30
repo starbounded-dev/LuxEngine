@@ -1140,6 +1140,45 @@ namespace Lux {
 		DecalComponent(const DecalComponent&) = default;
 	};
 
+	enum class FogVolumeShape : uint32_t { Box = 0, Sphere };
+	enum class FogVolumeBlend : uint32_t { Additive = 0, Alpha }; // Alpha replaces the fog around it, to carve out interiors
+
+	// A local body of fog in the volumetric fog: a box or an ellipsoid of the entity's transform times Size.
+	struct FogVolumeComponent
+	{
+		bool Enabled = true;
+		FogVolumeShape Shape = FogVolumeShape::Box;
+		FogVolumeBlend Blend = FogVolumeBlend::Additive;
+		glm::vec3 Size = { 5.0f, 3.0f, 5.0f }; // metres
+		float Density = 0.2f;                  // extinction per metre
+		glm::vec3 Albedo = { 0.9f, 0.9f, 0.9f };
+		float Anisotropy = 0.4f;
+		float Softness = 0.3f;                 // share of the radius that fades out
+		float AmbientIntensity = 1.0f;         // lower it for interiors
+		float EmissiveIntensity = 0.0f;        // scales the scene fog's emissive colour
+		float WaterDroplets = 0.0f;            // strength of rainbows in this volume
+		float NoiseStrength = 0.0f;
+		float NoiseScale = 2.0f;               // metres per noise cell
+		glm::vec3 Wind = { 0.0f, 0.0f, 0.0f }; // metres per second the noise drifts
+
+		FogVolumeComponent() = default;
+		FogVolumeComponent(const FogVolumeComponent&) = default;
+	};
+
+	// Lightning strikes at the entity: an unshadowed flash now and then that lights surfaces and the volumetric fog.
+	struct LightningComponent
+	{
+		bool Enabled = true;
+		glm::vec3 Colour = { 0.75f, 0.82f, 1.0f };
+		float Intensity = 20000.0f; // at the peak of a flash
+		float Radius = 500.0f;      // metres
+		float Interval = 8.0f;      // seconds between strikes, on average
+		float Duration = 0.4f;      // seconds a strike flickers
+
+		LightningComponent() = default;
+		LightningComponent(const LightningComponent&) = default;
+	};
+
 	struct SkyLightComponent
 	{
 		bool Enabled = true; // false: the scene falls back to the default environment
@@ -1216,7 +1255,7 @@ namespace Lux {
 		SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent,
 		TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 		MeshComponent, MeshTagComponent, PrefabComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, VolumetricCloudComponent, CloudLayerComponent,
+		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, LightningComponent, VolumetricCloudComponent, CloudLayerComponent,
 		AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent,
 		FolderComponent>;
 

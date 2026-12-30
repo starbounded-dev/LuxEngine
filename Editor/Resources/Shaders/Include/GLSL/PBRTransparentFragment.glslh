@@ -15,6 +15,7 @@
 #define CLOUD_SHADOW_DETAIL false
 #include <CloudSunShadow.glslh>
 #include <CloudSkyMap.glslh>
+#include <VolumetricFogSample.glslh>
 
 // The opaque scene before transparents, pre-convolved by roughness (SceneRenderer binds it only on
 // frames with refractive materials, a black texture otherwise).
@@ -356,6 +357,9 @@ void main()
 			m_Params.Roughness, materialEnvMapRotation + u_Scene.EnvironmentMapRotation);
 		color.rgb += transmission * (1.0 - fresnel) * background * transmissionTint;
 	}
+
+	const vec4 fog = VolumetricFogAt(gl_FragCoord, LinearizeDeviceDepth(gl_FragCoord.z));
+	color.rgb = color.rgb * fog.a + fog.rgb;
 
 	// Draws are sorted back to front and this attachment does not blend, so the nearest surface wins.
 	o_GlassMask = vec2(gl_FragCoord.z, color.a * (1.0 - clamp(transmission, 0.0, 1.0)));

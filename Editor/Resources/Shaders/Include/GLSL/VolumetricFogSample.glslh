@@ -1,0 +1,20 @@
+#ifndef LUX_VOLUMETRIC_FOG_SAMPLE_GLSLH
+#define LUX_VOLUMETRIC_FOG_SAMPLE_GLSLH
+
+// The froxel fog in front of a transparent surface or particle. Include after Buffers.glslh and Samplers.glslh.
+#include <VolumetricFog.glslh>
+
+layout(set = 1, binding = 318) uniform texture3D u_FogVolume;
+
+// xyz in-scattered light, a transmittance; (0, 0, 0, 1) while the fog is off.
+// shortcut: clamps at the froxel distance; transparents farther than that get no far fog.
+vec4 VolumetricFogAt(vec4 fragCoord, float viewDepth)
+{
+	if (u_Fog.FarRange.z <= 0.0)
+		return vec4(0.0, 0.0, 0.0, 1.0);
+	const float w = clamp(FogDepthSlice(viewDepth), 0.0, 1.0) * float(FOG_GRID.z);
+	const vec4 fog = textureLod(sampler3D(u_FogVolume, r_LinearSampler), vec3(fragCoord.xy * u_Fog.FarRange.zw, (w - 0.5) / float(FOG_GRID.z)), 0.0);
+	return mix(vec4(0.0, 0.0, 0.0, 1.0), fog, clamp(w, 0.0, 1.0));
+}
+
+#endif

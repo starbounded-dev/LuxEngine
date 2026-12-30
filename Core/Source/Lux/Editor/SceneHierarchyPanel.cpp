@@ -281,6 +281,8 @@ namespace Lux {
 			    entity.HasComponent<AreaLightComponent>())        return { LUX_ICON_LIGHTBULB_O, warm };
 			if (entity.HasComponent<SkyLightComponent>())         return { LUX_ICON_SUN_O, warm };
 			if (entity.HasComponent<ReflectionProbeComponent>())  return { LUX_ICON_CUBE, cool };
+			if (entity.HasComponent<FogVolumeComponent>())        return { LUX_ICON_PICTURE_O, cool };
+			if (entity.HasComponent<LightningComponent>())        return { LUX_ICON_PICTURE_O, cool };
 			if (entity.HasComponent<DecalComponent>())            return { LUX_ICON_PICTURE_O, cool };
 			if (entity.HasComponent<CloudLayerComponent>())       return { LUX_ICON_CLOUD, cool };
 			if (entity.HasComponent<VolumetricCloudComponent>())  return { LUX_ICON_CLOUD, neutral };
@@ -2428,7 +2430,9 @@ namespace Lux {
 				const bool canAddSkyLight = canAddComponent.template operator()<SkyLightComponent>();
 				const bool canAddReflectionProbe = canAddComponent.template operator()<ReflectionProbeComponent>();
 				const bool canAddDecal = canAddComponent.template operator()<DecalComponent>();
+				const bool canAddFogVolume = canAddComponent.template operator()<FogVolumeComponent>();
 				const bool canAddCloud = canAddComponent.template operator()<VolumetricCloudComponent>();
+				const bool canAddLightning = canAddComponent.template operator()<LightningComponent>();
 
 				if (canAddCamera || canAddScript || canAddNativeScript)
 					addCategoryHeader("General");
@@ -2940,7 +2944,7 @@ namespace Lux {
 					});
 				}
 
-				if (canAddDirectionalLight || canAddPointLight || canAddSpotLight || canAddAreaLight || canAddSkyLight || canAddReflectionProbe || canAddDecal || canAddCloud)
+				if (canAddDirectionalLight || canAddPointLight || canAddSpotLight || canAddAreaLight || canAddSkyLight || canAddReflectionProbe || canAddDecal || canAddFogVolume || canAddLightning || canAddCloud)
 					addCategoryHeader("Lighting");
 
 				if (canAddDirectionalLight)
@@ -3030,6 +3034,32 @@ namespace Lux {
 							Entity entity = m_Context->GetEntityByUUID(entityID);
 							if (entity && !entity.HasComponent<DecalComponent>())
 								entity.AddComponent<DecalComponent>();
+						}
+					});
+				}
+
+				if (canAddFogVolume)
+				{
+					addComponentRow("Fog Volume", EditorResources::SpriteIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<FogVolumeComponent>())
+								entity.AddComponent<FogVolumeComponent>();
+						}
+					});
+				}
+
+				if (canAddLightning)
+				{
+					addComponentRow("Lightning", EditorResources::PointLightIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<LightningComponent>())
+								entity.AddComponent<LightningComponent>();
 						}
 					});
 				}
@@ -3203,6 +3233,8 @@ namespace Lux {
 						row.operator()<SkyLightComponent>("SkyLightComponent", "Sky Light");
 						row.operator()<ReflectionProbeComponent>("ReflectionProbeComponent", "Reflection Probe");
 						row.operator()<DecalComponent>("DecalComponent", "Decal");
+						row.operator()<LightningComponent>("LightningComponent", "Lightning");
+						row.operator()<FogVolumeComponent>("FogVolumeComponent", "Fog Volume");
 						row.operator()<VolumetricCloudComponent>("VolumetricCloudComponent", "Volumetric Cloud");
 						row.operator()<RigidBodyComponent>("RigidBodyComponent", "Rigid Body");
 						row.operator()<JointComponent>("JointComponent", "Joint");
@@ -6299,6 +6331,74 @@ namespace Lux {
 					apply(&DecalComponent::AngleLimit);
 				if (ImGuiEx::Property("Sort Order", first.SortOrder, -1000, 1000, "Higher draws on top"))
 					apply(&DecalComponent::SortOrder);
+				ImGuiEx::EndPropertyGrid();
+			});
+
+		DrawComponentSection<FogVolumeComponent>(m_Context, entityIDs, "Fog Volume", EditorResources::SpriteIcon,
+			[this](FogVolumeComponent& first, const std::vector<UUID>& selectedEntities, bool)
+			{
+				const auto apply = [&](auto member)
+				{
+					ApplyToSelection<FogVolumeComponent>(m_Context, selectedEntities, [&first, member](FogVolumeComponent& component, Entity)
+					{
+						component.*member = first.*member;
+					});
+				};
+
+				ImGuiEx::BeginPropertyGrid();
+				static const char* s_Shapes[] = { "Box", "Sphere" };
+				static const char* s_Blends[] = { "Additive", "Alpha" };
+				if (ImGuiEx::PropertyDropdown("Shape", s_Shapes, 2, first.Shape))
+					apply(&FogVolumeComponent::Shape);
+				if (ImGuiEx::PropertyDropdown("Blend", s_Blends, 2, first.Blend))
+					apply(&FogVolumeComponent::Blend);
+				if (ImGuiEx::Property("Size", first.Size, 0.1f, 0.01f, 10000.0f, "Metres, multiplied by the entity's scale"))
+					apply(&FogVolumeComponent::Size);
+				if (ImGuiEx::Property("Density", first.Density, 0.005f, 0.0f, 10.0f, "Extinction per metre"))
+					apply(&FogVolumeComponent::Density);
+				if (ImGuiEx::PropertyColor("Albedo", first.Albedo))
+					apply(&FogVolumeComponent::Albedo);
+				if (ImGuiEx::Property("Anisotropy", first.Anisotropy, 0.01f, -0.95f, 0.95f))
+					apply(&FogVolumeComponent::Anisotropy);
+				if (ImGuiEx::Property("Softness", first.Softness, 0.01f, 0.0f, 1.0f))
+					apply(&FogVolumeComponent::Softness);
+				if (ImGuiEx::Property("Ambient Intensity", first.AmbientIntensity, 0.01f, 0.0f, 10.0f, "Lower it for interiors"))
+					apply(&FogVolumeComponent::AmbientIntensity);
+				if (ImGuiEx::Property("Emissive Intensity", first.EmissiveIntensity, 0.01f, 0.0f, 100.0f, "Scales the scene fog's emissive colour"))
+					apply(&FogVolumeComponent::EmissiveIntensity);
+				if (ImGuiEx::Property("Water Droplets", first.WaterDroplets, 0.01f, 0.0f, 1.0f, "Rainbow strength"))
+					apply(&FogVolumeComponent::WaterDroplets);
+				if (ImGuiEx::Property("Noise Strength", first.NoiseStrength, 0.01f, 0.0f, 1.0f))
+					apply(&FogVolumeComponent::NoiseStrength);
+				if (ImGuiEx::Property("Noise Scale", first.NoiseScale, 0.05f, 0.05f, 1000.0f, "Metres per noise cell"))
+					apply(&FogVolumeComponent::NoiseScale);
+				if (ImGuiEx::Property("Wind", first.Wind, 0.05f, -100.0f, 100.0f, "Metres per second"))
+					apply(&FogVolumeComponent::Wind);
+				ImGuiEx::EndPropertyGrid();
+			});
+
+		DrawComponentSection<LightningComponent>(m_Context, entityIDs, "Lightning", EditorResources::PointLightIcon,
+			[this](LightningComponent& first, const std::vector<UUID>& selectedEntities, bool)
+			{
+				const auto apply = [&](auto member)
+				{
+					ApplyToSelection<LightningComponent>(m_Context, selectedEntities, [&first, member](LightningComponent& component, Entity)
+					{
+						component.*member = first.*member;
+					});
+				};
+
+				ImGuiEx::BeginPropertyGrid();
+				if (ImGuiEx::PropertyColor("Colour", first.Colour))
+					apply(&LightningComponent::Colour);
+				if (ImGuiEx::Property("Intensity", first.Intensity, 100.0f, 0.0f, 10000000.0f, "At the peak of a flash"))
+					apply(&LightningComponent::Intensity);
+				if (ImGuiEx::Property("Radius", first.Radius, 1.0f, 1.0f, 100000.0f))
+					apply(&LightningComponent::Radius);
+				if (ImGuiEx::Property("Interval", first.Interval, 0.1f, 0.1f, 600.0f, "Seconds between strikes, on average"))
+					apply(&LightningComponent::Interval);
+				if (ImGuiEx::Property("Duration", first.Duration, 0.01f, 0.05f, 5.0f, "Seconds a strike flickers"))
+					apply(&LightningComponent::Duration);
 				ImGuiEx::EndPropertyGrid();
 			});
 

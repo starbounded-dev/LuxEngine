@@ -1254,6 +1254,56 @@ namespace Lux {
 			EndSettingsCard();
 		}
 
+		if (m_Scene && CardHasMatch(query, "Volumetric Fog", { "Fog Enable Volumetric Fog", "Fog Rainbow", "Fog Noise Strength", "Fog Noise Scale", "Fog Wind", "Fog Albedo", "Fog Emissive", "Fog Sun Shadows", "Fog Local Lights", "Fog Density", "Fog Reference Height", "Fog Height Falloff", "Fog Start Distance", "Fog Volume Distance", "Fog Far Distance", "Fog Anisotropy", "Fog Soft Lobe Weight", "Fog Back Scatter", "Fog Sun Intensity", "Fog Ambient Intensity", "Fog Smoothing" }))
+		{
+			if (BeginSettingsCard("card_volumetric_fog", LUX_ICON_SUN_O, "Volumetric Fog", m_CardVolumetricFog, searching))
+			{
+				auto& fog = m_Scene->GetPostProcessSettings().VolumetricFog;
+				ImGuiEx::BeginPropertyGrid();
+				toggle("Fog Enable Volumetric Fog", fog.Enabled);
+				if (match("Fog Density"))
+					ImGuiEx::Property("Fog Density", fog.Density, 0.001f, 0.0f, 10.0f);
+				if (match("Fog Reference Height"))
+					ImGuiEx::Property("Fog Reference Height", fog.ReferenceHeight, 0.1f, -10000.0f, 10000.0f);
+				if (match("Fog Height Falloff"))
+					ImGuiEx::Property("Fog Height Falloff", fog.HeightFalloff, 0.005f, 0.0f, 10.0f);
+				if (match("Fog Start Distance"))
+					ImGuiEx::Property("Fog Start Distance", fog.StartDistance, 0.1f, 0.0f, 10000.0f);
+				if (match("Fog Volume Distance"))
+					ImGuiEx::Property("Fog Volume Distance", fog.Distance, 1.0f, 10.0f, 1000.0f);
+				if (match("Fog Far Distance"))
+					ImGuiEx::Property("Fog Far Distance", fog.FarDistance, 10.0f, 10.0f, 100000.0f);
+				if (match("Fog Anisotropy"))
+					ImGuiEx::Property("Fog Anisotropy", fog.Anisotropy, 0.01f, -0.95f, 0.95f);
+				if (match("Fog Soft Lobe Weight"))
+					ImGuiEx::Property("Fog Soft Lobe Weight", fog.SecondOctave, 0.01f, 0.0f, 1.0f);
+				if (match("Fog Back Scatter"))
+					ImGuiEx::Property("Fog Back Scatter", fog.BackScatter, 0.01f, 0.0f, 1.0f);
+				if (match("Fog Sun Intensity"))
+					ImGuiEx::Property("Fog Sun Intensity", fog.SunIntensity, 0.05f, 0.0f, 20.0f);
+				if (match("Fog Ambient Intensity"))
+					ImGuiEx::Property("Fog Ambient Intensity", fog.AmbientIntensity, 0.05f, 0.0f, 20.0f);
+				if (match("Fog Smoothing"))
+					ImGuiEx::Property("Fog Smoothing", fog.Smoothing, 0.01f, 0.0f, 0.98f);
+				if (match("Fog Albedo"))
+					ImGuiEx::PropertyColor("Fog Albedo", fog.Albedo);
+				if (match("Fog Emissive"))
+					ImGuiEx::PropertyColor("Fog Emissive", fog.Emissive);
+				if (match("Fog Rainbow"))
+					ImGuiEx::Property("Fog Rainbow", fog.WaterDroplets, 0.01f, 0.0f, 2.0f);
+				if (match("Fog Noise Strength"))
+					ImGuiEx::Property("Fog Noise Strength", fog.NoiseStrength, 0.01f, 0.0f, 1.0f);
+				if (match("Fog Noise Scale"))
+					ImGuiEx::Property("Fog Noise Scale", fog.NoiseScale, 0.1f, 0.05f, 1000.0f);
+				if (match("Fog Wind"))
+					ImGuiEx::Property("Fog Wind", fog.Wind, 0.05f, -100.0f, 100.0f);
+				toggle("Fog Sun Shadows", fog.SunShadows);
+				toggle("Fog Local Lights", fog.LocalLights);
+				ImGuiEx::EndPropertyGrid();
+			}
+			EndSettingsCard();
+		}
+
 		// ---- Color Grading (scene post-processing) -------------------------------------------
 		if (m_Scene && CardHasMatch(query, "Color Grading Exposure Tonemap", { "Mode", "Aperture (f-stop)", "Shutter Speed (s)", "ISO", "EV100", "Exposure Compensation", "Min EV100", "Max EV100", "Adapt Up (EV/s)", "Adapt Down (EV/s)", "Tonemap", "Gamma", "Color Filter", "Saturation", "Contrast", "White Temperature", "White Tint", "Lift", "Gamma (grade)", "Gain" }))
 		{
@@ -1360,6 +1410,7 @@ namespace Lux {
 		out << Yaml::Key << "PostFXOpen" << Yaml::Value << m_CardPostFX;
 		out << Yaml::Key << "ColorGradingOpen" << Yaml::Value << m_CardColorGrading;
 		out << Yaml::Key << "HeightFogOpen" << Yaml::Value << m_CardHeightFog;
+		out << Yaml::Key << "VolumetricFogOpen" << Yaml::Value << m_CardVolumetricFog;
 		out << Yaml::Key << "QualityCategoriesOpen" << Yaml::Value << m_QualityCategoriesOpen;
 	}
 
@@ -1372,6 +1423,7 @@ namespace Lux {
 		m_CardPostFX = state["PostFXOpen"].as<bool>(m_CardPostFX);
 		m_CardColorGrading = state["ColorGradingOpen"].as<bool>(m_CardColorGrading);
 		m_CardHeightFog = state["HeightFogOpen"].as<bool>(m_CardHeightFog);
+		m_CardVolumetricFog = state["VolumetricFogOpen"].as<bool>(m_CardVolumetricFog);
 		m_QualityCategoriesOpen = state["QualityCategoriesOpen"].as<bool>(m_QualityCategoriesOpen);
 	}
 

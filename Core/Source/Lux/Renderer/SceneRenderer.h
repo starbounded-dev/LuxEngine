@@ -1650,6 +1650,10 @@ namespace Lux {
 		void SSRCompositePass();
 		void BloomCompute();
 		void HeightFogPass();
+		// Volumetric fog (SceneRendererFog.cpp).
+		bool VolumetricFogActive() const;
+		void UpdateVolumetricFog();
+		void VolumetricFogPass();
 		void AutoExposurePass();
 		float ComputeFinalExposure(const PostProcessSettings& settings) const;
 		void CompositePass();
@@ -2961,6 +2965,24 @@ namespace Lux {
 		Ref<Image2D> m_CloudShadowImage;    // sunlight reaching each opaque surface through the clouds
 		Ref<Image2D> m_CloudDenoisedImage;
 		bool m_CloudsDrawn = false; // this frame, so height fog can end at the cloud
+
+		static constexpr glm::uvec3 FogGrid{ 160, 88, 64 }; // FOG_GRID in VolumetricFog.glslh
+		struct UBVolumetricFog // mirrors VolumetricFogData in VolumetricFog.glslh
+		{
+			glm::vec4 Medium, Albedo, Phase, Emissive, Grid, FarRange, Noise, Counts;
+		};
+		Ref<UniformBufferSet> m_UBSVolumetricFog;
+		Ref<Image2D> m_NoFogVolume; // bound to the forward shaders while the fog is off
+		void BindForwardFog(Ref<RenderPass> pass);
+		void BindForwardPasses();
+		Ref<Image2D> m_FogMaterialA[2], m_FogShadow[2]; // this frame's and last frame's, by m_FogFrame & 1
+		Ref<Image2D> m_FogMaterialB, m_FogScatter, m_FogIntegrated, m_FogResult;
+		Ref<ComputePass> m_FogMaterialPass, m_FogScatterPass, m_FogIntegratePass, m_FogApplyPass;
+		Ref<StorageBufferSet> m_SBSFogVolumes;
+		uint32_t m_FogFrame = 0;
+		float m_FogTime = 0.0f;
+		bool m_FogHistoryValid = false;
+		bool m_FogUnavailable = false;
 		Ref<ComputePass> m_CloudMarchPass;
 		Ref<ComputePass> m_CloudCompositePass;
 		Ref<Image2D> m_CloudColorImage;    // quarter resolution: radiance, transmittance

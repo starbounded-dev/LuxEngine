@@ -1820,7 +1820,7 @@ namespace Lux {
 			NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 			RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 			MeshComponent, MeshTagComponent, PrefabComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, VolumetricCloudComponent,
+			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, LightningComponent, VolumetricCloudComponent,
 			AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent,
 			FolderComponent>;
 
@@ -1911,7 +1911,7 @@ namespace Lux {
 		NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 		RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 		MeshComponent, MeshTagComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, VolumetricCloudComponent,
+		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, LightningComponent, VolumetricCloudComponent,
 		AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent, FolderComponent>;
 
 	Entity Scene::ClonePrefabEntity(Entity source, UUID uuid)
@@ -2107,7 +2107,7 @@ namespace Lux {
 			NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 			RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 			MeshComponent, MeshTagComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, VolumetricCloudComponent,
+			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, LightningComponent, VolumetricCloudComponent,
 			AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent, FolderComponent>;
 
 		ReconcileComponents(PrefabSyncComponents{}, destination, source);
@@ -3330,6 +3330,35 @@ namespace Lux {
 			}
 		}
 
+		// Lightning: each interval holds one strike at a moment picked from the entity and the interval's number.
+		{
+			const float time = Application::Get().GetTime();
+			auto view = m_Registry.view<const TransformComponent, const LightningComponent>();
+			for (auto entity : view)
+			{
+				const auto& lightning = view.get<const LightningComponent>(entity);
+				if (!lightning.Enabled || lightning.Intensity <= 0.0f || IsInactive(entity))
+					continue;
+				const float interval = std::max(lightning.Interval, 0.1f);
+				const float duration = glm::clamp(lightning.Duration, 0.05f, interval);
+				const uint32_t cycle = static_cast<uint32_t>(time / interval);
+				const uint32_t mixed = (cycle * 2654435761u) ^ (static_cast<uint32_t>(entity) * 40503u);
+				const float random = static_cast<float>((mixed >> 8) & 0xffffu) / 65535.0f;
+				const float age = time - (static_cast<float>(cycle) * interval + random * (interval - duration));
+				if (age < 0.0f || age > duration)
+					continue;
+
+				PointLight pl;
+				pl.Position = glm::vec3(GetWorldSpaceTransformMatrix(Entity{ entity, const_cast<Scene*>(this) })[3]);
+				pl.Radiance = lightning.Colour;
+				pl.Intensity = lightning.Intensity * std::exp(-3.0f * age / duration) * (0.35f + 0.65f * std::abs(std::sin(age * 55.0f + random * 6.3f)));
+				pl.Radius = lightning.Radius;
+				pl.LightSize = 1.0f;
+				pl.ShadowFlags = 0u;
+				lightEnv.PointLights.push_back(pl);
+			}
+		}
+
 		// Collect spot lights
 		{
 			auto view = m_Registry.view<const TransformComponent, const SpotLightComponent>();
@@ -3864,6 +3893,20 @@ namespace Lux {
 		}
 	}
 
+	static GPUFogVolume MakeFogVolume(const glm::mat4& world, const FogVolumeComponent& volume)
+	{
+		GPUFogVolume data;
+		data.WorldToVolume = glm::inverse(world * glm::scale(glm::mat4(1.0f), glm::max(volume.Size, glm::vec3(0.01f))));
+		const float density = std::max(volume.Density, 0.0f);
+		data.Scattering = { glm::clamp(volume.Albedo, 0.0f, 1.0f) * density, density };
+		data.Medium = { glm::clamp(volume.Anisotropy, -0.95f, 0.95f), std::max(volume.EmissiveIntensity, 0.0f),
+			std::max(volume.AmbientIntensity, 0.0f), std::max(volume.WaterDroplets, 0.0f) };
+		data.Shape = { static_cast<float>(volume.Shape), static_cast<float>(volume.Blend), glm::clamp(volume.Softness, 0.001f, 1.0f),
+			glm::clamp(volume.NoiseStrength, 0.0f, 1.0f) };
+		data.Wind = { volume.Wind, std::max(volume.NoiseScale, 0.05f) };
+		return data;
+	}
+
 	void Scene::SyncProbesAndDecals(::Lux::RenderScene& renderScene) const
 	{
 		std::vector<SceneReflectionProbe> probes;
@@ -3891,6 +3934,19 @@ namespace Lux {
 			decals.push_back(MakeDecal(world, decal.Size, decal.Opacity, decal.NormalStrength, decal.AffectSurface, decal.AngleLimit, decal.SortOrder, decal.Material));
 		}
 		renderScene.SetDecals(std::move(decals));
+
+		std::vector<GPUFogVolume> volumes;
+		for (auto entity : m_Registry.view<const TransformComponent, const FogVolumeComponent>())
+		{
+			const auto& volume = m_Registry.get<FogVolumeComponent>(entity);
+			if (!volume.Enabled || IsInactive(entity))
+				continue;
+			const glm::mat4 world = GetWorldSpaceTransformMatrix(Entity{ entity, const_cast<Scene*>(this) });
+			volumes.push_back(MakeFogVolume(world, volume));
+		}
+		// Additive volumes first, so that an alpha one can carve an interior out of them.
+		std::stable_partition(volumes.begin(), volumes.end(), [](const GPUFogVolume& v) { return v.Shape.y == 0.0f; });
+		renderScene.SetFogVolumes(std::move(volumes));
 	}
 
 	void Scene::RenderProbeView(Ref<SceneRenderer> renderer, const SceneRendererCamera& camera)
@@ -5575,6 +5631,16 @@ namespace Lux {
 
 	template<>
 	void Scene::OnComponentAdded<VolumetricCloudComponent>(Entity entity, VolumetricCloudComponent& component)
+	{
+	}
+
+	template<>
+	void Scene::OnComponentAdded<FogVolumeComponent>(Entity entity, FogVolumeComponent& component)
+	{
+	}
+
+	template<>
+	void Scene::OnComponentAdded<LightningComponent>(Entity entity, LightningComponent& component)
 	{
 	}
 

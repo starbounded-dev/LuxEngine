@@ -44,6 +44,18 @@ namespace Lux {
 		glm::uvec4 Material{ 0u };                 // x GPU material row, y 1 = affects roughness/metalness
 	};
 
+	inline constexpr uint32_t MaxFogVolumes = 32;
+
+	// std430, mirrored by GPUFogVolume in Shaders/Fog/VolumetricFogMaterial.glsl.
+	struct GPUFogVolume
+	{
+		glm::mat4 WorldToVolume{ 1.0f };  // to a unit box or ball, -0.5..0.5
+		glm::vec4 Scattering{ 0.0f };     // rgb scattering, a extinction
+		glm::vec4 Medium{ 0.0f };         // g, emissive, ambient, water droplets
+		glm::vec4 Shape{ 0.0f };          // x FogVolumeShape, y FogVolumeBlend, z softness, w noise strength
+		glm::vec4 Wind{ 0.0f };           // xyz metres per second, w noise scale
+	};
+
 	struct SceneDecal
 	{
 		GPUDecal Data; // Data.Material.x is filled by the RenderScene

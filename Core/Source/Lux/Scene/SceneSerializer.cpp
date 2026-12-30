@@ -821,6 +821,42 @@ namespace Lux {
 				out << Yaml::EndMap;
 			}
 
+			if (entity.HasComponent<FogVolumeComponent>())
+			{
+				const auto& volume = entity.GetComponent<FogVolumeComponent>();
+				out << Yaml::Key << "FogVolumeComponent";
+				out << Yaml::BeginMap;
+				out << Yaml::Key << "Enabled" << Yaml::Value << volume.Enabled;
+				out << Yaml::Key << "Shape" << Yaml::Value << static_cast<uint32_t>(volume.Shape);
+				out << Yaml::Key << "Blend" << Yaml::Value << static_cast<uint32_t>(volume.Blend);
+				out << Yaml::Key << "Size" << Yaml::Value << volume.Size;
+				out << Yaml::Key << "Albedo" << Yaml::Value << volume.Albedo;
+				out << Yaml::Key << "Wind" << Yaml::Value << volume.Wind;
+				out << Yaml::Key << "Density" << Yaml::Value << volume.Density;
+				out << Yaml::Key << "Anisotropy" << Yaml::Value << volume.Anisotropy;
+				out << Yaml::Key << "Softness" << Yaml::Value << volume.Softness;
+				out << Yaml::Key << "AmbientIntensity" << Yaml::Value << volume.AmbientIntensity;
+				out << Yaml::Key << "EmissiveIntensity" << Yaml::Value << volume.EmissiveIntensity;
+				out << Yaml::Key << "WaterDroplets" << Yaml::Value << volume.WaterDroplets;
+				out << Yaml::Key << "NoiseStrength" << Yaml::Value << volume.NoiseStrength;
+				out << Yaml::Key << "NoiseScale" << Yaml::Value << volume.NoiseScale;
+				out << Yaml::EndMap;
+			}
+
+			if (entity.HasComponent<LightningComponent>())
+			{
+				const auto& lightning = entity.GetComponent<LightningComponent>();
+				out << Yaml::Key << "LightningComponent";
+				out << Yaml::BeginMap;
+				out << Yaml::Key << "Enabled" << Yaml::Value << lightning.Enabled;
+				out << Yaml::Key << "Colour" << Yaml::Value << lightning.Colour;
+				out << Yaml::Key << "Intensity" << Yaml::Value << lightning.Intensity;
+				out << Yaml::Key << "Radius" << Yaml::Value << lightning.Radius;
+				out << Yaml::Key << "Interval" << Yaml::Value << lightning.Interval;
+				out << Yaml::Key << "Duration" << Yaml::Value << lightning.Duration;
+				out << Yaml::EndMap;
+			}
+
 			if (entity.HasComponent<DecalComponent>())
 			{
 				const auto& decal = entity.GetComponent<DecalComponent>();
@@ -1889,6 +1925,36 @@ namespace Lux {
 						component.BakedEnvironment = AssetReference::ReadValue(baked);
 				}
 
+				if (const auto volume = entity["FogVolumeComponent"])
+				{
+					auto& component = deserializedEntity.AddComponent<FogVolumeComponent>();
+					component.Enabled = volume["Enabled"].as<bool>(true);
+					component.Shape = static_cast<FogVolumeShape>(std::min(volume["Shape"].as<uint32_t>(0u), 1u));
+					component.Blend = static_cast<FogVolumeBlend>(std::min(volume["Blend"].as<uint32_t>(0u), 1u));
+					component.Size = volume["Size"].as<glm::vec3>(component.Size);
+					component.Albedo = volume["Albedo"].as<glm::vec3>(component.Albedo);
+					component.Wind = volume["Wind"].as<glm::vec3>(component.Wind);
+					component.Density = volume["Density"].as<float>(component.Density);
+					component.Anisotropy = volume["Anisotropy"].as<float>(component.Anisotropy);
+					component.Softness = volume["Softness"].as<float>(component.Softness);
+					component.AmbientIntensity = volume["AmbientIntensity"].as<float>(component.AmbientIntensity);
+					component.EmissiveIntensity = volume["EmissiveIntensity"].as<float>(component.EmissiveIntensity);
+					component.WaterDroplets = volume["WaterDroplets"].as<float>(component.WaterDroplets);
+					component.NoiseStrength = volume["NoiseStrength"].as<float>(component.NoiseStrength);
+					component.NoiseScale = volume["NoiseScale"].as<float>(component.NoiseScale);
+				}
+
+				if (const auto lightning = entity["LightningComponent"])
+				{
+					auto& component = deserializedEntity.AddComponent<LightningComponent>();
+					component.Enabled = lightning["Enabled"].as<bool>(true);
+					component.Colour = lightning["Colour"].as<glm::vec3>(component.Colour);
+					component.Intensity = lightning["Intensity"].as<float>(component.Intensity);
+					component.Radius = lightning["Radius"].as<float>(component.Radius);
+					component.Interval = lightning["Interval"].as<float>(component.Interval);
+					component.Duration = lightning["Duration"].as<float>(component.Duration);
+				}
+
 				if (const auto decal = entity["DecalComponent"])
 				{
 					auto& component = deserializedEntity.AddComponent<DecalComponent>();
@@ -2617,6 +2683,30 @@ namespace Lux {
 			out << Yaml::Key << "MaxDistance" << Yaml::Value << fog.MaxDistance;
 			out << Yaml::Key << "Colour" << Yaml::Value << fog.Colour;
 			out << Yaml::EndMap;
+			out << Yaml::Key << "VolumetricFog" << Yaml::Value << Yaml::BeginMap;
+			const auto& volumetric = post.VolumetricFog;
+			out << Yaml::Key << "Enabled" << Yaml::Value << volumetric.Enabled;
+			out << Yaml::Key << "Density" << Yaml::Value << volumetric.Density;
+			out << Yaml::Key << "ReferenceHeight" << Yaml::Value << volumetric.ReferenceHeight;
+			out << Yaml::Key << "HeightFalloff" << Yaml::Value << volumetric.HeightFalloff;
+			out << Yaml::Key << "StartDistance" << Yaml::Value << volumetric.StartDistance;
+			out << Yaml::Key << "Distance" << Yaml::Value << volumetric.Distance;
+			out << Yaml::Key << "FarDistance" << Yaml::Value << volumetric.FarDistance;
+			out << Yaml::Key << "Anisotropy" << Yaml::Value << volumetric.Anisotropy;
+			out << Yaml::Key << "SecondOctave" << Yaml::Value << volumetric.SecondOctave;
+			out << Yaml::Key << "BackScatter" << Yaml::Value << volumetric.BackScatter;
+			out << Yaml::Key << "SunIntensity" << Yaml::Value << volumetric.SunIntensity;
+			out << Yaml::Key << "AmbientIntensity" << Yaml::Value << volumetric.AmbientIntensity;
+			out << Yaml::Key << "Smoothing" << Yaml::Value << volumetric.Smoothing;
+			out << Yaml::Key << "Albedo" << Yaml::Value << volumetric.Albedo;
+			out << Yaml::Key << "WaterDroplets" << Yaml::Value << volumetric.WaterDroplets;
+			out << Yaml::Key << "NoiseStrength" << Yaml::Value << volumetric.NoiseStrength;
+			out << Yaml::Key << "NoiseScale" << Yaml::Value << volumetric.NoiseScale;
+			out << Yaml::Key << "Wind" << Yaml::Value << volumetric.Wind;
+			out << Yaml::Key << "Emissive" << Yaml::Value << volumetric.Emissive;
+			out << Yaml::Key << "SunShadows" << Yaml::Value << volumetric.SunShadows;
+			out << Yaml::Key << "LocalLights" << Yaml::Value << volumetric.LocalLights;
+			out << Yaml::EndMap;
 			out << Yaml::EndMap;
 		}
 	}
@@ -2729,6 +2819,31 @@ namespace Lux {
 				fog.StartDistance = heightFog["StartDistance"].as<float>(fog.StartDistance);
 				fog.MaxDistance = heightFog["MaxDistance"].as<float>(fog.MaxDistance);
 				fog.Colour = heightFog["Colour"].as<glm::vec3>(fog.Colour);
+			}
+			if (const auto volumetric = postProcess["VolumetricFog"])
+			{
+				auto& fog = post.VolumetricFog;
+				fog.Enabled = volumetric["Enabled"].as<bool>(fog.Enabled);
+				fog.Density = volumetric["Density"].as<float>(fog.Density);
+				fog.ReferenceHeight = volumetric["ReferenceHeight"].as<float>(fog.ReferenceHeight);
+				fog.HeightFalloff = volumetric["HeightFalloff"].as<float>(fog.HeightFalloff);
+				fog.StartDistance = volumetric["StartDistance"].as<float>(fog.StartDistance);
+				fog.Distance = volumetric["Distance"].as<float>(fog.Distance);
+				fog.FarDistance = volumetric["FarDistance"].as<float>(fog.FarDistance);
+				fog.Anisotropy = volumetric["Anisotropy"].as<float>(fog.Anisotropy);
+				fog.SecondOctave = volumetric["SecondOctave"].as<float>(fog.SecondOctave);
+				fog.BackScatter = volumetric["BackScatter"].as<float>(fog.BackScatter);
+				fog.SunIntensity = volumetric["SunIntensity"].as<float>(fog.SunIntensity);
+				fog.AmbientIntensity = volumetric["AmbientIntensity"].as<float>(fog.AmbientIntensity);
+				fog.Smoothing = volumetric["Smoothing"].as<float>(fog.Smoothing);
+				fog.Albedo = volumetric["Albedo"].as<glm::vec3>(fog.Albedo);
+				fog.NoiseStrength = volumetric["NoiseStrength"].as<float>(fog.NoiseStrength);
+				fog.WaterDroplets = volumetric["WaterDroplets"].as<float>(fog.WaterDroplets);
+				fog.NoiseScale = volumetric["NoiseScale"].as<float>(fog.NoiseScale);
+				fog.Wind = volumetric["Wind"].as<glm::vec3>(fog.Wind);
+				fog.Emissive = volumetric["Emissive"].as<glm::vec3>(fog.Emissive);
+				fog.SunShadows = volumetric["SunShadows"].as<bool>(fog.SunShadows);
+				fog.LocalLights = volumetric["LocalLights"].as<bool>(fog.LocalLights);
 			}
 		}
 		scene->SetPostProcessSettings(post);

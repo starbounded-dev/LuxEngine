@@ -37,6 +37,33 @@ namespace Lux {
 		glm::vec3 Colour{ 0.6f, 0.7f, 0.8f }; // linear scene radiance
 	};
 
+	// Near-camera froxel fog lit by the sun, sky and local lights, with a closed-form continuation behind it.
+	// Replaces HeightFog while enabled.
+	struct VolumetricFogSettings
+	{
+		bool Enabled = false;
+		float Density = 0.02f; // extinction per metre at the reference height
+		float ReferenceHeight = 0.0f;
+		float HeightFalloff = 0.05f; // zero is a homogeneous fog
+		float StartDistance = 0.0f;
+		float Distance = 160.0f; // metres of view depth covered by the froxels
+		float FarDistance = 4000.0f; // where the closed-form fog behind them ends, also for the sky
+		glm::vec3 Albedo{ 0.9f, 0.92f, 0.95f };
+		float Anisotropy = 0.6f;
+		float SecondOctave = 0.35f; // weight of the softer phase lobe that stands in for multiple scattering
+		float BackScatter = 0.15f;
+		float SunIntensity = 1.0f;
+		float AmbientIntensity = 1.0f;
+		glm::vec3 Emissive{ 0.0f };
+		bool SunShadows = true;
+		bool LocalLights = true;
+		float WaterDroplets = 0.0f; // rainbow strength in the scene fog
+		float NoiseStrength = 0.0f;
+		float NoiseScale = 8.0f; // metres per noise cell
+		glm::vec3 Wind{ 1.0f, 0.0f, 0.0f }; // metres per second the noise drifts
+		float Smoothing = 0.9f; // share of last frame kept in the material and sun shadow volumes
+	};
+
 	// Scene-wide post-processing. Authored once per scene rather than per placed volume:
 	// the spatial render-volume system (box/sphere volumes blended by proximity and
 	// priority) was removed, so these values apply to the whole scene.
@@ -93,6 +120,7 @@ namespace Lux {
 		glm::vec3 GradeGamma = { 1.0f, 1.0f, 1.0f }; // midtones (power)
 		glm::vec3 Gain = { 1.0f, 1.0f, 1.0f };       // highlights (multiplicative)
 		HeightFogSettings HeightFog;
+		VolumetricFogSettings VolumetricFog;
 	};
 
 } // namespace Lux

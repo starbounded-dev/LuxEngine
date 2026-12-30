@@ -530,6 +530,10 @@ namespace Lux {
 			"RTCausticPhotons",
 			"RTCausticResolve",
 			"HeightFog",
+			"VolumetricFogMaterial",
+			"VolumetricFogScatter",
+			"VolumetricFogIntegrate",
+			"VolumetricFogApply",
 			"ReSTIRDI",
 			"JumpFlood",
 			"BloomCompute",
@@ -1557,6 +1561,7 @@ namespace Lux {
 		m_UBSScene = UniformBufferSet::Create(sizeof(UBScene));
 		m_UBSShadow = UniformBufferSet::Create(sizeof(UBShadow));
 		m_UBSRendererData = UniformBufferSet::Create(sizeof(UBRendererData));
+		m_UBSVolumetricFog = UniformBufferSet::Create(sizeof(UBVolumetricFog));
 		m_UBSPointLights = UniformBufferSet::Create(sizeof(UBPointLights));
 		m_UBSAreaLights = UniformBufferSet::Create(sizeof(UBAreaLights));
 		m_UBSSpotLights = UniformBufferSet::Create(sizeof(UBSpotLights));
@@ -2658,6 +2663,7 @@ namespace Lux {
 					m_ParticlePasses[i]->SetInput("ParticleState", m_ParticleState);
 					m_ParticlePasses[i]->SetInput("ParticleSorted", m_ParticleSorted);
 					m_ParticlePasses[i]->SetInput("u_GlassMask", Renderer::GetBlackTexture()); // set each frame
+				BindForwardFog(m_ParticlePasses[i]);
 					LUX_CORE_VERIFY(m_ParticlePasses[i]->Validate());
 					m_ParticlePasses[i]->Bake();
 				}
@@ -3192,6 +3198,7 @@ namespace Lux {
 				m_OverlayParticlePass->SetInput("Camera", m_UBSOverlayCamera);
 				m_OverlayParticlePass->SetInput("u_DepthTexture", Renderer::GetWhiteTexture()); // not sampled: the pipeline tests depth
 				m_OverlayParticlePass->SetInput("u_GlassMask", Renderer::GetBlackTexture());
+				BindForwardFog(m_OverlayParticlePass);
 				m_OverlayParticlePass->SetInput("ParticleRecords", m_ParticleRecords);
 				m_OverlayParticlePass->SetInput("ParticleState", m_ParticleState);
 				m_OverlayParticlePass->SetInput("ParticleSorted", m_ParticleSorted);
@@ -3458,6 +3465,8 @@ namespace Lux {
 			SetRenderPassInputIfValid(renderPass, "ScreenData", m_UBSScreenData);
 		if (hasInput(PassInputRenderer))
 			SetRenderPassInputIfValid(renderPass, "RendererData", m_UBSRendererData);
+		if (hasInput(PassInputScene))
+			BindForwardFog(renderPass);
 		if (hasInput(PassInputShadowData))
 		{
 			SetRenderPassInputIfValid(renderPass, "ShadowData", m_UBSShadow);
@@ -5132,6 +5141,23 @@ namespace Lux {
 				static_cast<uint32_t>(RenderGraph::PassFlags::Compute) | static_cast<uint32_t>(RenderGraph::PassFlags::UntrackedResources)
 				| static_cast<uint32_t>(RenderGraph::PassFlags::NeverCull)), makeExecute(&SceneRenderer::CloudsPass));
 
+		// Volumetric fog goes over the opaque scene and the clouds, under the transparent meshes and particles.
+		if (VolumetricFogActive())
+		{
+			auto reads = sceneColorCurrent;
+			appendResources(reads, preDepthOutputs);
+			appendResources(reads, shadowOutputs);
+			addPass("Volumetric Fog", reads, sceneColorCurrent, static_cast<RenderGraph::PassFlags>(
+				static_cast<uint32_t>(RenderGraph::PassFlags::Compute) | static_cast<uint32_t>(RenderGraph::PassFlags::UntrackedResources)
+				| static_cast<uint32_t>(RenderGraph::PassFlags::NeverCull)), makeExecute(&SceneRenderer::VolumetricFogPass),
+				{
+					{ pointLightGrid, AccessKind::StorageRead },
+					{ spotLightGrid, AccessKind::StorageRead },
+					{ pointLightIndexList, AccessKind::StorageRead },
+					{ spotLightIndexList, AccessKind::StorageRead },
+				});
+		}
+
 		// Executable graphs skip the node entirely when nothing transparent was
 		// submitted (avoids the render-pass open/clear); non-executable (debug
 		// snapshot) graphs keep the full topology.
@@ -5177,7 +5203,7 @@ namespace Lux {
 			addPass("RTReflections", sceneColorCurrent, sceneColorCurrent, static_cast<RenderGraph::PassFlags>(static_cast<uint32_t>(RenderGraph::PassFlags::Compute) | static_cast<uint32_t>(RenderGraph::PassFlags::UntrackedResources) | static_cast<uint32_t>(RenderGraph::PassFlags::NeverCull)), makeExecute(&SceneRenderer::RTReflectionsPass));
 
 		const auto& heightFog = frame.PostProcess.HeightFog;
-		if (heightFog.Enabled && heightFog.Density > 0.0f && heightFog.MaxDistance > std::max(heightFog.StartDistance, 0.0f))
+		if (!VolumetricFogActive() && heightFog.Enabled && heightFog.Density > 0.0f && heightFog.MaxDistance > std::max(heightFog.StartDistance, 0.0f))
 		{
 			auto reads = sceneColorCurrent;
 			appendResources(reads, preDepthOutputs);
@@ -9384,6 +9410,7 @@ namespace Lux {
 		// ── 3. Execute render passes ──────────────────────────────────────────
 		m_CommandBuffer->Begin();
 		UpdateClouds();
+		UpdateVolumetricFog();
 		if (feedbackGeneration)
 			PrepareVirtualTextureFeedback();
 
@@ -12822,7 +12849,7 @@ namespace Lux {
 		} march = {
 			{ std::max(settings.MinStep, 0.1f), std::max(settings.MaxStep, settings.MinStep), std::max(settings.FarStepScale, 0.0f), static_cast<float>(settings.MaxSteps) },
 			// z: aerial perspective on opaque surfaces, only with environment clouds.
-			{ static_cast<uint32_t>(settings.DebugView), downscale, m_CloudLayer.Enabled && settings.DebugView == CloudDebugView::Off ? 1u : 0u, 0u },
+			{ static_cast<uint32_t>(settings.DebugView), downscale, m_CloudLayer.Enabled && settings.DebugView == CloudDebugView::Off && !VolumetricFogActive() ? 1u : 0u, 0u },
 			{ settings.DebugSlice, settings.SkyLightShading ? 1.0f : 0.0f, m_CloudRenderer->HasLightCache() ? 1.0f : 0.0f, 0.0f },
 			{ static_cast<float>(std::clamp(settings.Octaves, 1u, 4u)), std::clamp(settings.OctaveContribution, 0.0f, 1.0f),
 				std::clamp(settings.OctaveExtinction, 0.0f, 1.0f), std::clamp(settings.OctaveAnisotropy, 0.0f, 1.0f) }

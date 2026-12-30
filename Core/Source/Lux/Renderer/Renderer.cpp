@@ -632,6 +632,10 @@ namespace Lux {
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/DOF.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/SceneComposite.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/HeightFog.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Fog/VolumetricFogMaterial.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Fog/VolumetricFogScatter.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Fog/VolumetricFogIntegrate.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Fog/VolumetricFogApply.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/CloudNoiseBake.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/CloudShapeBake.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/CloudFluid.glsl");
