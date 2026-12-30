@@ -1201,6 +1201,8 @@ namespace Lux {
 		float Radius = 500.0f;      // metres
 		float Interval = 8.0f;      // seconds between strikes, on average
 		float Duration = 0.4f;      // seconds a strike flickers
+		// Metres of forked bolt drawn downwards from the entity during a strike; 0: the flash alone. Needs volumetric fog.
+		float BoltLength = 0.0f;
 
 		LightningComponent() = default;
 		LightningComponent(const LightningComponent&) = default;

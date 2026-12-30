@@ -879,6 +879,7 @@ namespace Lux {
 				out << Yaml::Key << "Radius" << Yaml::Value << lightning.Radius;
 				out << Yaml::Key << "Interval" << Yaml::Value << lightning.Interval;
 				out << Yaml::Key << "Duration" << Yaml::Value << lightning.Duration;
+				out << Yaml::Key << "BoltLength" << Yaml::Value << lightning.BoltLength;
 				out << Yaml::EndMap;
 			}
 
@@ -2002,6 +2003,7 @@ namespace Lux {
 					component.Radius = lightning["Radius"].as<float>(component.Radius);
 					component.Interval = lightning["Interval"].as<float>(component.Interval);
 					component.Duration = lightning["Duration"].as<float>(component.Duration);
+					component.BoltLength = lightning["BoltLength"].as<float>(0.0f);
 				}
 
 				if (const auto decal = entity["DecalComponent"])

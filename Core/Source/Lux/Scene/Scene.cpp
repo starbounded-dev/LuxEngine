@@ -3374,6 +3374,11 @@ namespace Lux {
 				pl.LightSize = 1.0f;
 				pl.ShadowFlags = 0u;
 				lightEnv.PointLights.push_back(pl);
+				if (lightning.BoltLength > 0.0f) // one bolt at a time: the last strike found
+				{
+					lightEnv.Bolt = { pl.Position, lightning.BoltLength };
+					lightEnv.BoltColour = { pl.Radiance * (40.0f * pl.Intensity / lightning.Intensity), static_cast<float>(mixed & 0xffu) };
+				}
 			}
 		}
 

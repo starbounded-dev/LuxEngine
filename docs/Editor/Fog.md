@@ -24,7 +24,8 @@ Raster and ray-traced rendering only: the path tracer does not draw it, and it n
 
 - **Fog Volume**: a box or ball of extra fog (smoke, steam, a misty hollow). Additive, or replacing what is
   there to clear an interior. Up to 32 per scene.
-- **Lightning**: strikes at random moments and lights the fog, the clouds and the scene. No shadows.
+- **Lightning**: strikes at random moments and lights the fog, the clouds and the scene. No shadows. **Bolt Length**
+  draws a forked bolt below the entity while it strikes (needs volumetric fog).
 
 **Night sky**, on the Sky Light: **Stars** (brightness) and **Moon Size** (degrees; the moon sits where the first
 directional light comes from, so make that light weak and blue). Both are behind the clouds and light nothing.

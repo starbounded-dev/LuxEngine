@@ -44,6 +44,54 @@ vec3 AerialPerspective(vec3 colour, vec3 direction, float metres)
 	return colour * transmittance + sky * (1.0 - transmittance) * mix(0.5, 1.0, lit / 8.0);
 }
 
+// A forked bolt drawn as glowing segments: the gap between the view ray and each segment, as an angle.
+vec3 BoltPoint(vec3 top, float len, float t, float shape)
+{
+	const vec3 a = LuxHashCell(ivec3(int(t * 24.0 + 0.5), int(shape), 1)) - 0.5;
+	const vec3 b = LuxHashCell(ivec3(int(t * 6.0), int(shape), 2)) - 0.5;
+	const vec3 c = LuxHashCell(ivec3(int(t * 6.0) + 1, int(shape), 2)) - 0.5;
+	const vec3 wander = mix(b, c, fract(t * 6.0)) * 0.22 + a * 0.05;
+	return top + vec3(wander.x * len, -t * len, wander.z * len) * vec3(min(t * 6.0, 1.0), 1.0, min(t * 6.0, 1.0));
+}
+
+// x: angle between the ray and the segment a-b as seen from the ray's origin, y: distance to it along the ray.
+vec2 BoltSegment(vec3 origin, vec3 direction, vec3 a, vec3 b)
+{
+	const vec3 u = b - a, w = a - origin;
+	const float along = dot(direction, u), uu = dot(u, u);
+	const float s = clamp((dot(direction, w) * along - dot(w, u)) / max(uu - along * along, 1e-4), 0.0, 1.0);
+	const float t = max(dot(w + u * s, direction), 1.0);
+	return vec2(length(w + u * s - direction * t) / t, t);
+}
+
+vec3 LightningBolt(vec3 origin, vec3 direction, float travel, float pixelAngle)
+{
+	float glow = 0.0;
+	// The trunk, then two thinner forks leaving it a third and two thirds of the way down.
+	for (int fork = 0; fork < 3; fork++)
+	{
+		const float shape = u_Fog.BoltColour.w + float(fork) * 37.0;
+		const float start = float(fork) / 3.0;
+		const float len = u_Fog.Bolt.w * (fork == 0 ? 1.0 : 0.3);
+		const vec3 top = fork == 0 ? u_Fog.Bolt.xyz : BoltPoint(u_Fog.Bolt.xyz, u_Fog.Bolt.w, start, u_Fog.BoltColour.w);
+		const vec3 side = vec3(fork == 1 ? 0.6 : -0.6, 0.0, 0.0) * len;
+		vec3 previous = top;
+		for (int i = 1; i <= 24; i++)
+		{
+			const float t = float(i) / 24.0;
+			const vec3 next = fork == 0 ? BoltPoint(top, len, t, shape) : BoltPoint(top, len, t, shape) + side * t;
+			const vec2 hit = BoltSegment(origin, direction, previous, next);
+			previous = next;
+			if (hit.y > travel)
+				continue;
+			const float core = 1.0 - smoothstep(0.5 * pixelAngle, 1.8 * pixelAngle, hit.x);
+			const float halo = 0.06 * exp(-hit.x / (8.0 * pixelAngle));
+			glow = max(glow, (core + halo) * (fork == 0 ? 1.0 : 0.35 * (1.0 - t)));
+		}
+	}
+	return u_Fog.BoltColour.rgb * glow;
+}
+
 void main()
 {
 	const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
@@ -107,5 +155,12 @@ void main()
 		scene.rgb = mix(scene.rgb, AerialPerspective(scene.rgb, normalize(mat3(u_Camera.InverseViewMatrix) * unit),
 			LinearizeDeviceDepth(deviceDepth) * stretch), cloudTransmittance);
 	scene.rgb = scene.rgb * fog.a + fog.rgb;
+	if (any(greaterThan(u_Fog.BoltColour.rgb, vec3(0.0))))
+	{
+		const float pixelAngle = 2.0 / (float(size.y) * abs(u_Camera.ProjectionMatrix[1][1]));
+		// The fog dims the bolt only partly: much of its glow comes through.
+		scene.rgb += mix(fog.a, 1.0, 0.5) * LightningBolt(u_Camera.InverseViewMatrix[3].xyz,
+			normalize(mat3(u_Camera.InverseViewMatrix) * unit), travel, pixelAngle);
+	}
 	imageStore(o_FogResult, pixel, scene);
 }
