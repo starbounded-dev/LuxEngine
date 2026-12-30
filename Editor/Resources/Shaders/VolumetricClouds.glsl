@@ -60,8 +60,10 @@ vec4 MarchCloudLayers(vec3 origin, vec3 direction, float sceneDistance, float ji
 		// Grazing rays cross far more band than they can resolve; the haze covers what is cut.
 		exit = min(exit, entry + layer.Shape.y * 8.0);
 
-		// Longer strides for a layer first met beyond the detail distance.
-		const float baseStep = max((exit - entry) / 40.0, layer.Shape.y / 24.0) * (1.0 + clamp(entry / u_CloudLayers.View.w - 1.0, 0.0, 1.0))
+		// Short steps for near layers, where long ones miss thin wisps at random and leave grain that the narrow
+		// near-cloud denoise keeps. Longer strides for a layer first met beyond the detail distance.
+		const float far = smoothstep(4000.0, 12000.0, entry);
+		const float baseStep = max((exit - entry) / mix(60.0, 40.0, far), layer.Shape.y / mix(36.0, 24.0, far)) * (1.0 + clamp(entry / u_CloudLayers.View.w - 1.0, 0.0, 1.0))
 			* (u_March.View.w != 0u ? 2.0 : 1.0); // the sky map is soft anyway
 		const float scattering = dot(layer.ScatteringAnisotropy.rgb, vec3(1.0 / 3.0));
 		const float extinction = scattering + dot(layer.AbsorptionShadow.rgb, vec3(1.0 / 3.0));
@@ -72,7 +74,7 @@ vec4 MarchCloudLayers(vec3 origin, vec3 direction, float sceneDistance, float ji
 		float t = entry + jitter * baseStep;
 		bool inside = false;
 		uint misses = 0u;
-		for (uint s = 0u; s < 64u && t < exit && transmittance > 0.02; s++)
+		for (uint s = 0u; s < 192u && t < exit && transmittance > 0.02; s++)
 		{
 			steps++;
 			const vec3 position = origin + direction * t;
@@ -86,7 +88,7 @@ vec4 MarchCloudLayers(vec3 origin, vec3 direction, float sceneDistance, float ji
 					t = max(t - baseStep, entry) + 0.5 * baseStep;
 				}
 				else
-					t += 2.0 * baseStep;
+					t += baseStep * mix(1.0, 2.0, far); // through clear air
 				continue;
 			}
 			const float ds = 0.5 * baseStep;
