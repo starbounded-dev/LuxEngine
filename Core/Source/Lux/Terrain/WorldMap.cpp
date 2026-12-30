@@ -171,9 +171,10 @@ namespace Lux {
 
 		const FastNoise warp = Layer(seed, 1, 2500.0f, 3, FastNoise::FBM);
 		const FastNoise land = Layer(seed, 2, 5000.0f, 5, FastNoise::FBM);
-		const FastNoise range = Layer(seed, 3, 4000.0f, 3, FastNoise::FBM);
-		const FastNoise ridge = Layer(seed, 4, 2200.0f, 6, FastNoise::RigidMulti);
+		const FastNoise range = Layer(seed, 3, 6000.0f, 3, FastNoise::FBM);
+		const FastNoise ridge = Layer(seed, 4, 4500.0f, 6, FastNoise::RigidMulti);
 		const FastNoise hills = Layer(seed, 5, 700.0f, 5, FastNoise::FBM);
+		std::vector<float> massif(map.Heights.size());
 		for (uint32_t z = 0; z < n; z++)
 		{
 			for (uint32_t x = 0; x < n; x++)
@@ -182,10 +183,29 @@ namespace Lux {
 				warp.GradientPerturbFractal(px, pz);
 				const float mountains = SmoothStep(-0.15f, 0.35f, range.GetNoise(px, pz));
 				const float peak = std::max(0.0f, ridge.GetNoise(px, pz) * 0.5f + 0.5f);
-				map.Heights[(size_t)z * n + x] = 220.0f + land.GetNoise(px, pz) * 260.0f
-					+ mountains * peak * peak * 1500.0f + hills.GetNoise(px, pz) * (30.0f + 70.0f * mountains);
+				massif[(size_t)z * n + x] = mountains * peak * peak * peak;
+				map.Heights[(size_t)z * n + x] = 300.0f + land.GetNoise(px, pz) * 260.0f + hills.GetNoise(px, pz) * (30.0f + 120.0f * mountains);
 			}
 		}
+		// Every world gets one summit of real mountain size; the seed picks how high, 2800 to 4200 m.
+		const float summit = 2800.0f + float((seed * 0x9E3779B9u) >> 20) / 4095.0f * 1400.0f;
+		const float tallest = *std::max_element(massif.begin(), massif.end());
+		for (size_t i = 0; i < massif.size(); i++)
+			map.Heights[i] += massif[i] / std::max(tallest, 0.001f) * summit;
+
+		// The edge is where water leaves, so it never erodes by itself. Without this it stays at its old
+		// height and becomes a wall hundreds of metres tall around the worn land.
+		auto lowerEdge = [&]()
+		{
+			for (uint32_t i = 0; i < n; i++)
+			{
+				const uint32_t in = std::clamp(i, 1u, n - 2);
+				map.Heights[i] = map.Heights[n + in];
+				map.Heights[(size_t)(n - 1) * n + i] = map.Heights[(size_t)(n - 2) * n + in];
+				map.Heights[(size_t)i * n] = map.Heights[(size_t)in * n + 1];
+				map.Heights[(size_t)i * n + n - 1] = map.Heights[(size_t)in * n + n - 2];
+			}
+		};
 
 		// Stream-power erosion (Braun and Willett 2013, implicit): valleys cut where much water flows.
 		std::vector<uint32_t> receiver(map.Heights.size()), order;
@@ -202,6 +222,7 @@ namespace Lux {
 				const float cut = 0.008f * std::sqrt(map.Drainage[i]) * (diagonal ? 0.7071f : 1.0f);
 				map.Heights[i] = (map.Heights[i] + cut * map.Heights[r]) / (1.0f + cut);
 			}
+			lowerEdge();
 			// Sediment settles in shallow water, so only the deep basins stay lakes.
 			for (size_t i = 0; i < map.Heights.size(); i++)
 			{
@@ -219,11 +240,11 @@ namespace Lux {
 						map.Heights[i] += ((map.Heights[i - 1] + map.Heights[i + 1] + map.Heights[i - n] + map.Heights[i + n]) * 0.25f - map.Heights[i]) * 0.3f;
 				}
 			}
-			// Loose slopes slide: nothing but rock stays steeper than about 45 degrees.
+			// Loose slopes slide: nothing but rock stays steeper than about 52 degrees.
 			for (uint32_t i : order)
 			{
 				const uint32_t r = receiver[i];
-				const float limit = map.Heights[r] + spacing * (r % n != i % n && r / n != i / n ? 1.41421356f : 1.0f);
+				const float limit = map.Heights[r] + spacing * 1.3f * (r % n != i % n && r / n != i / n ? 1.41421356f : 1.0f);
 				if (r != i && map.Heights[i] > limit)
 					map.Heights[i] += (limit - map.Heights[i]) * 0.5f;
 			}
@@ -234,9 +255,23 @@ namespace Lux {
 			for (uint32_t i : order)
 			{
 				const uint32_t r = receiver[i];
-				const float limit = map.Heights[r] + spacing * (r % n != i % n && r / n != i / n ? 1.41421356f : 1.0f);
+				const float limit = map.Heights[r] + spacing * 1.3f * (r % n != i % n && r / n != i / n ? 1.41421356f : 1.0f);
 				if (r != i && map.Heights[i] > limit)
 					map.Heights[i] += (limit - map.Heights[i]) * 0.5f;
+			}
+		}
+		lowerEdge();
+		// Shave the teeth that grid-aligned valleys leave along high ridges.
+		const std::vector<float> rough = map.Heights;
+		for (uint32_t z = 1; z + 1 < n; z++)
+		{
+			for (uint32_t x = 1; x + 1 < n; x++)
+			{
+				const size_t i = (size_t)z * n + x;
+				const float around = (rough[i - 1] + rough[i + 1] + rough[i - n] + rough[i + n]
+					+ rough[i - n - 1] + rough[i - n + 1] + rough[i + n - 1] + rough[i + n + 1]) * 0.125f;
+				if (rough[i] > around)
+					map.Heights[i] += (around - rough[i]) * 0.8f;
 			}
 		}
 		Flood(map, map.Water, receiver, order, seed);
