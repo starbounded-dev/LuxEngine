@@ -293,7 +293,7 @@ march (no temporal history unless "Rebuild over 4 Frames" is on, below), spatial
 Fluid Simulation on has its atlas slab replaced by `CloudFluidSim` (`CloudFluid.glsl`): a 64³ Navier-Stokes solve
 with buoyancy and condensation, a few steps per frame after an edit, then frozen. While the
 environment clouds are on, the composite also hazes opaque surfaces toward the sky by distance (45 km, thinning above 3 km altitude). Raster shades the sky light in the sky layers by the cloud overhead
-("Sky Light Shading"), reddens the sun on the clouds as it gets low, gives thick clouds a slow 1 / depth tail
+("Sky Light Shading"), reddens the sun on the clouds as it gets low and fades it out just below the horizon, gives thick clouds a slow 1 / depth tail
 of sunlight, lights the bases from the horizon as well as the ground, and adds a back-scattering lobe to the clouds' phase function
 (`CloudPhase`), which the path tracer does not. The light volume is R16F and the fluid state half floats.
 Set 1 bindings 240-258 are theirs.

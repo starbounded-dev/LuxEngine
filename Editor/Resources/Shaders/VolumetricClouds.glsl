@@ -263,7 +263,10 @@ void main()
 	// Clamped so that a sun high up is unchanged.
 	const float airMass = max(1.0 / (max(sunDirection.y, 0.0) + 0.08) - 1.3, 0.0);
 	const vec3 sunIlluminance = u_Scene.DirectionalLights.Radiance * u_Scene.DirectionalLights.Multiplier
-		* exp(-vec3(0.03, 0.08, 0.17) * airMass);
+		* exp(-vec3(0.03, 0.08, 0.17) * airMass)
+		// Once it has set, the light leaves the clouds within a few degrees: the planet is in the way. A moon is
+		// a directional light above the horizon and lights them as any other.
+		* smoothstep(-0.08, 0.02, sunDirection.y);
 	const float cosSun = dot(direction, sunDirection);
 	// The sky's mean radiance around a point. The irradiance map holds irradiance / pi.
 	const vec3 ambientAbove = u_Scene.EnvironmentMapIntensity * textureLod(samplerCube(u_EnvIrradianceTex, r_LinearSampler), vec3(0.0, 1.0, 0.0), 0.0).rgb;
