@@ -11,6 +11,7 @@
 #include <imgui/imgui_internal.h>
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 
 namespace Lux::EditorChrome
@@ -24,7 +25,7 @@ namespace Lux::EditorChrome
 			if (active || hovered)
 				ImGui::GetWindowDrawList()->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
 														  active ? Colors::Theme::accent : IM_COL32(255, 255, 255, 20),
-														  6.0f * ImGui::GetStyle()._MainScale);
+														  4.0f * ImGui::GetStyle()._MainScale);
 			return active ? Colors::Theme::titlebar : hovered ? Colors::Theme::textBrighter : Colors::Theme::text;
 		}
 
@@ -86,6 +87,52 @@ namespace Lux::EditorChrome
 						const ImVec2 corner[] = {p(x * 6.5f, y * 2.5f), p(x * 6.5f, y * 6.5f), p(x * 2.5f, y * 6.5f)};
 						draw->AddPolyline(corner, 3, color, 0, line);
 					}
+				break;
+			case Icon::Sculpt: // two hills
+			{
+				const ImVec2 hills[] = {p(-9.0f, 6.5f), p(-3.0f, -5.5f), p(1.5f, 2.0f), p(4.0f, -1.5f), p(9.0f, 6.5f)};
+				draw->AddPolyline(hills, 5, color, ImDrawFlags_Closed, line);
+				break;
+			}
+			case Icon::Paint: // a brush: handle, then the tip
+				draw->AddLine(p(8.0f, -8.0f), p(0.0f, 0.0f), color, line);
+				draw->PathLineTo(p(-1.5f, -1.5f));
+				draw->PathLineTo(p(1.5f, 1.5f));
+				draw->PathBezierCubicCurveTo(p(0.0f, 7.0f), p(-4.0f, 8.5f), p(-8.5f, 8.0f));
+				draw->PathBezierCubicCurveTo(p(-6.0f, 5.0f), p(-7.0f, 0.0f), p(-1.5f, -1.5f));
+				draw->PathStroke(color, ImDrawFlags_Closed, line);
+				break;
+			case Icon::Grass: // three blades
+				for (const float x : {-7.0f, 0.0f, 7.0f})
+					draw->AddBezierQuadratic(p(x * 0.3f, 8.0f), p(x * 0.3f, -1.0f), p(x, x == 0.0f ? -8.0f : -4.0f), color, line);
+				break;
+			case Icon::River:
+				for (const float x : {-4.0f, 4.0f})
+					draw->AddBezierCubic(p(x, -8.5f), p(x + 6.0f, -3.0f), p(x - 6.0f, 3.0f), p(x, 8.5f), color, line);
+				break;
+			case Icon::Mist:
+				draw->AddLine(p(-7.0f, -5.0f), p(5.0f, -5.0f), color, line);
+				draw->AddLine(p(-4.0f, 0.0f), p(8.0f, 0.0f), color, line);
+				draw->AddLine(p(-8.0f, 5.0f), p(3.0f, 5.0f), color, line);
+				break;
+			case Icon::Tiles:
+				for (const float x : {-8.0f, 1.0f})
+					for (const float y : {-8.0f, 1.0f})
+						draw->AddRect(p(x, y), p(x + 7.0f, y + 7.0f), color, 1.5f * u, 0, line);
+				break;
+			case Icon::Collider: // a shape with its corner handles
+				draw->AddRect(p(-6.0f, -6.0f), p(6.0f, 6.0f), color, 0.0f, 0, line);
+				for (const float x : {-6.0f, 6.0f})
+					for (const float y : {-6.0f, 6.0f})
+						draw->AddRectFilled(p(x - 2.2f, y - 2.2f), p(x + 2.2f, y + 2.2f), color, 1.0f * u);
+				break;
+			case Icon::Weather: // a sun
+				draw->AddCircle(c, 3.8f * u, color, 0, line);
+				for (int i = 0; i < 8; i++)
+				{
+					const float a = IM_PI * 0.25f * i, x = std::cos(a), y = std::sin(a);
+					draw->AddLine(p(x * 6.3f, y * 6.3f), p(x * 8.8f, y * 8.8f), color, line);
+				}
 				break;
 			}
 		}
@@ -211,9 +258,7 @@ namespace Lux::EditorChrome
 	int ToolShelf(std::span<const ShelfItem> items, float maxHeight)
 	{
 		const float scale = ImGui::GetStyle()._MainScale;
-		const float button = ShelfButtonSize * scale, spacing = 3.0f * scale, gap = 9.0f * scale;
-		ImFont* iconFont = ImGuiEx::Fonts::Get("Default"); // only this one carries the icons
-		const float glyphSize = 23.0f * scale;
+		const float button = ShelfButtonSize * scale, spacing = 4.0f * scale, gap = 8.0f * scale; // 12 px between groups
 		const ImVec2 start = ImGui::GetCursorScreenPos();
 		ImVec2 position = start;
 		int clicked = -1;
@@ -226,21 +271,8 @@ namespace Lux::EditorChrome
 				position = {position.x + button + spacing, start.y};
 			ImGui::SetCursorScreenPos(position);
 			ImGui::BeginDisabled(!item.Enabled);
-			if (!item.Glyph)
-			{
-				if (IconButton(item.ID, item.Shape, item.Active, item.Tooltip.c_str(), ShelfButtonSize))
-					clicked = static_cast<int>(i);
-			}
-			else
-			{
-				if (ImGui::InvisibleButton(item.ID, {button, button}))
-					clicked = static_cast<int>(i);
-				const ImU32 color = ImGui::GetColorU32(ButtonBack(item.Active));
-				const ImVec2 size = iconFont->CalcTextSizeA(glyphSize, FLT_MAX, 0.0f, item.Glyph);
-				ImGui::GetWindowDrawList()->AddText(iconFont, glyphSize,
-					{ImFloor(position.x + (button - size.x) * 0.5f), ImFloor(position.y + (button - size.y) * 0.5f)}, color, item.Glyph);
-				ImGui::SetItemTooltip("%s", item.Tooltip.c_str());
-			}
+			if (IconButton(item.ID, item.Shape, item.Active, item.Tooltip.c_str(), ShelfButtonSize))
+				clicked = static_cast<int>(i);
 			ImGui::EndDisabled();
 			position.y += button + spacing;
 		}
