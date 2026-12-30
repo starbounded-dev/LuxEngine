@@ -32,8 +32,10 @@ STREAM_WIDTH = 6.0
 def stream_bed(x, z):
     """Height of the channel cut for the stream; 1e9 everywhere else."""
     sx, sy, sz = (np.array(v, dtype=float) for v in zip(*STREAM))
-    off = np.maximum(np.abs(x - np.interp(z, sz, sx)) - STREAM_WIDTH / 2, 0)
-    return np.where((z >= sz[0]) & (z <= sz[-1]), np.interp(z, sz, sy) - 1.0 + 0.6 * off, 1e9)
+    off = np.abs(x - np.interp(z, sz, sx)) / (STREAM_WIDTH / 2)  # in half widths
+    # A rounded bed that starts above the water and drops under it: the stream rises out of the ground in a point.
+    depth = np.interp(z, [sz[0] + 4, sz[0] + 30], [-0.2, 1.0])
+    return np.where((z >= sz[0]) & (z <= sz[-1]), np.interp(z, sz, sy) - depth + 1.2 * np.minimum(off, 1) ** 2 + 2.0 * np.maximum(off - 1, 0), 1e9)
 
 
 def value_noise(x, z, seed):

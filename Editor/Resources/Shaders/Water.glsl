@@ -60,13 +60,20 @@ float SceneDistance(vec2 uv, float stretch)
 	return device > 1e-6 ? LinearizeDeviceDepth(device) * stretch : 1.0e7;
 }
 
+float LatticeHash(ivec2 c)
+{
+	uint h = uint(c.x) * 0x8da6b343u + uint(c.y) * 0xd8163841u;
+	h = (h ^ (h >> 13u)) * 0x5bd1e995u;
+	return float((h ^ (h >> 15u)) >> 8u) / 16777216.0;
+}
+
 float Noise(vec2 p)
 {
 	const vec2 i = floor(p), f = fract(p);
 	const vec2 u = f * f * (3.0 - 2.0 * f);
-	#define LUX_HASH(q) fract(sin(dot(q, vec2(127.1, 311.7))) * 43758.5453)
-	return mix(mix(LUX_HASH(i), LUX_HASH(i + vec2(1.0, 0.0)), u.x), mix(LUX_HASH(i + vec2(0.0, 1.0)), LUX_HASH(i + vec2(1.0)), u.x), u.y);
-	#undef LUX_HASH
+	// An integer hash: a float one can round a shared lattice corner differently on each side and show hard edges.
+	const ivec2 c = ivec2(i);
+	return mix(mix(LatticeHash(c), LatticeHash(c + ivec2(1, 0)), u.x), mix(LatticeHash(c + ivec2(0, 1)), LatticeHash(c + ivec2(1)), u.x), u.y);
 }
 
 vec3 SkyRadiance(vec3 origin, vec3 direction, float roughness)
@@ -249,7 +256,9 @@ void main()
 			const float crest = clamp(wave.x - WaterAt(index, surface.xz).Base, 0.0, 1.0e3) / max(water.Waves.x, 0.01);
 			colour += water.Colour.rgb * sunColour * sunSeen * crest * crest * pow(max(dot(direction.xz, normalize(sun.xz + 1e-5)), 0.0), 2.0) * 0.2;
 
-			vec3 mirrored = reflect(direction, normal);
+			// One ray a pixel: far off, where many waves share a pixel, mirroring each would break reflections into dashes.
+			const float calm = smoothstep(0.02, 0.3, footprint / max(water.Waves.y, 0.1));
+			vec3 mirrored = reflect(direction, normalize(mix(normal, vec3(0.0, 1.0, 0.0), calm)));
 			mirrored.y = max(mirrored.y, 0.02);
 			mirrored = normalize(mirrored);
 			const float NdotV = clamp(dot(normal, -direction), 0.0, 1.0);
@@ -259,7 +268,9 @@ void main()
 			float foam = 0.0;
 			const vec2 flow = vec2(water.Waves.z * 0.15) * u_Water.Settings.x;
 			const vec2 foamSpace = WaterAt(index, surface.xz).Waves;
-			const float speckle = 0.65 * Noise(foamSpace * 3.0 - flow) + 0.35 * Noise(foamSpace * 9.0 + flow * 1.7);
+			// Each octave turned, so that no lattice shows.
+			const float speckle = 0.5 * Noise(mat2(0.8, 0.6, -0.6, 0.8) * foamSpace * 2.7 - flow)
+				+ 0.3 * Noise(mat2(0.28, 0.96, -0.96, 0.28) * foamSpace * 7.0 + flow * 1.7) + 0.2 * Noise(foamSpace * 17.0 - flow * 2.3);
 			if (water.Surface.y > 0.0 && vertical < water.Surface.y)
 				foam = 0.8 * smoothstep(0.45, 0.95, speckle + 0.35 * (1.0 - 2.0 * vertical / water.Surface.y));
 			if (water.Surface.z > 0.0)
