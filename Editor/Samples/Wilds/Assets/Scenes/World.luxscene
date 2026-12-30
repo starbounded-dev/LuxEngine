@@ -35,7 +35,7 @@ Entities:
       Scale: [1, 1, 1]
     SkyLightComponent:
       EnvironmentMap: 0
-      Intensity: 1
+      Intensity: 1.7
       Lod: 0
       DynamicSky: true
       TurbidityAzimuthInclination: [2, 0, 0.4]
@@ -161,3 +161,12 @@ Entities:
       Size: 28
       AlignH: 1
       AlignV: 1
+PostProcess:
+  HeightFog:
+    Enabled: true
+    Density: 0.00012
+    ReferenceHeight: 250
+    HeightFalloff: 0.0014
+    StartDistance: 150
+    MaxDistance: 30000
+    Colour: [0.62, 0.72, 0.86]

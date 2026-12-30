@@ -142,6 +142,10 @@ namespace Lux {
 		void BuildPlantMeshes();
 		void BuildRoadMeshes();
 		void BuildCaveMeshes();
+		void BuildFarForest();
+		bool PlantSpot(uint32_t layer, float cell, int32_t cx, int32_t cz, uint32_t& random, glm::vec3& at, float& up) const;
+		bool IsOpenGround(const glm::vec3& at) const;
+		float TreeChance(const glm::vec3& at, float up) const;
 		// Adds a plain one-colour memory mesh to the feature meshes.
 		void AddFeatureMesh(const std::vector<Vertex>& vertices, const std::vector<Lux::Index>& indices, const glm::vec3& colour);
 		void PlacePlants(const glm::vec3& camera);

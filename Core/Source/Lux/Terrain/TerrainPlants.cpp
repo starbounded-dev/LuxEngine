@@ -20,7 +20,7 @@ namespace Lux {
 
 	namespace {
 
-		enum PlantMesh : uint32_t { Trunk = 0, Crown0, Crown1, Crown2, Snag, FallenLog, Rock, Grass, PlantMeshCount };
+		enum PlantMesh : uint32_t { Trunk = 0, Crown0, Crown1, Crown2, Snag, FallenLog, Rock, Grass, BirchTrunk, BirchCrown, Bush, Fern, PlantMeshCount };
 
 		uint32_t Hash(uint32_t a, uint32_t b, uint32_t c)
 		{
@@ -52,6 +52,36 @@ namespace Lux {
 				Indices.push_back({ first, first + 1, first + 2 });
 			}
 
+			// Small leaves facing every way inside an ellipsoid, lit as one soft mass.
+			void Leaves(const glm::vec3& centre, const glm::vec3& radius, int count, float size, uint32_t& random)
+			{
+				for (int k = 0; k < count; k++)
+				{
+					glm::vec3 p;
+					do
+						p = glm::vec3(Next(random), Next(random), Next(random)) * 2.0f - 1.0f;
+					while (glm::dot(p, p) > 1.0f);
+					const glm::vec3 at = centre + p * radius;
+					const float a = 6.2831853f * Next(random), b = 6.2831853f * Next(random);
+					const glm::vec3 u = glm::vec3(std::cos(a), std::sin(b) * 0.6f, std::sin(a)) * size;
+					const glm::vec3 v = glm::vec3(-std::sin(a), std::cos(b) * 0.8f, std::cos(a)) * (size * 0.6f);
+					Soft(at - u, at + v, at + u, glm::normalize(p + glm::vec3(0.0f, 0.6f, 0.0f)));
+				}
+			}
+
+			// A two sided triangle with one given normal, so thin foliage is never black on its far side.
+			void Soft(const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, const glm::vec3& normal)
+			{
+				for (const bool back : { false, true })
+				{
+					const uint32_t first = (uint32_t)Vertices.size();
+					const glm::vec3 tangent = glm::normalize(c - a);
+					for (const glm::vec3& position : { a, back ? c : b, back ? b : c })
+						Vertices.push_back({ position, normal, tangent, glm::cross(normal, tangent), { position.x, position.y } });
+					Indices.push_back({ first, first + 1, first + 2 });
+				}
+			}
+
 			// A tapered round stick from `from` to `to`.
 			void Stick(const glm::vec3& from, const glm::vec3& to, float radius, float tip, int sides = 6)
 			{
@@ -70,7 +100,7 @@ namespace Lux {
 			// One ragged skirt of branches: a cone with a star-shaped rim.
 			void Skirt(float base, float top, float radius, uint32_t& random)
 			{
-				constexpr int points = 14;
+				constexpr int points = 22;
 				glm::vec3 rim[points];
 				for (int k = 0; k < points; k++)
 				{
@@ -97,12 +127,12 @@ namespace Lux {
 				break;
 			case Crown0: case Crown1: case Crown2:
 			{
-				const int skirts = 6 + int(mesh - Crown0) * 2;
+				const int skirts = 10 + int(mesh - Crown0) * 3;
 				const float width = mesh == Crown1 ? 1.9f : mesh == Crown2 ? 2.3f : 2.7f;
 				for (int s = 0; s < skirts; s++)
 				{
 					const float t = float(s) / skirts;
-					const float base = 2.0f + t * 8.0f;
+					const float base = 3.2f + t * 7.6f;
 					out.Skirt(base, base + 2.6f - t, width * (1.0f - t * 0.82f), random);
 				}
 				break;
@@ -150,8 +180,41 @@ namespace Lux {
 					const glm::vec3 foot(std::cos(angle) * reach, 0.0f, std::sin(angle) * reach);
 					const glm::vec3 across(-std::sin(angle) * 0.025f, 0.0f, std::cos(angle) * 0.025f);
 					const glm::vec3 tip = foot + glm::vec3(std::cos(angle) * height * 0.45f, height, std::sin(angle) * height * 0.45f);
-					out.Triangle(foot - across, foot + across, tip);
-					out.Triangle(foot + across, foot - across, tip);
+					out.Soft(foot - across, foot + across, tip, { 0.0f, 1.0f, 0.0f });
+				}
+				break;
+			case BirchTrunk:
+				out.Stick({ 0, -0.5f, 0 }, { 0.3f, 7.5f, 0.15f }, 0.19f, 0.05f);
+				for (int k = 0; k < 5; k++)
+				{
+					const float y = 3.0f + 4.0f * Next(random), angle = 6.2831853f * Next(random);
+					out.Stick({ 0.15f, y, 0.05f }, { std::cos(angle) * 1.5f, y + 1.0f + Next(random), std::sin(angle) * 1.5f }, 0.06f, 0.01f, 4);
+				}
+				break;
+			case BirchCrown:
+				for (int k = 0; k < 7; k++)
+				{
+					const float angle = 6.2831853f * Next(random), y = 4.5f + 4.0f * Next(random);
+					out.Leaves({ std::cos(angle) * 1.1f * Next(random), y, std::sin(angle) * 1.1f * Next(random) }, glm::vec3(1.2f, 0.9f, 1.2f), 130, 0.13f, random);
+				}
+				break;
+			case Bush:
+				for (int k = 0; k < 4; k++)
+					out.Leaves({ Next(random) - 0.5f, 0.3f + 0.3f * Next(random), Next(random) - 0.5f }, glm::vec3(0.6f, 0.45f, 0.6f), 70, 0.09f, random);
+				break;
+			case Fern: // fronds that arch out from one crown, leaflets along each
+				for (int k = 0; k < 9; k++)
+				{
+					const float angle = 6.2831853f * (k + Next(random) * 0.6f) / 9.0f, length = 0.6f + 0.4f * Next(random);
+					const glm::vec3 out2(std::cos(angle), 0.0f, std::sin(angle)), across(-out2.z, 0.0f, out2.x);
+					auto spine = [&](float t) { return out2 * (t * length) + glm::vec3(0.0f, (t * 1.5f - t * t * 1.3f) * length, 0.0f); };
+					for (int i = 1; i < 8; i++)
+					{
+						const float t = i / 8.0f, wide = 0.17f * length * (1.0f - t * 0.8f);
+						const glm::vec3 a = spine(t - 0.11f), b = spine(t + 0.09f); // overlapping, so a frond reads as one leaf
+						out.Soft(a, spine(t) + across * wide + out2 * 0.05f, b, { 0.0f, 1.0f, 0.0f });
+						out.Soft(b, spine(t) - across * wide + out2 * 0.05f, a, { 0.0f, 1.0f, 0.0f });
+					}
 				}
 				break;
 			}
@@ -187,7 +250,8 @@ namespace Lux {
 	{
 		const std::array<glm::vec3, PlantMeshCount> colours = { {
 			{ 0.23f, 0.15f, 0.09f }, { 0.16f, 0.32f, 0.14f }, { 0.22f, 0.38f, 0.13f }, { 0.13f, 0.28f, 0.18f },
-			{ 0.42f, 0.38f, 0.33f }, { 0.30f, 0.22f, 0.14f }, { 0.36f, 0.35f, 0.33f }, { 0.24f, 0.38f, 0.10f } } };
+			{ 0.42f, 0.38f, 0.33f }, { 0.30f, 0.22f, 0.14f }, { 0.36f, 0.35f, 0.33f }, { 0.24f, 0.38f, 0.10f },
+			{ 0.72f, 0.70f, 0.64f }, { 0.32f, 0.46f, 0.12f }, { 0.17f, 0.30f, 0.10f }, { 0.20f, 0.42f, 0.11f } } };
 		for (uint32_t i = 0; i < PlantMeshCount; i++)
 		{
 			const Builder builder = Grow(i, m_PlantSeed);
@@ -206,11 +270,35 @@ namespace Lux {
 		}
 	}
 
+	namespace {
+		constexpr float TreeCell = 6.5f, TreeRadius = 420.0f;
+		constexpr uint32_t TreeLayer = 1;
+	}
+
+	// The one spot a placement cell offers. Near and far plants both come from here, so they agree.
+	bool Terrain::PlantSpot(uint32_t layer, float cell, int32_t cx, int32_t cz, uint32_t& random, glm::vec3& at, float& up) const
+	{
+		const float half = 0.5f * m_Size;
+		random = Hash(m_PlantSeed + layer, (uint32_t)cx, (uint32_t)cz);
+		at.x = (cx + Next(random)) * cell;
+		at.z = (cz + Next(random)) * cell;
+		if (std::abs(at.x) > half - 8.0f || std::abs(at.z) > half - 8.0f || !GetHeight(at.x, at.z, at.y))
+			return false;
+		up = GetSampleNormal((int32_t)((at.x + half) / GetSpacing()), (int32_t)((at.z + half) / GetSpacing())).y;
+		return true;
+	}
+
+	// May a plant stand here? Not in water, on a road or in a cave.
+	bool Terrain::IsOpenGround(const glm::vec3& at) const
+	{
+		float floor = 0.0f;
+		return !IsUnderWater(at.x, at.z, at.y) && !IsRoad(at.x, at.z) && !IsHole(at.x, at.z) && !GetCaveFloor(at.x, at.z, floor, 8.0f);
+	}
+
 	// Everything within reach of the camera (local coordinates).
 	void Terrain::PlacePlants(const glm::vec3& camera)
 	{
 		m_Plants.clear();
-		const float half = 0.5f * m_Size;
 		auto place = [&](const Ring& ring, uint32_t layer, auto&& grow)
 		{
 			const int32_t first = (int32_t)std::floor((camera.x - ring.Radius) / ring.Cell), last = (int32_t)std::floor((camera.x + ring.Radius) / ring.Cell);
@@ -219,17 +307,15 @@ namespace Lux {
 			{
 				for (int32_t cx = first; cx <= last; cx++)
 				{
-					uint32_t random = Hash(m_PlantSeed + layer, (uint32_t)cx, (uint32_t)cz);
-					const float x = (cx + Next(random)) * ring.Cell, z = (cz + Next(random)) * ring.Cell;
-					const float distance = glm::length(glm::vec2(x - camera.x, z - camera.z));
-					float height = 0.0f;
-					float floor = 0.0f;
-					if (distance > ring.Radius || std::abs(x) > half - 8.0f || std::abs(z) > half - 8.0f || !GetHeight(x, z, height) || IsUnderWater(x, z, height) || IsRoad(x, z) || IsHole(x, z) || GetCaveFloor(x, z, floor, 8.0f))
+					uint32_t random = 0;
+					glm::vec3 at{ 0.0f };
+					float up = 1.0f;
+					if (!PlantSpot(layer, ring.Cell, cx, cz, random, at, up)
+						|| glm::length(glm::vec2(at.x - camera.x, at.z - camera.z)) > ring.Radius || !IsOpenGround(at))
 						continue;
-					const float up = GetSampleNormal((int32_t)((x + half) / GetSpacing()), (int32_t)((z + half) / GetSpacing())).y;
 					// The low bits of the cell give each plant a name that stays while the camera moves.
 					const uint64_t id = (uint64_t(layer) << 56) | (uint64_t(uint32_t(cx) & 0xFFFFFFu) << 28) | (uint32_t(cz) & 0xFFFFFFu);
-					grow(random, glm::vec3(x, height, z), up, id);
+					grow(random, at, up, id);
 				}
 			}
 		};
@@ -241,9 +327,9 @@ namespace Lux {
 			m_Plants.push_back({ id * PlantMeshCount + mesh, mesh, glm::scale(transform, glm::vec3(scale)) });
 		};
 
-		place({ 6.5f, 550.0f }, 1, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
+		place({ TreeCell, TreeRadius }, TreeLayer, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
 		{
-			if (Next(random) > ForestDensity(m_PlantSeed, at.x, at.z, at.y, up) * 0.85f + 0.012f * (up > 0.85f && at.y < 1500.0f))
+			if (Next(random) > TreeChance(at, up))
 				return;
 			const float yaw = 6.2831853f * Next(random), scale = 0.65f + 0.9f * Next(random), kind = Next(random);
 			const float lean = (Next(random) - 0.5f) * 0.1f;
@@ -251,11 +337,33 @@ namespace Lux {
 				add(id, Snag, at, yaw, scale, lean * 3.0f);
 			else if (kind < 0.09f)
 				add(id, FallenLog, at, yaw * 0.15f + 0.6f, scale, 0.0f); // a main wind lays them the same way
+			else if (kind > 0.83f && at.y < 900.0f)
+			{
+				add(id, BirchTrunk, at, yaw, scale, lean);
+				add(id, BirchCrown, at, yaw, scale, lean);
+			}
 			else
 			{
 				add(id, Trunk, at, yaw, scale, lean);
 				add(id, Crown0 + random % 3, at, yaw, scale, lean);
 			}
+		});
+		// The forest's undergrowth, and bushes out in the open too.
+		place({ 2.3f, 60.0f }, 4, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
+		{
+			if (up > 0.75f && at.y < 1600.0f && Next(random) < ForestDensity(m_PlantSeed, at.x, at.z, at.y, up) * 0.6f)
+				add(id, Fern, at, 6.2831853f * Next(random), 0.6f + 0.9f * Next(random), 0.0f);
+		});
+		place({ 7.0f, 140.0f }, 5, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
+		{
+			if (up > 0.75f && at.y < 1500.0f && Next(random) < 0.18f)
+				add(id, Bush, at, 6.2831853f * Next(random), 0.5f + 1.1f * Next(random), 0.0f);
+		});
+		// Sparser, larger tufts carry the grass further out than the near ones.
+		place({ 3.2f, 130.0f }, 6, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
+		{
+			if (up > 0.8f && at.y < 1900.0f && glm::length(glm::vec2(at.x - camera.x, at.z - camera.z)) > 45.0f && Next(random) < 0.6f)
+				add(id, Grass, at, 6.2831853f * Next(random), 1.5f + 0.9f * Next(random), 0.0f);
 		});
 		place({ 17.0f, 260.0f }, 2, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
 		{
@@ -269,6 +377,62 @@ namespace Lux {
 			if (up > 0.8f && at.y < 1900.0f && Next(random) < 0.75f)
 				add(id, Grass, at, 6.2831853f * Next(random), 0.7f + 0.8f * Next(random), 0.0f);
 		});
+	}
+
+	float Terrain::TreeChance(const glm::vec3& at, float up) const
+	{
+		return ForestDensity(m_PlantSeed, at.x, at.z, at.y, up) * 0.85f + 0.012f * (up > 0.85f && at.y < 1500.0f);
+	}
+
+	// Stand-ins for every tree of the world, so woods reach the horizon: one small pyramid each, sized to
+	// hide inside the real crown once the camera is close. They are built once, a mesh per 625 m tile so
+	// that tiles out of view are not drawn.
+	void Terrain::BuildFarForest()
+	{
+		constexpr float tile = 625.0f;
+		const float half = 0.5f * m_Size;
+		const int32_t tiles = (int32_t)std::ceil(m_Size / tile);
+		for (int32_t tz = 0; tz < tiles; tz++)
+		{
+			for (int32_t tx = 0; tx < tiles; tx++)
+			{
+				std::vector<Vertex> vertices;
+				std::vector<Lux::Index> indices;
+				// Cells belong to the tile their corner is in, so none is counted twice.
+				const int32_t x0 = (int32_t)std::ceil((tx * tile - half) / TreeCell), x1 = (int32_t)std::ceil((std::min((tx + 1) * tile, m_Size) - half) / TreeCell);
+				const int32_t z0 = (int32_t)std::ceil((tz * tile - half) / TreeCell), z1 = (int32_t)std::ceil((std::min((tz + 1) * tile, m_Size) - half) / TreeCell);
+				for (int32_t cz = z0; cz < z1; cz++)
+				{
+					for (int32_t cx = x0; cx < x1; cx++)
+					{
+						uint32_t random = 0;
+						glm::vec3 at{ 0.0f };
+						float up = 1.0f;
+						if (!PlantSpot(TreeLayer, TreeCell, cx, cz, random, at, up) || Next(random) > TreeChance(at, up) || !IsOpenGround(at))
+							continue;
+						Next(random); // yaw
+						const float scale = 0.65f + 0.9f * Next(random), kind = Next(random);
+						if (kind < 0.09f)
+							continue; // dead wood does not show from far away
+						// A birch is slimmer and starts higher, so its stand-in is too.
+						const bool birch = kind > 0.83f && at.y < 900.0f;
+						const float radius = (birch ? 0.45f : 1.8f) * scale, base = (birch ? 5.6f : 3.2f) * scale, top = (birch ? 7.8f : 11.0f) * scale;
+						const uint32_t first = (uint32_t)vertices.size();
+						const glm::vec3 tangent(1.0f, 0.0f, 0.0f), binormal(0.0f, 0.0f, 1.0f);
+						vertices.push_back({ at + glm::vec3(0.0f, top, 0.0f), { 0.0f, 1.0f, 0.0f }, tangent, binormal, { 0.0f, 0.0f } });
+						for (const glm::vec2 side : { glm::vec2(1, 0), glm::vec2(0, 1), glm::vec2(-1, 0), glm::vec2(0, -1) })
+						{
+							const glm::vec3 normal = glm::normalize(glm::vec3(side.x, 0.45f, side.y));
+							vertices.push_back({ at + glm::vec3(side.x * radius, base, side.y * radius), normal, tangent, binormal, { 0.0f, 0.0f } });
+						}
+						for (uint32_t k = 0; k < 4; k++)
+							indices.push_back({ first, first + 1 + (k + 1) % 4, first + 1 + k });
+					}
+				}
+				if (!indices.empty())
+					AddFeatureMesh(vertices, indices, { 0.11f, 0.23f, 0.11f });
+			}
+		}
 	}
 
 	bool Terrain::IsRoad(float x, float z) const

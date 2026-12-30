@@ -124,6 +124,7 @@ namespace Lux {
 		{
 			BuildRoadMeshes();
 			BuildCaveMeshes();
+			BuildFarForest();
 		}
 
 		const uint32_t chunks = GetChunksPerSide();

@@ -18,7 +18,7 @@ def main():
     canvas, info, help_text = ids(), ids(), ids()
     entities = [
         lux.entity(ids(), "Sun", rot=(-0.65, -0.55, 0), body=lux.sun(5)),
-        lux.entity(ids(), "Sky", body=lux.sky(1.0)),
+        lux.entity(ids(), "Sky", body=lux.sky(1.7)),
         lux.entity(ids(), "Ground", body=terrain),
         lux.entity(ids(), "MapModel", pos=MAP_CENTRE, body=terrain),
         lux.entity(ids(), "MapMarker", pos=MAP_CENTRE, scale=(4, 4, 4), body=lux.mesh_component("Sphere", marker)),
@@ -29,6 +29,10 @@ def main():
             "WASD move   Shift drive   Arrows look   M map   C caves   N new world", 28, (1, 1, 1, 0.75), (0, 0), (1, 0), (0, 24), (0, 72), 1, 1)),
     ]
     scene = project.scene("World", entities)
+    # Haze that thins with height, so distance reads as distance.
+    with open(project.assets_dir / scene, "a", encoding="utf-8", newline="\n") as file:
+        file.write("PostProcess:\n  HeightFog:\n    Enabled: true\n    Density: 0.00012\n    ReferenceHeight: 250\n"
+                   "    HeightFalloff: 0.0014\n    StartDistance: 150\n    MaxDistance: 30000\n    Colour: [0.62, 0.72, 0.86]\n")
     project.script_project(["Explorer.cs"])
     project.finish(scene)
 
