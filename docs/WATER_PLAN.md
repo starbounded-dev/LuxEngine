@@ -71,5 +71,5 @@ Not checked: Linux, the inspector, Renderer card and F6 tab clicked by hand, the
 and foam in motion, particles over water.
 
 Known: the exported test game (a Dist build) lost the GPU on 3 of 4 starts, also with no water in the scene. That is
-issue 276, which dev already has. Cloud shade on the water's sun glint comes from the cloud
+issue 276, which dev already has. A Release export ran 6 of 6 starts. Cloud shade on the water's sun glint comes from the cloud
 sky map as seen from the camera, not from the cloud shadow map.
