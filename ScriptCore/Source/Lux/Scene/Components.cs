@@ -52,6 +52,25 @@ namespace Lux
 		}
 	}
 
+	/// <summary>The ground: a heightmap, sculpted in the editor or generated from a seed.</summary>
+	public unsafe class TerrainComponent : Component
+	{
+		/// <summary>
+		/// Replaces this terrain with the world of <paramref name="seed"/>. The same seed gives the same world.
+		/// Takes several seconds. A terrain saved in the project is left as it is.
+		/// </summary>
+		/// <param name="seed">Which world.</param>
+		/// <param name="resolution">Height samples along one side, 64 n + 1, at most 2049.</param>
+		/// <param name="size">Metres along one side.</param>
+		/// <param name="heightScale">1 for real heights; smaller for a model such as a map.</param>
+		/// <param name="terrace">Rounds heights to steps this tall, in metres; 0 leaves them smooth.</param>
+		public void Generate(uint seed, uint resolution = 2049, float size = 10000.0f, float heightScale = 1.0f, float terrace = 0.0f)
+			=> InternalCalls.TerrainComponent_Generate(Entity.ID, seed, resolution, size, heightScale, terrace);
+
+		/// <summary>The height of the ground at a world position. The terrain may be moved, not turned or scaled.</summary>
+		public float GetHeight(float x, float z) => InternalCalls.TerrainComponent_GetHeight(Entity.ID, x, z);
+	}
+
 	/// <summary>The entity's name.</summary>
 	public unsafe class TagComponent : Component
 	{

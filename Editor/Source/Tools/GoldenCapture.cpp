@@ -248,7 +248,9 @@ namespace Lux {
 		m_PerfFrames = GetEnvUInt("LUX_GOLDEN_PERF_FRAMES", m_PerfFrames);
 		m_PerfWarmupFrames = GetEnvUInt("LUX_GOLDEN_PERF_WARMUP", m_PerfWarmupFrames);
 		m_RunSelfTest = ParseBool(GetEnv("LUX_GOLDEN_SELFTEST"));
-		m_Play = ParseBool(GetEnv("LUX_GOLDEN_PLAY"));
+		// "plain" enters Play without the sample project's audio checks, to capture any game.
+		m_PlainPlay = m_AudioVerified = GetEnv("LUX_GOLDEN_PLAY") == "plain";
+		m_Play = m_AudioVerified || ParseBool(GetEnv("LUX_GOLDEN_PLAY"));
 		m_ExitWhenDone = GetEnv("LUX_GOLDEN_EXIT") != "0";
 		ParseOptions(GetEnv("LUX_GOLDEN_OPTIONS"));
 		// Source meshes must see the option before the capture project opens.
@@ -1132,7 +1134,7 @@ namespace Lux {
 				{
 					// Recheck once at completion: the first ready snapshot is insufficient
 					// evidence for later movement or failures. Retain Scene through StopPlay.
-					if (m_Play)
+					if (m_Play && !m_PlainPlay)
 					{
 						if (!scene)
 						{

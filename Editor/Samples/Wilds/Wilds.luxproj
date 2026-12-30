@@ -1,0 +1,17 @@
+FormatVersion: 1
+Project:
+  Name: Wilds
+  AssetDirectory: Assets
+  AssetRegistry: Assets/AssetRegistry.lzr
+  ScriptModulePath: Scripts/Binaries/Wilds.dll
+  DefaultNamespace: Wilds
+  StartScene: Scenes/World.luxscene
+  AutomaticallyReloadAssembly: true
+  AutoSave: false
+  RuntimeExport:
+    GameName: Wilds
+    WindowWidth: 1280
+    WindowHeight: 720
+    Fullscreen: false
+    VSync: true
+    TargetConfig: Dist

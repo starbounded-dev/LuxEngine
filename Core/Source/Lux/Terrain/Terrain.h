@@ -101,7 +101,9 @@ namespace Lux {
 
 		// Takes the shape of a generated world, resampled to this terrain's resolution and size, and paints
 		// grass, rock, water (layer 2: there is no water surface yet, so lakes are flat ground) and snow by height and slope.
-		void ImportWorldMap(const WorldMap& map);
+		// `heightScale` shrinks the heights and `terrace` rounds them to steps of that many metres, both for a
+		// small model of the world, such as a map screen.
+		void ImportWorldMap(const WorldMap& map, float heightScale = 1.0f, float terrace = 0.0f);
 
 		const std::array<TerrainLayer, LayerCount>& GetLayers() const { return m_Layers; }
 		void SetLayer(uint32_t index, const TerrainLayer& layer);

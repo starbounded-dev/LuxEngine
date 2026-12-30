@@ -23,6 +23,8 @@
 #include "Lux/Scene/Entity.h"
 #include "Lux/Scene/Prefab.h"
 #include "Lux/Asset/AssetManager.h"
+#include "Lux/Terrain/Terrain.h"
+#include "Lux/Terrain/WorldMap.h"
 
 #include "Lux/Physics2D/ContactListener2D.h"
 
@@ -875,6 +877,48 @@ namespace Lux {
 
 	#pragma endregion
 
+	#pragma region TerrainComponent
+
+	// Puts the generated world of `seed` on the entity, as a terrain that lives in memory only, so a saved
+	// .lterrain is never overwritten. The last map is kept: a world and its model generate it once.
+	static void TerrainComponent_Generate(uint64_t entityID, uint32_t seed, uint32_t resolution, float size, float heightScale, float terrace)
+	{
+		static uint32_t s_Seed = 0;
+		static WorldMap s_Map;
+		if (s_Map.Heights.empty() || s_Seed != seed)
+		{
+			s_Map = GenerateWorldMap(seed);
+			s_Seed = seed;
+		}
+
+		TerrainComponent& component = GetEntity(entityID).GetComponent<TerrainComponent>();
+		Ref<Terrain> terrain;
+		if (component.Terrain && AssetManager::IsMemoryAsset(component.Terrain))
+			terrain = AssetManager::GetMemoryAsset(component.Terrain).As<Terrain>();
+		const float maxHeight = 6000.0f * heightScale;
+		if (!terrain || terrain->GetResolution() != resolution || terrain->GetSize() != size || terrain->GetMaxHeight() != maxHeight)
+		{
+			terrain = Ref<Terrain>::Create(resolution, size, maxHeight);
+			component.Terrain = AssetManager::AddMemoryOnlyAsset(terrain);
+		}
+		terrain->ImportWorldMap(s_Map, heightScale, terrace);
+	}
+
+	// The ground's height at a world position, for a terrain that is moved but not turned or scaled.
+	static float TerrainComponent_GetHeight(uint64_t entityID, float x, float z)
+	{
+		Entity entity = GetEntity(entityID);
+		const AssetHandle handle = entity.GetComponent<TerrainComponent>().Terrain;
+		const glm::vec3 origin = GetScene()->GetWorldSpaceTransform(entity).Translation;
+		Ref<Terrain> terrain = handle ? AssetManager::GetAsset<Terrain>(handle) : nullptr;
+		float height = 0.0f;
+		if (terrain)
+			terrain->GetHeight(x - origin.x, z - origin.z, height);
+		return origin.y + height;
+	}
+
+	#pragma endregion
+
 	#pragma region CircleRendererComponent
 
 	static void CircleRendererComponent_GetColor(uint64_t entityID, glm::vec4* out) { *out = GetEntity(entityID).GetComponent<CircleRendererComponent>().Color; }
@@ -1555,6 +1599,7 @@ namespace Lux {
 
 		RegisterManagedComponent<TransformComponent>(coreAssembly);
 		RegisterManagedComponent<TagComponent>(coreAssembly);
+		RegisterManagedComponent<TerrainComponent>(coreAssembly);
 		RegisterManagedComponent<SpriteRendererComponent>(coreAssembly);
 		RegisterManagedComponent<SpriteAnimatorComponent>(coreAssembly);
 		RegisterManagedComponent<ParticleSystemComponent>(coreAssembly);
@@ -1709,6 +1754,9 @@ namespace Lux {
 		LUX_ADD_ENTITY_CALL(TransformComponent_GetRotationQuat);
 		LUX_ADD_ENTITY_CALL(TransformComponent_SetRotationQuat);
 		LUX_ADD_ENTITY_CALL(TransformComponent_GetWorld);
+
+		LUX_ADD_ENTITY_CALL(TerrainComponent_Generate);
+		LUX_ADD_ENTITY_CALL(TerrainComponent_GetHeight);
 
 		LUX_ADD_ENTITY_CALL(TagComponent_GetTag);
 		LUX_ADD_ENTITY_CALL(TagComponent_SetTag);

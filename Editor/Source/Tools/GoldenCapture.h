@@ -173,7 +173,7 @@ namespace Lux {
 		std::shared_ptr<SceneRenderer::PickRequest> m_Pick;
 		size_t m_PickOffset = 0;
 		std::string m_PickReport;
-		bool m_Play = false, m_PlayStarted = false, m_AudioVerified = false;
+		bool m_Play = false, m_PlayStarted = false, m_AudioVerified = false, m_PlainPlay = false;
 		bool m_ExitWhenDone = true;
 		uint32_t m_LightmapBakeSamples = 0;
 		bool m_LightmapBakeStarted = false;

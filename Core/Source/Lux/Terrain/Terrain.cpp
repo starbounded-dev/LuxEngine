@@ -349,7 +349,7 @@ namespace Lux {
 		return patch;
 	}
 
-	void Terrain::ImportWorldMap(const WorldMap& map)
+	void Terrain::ImportWorldMap(const WorldMap& map, float heightScale, float terrace)
 	{
 		const uint32_t from = map.Resolution;
 		auto sample = [&](const std::vector<float>& values, float x, float z)
@@ -364,14 +364,23 @@ namespace Lux {
 		{
 			for (uint32_t x = 0; x < m_Resolution; x++)
 				// The water surface, not the bed, so lakes lie flat until there is real water.
-				m_Heights[Index(x, z)] = EncodeHeight(sample(map.Water, x * scale, z * scale), m_MaxHeight);
+			{
+				float height = sample(map.Water, x * scale, z * scale) * heightScale;
+				if (terrace > 0.0f)
+					height = std::round(height / terrace) * terrace;
+				m_Heights[Index(x, z)] = EncodeHeight(height, m_MaxHeight);
+			}
 		}
 		for (int32_t z = 0; z < (int32_t)m_Resolution; z++)
 		{
 			for (int32_t x = 0; x < (int32_t)m_Resolution; x++)
 			{
-				const float height = GetSampleHeight(x, z);
-				const float up = GetSampleNormal(x, z).y;
+				// From the world's own heights and slopes, so a model is painted like the world.
+				const float wx = x * scale, wz = z * scale, step = map.Size / float(from - 1);
+				const float height = sample(map.Heights, wx, wz);
+				const float dx = (sample(map.Heights, std::min(wx + 1.0f, float(from - 1)), wz) - sample(map.Heights, std::max(wx - 1.0f, 0.0f), wz)) / (2.0f * step);
+				const float dz = (sample(map.Heights, wx, std::min(wz + 1.0f, float(from - 1))) - sample(map.Heights, wx, std::max(wz - 1.0f, 0.0f))) / (2.0f * step);
+				const float up = 1.0f / std::sqrt(dx * dx + dz * dz + 1.0f);
 				const float rock = 1.0f - glm::smoothstep(0.62f, 0.78f, up);
 				const float snow = glm::smoothstep(1850.0f, 2250.0f, height) * glm::smoothstep(0.4f, 0.6f, up);
 				glm::vec4 weights((1.0f - rock) * (1.0f - snow), rock * (1.0f - snow), 0.0f, snow);
