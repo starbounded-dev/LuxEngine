@@ -10,6 +10,7 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 #include <Buffers.glslh>
 #include <Samplers.glslh>
 #include <VolumetricFog.glslh>
+#include <Water.glslh>
 #include <VolumetricFogMedium.glslh>
 #include <FogSkyOcclusion.glslh>
 
@@ -37,6 +38,8 @@ void main()
 	float travel = u_Fog.FarRange.x;
 	if (deviceDepth > 1e-6)
 		travel = min(travel, LinearizeDeviceDepth(deviceDepth) * stretch);
+	int water;
+	travel = WaterHit(u_Camera.InverseViewMatrix[3].xyz, normalize(mat3(u_Camera.InverseViewMatrix) * unit), travel, water);
 	const ivec2 cloudTexel = ivec2(uv * vec2(textureSize(u_FogClouds, 0)));
 	const float cloudTransmittance = texelFetch(u_FogClouds, cloudTexel, 0).a;
 	if (cloudTransmittance < 0.999)

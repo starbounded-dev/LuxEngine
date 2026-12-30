@@ -368,6 +368,8 @@ namespace Lux {
 				apply->SetInput("u_FogSunMap", m_FogSunMap);
 				apply->SetInput("u_FogTerrain", terrainTexture);
 				apply->SetInput("u_FogSky", radiance);
+				apply->SetInput("WaterData", m_UBSWater);
+				farPass->SetInput("WaterData", m_UBSWater);
 				apply->SetInput("o_FogResult", m_FogResult);
 				apply->SetInput("u_FogClouds", Renderer::GetWhiteTexture());
 				apply->SetInput("u_FogCloudDistance", Renderer::GetWhiteTexture());

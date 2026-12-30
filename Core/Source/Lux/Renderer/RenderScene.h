@@ -124,6 +124,8 @@ namespace Lux {
 		// their material rows until the next call replaces them.
 		void SetReflectionProbes(std::vector<SceneReflectionProbe> probes) { m_ReflectionProbes = std::move(probes); }
 		void SetDecals(std::vector<SceneDecal> decals);
+		void SetWater(std::vector<GPUWater> water) { m_Water = std::move(water); }
+		const std::vector<GPUWater>& GetWater() const { return m_Water; }
 		void SetFogVolumes(std::vector<GPUFogVolume> volumes) { m_FogVolumes = std::move(volumes); }
 		const std::vector<GPUFogVolume>& GetFogVolumes() const { return m_FogVolumes; }
 		void SetFogTerrain(SceneFogTerrain terrain) { m_FogTerrain = std::move(terrain); }
@@ -189,6 +191,7 @@ namespace Lux {
 		std::vector<SceneReflectionProbe> m_ReflectionProbes;
 		std::vector<SceneDecal> m_Decals;
 		std::vector<GPUFogVolume> m_FogVolumes;
+		std::vector<GPUWater> m_Water;
 		SceneFogTerrain m_FogTerrain;
 
 		// This frame's and last frame's records, in sync order. Last frame's proxies were all synced,

@@ -530,7 +530,7 @@ namespace Lux {
 			"RTCausticPhotons",
 			"RTCausticResolve",
 			"HeightFog",
-			"VolumetricFogSunMap", "VolumetricFogSkyMap",
+			"VolumetricFogSunMap", "VolumetricFogSkyMap", "Water",
 			"VolumetricFogFar",
 			"VolumetricFogMaterial",
 			"VolumetricFogScatter",
@@ -1566,6 +1566,7 @@ namespace Lux {
 		m_UBSShadow = UniformBufferSet::Create(sizeof(UBShadow));
 		m_UBSRendererData = UniformBufferSet::Create(sizeof(UBRendererData));
 		m_UBSVolumetricFog = UniformBufferSet::Create(sizeof(UBVolumetricFog));
+		m_UBSWater = UniformBufferSet::Create(sizeof(UBWater));
 		m_UBSPointLights = UniformBufferSet::Create(sizeof(UBPointLights));
 		m_UBSAreaLights = UniformBufferSet::Create(sizeof(UBAreaLights));
 		m_UBSSpotLights = UniformBufferSet::Create(sizeof(UBSpotLights));
@@ -5149,6 +5150,17 @@ namespace Lux {
 			std::vector<RenderGraph::ResourceHandle> ssrCompositeOutputs = addRenderPassResources("SSR Composite", m_SSRCompositePass);
 			addPass("SSR Composite", ssrCompositeReads, ssrCompositeOutputs, RenderGraph::PassFlags::Graphics, makeExecute(&SceneRenderer::SSRCompositePass));
 			sceneColorCurrent = ssrCompositeOutputs;
+		}
+
+		// Water goes over the opaque scene, under the clouds, the fog and the transparent meshes.
+		if (m_WaterCount > 0)
+		{
+			auto reads = sceneColorCurrent;
+			appendResources(reads, preDepthOutputs);
+			appendResources(reads, shadowOutputs);
+			addPass("Water", reads, sceneColorCurrent, static_cast<RenderGraph::PassFlags>(
+				static_cast<uint32_t>(RenderGraph::PassFlags::Compute) | static_cast<uint32_t>(RenderGraph::PassFlags::UntrackedResources)
+				| static_cast<uint32_t>(RenderGraph::PassFlags::NeverCull)), makeExecute(&SceneRenderer::WaterPass));
 		}
 
 		// Clouds go over the opaque scene and under the transparent meshes and particles. Absent with no cloud.
@@ -9426,6 +9438,7 @@ namespace Lux {
 		// ── 3. Execute render passes ──────────────────────────────────────────
 		m_CommandBuffer->Begin();
 		UpdateClouds();
+		UpdateWater();
 		UpdateVolumetricFog();
 		if (feedbackGeneration)
 			PrepareVirtualTextureFeedback();

@@ -1654,6 +1654,9 @@ namespace Lux {
 		bool VolumetricFogActive() const;
 		void UpdateVolumetricFog();
 		void VolumetricFogPass();
+		// Water bodies (SceneRendererWater.cpp).
+		void UpdateWater();
+		void WaterPass();
 		void AutoExposurePass();
 		float ComputeFinalExposure(const PostProcessSettings& settings) const;
 		void CompositePass();
@@ -2967,6 +2970,16 @@ namespace Lux {
 		bool m_CloudsDrawn = false; // this frame, so height fog can end at the cloud
 
 		static constexpr glm::uvec3 FogGrid{ 160, 88, 64 }; // FOG_GRID in VolumetricFog.glslh
+		struct UBWater // mirrors WaterData in Water.glslh
+		{
+			glm::uvec4 Count{ 0u };
+			GPUWater Bodies[MaxWaterBodies];
+		};
+		Ref<UniformBufferSet> m_UBSWater;
+		uint32_t m_WaterCount = 0;
+		Ref<ComputePass> m_WaterRenderPass;
+		Ref<Image2D> m_WaterResult;
+
 		struct UBVolumetricFog // mirrors VolumetricFogData in VolumetricFog.glslh
 		{
 			glm::vec4 Medium, Albedo, Phase, Emissive, Grid, FarRange, Noise, Counts, Terrain, Map, Map2, SunMap, Aerial;

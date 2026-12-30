@@ -1,0 +1,38 @@
+#ifndef LUX_WATER_GLSLH
+#define LUX_WATER_GLSLH
+
+struct GPUWater // mirrors Lux::GPUWater
+{
+	vec4 Center; // xyz, y the surface height
+	vec4 Extent; // half size x and z, wave height, wave length
+	vec4 Colour; // rgb colour of deep water, clarity in metres
+	vec4 Params; // wave speed, roughness, foam depth, unused
+};
+
+layout(std140, set = 1, binding = 329) uniform WaterData
+{
+	uvec4 Count;
+	GPUWater Bodies[8];
+} u_Water;
+
+// The nearest surface a ray from above crosses before `reach`; `body` is -1 when there is none.
+float WaterHit(vec3 origin, vec3 direction, float reach, out int body)
+{
+	body = -1;
+	for (int i = 0; i < int(u_Water.Count.x); i++)
+	{
+		const vec4 center = u_Water.Bodies[i].Center;
+		if (origin.y <= center.y || direction.y >= -1e-5)
+			continue;
+		const float t = (center.y - origin.y) / direction.y;
+		const vec2 local = origin.xz + direction.xz * t - center.xz;
+		if (t < reach && all(lessThanEqual(abs(local), u_Water.Bodies[i].Extent.xy)))
+		{
+			reach = t;
+			body = i;
+		}
+	}
+	return reach;
+}
+
+#endif

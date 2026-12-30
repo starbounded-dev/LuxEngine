@@ -282,6 +282,7 @@ namespace Lux {
 			if (entity.HasComponent<SkyLightComponent>())         return { LUX_ICON_SUN_O, warm };
 			if (entity.HasComponent<ReflectionProbeComponent>())  return { LUX_ICON_CUBE, cool };
 			if (entity.HasComponent<FogVolumeComponent>())        return { LUX_ICON_PICTURE_O, cool };
+			if (entity.HasComponent<WaterComponent>())            return { LUX_ICON_PICTURE_O, cool };
 			if (entity.HasComponent<LightningComponent>())        return { LUX_ICON_PICTURE_O, cool };
 			if (entity.HasComponent<DecalComponent>())            return { LUX_ICON_PICTURE_O, cool };
 			if (entity.HasComponent<CloudLayerComponent>())       return { LUX_ICON_CLOUD, cool };
@@ -2433,6 +2434,7 @@ namespace Lux {
 				const bool canAddFogVolume = canAddComponent.template operator()<FogVolumeComponent>();
 				const bool canAddCloud = canAddComponent.template operator()<VolumetricCloudComponent>();
 				const bool canAddLightning = canAddComponent.template operator()<LightningComponent>();
+				const bool canAddWater = canAddComponent.template operator()<WaterComponent>();
 
 				if (canAddCamera || canAddScript || canAddNativeScript)
 					addCategoryHeader("General");
@@ -2944,7 +2946,7 @@ namespace Lux {
 					});
 				}
 
-				if (canAddDirectionalLight || canAddPointLight || canAddSpotLight || canAddAreaLight || canAddSkyLight || canAddReflectionProbe || canAddDecal || canAddFogVolume || canAddLightning || canAddCloud)
+				if (canAddDirectionalLight || canAddPointLight || canAddSpotLight || canAddAreaLight || canAddSkyLight || canAddReflectionProbe || canAddDecal || canAddFogVolume || canAddLightning || canAddWater || canAddCloud)
 					addCategoryHeader("Lighting");
 
 				if (canAddDirectionalLight)
@@ -3060,6 +3062,125 @@ namespace Lux {
 							Entity entity = m_Context->GetEntityByUUID(entityID);
 							if (entity && !entity.HasComponent<LightningComponent>())
 								entity.AddComponent<LightningComponent>();
+						}
+					});
+				}
+				if (canAddDirectionalLight || canAddPointLight || canAddSpotLight || canAddAreaLight || canAddSkyLight || canAddReflectionProbe || canAddDecal || canAddFogVolume || canAddWater || canAddCloud)
+					addCategoryHeader("Lighting");
+
+				if (canAddDirectionalLight)
+				{
+					addComponentRow("Directional Light", EditorResources::DirectionalLightIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<DirectionalLightComponent>())
+								entity.AddComponent<DirectionalLightComponent>();
+						}
+					});
+				}
+
+				if (canAddPointLight)
+				{
+					addComponentRow("Point Light", EditorResources::PointLightIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<PointLightComponent>())
+								entity.AddComponent<PointLightComponent>();
+						}
+					});
+				}
+
+				if (canAddSpotLight)
+				{
+					addComponentRow("Spot Light", EditorResources::SpotLightIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<SpotLightComponent>())
+								entity.AddComponent<SpotLightComponent>();
+						}
+					});
+				}
+
+				if (canAddAreaLight)
+				{
+					addComponentRow("Area Light", EditorResources::PointLightIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<AreaLightComponent>())
+								entity.AddComponent<AreaLightComponent>();
+						}
+					});
+				}
+
+				if (canAddReflectionProbe)
+				{
+					addComponentRow("Reflection Probe", EditorResources::SkyLightIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<ReflectionProbeComponent>())
+								entity.AddComponent<ReflectionProbeComponent>();
+						}
+					});
+				}
+
+				if (canAddCloud)
+				{
+					addComponentRow("Volumetric Cloud", EditorResources::SkyLightIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<VolumetricCloudComponent>())
+								entity.AddComponent<VolumetricCloudComponent>();
+						}
+					});
+				}
+
+				if (canAddDecal)
+				{
+					addComponentRow("Decal", EditorResources::SpriteIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<DecalComponent>())
+								entity.AddComponent<DecalComponent>();
+						}
+					});
+				}
+
+				if (canAddFogVolume)
+				{
+					addComponentRow("Fog Volume", EditorResources::SpriteIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<FogVolumeComponent>())
+								entity.AddComponent<FogVolumeComponent>();
+						}
+					});
+				}
+
+				if (canAddWater)
+				{
+					addComponentRow("Water", EditorResources::PointLightIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<WaterComponent>())
+								entity.AddComponent<WaterComponent>();
 						}
 					});
 				}
@@ -3234,6 +3355,7 @@ namespace Lux {
 						row.operator()<ReflectionProbeComponent>("ReflectionProbeComponent", "Reflection Probe");
 						row.operator()<DecalComponent>("DecalComponent", "Decal");
 						row.operator()<LightningComponent>("LightningComponent", "Lightning");
+						row.operator()<WaterComponent>("WaterComponent", "Water");
 						row.operator()<FogVolumeComponent>("FogVolumeComponent", "Fog Volume");
 						row.operator()<VolumetricCloudComponent>("VolumetricCloudComponent", "Volumetric Cloud");
 						row.operator()<RigidBodyComponent>("RigidBodyComponent", "Rigid Body");
@@ -6372,6 +6494,37 @@ namespace Lux {
 					apply(&FogVolumeComponent::NoiseScale);
 				if (ImGuiEx::Property("Wind", first.Wind, 0.05f, -100.0f, 100.0f, "Metres per second"))
 					apply(&FogVolumeComponent::Wind);
+				ImGuiEx::EndPropertyGrid();
+			});
+
+		DrawComponentSection<WaterComponent>(m_Context, entityIDs, "Water", EditorResources::SpriteIcon,
+			[this](WaterComponent& first, const std::vector<UUID>& selectedEntities, bool)
+			{
+				const auto apply = [&](auto member)
+				{
+					ApplyToSelection<WaterComponent>(m_Context, selectedEntities, [&first, member](WaterComponent& component, Entity)
+					{
+						component.*member = first.*member;
+					});
+				};
+
+				ImGuiEx::BeginPropertyGrid();
+				if (ImGuiEx::Property("Size", first.Size, 1.0f, 0.1f, 100000.0f, "Metres along the world x and z axes"))
+					apply(&WaterComponent::Size);
+				if (ImGuiEx::PropertyColor("Deep Colour", first.Colour))
+					apply(&WaterComponent::Colour);
+				if (ImGuiEx::Property("Clarity", first.Clarity, 0.1f, 0.05f, 200.0f, "Metres one can roughly see through"))
+					apply(&WaterComponent::Clarity);
+				if (ImGuiEx::Property("Wave Height", first.WaveHeight, 0.01f, 0.0f, 10.0f))
+					apply(&WaterComponent::WaveHeight);
+				if (ImGuiEx::Property("Wave Length", first.WaveLength, 0.1f, 0.2f, 500.0f, "Of the longest wave"))
+					apply(&WaterComponent::WaveLength);
+				if (ImGuiEx::Property("Wave Speed", first.WaveSpeed, 0.01f, 0.0f, 10.0f))
+					apply(&WaterComponent::WaveSpeed);
+				if (ImGuiEx::Property("Roughness", first.Roughness, 0.005f, 0.0f, 1.0f))
+					apply(&WaterComponent::Roughness);
+				if (ImGuiEx::Property("Shore Foam", first.Foam, 0.01f, 0.0f, 10.0f, "Water depth that foams, 0 = none"))
+					apply(&WaterComponent::Foam);
 				ImGuiEx::EndPropertyGrid();
 			});
 

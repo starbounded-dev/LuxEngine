@@ -1165,6 +1165,23 @@ namespace Lux {
 	};
 
 	// Lightning strikes at the entity: an unshadowed flash now and then that lights surfaces and the volumetric fog.
+	// A flat body of water at the entity's height (Renderer: Water.glsl).
+	struct WaterComponent
+	{
+		bool Enabled = true;
+		glm::vec2 Size = { 200.0f, 200.0f }; // metres, along the world x and z axes
+		glm::vec3 Colour = { 0.02f, 0.16f, 0.18f }; // of deep water
+		float Clarity = 4.0f;    // metres one can roughly see through
+		float WaveHeight = 0.12f;
+		float WaveLength = 6.0f; // of the longest wave
+		float WaveSpeed = 1.0f;
+		float Roughness = 0.05f;
+		float Foam = 0.3f;       // water depth that foams along the shore, 0 = none
+
+		WaterComponent() = default;
+		WaterComponent(const WaterComponent&) = default;
+	};
+
 	struct LightningComponent
 	{
 		bool Enabled = true;
@@ -1254,7 +1271,7 @@ namespace Lux {
 		SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent,
 		TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 		MeshComponent, MeshTagComponent, PrefabComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, LightningComponent, VolumetricCloudComponent, CloudLayerComponent,
+		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, LightningComponent, VolumetricCloudComponent, CloudLayerComponent,
 		AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent,
 		FolderComponent>;
 

@@ -821,6 +821,23 @@ namespace Lux {
 				out << Yaml::EndMap;
 			}
 
+			if (entity.HasComponent<WaterComponent>())
+			{
+				const auto& water = entity.GetComponent<WaterComponent>();
+				out << Yaml::Key << "WaterComponent";
+				out << Yaml::BeginMap;
+				out << Yaml::Key << "Enabled" << Yaml::Value << water.Enabled;
+				out << Yaml::Key << "Size" << Yaml::Value << water.Size;
+				out << Yaml::Key << "Colour" << Yaml::Value << water.Colour;
+				out << Yaml::Key << "Clarity" << Yaml::Value << water.Clarity;
+				out << Yaml::Key << "WaveHeight" << Yaml::Value << water.WaveHeight;
+				out << Yaml::Key << "WaveLength" << Yaml::Value << water.WaveLength;
+				out << Yaml::Key << "WaveSpeed" << Yaml::Value << water.WaveSpeed;
+				out << Yaml::Key << "Roughness" << Yaml::Value << water.Roughness;
+				out << Yaml::Key << "Foam" << Yaml::Value << water.Foam;
+				out << Yaml::EndMap;
+			}
+
 			if (entity.HasComponent<FogVolumeComponent>())
 			{
 				const auto& volume = entity.GetComponent<FogVolumeComponent>();
@@ -1922,6 +1939,20 @@ namespace Lux {
 					component.Intensity = probe["Intensity"].as<float>(1.0f);
 					if (const auto baked = probe["BakedEnvironment"])
 						component.BakedEnvironment = AssetReference::ReadValue(baked);
+				}
+
+				if (const auto water = entity["WaterComponent"])
+				{
+					auto& component = deserializedEntity.AddComponent<WaterComponent>();
+					component.Enabled = water["Enabled"].as<bool>(true);
+					component.Size = water["Size"].as<glm::vec2>(component.Size);
+					component.Colour = water["Colour"].as<glm::vec3>(component.Colour);
+					component.Clarity = water["Clarity"].as<float>(component.Clarity);
+					component.WaveHeight = water["WaveHeight"].as<float>(component.WaveHeight);
+					component.WaveLength = water["WaveLength"].as<float>(component.WaveLength);
+					component.WaveSpeed = water["WaveSpeed"].as<float>(component.WaveSpeed);
+					component.Roughness = water["Roughness"].as<float>(component.Roughness);
+					component.Foam = water["Foam"].as<float>(component.Foam);
 				}
 
 				if (const auto volume = entity["FogVolumeComponent"])

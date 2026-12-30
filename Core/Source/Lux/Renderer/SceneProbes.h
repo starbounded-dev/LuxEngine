@@ -57,6 +57,17 @@ namespace Lux {
 		glm::vec4 Wind{ 0.0f };           // xyz metres per second, w noise scale
 	};
 
+	inline constexpr uint32_t MaxWaterBodies = 8;
+
+	// std140, mirrored by GPUWater in Shaders/Include/GLSL/Water.glslh.
+	struct GPUWater
+	{
+		glm::vec4 Center{ 0.0f }; // xyz, y the surface height
+		glm::vec4 Extent{ 0.0f }; // half size x and z, wave height, wave length
+		glm::vec4 Colour{ 0.0f }; // rgb colour of deep water, clarity in metres
+		glm::vec4 Params{ 0.0f }; // wave speed, roughness, foam depth, unused
+	};
+
 	struct SceneFogTerrain
 	{
 		Ref<Terrain> Asset;
