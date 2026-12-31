@@ -306,7 +306,7 @@ namespace Lux {
 				surface.AlphaThreshold = 0.4f;
 				// Leaves let light through and barely shine. Each card has a face for each side instead of
 				// TwoSided, which would turn the soft normal downward on the far side and black it out.
-				surface.Specular = 0.15f;
+				surface.Specular = 0.0f;
 				surface.DiffuseTransmission = 0.35f;
 				surface.DiffuseTransmissionColor = { 0.6f, 0.8f, 0.35f };
 				material->SetSurfaceParameters(surface);
