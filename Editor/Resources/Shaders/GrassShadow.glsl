@@ -1,6 +1,4 @@
-// Blade grass in the sun's shadow map, after Ghost of Tsushima: not the blades but the ground raised to the grass's
-// height, drawn with a dithered depth so that it shades by half. Blades and ground under it darken, tips stay lit.
-
+// Individual blade shadows and a dithered terrain canopy share the sun cascades.
 #version 450 core
 #pragma stage : vert
 #include <Buffers.glslh>
@@ -19,8 +17,22 @@ layout(location = 0) out float v_Height;
 
 const int quads = 32; // a side of a tile: 25 cm
 
+#include <GrassCurve.glslh>
+layout(std430, set = 1, binding = 401) readonly buffer GrassBlades { GrassBlade Data[]; } b_Blades;
 void main()
 {
+	if (u_Patch.First.w == 0)
+	{
+		GrassBlade blade = b_Blades.Data[gl_InstanceIndex];
+		uint kind;
+		float t, side, halfWidth;
+		vec3 point, derivative, across;
+		GrassCurve(blade, kind, t, side, point, derivative, across, halfWidth);
+		vec3 world = blade.PositionHash.xyz + point + across * halfWidth * side;
+		gl_Position = u_DirShadow.DirLightMatrices[u_Patch.First.z] * vec4(world, 1.0);
+		v_Height = -1.0;
+		return;
+	}
 	ivec2 vertex = ivec2(gl_VertexIndex % (quads + 1), gl_VertexIndex / (quads + 1));
 	ivec2 tile = u_Patch.First.xy + ivec2(gl_InstanceIndex % u_Patch.First.w, gl_InstanceIndex / u_Patch.First.w);
 	ivec2 cell = tile * quads + vertex; // the same along the shared edge of two tiles
@@ -58,6 +70,6 @@ void main()
 {
 	// Bare ground casts nothing; grass covers a little over half.
 	float dither = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
-	if (v_Height < 0.08 || dither > 0.55)
+	if (v_Height >= 0.0 && (v_Height < 0.08 || dither > 0.55))
 		discard;
 }

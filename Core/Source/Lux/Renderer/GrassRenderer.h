@@ -42,13 +42,9 @@ namespace Lux {
 		// Main thread, in frame order: picks the tiles and writes the blades.
 		void Generate(const Ref<RenderCommandBuffer>& commandBuffer, const SceneGrassField& field, const Frustum& frustum, const glm::vec3& cameraPosition,
 			uint32_t viewportHeight, bool showTiles);
-		// The ground raised to the grass's height into the first cascades of the sun's shadow map, after Generate.
-		// `map` and `cache` are the pipelines that render the shadow map and its static cache, one a cascade.
-		void CreateShadowPasses(const std::array<PipelineSpecification, ShadowCascades>& map, const std::array<PipelineSpecification, ShadowCascades>& cache,
-			const Ref<UniformBufferSet>& shadowData);
-		// One cascade, over what it holds. The raised ground does not sway, so it is cached with the static shadows:
-		// draw it where static casters were just rendered, and have them rendered again when ShadowKey changes.
-		void DrawShadows(const Ref<RenderCommandBuffer>& commandBuffer, uint32_t cascade, bool cache);
+		// Overlay animated blades and plants on the restored sun cascades.
+		void CreateShadowPasses(const std::array<PipelineSpecification, ShadowCascades>& map, const Ref<UniformBufferSet>& shadowData);
+		void DrawShadows(const Ref<RenderCommandBuffer>& commandBuffer, uint32_t cascade);
 		// Zero while there is nothing to cast.
 		uint64_t ShadowKey() const { return m_ShadowKey; }
 		void Draw(const Ref<RenderCommandBuffer>& commandBuffer);
@@ -59,8 +55,9 @@ namespace Lux {
 		void Resize(uint32_t width, uint32_t height) { m_DrawPass->GetTargetFramebuffer()->Resize(width, height); }
 
 	private:
-		std::array<Ref<RenderPass>, ShadowCascades * 2> m_ShadowPasses; // the map's, then the cache's
-		std::array<Ref<RenderPass>, ShadowCascades * 2> m_PropShadowPasses;
+		std::array<Ref<RenderPass>, ShadowCascades> m_ShadowPasses;
+		std::array<Ref<RenderPass>, ShadowCascades> m_PropShadowPasses;
+		Ref<Texture2D> m_BladeDetail;
 		Ref<IndexBuffer> m_ShadowIndices;
 		bool UpdateTerrain(const Ref<Terrain>& terrain);
 		// Brings the window of tracks around `local` up to date on the GPU.
@@ -96,8 +93,6 @@ namespace Lux {
 		};
 		std::vector<TrailSlot> m_TrailSlots;
 		Ref<StorageBuffer> m_Trails;
-		uint64_t m_TrackRevision = 0; // the tracks the shadow was last drawn with
-		float m_TrackShadowTime = 0.0f;
 
 		Ref<ComputePass> m_GeneratePass;
 		Ref<RenderPass> m_DrawPass;
@@ -113,6 +108,7 @@ namespace Lux {
 		const Terrain* m_Terrain = nullptr;
 		uint64_t m_HeightRevision = 0;
 		uint32_t m_TileCount = 0;
+		uint32_t m_ShadowTileCount = 0;
 		glm::ivec2 m_ShadowTile{ 0 }; // the first of the tiles that cast
 		uint64_t m_ShadowKey = 0;
 	};

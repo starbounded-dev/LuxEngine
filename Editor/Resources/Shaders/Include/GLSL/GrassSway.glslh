@@ -1,0 +1,14 @@
+// Colour, visibility and shadow vertices must bend identically.
+vec3 GrassSway(GrassProp prop, vec3 point)
+{
+	float wind = LuxWindSpeed(prop.PositionScale.xz);
+	float down = clamp(length(prop.FacingLean.zw), 0.0, 1.0);
+	float sway = wind * (0.025 + 0.008 * sin(u_Grass.Trails.z * 3.0 + prop.FacingLean.x * 40.0));
+	vec2 lean = u_RendererData.Wind.xy * sway * (1.0 - down) + prop.FacingLean.zw * 1.4;
+	float up = max(point.y, 0.0);
+	// Lean grows with height, and what leans does not stretch.
+	point.xz += lean * up;
+	point.y = point.y > 0.0 ? point.y / sqrt(1.0 + dot(lean, lean)) : point.y;
+
+	return point;
+}

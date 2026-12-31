@@ -3140,11 +3140,12 @@ heights, RGBA8 layer weights and four layers. `TerrainComponent` holds its handl
 indirect draw per tile, a quadtree from 5 m tiles near to 320 m, split while nearer than twice
 its size, each with the same blade count, out to 500 m) and "Grass" (into the loaded G-buffer images, with depth write, so the pass keeps its
 own framebuffer and must be resized with the G-buffer). Grass is not in the depth prepass, the HZB
-or ray tracing scenes. Bindings set 1, 400-407.
-Shadows: `ShadowMapPass` draws the ground raised to grass height (`GrassShadow.glsl`) into cascades 0-1 wherever
-it has just rendered or restored them, so it is cached like static casters; `GrassRenderer::ShadowKey` changing
-(tile crossed, types, terrain heights or weights) invalidates those cascades. `DeferredLighting.glsl` adds a
-screen-space trace on grass and terrain, flagged by bit 16 of `RendererData.RTShadows`.
+or ray tracing scenes. Bindings set 1, 400-408 include the mipmapped blade detail texture.
+GrassGenerate rejects distant blades behind a terrain cell. GrassProps uses stable population thinning out to 64 m.
+ShadowMapPass overlays the canopy, nearby blade geometry and swaying plants on the first two
+restored sun cascades every frame with grass. GrassCurve.glslh and GrassSway.glslh share motion between
+colour, visibility and shadow draws. The grass draws never enter the static cache.
+DeferredLighting.glsl adds a screen-space trace on grass and terrain, flagged by bit 16 of `RendererData.RTShadows`.
 Pushing: `Scene::StampGrass` (in the render sync) stamps characters, non-static rigid bodies and
 `GrassPusherComponent` entities into `GrassTracks` (CPU tiles, the source of truth). `GrassRenderer` keeps a
 16x16-tile window of it in a storage buffer (set 1, 405), uploading only new or changed tiles; the shaders compute

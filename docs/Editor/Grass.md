@@ -64,11 +64,15 @@ file as you go; there is no undo for them. Lengths in metres, angles in radians,
 | `Mesh`, `MeshDensity` | Flowers, plumes or any mesh scattered over the layer, and how many a square metre (up to 8) |
 
 A `Mesh` is a static mesh or an imported model (its path under Assets), modelled upright with its foot at the
-origin. It is placed by compute wherever the layer is painted, out to 40 m, turned and sized at random, sways in
-the wind and lies down where something pushes. Its materials give it colour and albedo texture (with alpha cut-out);
-other material settings are not used. Keep an imported model and its textures under the project's mesh source
-folder (`Meshes/Source`): textures elsewhere are loaded upside down for a model's UVs. Within about
-24 m it casts a shadow, at rest (the shadow does not sway). Up to 4 submeshes and 8192 instances a layer.
+origin. It is placed by compute wherever the layer is painted, out to 64 m, turned and sized at random, sways in
+the wind and lies down where something pushes. The renderer uses albedo with alpha cut-out,
+the enabled normal map, and roughness multiplied by the green channel of the roughness map.
+Keep the model and textures together under Meshes/Source. From 28 to 55 m the renderer gradually
+keeps fewer plants and enlarges the survivors. The limit is four submeshes and 8192 instances per layer.
+
+The built-in blade texture carries vein brightness and roughness. VeinStrength adjusts its contrast.
+A small share of blades grow taller with a pale seed head. Paint lighter strokes at a path edge to
+thin the stand while retaining most of the height of the remaining blades.
 
 ## How it works
 
@@ -82,15 +86,11 @@ One difference from the talk: the compute pass counts blades straight into the d
 
 ## Shadows
 
-The sun's shadow map never holds the blades. As in the talk, it holds the ground raised to the grass's height,
-drawn with half its pixels missing, so it shades by about half: the ground and the foot of the grass darken and the
-tips stay lit. A short screen-space trace towards the sun (0.5 m, out to 25 m from the camera) adds the fine detail
-on grass and terrain. Both need the sun's **Cast Shadows**.
-
-The raised ground does not sway, so it is kept with the shadows of objects that do not move: it costs nothing while
-the view is still, and is drawn again only when a shadow cascade is. It reaches the first two cascades, within about
-24 m of the camera. With ray-traced sun shadows the shadow map is not read, and grass has the screen-space trace
-alone.
+Enable **Cast Shadows** on the sun. In the first two raster cascades, tiles within 16 m
+cast individual blade shadows. Plants use the same sway for their visible and shadow geometry.
+Beyond 48 m, off-camera plants can be culled. A dithered canopy also shades the ground
+around the camera. The short screen-space contact trace remains available with ray-traced sun shadows.
+Clump centres receive extra ambient occlusion near the roots.
 
 ## Pushing and tracks
 
@@ -110,7 +110,9 @@ Grass grows where its terrain layer is painted, so the terrain's **Paint** brush
 
 ## Not there yet
 
-Painted colour, vein and gloss textures (they are computed from the grass type), per-blade occlusion culling (only whole tiles up to 20 m wide behind a hill are skipped),
+Custom blade texture assets and grass on arbitrary meshes are not supported.
+The renderer checks individual distant blades against a terrain cross-section. It cannot skip
+blades hidden by arbitrary meshes.
 Only the first terrain with Blade Grass on is drawn. Screen-space ambient occlusion and
 reflections use a depth pyramid without the blades.
 

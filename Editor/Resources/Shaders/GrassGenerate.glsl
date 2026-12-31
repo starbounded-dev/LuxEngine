@@ -68,6 +68,15 @@ vec2 NearestClump(vec2 position, float size, out vec3 random)
 	return nearest;
 }
 
+// Interpolating opposite vectors through zero flips a blade during a gust.
+vec2 TurnGrass(vec2 direction, vec2 target, float amount)
+{
+	if (amount <= 0.0 || dot(target, target) < 1e-8)
+		return direction;
+	float angle = atan(direction.x * target.y - direction.y * target.x, dot(direction, target)) * amount;
+	return mat2(cos(angle), sin(angle), -sin(angle), cos(angle)) * direction;
+}
+
 void main()
 {
 	uint perSide = uint(u_Grass.BladeShape.w);
@@ -95,6 +104,8 @@ void main()
 	weights *= vec4(u_Grass.Types[0].Surface.w, u_Grass.Types[1].Surface.w, u_Grass.Types[2].Surface.w, u_Grass.Types[3].Surface.w);
 	float grown = weights.x + weights.y + weights.z + weights.w;
 	if (grown <= 0.0)
+		return;
+	if (extra.z >= smoothstep(0.0, 1.0, grown))
 		return;
 	float pick = extra.x * grown;
 	uint kind = pick < weights.x ? 0u : (pick < weights.x + weights.y ? 1u : (pick < weights.x + weights.y + weights.z ? 2u : 3u));
@@ -128,8 +139,8 @@ void main()
 	}
 
 	// Paint also sets how tall: a faded edge of paint grows short grass.
-	float height = type.Size.x * (1.0 + type.Size.y * (2.0 * random.z - 1.0)) * (1.0 + type.Shape.x * (2.0 * clump.x - 1.0))
-		* min(grown, 1.0) * keep * (1.0 - smoothstep(0.8 * range, range, distanceToCamera));
+	float height = (GrassSeed(more.y) ? 1.24 : 1.0) * type.Size.x * (1.0 + type.Size.y * (2.0 * random.z - 1.0)) * (1.0 + type.Shape.x * (2.0 * clump.x - 1.0))
+		* mix(0.65, 1.0, min(grown, 1.0)) * keep * (1.0 - smoothstep(0.8 * range, range, distanceToCamera));
 	if (height < 0.02)
 		return;
 
@@ -140,6 +151,30 @@ void main()
 		return;
 
 	// A blade leans with its clump, out from the clump's centre, and a little its own way.
+	// Test a conservative box against a terrain cross-section. A whole projected
+	// box must fit inside one terrain cell's lower height bound.
+	if (distanceToCamera > 12.0 && height < 1.0 && widen * type.Size.z < 0.5)
+	{
+		mat4 inverseModel = inverse(u_Grass.Model);
+		vec3 eye = (inverseModel * vec4(u_Grass.CameraRange.xyz, 1.0)).xyz;
+		vec3 root = vec3(local.x, TerrainHeight(grid), local.y);
+		vec3 extent = (2.0 * height + widen * type.Size.z) * vec3(length(inverseModel[0].xyz),
+			length(inverseModel[1].xyz), length(inverseModel[2].xyz));
+		vec3 probe = mix(eye, root, 0.25);
+		vec2 sampleGrid = (probe.xz + 0.5 * size) / u_Grass.Terrain.y;
+		vec2 margin = min(fract(sampleGrid), 1.0 - fract(sampleGrid));
+		if (all(greaterThanEqual(sampleGrid, vec2(0))) && all(lessThan(sampleGrid, vec2(u_Grass.Terrain.z - 1.0)))
+			&& all(greaterThan(margin * u_Grass.Terrain.y, extent.xz * 0.25)))
+		{
+			ivec2 cell = ivec2(sampleGrid);
+			float floorHeight = 1e30;
+			for (int i = 0; i < 4; ++i)
+				floorHeight = min(floorHeight, texelFetch(sampler2D(u_GrassHeights, r_PointSampler), cell + ivec2(i & 1, i >> 1), 0).r);
+			if (probe.y + extent.y * 0.25 < floorHeight)
+				return;
+		}
+	}
+
 	float clumpAngle = 6.2831853 * clump.y;
 	vec2 clumpFacing = vec2(cos(clumpAngle), sin(clumpAngle));
 	float angle = 6.2831853 * more.x;
@@ -155,9 +190,9 @@ void main()
 	float wind = LuxWindSpeed(position.xz);
 	float turned = clamp(wind * 0.1, 0.0, 0.85);
 	vec2 downwind = u_RendererData.Wind.xy;
-	facingXZ = mix(facingXZ, downwind, turned);
+	facingXZ = TurnGrass(facingXZ, downwind, turned);
 	facingXZ = dot(facingXZ, facingXZ) > 1e-6 ? normalize(facingXZ) : downwind;
-	clumpXZ = mix(clumpXZ, downwind, turned);
+	clumpXZ = TurnGrass(clumpXZ, downwind, turned);
 	clumpXZ = dot(clumpXZ, clumpXZ) > 1e-6 ? normalize(clumpXZ) : downwind;
 
 	// Pushed over by a body, or lying in its track.
@@ -167,9 +202,9 @@ void main()
 	{
 		vec3 world = mat3(u_Grass.Model) * vec3(push.x, 0.0, push.y);
 		vec2 way = world.xz / max(length(world.xz), 1e-4);
-		facingXZ = mix(facingXZ, way, min(down * 2.0, 1.0));
+		facingXZ = TurnGrass(facingXZ, way, min(down * 2.0, 1.0));
 		facingXZ = dot(facingXZ, facingXZ) > 1e-6 ? normalize(facingXZ) : way;
-		clumpXZ = mix(clumpXZ, way, min(down * 2.0, 1.0));
+		clumpXZ = TurnGrass(clumpXZ, way, min(down * 2.0, 1.0));
 		clumpXZ = dot(clumpXZ, clumpXZ) > 1e-6 ? normalize(clumpXZ) : way;
 		wind *= 1.0 - down;
 	}
@@ -177,7 +212,7 @@ void main()
 	GrassBlade blade;
 	blade.PositionHash = vec4(position, more.y);
 	// The kind, plus 4 for each level: past the first, blades have 7 vertices.
-	blade.FacingWindType = vec4(facingXZ, wind, float(kind + 4u * uint(findLSB(stride))));
+	blade.FacingWindType = vec4(facingXZ, wind, float(kind + 4u * uint(findLSB(stride))) + 0.35 * min(grown, 1.0) * (1.0 - smoothstep(0.0, type.Clump.x, length(away))));
 	blade.ClumpHeight = vec4(clumpXZ, clump.z, height);
 	float tilt = min(mix(type.Lean.x, type.Lean.y, more.y) + min(wind * 0.05, 0.7), 1.5);
 	blade.Shape = vec4(type.Size.z * mix(0.75, 1.25, more.z) * widen, mix(tilt, 1.5, down),

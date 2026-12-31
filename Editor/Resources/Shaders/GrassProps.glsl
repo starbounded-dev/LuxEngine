@@ -52,7 +52,13 @@ void main()
 	vec4 clip = u_Camera.ViewProjectionMatrix * vec4(position, 1.0);
 	float reach = 2.0 * max(abs(u_Camera.ProjectionMatrix[0][0]), abs(u_Camera.ProjectionMatrix[1][1]));
 	// Near ones are kept whatever the view: they cast shadows into it.
-	if (distanceToCamera > 24.0 && (clip.w < -2.0 || abs(clip.x) > clip.w + reach || abs(clip.y) > clip.w + reach))
+	// Keep a nested, world-stable sample of the distant population.
+	float farMix = smoothstep(28.0, 55.0, distanceToCamera);
+	float keep = mix(1.0, 0.25, farMix);
+	if (Random(uvec3(uvec2(cell), 37u + kind)).x >= keep)
+		return;
+	scale *= inversesqrt(keep);
+	if (distanceToCamera > 48.0 && (clip.w < -2.0 || abs(clip.x) > clip.w + reach || abs(clip.y) > clip.w + reach))
 		return;
 
 	uint first = kind * 4u * 5u + 1u;

@@ -95,10 +95,35 @@ namespace Lux {
 		m_DrawPass = RenderPass::Create(passSpec);
 		m_Camera = camera;
 		m_RendererData = rendererData;
+
+		// Bake a small linear vein and roughness map once. Mips average the fine ribs at distance.
+		TextureSpecification detail;
+		detail.DebugName = "Blade detail";
+		detail.Width = 64;
+		detail.Height = 128;
+		detail.GenerateMips = true;
+		detail.SamplerWrap = TextureWrap::Clamp;
+		std::array<uint8_t, 64 * 128 * 4> pixels{};
+		for (uint32_t y = 0; y < detail.Height; ++y)
+		{
+			for (uint32_t x = 0; x < detail.Width; ++x)
+			{
+				const float side = std::abs((x + 0.5f) / 32.0f - 1.0f);
+				const float rib = std::exp(-60.0f * side * side);
+				const float vein = std::cos(31.4f * side - 0.05f * y);
+				const uint32_t offset = (y * detail.Width + x) * 4;
+				pixels[offset] = (uint8_t)(118 + 85 * rib + 20 * vein);
+				pixels[offset + 1] = (uint8_t)(126 + 90 * side - 45 * rib - 14 * vein);
+				pixels[offset + 3] = 255;
+			}
+		}
+		m_BladeDetail = Texture2D::Create(detail, Buffer(pixels.data(), pixels.size()));
 		m_DrawPass->SetInput("Camera", camera);
 		m_DrawPass->SetInput("RendererData", rendererData);
 		m_DrawPass->SetInput("GrassParams", m_Params);
 		m_DrawPass->SetInput("GrassBlades", m_Blades);
+		m_DrawPass->SetInput("u_BladeDetail", m_BladeDetail);
+		m_DrawPass->SetInput("r_LinearSampler", Renderer::GetClampSampler());
 		LUX_CORE_VERIFY(m_DrawPass->Validate());
 		m_DrawPass->Bake();
 
@@ -148,7 +173,7 @@ namespace Lux {
 	namespace {
 		constexpr uint32_t c_PropsPerType = 8192; // GRASS_PROPS_PER_TYPE
 		constexpr uint32_t c_PropParts = 4;       // submeshes a mesh may have
-		constexpr float c_PropReach = 40.0f;      // GRASS_PROP_REACH
+		constexpr float c_PropReach = 64.0f;      // GRASS_PROP_REACH
 	}
 
 	void GrassRenderer::GenerateProps(const Ref<RenderCommandBuffer>& commandBuffer, const SceneGrassField& field, const glm::vec2& camera, float scale)
@@ -189,6 +214,12 @@ namespace Lux {
 				const AssetHandle map = look ? look->GetAlbedoMapHandle() : AssetHandle(0); // the material samples through the bindless table, which this pass does not use
 				Ref<Texture2D> albedo = map ? AssetManager::GetAsset<Texture2D>(map) : nullptr;
 				material->Set("u_PropAlbedo", albedo ? albedo : Renderer::GetWhiteTexture());
+				const AssetHandle normalHandle = look && look->IsUsingNormalMap() ? look->GetNormalMapHandle() : AssetHandle(0);
+				const AssetHandle roughnessHandle = look ? look->GetRoughnessMapHandle() : AssetHandle(0);
+				Ref<Texture2D> normal = normalHandle ? AssetManager::GetAsset<Texture2D>(normalHandle) : nullptr;
+				Ref<Texture2D> roughness = roughnessHandle ? AssetManager::GetAsset<Texture2D>(roughnessHandle) : nullptr;
+				material->Set("u_PropNormal", normal ? normal : Renderer::GetWhiteTexture());
+				material->Set("u_PropRoughness", roughness ? roughness : Renderer::GetWhiteTexture());
 				shadow->Set("u_PropAlbedo", albedo ? albedo : Renderer::GetWhiteTexture());
 
 				const uint32_t slot = type * c_PropParts + parts++;
@@ -197,7 +228,7 @@ namespace Lux {
 				arguments[slot].VertexOffset = (int32_t)submesh.BaseVertex;
 				arguments[slot].FirstInstance = type * c_PropsPerType;
 				m_PropDraws.push_back({ source->GetVertexBuffer(), source->GetIndexBuffer(), material, shadow, submesh.Transform,
-					glm::vec4(look ? look->GetAlbedoColor() : glm::vec3(0.8f), 1.0f), slot });
+					glm::vec4(look ? look->GetAlbedoColor() : glm::vec3(0.8f), (normal ? 1.0f : -1.0f) * (look ? std::max(0.045f, look->GetRoughness()) : 0.7f)), slot });
 			}
 			if (!parts)
 				continue;
@@ -275,6 +306,7 @@ namespace Lux {
 		uint32_t viewportHeight, bool showTiles)
 	{
 		m_TileCount = 0;
+		m_ShadowTileCount = 0;
 		m_ShadowKey = 0;
 		m_PropDraws.clear();
 		const Ref<Terrain>& terrain = field.Terrain;
@@ -293,23 +325,10 @@ namespace Lux {
 		const glm::ivec2 trails = glm::ivec2(glm::floor(glm::vec2(local.x, local.z) / TrailTileSize)) - GrassTracks::WindowTiles / 2;
 		params.Trails = { (float)trails.x, (float)trails.y, field.Time, field.Tracks ? 1.0f : 0.0f };
 		UpdateTrails(commandBuffer, field.Tracks.Raw(), trails);
-		// The shadow follows new tracks twice a second, not every frame something drives.
-		if (field.Tracks && field.Tracks->TrackRevision() != m_TrackRevision && std::abs(field.Time - m_TrackShadowTime) > 0.5f)
-		{
-			m_TrackRevision = field.Tracks->TrackRevision();
-			m_TrackShadowTime = field.Time;
-		}
 		Renderer::Submit([commandBuffer = commandBuffer, set = m_Params, params]() mutable { set->RT_Get()->RT_SetData(commandBuffer, &params, sizeof(params)); });
 
 		m_ShadowTile = glm::ivec2(glm::floor(glm::vec2(local.x, local.z) / TileSize + 0.5f)) - (int32_t)ShadowTiles / 2;
-		GrassParams cast = params;
-		cast.CameraRange = glm::vec4(0.0f); // the camera moving inside a tile changes nothing
-		cast.Trails = glm::vec4(0.0f);      // nor does time passing
-		m_ShadowKey = Hash::GenerateFNVHash(std::string_view((const char*)&cast, sizeof(cast)));
-		for (const Ref<StaticMesh>& mesh : field.Meshes)
-			m_ShadowKey = (m_ShadowKey ^ (mesh ? (uint64_t)mesh->Handle : 0)) * 0x100000001b3ull;
-		for (uint64_t part : { (uint64_t)(uint32_t)m_ShadowTile.x, (uint64_t)(uint32_t)m_ShadowTile.y, terrain->GetHeightRevision(), terrain->GetWeightRevision(), m_TrackRevision })
-			m_ShadowKey = (m_ShadowKey ^ part) * 0x100000001b3ull;
+		m_ShadowKey = 1;
 
 		// The tiles within reach of the camera that the frustum sees, nearest first.
 		const float scale = std::max(glm::length(glm::vec3(field.Transform[0])), 1e-4f);
@@ -323,7 +342,7 @@ namespace Lux {
 		{
 			if (type.Surface.w <= 0.0f)
 				continue;
-			tallest = std::max(tallest, type.Size.x * (1.0f + type.Size.y) * (1.0f + type.Shape.x));
+			tallest = std::max(tallest, 1.24f * type.Size.x * (1.0f + type.Size.y) * (1.0f + type.Shape.x));
 			pull = std::max(pull, type.Clump.x * type.Clump.y * 1.5f);
 		}
 		if (tallest <= 0.0f)
@@ -407,6 +426,8 @@ namespace Lux {
 		std::array<DrawIndexedIndirectCommand, MaxTiles> arguments{};
 		for (uint32_t slot = 0; slot < m_TileCount; slot++)
 		{
+			if (tiles[slot].first * scale < 16.0f)
+				++m_ShadowTileCount;
 			const bool close = tiles[slot].second.w == 1;
 			arguments[slot].IndexCount = close ? c_BladeIndices : c_FarBladeIndices;
 			arguments[slot].FirstIndex = close ? 0 : c_BladeIndices;
@@ -457,7 +478,7 @@ namespace Lux {
 	}
 
 	void GrassRenderer::CreateShadowPasses(const std::array<PipelineSpecification, ShadowCascades>& map,
-		const std::array<PipelineSpecification, ShadowCascades>& cache, const Ref<UniformBufferSet>& shadowData)
+		const Ref<UniformBufferSet>& shadowData)
 	{
 		constexpr uint32_t quads = 32;
 		std::vector<uint32_t> indices;
@@ -472,10 +493,10 @@ namespace Lux {
 		}
 		m_ShadowIndices = IndexBuffer::Create(Buffer(indices.data(), indices.size() * sizeof(uint32_t)));
 
-		for (uint32_t index = 0; index < ShadowCascades * 2; index++)
+		for (uint32_t index = 0; index < ShadowCascades; index++)
 		{
 			const uint32_t cascade = index % ShadowCascades;
-			PipelineSpecification spec = index < ShadowCascades ? map[cascade] : cache[cascade];
+			PipelineSpecification spec = map[cascade];
 			FramebufferSpecification target = spec.TargetFramebuffer->GetSpecification();
 			target.ClearDepthOnLoad = false; // drawn over the casters already there
 			spec.TargetFramebuffer = Framebuffer::Create(target);
@@ -488,7 +509,9 @@ namespace Lux {
 			passSpec.Pipeline = Pipeline::Create(spec);
 			Ref<RenderPass> pass = RenderPass::Create(passSpec);
 			pass->SetInput("ShadowData", shadowData);
+			pass->SetInput("RendererData", m_RendererData);
 			pass->SetInput("GrassParams", m_Params);
+			pass->SetInput("GrassBlades", m_Blades);
 			pass->SetInput("GrassTrails", m_Trails);
 			pass->SetInput("u_GrassHeights", Renderer::GetWhiteTexture());
 			pass->SetInput("u_GrassMask", Renderer::GetWhiteTexture());
@@ -509,6 +532,8 @@ namespace Lux {
 			passSpec.Pipeline = Pipeline::Create(spec);
 			pass = RenderPass::Create(passSpec);
 			pass->SetInput("ShadowData", shadowData);
+			pass->SetInput("RendererData", m_RendererData);
+			pass->SetInput("GrassParams", m_Params);
 			pass->SetInput("GrassPropInstances", m_Props);
 			pass->SetInput("r_LinearSampler", Renderer::GetClampSampler());
 			LUX_CORE_VERIFY(pass->Validate());
@@ -517,9 +542,9 @@ namespace Lux {
 		}
 	}
 
-	void GrassRenderer::DrawShadows(const Ref<RenderCommandBuffer>& commandBuffer, uint32_t cascade, bool cache)
+	void GrassRenderer::DrawShadows(const Ref<RenderCommandBuffer>& commandBuffer, uint32_t cascade)
 	{
-		const Ref<RenderPass>& pass = m_ShadowPasses[cascade + (cache ? ShadowCascades : 0)];
+		const Ref<RenderPass>& pass = m_ShadowPasses[cascade];
 		if (!pass || !m_ShadowKey)
 			return;
 
@@ -536,11 +561,27 @@ namespace Lux {
 				draw.ConstantsSize = sizeof(patch);
 				Renderer::RT_DrawIndexed(*commandBuffer, draw);
 			});
+		if (m_ShadowTileCount)
+		{
+			Renderer::Submit([commandBuffer = commandBuffer, vertices = m_Vertices, indices = m_Indices, arguments = m_Arguments,
+				tiles = m_ShadowTileCount, cascade]() mutable
+				{
+					glm::ivec4 blades(0, 0, (int32_t)cascade, 0);
+					Renderer::IndexedDraw draw;
+					draw.Vertices = vertices.Raw();
+					draw.Indices = indices.Raw();
+					draw.IndirectArguments = arguments.Raw();
+					draw.IndirectCount = tiles;
+					draw.Constants = &blades;
+					draw.ConstantsSize = sizeof(blades);
+					Renderer::RT_DrawIndexed(*commandBuffer, draw);
+				});
+		}
 		Renderer::EndRenderPass(commandBuffer);
 
 		if (m_PropDraws.empty())
 			return;
-		const Ref<RenderPass>& props = m_PropShadowPasses[cascade + (cache ? ShadowCascades : 0)];
+		const Ref<RenderPass>& props = m_PropShadowPasses[cascade];
 		Renderer::BeginRenderPass(commandBuffer, props, /*explicitClear=*/false);
 		SubmitProps(commandBuffer, props, (int32_t)cascade);
 		Renderer::EndRenderPass(commandBuffer);
@@ -631,6 +672,8 @@ namespace Lux {
 				};
 			m_VisibilityPass = create(m_DrawPass, "GrassVisibility");
 			m_VisibilityPass->SetInput("GrassBlades", m_Blades);
+			m_VisibilityPass->SetInput("u_BladeDetail", m_BladeDetail);
+			m_VisibilityPass->SetInput("r_LinearSampler", Renderer::GetClampSampler());
 			m_PropVisibilityPass = create(m_PropPass, "GrassPropVisibility");
 			m_PropVisibilityPass->SetInput("GrassPropInstances", m_Props);
 			m_PropVisibilityPass->SetInput("r_LinearSampler", Renderer::GetClampSampler());

@@ -1658,7 +1658,7 @@ namespace Lux {
 		void SelectedGeometryPass();
 		void GBufferPass();
 		bool HasGrass() const;
-		void DrawGrassShadows(uint32_t cascades, bool cache);
+		void DrawGrassShadows(uint32_t cascades);
 		bool GrassCastsShadows() const;
 		uint64_t m_GrassShadowKey = 0; // of the grass in the shadow map
 		void GrassGeneratePass();
