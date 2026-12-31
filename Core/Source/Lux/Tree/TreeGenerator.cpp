@@ -207,7 +207,9 @@ namespace Lux {
 					const glm::mat3 turned = Settings.LeafPlanes > 1 ? frame * RotZ(plane % 2 ? 50.0f : -15.0f) * RotX(plane % 2 ? 22.0f : -8.0f) : frame;
 					glm::vec3 foot = at + frame[2] * (length * 0.3f * plane), along = turned[2] * length;
 					glm::vec3 across = turned[0] * (length * P.LeafScaleX * 0.5f);
-					if (P.FlatSprays)
+					glm::vec3 bow(0.0f);
+					// A broad crown's flat cards (2) are only for near levels: one card seen edge on shows nothing.
+					if (P.FlatSprays == 1 || (P.FlatSprays == 2 && Settings.LeafPlanes > 1))
 					{
 						// Out along the twig and down a little; the second card is rolled so a spray seen edge on stays.
 						const glm::vec3 direction = glm::normalize(frame[2] - glm::vec3(0.0f, 0.0f, 0.35f));
@@ -227,24 +229,31 @@ namespace Lux {
 						// Each limb hangs its own length, so the curtains part instead of ending in one hem.
 						const float limb = float(Hash((uint32_t)Mesh.StemCount[1] ^ Seed, 93u) >> 8) / 16777216.0f;
 						const float hang = std::min(P.LeafScale * 3.2f * (0.3f + 1.1f * limb + 0.5f * vary), std::max(at.z - 1.3f, 0.3f)); // clear of the ground, so the trunk shows
-						const float half = P.LeafScale * P.LeafScaleX * 0.8f * std::min(1.0f / std::sqrt(Settings.Quality), 6.0f);
+						const float half = P.LeafScale * P.LeafScaleX * 0.8f * std::min(1.0f / std::sqrt(Settings.Quality), 3.0f);
 						foot = at;
 						along = glm::normalize(glm::vec3(0.0f, 0.0f, -1.0f) + radial * (0.05f + 0.35f * vary)) * hang;
 						across = (plane % 2 ? radial : glm::vec3(-radial.y, radial.x, 0.0f)) * half;
+						// A strand leaves its twig outwards and curves into the fall.
+						bow = radial * (hang * 0.16f * (1.0f - 0.6f * vary));
 					}
-					const glm::vec3 corners[4] = { foot - across, foot + across, foot + along + across, foot + along - across };
 					// Far away a willow strand is thinner than a pixel and fails the alpha test, so a far card shows
 					// one strand of the picture stretched over its whole width.
 					const bool oneStrand = P.HangingStrands && P.LeafAtlas == 2 && Settings.Quality <= 0.2f;
 					const float u0 = oneStrand ? 0.13f : 0.0f, u1 = oneStrand ? 0.27f : 1.0f;
-					const glm::vec2 uvs[4] = { { u0, 0 }, { u1, 0 }, { u1, 1 }, { u0, 1 } };
+					// A curved strand is cut into pieces near the camera, one is enough elsewhere.
+					const int32_t pieces = P.HangingStrands && Settings.Quality > 0.2f ? 3 : 1;
 					// Both faces share their corners: the back is the same triangles wound the other way.
+					for (int32_t piece = 0; piece < pieces; piece++)
 					{
+						const float t0 = float(piece) / pieces, t1 = float(piece + 1) / pieces;
+						const glm::vec3 from = foot + along * t0 + bow * std::sin(Pi * t0), to = foot + along * t1 + bow * std::sin(Pi * t1);
+						const glm::vec3 corners[4] = { from - across, from + across, to + across, to - across };
+						const glm::vec2 uvs[4] = { { u0, t0 }, { u1, t0 }, { u1, t1 }, { u0, t1 } };
 						const uint32_t first = (uint32_t)Mesh.Leaves.Vertices.size();
 						for (int i = 0; i < 4; i++)
 						{
 							const glm::vec3 outward = glm::normalize(corners[i] - MassCentre + glm::vec3(0.0f, 0.0f, 0.001f));
-							glm::vec3 face = glm::normalize(glm::cross(across, along));
+							glm::vec3 face = glm::normalize(glm::cross(across, to - from));
 							if (glm::dot(face, outward) < 0.0f)
 								face = -face;
 							const glm::vec3 normal = glm::normalize(outward + face * 0.8f + glm::vec3(0.0f, 0.0f, 0.35f));
@@ -307,6 +316,12 @@ namespace Lux {
 				else
 					count = Level(n + 1).Branches * (1.0f - 0.5f * stem.Offset / std::max(stem.ParentLength, 1.0e-4f));
 				count *= stem.Share;
+				// Far off the curtains thin out into holes unless more strands hang.
+				if (leafy && P.HangingStrands && Settings.Quality <= 0.2f)
+					count *= 3.0f;
+				// Twigs spread along a broad crown leave it thin from afar.
+				if (leafy && P.FlatSprays == 2 && Settings.LeafPlanes <= 1)
+					count *= 2.0f;
 				// Far levels ask a twig for less than one leaf, which would round to none on every twig: give
 				// that many twigs one leaf each instead.
 				if (leafy && count > 0.0f && count < 1.0f && Settings.Quality < 1.0f)
@@ -480,7 +495,7 @@ namespace Lux {
 		{
 			TreeParameters p;
 			p.Shape = 2; p.BaseSize = 0.28f; p.Scale = 10; p.ScaleV = 3; p.Levels = 3; p.Ratio = 0.03f; p.RatioPower = 1.3f;
-			p.Lobes = 5; p.LobeDepth = 0.1f; p.Flare = 1.2f; p.BaseSplits = 2; p.Leaves = 24; p.LeafScale = 0.34f; p.LeafScaleX = 0.8f; p.FlatSprays = 1;
+			p.Lobes = 5; p.LobeDepth = 0.1f; p.Flare = 1.2f; p.BaseSplits = 2; p.Leaves = 24; p.LeafScale = 0.34f; p.LeafScaleX = 0.8f; p.FlatSprays = 2;
 			// Held in an envelope wider than tall with a flat underside, as open-grown live oaks are. Leaves
 			// only on the outer part of each twig, so limbs and sky show through.
 			p.PruneRatio = 0.8f; p.PruneWidth = 0.62f; p.PrunePowerLow = 0.3f; p.PrunePowerHigh = 0.6f;
