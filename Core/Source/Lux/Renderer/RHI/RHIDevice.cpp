@@ -271,6 +271,8 @@ namespace Lux {
 				s_Data->VisibilitySamples |= 2u;
 			if (depthSupport & nri::FormatSupportBits::MULTISAMPLE_4X)
 				s_Data->VisibilitySamples |= 4u;
+			if (depthSupport & nri::FormatSupportBits::MULTISAMPLE_8X)
+				s_Data->VisibilitySamples |= 8u;
 		}
 #if defined(VK_EXT_ray_tracing_invocation_reorder)
 		s_Data->ShaderExecutionReordering = api.CreateRayTracingPipeline && api.CmdDispatchRays &&
@@ -646,11 +648,13 @@ namespace Lux {
 
 	uint32_t RHIDevice::ResolveVisibilitySamples(uint32_t requested)
 	{
-		if (!s_Data || (requested != 2 && requested != 4))
+		if (!s_Data || (requested != 2 && requested != 4 && requested != 8))
 			return 1;
-		if (s_Data->VisibilitySamples & requested)
-			return requested;
-		return (s_Data->VisibilitySamples & 2u) ? 2u : 1u;
+		// The requested count, or the most the device has below it.
+		uint32_t samples = requested;
+		while (samples > 1 && !(s_Data->VisibilitySamples & samples))
+			samples /= 2;
+		return samples;
 	}
 
 	bool RHIDevice::SupportsFragmentStorageAtomics()

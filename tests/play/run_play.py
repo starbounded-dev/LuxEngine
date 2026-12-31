@@ -7,7 +7,7 @@ LUX_PLAY_SELFTEST: it plays the start scene for a fixed number of frames and clo
 log "PLAYTEST PASS <name>" or "PLAYTEST FAIL <name>: <reason>". Runs under both threading policies;
 fails on a missing PASS, any FAIL, a managed exception or a graphics/validation failure.
 
-    python tests/play/run_play.py [--config debug|release] [--policies Single,Multi] [--frames 900] [--msaa 2|4]
+    python tests/play/run_play.py [--config debug|release] [--policies Single,Multi] [--frames 900] [--msaa 2|4|8]
 
 Also covers the M4 gameplay API (tests/play/Scripts/ApiTests.cs): time, transforms, active/enabled, finders, physics
 queries, components, timers, application events and scene loading, which runs last and ends the main scene.
@@ -529,7 +529,7 @@ def main():
     parser.add_argument("--timeout", type=int, default=300)
     parser.add_argument("--only", default="", help="bisecting: keep only these top-level entities (comma list)")
     parser.add_argument("--export", action="store_true", help="export the project and run the checks in the packaged player")
-    parser.add_argument("--msaa", type=int, choices=(2, 4), help="require the requested hardware coverage mode and all three passes in the editor")
+    parser.add_argument("--msaa", type=int, choices=(2, 4, 8), help="require the requested hardware coverage mode and all three passes in the editor")
     parser.add_argument("--simulation-thread", action="store_true", help="turn the project setting on (only Multi overlaps)")
     parser.add_argument("--runtime-config", default="dist", choices=["debug", "release", "dist"], help="player configuration for --export")
     args = parser.parse_args()

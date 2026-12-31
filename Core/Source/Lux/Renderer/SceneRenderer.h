@@ -458,7 +458,7 @@ namespace Lux {
 		bool  EnableSMAA = false;
 		float SMAAThreshold = 0.1f;                        // edge sensitivity; lower catches more
 		float SMAALocalContrastAdaptationFactor = 2.0f;    // suppresses doubled edges on silhouettes
-		// Visibility MSAA (1, 2 or 4). Extra hardware depth samples guide a spatial resolve.
+		// Visibility MSAA (1, 2, 4 or 8). Extra hardware depth samples guide a spatial resolve.
 		// Deliberately outside the automatic quality tiers so manual coverage stays put.
 		uint32_t MSAASamples = 1;
 		// Schedule independent compute passes (cluster light-cull, GTAO, SSR,

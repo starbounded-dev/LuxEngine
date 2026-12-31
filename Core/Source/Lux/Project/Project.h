@@ -185,7 +185,7 @@ namespace Lux
 		// Unsupported values and old projects use the single-sample path.
 		static constexpr uint32_t SanitizeMSAASamples(uint32_t samples)
 		{
-			return samples == 2 || samples == 4 ? samples : 1;
+			return samples == 2 || samples == 4 || samples == 8 ? samples : 1;
 		}
 		uint32_t MSAASamples = 1;
 		bool EnableSMAA = false;
