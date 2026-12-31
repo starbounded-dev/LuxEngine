@@ -565,6 +565,33 @@ namespace Lux {
 			for (size_t i = 0; i < change.size(); i++)
 				map.Heights[i] += change[i];
 		}
+		// Beds of harder and softer rock: where the hard ones reach the surface of a steep hillside they stand out
+		// as walls with ledges over them.
+		const FastNoise beds = Layer(seed, 8, 1100.0f, 3, FastNoise::FBM);
+		const std::vector<float> smooth = map.Heights;
+		// No two beds are as thick: 30 to 90 m each, from below the foot of the mountains to above any summit.
+		std::vector<float> ledges = { 0.0f };
+		for (uint32_t k = 0; ledges.back() < 6000.0f; k++)
+			ledges.push_back(ledges.back() + 30.0f + 60.0f * glm::fract((float)(((seed + k * 7919u) * 2654435761u) >> 8) / 1024.0f));
+		for (uint32_t z = 1; z + 1 < n; z++)
+		{
+			for (uint32_t x = 1; x + 1 < n; x++)
+			{
+				const size_t i = (size_t)z * n + x;
+				const float slope = std::hypot(smooth[i + 1] - smooth[i - 1], smooth[i + n] - smooth[i - n]) / (2.0f * spacing);
+				const float patch = SmoothStep(-0.1f, 0.25f, beds.GetNoise(x * spacing, z * spacing));
+				const float weight = patch * SmoothStep(0.55f, 1.0f, slope) * SmoothStep(450.0f, 700.0f, smooth[i]);
+				if (weight <= 0.0f)
+					continue;
+				// The beds dip and swell a little, or every ledge in the world is at the same height.
+				const float lift = 25.0f * beds.GetNoise(x * spacing * 0.4f + 9000.0f, z * spacing * 0.4f);
+				const float u = glm::clamp(smooth[i] + lift, 0.0f, 5999.0f);
+				const auto above = std::upper_bound(ledges.begin(), ledges.end(), u);
+				const float bottom = *(above - 1), top = *above;
+				const float shaped = glm::mix(bottom, top, SmoothStep(0.3f, 0.7f, (u - bottom) / (top - bottom))) - lift;
+				map.Heights[i] = glm::mix(smooth[i], shaped, 0.7f * weight);
+			}
+		}
 		lowerEdge();
 		// Shave the teeth that grid-aligned valleys leave along high ridges.
 		const std::vector<float> rough = map.Heights;
