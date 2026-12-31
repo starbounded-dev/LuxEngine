@@ -87,6 +87,7 @@ def main():
     write_scene(scenes, "Tree_Spruce", (0, 6, 20), 0.04, one(4))
     write_scene(scenes, "Tree_Wood", (0, 9, 30), -0.08, wood)
     write_scene(scenes, "Tree_Far", (0, 45, 230), -0.17, wood)
+    write_scene(scenes, "Tree_None", (0, 9, 30), -0.08, lambda scene: None) # Tree_Wood without its trees
     print(f"Wrote {output / 'LuxTree.luxproj'}")
 
 

@@ -219,7 +219,7 @@ namespace Lux {
 		};
 
 		constexpr Foliage Foliages[(size_t)TreeSpecies::Count] = {
-			{ { 0.40f, 0.52f, 0.14f }, { 0.62f, 0.66f, 0.20f }, 0.15f, 0.95f, 10, 1.1f }, // aspen: small, round, yellow green
+			{ { 0.29f, 0.45f, 0.15f }, { 0.48f, 0.60f, 0.21f }, 0.15f, 0.95f, 10, 1.1f }, // aspen: small, round, yellow green
 			{ { 0.16f, 0.31f, 0.08f }, { 0.34f, 0.44f, 0.12f }, 0.20f, 0.55f, 9, 1.0f },  // tupelo: oval, deep glossy green
 			{ { 0.40f, 0.50f, 0.24f }, { 0.60f, 0.66f, 0.30f }, 0.24f, 0.17f, 14, 0.45f }, // willow: long, narrow, pale
 			{ { 0.17f, 0.24f, 0.08f }, { 0.32f, 0.37f, 0.13f }, 0.17f, 0.6f, 9, 1.0f },  // live oak: small, dark olive
@@ -446,6 +446,11 @@ namespace Lux {
 				materials[1] = s_Leaf[look];
 			}
 
+			// Only the engine's leaf picture is an atlas of sprigs: an artist's own fills each card.
+			TreeParameters parameters = desc.Parameters;
+			if (materials[1] == desc.LeafMaterial)
+				parameters.LeafAtlas = 1;
+
 			std::vector<Vertex> vertices;
 			std::vector<Index> indices;
 			std::vector<Submesh> submeshes(2);
@@ -457,7 +462,7 @@ namespace Lux {
 				settings.MaxStemLevel = detail.Stems;
 				settings.SideScale = detail.Sides;
 				settings.LeafPlanes = detail.Planes;
-				const TreeMesh tree = GenerateTree(desc.Parameters, desc.Seed, settings);
+				const TreeMesh tree = GenerateTree(parameters, desc.Seed, settings);
 				const TreeGeometry* parts[2] = { &tree.Bark, &tree.Leaves };
 				for (uint32_t part = 0; part < 2; part++)
 				{

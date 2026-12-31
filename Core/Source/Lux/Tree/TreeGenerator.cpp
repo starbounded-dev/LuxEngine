@@ -445,7 +445,7 @@ namespace Lux {
 		{
 			TreeParameters p;
 			p.Shape = 3; p.BaseSize = 0.05f; p.Scale = 15; p.ScaleV = 5; p.Levels = 3; p.Ratio = 0.03f; p.RatioPower = 2;
-			p.Lobes = 9; p.LobeDepth = 0.03f; p.Flare = 0.75f; p.BaseSplits = 2; p.Leaves = 45; p.LeafScale = 0.42f; p.LeafScaleX = 0.7f; p.LeafAtlas = 2;
+			p.Lobes = 9; p.LobeDepth = 0.03f; p.Flare = 0.75f; p.BaseSplits = 2; p.Leaves = 80; p.LeafScale = 0.5f; p.LeafScaleX = 0.7f; p.LeafAtlas = 2;
 			p.AttractionUp = -3; p.PruneRatio = 1; p.PruneWidth = 0.4f; p.PruneWidthPeak = 0.6f; p.PrunePowerLow = 0.001f; p.PrunePowerHigh = 0.5f;
 			p.Level = { { { 0, 0, 0, 0, 0, 0.8f, 0, 1, 0.1f, 3, 0, 8, 0, 20, 120 },
 				{ 20, 10, -120, 30, 25, 0.5f, 0.1f, 1, 0.2f, 30, 10, 16, 40, 80, 90 },
@@ -465,7 +465,7 @@ namespace Lux {
 			p.LeafStart = 0.15f; p.LeafAtlas = 2; p.AttractionUp = 0.4f;
 			p.Level = { { { 0, 0, 0, 0, 0, 1, 0, 0.95f, 0.4f, 10, 0, 8, 0, 0, 90 },
 				{ 55, -30, 80, 0, 18, 0.8f, 0.1f, 1, 0.2f, 10, 10, 10, 40, -70, 90 },
-				{ 45, 10, 140, 0, 30, 0.2f, 0.05f, 1, 0.1f, 10, 10, 3, 0, 0, -30 },
+				{ 45, 10, 140, 0, 30, 0.32f, 0.1f, 1, 0.1f, 10, 10, 3, 0, 0, -30 },
 				{ 45, 10, 140, 0, 0, 0.4f, 0, 1, 0, 0, 0, 1, 0, 0, 0 } } };
 			return p;
 		}
