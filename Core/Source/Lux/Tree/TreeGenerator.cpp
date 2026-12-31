@@ -233,6 +233,8 @@ namespace Lux {
 						foot = at;
 						along = glm::normalize(glm::vec3(0.0f, 0.0f, -1.0f) + radial * (0.05f + 0.35f * vary)) * hang;
 						across = (plane % 2 ? radial : glm::vec3(-radial.y, radial.x, 0.0f)) * half;
+						// Each strand hangs turned its own way, so a curtain catches the light unevenly.
+						across = glm::mat3(glm::rotate(glm::mat4(1.0f), (vary - 0.5f) * 2.4f, glm::vec3(0.0f, 0.0f, 1.0f))) * across;
 						// A strand leaves its twig outwards and curves into the fall.
 						bow = radial * (hang * 0.16f * (1.0f - 0.6f * vary));
 					}
@@ -244,7 +246,7 @@ namespace Lux {
 					const bool oneStrand = P.HangingStrands && P.LeafAtlas == 2 && Settings.Quality <= 0.6f;
 					// The middle level keeps a little sky between leaves, the farthest ones none.
 					// A broad crown's far cards show the full middle of the picture, or the limbs outweigh the leaves.
-					const bool middle = P.FlatSprays == 2 && P.LeafAtlas == 2 && Settings.LeafPlanes <= 1;
+					const bool middle = (P.FlatSprays == 2 || P.Shape == 7) && P.LeafAtlas == 2 && Settings.LeafPlanes <= 1;
 					const float u0 = oneStrand ? 0.13f : middle ? 0.22f : 0.0f, u1 = oneStrand ? (Settings.Quality > 0.2f ? 0.4f : 0.27f) : middle ? 0.78f : 1.0f;
 					const float v0 = middle ? 0.18f : 0.0f, v1 = middle ? 0.74f : 1.0f;
 					// A curved strand is cut into pieces near the camera, one is enough elsewhere.
@@ -264,7 +266,9 @@ namespace Lux {
 							glm::vec3 face = glm::normalize(glm::cross(across, to - from));
 							if (glm::dot(face, outward) < 0.0f)
 								face = -face;
-							const glm::vec3 normal = glm::normalize(outward + face * 0.8f + glm::vec3(0.0f, 0.0f, 0.35f));
+							// Hanging strands face sideways: lit from above as much as a leaf, they turn chalky far off.
+							const float up = P.HangingStrands ? 0.08f : 0.35f;
+							const glm::vec3 normal = glm::normalize(outward + face * (P.HangingStrands ? 1.4f : 0.8f) + glm::vec3(0.0f, 0.0f, up));
 							Mesh.Leaves.Vertices.push_back({ ToYUp(corners[i]), ToYUp(normal), ToYUp(glm::normalize(across)), (uvs[i] + cellAt) / float(atlas) });
 						}
 						Mesh.Leaves.Indices.insert(Mesh.Leaves.Indices.end(), { first, first + 1, first + 2, first, first + 2, first + 3 });
@@ -367,9 +371,15 @@ namespace Lux {
 					// Children and leaves of this segment.
 					while (count > 0.0f && base + (child + 0.5f) * spacing < (i + 1) * segment && child < (int32_t)std::ceil(count - 0.5f))
 					{
-						const float offset = base + (child + 0.5f) * spacing;
-						const glm::vec3 at = from + frame[2] * (offset - i * segment);
+						float offset = base + (child + 0.5f) * spacing;
 						Random own{ Hash(stem.Seed, 1000u + child) };
+						// A conifer's limbs leave the trunk in tiers, with sky between one tier and the next.
+						if (P.FlatSprays == 1 && n == 0 && !leafy)
+						{
+							const float tier = (stem.Length - base) / 15.0f;
+							offset = base + (std::floor((offset - base) / tier) + 0.5f + 0.22f * own.Signed()) * tier;
+						}
+						const glm::vec3 at = from + frame[2] * (offset - i * segment);
 						if (leafy)
 							Leaf(at, ChildFrame(stem, frame, n + 1, offset, child, turn, own));
 						else
@@ -467,7 +477,7 @@ namespace Lux {
 			p.AttractionUp = 0.5f;
 			//           down  V    rot  V  n   len  V   tap split ang  V  res curve back V
 			p.Level = { { { 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 3, 0, 0, 20 },
-				{ 60, -50, 140, 0, 50, 0.29f, 0.09f, 1, 0, 0, 0, 5, -40, 0, 50 },
+				{ 60, -50, 140, 0, 34, 0.34f, 0.14f, 1, 0, 0, 0, 5, -40, 0, 50 },
 				{ 45, 10, 140, 0, 30, 0.6f, 0, 1, 0, 0, 0, 3, -40, 0, 75 },
 				{ 45, 10, 77, 0, 10, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 } } };
 			return p;
