@@ -120,6 +120,7 @@ namespace Lux {
 			uint32_t Height = 1;
 			uint32_t Mips = 1;
 			uint32_t Layers = 1;
+			uint32_t Samples = 1;
 			bool Transient = true;
 			bool AllowAlias = true;
 		};

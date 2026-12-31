@@ -63,6 +63,7 @@ namespace Lux
 			CloudFluid, CloudFluidGrowth, CloudFluidTurbulence,
 			// Water, in WaterComponent's order.
 			WaterShape, WaterSize, WaterRiverWidth, WaterFlowSpeed, WaterColour, WaterClarity, WaterWaveHeight, WaterWaveLength, WaterWaveSpeed, WaterWindDirection, WaterRoughness, WaterShoreFoam, WaterCrestFoam, WaterCaustics, WaterBuoyancy, WaterDensity, WaterDrag,
+			SkyAtmosphericSunlight,
 			CloudLayerFirst = 1000
 		};
 		constexpr int32_t CloudLayerStride = 32;
@@ -501,6 +502,7 @@ namespace Lux
 				case Property::TextShadowColor: return With<TextComponent>(entity, [&](auto& c) { return access(c.ShadowColor); });
 				case Property::MeshVisible: return With<StaticMeshComponent>(entity, [&](auto& c) { return access(c.Visible); });
 				case Property::SkyDynamic: return With<SkyLightComponent>(entity, [&](auto& c) { return access(c.DynamicSky); });
+				case Property::SkyAtmosphericSunlight: return With<SkyLightComponent>(entity, [&](auto& c) { return access(c.AtmosphericSunlight); });
 				case Property::SkyFollowsSun: return With<SkyLightComponent>(entity, [&](auto& c) { return access(c.SunFollowsLight); });
 				case Property::SkyParameters: return With<SkyLightComponent>(entity, [&](auto& c) { return access(c.TurbidityAzimuthInclination); });
 				case Property::SkyLod: return With<SkyLightComponent>(entity, [&](auto& c) { return access(c.Lod, 0.0f); });

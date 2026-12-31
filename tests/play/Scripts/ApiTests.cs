@@ -384,6 +384,11 @@ namespace PlayTest
 				sun.ShadowAmount = 0.5f;
 				Expect(Near(GetComponent<DirectionalLightComponent>().ShadowAmount, 0.5f), "sun shadow amount was not stored");
 				Expect(Near(sky.Intensity, 1.0f) && Near(sky.Rotation, 10.0f), "sky light did not read its authored values");
+				Expect(sky.AtmosphericSunlight && sky.SunFollowsLight, "the linked sun did not load from the scene");
+				sky.AtmosphericSunlight = false;
+				Expect(!GetComponent<SkyLightComponent>().AtmosphericSunlight && sky.SunFollowsLight, "sunlight mode should be independent of direction");
+				sky.AtmosphericSunlight = true;
+				Expect(GetComponent<SkyLightComponent>().AtmosphericSunlight, "sunlight mode was not stored");
 				sky.Rotation = 45.0f;
 				Expect(Near(GetComponent<SkyLightComponent>().Rotation, 45.0f), "sky rotation was not stored");
 			}

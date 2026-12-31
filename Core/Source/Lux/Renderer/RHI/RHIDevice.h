@@ -111,6 +111,8 @@ namespace Lux {
 		static bool SupportsRayQuery();
 		static bool SupportsShaderExecutionReordering();
 		static bool SupportsFragmentStorageAtomics();
+		// D32 attachment and sampled-image support. Returns 1 if the device cannot provide this count.
+		static uint32_t ResolveVisibilitySamples(uint32_t requested);
 		static uint32_t MaxIndirectDraws();
 
 		// The persistent pipeline cache (Vulkan VkPipelineCache through NRI), loaded from

@@ -210,7 +210,7 @@ namespace Lux {
 
 		std::string ResourceSummary(const SceneRenderer::RenderGraphTextureDebugInfo& texture, const std::string& accessState)
 		{
-			return std::format("#{} {} [{}] {} {}x{} mips {} layers {} life {} alias {} resting {}",
+			return std::format("#{} {} [{}] {} {}x{} mips {} layers {} samples {} life {} alias {} resting {}",
 				texture.Resource,
 				texture.Name,
 				accessState,
@@ -219,6 +219,7 @@ namespace Lux {
 				texture.Height,
 				texture.Mips,
 				texture.Layers,
+				texture.Samples,
 				LifetimeToString(texture),
 				AliasToString(texture.AliasGroup),
 				ResourceStateToString(texture.RestingState));

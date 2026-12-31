@@ -212,8 +212,16 @@ float LuxSheenScaling()
 	return 1.0 - LuxMax3(g_SheenColor) * LUX_SHEEN_ALBEDO;
 }
 
+// Approximate the disc integral by a normalized GGX distribution with the same on-axis
+// peak. Averaging alpha^2 / (alpha^2 + r^2)^2 over a small disc of half-vector slopes
+// of radius s gives 1 / (alpha^2 + s^2). Masking and Fresnel still use the material.
+float LuxDiscAlpha(float alpha, float slopeSquared)
+{
+	return sqrt(alpha * alpha + slopeSquared);
+}
+
 // Outgoing radiance per unit of light illuminance arriving from direction L, cosine included.
-vec3 LuxEvaluateDirectBRDF(vec3 F0, vec3 albedo, float metalness, float roughness, vec3 N, vec3 V, vec3 L)
+vec3 LuxEvaluateDirectBRDF(vec3 F0, vec3 albedo, float metalness, float roughness, vec3 N, vec3 V, vec3 L, float slopeSquared)
 {
 	float NdotLSigned = dot(N, L);
 	float NdotL = max(NdotLSigned, 0.0);
@@ -222,7 +230,7 @@ vec3 LuxEvaluateDirectBRDF(vec3 F0, vec3 albedo, float metalness, float roughnes
 	if (NdotL <= 0.0 && !subsurface)
 		return vec3(0.0);
 
-	vec3 H = normalize(L + V);
+	vec3 H = (L + V) * inversesqrt(max(dot(L + V, L + V), 1e-10));
 	float NdotV = max(dot(N, V), 1e-4);
 	float NdotH = max(dot(N, H), 0.0);
 	float VdotH = max(dot(V, H), 0.0);
@@ -238,12 +246,12 @@ vec3 LuxEvaluateDirectBRDF(vec3 F0, vec3 albedo, float metalness, float roughnes
 		float ab = max(alpha * (1.0 - g_Anisotropy), LUX_MIN_GGX_ALPHA);
 		vec3 T = g_AnisotropyTangent;
 		vec3 B = g_AnisotropyBitangent;
-		specularDV = LuxDistributionGGXAnisotropic(at, ab, dot(T, H), dot(B, H), NdotH)
+		specularDV = LuxDistributionGGXAnisotropic(LuxDiscAlpha(at, slopeSquared), LuxDiscAlpha(ab, slopeSquared), dot(T, H), dot(B, H), NdotH)
 			* LuxVisibilityGGXAnisotropic(at, ab, dot(T, V), dot(B, V), dot(T, L), dot(B, L), NdotV, NdotL);
 	}
 	else
 	{
-		specularDV = LuxDistributionGGX(NdotH, alpha) * LuxVisibilitySmithGGXCorrelated(NdotV, NdotL, alpha);
+		specularDV = LuxDistributionGGX(NdotH, LuxDiscAlpha(alpha, slopeSquared)) * LuxVisibilitySmithGGXCorrelated(NdotV, NdotL, alpha);
 	}
 	vec3 specular = specularDV * F * LuxMultiScatterCompensation(F0, roughness, NdotV);
 	specular = LuxPreservedSaturationClamp(specular, LUX_MAX_DIRECT_SPECULAR);
@@ -279,11 +287,16 @@ vec3 LuxEvaluateDirectBRDF(vec3 F0, vec3 albedo, float metalness, float roughnes
 	{
 		float coatAlpha = LuxRoughnessToAlpha(g_ClearcoatRoughness);
 		float Fc = (0.04 + 0.96 * pow(max(1.0 - VdotH, 0.0), 5.0)) * g_Clearcoat;
-		float coat = LuxDistributionGGX(NdotH, coatAlpha) * (0.25 / max(VdotH * VdotH, 1e-4)) * Fc;
+		float coat = LuxDistributionGGX(NdotH, LuxDiscAlpha(coatAlpha, slopeSquared)) * (0.25 / max(VdotH * VdotH, 1e-4)) * Fc;
 		result = result * (1.0 - Fc) + vec3(min(coat, LUX_MAX_DIRECT_SPECULAR) * NdotL);
 	}
 
 	return result;
+}
+
+vec3 LuxEvaluateDirectBRDF(vec3 F0, vec3 albedo, float metalness, float roughness, vec3 N, vec3 V, vec3 L)
+{
+	return LuxEvaluateDirectBRDF(F0, albedo, metalness, roughness, N, V, L, 0.0);
 }
 
 // Inverse-square falloff windowed to reach exactly zero at the light's range [Karis 2013].
@@ -295,11 +308,11 @@ float LuxPunctualLightAttenuation(float distanceSq, float range)
 }
 
 // Share of the environment's light the specular lobe reflects (the split-sum FssEss term).
-vec3 LuxSpecularIBLReflectance(vec3 F0, float roughness, float NdotV, vec2 brdf)
+vec3 LuxSpecularIBLReflectance(vec3 F0, vec2 brdf)
 {
-	vec3 Fr = max(vec3(1.0 - roughness), F0) - F0;
-	vec3 kS = F0 + Fr * pow(clamp(1.0 - NdotV, 0.0, 1.0), 5.0);
-	return kS * brdf.x + brdf.y;
+	// The LUT already integrates Schlick's angle dependence. Its scale multiplies the
+	// normal-incidence colour, otherwise grazing reflections get Fresnel twice.
+	return F0 * brdf.x + brdf.y;
 }
 
 // The environment's prefiltered light along `direction` (world space) for a surface of this roughness.
@@ -344,7 +357,7 @@ vec3 LuxEvaluateImageBasedLighting(
 	vec2 brdf = SampleLinearLOD(brdfLut, vec2(NdotV, roughness), 0.0).rg;
 
 	// Single-scattering specular reflectance (FssEss) and white-furnace energy (Ess).
-	vec3 FssEss = LuxSpecularIBLReflectance(F0, roughness, NdotV, brdf);
+	vec3 FssEss = LuxSpecularIBLReflectance(F0, brdf);
 	float Ess = brdf.x + brdf.y;
 	float Ems = 1.0 - Ess;
 

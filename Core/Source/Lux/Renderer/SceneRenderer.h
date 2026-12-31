@@ -244,6 +244,8 @@ namespace Lux {
 		std::vector<PointLight> PointLights;
 		std::vector<SpotLight>  SpotLights;
 		std::vector<AreaLight>  AreaLights; // every area light; the renderer keeps the nearest MaxAreaLights
+		bool HasDirectionalLight = false;
+		bool AtmosphericSunlight = false; // the primary light, sky and shadows share a physical sun
 		float Stars = 0.0f;    // SkyLightComponent's night sky
 		float MoonSize = 0.0f; // degrees across
 		glm::vec4 Bolt{ 0.0f };       // the lightning bolt on screen: xyz its top, w its length
@@ -453,10 +455,8 @@ namespace Lux {
 		bool  EnableSMAA = false;
 		float SMAAThreshold = 0.1f;                        // edge sensitivity; lower catches more
 		float SMAALocalContrastAdaptationFactor = 2.0f;    // suppresses doubled edges on silhouettes
-		// MSAA sample count: 1 (off), 2, 4, 8 or 16. Unlike SMAA this is not a post
-		// process - it multisamples the G-buffer itself, which in a deferred renderer
-		// means every attachment plus depth is allocated N times over and the lighting
-		// pass has to evaluate (or classify) per sample. See MSAASamplesSupported.
+		// Visibility MSAA (1, 2 or 4). Extra hardware depth samples guide a spatial resolve.
+		// Deliberately outside the automatic quality tiers so manual coverage stays put.
 		uint32_t MSAASamples = 1;
 		// Schedule independent compute passes (cluster light-cull, GTAO, SSR,
 		// bloom) on the async compute queue overlapping graphics work. Off by
@@ -734,6 +734,7 @@ namespace Lux {
 			uint32_t Height = 0;
 			uint32_t Mips = 0;
 			uint32_t Layers = 0;
+			uint32_t Samples = 1;
 			uint64_t EstimatedBytes = 0;
 			uint32_t FirstPass = UINT32_MAX;
 			uint32_t LastPass = UINT32_MAX;
@@ -1025,6 +1026,7 @@ namespace Lux {
 		// degrades to "no antialiasing" rather than a wrong image or a failed validate. Public
 		// so the renderer panel can explain why the toggle is having no effect.
 		bool IsSMAAReady() const;
+		uint32_t GetVisibilitySamples() const;
 		BloomSettings& GetBloomSettings() { return m_BloomSettings; }
 		DOFSettings& GetDOFSettings() { return m_DOFSettings; }
 		// The authored settings with Bloom / DOF / Exposure overlaid from the renderer's own
@@ -1566,7 +1568,23 @@ namespace Lux {
 
 		void ShadowMapPass();
 		void SpotShadowMapPass();
+		struct DepthVariants
+		{
+			Ref<Pipeline> TwoSided, Mirrored;
+			Ref<RenderPass> Masked, Meshlet;
+			Ref<Pipeline> MaskedTwoSided, MaskedMirrored;
+			Ref<Pipeline> MeshletTwoSided, MeshletMirrored;
+		};
+
+		Ref<RenderPass> CreateDepthPass(const VertexBufferLayout& layout, uint32_t samples, DepthVariants& variants);
+		void UpdateVisibilityMSAA();
+		bool IsVisibilityReady() const;
+		void VisibilityDepthPass();
+		void VisibilityResolve();
+		void VisibilityCopy();
 		void PreDepthPass();
+		void DrawDepth(const Ref<RenderPass>& pass, const DepthVariants& variants);
+		void DrawDepthMeshlets(const DepthVariants& variants);
 		void HZBCompute();
 		void PreIntegration();
 		void MeshCullingPass();
@@ -1823,7 +1841,6 @@ namespace Lux {
 			Ref<Shader>              pipelineShader = nullptr);
 
 		// Mesh-shader PreDepth (task/mesh culled meshlets).
-		void PreDepthMeshletPass();
 		// Whether this frame's prepass, G-buffer and shadows draw meshlets. Skinned and merged draws keep
 		// the vertex pipelines: meshlets read a mesh's own vertices, and merging replaces them.
 		bool UsesMeshlets() const;
@@ -1930,7 +1947,7 @@ namespace Lux {
 			uint32_t  ShadowFilterSampleCount = 24;
 			float     Time = 0.0f; // seconds, for material graphs
 			uint32_t  RTShadows = 0;
-			uint32_t  ShadowKernelPadding2 = 0;
+			float     SunSlopeSquared = 0.0f;
 			glm::vec4 ShadowCascadeTexelSize{ 0.01f };
 			glm::vec4 ShadowCascadeDepthRange{ 100.0f };
 			// xy = filter tap i, zw = blocker-search tap i; each a Vogel disk over its own count.
@@ -2126,24 +2143,15 @@ namespace Lux {
 		ShadowAtlasDebugInfo m_ShadowAtlasDebugInfo;
 
 		// ── Pre-depth pass ────────────────────────────────────────────────────
-		Ref<Pipeline>    m_PreDepthPipeline;
-		// Without back-face culling, for two-sided materials' draws (MeshKey::TwoSided).
-		Ref<Pipeline>    m_PreDepthTwoSidedPipeline;
-		Ref<Material>    m_PreDepthMaterial;
-		Ref<RenderPass>  m_PreDepthPass;
-		// Never begun: Cutout draws (MeshKey::AlphaMasked) switch to its alpha-testing pipeline (or the
-		// two-sided one) and sets inside m_PreDepthPass, whose own shader is depth-only.
-		Ref<RenderPass>  m_PreDepthMaskedPass;
-		Ref<Pipeline>    m_PreDepthMaskedTwoSidedPipeline;
-		// Clockwise front faces, for mirrored instances' culled draws (MeshKey::Mirrored). A mirrored
-		// two-sided draw takes the two-sided pipeline: depth has no front or back.
-		Ref<Pipeline>    m_PreDepthMirroredPipeline;
-		Ref<Pipeline>    m_PreDepthMaskedMirroredPipeline;
-		// Mesh-shader variant (created only when VK_EXT_mesh_shader is available).
-		Ref<Pipeline>    m_PreDepthMeshletPipeline;
-		Ref<Pipeline>    m_PreDepthMeshletTwoSidedPipeline; // without back-face culling (MeshKey::TwoSided)
-		Ref<Pipeline>    m_PreDepthMeshletMirroredPipeline; // clockwise front faces (MeshKey::Mirrored)
-		Ref<RenderPass>  m_PreDepthMeshletPass;
+		Ref<Material> m_PreDepthMaterial;
+		Ref<RenderPass> m_PreDepthPass;
+		DepthVariants m_PreDepthVariants;
+		// Opt-in, separately owned depth. The G-buffer and HZB keep their pixel-centre sample.
+		uint32_t m_VisibilitySamples = 1;
+		Ref<RenderPass> m_VisibilityDepthPass;
+		DepthVariants m_VisibilityVariants;
+		Ref<ComputePass> m_VisibilityResolve;
+		Ref<Image2D> m_VisibilityOutput;
 		// The G-buffer's and the shadow passes' meshlet pipelines. G-buffer: two-sided 1, mirrored 2.
 		std::array<Ref<Pipeline>, 4> m_GeometryMeshletPipelines;
 		Ref<RenderPass>  m_GeometryMeshletPass;

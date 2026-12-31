@@ -501,6 +501,9 @@ namespace Lux {
 			"SpotShadowMapPass",
 			"MeshCullingPass",
 			"PreDepthPass",
+			"VisibilityDepth",
+			"VisibilityResolve",
+			"VisibilityCopy",
 			"HZB",
 			"PreIntegration",
 			"ClusterBuildPass",
@@ -1349,6 +1352,7 @@ namespace Lux {
 		m_Options.GTAOResolutionScale = SanitizeEffectResolutionScale(settings.GTAOResolutionScale);
 		m_Options.SSRQuality = SanitizeSSRQualityPreset(settings.SSRQuality);
 		m_Options.SSRResolutionScale = GetSSRQualityResolutionScale(m_Options.SSRQuality);
+		m_Options.MSAASamples = ProjectSceneRendererSettings::SanitizeMSAASamples(settings.MSAASamples);
 		m_Options.EnableSMAA = settings.EnableSMAA;
 		m_Options.SMAAThreshold = std::clamp(settings.SMAAThreshold, 0.01f, 0.5f);
 		m_Options.SMAALocalContrastAdaptationFactor = std::clamp(settings.SMAALocalContrastAdaptationFactor, 1.0f, 8.0f);
@@ -1478,6 +1482,7 @@ namespace Lux {
 		const SceneRendererOptions::EffectResolutionScale ssrResolutionScale = GetSSRQualityResolutionScale(ssrQuality);
 		settings.SSRQuality = static_cast<uint32_t>(ssrQuality);
 		settings.SSRResolutionScale = GetEffectResolutionDivisor(ssrResolutionScale);
+		settings.MSAASamples = ProjectSceneRendererSettings::SanitizeMSAASamples(m_Options.MSAASamples);
 		settings.EnableSMAA = m_Options.EnableSMAA;
 		settings.SMAAThreshold = m_Options.SMAAThreshold;
 		settings.SMAALocalContrastAdaptationFactor = m_Options.SMAALocalContrastAdaptationFactor;
@@ -1890,127 +1895,8 @@ namespace Lux {
 		}
 
 		// ── Pre-depth pass ────────────────────────────────────────────────────
-		{
-			FramebufferSpecification fbSpec;
-			fbSpec.Width = m_ViewportWidth;
-			fbSpec.Height = m_ViewportHeight;
-			fbSpec.Attachments = { ImageFormat::DEPTH32FSTENCIL8UINT };
-			fbSpec.DepthClearValue = 0.0f;
-			fbSpec.ClearDepthOnLoad = true;
-			fbSpec.DebugName = "PreDepth";
-
-			PipelineSpecification pipelineSpec;
-			pipelineSpec.DebugName = "PreDepth";
-			pipelineSpec.Shader = Renderer::GetShaderLibrary()->Get("PreDepth");
-			pipelineSpec.TargetFramebuffer = Framebuffer::Create(fbSpec);
-			pipelineSpec.Layout = vertexLayout;
-			pipelineSpec.DepthOperator = DepthCompareOperator::GreaterOrEqual;
-
-			m_PreDepthPipeline = Pipeline::Create(pipelineSpec);
-			m_PreDepthMaterial = Material::Create(pipelineSpec.Shader, "PreDepth");
-
-			PipelineSpecification twoSidedPipelineSpec = pipelineSpec;
-			twoSidedPipelineSpec.DebugName = "PreDepth-TwoSided";
-			twoSidedPipelineSpec.BackfaceCulling = false;
-			m_PreDepthTwoSidedPipeline = Pipeline::Create(twoSidedPipelineSpec);
-
-			PipelineSpecification mirroredPipelineSpec = pipelineSpec;
-			mirroredPipelineSpec.DebugName = "PreDepth-Mirrored";
-			mirroredPipelineSpec.Mirrored = true;
-			m_PreDepthMirroredPipeline = Pipeline::Create(mirroredPipelineSpec);
-
-			RenderPassSpecification rpSpec;
-			rpSpec.DebugName = "PreDepthPass";
-			rpSpec.Pipeline = m_PreDepthPipeline;
-
-			m_PreDepthPass = RenderPass::Create(rpSpec);
-			m_PreDepthPass->SetInput("Camera", m_UBSCamera);
-			m_PreDepthPass->SetInput("GPUSceneInstances", m_SBSGPUSceneInstances);
-			m_PreDepthPass->SetInput("ObjectIndexes", m_SBSObjectIndexes);
-			LUX_CORE_VERIFY(m_PreDepthPass->Validate());
-			m_PreDepthPass->Bake();
-
-			// Cutout draws (MeshKey::AlphaMasked) switch to this pass's alpha-testing pipeline and sets
-			// inside m_PreDepthPass; it is never begun.
-			{
-				PipelineSpecification maskedPipelineSpec = pipelineSpec;
-				maskedPipelineSpec.DebugName = "PreDepth-Masked";
-				maskedPipelineSpec.Shader = Renderer::GetShaderLibrary()->Get("PreDepth_Masked");
-
-				RenderPassSpecification maskedRPSpec;
-				maskedRPSpec.DebugName = "PreDepthMaskedPass";
-				maskedRPSpec.Pipeline = Pipeline::Create(maskedPipelineSpec);
-
-				PipelineSpecification maskedTwoSidedPipelineSpec = maskedPipelineSpec;
-				maskedTwoSidedPipelineSpec.DebugName = "PreDepth-Masked-TwoSided";
-				maskedTwoSidedPipelineSpec.BackfaceCulling = false;
-				m_PreDepthMaskedTwoSidedPipeline = Pipeline::Create(maskedTwoSidedPipelineSpec);
-
-				PipelineSpecification maskedMirroredPipelineSpec = maskedPipelineSpec;
-				maskedMirroredPipelineSpec.DebugName = "PreDepth-Masked-Mirrored";
-				maskedMirroredPipelineSpec.Mirrored = true;
-				m_PreDepthMaskedMirroredPipeline = Pipeline::Create(maskedMirroredPipelineSpec);
-
-				m_PreDepthMaskedPass = RenderPass::Create(maskedRPSpec);
-				m_PreDepthMaskedPass->SetOptionalInput("SceneData", m_UBSScene);
-				m_PreDepthMaskedPass->SetOptionalInput("RendererData", m_UBSRendererData);
-				m_PreDepthMaskedPass->SetInput("Camera", m_UBSCamera);
-				m_PreDepthMaskedPass->SetInput("GPUSceneInstances", m_SBSGPUSceneInstances);
-				m_PreDepthMaskedPass->SetInput("ObjectIndexes", m_SBSObjectIndexes);
-				// The alpha test needs the material table, its bindless textures and RendererData (for the
-				// same mip bias the G-buffer uses). Set explicitly rather than through
-				// BindSceneRenderPassInputs(PassInputMaterialScene): that also rebinds ObjectIndexes to the
-				// *visible* set, and pre-depth deliberately uses the unculled one bound above.
-				SetRenderPassInputIfValid(m_PreDepthMaskedPass, "RendererData", m_UBSRendererData);
-				SetRenderPassInputIfValid(m_PreDepthMaskedPass, "GPUMaterials", m_SBSGPUMaterials);
-				SetRenderPassInputIfValid(m_PreDepthMaskedPass, "r_MaterialSampler", Renderer::GetRepeatSampler());
-				m_PreDepthMaskedPass->SetBindlessTextures(m_BindlessTextures);
-				LUX_CORE_VERIFY(m_PreDepthMaskedPass->Validate());
-				m_PreDepthMaskedPass->Bake();
-			}
-
-			// Mesh-shader variant on the same framebuffer (used when the
-			// EnableMeshShaders option is on and the GPU supports it).
-			// (The shadow and G-buffer meshlet variants are made after their vertex pipelines.)
-			if (Renderer::SupportsMeshShaders())
-			{
-				PipelineSpecification meshletPipelineSpec;
-				meshletPipelineSpec.DebugName = "PreDepth-Meshlet";
-				meshletPipelineSpec.Shader = Renderer::GetShaderLibrary()->Get("PreDepth_Meshlet");
-				meshletPipelineSpec.TargetFramebuffer = pipelineSpec.TargetFramebuffer;
-				meshletPipelineSpec.DepthOperator = DepthCompareOperator::GreaterOrEqual;
-				m_PreDepthMeshletPipeline = Pipeline::Create(meshletPipelineSpec);
-
-				PipelineSpecification meshletTwoSidedPipelineSpec = meshletPipelineSpec;
-				meshletTwoSidedPipelineSpec.DebugName = "PreDepth-Meshlet-TwoSided";
-				meshletTwoSidedPipelineSpec.BackfaceCulling = false;
-				m_PreDepthMeshletTwoSidedPipeline = Pipeline::Create(meshletTwoSidedPipelineSpec);
-
-				PipelineSpecification meshletMirroredPipelineSpec = meshletPipelineSpec;
-				meshletMirroredPipelineSpec.DebugName = "PreDepth-Meshlet-Mirrored";
-				meshletMirroredPipelineSpec.Mirrored = true;
-				m_PreDepthMeshletMirroredPipeline = Pipeline::Create(meshletMirroredPipelineSpec);
-
-				RenderPassSpecification meshletRPSpec;
-				meshletRPSpec.DebugName = "PreDepthMeshletPass";
-				meshletRPSpec.Pipeline = m_PreDepthMeshletPipeline;
-
-				m_PreDepthMeshletPass = RenderPass::Create(meshletRPSpec);
-				m_PreDepthMeshletPass->SetOptionalInput("SceneData", m_UBSScene);
-				m_PreDepthMeshletPass->SetOptionalInput("RendererData", m_UBSRendererData);
-				m_PreDepthMeshletPass->SetInput("Camera", m_UBSCamera);
-				m_PreDepthMeshletPass->SetInput("GPUSceneInstances", m_SBSGPUSceneInstances);
-				m_PreDepthMeshletPass->SetInput("ObjectIndexes", m_SBSObjectIndexes);
-				m_PreDepthMeshletPass->SetInput("IndirectDrawCommands", m_SBSIndirectDrawCommands);
-				// The same alpha-test inputs as m_PreDepthMaskedPass, bound the same way.
-				SetRenderPassInputIfValid(m_PreDepthMeshletPass, "RendererData", m_UBSRendererData);
-				SetRenderPassInputIfValid(m_PreDepthMeshletPass, "GPUMaterials", m_SBSGPUMaterials);
-				SetRenderPassInputIfValid(m_PreDepthMeshletPass, "r_MaterialSampler", Renderer::GetRepeatSampler());
-				m_PreDepthMeshletPass->SetBindlessTextures(m_BindlessTextures);
-				LUX_CORE_VERIFY(m_PreDepthMeshletPass->Validate());
-				m_PreDepthMeshletPass->Bake();
-			}
-		}
+		m_PreDepthPass = CreateDepthPass(vertexLayout, 1, m_PreDepthVariants);
+		m_PreDepthMaterial = Material::Create(m_PreDepthPass->GetPipeline()->GetShader(), "PreDepth");
 
 		// ── Hierarchical depth + SSR pre-integration ──────────────────────────
 		{
@@ -3896,6 +3782,168 @@ namespace Lux {
 		}
 	}
 
+	Ref<RenderPass> SceneRenderer::CreateDepthPass(const VertexBufferLayout& layout, uint32_t samples, DepthVariants& variants)
+	{
+		const bool multisampled = samples > 1;
+		const std::string name = multisampled ? "VisibilityMSAA" : "PreDepth";
+		FramebufferSpecification target;
+		target.Width = glm::max(1u, m_ViewportWidth);
+		target.Height = glm::max(1u, m_ViewportHeight);
+		target.Attachments = { multisampled ? ImageFormat::DEPTH32F : ImageFormat::DEPTH32FSTENCIL8UINT };
+		target.Samples = samples;
+		target.DepthClearValue = 0.0f;
+		target.ClearDepthOnLoad = true;
+		target.DebugName = name;
+		const Ref<Framebuffer> framebuffer = Framebuffer::Create(target);
+
+		auto create = [&](const char* shader, const char* suffix, bool masked, bool meshlet,
+			Ref<Pipeline>& twoSided, Ref<Pipeline>& mirrored) -> Ref<RenderPass>
+		{
+			PipelineSpecification spec;
+			spec.DebugName = name + suffix;
+			spec.Shader = Renderer::GetShaderLibrary()->Get(shader);
+			spec.TargetFramebuffer = framebuffer;
+			spec.DepthOperator = DepthCompareOperator::GreaterOrEqual;
+			if (!meshlet)
+				spec.Layout = layout;
+
+			RenderPassSpecification passSpec;
+			passSpec.DebugName = spec.DebugName + "Pass";
+			passSpec.Pipeline = Pipeline::Create(spec);
+			PipelineSpecification variant = spec;
+			variant.DebugName += "-TwoSided";
+			variant.BackfaceCulling = false;
+			twoSided = Pipeline::Create(variant);
+			variant = spec;
+			variant.DebugName += "-Mirrored";
+			variant.Mirrored = true;
+			mirrored = Pipeline::Create(variant);
+
+			Ref<RenderPass> pass = RenderPass::Create(passSpec);
+			pass->SetInput("Camera", m_UBSCamera);
+			pass->SetInput("GPUSceneInstances", m_SBSGPUSceneInstances);
+			// Both passes precede HZB culling and consume exactly the same early instance list.
+			pass->SetInput("ObjectIndexes", m_SBSObjectIndexes);
+			if (meshlet)
+				pass->SetInput("IndirectDrawCommands", m_SBSIndirectDrawCommands);
+			if (masked || meshlet)
+			{
+				// Match the G-buffer alpha test, including graph inputs and material mip bias.
+				pass->SetOptionalInput("SceneData", m_UBSScene);
+				pass->SetOptionalInput("RendererData", m_UBSRendererData);
+				SetRenderPassInputIfValid(pass, "RendererData", m_UBSRendererData);
+				SetRenderPassInputIfValid(pass, "GPUMaterials", m_SBSGPUMaterials);
+				SetRenderPassInputIfValid(pass, "r_MaterialSampler", Renderer::GetRepeatSampler());
+				pass->SetBindlessTextures(m_BindlessTextures);
+			}
+			LUX_CORE_VERIFY(pass->Validate());
+			pass->Bake();
+			return pass;
+		};
+
+		Ref<RenderPass> opaque = create("PreDepth", "", false, false, variants.TwoSided, variants.Mirrored);
+		variants.Masked = create("PreDepth_Masked", "-Masked", true, false, variants.MaskedTwoSided, variants.MaskedMirrored);
+		if (Renderer::SupportsMeshShaders())
+			variants.Meshlet = create("PreDepth_Meshlet", "-Meshlet", false, true, variants.MeshletTwoSided, variants.MeshletMirrored);
+		return opaque;
+	}
+
+	uint32_t SceneRenderer::GetVisibilitySamples() const
+	{
+		return RHIDevice::ResolveVisibilitySamples(m_Options.MSAASamples);
+	}
+
+	void SceneRenderer::UpdateVisibilityMSAA()
+	{
+		const uint32_t samples = GetVisibilitySamples();
+		if (samples == m_VisibilitySamples || !m_ViewportWidth || !m_ViewportHeight)
+			return;
+
+		// A quality change replaces the pass set. Submitted commands retain the old
+		// objects by Ref until they finish. The normal single-sample targets stay put.
+		m_VisibilitySamples = samples;
+		m_VisibilityResolve = nullptr;
+		m_VisibilityDepthPass = nullptr;
+		m_VisibilityVariants = {};
+		m_VisibilityOutput = nullptr;
+		if (samples == 1)
+			return;
+
+		const auto& library = Renderer::GetShaderLibrary();
+		if (!library->GetShaders().contains("VisibilityResolve"))
+		{
+			LUX_CORE_WARN_TAG("Renderer", "Visibility MSAA disabled. This shader pack lacks VisibilityResolve.");
+			return;
+		}
+
+		const VertexBufferLayout& layout = m_PreDepthPass->GetPipeline()->GetSpecification().Layout;
+		m_VisibilityDepthPass = CreateDepthPass(layout, samples, m_VisibilityVariants);
+		// Sequential resolves can share the same scratch image. A build without
+		// SMAA lookup textures can still use hardware coverage independently.
+		m_VisibilityOutput = m_SMAAOutputImage;
+		if (!m_VisibilityOutput)
+		{
+			ImageSpecification spec;
+			spec.Width = m_ViewportWidth;
+			spec.Height = m_ViewportHeight;
+			spec.Format = ImageFormat::RGBA;
+			spec.Usage = ImageUsage::Storage;
+			spec.DebugName = "Visibility-Output";
+			m_VisibilityOutput = Image2D::Create(spec);
+			m_VisibilityOutput->Invalidate();
+		}
+
+		ComputePassSpecification spec;
+		spec.DebugName = "VisibilityResolve";
+		spec.Pipeline = PipelineCompute::Create(library->Get("VisibilityResolve"));
+		m_VisibilityResolve = ComputePass::Create(spec);
+		m_VisibilityResolve->SetInput("u_InputTex", m_CompositePass->GetOutput(0));
+		m_VisibilityResolve->SetInput("u_DepthTexture", m_PreDepthPass->GetDepthOutput());
+		m_VisibilityResolve->SetInput("u_VisibilityDepth", m_VisibilityDepthPass->GetDepthOutput());
+		m_VisibilityResolve->SetInput("o_Output", m_VisibilityOutput);
+		LUX_CORE_VERIFY(m_VisibilityResolve->Validate());
+		m_VisibilityResolve->Bake();
+		LUX_CORE_INFO_TAG("Renderer", "Visibility MSAA configured at {}x", samples);
+	}
+
+	bool SceneRenderer::IsVisibilityReady() const
+	{
+		// Pipeline compilation can be asynchronous. Never resolve from a partial
+		// draw list while a required pipeline variant is still being built.
+		if (!m_VisibilityResolve || !m_VisibilityResolve->GetPipeline()->GetNRIPipeline()
+			|| !m_VisibilityOutput->IsValid() || !m_VisibilityDepthPass->GetTargetFramebuffer()->GetDepthImage()->IsValid()
+			|| m_Options.EnablePathTracer || m_Options.ProbeCaptureFirstBounce || m_DebugViewMode != DebugViewMode::Final)
+			return false;
+
+		const DepthVariants& variants = m_VisibilityVariants;
+		if (UsesMeshlets())
+			return variants.Meshlet && variants.Meshlet->GetPipeline()->IsMeshletPipeline()
+				&& variants.MeshletTwoSided->IsMeshletPipeline() && variants.MeshletMirrored->IsMeshletPipeline();
+		return m_VisibilityDepthPass->GetPipeline()->GetNRIPipeline() && variants.TwoSided->GetNRIPipeline()
+			&& variants.Mirrored->GetNRIPipeline() && variants.Masked->GetPipeline()->GetNRIPipeline()
+			&& variants.MaskedTwoSided->GetNRIPipeline() && variants.MaskedMirrored->GetNRIPipeline();
+	}
+
+	void SceneRenderer::VisibilityResolve()
+	{
+		ScopedCPUProfile cpuProfile(*this, "VisibilityResolve");
+		BeginProfiledGPU("VisibilityResolve");
+		const glm::uvec3 groups{ (m_ViewportWidth + 7u) / 8u, (m_ViewportHeight + 7u) / 8u, 1u };
+		const float gamma = glm::max(GetResolvedPostProcessSettings().Gamma, 0.01f);
+		Renderer::BeginComputePass(m_CommandBuffer, m_VisibilityResolve);
+		Renderer::DispatchCompute(m_CommandBuffer, m_VisibilityResolve, nullptr, groups, Buffer(&gamma, sizeof(gamma)));
+		Renderer::EndComputePass(m_CommandBuffer, m_VisibilityResolve);
+		EndProfiledGPU();
+	}
+
+	void SceneRenderer::VisibilityCopy()
+	{
+		ScopedCPUProfile cpuProfile(*this, "VisibilityCopy");
+		BeginProfiledGPU("VisibilityCopy");
+		Renderer::CopyImage(m_CommandBuffer, m_VisibilityOutput, m_CompositePass->GetOutput(0));
+		EndProfiledGPU();
+	}
+
 	void SceneRenderer::CreateSMAAPasses()
 	{
 		if (!m_CompositePass)
@@ -4485,7 +4533,7 @@ namespace Lux {
 				if (imageSize == 0)
 				{
 					const ImageSpecification& spec = image->GetSpecification();
-					imageSize = Utils::GetImageMemorySize(spec.Format, spec.Width, spec.Height, spec.Mips, spec.Layers);
+					imageSize = Utils::GetImageMemorySize(spec.Format, spec.Width, spec.Height, spec.Mips, spec.Layers, spec.Samples);
 				}
 				memoryStats.RenderTargetBytes += imageSize;
 			};
@@ -4533,7 +4581,9 @@ namespace Lux {
 		addRenderPass(m_SpotShadowDynamicPass);
 		addRenderPass(m_SpotShadowMaskedPass);
 		addRenderPass(m_PreDepthPass);
-		addRenderPass(m_PreDepthMaskedPass);
+		addRenderPass(m_PreDepthVariants.Masked);
+		addRenderPass(m_VisibilityDepthPass);
+		addRenderTargetImage(m_VisibilityOutput);
 		addRenderPass(m_AOCompositePass);
 		addRenderPass(m_AODebugPass);
 		addRenderPass(m_SSRCompositePass);
@@ -4609,7 +4659,7 @@ namespace Lux {
 			if (imageSize == 0)
 			{
 				const ImageSpecification& spec = image.GetSpecification();
-				imageSize = Utils::GetImageMemorySize(spec.Format, spec.Width, spec.Height, spec.Mips, spec.Layers);
+				imageSize = Utils::GetImageMemorySize(spec.Format, spec.Width, spec.Height, spec.Mips, spec.Layers, spec.Samples);
 			}
 
 			liveImageBytes += imageSize;
@@ -4718,6 +4768,7 @@ namespace Lux {
 				desc.Height = spec.Height;
 				desc.Mips = spec.Mips;
 				desc.Layers = spec.Layers;
+				desc.Samples = spec.Samples;
 				desc.Transient = allowAlias;
 				desc.AllowAlias = allowAlias;
 				const RenderGraph::ResourceHandle resource = m_RenderGraph.AddTransientTexture(desc);
@@ -4931,6 +4982,18 @@ namespace Lux {
 		else
 		{
 			addPass("PreDepth", {}, preDepthOutputs, RenderGraph::PassFlags::Graphics, makeExecute(&SceneRenderer::PreDepthPass));
+		}
+
+		const bool visibilityMSAA = IsVisibilityReady();
+		RenderGraph::ResourceHandle visibilityDepth = RenderGraph::InvalidResource;
+		if (visibilityMSAA)
+		{
+			visibilityDepth = addTexture("Visibility Depth", m_VisibilityDepthPass->GetDepthOutput());
+			if (m_UseGPUCullGroups)
+				addPass("Visibility Depth", {}, { visibilityDepth }, RenderGraph::PassFlags::Graphics, makeExecute(&SceneRenderer::VisibilityDepthPass),
+					{ { objectIndexes, AccessKind::StorageRead }, { indirectDrawCommands, AccessKind::IndirectArgs } });
+			else
+				addPass("Visibility Depth", {}, { visibilityDepth }, RenderGraph::PassFlags::Graphics, makeExecute(&SceneRenderer::VisibilityDepthPass));
 		}
 
 		std::vector<RenderGraph::ResourceHandle> hzbOutputs;
@@ -5343,7 +5406,18 @@ namespace Lux {
 		addPass("Composite", compositeReads, addRenderPassResources("Composite Color", m_CompositePass), RenderGraph::PassFlags::Graphics, makeExecute(&SceneRenderer::CompositePass),
 			{ { exposureState, AccessKind::StorageRead } });
 
-		// SMAA sits directly after the composite and before DOF: morphological AA keys off
+		if (visibilityMSAA)
+		{
+			const auto color = addTexture("Composite Color", m_CompositePass->GetOutput(0));
+			const auto depth = addTexture("PreDepth", m_PreDepthPass->GetDepthOutput());
+			const auto resolved = addTexture("Visibility Output", m_VisibilityOutput);
+			addPass("Visibility Resolve", { color, depth, visibilityDepth }, { resolved }, RenderGraph::PassFlags::Compute,
+				makeExecute(&SceneRenderer::VisibilityResolve));
+			addPass("Visibility Copy", {}, {}, RenderGraph::PassFlags::Transfer, makeExecute(&SceneRenderer::VisibilityCopy),
+				{ { resolved, AccessKind::CopySource }, { color, AccessKind::CopyDest } });
+		}
+
+		// SMAA follows the composite and visibility resolve before DOF: morphological AA keys off
 		// perceived edges so it needs post-tonemap colour, and depth of field should blur an
 		// already-antialiased image rather than SMAA chewing on a blurred one. The three
 		// compute dispatches copy their result back over the composite output, which the
@@ -5442,6 +5516,9 @@ namespace Lux {
 						if (name == "Directional Shadow Maps") return "ShadowMapPass";
 						if (name == "Spot Shadow Maps") return "SpotShadowMapPass";
 						if (name == "PreDepth") return "PreDepthPass";
+						if (name == "Visibility Depth") return "VisibilityDepth";
+						if (name == "Visibility Resolve") return "VisibilityResolve";
+						if (name == "Visibility Copy") return "VisibilityCopy";
 						if (name == "Mesh Culling") return "MeshCullingPass";
 						if (name == "Skybox") return "SkyboxPass";
 						if (name == "Selected Geometry") return "SelectedGeometryPass";
@@ -5489,7 +5566,8 @@ namespace Lux {
 			textureInfo.Height = texture.Height;
 			textureInfo.Mips = texture.Mips;
 			textureInfo.Layers = texture.Layers;
-			textureInfo.EstimatedBytes = Utils::GetImageMemorySize(texture.Format, texture.Width, texture.Height, texture.Mips, texture.Layers);
+			textureInfo.Samples = texture.Samples;
+			textureInfo.EstimatedBytes = Utils::GetImageMemorySize(texture.Format, texture.Width, texture.Height, texture.Mips, texture.Layers, texture.Samples);
 			textureInfo.Transient = texture.Transient;
 			textureInfo.AllowAlias = texture.AllowAlias;
 
@@ -5544,7 +5622,7 @@ namespace Lux {
 			if (!texture.Transient || !texture.AllowAlias)
 				continue;
 
-			snapshot.TransientBytes += Utils::GetImageMemorySize(texture.Format, texture.Width, texture.Height, texture.Mips, texture.Layers);
+			snapshot.TransientBytes += Utils::GetImageMemorySize(texture.Format, texture.Width, texture.Height, texture.Mips, texture.Layers, texture.Samples);
 		}
 
 		snapshot.AliasGroups.reserve(compileResult.AliasGroups.size());
@@ -5561,7 +5639,7 @@ namespace Lux {
 
 				aliasInfo.Resources.push_back(resource);
 				const RenderGraph::TextureDesc& texture = textures[resource];
-				const uint64_t size = Utils::GetImageMemorySize(texture.Format, texture.Width, texture.Height, texture.Mips, texture.Layers);
+				const uint64_t size = Utils::GetImageMemorySize(texture.Format, texture.Width, texture.Height, texture.Mips, texture.Layers, texture.Samples);
 				aliasInfo.EstimatedBytes += size;
 				aliasInfo.BackingBytes = std::max(aliasInfo.BackingBytes, size);
 			}
@@ -5700,7 +5778,7 @@ namespace Lux {
 			if (!texture.Transient || !texture.AllowAlias)
 				continue;
 
-			const uint64_t size = Utils::GetImageMemorySize(texture.Format, texture.Width, texture.Height, texture.Mips, texture.Layers);
+			const uint64_t size = Utils::GetImageMemorySize(texture.Format, texture.Width, texture.Height, texture.Mips, texture.Layers, texture.Samples);
 			memoryStats.RenderGraphTransientBytes += size;
 			memoryStats.RenderGraphTransientCount++;
 
@@ -5904,6 +5982,9 @@ namespace Lux {
 				return other && other.Raw() == image.Raw();
 			};
 
+		// Shared by the visibility and SMAA resolves. It may be used after its graph copy.
+		if (isSameImage(m_VisibilityOutput))
+			return false;
 		if (isSameImage(m_ShadowMapImage) || isSameImage(m_SpotShadowMapImage))
 			return false;
 		if (m_HierarchicalDepthTexture.Texture && isSameImage(m_HierarchicalDepthTexture.Texture->GetImage()))
@@ -6037,6 +6118,8 @@ namespace Lux {
 		if (!m_ResourcesCreated)
 			return; // GPU resources not yet available
 
+		UpdateVisibilityMSAA();
+
 		// Open the upload command buffer for uniform/storage buffer writes
 		m_UploadCommandBuffer->Begin();
 
@@ -6053,6 +6136,12 @@ namespace Lux {
 			ClearRenderTargetAliasing(false);
 
 			m_PreDepthPass->GetTargetFramebuffer()->Resize(m_ViewportWidth, m_ViewportHeight);
+			if (m_VisibilityDepthPass)
+			{
+				m_VisibilityDepthPass->GetTargetFramebuffer()->Resize(m_ViewportWidth, m_ViewportHeight);
+				if (m_VisibilityOutput != m_SMAAOutputImage)
+					m_VisibilityOutput->Resize(m_ViewportWidth, m_ViewportHeight);
+			}
 			m_SceneColorFramebuffer->Resize(m_ViewportWidth, m_ViewportHeight); // before the G-buffer, which borrows its image
 			m_GeometryPassFramebuffer->Resize(m_ViewportWidth, m_ViewportHeight);
 			m_GeometryPass->GetTargetFramebuffer()->Resize(m_ViewportWidth, m_ViewportHeight);
@@ -6115,6 +6204,7 @@ namespace Lux {
 			};
 
 			repairPassIfStale(m_PreDepthPass, "PreDepth");
+			repairPassIfStale(m_VisibilityDepthPass, "VisibilityMSAA");
 			repairIfStale(m_SceneColorFramebuffer, "SceneColor");
 			repairIfStale(m_GeometryPassFramebuffer, "GBuffer (owner)"); // borrows the scene color image
 			repairIfStale(m_CompositingFramebuffer, "Compositing");
@@ -6940,6 +7030,10 @@ namespace Lux {
 			const float directionalShadowDistance = ResolveShadowDistance(dirLight.ShadowDistance, m_Options.MaxShadowDistance);
 			m_RendererDataUB.SoftShadows = m_Options.SoftShadows && dirLight.SoftShadows;
 			m_RendererDataUB.LightSize = dirLight.LightSize;
+			// At normal incidence the half-vector sweeps half the solar radius.
+			const float sunSlope = m_SceneData.SceneLightEnvironment.AtmosphericSunlight
+				? std::tan(glm::radians(std::clamp(dirLight.LightSize, 0.0f, 30.0f) * 0.25f)) : 0.0f;
+			m_RendererDataUB.SunSlopeSquared = sunSlope * sunSlope;
 			m_RendererDataUB.MaxShadowDistance = directionalShadowDistance;
 			m_RendererDataUB.ShadowFade = m_Options.ShadowFade;
 			m_RendererDataUB.CascadeFading = true;
@@ -7769,12 +7863,12 @@ namespace Lux {
 		keys.GeometryMirroredPipeline = SortKeyFromRef(m_GeometryMirroredPipeline.Raw());
 		keys.GeometryTwoSidedMirroredPipeline = SortKeyFromRef(m_GeometryTwoSidedMirroredPipeline.Raw());
 		keys.TransparentGeometryPipeline = SortKeyFromRef(m_TransparentGeometryPipeline.Raw());
-		keys.PreDepthPipeline = SortKeyFromRef(m_PreDepthPipeline.Raw());
-		keys.PreDepthTwoSidedPipeline = SortKeyFromRef(m_PreDepthTwoSidedPipeline.Raw());
-		keys.PreDepthMirroredPipeline = SortKeyFromRef(m_PreDepthMirroredPipeline.Raw());
-		keys.PreDepthMaskedPipeline = m_PreDepthMaskedPass ? SortKeyFromRef(m_PreDepthMaskedPass->GetPipeline().Raw()) : 0;
-		keys.PreDepthMaskedTwoSidedPipeline = SortKeyFromRef(m_PreDepthMaskedTwoSidedPipeline.Raw());
-		keys.PreDepthMaskedMirroredPipeline = SortKeyFromRef(m_PreDepthMaskedMirroredPipeline.Raw());
+		keys.PreDepthPipeline = SortKeyFromRef(m_PreDepthPass->GetPipeline().Raw());
+		keys.PreDepthTwoSidedPipeline = SortKeyFromRef(m_PreDepthVariants.TwoSided.Raw());
+		keys.PreDepthMirroredPipeline = SortKeyFromRef(m_PreDepthVariants.Mirrored.Raw());
+		keys.PreDepthMaskedPipeline = m_PreDepthVariants.Masked ? SortKeyFromRef(m_PreDepthVariants.Masked->GetPipeline().Raw()) : 0;
+		keys.PreDepthMaskedTwoSidedPipeline = SortKeyFromRef(m_PreDepthVariants.MaskedTwoSided.Raw());
+		keys.PreDepthMaskedMirroredPipeline = SortKeyFromRef(m_PreDepthVariants.MaskedMirrored.Raw());
 		keys.PreDepthShader = m_PreDepthMaterial && m_PreDepthMaterial->GetShader()
 			? SortKeyFromRef(m_PreDepthMaterial->GetShader().Raw()) : 0;
 		keys.PreDepthMaterial = SortKeyFromRef(m_PreDepthMaterial.Raw());
@@ -10031,26 +10125,41 @@ namespace Lux {
 	bool SceneRenderer::UsesMeshlets() const
 	{
 		return m_Options.EnableMeshShaders && m_SkinnedMeshes.empty() && m_MergedPasses[MergedPreDepth].Count == 0
-			&& m_PreDepthMeshletPass && m_PreDepthMeshletPipeline && m_PreDepthMeshletPipeline->IsMeshletPipeline()
+			&& m_PreDepthVariants.Meshlet && m_PreDepthVariants.Meshlet->GetPipeline()->IsMeshletPipeline()
 			&& m_GeometryMeshletPass && m_GeometryMeshletPipelines[0]->IsMeshletPipeline();
 	}
 
 	void SceneRenderer::PreDepthPass()
 	{
+		ScopedCPUProfile cpuProfile(*this, "PreDepthPass");
+		BeginProfiledGPU("PreDepthPass");
+		if (!UsesMeshlets())
+			DispatchMergedDraws(m_MergedPasses[MergedPreDepth].First, m_MergedPasses[MergedPreDepth].Count);
+		DrawDepth(m_PreDepthPass, m_PreDepthVariants);
+		EndProfiledGPU();
+	}
+
+	void SceneRenderer::VisibilityDepthPass()
+	{
+		ScopedCPUProfile cpuProfile(*this, "VisibilityDepth");
+		BeginProfiledGPU("VisibilityDepth");
+		// Reuse the first pass's merged arguments before late culling overwrites them.
+		DrawDepth(m_VisibilityDepthPass, m_VisibilityVariants);
+		EndProfiledGPU();
+	}
+
+	void SceneRenderer::DrawDepth(const Ref<RenderPass>& pass, const DepthVariants& variants)
+	{
 		if (UsesMeshlets())
 		{
-			PreDepthMeshletPass();
+			DrawDepthMeshlets(variants);
 			return;
 		}
 
-		ScopedCPUProfile cpuProfile(*this, "PreDepthPass");
-		BeginProfiledGPU("PreDepthPass");
-		DispatchMergedDraws(m_MergedPasses[MergedPreDepth].First, m_MergedPasses[MergedPreDepth].Count);
-
-		Renderer::BeginRenderPass(m_CommandBuffer, m_PreDepthPass, /*explicitClear=*/true);
+		Renderer::BeginRenderPass(m_CommandBuffer, pass, /*explicitClear=*/true);
 
 		// Draws sort by pipeline, so each raster variant comes together: one switch to its pipeline. The
-		// pass's own pipeline is depth-only; Cutout draws take m_PreDepthMaskedPass's alpha test.
+		// pass's own pipeline is depth-only; Cutout draws take the masked pass's alpha test.
 		const MeshPassState& depthPass = GetMeshPass(MeshPassType::DepthPrepass);
 		bool twoSidedPipeline = false;
 		bool maskedPipeline = false;
@@ -10062,9 +10171,9 @@ namespace Lux {
 			twoSidedPipeline = twoSided;
 			maskedPipeline = masked;
 			mirroredPipeline = mirrored;
-			const Ref<Pipeline> twoSidedVariant = maskedPipeline ? m_PreDepthMaskedTwoSidedPipeline : m_PreDepthTwoSidedPipeline;
-			const Ref<Pipeline> mirroredVariant = maskedPipeline ? m_PreDepthMaskedMirroredPipeline : m_PreDepthMirroredPipeline;
-			Renderer::SwitchRenderPassPipeline(m_CommandBuffer, maskedPipeline ? m_PreDepthMaskedPass : m_PreDepthPass,
+			const Ref<Pipeline> twoSidedVariant = maskedPipeline ? variants.MaskedTwoSided : variants.TwoSided;
+			const Ref<Pipeline> mirroredVariant = maskedPipeline ? variants.MaskedMirrored : variants.Mirrored;
+			Renderer::SwitchRenderPassPipeline(m_CommandBuffer, maskedPipeline ? variants.Masked : pass,
 				twoSidedPipeline ? twoSidedVariant : (mirroredPipeline ? mirroredVariant : nullptr));
 		};
 		for (const MeshKey& key : depthPass.DrawOrder)
@@ -10096,29 +10205,12 @@ namespace Lux {
 		}
 
 		Renderer::EndRenderPass(m_CommandBuffer);
-		Renderer::EndGPUPerfMarker(m_CommandBuffer);
 	}
 
-	void SceneRenderer::PreDepthMeshletPass()
+	void SceneRenderer::DrawDepthMeshlets(const DepthVariants& variants)
 	{
 		[[maybe_unused]] static const bool s_Logged = (LUX_CORE_INFO_TAG("Renderer", "Mesh shaders: drawing with meshlets"), true);
-		ScopedCPUProfile cpuProfile(*this, "PreDepthPass");
-		BeginProfiledGPU("PreDepthPass");
-
-		Ref<SceneRenderer> instance = this;
-
-		// Pass begin: marker, descriptor prepare, and the render pass, its depth clear a load op.
-		Renderer::Submit([instance]() mutable {
-			Ref<RenderCommandBuffer> cmd = instance->m_CommandBuffer;
-			cmd->RT_BeginMarker("PreDepthMeshletPass");
-
-			instance->m_PreDepthMeshletPass->Prepare();
-
-			Ref<Framebuffer> framebuffer = instance->m_PreDepthMeshletPipeline->GetSpecification().TargetFramebuffer;
-			const std::array<bool, MaxRenderTargets> noColorClears = {};
-			Renderer::RT_BeginRenderPass(*cmd, *instance->m_PreDepthMeshletPass, noColorClears, framebuffer->HasDepthAttachment());
-		});
-
+		Renderer::BeginRenderPass(m_CommandBuffer, variants.Meshlet, /*explicitClear=*/true);
 		// As the classic prepass: the two-sided draws sort together and switch to the no-cull pipeline.
 		const MeshPassState& depthPass = GetMeshPass(MeshPassType::DepthPrepass);
 		bool twoSidedPipeline = false;
@@ -10134,8 +10226,8 @@ namespace Lux {
 			{
 				twoSidedPipeline = key.TwoSided;
 				mirroredPipeline = key.Mirrored;
-				Renderer::SwitchRenderPassPipeline(m_CommandBuffer, m_PreDepthMeshletPass, twoSidedPipeline ? m_PreDepthMeshletTwoSidedPipeline
-					: (mirroredPipeline ? m_PreDepthMeshletMirroredPipeline : nullptr));
+				Renderer::SwitchRenderPassPipeline(m_CommandBuffer, variants.Meshlet, twoSidedPipeline ? variants.MeshletTwoSided
+					: (mirroredPipeline ? variants.MeshletMirrored : nullptr));
 			}
 
 			const bool early = key.GPUCullGroup && it->second.EarlyIndirectDrawOffsetBytes != ~0u;
@@ -10143,14 +10235,10 @@ namespace Lux {
 			StaticDrawCommand drawCmd = drawIt->second;
 			if (early)
 				drawCmd.InstanceCount = params.VisibleInstanceCount;
-			DrawMeshletBucket(m_PreDepthMeshletPipeline, drawCmd, params, early);
+			DrawMeshletBucket(variants.Meshlet->GetPipeline(), drawCmd, params, early);
 		}
 
-		Renderer::Submit([instance]() mutable {
-			instance->m_CommandBuffer->RT_EndNRIRenderPass();
-			instance->m_CommandBuffer->RT_EndMarker();
-		});
-		Renderer::EndGPUPerfMarker(m_CommandBuffer);
+		Renderer::EndRenderPass(m_CommandBuffer);
 	}
 
 	void SceneRenderer::DrawMeshletBucket(const Ref<Pipeline>& pipeline, const StaticDrawCommand& drawCmd, const MeshDrawParams& params, bool indirect, uint32_t lightIndex)
@@ -11054,11 +11142,13 @@ namespace Lux {
 			intensity = m_FrameEnvironment.EnvironmentIntensity, rotation = m_FrameEnvironment.EnvironmentRotation,
 			sky = m_FrameEnvironment.Environment->Sky,
 			stars = m_SceneData.SceneLightEnvironment.Stars, moonSize = m_SceneData.SceneLightEnvironment.MoonSize,
-			moonDirection = m_SceneData.SceneLightEnvironment.DirectionalLights[0].Direction]() mutable
+			sun = m_SceneData.SceneLightEnvironment.DirectionalLights[0]]() mutable
 		{
 			// A blurred sky has no sharp sun in it, and under a moon the light is the moon's.
 			material->Set("u_Uniforms.SunDiscRadiance", sky && lod <= 0.0f && moonSize <= 0.0f ? Environment::ClearSky::DiscRadiance : 0.0f);
-			material->Set("u_Uniforms.MoonDirection", moonDirection);
+			const float radius = sky && sky->AtmosphericSunlight ? std::clamp(sun.LightSize, 0.0f, 30.0f) * 0.5f : 0.35f;
+			material->Set("u_Uniforms.SunRadius", glm::radians(radius));
+			material->Set("u_Uniforms.MoonDirection", sun.Direction);
 			material->Set("u_Uniforms.MoonSize", glm::radians(moonSize));
 			material->Set("u_Uniforms.Stars", stars);
 			material->Set("u_Uniforms.SunDirection", sky ? sky->SunDirection : glm::vec3(0.0f, 1.0f, 0.0f));

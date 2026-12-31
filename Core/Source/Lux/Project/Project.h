@@ -181,6 +181,13 @@ namespace Lux
 
 		// Antialiasing. SMAA needs the vendored lookup tables (Core/vendor/smaa) to be
 		// present; without them these load but the renderer reports SMAA unavailable.
+		// Rasterize extra coverage samples while keeping deferred lighting at one sample.
+		// Unsupported values and old projects use the single-sample path.
+		static constexpr uint32_t SanitizeMSAASamples(uint32_t samples)
+		{
+			return samples == 2 || samples == 4 ? samples : 1;
+		}
+		uint32_t MSAASamples = 1;
 		bool EnableSMAA = false;
 		float SMAAThreshold = 0.1f;
 		float SMAALocalContrastAdaptationFactor = 2.0f;
