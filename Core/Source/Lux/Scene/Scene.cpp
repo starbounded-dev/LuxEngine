@@ -3757,9 +3757,16 @@ namespace Lux {
 			Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(handle);
 			if (!terrain)
 				continue;
-			terrain->UpdateRenderData();
-
 			const Entity entity{ e, const_cast<Scene*>(this) };
+			// Where the view is, so a new world builds around it first and plants stand near it.
+			std::optional<glm::vec3> viewer = m_PlantViewPosition;
+			if (!viewer)
+			{
+				if (const Entity camera = const_cast<Scene*>(this)->GetPrimaryCameraEntity())
+					viewer = glm::vec3(GetWorldSpaceTransformMatrix(camera)[3]);
+			}
+			terrain->UpdateRenderData(viewer ? glm::vec3(glm::inverse(GetWorldSpaceTransformMatrix(entity)) * glm::vec4(*viewer, 1.0f)) : glm::vec3(0.0f));
+
 			StaticMeshSyncInputs inputs;
 			inputs.ComponentMaterialTable = &terrain->GetMaterialTable();
 			inputs.WorldTransform = GetWorldSpaceTransformMatrix(entity);
@@ -3769,6 +3776,8 @@ namespace Lux {
 			for (size_t chunk = 0; chunk < chunks.size(); chunk++)
 			{
 				const uint64_t chunkID = (uint64_t)id ^ (0x9E3779B97F4A7C15ull * (chunk + 1));
+				if (!chunks[chunk])
+					continue; // not built yet
 				m_TerrainChunkOwners[chunkID] = id;
 				inputs.StaticMeshHandle = chunks[chunk];
 				renderScene->SyncStaticMesh(chunkID, inputs);
@@ -3787,10 +3796,8 @@ namespace Lux {
 				inputs.StaticMeshHandle = terrain->GetTrackMesh();
 				renderScene->SyncStaticMesh((uint64_t)id ^ 0x9FB21C651E98DF25ull, inputs);
 			}
-			if (m_PlantViewPosition)
-				terrain->SyncPlants(*renderScene, inputs.WorldTransform, *m_PlantViewPosition, (uint64_t)id, inputs.Visible);
-			else if (const Entity camera = const_cast<Scene*>(this)->GetPrimaryCameraEntity())
-				terrain->SyncPlants(*renderScene, inputs.WorldTransform, glm::vec3(GetWorldSpaceTransformMatrix(camera)[3]), (uint64_t)id, inputs.Visible);
+			if (viewer)
+				terrain->SyncPlants(*renderScene, inputs.WorldTransform, *viewer, (uint64_t)id, inputs.Visible);
 		}
 		SyncProbesAndDecals(*renderScene);
 

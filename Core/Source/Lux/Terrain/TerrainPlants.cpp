@@ -402,6 +402,8 @@ namespace Lux {
 		uint64_t CellKey(int32_t cx, int32_t cz) { return (uint64_t(uint32_t(cx)) << 32) | uint32_t(cz); }
 	}
 
+	float Terrain::GetFarTileSize() { return FarTileSize; }
+
 	// The one spot a placement cell offers. Near and far plants both come from here, so they agree.
 	bool Terrain::PlantSpot(uint32_t layer, float cell, int32_t cx, int32_t cz, uint32_t& random, glm::vec3& at, float& up) const
 	{
@@ -547,12 +549,11 @@ namespace Lux {
 	{
 		const int32_t tiles = (int32_t)std::ceil(m_Size / FarTileSize);
 		m_FarTiles.assign((size_t)tiles * tiles, {});
-		for (int32_t tile = 0; tile < tiles * tiles; tile++)
-			BuildFarTile(tile);
 	}
 
 	void Terrain::BuildFarTile(int32_t tile)
 	{
+		m_FarTiles[tile].Pending = false;
 		const float half = 0.5f * m_Size;
 		const int32_t tiles = (int32_t)std::ceil(m_Size / FarTileSize), tx = tile % tiles, tz = tile / tiles;
 		std::vector<Vertex> vertices;

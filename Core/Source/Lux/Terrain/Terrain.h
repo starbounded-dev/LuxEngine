@@ -132,7 +132,8 @@ namespace Lux {
 
 		// -- Render data (main thread, TerrainRender.cpp) ---------------------------------------
 		// Builds or rebuilds what changed: a static mesh per chunk, the weight texture and the material.
-		void UpdateRenderData();
+		// viewer: local coordinates. A generated world builds its meshes around it first, over several frames.
+		void UpdateRenderData(const glm::vec3& viewer = glm::vec3(0.0f));
 		void ReleaseRenderData();
 		const std::vector<AssetHandle>& GetChunkMeshes() const { return m_ChunkMeshes; }
 		const std::vector<AssetHandle>& GetFeatureMeshes() const { return m_FeatureMeshes; }
@@ -150,6 +151,7 @@ namespace Lux {
 		void BuildPlantMeshes();
 		void BuildRoadMeshes();
 		void BuildCaveMeshes();
+		static float GetFarTileSize();
 		void BuildFarForest();
 		void BuildFarTile(int32_t tile);
 		void BuildTracks();
@@ -202,6 +204,7 @@ namespace Lux {
 		struct FarTile
 		{
 			size_t Feature = SIZE_MAX; // its place in m_FeatureMeshes
+			bool Pending = true; // not built yet
 			AssetHandle Assets[3]{};
 		};
 		std::vector<FarTile> m_FarTiles;

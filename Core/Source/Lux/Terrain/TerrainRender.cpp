@@ -82,7 +82,7 @@ namespace Lux {
 		m_LayersDirty = true;
 	}
 
-	void Terrain::UpdateRenderData()
+	void Terrain::UpdateRenderData(const glm::vec3& viewer)
 	{
 		const Buffer weights(m_Weights.data(), (uint64_t)m_Weights.size() * sizeof(uint32_t));
 		if (!m_WeightTexture)
@@ -139,7 +139,7 @@ namespace Lux {
 			if (m_PlantMeshes.empty())
 				BuildPlantMeshes();
 			BuildFarForest();
-			LUX_CORE_INFO_TAG("Terrain", "Roads, caves and forest built in {:.1f} s", timer.ElapsedMillis() * 0.001f);
+			LUX_CORE_INFO_TAG("Terrain", "Roads and caves built in {:.1f} s", timer.ElapsedMillis() * 0.001f);
 		}
 
 		if (m_HasPlants && m_TracksDirty)
@@ -152,6 +152,10 @@ namespace Lux {
 			m_ChunkMeshSources.assign((size_t)chunks * chunks, 0);
 			m_ChunkDirty.assign((size_t)chunks * chunks, 1);
 		}
+		// What is left to build, nearest first: ground chunks, then (negative) far forest tiles.
+		std::vector<std::pair<float, int32_t>> pieces;
+		auto distance = [&](float x, float z) { return glm::length(glm::vec2(x - 0.5f * m_Size - viewer.x, z - 0.5f * m_Size - viewer.z)); };
+		const float chunkSize = ChunkQuads * GetSpacing();
 		for (uint32_t z = 0; z < chunks; z++)
 		{
 			for (uint32_t x = 0; x < chunks; x++)
@@ -159,13 +163,34 @@ namespace Lux {
 				const size_t chunk = (size_t)z * chunks + x;
 				// 1: heights changed. 2: built during a stroke, still without LODs and meshlets.
 				// shortcut: releasing a very large stroke builds them all in one frame.
-				if (!m_ChunkDirty[chunk] || (m_Sculpting && m_ChunkDirty[chunk] == 2))
-					continue;
-				// shortcut: a generated world keeps chunks without LODs or meshlets, which would add many seconds to
-				// creating it and measured no faster on an RTX 4070 Ti; build them off the main thread if a weaker GPU needs them.
-				BuildChunk(x, z, !m_Sculpting && !m_HasPlants);
-				m_ChunkDirty[chunk] = m_Sculpting ? 2 : 0;
+				if (m_ChunkDirty[chunk] && !(m_Sculpting && m_ChunkDirty[chunk] == 2))
+					pieces.emplace_back(distance((x + 0.5f) * chunkSize, (z + 0.5f) * chunkSize), (int32_t)chunk);
 			}
+		}
+		const int32_t tiles = (int32_t)std::sqrt((float)m_FarTiles.size());
+		for (int32_t tile = 0; tile < (int32_t)m_FarTiles.size(); tile++)
+		{
+			if (m_FarTiles[tile].Pending)
+				pieces.emplace_back(distance((tile % tiles + 0.5f) * GetFarTileSize(), (tile / tiles + 0.5f) * GetFarTileSize()), -1 - tile);
+		}
+		if (m_HasPlants)
+			std::sort(pieces.begin(), pieces.end());
+
+		Timer timer;
+		for (const auto& [away, piece] : pieces)
+		{
+			// A generated world puts up what is close at once and streams the rest, a few milliseconds a frame.
+			if (m_HasPlants && away > 700.0f && timer.ElapsedMillis() > 8.0f)
+				break;
+			if (piece < 0)
+			{
+				BuildFarTile(-1 - piece);
+				continue;
+			}
+			// shortcut: a generated world keeps chunks without LODs or meshlets, which would add many seconds to
+			// creating it and measured no faster on an RTX 4070 Ti; build them off the main thread if a weaker GPU needs them.
+			BuildChunk((uint32_t)piece % chunks, (uint32_t)piece / chunks, !m_Sculpting && !m_HasPlants);
+			m_ChunkDirty[piece] = m_Sculpting ? 2 : 0;
 		}
 	}
 
