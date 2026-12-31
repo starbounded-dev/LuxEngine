@@ -12,6 +12,7 @@
 #include "Lux/Renderer/RenderCommandBuffer.h"
 #include "Lux/Renderer/RenderScene.h"
 #include "Lux/Renderer/Renderer.h"
+#include "Lux/Utilities/FileSystem.h"
 
 #include <glm/gtc/matrix_inverse.hpp>
 
@@ -22,6 +23,7 @@
 #include <bitset>
 #include <cmath>
 #include <cstddef>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <span>
@@ -196,16 +198,67 @@ namespace Lux {
 		return m_BLASScratch;
 	}
 
+	void RayTracingScene::ReleaseStructures(BLASMap& records)
+	{
+		if (records.empty())
+			return;
+		std::vector<nri::AccelerationStructure*> structures;
+		for (auto& [key, record] : records)
+			structures.push_back(record.Structure);
+		records.clear();
+		Renderer::SubmitResourceFree([structures = std::move(structures)]()
+		{
+			for (nri::AccelerationStructure* structure : structures)
+				RHIDevice::API().DestroyAccelerationStructure(structure);
+		});
+	}
+
+	// Leaves out, with a warning, the meshes whose BLASes would not fit in the video memory that is left: a hit on them
+	// is missed, which beats filling the card. LUX_RT_MEMORY_LIMIT_MB caps all ray-tracing geometry, for tests.
+	template<typename Pending>
+	void RayTracingScene::LimitToMemory(std::vector<Pending>& pending)
+	{
+		m_LeftOut = false;
+		if (pending.empty())
+			return;
+		// Geometry, its upload copy, an uncompacted BLAS and its build scratch, roughly.
+		const auto cost = [](uint64_t vertexCount, uint64_t indexCount) { return 2 * (vertexCount * sizeof(PackedRTVertex) + indexCount * 4) + indexCount / 3 * 128 + 64 * 1024; };
+		const GPUMemoryStats stats = Renderer::GetGPUMemoryStats();
+		const uint64_t reserve = std::max<uint64_t>(1ull << 30, stats.TotalAvailable / 8);
+		uint64_t room = stats.TotalAvailable > stats.Used + reserve ? stats.TotalAvailable - stats.Used - reserve : 0;
+		if (stats.TotalAvailable == 0)
+			room = std::numeric_limits<uint64_t>::max(); // the driver does not say
+		if (const std::string limit = FileSystem::GetEnvironmentVariable("LUX_RT_MEMORY_LIMIT_MB"); !limit.empty())
+		{
+			uint64_t used = 0;
+			for (const auto& [key, record] : m_BLASes)
+				used += cost(record.VertexCount, record.IndexCount);
+			const uint64_t cap = std::strtoull(limit.c_str(), nullptr, 10) << 20;
+			room = std::min<uint64_t>(room, cap > used ? cap - used : 0);
+		}
+		size_t fits = 0;
+		for (uint64_t taken = 0; fits < pending.size(); fits++)
+		{
+			taken += cost(pending[fits].VertexCount, pending[fits].IndexCount);
+			if (taken > room)
+				break;
+		}
+		m_LeftOut = fits < pending.size();
+		if (m_LeftOut && !m_WarnedMemory)
+		{
+			m_WarnedMemory = true;
+			LUX_CORE_WARN_TAG("Renderer", "[RT] Not enough video memory: {} meshes are left out of ray tracing ({} MiB free for it)", pending.size() - fits, room >> 20);
+		}
+		pending.erase(pending.begin() + fits, pending.end());
+	}
+
 	void RayTracingScene::ReleaseGeometry()
 	{
 		m_RefitScratch = {};
 		m_SkinnedBLASCount = 0;
-		if (m_BLASes.empty())
-			return;
-		std::vector<nri::AccelerationStructure*> structures;
-		for (auto& [key, record] : m_BLASes)
-			structures.push_back(record.Structure);
-		m_BLASes.clear();
+		m_VertexEnd = m_IndexEnd = 0;
+		m_LeftOut = false;
+		ReleaseStructures(m_BLASes);
 		for (CompactionBatch& batch : m_Compactions)
 		{
 			Renderer::SubmitResourceFree([pool = batch.Pool, readback = batch.Readback]()
@@ -215,11 +268,6 @@ namespace Lux {
 			});
 		}
 		m_Compactions.clear();
-		Renderer::SubmitResourceFree([structures = std::move(structures)]()
-		{
-			for (nri::AccelerationStructure* structure : structures)
-				RHIDevice::API().DestroyAccelerationStructure(structure);
-		});
 	}
 
 	void RayTracingScene::ReleaseTLAS()
@@ -643,7 +691,13 @@ namespace Lux {
 		// Transform, material and pose changes leave the observed submesh keys intact.
 		if (!sameGeometryOrder)
 			RT_ObserveGeometry(geometry);
-		const bool geometryChanged = m_ObservedGeometryRevision != m_BuiltGeometryRevision;
+		// Meshes left out for memory get a few more tries: BLASes freed just before still counted as used.
+		if (m_ObservedGeometryRevision != m_BuiltGeometryRevision)
+			m_Retries = 3;
+		const bool retry = m_LeftOut && m_Retries > 0 && frame >= m_BuildFrame + 60;
+		if (retry)
+			m_Retries--;
+		const bool geometryChanged = retry || m_ObservedGeometryRevision != m_BuiltGeometryRevision;
 		const bool poseSequenceChanged = !sameSnapshot && !std::ranges::equal(m_ObservedSkinnedInstances, m_BuiltSkinPoses,
 			[&](size_t index, const SkinnedPoseKey& built)
 			{
@@ -661,7 +715,7 @@ namespace Lux {
 			(!sameSnapshot && (!sameGeometryOrder || !RT_InstancesMatch(instances)));
 
 		// Compaction swaps BLASes a few frames after their build; the TLAS then points at the new ones.
-		const bool compacted = !geometryChanged && ProcessCompaction(cb);
+		const bool compacted = ProcessCompaction(cb);
 		if (!sceneChanged && !compacted && HasTLAS())
 		{
 			m_BuiltSnapshotID = snapshot.m_ContentID;
@@ -718,6 +772,9 @@ namespace Lux {
 		return m_Revision;
 	}
 
+	// Builds BLASes only for meshes that have none yet and frees those whose mesh left the scene, so streaming never
+	// rebuilds what is already there. Vertex and index data sit in one buffer each: new data goes at the end, and the
+	// buffers are packed again (no BLAS is rebuilt for that) when they are full or mostly dead.
 	bool RayTracingScene::BuildGeometry(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
@@ -728,25 +785,58 @@ namespace Lux {
 			t.CompactBLAS = (s_TuningBits.load() & 1u) != 0;
 			return t;
 		}();
-		ReleaseGeometry();
+		m_RefitScratch = {};
+		m_BuildFrame = m_LastUpdateFrame;
 
-		std::vector<PackedRTVertex> vertices;
-		std::vector<uint32_t> indices;
-		struct Pending { SubmeshKey Key; uint32_t VertexBase; uint32_t VertexCount; uint32_t IndexBase; uint32_t IndexCount; uint64_t PoseHash; };
-		std::vector<Pending> pending;
-		pending.reserve(m_ObservedGeometryFirstInstances.size());
-		m_TriangleCount = 0;
+		struct Pending { SubmeshKey Key; size_t Instance; uint32_t VertexBase; uint32_t VertexCount; uint32_t IndexBase; uint32_t IndexCount; uint64_t PoseHash; };
+		std::vector<Pending> pending, kept;
+		std::unordered_map<SubmeshKey, BLASRecord, SubmeshKeyHash> retained;
 		// Observation keeps the first instance of each key in input order, including its skin pose.
 		for (const size_t firstInstance : m_ObservedGeometryFirstInstances)
 		{
 			const InstanceInput& input = instances[firstInstance];
 			const SubmeshKey& key = m_ObservedGeometryKeys[firstInstance];
+			const Submesh& submesh = key.Source->GetSubmeshes()[key.Submesh];
+			Pending entry = { key, firstInstance, 0, submesh.VertexCount, 0, submesh.IndexCount, key.Variant != 0 ? input.PoseHash : 0 };
+			const auto found = m_BLASes.find(key);
+			if (found != m_BLASes.end() && found->second.VertexCount == entry.VertexCount && found->second.IndexCount == entry.IndexCount
+				&& found->second.PoseHash == entry.PoseHash)
+			{
+				retained.insert(m_BLASes.extract(found));
+				kept.push_back(entry);
+			}
+			else
+				pending.push_back(entry);
+		}
+		// Whatever is left has no instance any more, or is out of date.
+		ReleaseStructures(m_BLASes);
+		m_BLASes = std::move(retained);
 
+		LimitToMemory(pending);
+
+		uint64_t liveVertices = 0, liveIndices = 0, newVertices = 0, newIndices = 0;
+		for (const Pending& entry : kept)
+			liveVertices += entry.VertexCount, liveIndices += entry.IndexCount;
+		for (const Pending& entry : pending)
+			newVertices += entry.VertexCount, newIndices += entry.IndexCount;
+		const bool repack = m_VertexEnd == 0
+			|| (m_VertexEnd + newVertices) * sizeof(PackedRTVertex) > m_VertexBuffer->GetSize()
+			|| (m_IndexEnd + newIndices) * sizeof(uint32_t) > m_IndexBuffer->GetSize()
+			|| m_VertexEnd - liveVertices > std::max<uint64_t>(liveVertices + newVertices, 65536);
+		if (repack)
+			m_VertexEnd = m_IndexEnd = 0;
+
+		std::vector<PackedRTVertex> vertices;
+		std::vector<uint32_t> indices;
+		const uint64_t firstVertex = m_VertexEnd, firstIndex = m_IndexEnd;
+		const auto append = [&](Pending& entry)
+		{
+			const InstanceInput& input = instances[entry.Instance];
+			const SubmeshKey& key = entry.Key;
 			const Submesh& submesh = key.Source->GetSubmeshes()[key.Submesh];
 			const auto& sourceIndices = key.Source->GetIndices();
-			const bool skinned = key.Variant != 0;
-			const Pending entry = { key, static_cast<uint32_t>(vertices.size()), submesh.VertexCount,
-				static_cast<uint32_t>(indices.size()), submesh.IndexCount, skinned ? input.PoseHash : 0 };
+			entry.VertexBase = static_cast<uint32_t>(firstVertex + vertices.size());
+			entry.IndexBase = static_cast<uint32_t>(firstIndex + indices.size());
 			if (!AppendVertices(vertices, *key.Source, submesh, input.SkinPalette.Raw()))
 				return false;
 			if (static_cast<uint64_t>(submesh.BaseIndex) + submesh.IndexCount > static_cast<uint64_t>(sourceIndices.size()) * 3)
@@ -766,18 +856,40 @@ namespace Lux {
 				ReportInvalidGeometry(*key.Source, "A triangle index is outside the submesh's vertex range.");
 				return false;
 			}
-			m_TriangleCount += submesh.IndexCount / 3;
-			pending.push_back(entry);
+			return true;
+		};
+		if (repack)
+		{
+			for (Pending& entry : kept)
+			{
+				if (!append(entry))
+					return false;
+				BLASRecord& record = m_BLASes[entry.Key];
+				record.VertexBase = entry.VertexBase;
+				record.IndexBase = entry.IndexBase;
+			}
+		}
+		for (Pending& entry : pending)
+		{
+			if (!append(entry))
+				return false;
 		}
 
-		EnsureCapacity(m_VertexBuffer, static_cast<uint32_t>(vertices.size() * sizeof(PackedRTVertex)));
-		EnsureCapacity(m_IndexBuffer, static_cast<uint32_t>(indices.size() * sizeof(uint32_t)));
-		if (!cb->RT_WriteBuffer(m_VertexBuffer->GetBuffer(), vertices.data(), vertices.size() * sizeof(PackedRTVertex)) ||
-			!cb->RT_WriteBuffer(m_IndexBuffer->GetBuffer(), indices.data(), indices.size() * sizeof(uint32_t)))
+		if (repack)
+		{
+			// Room to append into before the next repack.
+			EnsureCapacity(m_VertexBuffer, static_cast<uint32_t>(vertices.size() * sizeof(PackedRTVertex) * 5 / 4));
+			EnsureCapacity(m_IndexBuffer, static_cast<uint32_t>(indices.size() * sizeof(uint32_t) * 5 / 4));
+		}
+		if ((!vertices.empty() && !cb->RT_WriteBuffer(m_VertexBuffer->GetBuffer(), vertices.data(), vertices.size() * sizeof(PackedRTVertex), firstVertex * sizeof(PackedRTVertex))) ||
+			(!indices.empty() && !cb->RT_WriteBuffer(m_IndexBuffer->GetBuffer(), indices.data(), indices.size() * sizeof(uint32_t), firstIndex * sizeof(uint32_t))))
 		{
 			LUX_CORE_ERROR_TAG("Renderer", "[RT] Failed to upload BLAS geometry");
+			m_VertexEnd = m_IndexEnd = 0; // pack again next time
 			return false;
 		}
+		m_VertexEnd = firstVertex + vertices.size();
+		m_IndexEnd = firstIndex + indices.size();
 
 		// One BLAS (one geometry) per submesh. Skinned ones can be refit; static ones compacted.
 		std::vector<nri::BottomLevelGeometryDesc> geometries(pending.size());
@@ -800,24 +912,29 @@ namespace Lux {
 			desc.type = nri::AccelerationStructureType::BOTTOM_LEVEL;
 			if (api.CreateCommittedAccelerationStructure(RHIDevice::Get(), nri::MemoryLocation::DEVICE, 0.0f, desc, structures[i]) != nri::Result::SUCCESS)
 			{
-				LUX_CORE_ERROR_TAG("Renderer", "[RT] Failed to create a BLAS");
-				structures[i] = nullptr;
-				continue;
+				// Out of memory: keep the ones that were made, and try the rest later.
+				LUX_CORE_ERROR_TAG("Renderer", "[RT] Failed to create a BLAS: {} meshes are left out of ray tracing", pending.size() - i);
+				structures.resize(i);
+				pending.resize(i);
+				m_LeftOut = true;
+				break;
 			}
 			builds[i].scratchOffset = scratchTotal;
 			scratchTotal += AlignUp(api.GetAccelerationStructureBuildScratchBufferSize(*structures[i]), scratchAlignment);
 		}
 
 		nri::Buffer* scratch = EnsureBLASScratch(scratchTotal);
-		if (!scratch || std::find(structures.begin(), structures.end(), nullptr) != structures.end())
+		if (!scratch)
 		{
 			Renderer::SubmitResourceFree([structures = std::move(structures)]() {
 				for (auto* structure : structures)
-					if (structure)
-						RHIDevice::API().DestroyAccelerationStructure(structure);
+					RHIDevice::API().DestroyAccelerationStructure(structure);
 			});
-			return false;
+			structures.clear();
+			pending.clear();
+			m_LeftOut = true;
 		}
+		builds.resize(pending.size());
 		CompactionBatch batch;
 		for (size_t i = 0; i < pending.size(); i++)
 		{
@@ -837,19 +954,32 @@ namespace Lux {
 			record.Updatable = pending[i].Key.Variant != 0;
 			if (record.Updatable)
 			{
-				record.RefitOrdinal = m_SkinnedBLASCount++;
 				record.RefitScratchBytes = AlignUp(api.GetAccelerationStructureUpdateScratchBufferSize(*record.Structure), scratchAlignment);
 			}
 			record.PoseHash = pending[i].PoseHash;
+			record.Source = instances[pending[i].Instance].Source;
 			m_BLASes[pending[i].Key] = record;
 
 			if (tuning.CompactBLAS && !record.Updatable)
 			{
 				batch.Keys.push_back(pending[i].Key);
 				batch.Sources.push_back(structures[i]);
-				batch.Geometries.push_back(geometries[i]);
 			}
 		}
+
+		// Refits walk the skinned BLASes in the order their vertices sit in the buffer.
+		std::vector<BLASRecord*> updatable;
+		m_TriangleCount = 0;
+		for (auto& [key, record] : m_BLASes)
+		{
+			m_TriangleCount += record.IndexCount / 3;
+			if (record.Updatable)
+				updatable.push_back(&record);
+		}
+		std::ranges::sort(updatable, {}, [](const BLASRecord* record) { return record->VertexBase; });
+		m_SkinnedBLASCount = static_cast<uint32_t>(updatable.size());
+		for (uint32_t i = 0; i < m_SkinnedBLASCount; i++)
+			updatable[i]->RefitOrdinal = i;
 
 		if (!builds.empty())
 		{
@@ -1064,7 +1194,10 @@ namespace Lux {
 						continue; // nothing to gain
 					nri::AccelerationStructureDesc desc = {};
 					desc.optimizedSize = sizes[i];
-					desc.geometries = &batch.Geometries[i];
+					const BLASRecord& record = it->second;
+					const nri::BottomLevelGeometryDesc geometry = MakeGeometry(m_VertexBuffer->GetRHIBuffer(), m_IndexBuffer->GetRHIBuffer(),
+						record.VertexBase, record.VertexCount, record.IndexBase, record.IndexCount);
+					desc.geometries = &geometry;
 					desc.geometryOrInstanceNum = 1;
 					desc.flags = nri::AccelerationStructureBits::PREFER_FAST_TRACE;
 					desc.type = nri::AccelerationStructureType::BOTTOM_LEVEL;
@@ -1178,7 +1311,10 @@ namespace Lux {
 			GPUInstance& gpu = gpuInstances[i];
 			if (!reuseInstanceGeometry)
 			{
-				const BLASRecord& blas = m_BLASes[KeyOf(input)];
+				// A mesh left out for memory has no BLAS: its instance is inactive.
+				const auto found = m_BLASes.find(KeyOf(input));
+				static const BLASRecord s_None;
+				const BLASRecord& blas = found != m_BLASes.end() ? found->second : s_None;
 				instance.accelerationStructureHandle = blas.DeviceAddress;
 				gpu.Info.x = blas.VertexBase;
 				gpu.Info.y = blas.IndexBase;
@@ -1307,16 +1443,17 @@ namespace Lux {
 		uint32_t count = 0, capacity = 0;
 		for (const ParticleInput& particle : m_Particles.Inputs)
 		{
-			const auto blas = m_BLASes.find(KeyOf(particle.Geometry));
-			if (blas == m_BLASes.end())
-				return false;
+			// A mesh left out for memory has no BLAS: its particles are inactive instances.
+			const auto found = m_BLASes.find(KeyOf(particle.Geometry));
+			static const BLASRecord s_None;
+			const BLASRecord& blas = found != m_BLASes.end() ? found->second : s_None;
 			nri::TopLevelInstance instance = {};
 			instance.mask = GetInstanceMask(false);
 			instance.flags = GetInstanceFlags(particle.Geometry.AlphaTested);
 			static_assert(sizeof(instance) == 64);
 			uint32_t words[16];
 			std::memcpy(words, &instance, sizeof(instance));
-			geometry.push_back({ blas->second.DeviceAddress, blas->second.VertexBase, blas->second.IndexBase, words[12], words[13] });
+			geometry.push_back({ blas.DeviceAddress, blas.VertexBase, blas.IndexBase, words[12], words[13] });
 			count += particle.Count;
 			capacity += particle.Capacity;
 		}
