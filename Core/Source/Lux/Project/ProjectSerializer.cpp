@@ -284,6 +284,7 @@ namespace Lux
 			out << Yaml::Key << "GTAOResolutionScale" << Yaml::Value << settings.GTAOResolutionScale;
 			out << Yaml::Key << "SSRQuality" << Yaml::Value << SSRQualityToString(settings.SSRQuality);
 			out << Yaml::Key << "SSRResolutionScale" << Yaml::Value << settings.SSRResolutionScale;
+			out << Yaml::Key << "MSAASamples" << Yaml::Value << ProjectSceneRendererSettings::SanitizeMSAASamples(settings.MSAASamples);
 			out << Yaml::Key << "SMAA" << Yaml::Value << settings.EnableSMAA;
 			out << Yaml::Key << "SMAAThreshold" << Yaml::Value << settings.SMAAThreshold;
 			out << Yaml::Key << "SMAALocalContrastAdaptationFactor" << Yaml::Value << settings.SMAALocalContrastAdaptationFactor;
@@ -416,6 +417,7 @@ namespace Lux
 				hasSSRQuality = !!rendering["SSRQuality"];
 				settings.SSRQuality = SSRQualityFromString(rendering["SSRQuality"].as<std::string>(SSRQualityToString(settings.SSRQuality)));
 				settings.SSRResolutionScale = rendering["SSRResolutionScale"].as<uint32_t>(settings.SSRResolutionScale);
+				settings.MSAASamples = ProjectSceneRendererSettings::SanitizeMSAASamples(rendering["MSAASamples"].as<uint32_t>(1));
 				settings.EnableSMAA = rendering["SMAA"].as<bool>(settings.EnableSMAA);
 				settings.SMAAThreshold = rendering["SMAAThreshold"].as<float>(settings.SMAAThreshold);
 				settings.SMAALocalContrastAdaptationFactor = rendering["SMAALocalContrastAdaptationFactor"].as<float>(settings.SMAALocalContrastAdaptationFactor);
@@ -583,6 +585,7 @@ namespace Lux
 			serializer.WriteRaw(settings.MaxDrawDistance);
 			serializer.WriteRaw(settings.CompactMeshIndices);
 			serializer.WriteRaw(settings.SkinnedMeshLODs);
+			serializer.WriteRaw(ProjectSceneRendererSettings::SanitizeMSAASamples(settings.MSAASamples));
 		}
 
 		void ReadSceneRendererRuntimeSettings(FileStreamReader& stream, ProjectSceneRendererSettings& settings, uint32_t version)
@@ -786,6 +789,12 @@ namespace Lux
 				stream.ReadRaw(settings.MaxDrawDistance);
 				stream.ReadRaw(settings.CompactMeshIndices);
 				stream.ReadRaw(settings.SkinnedMeshLODs);
+			}
+			settings.MSAASamples = 1;
+			if (version >= 48)
+			{
+				stream.ReadRaw(settings.MSAASamples);
+				settings.MSAASamples = ProjectSceneRendererSettings::SanitizeMSAASamples(settings.MSAASamples);
 			}
 
 			if (version >= 7)

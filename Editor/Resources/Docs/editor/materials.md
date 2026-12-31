@@ -33,6 +33,8 @@ Materials are physically based: they describe what a surface is made of, and lig
 - **Specular** — how much a non-metal reflects head-on. Leave it at 0.5 unless you are matching a measured material.
 - **Emission** — light the surface gives off by itself, such as a screen or a lamp. It does not light other objects; use a [light](../components/lights) for that.
 
+A stretched or mirrored mesh uses its transformed surface normal for reflection and its texture directions for detail. At grazing angles the environment lookup accounts for Fresnel once. In a linked sky, increasing **Sun Size (degrees)** broadens the directional highlight on glossy surfaces and clearcoat.
+
 ## Textures
 
 Any of the values above can come from a texture instead. A texture slot multiplies or replaces its value:

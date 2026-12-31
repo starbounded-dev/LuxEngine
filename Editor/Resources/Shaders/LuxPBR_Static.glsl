@@ -33,7 +33,6 @@ struct VertexOutput
 
 	mat3 CameraView;
 
-	vec3 ShadowMapCoords[4];
 	vec3 ViewPosition;
 };
 
@@ -78,24 +77,14 @@ void main()
 
 	OutputObjectIndex = objectIndex;
 	Output.WorldPosition = worldPosition.xyz;
-	const mat3 tbn = QTangent_ToTBN(a_QTangent); // columns: tangent, binormal, normal
-	Output.Normal = mat3(transform) * tbn[2];
+	const mat3 worldFrame = LuxWorldTangentFrame(mat3(transform), QTangent_ToTBN(a_QTangent)); // columns: tangent, binormal, normal
+	Output.Normal = worldFrame[2];
 	Output.TexCoord = vec2(a_TexCoord.x, 1.0 - a_TexCoord.y);
-	Output.WorldNormals = mat3(transform) * tbn;
+	Output.WorldNormals = worldFrame;
 	Output.WorldTransform = mat3(transform);
-	Output.Binormal = tbn[1];
+	Output.Binormal = worldFrame[1];
 
 	Output.CameraView = mat3(u_Camera.ViewMatrix);
-
-	vec4 shadowCoords[4];
-	shadowCoords[0] = u_DirShadow.DirLightMatrices[0] * vec4(Output.WorldPosition.xyz, 1.0);
-	shadowCoords[1] = u_DirShadow.DirLightMatrices[1] * vec4(Output.WorldPosition.xyz, 1.0);
-	shadowCoords[2] = u_DirShadow.DirLightMatrices[2] * vec4(Output.WorldPosition.xyz, 1.0);
-	shadowCoords[3] = u_DirShadow.DirLightMatrices[3] * vec4(Output.WorldPosition.xyz, 1.0);
-	Output.ShadowMapCoords[0] = vec3(shadowCoords[0].xyz / shadowCoords[0].w);
-	Output.ShadowMapCoords[1] = vec3(shadowCoords[1].xyz / shadowCoords[1].w);
-	Output.ShadowMapCoords[2] = vec3(shadowCoords[2].xyz / shadowCoords[2].w);
-	Output.ShadowMapCoords[3] = vec3(shadowCoords[3].xyz / shadowCoords[3].w);
 
 	Output.ViewPosition = vec3(u_Camera.ViewMatrix * vec4(Output.WorldPosition, 1.0));
 
@@ -128,7 +117,6 @@ struct VertexOutput
 
 	mat3 CameraView;
 
-	vec3 ShadowMapCoords[4];
 	vec3 ViewPosition;
 };
  
@@ -217,6 +205,7 @@ float GetMaterialMipBias()
 }
 void main()
 {
+	vec3 receiverNormal = LuxShadowPlaneNormal(dFdxFine(Input.WorldPosition), dFdyFine(Input.WorldPosition), normalize(Input.Normal));
 	// Screen-space motion vector (written first so early-outs below still produce it).
 	o_Velocity = (InputCurrentClip.xy / InputCurrentClip.w) * 0.5 + 0.5
 	           - ((InputPreviousClip.xy / InputPreviousClip.w) * 0.5 + 0.5);
@@ -282,74 +271,8 @@ void main()
 	// Fresnel reflectance, metals use albedo
 	vec3 F0 = mix(LuxDielectricF0(0.5), m_Params.Albedo, m_Params.Metalness);
 
-	uint cascadeIndex = 0;
-
-	const uint SHADOW_MAP_CASCADE_COUNT = 4;
-	for (uint i = 0; i < SHADOW_MAP_CASCADE_COUNT - 1; i++)
-	{
-		if (Input.ViewPosition.z < u_RendererData.CascadeSplits[i])
-			cascadeIndex = i + 1;
-	}
-
-	float shadowDistance = u_RendererData.MaxShadowDistance;//u_CascadeSplits[3];
-	float transitionDistance = u_RendererData.ShadowFade;
-	float distance = length(Input.ViewPosition);
-	ShadowFade = distance - (shadowDistance - transitionDistance);
-	ShadowFade /= transitionDistance;
-	ShadowFade = clamp(1.0 - ShadowFade, 0.0, 1.0);
-
-	float shadowScale;
-
-	bool fadeCascades = u_RendererData.CascadeFading;
-	if (fadeCascades)
-	{
-		float cascadeTransitionFade = u_RendererData.CascadeTransitionFade;
-
-		float c0 = smoothstep(u_RendererData.CascadeSplits[0] + cascadeTransitionFade * 0.5f, u_RendererData.CascadeSplits[0] - cascadeTransitionFade * 0.5f, Input.ViewPosition.z);
-		float c1 = smoothstep(u_RendererData.CascadeSplits[1] + cascadeTransitionFade * 0.5f, u_RendererData.CascadeSplits[1] - cascadeTransitionFade * 0.5f, Input.ViewPosition.z);
-		float c2 = smoothstep(u_RendererData.CascadeSplits[2] + cascadeTransitionFade * 0.5f, u_RendererData.CascadeSplits[2] - cascadeTransitionFade * 0.5f, Input.ViewPosition.z);
-		if (c0 > 0.0 && c0 < 1.0)
-		{
-			// Sample 0 & 1
-			vec3 shadowMapCoords = GetShadowMapCoords(Input.ShadowMapCoords, 0);
-			float shadowAmount0 = u_RendererData.SoftShadows ? PCSS_DirectionalLight(u_ShadowMapTexture, 0, shadowMapCoords, u_RendererData.LightSize) : HardShadows_DirectionalLight(u_ShadowMapTexture, 0, shadowMapCoords);
-			shadowMapCoords = GetShadowMapCoords(Input.ShadowMapCoords, 1);
-			float shadowAmount1 = u_RendererData.SoftShadows ? PCSS_DirectionalLight(u_ShadowMapTexture, 1, shadowMapCoords, u_RendererData.LightSize) : HardShadows_DirectionalLight(u_ShadowMapTexture, 1, shadowMapCoords);
-
-			shadowScale = mix(shadowAmount0, shadowAmount1, c0);
-		}
-		else if (c1 > 0.0 && c1 < 1.0)
-		{
-			// Sample 1 & 2
-			vec3 shadowMapCoords = GetShadowMapCoords(Input.ShadowMapCoords, 1);
-			float shadowAmount1 = u_RendererData.SoftShadows ? PCSS_DirectionalLight(u_ShadowMapTexture, 1, shadowMapCoords, u_RendererData.LightSize) : HardShadows_DirectionalLight(u_ShadowMapTexture, 1, shadowMapCoords);
-			shadowMapCoords = GetShadowMapCoords(Input.ShadowMapCoords, 2);
-			float shadowAmount2 = u_RendererData.SoftShadows ? PCSS_DirectionalLight(u_ShadowMapTexture, 2, shadowMapCoords, u_RendererData.LightSize) : HardShadows_DirectionalLight(u_ShadowMapTexture, 2, shadowMapCoords);
-
-			shadowScale = mix(shadowAmount1, shadowAmount2, c1);
-		}
-		else if (c2 > 0.0 && c2 < 1.0)
-		{
-			// Sample 2 & 3
-			vec3 shadowMapCoords = GetShadowMapCoords(Input.ShadowMapCoords, 2);
-			float shadowAmount2 = u_RendererData.SoftShadows ? PCSS_DirectionalLight(u_ShadowMapTexture, 2, shadowMapCoords, u_RendererData.LightSize) : HardShadows_DirectionalLight(u_ShadowMapTexture, 2, shadowMapCoords);
-			shadowMapCoords = GetShadowMapCoords(Input.ShadowMapCoords, 3);
-			float shadowAmount3 = u_RendererData.SoftShadows ? PCSS_DirectionalLight(u_ShadowMapTexture, 3, shadowMapCoords, u_RendererData.LightSize) : HardShadows_DirectionalLight(u_ShadowMapTexture, 3, shadowMapCoords);
-
-			shadowScale = mix(shadowAmount2, shadowAmount3, c2);
-		}
-		else
-		{
-			vec3 shadowMapCoords = GetShadowMapCoords(Input.ShadowMapCoords, cascadeIndex);
-			shadowScale = u_RendererData.SoftShadows ? PCSS_DirectionalLight(u_ShadowMapTexture, cascadeIndex, shadowMapCoords, u_RendererData.LightSize) : HardShadows_DirectionalLight(u_ShadowMapTexture, cascadeIndex, shadowMapCoords);
-		}
-	}
-	else
-	{
-		vec3 shadowMapCoords = GetShadowMapCoords(Input.ShadowMapCoords, cascadeIndex);
-		shadowScale = u_RendererData.SoftShadows ? PCSS_DirectionalLight(u_ShadowMapTexture, cascadeIndex, shadowMapCoords, u_RendererData.LightSize) : HardShadows_DirectionalLight(u_ShadowMapTexture, cascadeIndex, shadowMapCoords);
-	}
-
+	uint cascadeIndex = DirectionalCascadeIndex(Input.ViewPosition.z);
+	float shadowScale = DirectionalShadowVisibility(u_ShadowMapTexture, Input.WorldPosition, Input.ViewPosition, receiverNormal);
 	shadowScale = 1.0 - clamp(u_Scene.DirectionalLights.ShadowAmount - shadowScale, 0.0f, 1.0f);
 
 	// Direct lighting
@@ -362,7 +285,7 @@ void main()
 	vec3 iblContribution = IBL(F0, Lr) * u_Scene.EnvironmentMapIntensity;
 
 	// Final color
-	color = vec4(iblContribution + lightContribution, 1.0);
+	color = vec4(LuxPreservedSaturationClamp(iblContribution + lightContribution, 65504.0), 1.0);
 
 	// TODO: Temporary bug fix.
 	if (u_Scene.DirectionalLights.Multiplier <= 0.0f)

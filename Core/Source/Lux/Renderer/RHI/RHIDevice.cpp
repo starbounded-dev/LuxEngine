@@ -34,6 +34,7 @@ namespace Lux {
 			NRIInterface API = {};
 			bool ShaderExecutionReordering = false;
 			bool FragmentStorageAtomics = false;
+			uint32_t VisibilitySamples = 1;
 			uint32_t MaxIndirectDraws = 1;
 			std::array<nri::Queue*, static_cast<size_t>(GPUQueue::Count)> Queues = {};
 			nri::PipelineCache* PipelineCache = nullptr;
@@ -260,6 +261,17 @@ namespace Lux {
 		}
 		s_Data->FragmentStorageAtomics = createInfo.FragmentStorageAtomics;
 		s_Data->MaxIndirectDraws = createInfo.MaxIndirectDraws;
+		// Query once at device creation. Coverage depth is sampled by a shader, never
+		// resolved by the fixed-function depth resolve extension.
+		const auto depthSupport = api.GetFormatSupport(*device, nri::Format::D32_SFLOAT);
+		constexpr auto required = nri::FormatSupportBits::DEPTH_STENCIL_ATTACHMENT | nri::FormatSupportBits::TEXTURE;
+		if ((depthSupport & required) == static_cast<uint32_t>(required))
+		{
+			if (depthSupport & nri::FormatSupportBits::MULTISAMPLE_2X)
+				s_Data->VisibilitySamples |= 2u;
+			if (depthSupport & nri::FormatSupportBits::MULTISAMPLE_4X)
+				s_Data->VisibilitySamples |= 4u;
+		}
 #if defined(VK_EXT_ray_tracing_invocation_reorder)
 		s_Data->ShaderExecutionReordering = api.CreateRayTracingPipeline && api.CmdDispatchRays &&
 			std::find(createInfo.DeviceExtensions.begin(), createInfo.DeviceExtensions.end(),
@@ -630,6 +642,15 @@ namespace Lux {
 	uint32_t RHIDevice::MaxIndirectDraws()
 	{
 		return s_Data ? s_Data->MaxIndirectDraws : 1u;
+	}
+
+	uint32_t RHIDevice::ResolveVisibilitySamples(uint32_t requested)
+	{
+		if (!s_Data || (requested != 2 && requested != 4))
+			return 1;
+		if (s_Data->VisibilitySamples & requested)
+			return requested;
+		return (s_Data->VisibilitySamples & 2u) ? 2u : 1u;
 	}
 
 	bool RHIDevice::SupportsFragmentStorageAtomics()

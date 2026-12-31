@@ -74,7 +74,6 @@ struct VertexOutput
 
 	mat3 CameraView;
 
-	vec4 ShadowMapCoords[4];
 	vec3 ViewPosition;
 };
 
@@ -154,6 +153,7 @@ float GetMaterialMipBias()
 }
 void main()
 {
+	vec3 receiverNormal = LuxShadowPlaneNormal(dFdxFine(Input.WorldPosition), dFdyFine(Input.WorldPosition), normalize(Input.Normal));
 	// Standard PBR inputs
 	float materialMipBias = GetMaterialMipBias();
 	GPUMaterial gpuMaterial = GetGPUMaterialForObject(InputObjectIndex);
@@ -251,74 +251,8 @@ void main()
 	vec3 transmissionTint = m_Params.Albedo;
 	m_Params.Albedo *= 1.0 - transmission;
 
-	uint cascadeIndex = 0;
-
-	const uint SHADOW_MAP_CASCADE_COUNT = 4;
-	for (uint i = 0; i < SHADOW_MAP_CASCADE_COUNT - 1; i++)
-	{
-		if (Input.ViewPosition.z < u_RendererData.CascadeSplits[i])
-			cascadeIndex = i + 1;
-	}
-
-	float shadowDistance = u_RendererData.MaxShadowDistance;//u_CascadeSplits[3];
-	float transitionDistance = u_RendererData.ShadowFade;
-	float distance = length(Input.ViewPosition);
-	ShadowFade = distance - (shadowDistance - transitionDistance);
-	ShadowFade /= transitionDistance;
-	ShadowFade = clamp(1.0 - ShadowFade, 0.0, 1.0);
-
-	float shadowScale;
-
-	bool fadeCascades = u_RendererData.CascadeFading;
-	if (fadeCascades)
-	{
-		float cascadeTransitionFade = u_RendererData.CascadeTransitionFade;
-
-		float c0 = smoothstep(u_RendererData.CascadeSplits[0] + cascadeTransitionFade * 0.5f, u_RendererData.CascadeSplits[0] - cascadeTransitionFade * 0.5f, Input.ViewPosition.z);
-		float c1 = smoothstep(u_RendererData.CascadeSplits[1] + cascadeTransitionFade * 0.5f, u_RendererData.CascadeSplits[1] - cascadeTransitionFade * 0.5f, Input.ViewPosition.z);
-		float c2 = smoothstep(u_RendererData.CascadeSplits[2] + cascadeTransitionFade * 0.5f, u_RendererData.CascadeSplits[2] - cascadeTransitionFade * 0.5f, Input.ViewPosition.z);
-		if (c0 > 0.0 && c0 < 1.0)
-		{
-			// Sample 0 & 1
-			vec3 shadowMapCoords = (Input.ShadowMapCoords[0].xyz / Input.ShadowMapCoords[0].w);
-			float shadowAmount0 = u_RendererData.SoftShadows ? PCSS_DirectionalLight(u_ShadowMapTexture, 0, shadowMapCoords, u_RendererData.LightSize) : HardShadows_DirectionalLight(u_ShadowMapTexture, 0, shadowMapCoords);
-			shadowMapCoords = (Input.ShadowMapCoords[1].xyz / Input.ShadowMapCoords[1].w);
-			float shadowAmount1 = u_RendererData.SoftShadows ? PCSS_DirectionalLight(u_ShadowMapTexture, 1, shadowMapCoords, u_RendererData.LightSize) : HardShadows_DirectionalLight(u_ShadowMapTexture, 1, shadowMapCoords);
-
-			shadowScale = mix(shadowAmount0, shadowAmount1, c0);
-		}
-		else if (c1 > 0.0 && c1 < 1.0)
-		{
-			// Sample 1 & 2
-			vec3 shadowMapCoords = (Input.ShadowMapCoords[1].xyz / Input.ShadowMapCoords[1].w);
-			float shadowAmount1 = u_RendererData.SoftShadows ? PCSS_DirectionalLight(u_ShadowMapTexture, 1, shadowMapCoords, u_RendererData.LightSize) : HardShadows_DirectionalLight(u_ShadowMapTexture, 1, shadowMapCoords);
-			shadowMapCoords = (Input.ShadowMapCoords[2].xyz / Input.ShadowMapCoords[2].w);
-			float shadowAmount2 = u_RendererData.SoftShadows ? PCSS_DirectionalLight(u_ShadowMapTexture, 2, shadowMapCoords, u_RendererData.LightSize) : HardShadows_DirectionalLight(u_ShadowMapTexture, 2, shadowMapCoords);
-
-			shadowScale = mix(shadowAmount1, shadowAmount2, c1);
-		}
-		else if (c2 > 0.0 && c2 < 1.0)
-		{
-			// Sample 2 & 3
-			vec3 shadowMapCoords = (Input.ShadowMapCoords[2].xyz / Input.ShadowMapCoords[2].w);
-			float shadowAmount2 = u_RendererData.SoftShadows ? PCSS_DirectionalLight(u_ShadowMapTexture, 2, shadowMapCoords, u_RendererData.LightSize) : HardShadows_DirectionalLight(u_ShadowMapTexture, 2, shadowMapCoords);
-			shadowMapCoords = (Input.ShadowMapCoords[3].xyz / Input.ShadowMapCoords[3].w);
-			float shadowAmount3 = u_RendererData.SoftShadows ? PCSS_DirectionalLight(u_ShadowMapTexture, 3, shadowMapCoords, u_RendererData.LightSize) : HardShadows_DirectionalLight(u_ShadowMapTexture, 3, shadowMapCoords);
-
-			shadowScale = mix(shadowAmount2, shadowAmount3, c2);
-		}
-		else
-		{
-			vec3 shadowMapCoords = (Input.ShadowMapCoords[cascadeIndex].xyz / Input.ShadowMapCoords[cascadeIndex].w);
-			shadowScale = u_RendererData.SoftShadows ? PCSS_DirectionalLight(u_ShadowMapTexture, cascadeIndex, shadowMapCoords, u_RendererData.LightSize) : HardShadows_DirectionalLight(u_ShadowMapTexture, cascadeIndex, shadowMapCoords);
-		}
-	}
-	else
-	{
-		vec3 shadowMapCoords = (Input.ShadowMapCoords[cascadeIndex].xyz / Input.ShadowMapCoords[cascadeIndex].w);
-		shadowScale = u_RendererData.SoftShadows ? PCSS_DirectionalLight(u_ShadowMapTexture, cascadeIndex, shadowMapCoords, u_RendererData.LightSize) : HardShadows_DirectionalLight(u_ShadowMapTexture, cascadeIndex, shadowMapCoords);
-	}
-
+	uint cascadeIndex = DirectionalCascadeIndex(Input.ViewPosition.z);
+	float shadowScale = DirectionalShadowVisibility(u_ShadowMapTexture, Input.WorldPosition, Input.ViewPosition, receiverNormal);
 	shadowScale = 1.0 - clamp(u_Scene.DirectionalLights.ShadowAmount - shadowScale, 0.0f, 1.0f);
 
 	// Clouds shadow transparent surfaces too; with no cloud in the scene both loops are empty.
@@ -341,14 +275,14 @@ void main()
 	{
 		const vec3 clearSky = LuxSampleSpecularEnvironment(u_EnvRadianceTex, Lr, m_Params.Roughness, materialEnvMapRotation + u_Scene.EnvironmentMapRotation) * u_Scene.EnvironmentMapIntensity;
 		const vec2 brdf = SampleLinearLOD(u_BRDFLUTTexture, vec2(m_Params.NdotV, m_Params.Roughness), 0.0).rg;
-		iblContribution += cloudWeight * LuxSpecularIBLReflectance(F0, m_Params.Roughness, m_Params.NdotV, brdf)
+		iblContribution += cloudWeight * LuxSpecularIBLReflectance(F0, brdf)
 			* LuxSpecularOcclusion(m_Params.NdotV, occlusion, m_Params.Roughness) * (cloud.rgb - clearSky * (1.0 - cloud.a));
 	}
 
 	iblContribution = LuxApplyReflectionProbes(iblContribution, u_BRDFLUTTexture, Input.WorldPosition, m_Params.Normal, m_Params.View, Lr,
 		m_Params.Albedo, m_Params.Roughness, m_Params.Metalness, m_Params.NdotV, F0, occlusion, vec3(0.0));
 
-	color = vec4(iblContribution + lightContribution, materialAlphaMode == GPU_MATERIAL_ALPHA_OPAQUE ? 1.0 : alpha);
+	color = vec4(LuxPreservedSaturationClamp(iblContribution + lightContribution, 65504.0), materialAlphaMode == GPU_MATERIAL_ALPHA_OPAQUE ? 1.0 : alpha);
 
 	if (transmission > 0.0)
 	{

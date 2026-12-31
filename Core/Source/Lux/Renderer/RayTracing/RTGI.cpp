@@ -968,7 +968,8 @@ namespace Lux {
 		const bool ambientOcclusion = (visibilityFlags & k_RTAmbientOcclusion) != 0u;
 		const bool translucentShadows = m_Options.EnableRTTranslucentShadows;
 		const bool refractiveCaustics = m_Options.EnableRTCaustics && !m_RTCausticsUnavailable;
-		const float radius = fullShadow ? glm::radians(std::clamp(m_Options.RTShadowAngularRadiusDegrees, 0.0f, 30.0f)) : 0.0f;
+		const float radiusDegrees = m_SceneData.SceneLightEnvironment.AtmosphericSunlight ? sun.LightSize * 0.5f : m_Options.RTShadowAngularRadiusDegrees;
+		const float radius = fullShadow ? glm::radians(std::clamp(radiusDegrees, 0.0f, 30.0f)) : 0.0f;
 		const float contactDistance = contactShadow ? std::clamp(m_Options.RTContactShadowDistance, 0.01f, 10.0f) : 0.0f;
 		const float shadowDistance = sun.Intensity > 0.0f ? (fullShadow ? 1e30f : contactDistance) : 0.0f;
 		const float aoRadius = std::clamp(m_Options.RTAmbientOcclusionRadius, 0.01f, 25.0f);

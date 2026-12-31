@@ -41,12 +41,12 @@ void main()
 		// As the vertex shadow shaders write it.
 		gl_MeshVerticesEXT[i].gl_Position = lightViewProjection * transform * vec4(position, 1.0);
 #ifdef MESHLET_CUTOUT
-		const mat3 tbn = MeshletTangentFrame(vertexIndex);
+		const mat3 worldFrame = LuxWorldTangentFrame(mat3(transform), MeshletTangentFrame(vertexIndex));
 		OutputTexCoord[i] = MeshletTexCoord(vertexIndex);
 		OutputObjectIndex[i] = i_Payload.ObjectIndex;
 		OutputWorldPosition[i] = (transform * vec4(position, 1.0)).xyz;
-		OutputNormal[i] = mat3(transform) * tbn[2];
-		OutputWorldNormals[i] = mat3(transform) * tbn;
+		OutputNormal[i] = worldFrame[2];
+		OutputWorldNormals[i] = worldFrame;
 #endif
 	}
 

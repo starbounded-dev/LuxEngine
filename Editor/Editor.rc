@@ -80,7 +80,7 @@ BEGIN
             VALUE "InternalName", "Editor"
             VALUE "LegalCopyright", "Lux Engine"
             VALUE "OriginalFilename", "Editor.exe"
-            VALUE "ProductName", "LuxEngine Editor"
+            VALUE "ProductName", "LuxEngine"
             VALUE "ProductVersion", "2026.1.0.0"
         END
     END

@@ -45,6 +45,7 @@
 #include "Lux/Renderer/SceneRenderer.h"
 #include "Lux/Renderer/FrameRenderPacket.h"
 #include "Lux/Renderer/PhysicalLight.h"
+#include "Lux/Renderer/Sunlight.h"
 #include "Lux/Renderer/Mesh.h"
 #include "Lux/Animation/AnimationGraph.h"
 #include "Lux/Animation/Animator.h"
@@ -3320,12 +3321,14 @@ namespace Lux {
 	{
 		LightEnvironment lightEnv;
 
+		const SkyLightComponent* sky = nullptr;
 		auto skyLights = m_Registry.view<const SkyLightComponent>();
 		for (auto entity : skyLights)
 		{
 			const auto& skyLight = skyLights.get<const SkyLightComponent>(entity);
 			if (!skyLight.Enabled || IsInactive(entity))
 				continue;
+			sky = &skyLight;
 			lightEnv.Stars = skyLight.Stars;
 			lightEnv.MoonSize = skyLight.MoonSize;
 			break;
@@ -3349,8 +3352,13 @@ namespace Lux {
 				// toward the light (shading's L, and where the shadow cascades put their eye). Until 2026-10-26
 				// this passed the forward itself, so a sun pointing down lit nothing and its shadows were
 				// built from the wrong side.
-				const glm::vec3 towardLight = -glm::normalize(glm::vec3(worldTransform * glm::vec4(0.0f, 0.0f, -1.0f, 0.0f)));
+				const glm::vec3 axis(worldTransform[2]);
+				const float length = glm::length(axis);
+				if (length <= 1e-6f)
+					continue;
+				const glm::vec3 towardLight = axis / length;
 
+				lightEnv.HasDirectionalLight = true;
 				lightEnv.DirectionalLights[dirLightIndex].Direction = towardLight;
 				lightEnv.DirectionalLights[dirLightIndex].Radiance = PhysicalLight::EffectiveRadiance(dirLight.Radiance, dirLight.UseColorTemperature, dirLight.ColorTemperature);
 				lightEnv.DirectionalLights[dirLightIndex].Intensity = PhysicalLight::DirectionalIntensity(dirLight.Unit, dirLight.Intensity);
@@ -3360,6 +3368,12 @@ namespace Lux {
 				lightEnv.DirectionalLights[dirLightIndex].LightSize = dirLight.LightSize;
 				lightEnv.DirectionalLights[dirLightIndex].ShadowDistance = dirLight.ShadowDistance;
 				lightEnv.DirectionalLights[dirLightIndex].ShadowResolutionTier = dirLight.ShadowResolutionTier;
+
+				if (dirLightIndex == 0 && sky && sky->DynamicSky && sky->SunFollowsLight && sky->AtmosphericSunlight && sky->MoonSize <= 0.0f)
+				{
+					lightEnv.AtmosphericSunlight = true;
+					lightEnv.DirectionalLights[0].Radiance *= PhysicalLight::SunTransmittance(towardLight.y, sky->TurbidityAzimuthInclination.x, dirLight.LightSize);
+				}
 
 				dirLightIndex++;
 			}
@@ -3509,36 +3523,21 @@ namespace Lux {
 		return lightEnv;
 	}
 
-	std::optional<glm::vec3> Scene::GetSunDirection() const
-	{
-		auto view = m_Registry.view<const TransformComponent, const DirectionalLightComponent>();
-		for (auto entity : view)
-		{
-			if (!view.get<const DirectionalLightComponent>(entity).Enabled || IsInactive(entity))
-				continue;
-			// The light shines along its -Z, so its +Z points back at the sun.
-			const glm::vec3 towardLight = glm::vec3(GetWorldSpaceTransformMatrix(Entity{ entity, const_cast<Scene*>(this) })[2]);
-			const float length = glm::length(towardLight);
-			if (length > 0.0f)
-				return towardLight / length;
-		}
-		return std::nullopt;
-	}
-
-	Ref<Environment> Scene::GetDynamicSky(const glm::vec3& sunDirection, float turbidity) const
+	Ref<Environment> Scene::GetDynamicSky(const glm::vec3& sunDirection, float turbidity, bool atmosphericSunlight) const
 	{
 		// A sun that turns slowly need not rebuild the sky every frame: a twentieth of a degree cannot be seen.
 		constexpr float sunTolerance = 0.0009f;
 		if (m_DynamicSkyEnvironment && m_DynamicSkyEnvironment->Sky
 			&& m_DynamicSkyEnvironment->Sky->Turbidity == turbidity
+			&& m_DynamicSkyEnvironment->Sky->AtmosphericSunlight == atmosphericSunlight
 			&& glm::distance(m_DynamicSkyEnvironment->Sky->SunDirection, sunDirection) < sunTolerance)
 			return m_DynamicSkyEnvironment;
 
-		m_DynamicSkyEnvironment = Renderer::CreateSkyEnvironment(sunDirection, turbidity);
+		m_DynamicSkyEnvironment = Renderer::CreateSkyEnvironment(sunDirection, turbidity, atmosphericSunlight);
 		return m_DynamicSkyEnvironment;
 	}
 
-	Ref<Environment> Scene::CollectEnvironment(float& outIntensity, float& outLod, float& outRotation) const
+	Ref<Environment> Scene::CollectEnvironment(const LightEnvironment& lights, float& outIntensity, float& outLod, float& outRotation) const
 	{
 		outIntensity = 1.0f;
 		outLod = 0.0f;
@@ -3561,15 +3560,18 @@ namespace Lux {
 			{
 				const glm::vec3& parameters = skyLight.TurbidityAzimuthInclination;
 				glm::vec3 sunDirection = Environment::SunDirectionFromAngles(parameters.y, parameters.z);
-				if (skyLight.SunFollowsLight)
+				if (skyLight.SunFollowsLight && lights.HasDirectionalLight)
 				{
 					// The sky is turned by Rotation when it is drawn; undo that so its sun lands on the light. The sign
 					// matches RotateVectorAboutY in Common.glslh.
-					if (const std::optional<glm::vec3> light = GetSunDirection())
-						sunDirection = glm::rotateY(*light, -glm::radians(skyLight.Rotation));
+					sunDirection = glm::rotateY(lights.DirectionalLights[0].Direction, -glm::radians(skyLight.Rotation));
 				}
-				if (Ref<Environment> sky = GetDynamicSky(sunDirection, parameters.x))
+				if (Ref<Environment> sky = GetDynamicSky(sunDirection, parameters.x, lights.AtmosphericSunlight))
+				{
+					if (lights.AtmosphericSunlight)
+						outIntensity *= glm::max(lights.DirectionalLights[0].Intensity, 0.0f) / PhysicalLight::SkyReferenceIlluminance;
 					return sky;
+				}
 			}
 
 			if (skyLight.SceneEnvironment)
@@ -3593,9 +3595,9 @@ namespace Lux {
 		}
 
 		// No sky light: still put the sun of the default sky where the scene's light comes from.
-		if (const std::optional<glm::vec3> light = GetSunDirection())
+		if (lights.HasDirectionalLight)
 		{
-			if (Ref<Environment> sky = GetDynamicSky(*light, SkyLightComponent().TurbidityAzimuthInclination.x))
+			if (Ref<Environment> sky = GetDynamicSky(lights.DirectionalLights[0].Direction, SkyLightComponent().TurbidityAzimuthInclination.x))
 				return sky;
 		}
 
@@ -4377,7 +4379,7 @@ namespace Lux {
 		packet.Lights.SpotLightDistances.clear();
 		packet.Lights.AreaLightDistances.clear();
 		const bool hadViewPosition = std::exchange(m_HasViewPosition, false);
-		packet.SkyEnvironment = CollectEnvironment(packet.EnvironmentIntensity, packet.EnvironmentLod, packet.EnvironmentRotation);
+		packet.SkyEnvironment = CollectEnvironment(packet.Lights, packet.EnvironmentIntensity, packet.EnvironmentLod, packet.EnvironmentRotation);
 		packet.PostProcess = m_PostProcessSettings;
 		packet.Meshes = SyncRenderSceneMirror(m_ProbeRenderScene, nullptr);
 		packet.Valid = true;
@@ -4463,7 +4465,7 @@ namespace Lux {
 		m_ViewPosition = glm::vec3(glm::inverse(packet.Camera.ViewMatrix)[3]);
 		m_HasViewPosition = true;
 		packet.Lights = CollectLightEnvironment();
-		packet.SkyEnvironment = CollectEnvironment(packet.EnvironmentIntensity, packet.EnvironmentLod, packet.EnvironmentRotation);
+		packet.SkyEnvironment = CollectEnvironment(packet.Lights, packet.EnvironmentIntensity, packet.EnvironmentLod, packet.EnvironmentRotation);
 		packet.PostProcess = m_PostProcessSettings;
 
 		// Mesh proxies, 2D overlay items and physics-collider debug meshes
@@ -5242,7 +5244,7 @@ namespace Lux {
 		m_ViewPosition = glm::vec3(glm::inverse(packet.Camera.ViewMatrix)[3]);
 		m_HasViewPosition = true;
 		packet.Lights = CollectLightEnvironment();
-		packet.SkyEnvironment = CollectEnvironment(packet.EnvironmentIntensity, packet.EnvironmentLod, packet.EnvironmentRotation);
+		packet.SkyEnvironment = CollectEnvironment(packet.Lights, packet.EnvironmentIntensity, packet.EnvironmentLod, packet.EnvironmentRotation);
 		packet.PostProcess = m_PostProcessSettings;
 
 		// Submit all static meshes (no selection highlight in runtime)

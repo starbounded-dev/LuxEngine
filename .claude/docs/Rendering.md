@@ -365,6 +365,16 @@ Sky pixels (reverse-Z device depth 0) exit early. The options are
 `SceneRendererOptions::GTAOVisibilityBitmask` / `GTAOThickness` / `GTAONoisePasses`. The AO quality
 tier sets the noise passes (Ultra 2, Cinematic 3); the bitmask is opt-in.
 
+**The sky and the directional beam can share one source.** `SkyLightComponent::AtmosphericSunlight`
+is opt-in. A dynamic sky following a directional light with no moon uses the 12-step extinction in
+`Sunlight.h` once per frame packet. Keep it in sync with `Atmosphere.glslh` via
+`python tests/rendering/run_surface_shading.py`. Only the beam gets that attenuation. The sky maps
+contain their own scattering at 16.76 incident units. Scale them at consumption and omit artificial
+airglow in linked maps. The mode belongs in the sky cache key. Intensity does not. The sun diameter
+in degrees controls the raster disc, the half-vector slope in `RendererData.SunSlopeSquared`, PCSS
+and full RT shadow radius (half the diameter). The standard BRDF lookup scales F0 directly. For
+stretched instances use `LuxWorldTangentFrame` in all geometry, depth and shadow variants.
+
 **Direct lighting is physical.** Every analytic light goes through `LuxEvaluateDirectBRDF`
 (`PBR.glslh`): Frostbite diffuse with Lambert's 1/π, GGX with height-correlated Smith visibility,
 Turquin multiscatter compensation. Point and spot lights fall off as inverse-square, windowed to zero
@@ -383,9 +393,12 @@ maps). PCSS blocker searches still read raw depth. `DescriptorSetManager` defaul
 `SHADOW_KERNEL_SIZE` in `Buffers.glslh`; change both) unit-disk offsets: `xy` a Vogel disk over
 `ShadowFilterSampleCount`, `zw` one over `ShadowBlockerSampleCount`
 (`SceneRenderer::UpdateShadowKernel`). The counts are `SceneRendererOptions::ShadowBlockerSamples` /
-`ShadowFilterSamples`, set by the shadow quality tier and saved with the project. A blocker search
-that finds every valid tap occluded returns fully shadowed without filtering. That is exact because
-the filter radius is clamped to the search radius.
+`ShadowFilterSamples`, set by the shadow quality tier and saved with the project. A fully occluded sample set can skip filtering as an approximation.
+Directional taps use a centre ray plus point-fetched depths. The orthographic receiver gradient
+accounts for inverted texture Y, the world size of a texel and the cascade depth range. The filter
+bias covers the bilinear footprint only. Compute position derivatives before discards. Opaque and
+transparent receivers share `DirectionalShadowVisibility` and blend only active cascades using
+increasing positive distances. Keep the zero-width transition defined.
 
 **Spot and point PCSS work in linear depth.** A spot tile or point face is `P * V` with a
 perspective, [0, 1]-depth `P`. So the receiver's linear depth is its `clip.w`, and a stored depth `d`
@@ -1898,3 +1911,9 @@ request individual pages through storage buffer set 2 binding 180. Each request 
 The per-view cache reads feedback after the frame slot's fence, verifies the page table generation
 and uploads pages within its fine-texture budget. Path tracing uses ray cones to select a virtual
 mip. Devices without fragment storage atomics and alpha-tested textures use mip streaming instead.
+
+### Visibility MSAA
+
+SceneRenderer shares draw logic between PreDepth and a second multisampled D32 pass before HZB. Keep the early instance list, mirrored winding, two-sided and cutout variants in sync. Anything else that writes the PreDepth depth must draw into the multisampled one too, or the resolve treats it as an edge: blade grass and its meshes do (GrassRenderer::DrawVisibility). Deferred lighting still reads the single-sample depth. VisibilityResolve reads texture2DMS at (1, 337), reconstructs linear-light edge colour from the composite and matching neighbour depths, then VisibilityCopy writes back before SMAA and DOF. The scratch image can be reused by SMAA. Sample count participates in render graph compatibility, hashing and byte estimates. Do not alias textures with different sample counts. Background pipeline compilation can delay activation. Probe first bounce, debug views and path tracing skip the resolve.
+
+Verify with tests/play/run_play.py --config debug --msaa 4 or --msaa 2. The check requires all three passes to be GPU active, the requested count and passing render graph self-tests.

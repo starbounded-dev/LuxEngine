@@ -16,6 +16,7 @@ project "Lux-Watchdog"
 	filter "system:windows"
 		systemversion "latest"
 		removefiles { "Source/MainLinux.cpp" }
+		files { "Watchdog.rc" }
 		links { "dbghelp", "psapi", "shell32", "user32" }
 		defines { "UNICODE", "_UNICODE" }
 		entrypoint "wWinMainCRTStartup"

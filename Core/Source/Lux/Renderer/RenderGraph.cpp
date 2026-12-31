@@ -310,7 +310,8 @@ namespace Lux {
 			&& lhs.Width == rhs.Width
 			&& lhs.Height == rhs.Height
 			&& lhs.Mips == rhs.Mips
-			&& lhs.Layers == rhs.Layers;
+			&& lhs.Layers == rhs.Layers
+			&& lhs.Samples == rhs.Samples;
 	}
 
 	void RenderGraph::NormalizeResourceList(std::vector<ResourceHandle>& resources)
@@ -391,7 +392,8 @@ namespace Lux {
 					std::format("Render graph texture '{}' has no valid GPU image bound.", textureName));
 			}
 
-			if (texture.Format == ImageFormat::None || texture.Usage == ImageUsage::None || texture.Width == 0 || texture.Height == 0 || texture.Mips == 0 || texture.Layers == 0)
+			if (texture.Format == ImageFormat::None || texture.Usage == ImageUsage::None || texture.Width == 0 || texture.Height == 0 || texture.Mips == 0 || texture.Layers == 0
+				|| texture.Samples == 0 || (texture.Samples > 1 && (texture.Mips != 1 || texture.Usage != ImageUsage::Attachment)))
 			{
 				AppendDiagnostic(result.Diagnostics,
 					DiagnosticSeverity::Error,
@@ -400,7 +402,7 @@ namespace Lux {
 					{},
 					resource,
 					textureName,
-					std::format("Render graph texture '{}' has an invalid descriptor ({}x{}, mips {}, layers {}).", textureName, texture.Width, texture.Height, texture.Mips, texture.Layers));
+					std::format("Render graph texture '{}' has an invalid descriptor ({}x{}, mips {}, layers {}, samples {}).", textureName, texture.Width, texture.Height, texture.Mips, texture.Layers, texture.Samples));
 			}
 
 			if (!texture.Name.empty())
@@ -794,6 +796,7 @@ namespace Lux {
 			fold(texture.Height);
 			fold(texture.Mips);
 			fold(texture.Layers);
+			fold(texture.Samples);
 			fold(texture.Transient ? 1u : 0u);
 			fold(texture.AllowAlias ? 1u : 0u);
 			// Validity flips drive null/invalid-texture diagnostics, so fold it too.
@@ -1126,6 +1129,20 @@ namespace Lux {
 			const CompileResult result = graph.Compile();
 			if (!hasError(result, DiagnosticCode::ReadBeforeWrite))
 				addFailure("Transient read-before-write was not reported as an error.");
+		}
+
+		{
+			RenderGraph single, multi;
+			TextureDesc desc = makeTexture("Visibility");
+			single.AddTransientTexture(desc);
+			desc.Samples = 4;
+			multi.AddTransientTexture(desc);
+			if (AreAliasCompatible(makeTexture("SingleSample"), desc) || single.ComputeStructureHash() == multi.ComputeStructureHash())
+				addFailure("Multisampled targets shared a layout or alias group with single-sample images.");
+			desc.Mips = 2;
+			multi.AddTransientTexture(desc);
+			if (!hasError(multi.Compile(), DiagnosticCode::InvalidTextureDesc))
+				addFailure("An invalid multisampled mip chain was accepted.");
 		}
 
 		{

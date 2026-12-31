@@ -42,7 +42,7 @@ void main()
 		gl_Position = vec4(0.0);
 		return;
 	}
-	vec3 normal = normalize(mat3(v.Mesh) * QTangent_ToTBN(a_QTangent)[2]);
+	vec3 normal = normalize(LuxWorldTangentFrame(mat3(v.Mesh), QTangent_ToTBN(a_QTangent))[2]);
 	v_ViewNormal = mat3(u_Camera.ViewMatrix) * (v.Frame * Turn(normal, v.Axis, v.Sine, v.Cosine));
 	v_TexCoord = a_TexCoord;
 	v_Color = v.Color;

@@ -231,7 +231,7 @@ namespace Lux {
 		static std::pair<Ref<TextureCube>, Ref<TextureCube>> CreateEnvironmentMap(Ref<Texture2D> equirectangularTexture);
 		// A clear daytime, sunset or night sky with the light it gives. `sunDirection` points towards the sun and is
 		// normalized; `turbidity` is haze (1 none, 2 clear, 10 thick). The maps leave the sun's disc out.
-		static Ref<Environment> CreateSkyEnvironment(const glm::vec3& sunDirection, float turbidity);
+		static Ref<Environment> CreateSkyEnvironment(const glm::vec3& sunDirection, float turbidity, bool atmosphericSunlight = false);
 
 		static void RenderQuad(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<Pipeline> pipeline, Ref<Material> material, const glm::mat4& transform);
 		static void SubmitFullscreenQuad(Ref<RenderCommandBuffer> renderCommandBuffer, Ref<Pipeline> pipeline, Ref<Material> material);

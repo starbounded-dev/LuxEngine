@@ -1517,6 +1517,23 @@ namespace Lux {
 			if (m_SceneState != SceneState::Play || --m_PlayTestFrames == 0)
 			{
 				m_PlayTestFrames = 0;
+				if (m_SceneRenderer && m_SceneRenderer->GetOptions().MSAASamples > 1)
+				{
+					// The Play fixture can request coverage. Verify scheduled passes, not just the saved option.
+					const auto active = [&](const char* name)
+					{
+						const auto* pass = m_SceneRenderer->FindPassProfile(name);
+						return pass && pass->GPUActive;
+					};
+					std::vector<std::string> failures;
+					const bool graphValid = RenderGraph::RunValidationSelfTests(&failures);
+					for (const auto& failure : failures)
+						LUX_CORE_ERROR_TAG("Editor", "[PlayTest] {}", failure);
+					const uint32_t samples = m_SceneRenderer->GetVisibilitySamples();
+					const bool draws = active("VisibilityDepth") && active("VisibilityResolve") && active("VisibilityCopy");
+					if (graphValid && samples > 1 && draws)
+						LUX_CORE_INFO_TAG("Editor", "[PlayTest] Visibility MSAA {}x active", samples);
+				}
 				if (m_SceneState == SceneState::Play)
 					OnSceneStop();
 				LUX_CORE_INFO_TAG("Editor", "[PlayTest] done");
