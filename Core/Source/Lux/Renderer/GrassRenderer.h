@@ -52,6 +52,7 @@ namespace Lux {
 
 	private:
 		std::array<Ref<RenderPass>, ShadowCascades * 2> m_ShadowPasses; // the map's, then the cache's
+		std::array<Ref<RenderPass>, ShadowCascades * 2> m_PropShadowPasses;
 		Ref<IndexBuffer> m_ShadowIndices;
 		bool UpdateTerrain(const Ref<Terrain>& terrain);
 		// Brings the window of tracks around `local` up to date on the GPU.
@@ -60,17 +61,21 @@ namespace Lux {
 		// Picks each type's mesh spots, and remembers what Draw draws.
 		void GenerateProps(const Ref<RenderCommandBuffer>& commandBuffer, const SceneGrassField& field, const glm::vec2& camera, float scale);
 
+		// The meshes' draws into `pass`: the G-buffer's (cascade -1) or a shadow cascade's.
+		void SubmitProps(const Ref<RenderCommandBuffer>& commandBuffer, const Ref<RenderPass>& pass, int32_t cascade);
+
 		struct PropDraw
 		{
 			Ref<VertexBuffer> Vertices;
 			Ref<IndexBuffer> Indices;
 			Ref<Material> Material;
+			Ref<Lux::Material> ShadowMaterial;
 			glm::mat4 Local;
 			glm::vec4 Color;
 			uint32_t Argument; // its slot in m_PropArguments
 		};
 		std::vector<PropDraw> m_PropDraws;
-		std::unordered_map<uint64_t, Ref<Material>> m_PropMaterials; // by mesh and material slot
+		std::unordered_map<uint64_t, std::pair<Ref<Material>, Ref<Material>>> m_PropMaterials; // drawn, shadow; // by mesh and material slot
 		Ref<ComputePass> m_PropGeneratePass;
 		Ref<RenderPass> m_PropPass;
 		Ref<StorageBuffer> m_Props, m_PropArguments;

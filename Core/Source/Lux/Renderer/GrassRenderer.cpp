@@ -6,6 +6,7 @@
 
 #include "Lux/Asset/AssetManager.h"
 #include "Lux/Core/Hash.h"
+#include "Lux/Renderer/GrassOcclusion.h"
 #include "Lux/Renderer/MaterialAsset.h"
 #include "Lux/Renderer/Renderer.h"
 
@@ -177,18 +178,23 @@ namespace Lux {
 					handle = source->GetMaterials()[submesh.MaterialIndex];
 				Ref<MaterialAsset> look = handle ? AssetManager::GetAsset<MaterialAsset>(handle) : nullptr;
 
-				Ref<Material>& material = m_PropMaterials[(uint64_t)mesh->Handle * 31 + submesh.MaterialIndex];
+				auto& [material, shadow] = m_PropMaterials[(uint64_t)mesh->Handle * 31 + submesh.MaterialIndex];
 				if (!material)
+				{
 					material = Material::Create(Renderer::GetShaderLibrary()->Get("GrassProp"), "GrassProp");
-				Ref<Texture2D> albedo = look ? look->GetAlbedoMap() : nullptr;
+					shadow = Material::Create(Renderer::GetShaderLibrary()->Get("GrassPropShadow"), "GrassPropShadow");
+				}
+				const AssetHandle map = look ? look->GetAlbedoMapHandle() : AssetHandle(0); // the material samples through the bindless table, which this pass does not use
+				Ref<Texture2D> albedo = map ? AssetManager::GetAsset<Texture2D>(map) : nullptr;
 				material->Set("u_PropAlbedo", albedo ? albedo : Renderer::GetWhiteTexture());
+				shadow->Set("u_PropAlbedo", albedo ? albedo : Renderer::GetWhiteTexture());
 
 				const uint32_t slot = type * c_PropParts + parts++;
 				arguments[slot].IndexCount = submesh.IndexCount;
 				arguments[slot].FirstIndex = submesh.BaseIndex;
 				arguments[slot].VertexOffset = (int32_t)submesh.BaseVertex;
 				arguments[slot].FirstInstance = type * c_PropsPerType;
-				m_PropDraws.push_back({ source->GetVertexBuffer(), source->GetIndexBuffer(), material, submesh.Transform,
+				m_PropDraws.push_back({ source->GetVertexBuffer(), source->GetIndexBuffer(), material, shadow, submesh.Transform,
 					glm::vec4(look ? look->GetAlbedoColor() : glm::vec3(0.8f), 1.0f), slot });
 			}
 			if (!parts)
@@ -296,6 +302,8 @@ namespace Lux {
 		cast.CameraRange = glm::vec4(0.0f); // the camera moving inside a tile changes nothing
 		cast.Trails = glm::vec4(0.0f);      // nor does time passing
 		m_ShadowKey = Hash::GenerateFNVHash(std::string_view((const char*)&cast, sizeof(cast)));
+		for (const Ref<StaticMesh>& mesh : field.Meshes)
+			m_ShadowKey = (m_ShadowKey ^ (mesh ? (uint64_t)mesh->Handle : 0)) * 0x100000001b3ull;
 		for (uint64_t part : { (uint64_t)(uint32_t)m_ShadowTile.x, (uint64_t)(uint32_t)m_ShadowTile.y, terrain->GetHeightRevision(), terrain->GetWeightRevision(), m_TrackRevision })
 			m_ShadowKey = (m_ShadowKey ^ part) * 0x100000001b3ull;
 
@@ -355,7 +363,23 @@ namespace Lux {
 					box.Min = glm::min(box.Min, point);
 					box.Max = glm::max(box.Max, point);
 				}
-				if (frustum.IsBoxVisible(box))
+				if (!frustum.IsBoxVisible(box))
+					return;
+				// Hidden when the ground covers every point across its top, 4 m apart.
+				const int32_t points = 2 * stride;
+				const float step = (tileSize + 2.0f * margin) / points;
+				bool seen = false;
+				for (int32_t j = 0; j <= points && !seen; j++)
+				{
+					for (int32_t i = 0; i <= points && !seen; i++)
+					{
+						const glm::vec2 at = min - margin + glm::vec2(i, j) * step;
+						float ground = high;
+						terrain->GetHeight(at.x, at.y, ground);
+						seen = !TerrainHides(*terrain, local, { at.x, ground + tallest, at.y });
+					}
+				}
+				if (seen)
 					tiles.push_back({ distance, glm::ivec4(cell, 0, stride) });
 			};
 		const glm::ivec2 first = glm::ivec2(glm::floor((glm::vec2(local.x, local.z) - reach) / (4.0f * TileSize)));
@@ -465,6 +489,23 @@ namespace Lux {
 			LUX_CORE_VERIFY(pass->Validate());
 			pass->Bake();
 			m_ShadowPasses[index] = pass;
+
+			spec.DebugName = "GrassPropShadow";
+			spec.Shader = Renderer::GetShaderLibrary()->Get("GrassPropShadow");
+			spec.Layout = {
+				{ ShaderDataType::Float3, "a_Position" },
+				{ ShaderDataType::Short4N, "a_QTangent" },
+				{ ShaderDataType::Float2, "a_TexCoord" }
+			};
+			passSpec.DebugName = "GrassPropShadowPass";
+			passSpec.Pipeline = Pipeline::Create(spec);
+			pass = RenderPass::Create(passSpec);
+			pass->SetInput("ShadowData", shadowData);
+			pass->SetInput("GrassPropInstances", m_Props);
+			pass->SetInput("r_LinearSampler", Renderer::GetClampSampler());
+			LUX_CORE_VERIFY(pass->Validate());
+			pass->Bake();
+			m_PropShadowPasses[index] = pass;
 		}
 	}
 
@@ -488,6 +529,35 @@ namespace Lux {
 				Renderer::RT_DrawIndexed(*commandBuffer, draw);
 			});
 		Renderer::EndRenderPass(commandBuffer);
+
+		if (m_PropDraws.empty())
+			return;
+		const Ref<RenderPass>& props = m_PropShadowPasses[cascade + (cache ? ShadowCascades : 0)];
+		Renderer::BeginRenderPass(commandBuffer, props, /*explicitClear=*/false);
+		SubmitProps(commandBuffer, props, (int32_t)cascade);
+		Renderer::EndRenderPass(commandBuffer);
+	}
+
+	void GrassRenderer::SubmitProps(const Ref<RenderCommandBuffer>& commandBuffer, const Ref<RenderPass>& pass, int32_t cascade)
+	{
+		Renderer::Submit([commandBuffer = commandBuffer, pass = pass, cascade, arguments = m_PropArguments, draws = m_PropDraws]() mutable
+			{
+				for (PropDraw& prop : draws)
+				{
+					struct { glm::mat4 Local; glm::vec4 Color; } constants{ prop.Local, cascade < 0 ? prop.Color : glm::vec4((float)cascade) };
+					Renderer::IndexedDraw draw;
+					draw.MaterialSet = Renderer::RT_GetMaterialDescriptorSet(pass->GetPipeline()->GetShader(),
+						(cascade < 0 ? prop.Material : prop.ShadowMaterial).Raw());
+					draw.Vertices = prop.Vertices.Raw();
+					draw.Indices = prop.Indices.Raw();
+					draw.Constants = &constants;
+					draw.ConstantsSize = sizeof(constants);
+					draw.IndirectArguments = arguments.Raw();
+					draw.IndirectOffset = prop.Argument * sizeof(DrawIndexedIndirectCommand);
+					draw.IndirectCount = 1;
+					Renderer::RT_DrawIndexed(*commandBuffer, draw);
+				}
+			});
 	}
 
 	void GrassRenderer::Draw(const Ref<RenderCommandBuffer>& commandBuffer)
@@ -510,23 +580,7 @@ namespace Lux {
 		if (m_PropDraws.empty())
 			return;
 		Renderer::BeginRenderPass(commandBuffer, m_PropPass);
-		Renderer::Submit([commandBuffer = commandBuffer, pass = m_PropPass, arguments = m_PropArguments, draws = m_PropDraws]() mutable
-			{
-				for (PropDraw& prop : draws)
-				{
-					struct { glm::mat4 Local; glm::vec4 Color; } constants{ prop.Local, prop.Color };
-					Renderer::IndexedDraw draw;
-					draw.MaterialSet = Renderer::RT_GetMaterialDescriptorSet(pass->GetPipeline()->GetShader(), prop.Material.Raw());
-					draw.Vertices = prop.Vertices.Raw();
-					draw.Indices = prop.Indices.Raw();
-					draw.Constants = &constants;
-					draw.ConstantsSize = sizeof(constants);
-					draw.IndirectArguments = arguments.Raw();
-					draw.IndirectOffset = prop.Argument * sizeof(DrawIndexedIndirectCommand);
-					draw.IndirectCount = 1;
-					Renderer::RT_DrawIndexed(*commandBuffer, draw);
-				}
-			});
+		SubmitProps(commandBuffer, m_PropPass, -1);
 		Renderer::EndRenderPass(commandBuffer);
 	}
 

@@ -48,7 +48,9 @@ file as you go; there is no undo for them. Lengths in metres, angles in radians,
 A `Mesh` is a static mesh or an imported model (its path under Assets), modelled upright with its foot at the
 origin. It is placed by compute wherever the layer is painted, out to 40 m, turned and sized at random, sways in
 the wind and lies down where something pushes. Its materials give it colour and albedo texture (with alpha cut-out);
-other material settings are not used. It casts no shadow. Up to 4 submeshes and 8192 instances a layer.
+other material settings are not used. Keep an imported model and its textures under the project's mesh source
+folder (`Meshes/Source`): textures elsewhere are loaded upside down for a model's UVs. Within about
+24 m it casts a shadow, at rest (the shadow does not sway). Up to 4 submeshes and 8192 instances a layer.
 
 ## How it works
 
@@ -90,7 +92,7 @@ Grass grows where its terrain layer is painted, so the terrain's **Paint** brush
 
 ## Not there yet
 
-Painted colour, vein and gloss textures (they are computed from the grass type), occlusion culling,
+Painted colour, vein and gloss textures (they are computed from the grass type), per-blade occlusion culling (only whole tiles behind a hill are skipped),
 Only the first terrain with Blade Grass on is drawn. Screen-space ambient occlusion and
 reflections use a depth pyramid without the blades.
 

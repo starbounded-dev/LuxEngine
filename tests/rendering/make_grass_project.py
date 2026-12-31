@@ -13,6 +13,7 @@ import math
 import re
 import shutil
 import struct
+import zlib
 
 from make_look_project import ROOT, SAMPLE, Scene, write_material
 
@@ -38,9 +39,46 @@ DRY_GRASS = """GrassType:
 """
 
 
+def png(size, pixel):
+    """A square RGBA PNG; `pixel(u, v)` gives the colour at a point of 0..1, u right and v down."""
+    rows = b"".join(b"\0" + bytes(c for x in range(size) for c in pixel((x + 0.5) / size, (y + 0.5) / size)) for y in range(size))
+    chunk = lambda tag, data: struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
+
+
+def noise(x, y):
+    return math.sin(x * 127.1 + y * 311.7) * 43758.5453 % 1.0
+
+
+def flower_pixel(u, v):
+    """Seen from above: rounded petals with veins around a grainy yellow heart."""
+    x, y = 2 * u - 1, 2 * v - 1
+    r, a = math.hypot(x, y), math.atan2(y, x)
+    if r < 0.24:
+        grain = 0.7 + 0.3 * noise(int(u * 48), int(v * 48))
+        return int(235 * grain), int(170 * grain), int(20 * grain), 255
+    petal = abs(math.cos(a * 6.5))
+    if r > 0.55 + 0.43 * petal ** 0.35 or petal < 0.22 * r:
+        return 235, 232, 220, 0
+    shade = 0.78 + 0.22 * min((r - 0.24) * 2.5, 1.0) - 0.07 * (math.cos(a * 39.0) > 0.6)
+    return int(238 * shade), int(234 * shade), int(222 * shade), 255
+
+
+def plume_pixel(u, v):
+    """A feather: fine strands leaving a midrib, ragged toward the edge and the tip."""
+    x, along = 2 * u - 1, 1 - v
+    strand = (along * 26 - abs(x) * 9 + noise(0, int(along * 26)) * 0.6) % 1.0
+    width = math.sin(math.pi * min(max(along, 0.02), 0.98)) ** 0.6 * (0.75 + 0.25 * noise(int(along * 40), x > 0))
+    if abs(x) > 0.05 and (abs(x) > width or strand > 0.62):
+        return 214, 196, 160, 0
+    shade = 0.75 + 0.25 * noise(int(u * 64), int(v * 64))
+    return int(226 * shade), int(208 * shade), int(170 * shade), 255
+
+
 def write_gltf(path, parts):
-    """A glTF of one mesh: `parts` are (colour, triangles), each triangle three (x, y, z) corners."""
-    data, views, accessors, primitives, materials = b"", [], [], [], []
+    """A glTF of one mesh: each part is (colour, texture or None, triangles, their corners' UVs)."""
+    data, views, accessors, primitives, materials, images = b"", [], [], [], [], []
 
     def add(values, components, kind, extra=None):
         nonlocal data
@@ -50,7 +88,7 @@ def write_gltf(path, parts):
         data += blob
         return len(accessors) - 1
 
-    for colour, triangles in parts:
+    for colour, texture, triangles, uvs in parts:
         points = [p for t in triangles for p in t]
         normals = []
         for a, b, c in triangles:
@@ -60,51 +98,85 @@ def write_gltf(path, parts):
             normals += [tuple(x / length for x in n)] * 3
         bounds = {"min": [min(p[i] for p in points) for i in range(3)], "max": [max(p[i] for p in points) for i in range(3)]}
         attributes = {"POSITION": add(points, 3, "VEC3", bounds), "NORMAL": add(normals, 3, "VEC3"),
-                      "TEXCOORD_0": add([(0.5, 0.5)] * len(points), 2, "VEC2")}
-        materials.append({"name": path.stem + str(len(materials)), "doubleSided": True,
-                          "pbrMetallicRoughness": {"baseColorFactor": [*colour, 1.0], "metallicFactor": 0, "roughnessFactor": 0.7}})
+                      "TEXCOORD_0": add([uv for t in uvs for uv in t], 2, "VEC2")}
+        look = {"baseColorFactor": [*colour, 1.0], "metallicFactor": 0, "roughnessFactor": 0.7}
+        material = {"name": path.stem + str(len(materials)), "doubleSided": True, "pbrMetallicRoughness": look}
+        if texture:
+            name = f"{path.stem}{len(materials)}.png"
+            (path.parent / name).write_bytes(texture)
+            look["baseColorTexture"] = {"index": len(images)}
+            images.append({"uri": name})
+            material["alphaMode"] = "MASK"
+        materials.append(material)
         primitives.append({"attributes": attributes, "material": len(materials) - 1})
     gltf = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}],
             "meshes": [{"primitives": primitives}], "materials": materials, "accessors": accessors, "bufferViews": views,
             "buffers": [{"byteLength": len(data), "uri": "data:application/octet-stream;base64," + base64.b64encode(data).decode()}]}
+    if images:
+        gltf["images"] = images
+        gltf["textures"] = [{"source": i} for i in range(len(images))]
     path.write_text(json.dumps(gltf), encoding="utf-8")
 
 
-def quad(a, b, c, d):
-    return [(a, b, c), (a, c, d)]
-
-
 def cards(low, high, bottom, middle, turns):
-    """Upright diamonds around the axis: a stem, or a plume."""
-    triangles = []
+    """Upright rectangles crossed around the axis, the texture's foot at `low`: (triangles, uvs)."""
+    triangles, uvs = [], []
     for turn in range(turns):
         x, z = math.cos(math.pi * turn / turns), math.sin(math.pi * turn / turns)
-        half = low + 0.4 * (high - low)
-        triangles += quad((0, low, 0), (x * middle, half, z * middle), (bottom * x, high, bottom * z), (-x * middle, half, -z * middle))
-    return triangles
+        a, b = (-x * bottom, low, -z * bottom), (x * bottom, low, z * bottom)
+        c, d = (x * middle, high, z * middle), (-x * middle, high, -z * middle)
+        triangles += [(a, b, c), (a, c, d)]
+        uvs += [((0, 1), (1, 1), (1, 0)), ((0, 1), (1, 0), (0, 0))]
+    return triangles, uvs
+
+
+def bloom(centre, radius, tilt):
+    """A shallow cup of the flower's texture: (triangles, uvs)."""
+    cx, cy, cz = centre
+    triangles, uvs = [], []
+    for step in range(8):
+        corners, uv = [(cx, cy - 0.3 * tilt * radius, cz)], [(0.5, 0.5)]
+        for edge in (step + 1, step):
+            a = 2 * math.pi * edge / 8
+            k = radius / math.cos(math.pi / 8)
+            corners.append((cx + k * math.cos(a), cy + tilt * radius * (0.4 + 0.25 * math.cos(a)), cz + k * math.sin(a)))
+            uv.append((0.5 + 0.5 / math.cos(math.pi / 8) * math.cos(a), 0.5 + 0.5 / math.cos(math.pi / 8) * math.sin(a)))
+        triangles.append(tuple(corners))
+        uvs.append(tuple(uv))
+    return triangles, uvs
 
 
 def write_meshes(folder):
-    """A meadow flower and a pampas tuft, written here so that nothing is downloaded."""
-    petals = []
-    for petal in range(7):
-        a, b = 2 * math.pi * petal / 7, 2 * math.pi * (petal + 0.7) / 7
-        petals.append(((0, 0.44, 0), (0.07 * math.cos(b), 0.46, 0.07 * math.sin(b)), (0.07 * math.cos(a), 0.46, 0.07 * math.sin(a))))
-    write_gltf(folder / "Flower.gltf", [((0.03, 0.09, 0.01), cards(0.0, 0.44, 0.004, 0.008, 2)), ((0.85, 0.82, 0.7), petals)])
-    stems, plumes = [], []
+    """A clump of meadow flowers and a pampas tuft, shapes and textures written here so that nothing is downloaded."""
+    stems, heads = ([], []), ([], [])
+    for x, z, high, radius in ((0.0, 0.0, 0.46, 0.05), (0.09, 0.04, 0.38, 0.04), (-0.05, 0.08, 0.31, 0.035)):
+        triangles, uvs = cards(0.0, high, 0.005, 0.003, 2)
+        stems[0].extend([tuple((p[0] + x * p[1] / high, p[1], p[2] + z * p[1] / high) for p in t) for t in triangles])
+        stems[1].extend(uvs)
+        triangles, uvs = bloom((x, high, z), radius, 0.5)
+        heads[0].extend(triangles)
+        heads[1].extend(uvs)
+    write_gltf(folder / "Flower.gltf", [((0.03, 0.09, 0.01), None, *stems), ((1.0, 1.0, 1.0), png(128, flower_pixel), *heads)])
+    stems, plumes = ([], []), ([], [])
     for stem in range(5):
         angle, lean = 2 * math.pi * stem / 5, 0.12 + 0.05 * (stem % 2)
-        top = 1.25 + 0.12 * stem % 0.4
+        top = 1.2 + 0.09 * stem
         move = lambda p: (p[0] + lean * math.cos(angle) * p[1], p[1], p[2] + lean * math.sin(angle) * p[1])
-        stems += [tuple(map(move, t)) for t in cards(0.0, top, 0.004, 0.012, 2)]
-        plumes += [tuple(map(move, t)) for t in cards(top - 0.08, top + 0.34, 0.01, 0.065, 3)]
-    write_gltf(folder / "Pampas.gltf", [((0.2, 0.17, 0.06), stems), ((0.72, 0.62, 0.45), plumes)])
+        for target, (triangles, uvs) in ((stems, cards(0.0, top, 0.008, 0.004, 2)), (plumes, cards(top - 0.1, top + 0.36, 0.075, 0.06, 3))):
+            target[0].extend([tuple(map(move, t)) for t in triangles])
+            target[1].extend(uvs)
+    write_gltf(folder / "Pampas.gltf", [((0.2, 0.17, 0.06), None, *stems), ((1.0, 1.0, 1.0), png(128, plume_pixel), *plumes)])
 
 
 def write_terrain(path):
     data = struct.pack("<IIIff", 0x5252544C, 1, RESOLUTION, SIZE, MAX_HEIGHT)
-    for _ in range(4):
-        data += 2 * struct.pack("<I1s", 1, b"0") + struct.pack("<fffff", 0.36, 0.29, 0.19, 0.95, 4.0)
+    # ambientCG ground (Editor/Samples/GrassGround/CREDITS.md): meadow soil, the path's dirt, soil again.
+    def ref(name):
+        text = f"Terrain/Ground/{name}".encode() if name else b"0"
+        return struct.pack("<I", len(text)) + text
+    soil = ("meadow_soil.jpg", None)
+    for albedo, normal in (soil, ("path_dirt.jpg", "path_dirt_normal.jpg"), soil, soil):
+        data += ref(albedo) + ref(normal) + struct.pack("<fffff", *((1.0, 1.0, 1.0) if normal else (0.62, 0.56, 0.45)), 0.95, 2.5)
     spacing = SIZE / (RESOLUTION - 1)
     heights, weights = [], []
     for j in range(RESOLUTION):
@@ -186,6 +258,7 @@ def main():
     project = re.sub(r"(?m)^  ScriptModulePath: .*\n", "", project)
     project = re.sub(r"(DOF:\n\s+Enabled: )true", r"\1false", project)
     (output / "LuxGrass.luxproj").write_text(project, encoding="utf-8", newline="\n")
+    shutil.copytree(ROOT / "Editor/Samples/GrassGround", assets / "Terrain/Ground", dirs_exist_ok=True)
     write_terrain(assets / "Terrain/Field.lterrain")
     shutil.copytree(SAMPLE / "Assets/Meshes/Source/Default", assets / "Meshes/Source/Default", dirs_exist_ok=True)
     (assets / "Materials").mkdir(exist_ok=True)
@@ -194,10 +267,18 @@ def main():
     (assets / "Grass/Dry.lgrass").write_text(DRY_GRASS, encoding="utf-8", newline="\n")
     (assets / "Meshes").mkdir(exist_ok=True)
     write_meshes(assets / "Meshes")
-    (assets / "Grass/Flowers.lgrass").write_text("GrassType:\n  Height: 0.35\n  MeshDensity: 2.5\n  Mesh: Meshes/Flower.gltf\n",
+    # Scanned CC0 flowers (Editor/Samples/GrassPlants/CREDITS.md).
+    shutil.copytree(ROOT / "Editor/Samples/GrassPlants", assets / "Meshes/Source/Plants", dirs_exist_ok=True)
+    (assets / "Grass/Flowers.lgrass").write_text("GrassType:\n  Height: 0.35\n  MeshDensity: 1.5\n  Mesh: Meshes/Source/Plants/Wildflowers.gltf\n",
                                                   encoding="utf-8", newline="\n")
     (assets / "Grass/Pampas.lgrass").write_text(DRY_GRASS + "  MeshDensity: 0.35\n  Mesh: Meshes/Pampas.gltf\n",
                                                  encoding="utf-8", newline="\n")
+    # The flower clump alone and large, through the engine's ordinary mesh path.
+    write_scene(scenes, "Grass_Plant", 1.4, -0.6, grass=False, extra=lambda scene: scene.add(
+        "Plant", (4.0, height(4.0, 10.6) + 0.1, 10.6), scale=(3.0, 3.0, 3.0), body="""    StaticMeshComponent:
+      AssetID: Meshes/Source/Plants/Wildflowers.gltf
+      Visible: true
+"""))
     write_scene(scenes, "Grass_Flowers", 1.4, -0.2, types=("Flowers", "Pampas"))
     write_scene(scenes, "Grass_Close", 1.4, -0.3)
     write_scene(scenes, "Grass_Low", 0.7, -0.08)

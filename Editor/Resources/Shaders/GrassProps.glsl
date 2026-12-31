@@ -51,7 +51,8 @@ void main()
 		return;
 	vec4 clip = u_Camera.ViewProjectionMatrix * vec4(position, 1.0);
 	float reach = 2.0 * max(abs(u_Camera.ProjectionMatrix[0][0]), abs(u_Camera.ProjectionMatrix[1][1]));
-	if (clip.w < -2.0 || abs(clip.x) > clip.w + reach || abs(clip.y) > clip.w + reach)
+	// Near ones are kept whatever the view: they cast shadows into it.
+	if (distanceToCamera > 24.0 && (clip.w < -2.0 || abs(clip.x) > clip.w + reach || abs(clip.y) > clip.w + reach))
 		return;
 
 	uint first = kind * 4u * 5u + 1u;
