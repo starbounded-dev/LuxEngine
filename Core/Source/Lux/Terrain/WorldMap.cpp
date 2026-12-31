@@ -129,6 +129,61 @@ namespace Lux {
 			}
 		}
 
+		// A shallow shelf under each drawn lake's edge and a low beach around it, so shores are not sheer.
+		void ShapeShores(WorldMap& map)
+		{
+			const uint32_t n = map.Resolution;
+			// No deeper than the shelf reaches at its far end, so the bed has no drop-off there.
+			for (size_t i = 0; i < map.Heights.size(); i++)
+				if (map.LakeOf[i])
+					map.Heights[i] = std::max(map.Heights[i], map.Water[i] - 60.0f);
+			for (const bool inwards : { true, false })
+			{
+				std::vector<uint8_t> from = map.LakeOf, next = from; // nonzero: lake, or already shaped
+				for (int ring = 1; ring <= (inwards ? 13 : 4); ring++)
+				{
+					for (uint32_t z = 1; z + 1 < n; z++)
+					{
+						for (uint32_t x = 1; x + 1 < n; x++)
+						{
+							const uint32_t i = z * n + x;
+							if ((map.LakeOf[i] != 0) != inwards || (inwards ? next[i] == 0 : next[i] != 0))
+								continue;
+							for (const uint32_t to : { i - 1, i + 1, i - n, i + n })
+							{
+								// Inwards: next to the shore. Outwards: next to water, whose level it takes.
+								if (inwards ? from[to] == 0 : from[to] != 0)
+								{
+									const float level = inwards ? map.Water[i] : map.Water[to];
+									if (inwards)
+									{
+										map.Heights[i] = std::max(map.Heights[i], level - 0.4f - 0.35f * float(ring * ring));
+										next[i] = 0;
+									}
+									else
+									{
+										// A mountainside that drops into the lake stays a mountainside.
+										if (map.Heights[i] < level + 14.0f)
+											map.Heights[i] = std::min(map.Heights[i], level + 0.3f + 0.6f * float(ring * ring));
+										map.Water[i] = level; // carried outwards, then dried below
+										next[i] = from[to];
+									}
+									break;
+								}
+							}
+						}
+					}
+					from = next;
+				}
+				if (!inwards)
+				{
+					for (size_t i = 0; i < next.size(); i++)
+						if (next[i] && !map.LakeOf[i])
+							map.Water[i] = map.Heights[i];
+				}
+			}
+		}
+
 		void FindLakes(WorldMap& map, float spacing)
 		{
 			const uint32_t n = map.Resolution;
@@ -182,6 +237,7 @@ namespace Lux {
 				if (label[i] && !kept[label[i]])
 					map.Heights[i] = map.Water[i];
 			}
+			ShapeShores(map);
 		}
 
 		void Drain(WorldMap& map, const std::vector<uint32_t>& receiver, const std::vector<uint32_t>& order)
@@ -272,7 +328,7 @@ namespace Lux {
 			}
 
 			// The bed under each piece, and banks that hold the water.
-			const float half = WorldRiver::Width * 0.5f, reach = half + 22.0f;
+			const float half = WorldRiver::Width * 0.5f, reach = half + 110.0f;
 			std::vector<std::pair<float, float>> nearest(map.Heights.size(), { reach, 0.0f }); // distance, surface
 			for (const WorldRiver& river : map.Rivers)
 			{
@@ -310,7 +366,14 @@ namespace Lux {
 				}
 				else if (!wet((uint32_t)i))
 				{
-					map.Heights[i] = std::clamp(map.Heights[i], level + 0.4f, level + 1.0f + (distance - half) * 0.8f);
+					// A flood plain of changing width, then valley sides that steepen as they climb.
+					const float x = float(i % n) * spacing, z = float(i / n) * spacing;
+					const float plain = 14.0f + 10.0f * std::sin(x / 47.0f + std::sin(z / 31.0f) * 2.0f);
+					const float past = std::max(distance - half - plain, 0.0f);
+					// Fading out, so a high hillside at the end of the reach is not cut into a wall.
+					const float shaped = std::clamp(map.Heights[i], level + 0.4f, level + 1.0f + (distance - half) * 0.05f + 0.009f * past * past);
+					const float fade = std::clamp((distance - reach * 0.6f) / (reach * 0.4f), 0.0f, 1.0f);
+					map.Heights[i] = std::max(shaped + (map.Heights[i] - shaped) * fade * fade, level + 0.4f);
 					map.Water[i] = map.Heights[i];
 				}
 			}
@@ -364,7 +427,8 @@ namespace Lux {
 				// The great peaks stay inside the world: one cut off by its edge looks like a sheer wall.
 				const float inland = SmoothStep(0.0f, 0.18f, std::min({ x, z, n - 1 - x, n - 1 - z }) / float(n - 1));
 				massif[(size_t)z * n + x] = mountains * peak * peak * peak * inland;
-				map.Heights[(size_t)z * n + x] = 300.0f + land.GetNoise(px, pz) * 260.0f + hills.GetNoise(px, pz) * (30.0f + 120.0f * mountains);
+				map.Heights[(size_t)z * n + x] = 300.0f + land.GetNoise(px, pz) * 260.0f + hills.GetNoise(px, pz) * (65.0f + 100.0f * mountains)
+					+ mountains * peak * peak * inland * 380.0f; // foothills, so peaks do not stand alone on a plain
 			}
 		}
 		// Every world gets one summit of real mountain size; the seed picks how high, 2800 to 4200 m.
