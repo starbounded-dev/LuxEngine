@@ -54,8 +54,19 @@ The last two touch the shadow cache that the grass shadows also use.
 ## Age and dead wood
 
 `GetTreeParameters(species, age, condition)` changes the preset before the tree is grown, so each combination is its
-own mesh. Dead and fallen trees have no leaves and do not sway. In a wood, give each entity its own rotation, and
-use several seeds per species: trees of one seed share a mesh, so every seed costs memory.
+own mesh. Dead and fallen trees have no leaves and do not sway.
+
+## No two alike
+
+`TreeComponent::Seed` 0, the default, gives each entity its own seed from its UUID, so placing, duplicating or
+spawning a tree always makes a new individual that keeps its shape across saves. `VaryTreeParameters` draws height,
+girth, crown base and width, branch counts, lengths and angles, lean and leafage from the seed, one of six leaf tints
+goes with it, and an automatic tree also gets its own turn and a slightly different size. A non-zero seed pins one
+shape, for an artist who wants that tree again.
+
+A tree of its own costs 8 to 23 MB of geometry (held on the CPU and the GPU). `TreeMeshes` grows missing ones in
+parallel and keeps different shapes up to 768 MB, about 100 trees; past that a tree borrows a shape of its kind
+(species, age, condition), still with its own turn and size, and the log says so. Shapes unused for a while are freed.
 
 ## Testing
 

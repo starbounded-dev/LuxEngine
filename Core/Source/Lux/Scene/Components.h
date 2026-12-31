@@ -1199,11 +1199,11 @@ namespace Lux {
 		bool LeavesTracks = false;
 	};
 
-	// A tree grown from a seed (Tree/TreeGenerator.h): the same species and seed give the same tree.
+	// A tree grown from a seed (Tree/TreeGenerator.h). A fixed seed gives the same tree again; 0 gives each entity its own.
 	struct TreeComponent
 	{
 		TreeSpecies Species = TreeSpecies::QuakingAspen;
-		uint32_t Seed = 1;
+		uint32_t Seed = 0;             // 0: this entity's own, so no two trees are alike
 		float Quality = 1.0f;          // below 1: fewer, larger leaves
 		float Age = 0.5f;              // 0 sapling, 0.5 grown, 1 old
 		TreeCondition Condition = TreeCondition::Living;

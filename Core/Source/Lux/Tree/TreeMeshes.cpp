@@ -5,6 +5,7 @@
 #include "TreeMeshes.h"
 
 #include "Lux/Asset/AssetManager.h"
+#include "Lux/Core/JobSystem.h"
 #include "Lux/Renderer/MaterialAsset.h"
 #include "Lux/Renderer/Mesh.h"
 #include "Lux/Renderer/Texture.h"
@@ -12,6 +13,7 @@
 #include <stb_image.h>
 
 #include <unordered_map>
+#include <unordered_set>
 
 namespace Lux {
 
@@ -406,10 +408,14 @@ namespace Lux {
 			return material->Handle;
 		}
 
-		AssetHandle LeafMaterial(TreeSpecies look)
+		// No two trees quite the same green.
+		const glm::vec3 LeafTints[] = { { 1.0f, 1.0f, 1.0f }, { 1.16f, 1.07f, 0.8f }, { 0.82f, 0.9f, 0.88f }, { 1.02f, 0.9f, 0.82f }, { 0.9f, 1.05f, 0.9f }, { 1.1f, 1.12f, 1.0f } };
+		constexpr size_t TintCount = std::size(LeafTints);
+
+		AssetHandle LeafMaterial(TreeSpecies look, size_t tint, AssetHandle& picture)
 		{
 			auto material = Ref<MaterialAsset>::Create(false);
-			material->SetAlbedoColor(glm::vec3(1.0f));
+			material->SetAlbedoColor(LeafTints[tint]);
 			material->SetRoughness(0.75f);
 			material->SetMetalness(0.0f);
 			MaterialSurfaceParameters surface = material->GetSurfaceParameters();
@@ -419,9 +425,11 @@ namespace Lux {
 			// Leaves let light through. Each has a face for each side rather than TwoSided, which would turn
 			// the crown's soft normal down on the far side and black it out.
 			surface.DiffuseTransmission = 0.25f;
-			surface.DiffuseTransmissionColor = Foliages[(size_t)look].Young * 1.3f;
+			surface.DiffuseTransmissionColor = Foliages[(size_t)look].Young * LeafTints[tint] * 1.3f;
 			material->SetSurfaceParameters(surface);
-			material->SetAlbedoMap(MakeTexture(PaintSprig(look), "Tree leaf", TextureWrap::Clamp, false, true));
+			if (!picture || !AssetManager::IsAssetHandleValid(picture))
+				picture = MakeTexture(PaintSprig(look), "Tree leaf", TextureWrap::Clamp, false, true);
+			material->SetAlbedoMap(picture);
 			AssetManager::AddMemoryOnlyAsset(material);
 			return material->Handle;
 		}
@@ -435,41 +443,40 @@ namespace Lux {
 		struct Built
 		{
 			AssetHandle Mesh = 0, Source = 0;
+			size_t Bytes = 0;
+			uint64_t Kind = 0, LastUsed = 0;
 		};
 
+		// Grown geometry, held once on the CPU and once on the GPU.
+		constexpr size_t MemoryBudget = 768ull << 20;
+
 		std::unordered_map<uint64_t, Built> s_Meshes;
-		std::array<AssetHandle, (size_t)TreeSpecies::Count> s_Bark{}, s_DeadBark{}, s_Leaf{};
+		size_t s_Bytes = 0;
+		uint64_t s_Calls = 0;
+		bool s_ToldBudget = false;
+		std::array<AssetHandle, (size_t)TreeSpecies::Count> s_Bark{}, s_DeadBark{};
+		std::array<std::array<AssetHandle, TintCount>, (size_t)TreeSpecies::Count> s_Leaf{};
+		std::array<AssetHandle, (size_t)TreeSpecies::Count> s_LeafPicture{};
 
-		Built Build(const TreeMeshDesc& desc)
+		struct Geometry
 		{
-			const size_t look = std::min((size_t)desc.Look, (size_t)TreeSpecies::Count - 1);
-			AssetHandle materials[2] = { desc.BarkMaterial, desc.LeafMaterial };
-			const bool leafless = desc.Parameters.Leaves <= 0.0f;
-			if (!materials[0] || !AssetManager::IsAssetHandleValid(materials[0]))
-			{
-				AssetHandle& bark = (leafless ? s_DeadBark : s_Bark)[look];
-				if (!bark || !AssetManager::IsAssetHandleValid(bark))
-					bark = BarkMaterial((TreeSpecies)look, leafless);
-				materials[0] = bark;
-			}
-			if (!materials[1] || !AssetManager::IsAssetHandleValid(materials[1]))
-			{
-				if (!s_Leaf[look] || !AssetManager::IsAssetHandleValid(s_Leaf[look]))
-					s_Leaf[look] = LeafMaterial((TreeSpecies)look);
-				materials[1] = s_Leaf[look];
-			}
+			std::vector<Vertex> Vertices;
+			std::vector<Index> Indices;
+			std::vector<std::vector<SubmeshLOD>> Lods;
+		};
 
+		// The costly part, free of assets so that any thread can run it.
+		Geometry Grow(const TreeMeshDesc& desc, bool ownLeaves)
+		{
 			// Only the engine's leaf picture is an atlas of sprigs: an artist's own fills each card.
 			TreeParameters parameters = desc.Parameters;
-			if (materials[1] == desc.LeafMaterial)
+			if (ownLeaves)
 				parameters.LeafAtlas = 1;
 
-			std::vector<Vertex> vertices;
-			std::vector<Index> indices;
 			// A dead tree is bark alone: no empty leaf submesh.
-			const uint32_t partCount = leafless ? 1 : 2;
-			std::vector<Submesh> submeshes(partCount);
-			std::vector<std::vector<SubmeshLOD>> lods(partCount);
+			const uint32_t partCount = parameters.Leaves <= 0.0f ? 1 : 2;
+			Geometry out;
+			out.Lods.resize(partCount);
 			for (const Detail& detail : Levels)
 			{
 				TreeBuildSettings settings;
@@ -482,18 +489,45 @@ namespace Lux {
 				for (uint32_t part = 0; part < partCount; part++)
 				{
 					SubmeshLOD lod;
-					lod.BaseVertex = (uint32_t)vertices.size();
-					lod.BaseIndex = (uint32_t)indices.size() * 3u;
+					lod.BaseVertex = (uint32_t)out.Vertices.size();
+					lod.BaseIndex = (uint32_t)out.Indices.size() * 3u;
 					lod.VertexCount = (uint32_t)parts[part]->Vertices.size();
 					lod.IndexCount = (uint32_t)parts[part]->Indices.size();
 					lod.DistanceMultiplier = detail.Radii;
-					lods[part].push_back(lod);
+					out.Lods[part].push_back(lod);
 					for (const TreeVertex& v : parts[part]->Vertices)
-						vertices.push_back({ v.Position, v.Normal, v.Tangent, glm::cross(v.Normal, v.Tangent), v.Texcoord });
+						out.Vertices.push_back({ v.Position, v.Normal, v.Tangent, glm::cross(v.Normal, v.Tangent), v.Texcoord });
 					for (size_t i = 0; i + 2 < parts[part]->Indices.size(); i += 3)
-						indices.push_back({ parts[part]->Indices[i], parts[part]->Indices[i + 1], parts[part]->Indices[i + 2] });
+						out.Indices.push_back({ parts[part]->Indices[i], parts[part]->Indices[i + 1], parts[part]->Indices[i + 2] });
 				}
 			}
+			return out;
+		}
+
+		Built Assemble(const TreeMeshDesc& desc, const Geometry& geometry)
+		{
+			const size_t look = std::min((size_t)desc.Look, (size_t)TreeSpecies::Count - 1);
+			AssetHandle materials[2] = { desc.BarkMaterial, desc.LeafMaterial };
+			const bool leafless = desc.Parameters.Leaves <= 0.0f;
+			if (!materials[0] || !AssetManager::IsAssetHandleValid(materials[0]))
+			{
+				AssetHandle& bark = (leafless ? s_DeadBark : s_Bark)[look];
+				if (!bark || !AssetManager::IsAssetHandleValid(bark))
+					bark = BarkMaterial((TreeSpecies)look, leafless);
+				materials[0] = bark;
+			}
+			if (!leafless && (!materials[1] || !AssetManager::IsAssetHandleValid(materials[1])))
+			{
+				const size_t tint = (desc.Seed * 2654435761u >> 16) % TintCount;
+				AssetHandle& leaf = s_Leaf[look][tint];
+				if (!leaf || !AssetManager::IsAssetHandleValid(leaf))
+					leaf = LeafMaterial((TreeSpecies)look, tint, s_LeafPicture[look]);
+				materials[1] = leaf;
+			}
+
+			const auto& [vertices, indices, lods] = geometry;
+			const uint32_t partCount = (uint32_t)lods.size();
+			std::vector<Submesh> submeshes(partCount);
 
 			for (uint32_t part = 0; part < partCount; part++)
 			{
@@ -520,27 +554,121 @@ namespace Lux {
 			AssetManager::AddMemoryOnlyAsset(source);
 			auto mesh = Ref<StaticMesh>::Create(source->Handle, false);
 			AssetManager::AddMemoryOnlyAsset(mesh);
-			return { mesh->Handle, source->Handle };
+			const size_t bytes = vertices.size() * sizeof(Vertex) + indices.size() * sizeof(Index);
+			return { mesh->Handle, source->Handle, bytes };
 		}
 
 	}
 
-	AssetHandle TreeMeshes::Get(const TreeMeshDesc& desc)
+	std::vector<AssetHandle> TreeMeshes::Get(const std::vector<TreeMeshDesc>& descs)
 	{
-		const uint64_t key = desc.Hash();
-		if (auto found = s_Meshes.find(key); found != s_Meshes.end() && AssetManager::IsAssetHandleValid(found->second.Mesh))
-			return found->second.Mesh;
-		const Built built = Build(desc);
-		s_Meshes[key] = built;
-		return built.Mesh;
+		s_Calls++;
+		std::vector<AssetHandle> handles(descs.size(), 0);
+		std::vector<uint64_t> keys(descs.size()), kinds(descs.size());
+		std::vector<size_t> missing;
+		std::unordered_set<uint64_t> queued;
+		for (size_t i = 0; i < descs.size(); i++)
+		{
+			const TreeMeshDesc& desc = descs[i];
+			keys[i] = desc.Hash();
+			kinds[i] = (((uint64_t)desc.Look << 8 | (uint64_t)(desc.Age * 4.0f) << 1 | (desc.Parameters.Fallen ? 1u : 0u)) << 1 | (desc.Parameters.Leaves <= 0.0f ? 1u : 0u)) ^ (uint64_t)desc.BarkMaterial ^ ((uint64_t)desc.LeafMaterial << 1);
+			if (auto found = s_Meshes.find(keys[i]); found != s_Meshes.end() && AssetManager::IsAssetHandleValid(found->second.Mesh))
+			{
+				found->second.LastUsed = s_Calls;
+				handles[i] = found->second.Mesh;
+			}
+			else if (queued.insert(keys[i]).second)
+				missing.push_back(i);
+		}
+
+		if (std::find(handles.begin(), handles.end(), AssetHandle(0)) == handles.end())
+			return handles;
+
+		// Shapes nothing has asked for lately (deleted trees, a dragged slider) make room for new ones.
+		if (s_Bytes > MemoryBudget / 2)
+		{
+			std::erase_if(s_Meshes, [](const auto& entry)
+			{
+				const Built& built = entry.second;
+				if (built.LastUsed + 120 > s_Calls)
+					return false;
+				AssetManager::RemoveAsset(built.Mesh);
+				AssetManager::RemoveAsset(built.Source);
+				s_Bytes -= built.Bytes;
+				return true;
+			});
+		}
+
+		constexpr size_t Batch = 32; // the most the budget can be passed by
+		for (size_t first = 0; first < missing.size() && s_Bytes < MemoryBudget; first += Batch)
+		{
+			const size_t count = std::min(Batch, missing.size() - first);
+			std::vector<Geometry> grown(count);
+			std::vector<uint8_t> ownLeaves(count);
+			for (size_t n = 0; n < count; n++)
+				ownLeaves[n] = descs[missing[first + n]].LeafMaterial && AssetManager::IsAssetHandleValid(descs[missing[first + n]].LeafMaterial);
+			JobSystem::ParallelFor(count, [&](size_t n) { grown[n] = Grow(descs[missing[first + n]], ownLeaves[n]); });
+			for (size_t n = 0; n < count; n++)
+			{
+				const size_t i = missing[first + n];
+				Built built = Assemble(descs[i], grown[n]);
+				built.Kind = kinds[i];
+				built.LastUsed = s_Calls;
+				s_Bytes += built.Bytes;
+				s_Meshes[keys[i]] = built;
+			}
+		}
+
+		std::unordered_map<uint64_t, std::vector<AssetHandle>> standIns;
+		for (size_t i = 0; i < descs.size(); i++)
+		{
+			if (handles[i])
+				continue;
+			if (auto found = s_Meshes.find(keys[i]); found != s_Meshes.end())
+			{
+				handles[i] = found->second.Mesh;
+				continue;
+			}
+			if (standIns.empty())
+			{
+				for (const auto& [key, built] : s_Meshes)
+					standIns[built.Kind].push_back(built.Mesh);
+				for (auto& [kind, meshes] : standIns)
+					std::sort(meshes.begin(), meshes.end(), [](AssetHandle a, AssetHandle b) { return (uint64_t)a < (uint64_t)b; });
+			}
+			if (const auto& same = standIns[kinds[i]]; !same.empty())
+			{
+				handles[i] = same[descs[i].Seed % same.size()];
+				if (!s_ToldBudget)
+				{
+					LUX_CORE_WARN_TAG("Tree", "Tree shapes fill their {} MB: {} different ones are kept, further trees borrow one of their kind.", MemoryBudget >> 20, s_Meshes.size());
+					s_ToldBudget = true;
+				}
+			}
+			else
+			{
+				// The first of its kind is always grown.
+				Built built = Assemble(descs[i], Grow(descs[i], descs[i].LeafMaterial && AssetManager::IsAssetHandleValid(descs[i].LeafMaterial)));
+				built.Kind = kinds[i];
+				built.LastUsed = s_Calls;
+				s_Bytes += built.Bytes;
+				s_Meshes[keys[i]] = built;
+				handles[i] = built.Mesh;
+				standIns[kinds[i]].push_back(built.Mesh);
+			}
+		}
+		return handles;
 	}
 
 	void TreeMeshes::Clear()
 	{
 		s_Meshes.clear();
+		s_Bytes = 0;
+		s_ToldBudget = false;
 		s_Bark = {};
 		s_DeadBark = {};
 		s_Leaf = {};
+		s_LeafPicture = {};
 	}
 
 }

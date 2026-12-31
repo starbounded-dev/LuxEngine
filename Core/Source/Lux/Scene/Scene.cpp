@@ -3795,14 +3795,31 @@ namespace Lux {
 		syncItems.clear();
 		skinPalettes.clear();
 
-		// Trees are static meshes grown on demand.
+		// Trees are static meshes grown on demand, all asked for at once so that they grow in parallel.
+		std::vector<entt::entity> trees;
+		std::vector<TreeMeshDesc> treeDescs;
 		for (auto e : m_Registry.view<const TransformComponent, const TreeComponent, const IDComponent>(entt::exclude<StaticMeshComponent>))
 		{
 			const auto& tree = m_Registry.get<TreeComponent>(e);
-			const TreeMeshDesc desc{ GetTreeParameters(tree.Species, tree.Age, tree.Condition), tree.Species, tree.Seed, tree.Quality, tree.BarkMaterial, tree.LeafMaterial };
+			const uint64_t id = m_Registry.get<IDComponent>(e).ID;
+			const uint32_t seed = tree.Seed ? tree.Seed : std::max((uint32_t)(id ^ id >> 32), 1u);
+			trees.push_back(e);
+			treeDescs.push_back({ VaryTreeParameters(GetTreeParameters(tree.Species, tree.Age, tree.Condition), seed), tree.Species, seed, tree.Quality, tree.Age, tree.BarkMaterial, tree.LeafMaterial });
+		}
+		const std::vector<AssetHandle> treeMeshes = trees.empty() ? std::vector<AssetHandle>{} : TreeMeshes::Get(treeDescs);
+		for (size_t i = 0; i < trees.size(); i++)
+		{
+			const entt::entity e = trees[i];
+			const auto& tree = m_Registry.get<TreeComponent>(e);
 			StaticMeshSyncInputs inputs;
-			inputs.StaticMeshHandle = TreeMeshes::Get(desc);
+			inputs.StaticMeshHandle = treeMeshes[i];
 			inputs.WorldTransform = GetWorldSpaceTransformMatrix(Entity{ e, const_cast<Scene*>(this) });
+			// An automatic tree also stands its own way and size, so two that must share a shape still differ.
+			if (!tree.Seed)
+			{
+				const float turn = float(treeDescs[i].Seed % 3600u) * 0.1f, wide = 0.9f + float(treeDescs[i].Seed / 7u % 201u) * 0.001f, tall = 0.9f + float(treeDescs[i].Seed / 1409u % 201u) * 0.001f;
+				inputs.WorldTransform = inputs.WorldTransform * glm::rotate(glm::mat4(1.0f), glm::radians(turn), glm::vec3(0.0f, 1.0f, 0.0f)) * glm::scale(glm::mat4(1.0f), glm::vec3(wide, tall, wide));
+			}
 			inputs.Visible = tree.Visible && !IsInactive(e);
 			inputs.Selected = isSelected ? isSelected(Entity{ e, const_cast<Scene*>(this) }) : false;
 			inputs.Sways = tree.Condition == TreeCondition::Living; // dead wood is stiff

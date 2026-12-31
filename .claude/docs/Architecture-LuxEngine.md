@@ -3163,8 +3163,10 @@ A mesh that ever sways must move identically in the depth prepass, G-buffer and 
 
 `Tree/TreeGenerator` grows a tree from `TreeParameters` and a seed (Weber and Penn); every stem is seeded by its
 path, so quality settings never change its shape. `Tree/TreeMeshes::Get` turns it into a memory `StaticMesh`
-(bark and leaf submeshes, four authored levels) cached by the whole description, and `Scene::SyncRenderScene`
-submits each `TreeComponent` with it. Textures come from `Editor/Resources/Trees`. See `docs/Editor/Trees.md`.
+(bark and leaf submeshes, four authored levels) cached by the whole description. `Scene::SyncRenderScene` asks for
+all trees in one call, so missing ones grow in parallel on the `JobSystem`; a `TreeComponent::Seed` of 0 becomes the
+entity's own (from its UUID) and `VaryTreeParameters` makes an individual of it. Distinct shapes are kept within a
+memory budget, past which trees borrow one of their kind. Textures come from `Editor/Resources/Trees`. See `docs/Editor/Trees.md`.
 
 ## Part 3: Cross-Cutting Concerns
 

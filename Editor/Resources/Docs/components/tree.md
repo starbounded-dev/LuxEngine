@@ -1,15 +1,14 @@
 # Tree
 
 Add a **Tree** component to an entity to grow a tree on it. The tree is built from a few geometric rules and a
-seed, so no model is needed: the same species and seed always give the same tree, and every seed is a different
-one. The entity's position, rotation and scale place it.
+seed, so no model is needed. Every tree you add is its own: no two have the same height, branches or leaves. The entity's position, rotation and scale place it.
 
 ## Settings
 
 | Setting | What it does |
 |---|---|
 | Species | Quaking Aspen, Black Tupelo, Weeping Willow, California Oak or Spruce |
-| Seed | Which tree of the species |
+| Seed | 0: this entity's own tree. Another number: that shape again wherever you use it |
 | Age | 0 a sapling, 0.5 grown, 1 old: taller, thicker and more crooked |
 | Condition | Living, Dead (bare standing wood) or Fallen (a log on the ground) |
 | Quality | Below 1, fewer and larger leaves: cheaper, for background trees |
@@ -20,8 +19,8 @@ Far trees switch to coarser levels by themselves. Add a **Wind** component to th
 
 ## Forests
 
-Each different species, seed and quality is a mesh of its own, kept in memory and in ray-traced scenes. For a
-forest, use a handful of seeds per species and vary rotation and scale: trees with the same seed share one mesh.
+A tree of its own takes graphics memory. About 100 different shapes are kept; in a bigger wood the other trees
+reuse one of their species, turned and sized differently. Lower Quality to fit more.
 
 ## From C#
 

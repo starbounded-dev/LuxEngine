@@ -62,6 +62,8 @@ namespace Lux {
 
 	// The preset at an age (0 a sapling, 0.5 the preset's grown tree, 1 old and gnarled) and in a condition.
 	TreeParameters GetTreeParameters(TreeSpecies species, float age, TreeCondition condition);
+	// One individual of a kind: its own height, girth, crown, branches and leafage, drawn from the seed.
+	TreeParameters VaryTreeParameters(TreeParameters parameters, uint32_t seed);
 	const char* TreeSpeciesName(TreeSpecies species);
 
 	struct TreeVertex

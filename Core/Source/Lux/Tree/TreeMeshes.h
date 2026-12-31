@@ -9,6 +9,8 @@
 
 #include "Lux/Asset/Asset.h"
 
+#include <vector>
+
 namespace Lux {
 
 	struct TreeMeshDesc
@@ -17,6 +19,7 @@ namespace Lux {
 		TreeSpecies Look = TreeSpecies::QuakingAspen; // which painted bark and leaf
 		uint32_t Seed = 1;
 		float Quality = 1.0f;
+		float Age = 0.5f; // which trees may stand in for this one, with Look and the materials
 		AssetHandle BarkMaterial = 0, LeafMaterial = 0; // 0: the painted ones
 
 		uint64_t Hash() const;
@@ -24,8 +27,10 @@ namespace Lux {
 
 	namespace TreeMeshes {
 
-		// The StaticMesh for `desc`, built the first time it is asked for. Main thread.
-		AssetHandle Get(const TreeMeshDesc& desc);
+		// The StaticMesh for each desc, built the first time it is asked for (in parallel). Every desc gets
+		// its own shape while they fit in MemoryBudget; past it, a tree borrows a shape already grown of
+		// its kind, and the log says so once. Main thread.
+		std::vector<AssetHandle> Get(const std::vector<TreeMeshDesc>& descs);
 		// Forget every built mesh (the asset manager they belong to is going away).
 		void Clear();
 

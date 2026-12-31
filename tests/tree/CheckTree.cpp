@@ -4,6 +4,7 @@
 // Headless checks of the tree generator (Core/Source/Lux/Tree). Run with run_tree_checks.py.
 #include "Lux/Tree/TreeGenerator.h"
 
+#include <set>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -121,6 +122,33 @@ int main()
 		Check(young.LeafCount > 50 && Sound(young.Leaves) && Sound(old.Bark), "a sapling and an old tree grow");
 		Check(dead.LeafCount == 0 && !dead.Bark.Indices.empty() && Sound(dead.Bark), "a dead tree is bare wood");
 		Check(fallen.LeafCount == 0 && Sound(fallen.Bark) && fallen.Height < grown.Height * 0.4f, "a fallen tree lies down");
+	}
+
+	// No two seeds of a species give the same individual, and none of them runs into the generator's caps.
+	for (uint32_t species = 0; species < (uint32_t)TreeSpecies::Count; species++)
+	{
+		const TreeParameters kind = GetTreeParameters((TreeSpecies)species, 0.5f, TreeCondition::Living);
+		std::set<float> heights;
+		std::set<uint32_t> limbs, leaves;
+		float shortest = 1.0e9f, tallest = 0.0f;
+		bool capped = false;
+		float sparsest = 1.0e9f;
+		const TreeMesh plain = GenerateTree(kind, 7);
+		const float usual = float(plain.LeafCount) / plain.StemCount[2]; // leaves per twig
+		for (uint32_t seed = 1; seed <= 40; seed++)
+		{
+			const TreeMesh tree = GenerateTree(VaryTreeParameters(kind, seed * 2654435761u), seed * 2654435761u);
+			heights.insert(tree.Height);
+			limbs.insert(tree.StemCount[1] * 100000 + tree.StemCount[2]);
+			leaves.insert(tree.LeafCount);
+			shortest = std::min(shortest, tree.Height);
+			tallest = std::max(tallest, tree.Height);
+			sparsest = std::min(sparsest, float(tree.LeafCount) / tree.StemCount[2]);
+			capped |= tree.LeafCount >= 100000 || tree.StemCount[2] >= 20000 || tree.LeafCount < 500;
+		}
+		std::printf("%-16s 40 seeds: %.1f to %.1f m, %zu limb counts, %zu leaf counts, sparsest %.1f leaves a twig, usually %.1f\n", TreeSpeciesName((TreeSpecies)species), shortest, tallest, limbs.size(), leaves.size(), sparsest, usual);
+		Check(heights.size() == 40 && limbs.size() > 30 && leaves.size() > 30, "every seed is its own tree");
+		Check(tallest > shortest * 1.3f && !capped && sparsest > usual * 0.7f, "they differ a lot, stay whole and none goes bare");
 	}
 
 	std::printf(s_Failed ? "%d checks FAILED\n" : "All tree checks passed\n", s_Failed);

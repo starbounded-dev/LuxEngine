@@ -6762,7 +6762,7 @@ namespace Lux {
 					species[i] = TreeSpeciesName(static_cast<TreeSpecies>(i));
 				if (ImGuiEx::PropertyDropdown("Species", species, static_cast<int32_t>(TreeSpecies::Count), first.Species))
 					apply(&TreeComponent::Species);
-				if (ImGuiEx::Property("Seed", first.Seed, 0u, 1000000u, "Each seed is a different tree of the species"))
+				if (ImGuiEx::Property("Seed", first.Seed, 0u, 1000000u, "0: this tree's own shape, unlike any other. A number: that shape again wherever it is used"))
 					apply(&TreeComponent::Seed);
 				if (ImGuiEx::Property("Quality", first.Quality, 0.01f, 0.05f, 2.0f, "Below 1: fewer, larger leaves"))
 					apply(&TreeComponent::Quality);

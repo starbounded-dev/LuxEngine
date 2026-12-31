@@ -371,7 +371,7 @@ namespace Lux
 		Living, Dead, Fallen
 	}
 
-	/// <summary>A tree grown from a seed at the entity. The same species and seed give the same tree.</summary>
+	/// <summary>A tree grown from a seed at the entity. Seed 0 (the default) gives each entity a tree of its own.</summary>
 	public sealed partial class TreeComponent : Component
 	{
 		/// <summary>Which kind of tree.</summary>

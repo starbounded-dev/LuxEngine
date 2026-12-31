@@ -60,6 +60,7 @@ namespace Lux {
 			const TreeBuildSettings& Settings;
 			TreeMesh& Mesh;
 			float Scale = 1.0f;                // scale_tree
+			uint32_t Seed = 0;                 // the tree's, for choices made leaf by leaf
 			std::array<float, 4> SplitError{}; // 4.2: fractions of a split, carried like dithering
 			glm::vec3 CrownCentre{ 0.0f };
 			glm::vec3 MassCentre{ 0.0f }; // of the leaves on the limb now growing
@@ -199,7 +200,7 @@ namespace Lux {
 				// meet in a cross. Each corner is lit half by where it sits in its limb's mass of leaves and
 				// half by the way its card faces: every mass gets a lit and a shaded side.
 				const int32_t atlas = std::max(P.LeafAtlas, 1);
-				const uint32_t cell = Hash((uint32_t)Mesh.LeafCount, 77u) % uint32_t(atlas * atlas);
+				const uint32_t cell = Hash((uint32_t)Mesh.LeafCount ^ Seed, 77u) % uint32_t(atlas * atlas);
 				const glm::vec2 cellAt(float(cell % atlas), float(cell / atlas));
 				for (int32_t plane = 0; plane < std::max(Settings.LeafPlanes, 1); plane++)
 				{
@@ -222,9 +223,9 @@ namespace Lux {
 						// levels widen the strands rather than lengthen them, or the curtains would grow.
 						glm::vec3 radial(at.x - CrownCentre.x, at.y - CrownCentre.y, 0.0f);
 						radial = glm::dot(radial, radial) > 1.0e-6f ? glm::normalize(radial) : glm::vec3(1.0f, 0.0f, 0.0f);
-						const float vary = float(Hash((uint32_t)Mesh.LeafCount, 91u) >> 8) / 16777216.0f;
+						const float vary = float(Hash((uint32_t)Mesh.LeafCount ^ Seed, 91u) >> 8) / 16777216.0f;
 						// Each limb hangs its own length, so the curtains part instead of ending in one hem.
-						const float limb = float(Hash((uint32_t)Mesh.StemCount[1], 93u) >> 8) / 16777216.0f;
+						const float limb = float(Hash((uint32_t)Mesh.StemCount[1] ^ Seed, 93u) >> 8) / 16777216.0f;
 						const float hang = std::min(P.LeafScale * 3.2f * (0.3f + 1.1f * limb + 0.5f * vary), std::max(at.z - 1.3f, 0.3f)); // clear of the ground, so the trunk shows
 						const float half = P.LeafScale * P.LeafScaleX * 0.8f * std::min(1.0f / std::sqrt(Settings.Quality), 6.0f);
 						foot = at;
@@ -466,7 +467,7 @@ namespace Lux {
 		{
 			TreeParameters p;
 			p.Shape = 3; p.BaseSize = 0.05f; p.Scale = 15; p.ScaleV = 5; p.Levels = 3; p.Ratio = 0.03f; p.RatioPower = 2;
-			p.Lobes = 9; p.LobeDepth = 0.03f; p.Flare = 0.75f; p.BaseSplits = 2; p.Leaves = 10; p.LeafScale = 0.5f; p.LeafScaleX = 0.7f; p.LeafAtlas = 2; p.HangingStrands = 1;
+			p.Lobes = 9; p.LobeDepth = 0.03f; p.Flare = 0.75f; p.BaseSplits = 2; p.Leaves = 18; p.LeafScale = 0.5f; p.LeafScaleX = 0.7f; p.LeafAtlas = 2; p.HangingStrands = 1;
 			p.AttractionUp = -3; p.PruneRatio = 1; p.PruneWidth = 0.4f; p.PruneWidthPeak = 0.6f; p.PrunePowerLow = 0.001f; p.PrunePowerHigh = 0.5f;
 			p.Level = { { { 0, 0, 0, 0, 0, 0.8f, 0, 1, 0.1f, 3, 0, 8, 0, 20, 120 },
 				{ 20, 10, -120, 30, 25, 0.5f, 0.1f, 1, 0.2f, 30, 10, 16, 40, 80, 90 },
@@ -597,12 +598,38 @@ namespace Lux {
 		return p;
 	}
 
+	TreeParameters VaryTreeParameters(TreeParameters p, uint32_t seed)
+	{
+		Random random{ Hash(seed, 0xD1FFu) };
+		auto times = [&](auto& value, float low, float high) { value = std::remove_reference_t<decltype(value)>(value * (low + (high - low) * random.Next())); };
+		times(p.Scale, 0.8f, 1.28f);       // height
+		times(p.Ratio, 0.8f, 1.25f);        // girth
+		times(p.BaseSize, 0.65f, 1.4f);     // where the crown starts
+		p.BaseSize = std::min(p.BaseSize, 0.6f);
+		times(p.Leaves, 0.95f, 1.3f);
+		times(p.LeafScale, 0.88f, 1.12f);
+		times(p.PruneWidth, 0.95f, 1.2f);   // how wide the crown's envelope is; narrower cuts twigs bare
+		p.AttractionUp += std::min(std::abs(p.AttractionUp) * 0.2f + 0.1f, 0.25f) * random.Signed();
+		p.Level[0].Curve += 14.0f * random.Signed(); // lean
+		p.Level[0].CurveV += 12.0f * random.Next();
+		for (int32_t level = 1; level < 3; level++)
+		{
+			TreeLevel& branches = p.Level[level];
+			times(branches.Branches, 0.65f, 1.3f);
+			times(branches.Length, 0.78f, 1.22f);
+			branches.DownAngle += 9.0f * random.Signed();
+			branches.Curve += 10.0f * random.Signed();
+		}
+		return p;
+	}
+
 	TreeMesh GenerateTree(const TreeParameters& parameters, uint32_t seed, const TreeBuildSettings& settings)
 	{
 		TreeMesh mesh;
 		TreeBuildSettings clamped = settings;
 		clamped.Quality = glm::clamp(clamped.Quality, 0.01f, 4.0f);
 		Grower grower{ parameters, clamped, mesh };
+		grower.Seed = Hash(seed, 0x5EEDu);
 
 		Random random{ Hash(seed, 0x7EE5u) };
 		grower.Scale = std::max(parameters.Scale + parameters.ScaleV * random.Signed(), 0.1f);

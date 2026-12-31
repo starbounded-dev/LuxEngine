@@ -60,7 +60,7 @@ def wood(scene):
         for column in range(-9, 10):
             species = rng.choices(range(5), weights=[30, 8, 3, 9, 50])[0]
             # A few seeds each: trees of one seed share their mesh.
-            tree(scene, species, rng.randrange(1, 5), column * 8.0 + rng.uniform(-3, 3), -row * 8.0 + rng.uniform(-3, 3),
+            tree(scene, species, 0 * rng.randrange(1, 5), column * 8.0 + rng.uniform(-3, 3), -row * 8.0 + rng.uniform(-3, 3),
                  rng.uniform(0.7, 1.15))
 
 
@@ -70,7 +70,7 @@ def forest(scene):
     for row in range(56):
         for column in range(-28, 28):
             species = rng.choices(range(5), weights=[30, 8, 3, 9, 50])[0]
-            tree(scene, species, rng.randrange(1, 5), column * 4.4 + rng.uniform(-1.5, 1.5), 122 - row * 4.4 + rng.uniform(-1.5, 1.5),
+            tree(scene, species, 0 * rng.randrange(1, 5), column * 4.4 + rng.uniform(-1.5, 1.5), 122 - row * 4.4 + rng.uniform(-1.5, 1.5),
                  rng.uniform(0.6, 1.0))
 
 
@@ -87,7 +87,7 @@ def mixed(scene):
         for column in range(-7, 8):
             species = rng.choices(range(5), weights=[30, 8, 3, 9, 50])[0]
             condition = rng.choices(range(3), weights=[88, 7, 5])[0]
-            tree(scene, species, rng.randrange(1, 7), column * 8.0 + rng.uniform(-3, 3), -row * 8.0 + rng.uniform(-3, 3),
+            tree(scene, species, 0 * rng.randrange(1, 7), column * 8.0 + rng.uniform(-3, 3), -row * 8.0 + rng.uniform(-3, 3),
                  rng.uniform(0.8, 1.15), age=rng.choice([0.0, 0.25, 0.5, 0.5, 0.5, 1.0]), condition=condition)
 
 
@@ -130,6 +130,13 @@ def main():
                 pitch = math.atan2(height_m * 0.55 - eye, away)
                 write_scene(scenes, f"Look_{SPECIES[i]}_{place}_{light}", (0, eye, away), pitch, one(i), sun=yaw, elevation=elevation)
         write_scene(scenes, f"Look_All_far_{light}", (0, 14, 115), -0.07, species_row, sun=yaw, elevation=elevation)
+    # Six individuals of each species side by side, each with its entity's own seed.
+    for i, height_m in enumerate([14, 24, 13, 9.4, 13]):
+        def row(scene, i=i, height_m=height_m):
+            for k in range(6):
+                tree(scene, i, 0, (k - 2.5) * height_m * 0.75, (k % 2) * -2.0)
+        away = height_m * 3.3
+        write_scene(scenes, f"Seeds_{SPECIES[i]}", (0, height_m * 0.45, away), math.atan2(height_m * 0.05, away), row, sun=-30)
     print(f"Wrote {output / 'LuxTree.luxproj'}")
 
 
