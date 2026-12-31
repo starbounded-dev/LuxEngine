@@ -1341,11 +1341,11 @@ namespace Lux {
 				}
 				look({ shore.x - 22.0f, lake.Level + 3.5f, shore.z }, { shore.x + 8.0f, lake.Level, shore.z + 60.0f });
 			}
-			else if (view == "cave" && !map.Caves.empty() && map.Caves.front().Points.size() > 1)
+			else if ((view == "cave" || view == "cavenear") && !map.Caves.empty() && map.Caves.front().Points.size() > 1)
 			{
 				const std::vector<glm::vec3>& cave = map.Caves.front().Points;
 				const glm::vec3 mouth = cave[0] - corner, in = glm::normalize(cave[1] - cave[0]);
-				look(mouth - in * 22.0f + glm::vec3(0.0f, 3.0f, 0.0f), mouth + glm::vec3(0.0f, 2.5f, 0.0f));
+				look(mouth - in * (view == "cave" ? 22.0f : 12.0f) + glm::vec3(0.0f, view == "cave" ? 3.0f : 0.0f, 0.0f), mouth + glm::vec3(0.0f, 2.5f, 0.0f));
 			}
 			return true;
 		};

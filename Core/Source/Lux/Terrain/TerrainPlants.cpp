@@ -1280,8 +1280,11 @@ namespace Lux {
 				}
 			}
 
-			std::vector<Vertex> vertices;
-			std::vector<Lux::Index> indices;
+			// The rock outside, the passage by the mouth, and the passage beyond it: the sky does not light the inside of
+			// a hill, so the further in, the darker the rock.
+			struct Part { std::vector<Vertex> Vertices; std::vector<Lux::Index> Indices; };
+			Part parts[3];
+			Part* part = parts;
 			// Flat shaded, both faces, so no angle sees through the rock.
 			auto flat = [&](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c)
 			{
@@ -1296,11 +1299,11 @@ namespace Lux {
 				up[v] = 1.0f;
 				for (const bool back : { false, true })
 				{
-					const uint32_t first = (uint32_t)vertices.size();
+					const uint32_t first = (uint32_t)part->Vertices.size();
 					const glm::vec3 n = back ? -normal : normal;
 					for (const glm::vec3& p : { a, back ? c : b, back ? b : c })
-						vertices.push_back({ p, n, glm::normalize(across - n * n[u]), glm::normalize(up - n * n[v]), glm::vec2(p[u], p[v]) / 4.0f });
-					indices.push_back({ first, first + 1, first + 2 });
+						part->Vertices.push_back({ p, n, glm::normalize(across - n * n[u]), glm::normalize(up - n * n[v]), glm::vec2(p[u], p[v]) / 4.0f });
+					part->Indices.push_back({ first, first + 1, first + 2 });
 				}
 			};
 			// Each face is split up and roughened; the floor is left level, to walk on.
@@ -1334,7 +1337,9 @@ namespace Lux {
 				for (uint32_t k = 0; k + 1 < arch; k++)
 				{
 					const size_t a = i * arch + k, b = a + arch;
+					part = &parts[i < 2 ? 1 : 2];
 					quad(inner[a], inner[a + 1], inner[b + 1], inner[b]);
+					part = &parts[0];
 					quad(outer[a], outer[b], outer[b + 1], outer[a + 1]);
 				}
 			}
@@ -1352,6 +1357,7 @@ namespace Lux {
 			for (size_t i = 0; i + 1 < centre.size(); i++)
 			{
 				const glm::vec3 lift(0.0f, 0.05f, 0.0f);
+				part = &parts[i < 3 ? 1 : 2];
 				quad(centre[i] - edge(i) + lift, centre[i] + edge(i) + lift, centre[i + 1] + edge(i + 1) + lift, centre[i + 1] - edge(i + 1) + lift);
 			}
 			rough = true;
@@ -1366,6 +1372,7 @@ namespace Lux {
 						p.y = std::min(p.y, line[0].y + WorldCave::Height + 6.0f); // no peak standing out of the hill
 						return p;
 				};
+				part = &parts[0];
 				quad(inner[k], outer[k], outer[k + 1], inner[k + 1]);
 				quad(outer[k], face(k), face(k + 1), outer[k + 1]);
 				// Above the opening the rock climbs back to the top of the hill, where the ground was cut away.
@@ -1376,36 +1383,45 @@ namespace Lux {
 				};
 				quad(face(k), crest(k), crest(k + 1), face(k + 1));
 				const size_t last = (rings - 1) * arch;
+				part = &parts[2];
 				triangle(line.back(), inner[last + k], inner[last + k + 1]); // back wall
 			}
 			// Rounded where faces nearly agree, so it breaks into ledges and not into triangles.
-			std::unordered_map<uint64_t, glm::vec3> round;
-			auto place = [](const glm::vec3& p)
+			const glm::vec3 tint = rockTexture ? glm::vec3(0.8f, 0.76f, 0.68f) : glm::vec3(0.42f, 0.38f, 0.33f);
+			constexpr float light[3] = { 1.0f, 0.4f, 0.12f };
+			for (uint32_t index = 0; index < 3; index++)
 			{
-				const glm::uvec3 q = glm::uvec3(glm::ivec3(glm::floor(p * 8.0f)) + 0x100000) & 0x1FFFFFu;
-				return (uint64_t(q.x) << 42) | (uint64_t(q.y) << 21) | uint64_t(q.z);
-			};
-			// Every face was added front then back; the fronts alone give the shared normal.
-			for (size_t i = 0; i < vertices.size(); i++)
-			{
-				if (i % 6 < 3)
-					round[place(vertices[i].Position)] += vertices[i].Normal;
-			}
-			for (size_t i = 0; i < vertices.size(); i++)
-			{
-				glm::vec3 shared = round[place(vertices[i].Position)] * (i % 6 < 3 ? 1.0f : -1.0f);
-				if (glm::dot(shared, shared) < 1.0e-6f)
+				std::vector<Vertex>& vertices = parts[index].Vertices;
+				if (vertices.empty())
 					continue;
-				shared = glm::normalize(shared);
-				if (glm::dot(shared, vertices[i].Normal) > 0.5f)
+				std::unordered_map<uint64_t, glm::vec3> round;
+				auto place = [](const glm::vec3& p)
 				{
-					Vertex& vertex = vertices[i];
-					vertex.Normal = shared;
-					vertex.Tangent = glm::normalize(vertex.Tangent - shared * glm::dot(vertex.Tangent, shared));
-					vertex.Binormal = glm::normalize(vertex.Binormal - shared * glm::dot(vertex.Binormal, shared));
+					const glm::uvec3 q = glm::uvec3(glm::ivec3(glm::floor(p * 8.0f)) + 0x100000) & 0x1FFFFFu;
+					return (uint64_t(q.x) << 42) | (uint64_t(q.y) << 21) | uint64_t(q.z);
+				};
+				// Every face was added front then back; the fronts alone give the shared normal.
+				for (size_t i = 0; i < vertices.size(); i++)
+				{
+					if (i % 6 < 3)
+						round[place(vertices[i].Position)] += vertices[i].Normal;
 				}
+				for (size_t i = 0; i < vertices.size(); i++)
+				{
+					glm::vec3 shared = round[place(vertices[i].Position)] * (i % 6 < 3 ? 1.0f : -1.0f);
+					if (glm::dot(shared, shared) < 1.0e-6f)
+						continue;
+					shared = glm::normalize(shared);
+					if (glm::dot(shared, vertices[i].Normal) > 0.5f)
+					{
+						Vertex& vertex = vertices[i];
+						vertex.Normal = shared;
+						vertex.Tangent = glm::normalize(vertex.Tangent - shared * glm::dot(vertex.Tangent, shared));
+						vertex.Binormal = glm::normalize(vertex.Binormal - shared * glm::dot(vertex.Binormal, shared));
+					}
+				}
+				AddFeatureMesh(vertices, parts[index].Indices, tint * light[index], rockTexture, false, rockNormal);
 			}
-			AddFeatureMesh(vertices, indices, rockTexture ? glm::vec3(0.64f, 0.7f, 0.68f) : glm::vec3(0.42f, 0.38f, 0.33f), rockTexture, false, rockNormal);
 		}
 	}
 
