@@ -33,8 +33,12 @@ A whole 10 km world from one number: mountains, lakes, forests, roads and caves.
 
 ```csharp
 TerrainComponent ground = GetComponent<TerrainComponent>();
-ground.Generate(4217);
+// In OnUpdate, until it is true: the world is made in the background, in about ten seconds.
+if (ground.Prepare(4217))
+    ground.Generate(4217);
 ```
+
+`Generate` on its own also works and freezes the game while it makes the world. After it, the ground and forest around the viewer appear at once and the rest fills in over the next seconds.
 
 The biggest lakes are dug for water: add a `WaterComponent` where `TryGetLake` says. `TryGetRoadPoint`, `TryGetCave` and `GetHeight` find places to stand. `AddTrack` and `CutTree` change the world; keep those in a `SaveGame` and apply them again after generating. The **Wilds** sample does all of this.
 
@@ -46,4 +50,4 @@ A new recipe passes the generator's **Height** straight to **Output**, which cha
 
 ## Not there yet
 
-Climates other than temperate mountain forest, digging, streaming, worlds past 10 km, sculpting that moves roads or trees, and layer blending in the path tracer and forward-lit views. In an exported game the scanned ground textures a script sets by path are not included.
+Climates other than temperate mountain forest, digging, unloading distant ground, worlds past 10 km, sculpting that moves roads or trees, and layer blending in the path tracer and forward-lit views. In an exported game the scanned ground textures a script sets by path are not included.
