@@ -22,7 +22,8 @@ shows between blades or from high above. Patches and dry blades break it up.
 
 **Smoother edges.** Set **MSAA** to 4x in **Scene Renderer** and keep **SMAA** on. On a test meadow at 1080p
 (RTX 4070 Ti), 4x cut the pixels that jump from frame to frame to a half or less, for about 0.9 ms. MSAA is off
-by default.
+by default. 8x, where the graphics card has it, helps a little more for about another 0.8 ms; raising Render Scale on top
+costs far more and does not reduce the flashing.
 
 **Show Grass Tiles** (Scene Renderer, debug views) colours the blades by their tile's level.
 
