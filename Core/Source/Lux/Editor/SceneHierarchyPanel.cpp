@@ -1039,6 +1039,7 @@ namespace Lux {
 
 	void SceneHierarchyPanel::OnImGuiRender(bool& isOpen)
 	{
+		FinishWorld();
 		m_IsHierarchyFocused = false;
 		if (!isOpen)
 			return;
@@ -1568,21 +1569,58 @@ namespace Lux {
 		}
 	}
 
-	WorldMap SceneHierarchyPanel::GenerateWorld(Entity ground, uint32_t seed)
+	// Everything that does not touch the scene, so it can run on any thread.
+	static std::pair<Ref<Terrain>, std::shared_ptr<const WorldMap>> BuildWorld(uint32_t seed, decltype(std::declval<TerrainRecipe>().Compile(0)) shape)
+	{
+		auto map = std::make_shared<const WorldMap>(GenerateWorldMap(seed, 1281, 10000.0f, 30, std::move(shape)));
+		Ref<Terrain> world = Ref<Terrain>::Create(2049u, 10000.0f, 6000.0f);
+		world->ImportWorldMap(*map);
+		return { world, map };
+	}
+
+	static decltype(std::declval<TerrainRecipe>().Compile(0)) WorldShape(Entity ground, uint32_t seed)
+	{
+		const AssetHandle handle = ground.GetComponent<TerrainComponent>().Recipe;
+		const Ref<TerrainRecipe> recipe = handle ? AssetManager::GetAsset<TerrainRecipe>(handle) : nullptr;
+		return recipe ? recipe->Compile(seed) : nullptr;
+	}
+
+	static void ApplyWorld(Entity ground, const Ref<Terrain>& world, const WorldMap& map)
 	{
 		TerrainComponent& component = ground.GetComponent<TerrainComponent>();
-		const Ref<TerrainRecipe> recipe = component.Recipe ? AssetManager::GetAsset<TerrainRecipe>(component.Recipe) : nullptr;
-		WorldMap map = GenerateWorldMap(seed, 1281, 10000.0f, 30, recipe ? recipe->Compile(seed) : nullptr);
-		// The last preview is reused, so another seed does not leave a second world in memory.
-		Ref<Terrain> world = component.Terrain && AssetManager::IsMemoryAsset(component.Terrain) ? AssetManager::GetAsset<Terrain>(component.Terrain) : nullptr;
-		if (!world || world->GetResolution() != 2049)
-		{
-			world = Ref<Terrain>::Create(2049u, 10000.0f, 6000.0f);
-			component.Terrain = AssetManager::AddMemoryOnlyAsset(world);
-		}
-		world->ImportWorldMap(map);
+		// The last preview goes, so another seed does not leave a second world in memory.
+		if (component.Terrain && AssetManager::IsMemoryAsset(component.Terrain))
+			AssetManager::RemoveAsset(component.Terrain);
+		component.Terrain = AssetManager::AddMemoryOnlyAsset(world);
 		ShowWorldLakes(ground, map);
-		return map;
+	}
+
+	WorldMap SceneHierarchyPanel::GenerateWorld(Entity ground, uint32_t seed)
+	{
+		const auto [world, map] = BuildWorld(seed, WorldShape(ground, seed));
+		ApplyWorld(ground, world, *map);
+		return *map;
+	}
+
+	void SceneHierarchyPanel::FinishWorld()
+	{
+		if (!m_WorldJob.valid() || m_WorldJob.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+			return;
+		const auto [world, map] = m_WorldJob.get();
+		// Thrown away if another scene is open by now, or a saved terrain was assigned meanwhile.
+		if (m_WorldScene != m_Context || m_WorldTargets.empty())
+			return;
+		const Entity ground = m_Context->TryGetEntityWithUUID(m_WorldTargets.front());
+		if (!ground || !ground.HasComponent<TerrainComponent>())
+			return;
+		const AssetHandle held = ground.GetComponent<TerrainComponent>().Terrain;
+		if (held && !AssetManager::IsMemoryAsset(held))
+			return;
+		ApplyWorld(ground, world, *map);
+		const AssetHandle created = ground.GetComponent<TerrainComponent>().Terrain;
+		ApplyToSelection<TerrainComponent>(m_Context, m_WorldTargets, [created](TerrainComponent& target, Entity) { target.Terrain = created; });
+		EditorStack::Get().MarkEntitiesEdited(m_WorldTargets, "Generate World");
+		m_WorldScene = nullptr;
 	}
 
 	void SceneHierarchyPanel::DrawTerrainInspector(TerrainComponent& component, const std::vector<UUID>& selectedEntities)
@@ -1613,19 +1651,18 @@ namespace Lux {
 		ImGuiEx::EndPropertyGrid();
 		// A preview must never take the place of a saved terrain.
 		const bool saved = handle && !AssetManager::IsMemoryAsset(handle);
-		ImGui::BeginDisabled(saved);
-		const bool generate = ImGui::Button("Generate World");
+		const bool generating = m_WorldJob.valid();
+		ImGui::BeginDisabled(saved || generating);
+		const bool generate = ImGui::Button(generating ? "Generating the world..." : "Generate World");
 		ImGui::EndDisabled();
 		ImGui::SetItemTooltip(saved ? "Clear the Terrain field first. A generated world is a preview and is not saved"
-			: "Builds a 10 km world in about 20 seconds. Preview only: it is not saved with the scene");
+			: "Builds a 10 km world in about 20 seconds while you keep working. Preview only: it is not saved with the scene");
 		if (generate && !selectedEntities.empty())
 		{
 			const Entity ground = m_Context->GetEntityWithUUID(selectedEntities.front());
-			GenerateWorld(ground, (uint32_t)s_Seed);
-			const AssetHandle created = ground.GetComponent<TerrainComponent>().Terrain;
-			ApplyToSelection<TerrainComponent>(m_Context, selectedEntities, [created](TerrainComponent& target, Entity) { target.Terrain = created; });
-			EditorStack::Get().MarkEntitiesEdited(selectedEntities, "Generate World");
-			return;
+			m_WorldTargets = selectedEntities;
+			m_WorldScene = m_Context;
+			m_WorldJob = std::async(std::launch::async, BuildWorld, (uint32_t)s_Seed, WorldShape(ground, (uint32_t)s_Seed));
 		}
 
 		ImGui::SeparatorText("Heightmap");

@@ -10,6 +10,7 @@
 #include "Lux/Terrain/Terrain.h"
 
 #include <functional>
+#include <future>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -119,6 +120,12 @@ namespace Lux {
 		AssetHandle m_PendingMaterialSave = 0;
 
 		static SelectionContext s_ActiveSelectionContext;
+
+		// Generate World runs on its own thread; the result is put on these entities when it is ready.
+		std::future<std::pair<Ref<Terrain>, std::shared_ptr<const WorldMap>>> m_WorldJob;
+		std::vector<UUID> m_WorldTargets;
+		Ref<Scene> m_WorldScene;
+		void FinishWorld();
 	};
 
 }
