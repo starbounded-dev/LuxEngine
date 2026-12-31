@@ -488,7 +488,7 @@ jobs:
           path: artifacts/Editor-${{ matrix.configuration }}/
           if-no-files-found: error
 
-      # The pre-release download is zipped by the package-windows job, which adds the Dist player this
+      # The download is zipped by the package-windows job, which adds the Dist player this
       # editor exports with (Runtime/Dist) to the Dist editor package uploaded above. Verified here, where
       # the build tree's libraries are on hand to name a missing DLL.
       - name: 'Package: check the editor runs'
@@ -1120,74 +1120,3 @@ jobs:
           path: release/*.zip
           if-no-files-found: error
           compression-level: 0
-
-  # Every push to dev publishes one pre-release, v2026.N-<commit>, with both platforms' packages,
-  # then deletes all but the 10 newest dev pre-releases of the series (and their tags). Never runs
-  # for pull requests or other branches.
-  release:
-    name: 'Ship: dev pre-release'
-    needs: [version, test, test-linux, build, build-linux, package-windows, installer-windows, package-linux]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    # Two quick pushes publish one after the other, so the cleanup never races a publish.
-    concurrency:
-      group: dev-prerelease
-      cancel-in-progress: false
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      TAG: ${{ needs.version.outputs.tag }}
-      SERIES: ${{ needs.version.outputs.series }}
-
-    steps:
-      - name: Download release packages
-        uses: actions/download-artifact@v4
-        with:
-          pattern: release-*
-          merge-multiple: true
-          path: release
-
-      - name: Publish the pre-release
-        shell: bash
-        run: |
-          set -euo pipefail
-          ls -l release
-          if [ "$(find release -name '*.zip' | wc -l)" -ne 2 ] || [ "$(find release -name '*.exe' | wc -l)" -ne 1 ]; then
-            echo "::error::Expected the Windows and Linux packages in release/"
-            exit 1
-          fi
-
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            # A re-run for the same commit: replace its packages.
-            gh release upload "$TAG" release/*.zip release/*.exe --clobber
-          else
-            # --notes is prepended to the generated notes.
-            gh release create "$TAG" release/*.zip release/*.exe \
-              --target "$GITHUB_SHA" \
-              --prerelease \
-              --generate-notes \
-              --notes "Alpha: the API will change."
-          fi
-
-      - name: Delete old dev pre-releases
-        shell: bash
-        run: |
-          set -euo pipefail
-          keep=10
-          # Only pre-releases tagged exactly v<series>-<7 hex>; nothing else is ever touched. A literal
-          # prefix, not a regex, so the series' dot matches only a dot.
-          prefix="v${SERIES}-"
-
-          gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
-            --jq '.[] | select(.prerelease and (.draft | not)) | [.created_at, .tag_name] | @tsv' \
-            | awk -F '\t' -v prefix="$prefix" \
-                'index($2, prefix) == 1 && substr($2, length(prefix) + 1) ~ /^[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]$/' \
-            | sort -r \
-            | tail -n +$((keep + 1)) \
-            | cut -f2 \
-            | while read -r tag; do
-                echo "Deleting pre-release and tag $tag"
-                gh release delete "$tag" --cleanup-tag --yes
-              done

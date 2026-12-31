@@ -1,12 +1,14 @@
-# The Windows release build on GitHub-hosted machines only, which code signing by SignPath Foundation
+# A full release, prepared as a draft when release.yaml names the current version (docs/RELEASING.md).
+# The Windows release build runs on GitHub-hosted machines only, which code signing by SignPath Foundation
 # requires of every job before a signing request. main.yml keeps building everyday pushes.
 # The build and package steps mirror main.yml's Dist jobs: change them together.
-name: Release build (hosted)
+name: Full release
 
 on:
   workflow_dispatch:
   push:
-    tags: ['release-*']
+    branches: [dev]
+    paths: ['release.yaml']
   # Proves a change to this file still builds.
   pull_request:
     paths: ['.github/workflows/release.yml']
@@ -26,11 +28,21 @@ jobs:
       series: ${{ steps.version.outputs.series }}
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
+      build: ${{ steps.version.outputs.build }}
+      publish: ${{ steps.version.outputs.publish }}
+    permissions:
+      # Draft releases are listed only to a token that can write.
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
       - name: Checkout Version.h
         uses: actions/checkout@v6.0.2
         with:
-          sparse-checkout: Core/Source/Lux/Core/Version.h
+          sparse-checkout: |
+            Core/Source/Lux/Core/Version.h
+            release.yaml
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -45,15 +57,38 @@ jobs:
             echo "::error::LUX_VERSION_SERIES in Version.h is not YYYY.N: '$series'"
             exit 1
           fi
+          switch="$(sed -n 's/^release:[[:space:]]*"\{0,1\}\([^"[:space:]]*\)"\{0,1\}[[:space:]]*$/\1/p' release.yaml)"
           version="${series}-${GITHUB_SHA::7}"
-          echo "series=$series" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=v$version" >> "$GITHUB_OUTPUT"
-          echo "Version: $version"
+          publish=false
+          # A manual run or a pull request always builds; a push builds only for a new full release.
+          build=true
+          [ "$GITHUB_EVENT_NAME" = push ] && build=false
+          if [ "$switch" != no ] && [ "$GITHUB_REF" = refs/heads/dev ]; then
+            if [ "$switch" != "$series" ]; then
+              echo "::error::release.yaml says '$switch' but Version.h says '$series'"
+              exit 1
+            fi
+            if gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name' | grep -qxF "v$series"; then
+              echo "v$series already has a release or a draft."
+            else
+              version="$series"
+              publish=true
+              build=true
+            fi
+          fi
+          {
+            echo "series=$series"
+            echo "version=$version"
+            echo "tag=v$version"
+            echo "build=$build"
+            echo "publish=$publish"
+          } >> "$GITHUB_OUTPUT"
+          echo "Version: $version, build: $build, draft release: $publish"
 
   build:
     name: 'Build: Windows (Dist)'
     needs: version
+    if: needs.version.outputs.build == 'true'
     runs-on: windows-2025
     timeout-minutes: 240
     steps:
@@ -320,3 +355,64 @@ jobs:
           path: setup/*.exe
           if-no-files-found: error
           compression-level: 0
+
+  draft:
+    name: 'Ship: draft release'
+    needs: [version, installer]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Download the Windows packages
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: release
+
+      - name: Create the draft
+        shell: bash
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          gh release create "$TAG" release/*.zip release/*.exe --draft --target "$GITHUB_SHA" \
+            --title "LuxEngine ${TAG#v}" --generate-notes \
+            --notes "Not signed yet. [Code signing policy](https://github.com/$GH_REPO/blob/dev/CODE_SIGNING_POLICY.md)"
+
+  # The Linux zip comes from main.yml's build of the same push, which takes its own time.
+  linux:
+    name: 'Ship: add the Linux zip'
+    needs: [version, draft]
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Wait for the Linux zip and attach it
+        shell: bash
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          set -uo pipefail
+          while true; do
+            run="$(gh run list --workflow main.yml --commit "$GITHUB_SHA" --event push --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+            if [ -n "$run" ]; then
+              if gh run download "$run" --name release-linux --dir linux; then
+                gh release upload "$TAG" linux/*.zip --clobber
+                exit
+              fi
+              if [ "$(gh run view "$run" --json status --jq .status)" = completed ]; then
+                echo "::error::That build finished without a Linux zip; the draft has the Windows files only."
+                exit 1
+              fi
+            fi
+            sleep 300
+          done

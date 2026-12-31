@@ -57,7 +57,7 @@ Vulkan is the only graphics backend. You need a driver that supports Vulkan 1.3 
 
 ## Download
 
-Every push to `dev` publishes an alpha build for Windows and Linux on the [Releases page](https://github.com/starbounded-dev/LuxEngine/releases). Each zip holds the editor, its resources, the .NET runtime host and the sample games. Windows also has `LuxEngine-Setup-<version>.exe`, a per-user installer with a Start menu entry, an uninstaller and `.luxproj` double-click; it is not signed yet, so SmartScreen warns (see the [code signing policy](#code-signing-policy)). Building your own C# scripts needs the .NET 10 SDK.
+Each night with new changes on `dev`, an alpha build for Windows and Linux is published on the [Releases page](https://github.com/starbounded-dev/LuxEngine/releases). Each zip holds the editor, its resources, the .NET runtime host and the sample games. Windows also has `LuxEngine-Setup-<version>.exe`, a per-user installer with a Start menu entry, an uninstaller and `.luxproj` double-click; it is not signed yet, so SmartScreen warns (see the [code signing policy](#code-signing-policy)). Building your own C# scripts needs the .NET 10 SDK.
 
 **Versions**
 
@@ -69,7 +69,7 @@ Every push to `dev` publishes an alpha build for Windows and Linux on the [Relea
 
 ## Compatibility
 
-Versions are `YYYY.N`: the year and the release series. From the 2027.1 release on, updates inside a series do not break the C# API or the project, scene, prefab, material and asset files, so a game made with a 2027.1 release keeps working with every later 2027.1 update. Breaking changes wait for the next series. Each release's notes on the Releases page list what changed. The alpha builds published from `dev` make no such promise.
+Versions are `YYYY.N`: the year and the release series. From the 2027.1 release on, updates inside a series do not break the C# API or the project, scene, prefab, material and asset files, so a game made with a 2027.1 release keeps working with every later 2027.1 update. Breaking changes wait for the next series. Each release's notes on the Releases page list what changed. The nightly alpha builds make no such promise. How releases are made: [docs/RELEASING.md](docs/RELEASING.md).
 
 ***
 

@@ -1,0 +1,4 @@
+# Full release switch. To make one, replace "no" with the version in Core/Source/Lux/Core/Version.h
+# (for example "2026.1") and get that change into dev. GitHub then builds a draft release that only
+# you can see; nothing is public until you press Publish. See docs/RELEASING.md.
+release: "no"

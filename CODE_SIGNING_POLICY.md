@@ -17,7 +17,7 @@ Only programs and installers that this repository's GitHub Actions workflow buil
 
 ## Releases
 
-The alpha pre-releases are built and published automatically from `dev` and are not signed. Only @sheazywi can publish a full release.
+Alpha pre-releases are published automatically each night from `dev` and are not signed. Only @sheazywi can publish a full release.
 
 A committer reviews every change from anyone else before it is merged. An approver approves each release by hand before it is signed. Every member uses multi-factor authentication on GitHub and SignPath.
 
