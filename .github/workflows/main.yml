@@ -496,6 +496,9 @@ jobs:
             throw "Retired audio SDK libraries in the artifact: $($retiredAudio.FullName -join ', ')"
           }
 
+          python scripts/ci/PrepareRelease.py $artifactRoot
+          if ($LASTEXITCODE -ne 0) { throw "PrepareRelease failed" }
+
       - name: 'Package: upload editor artifact'
         if: matrix.configuration == 'Dist'
         uses: actions/upload-artifact@v4
@@ -893,6 +896,8 @@ jobs:
             done
           done
 
+          python3 scripts/ci/PrepareRelease.py "$root"
+
           # The native audio backend needs no legacy audio SDK files.
           retired_audio="$(find "$root" -type f \( -iname '*fmod*.so*' -o -iname '*vaudionative*.so*' -o -iname '*asterwave*.so*' \) -print)"
           if [ -n "$retired_audio" ]; then
@@ -1057,7 +1062,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          sparse-checkout: scripts/installer
+          sparse-checkout: |
+            scripts/installer
+            Editor/Resources/Editor
 
       - name: Download the release zip
         uses: actions/download-artifact@v4

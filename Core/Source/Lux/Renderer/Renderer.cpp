@@ -631,6 +631,7 @@ namespace Lux {
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/BloomFFT.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/LuminanceHistogram.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/LuminanceAverage.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/VisibilityResolve.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/SMAA-EdgeDetection.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/SMAA-WeightAndBlend.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/PostProcessing/Upscale-EASU.glsl");
@@ -1588,7 +1589,7 @@ namespace Lux {
 		return { envFiltered, irradianceMap };
 	}
 
-	Ref<Environment> Renderer::CreateSkyEnvironment(const glm::vec3& sunDirection, float turbidity)
+	Ref<Environment> Renderer::CreateSkyEnvironment(const glm::vec3& sunDirection, float turbidity, bool atmosphericSunlight)
 	{
 		LUX_PROFILE_FUNCTION_AUTO;
 		if (!Renderer::GetConfig().ComputeEnvironmentMaps)
@@ -1632,7 +1633,13 @@ namespace Lux {
 			material->Set("o_Filtered", radiance);
 			material->Set("u_MultiScattering", multiScattering);
 
-			glm::vec4 constants(sunDirection, turbidity);
+			struct SkyConstants
+			{
+				glm::vec3 SunDirection;
+				float Turbidity;
+				float Airglow;
+			};
+			SkyConstants constants{ sunDirection, turbidity, atmosphericSunlight ? 0.0f : 1.0f };
 			// AtmosphereSky.glsl: 8x8 threads per group.
 			RunEnvironmentPass(pass, material, { cubemapSize / 8, cubemapSize / 8, 6 }, Buffer(&constants, sizeof(constants)));
 		}
@@ -1642,7 +1649,7 @@ namespace Lux {
 		FilterEnvironmentMips(source, radiance, filterSamples);
 
 		Ref<Environment> environment = Ref<Environment>::Create(radiance, CreateEnvironmentIrradianceMap(source, "SkyIrradiance"));
-		environment->Sky = Environment::ClearSky{ sunDirection, turbidity };
+		environment->Sky = Environment::ClearSky{ sunDirection, turbidity, atmosphericSunlight };
 		return environment;
 	}
 

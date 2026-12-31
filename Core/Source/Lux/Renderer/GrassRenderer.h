@@ -13,6 +13,7 @@
 #include "Lux/Renderer/StorageBuffer.h"
 #include "Lux/Renderer/UniformBufferSet.h"
 
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -51,6 +52,9 @@ namespace Lux {
 		// Zero while there is nothing to cast.
 		uint64_t ShadowKey() const { return m_ShadowKey; }
 		void Draw(const Ref<RenderCommandBuffer>& commandBuffer);
+		// The same blades and meshes, depth only, into `visibility`: MSAA's multisampled depth. Without them there,
+		// its resolve takes every grass pixel for an edge against the ground behind and thins the grass.
+		void DrawVisibility(const Ref<RenderCommandBuffer>& commandBuffer, const Ref<Framebuffer>& visibility);
 		// After the G-buffer whose images the draw borrows.
 		void Resize(uint32_t width, uint32_t height) { m_DrawPass->GetTargetFramebuffer()->Resize(width, height); }
 
@@ -63,6 +67,7 @@ namespace Lux {
 		void UpdateTrails(const Ref<RenderCommandBuffer>& commandBuffer, const GrassTracks* tracks, glm::ivec2 first);
 
 		// Picks each type's mesh spots, and remembers what Draw draws.
+		void DrawBlades(const Ref<RenderCommandBuffer>& commandBuffer, const Ref<RenderPass>& pass);
 		void GenerateProps(const Ref<RenderCommandBuffer>& commandBuffer, const SceneGrassField& field, const glm::vec2& camera, float scale);
 
 		// The meshes' draws into `pass`: the G-buffer's (cascade -1) or a shadow cascade's.
@@ -96,6 +101,10 @@ namespace Lux {
 
 		Ref<ComputePass> m_GeneratePass;
 		Ref<RenderPass> m_DrawPass;
+		// Built on first use and again when MSAA's depth image changes; keyed by it and its size.
+		Ref<RenderPass> m_VisibilityPass, m_PropVisibilityPass;
+		std::tuple<const void*, uint32_t, uint32_t, uint32_t> m_VisibilityKey{};
+		Ref<UniformBufferSet> m_Camera, m_RendererData;
 		Ref<UniformBufferSet> m_Params;
 		Ref<StorageBuffer> m_Blades, m_Arguments;
 		Ref<VertexBuffer> m_Vertices; // unused by the shader, which builds vertices from their index

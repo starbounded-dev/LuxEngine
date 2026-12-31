@@ -49,6 +49,7 @@ layout (push_constant) uniform Uniforms
 	vec3 MoonDirection; // towards the moon, world space
 	float MoonSize; // radians across; 0: no moon
 	float Stars;
+	float SunRadius; // radians
 } u_Uniforms;
 
 layout (location = 0) in vec3 v_Position;
@@ -71,8 +72,8 @@ void main()
 	vec3 direction = normalize(RotateVectorAboutY(u_Uniforms.Rotation, v_Position));
 	vec3 radiance = SampleLinearLOD(u_Texture, direction, u_Uniforms.TextureLod).rgb;
 
-	float edge = fwidth(distance(direction, u_Uniforms.SunDirection) / radians(0.35));
-	radiance += AtmosphereSunDisc(direction, u_Uniforms.SunDirection, u_Uniforms.Turbidity, u_Uniforms.SunDiscRadiance, edge);
+	float edge = fwidth(distance(direction, u_Uniforms.SunDirection)) / max(u_Uniforms.SunRadius, 1e-6);
+	radiance += AtmosphereSunDisc(direction, u_Uniforms.SunDirection, u_Uniforms.Turbidity, u_Uniforms.SunDiscRadiance, edge, u_Uniforms.SunRadius);
 
 	finalColor.rgb = radiance * u_Uniforms.Intensity;
 
@@ -93,5 +94,8 @@ void main()
 	}
 	if (u_Uniforms.Stars > 0.0)
 		finalColor.rgb += u_Uniforms.Stars * StarField(view) * (1.0 - moonCover) * smoothstep(0.0, 0.2, view.y);
+	// Preserve chromaticity if a physical illuminance would overflow the half-float target.
+	float peak = max(finalColor.r, max(finalColor.g, finalColor.b));
+	finalColor.rgb *= 65504.0 / max(peak, 65504.0);
 	finalColor.a = 1.0f;
 }

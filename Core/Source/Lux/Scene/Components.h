@@ -1248,6 +1248,7 @@ namespace Lux {
 		float Rotation = 0.0f; // degrees about +Y; turns the sky and the lighting it gives together
 		bool DynamicSky = true;       // a generated clear sky, used instead of SceneEnvironment
 		bool SunFollowsLight = true;  // the dynamic sky's sun is the scene's first directional light, when there is one
+		bool AtmosphericSunlight = false; // first light supplies the irradiance above the dynamic sky's atmosphere
 		// Haze (1 none, 2 clear, 10 thick), then the sun's azimuth and its angle from straight up in radians, used
 		// when the sun does not follow a light.
 		glm::vec3 TurbidityAzimuthInclination = { 2.0f, 0.25f, 0.9f };

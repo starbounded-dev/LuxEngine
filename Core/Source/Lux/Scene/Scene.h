@@ -471,10 +471,8 @@ namespace Lux {
 
 		// Collect environment/skybox from the first SkyLightComponent entity.
 		// Falls back to the renderer default environment when no explicit skylight is configured.
-		Ref<Environment> CollectEnvironment(float& outIntensity, float& outLod, float& outRotation) const;
-		Ref<Environment> GetDynamicSky(const glm::vec3& sunDirection, float turbidity) const;
-		// World-space direction towards the light of the first enabled directional light.
-		std::optional<glm::vec3> GetSunDirection() const;
+		Ref<Environment> CollectEnvironment(const LightEnvironment& lights, float& outIntensity, float& outLod, float& outRotation) const;
+		Ref<Environment> GetDynamicSky(const glm::vec3& sunDirection, float turbidity, bool atmosphericSunlight = false) const;
 
 
 		// Submit all StaticMeshComponent entities to the SceneRenderer

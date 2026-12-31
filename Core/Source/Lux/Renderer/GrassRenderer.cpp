@@ -93,6 +93,8 @@ namespace Lux {
 		passSpec.DebugName = "GrassPass";
 		passSpec.Pipeline = Pipeline::Create(pipelineSpec);
 		m_DrawPass = RenderPass::Create(passSpec);
+		m_Camera = camera;
+		m_RendererData = rendererData;
 		m_DrawPass->SetInput("Camera", camera);
 		m_DrawPass->SetInput("RendererData", rendererData);
 		m_DrawPass->SetInput("GrassParams", m_Params);
@@ -566,12 +568,9 @@ namespace Lux {
 			});
 	}
 
-	void GrassRenderer::Draw(const Ref<RenderCommandBuffer>& commandBuffer)
+	void GrassRenderer::DrawBlades(const Ref<RenderCommandBuffer>& commandBuffer, const Ref<RenderPass>& pass)
 	{
-		if (m_TileCount == 0)
-			return;
-
-		Renderer::BeginRenderPass(commandBuffer, m_DrawPass);
+		Renderer::BeginRenderPass(commandBuffer, pass);
 		Renderer::Submit([commandBuffer = commandBuffer, vertices = m_Vertices, indices = m_Indices, arguments = m_Arguments, tiles = m_TileCount]() mutable
 			{
 				Renderer::IndexedDraw draw;
@@ -582,11 +581,71 @@ namespace Lux {
 				Renderer::RT_DrawIndexed(*commandBuffer, draw);
 			});
 		Renderer::EndRenderPass(commandBuffer);
+	}
 
+	void GrassRenderer::Draw(const Ref<RenderCommandBuffer>& commandBuffer)
+	{
+		if (m_TileCount == 0)
+			return;
+
+		DrawBlades(commandBuffer, m_DrawPass);
 		if (m_PropDraws.empty())
 			return;
 		Renderer::BeginRenderPass(commandBuffer, m_PropPass);
 		SubmitProps(commandBuffer, m_PropPass, -1);
+		Renderer::EndRenderPass(commandBuffer);
+	}
+
+	void GrassRenderer::DrawVisibility(const Ref<RenderCommandBuffer>& commandBuffer, const Ref<Framebuffer>& visibility)
+	{
+		if (m_TileCount == 0)
+			return;
+
+		const FramebufferSpecification& source = visibility->GetSpecification();
+		const Ref<Image2D> depth = visibility->GetDepthImage();
+		const std::tuple key{ (const void*)depth.Raw(), source.Width, source.Height, source.Samples };
+		if (key != m_VisibilityKey)
+		{
+			m_VisibilityKey = key;
+			FramebufferSpecification target = source;
+			target.ExistingImages[0] = depth;
+			target.ClearDepthOnLoad = false;
+			for (auto& attachment : target.Attachments.Attachments)
+				attachment.LoadOp = AttachmentLoadOp::Load;
+			target.DebugName = "GrassVisibility";
+			const Ref<Framebuffer> framebuffer = Framebuffer::Create(target);
+
+			const auto create = [&](const Ref<RenderPass>& like, const char* name)
+				{
+					PipelineSpecification spec = like->GetPipeline()->GetSpecification();
+					spec.DebugName = name;
+					spec.TargetFramebuffer = framebuffer;
+					RenderPassSpecification passSpec;
+					passSpec.DebugName = name;
+					passSpec.Pipeline = Pipeline::Create(spec);
+					Ref<RenderPass> pass = RenderPass::Create(passSpec);
+					pass->SetInput("Camera", m_Camera);
+					pass->SetInput("RendererData", m_RendererData);
+					pass->SetInput("GrassParams", m_Params);
+					return pass;
+				};
+			m_VisibilityPass = create(m_DrawPass, "GrassVisibility");
+			m_VisibilityPass->SetInput("GrassBlades", m_Blades);
+			m_PropVisibilityPass = create(m_PropPass, "GrassPropVisibility");
+			m_PropVisibilityPass->SetInput("GrassPropInstances", m_Props);
+			m_PropVisibilityPass->SetInput("r_LinearSampler", Renderer::GetClampSampler());
+			for (Ref<RenderPass> pass : { m_VisibilityPass, m_PropVisibilityPass })
+			{
+				LUX_CORE_VERIFY(pass->Validate());
+				pass->Bake();
+			}
+		}
+
+		DrawBlades(commandBuffer, m_VisibilityPass);
+		if (m_PropDraws.empty())
+			return;
+		Renderer::BeginRenderPass(commandBuffer, m_PropVisibilityPass);
+		SubmitProps(commandBuffer, m_PropVisibilityPass, -1);
 		Renderer::EndRenderPass(commandBuffer);
 	}
 
