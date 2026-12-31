@@ -8,6 +8,10 @@
 //
 // Built and run by tests/terrain/run_terrain_checks.py.
 
+#include "Lux/Renderer/GrassOcclusion.h"
+#include "Lux/Renderer/GrassTracks.h"
+#include "Lux/Renderer/Wind.h"
+#include "Lux/Asset/GrassTypeSerializer.h"
 #include "Lux/Asset/AssetImporter.h"
 #include "Lux/Asset/AssetManager.h"
 #include "Lux/Core/Base.h"
@@ -299,6 +303,84 @@ int main(int argc, char** argv)
 		auto view = reloaded->GetAllEntitiesWith<TerrainComponent>();
 		kept &= view.begin() != view.end() && view.get<TerrainComponent>(*view.begin()).Terrain == handle;
 		Check(kept, "the terrain component loads back");
+
+		// Grass types: the file keeps what was set and clamps what is out of range, and a scene that uses one ships it.
+		const AssetHandle grass = GrassTypeSerializer::CreateFile(out / "Assets" / "Grass");
+		Ref<GrassType> type = AssetManager::GetAsset<GrassType>(grass);
+		Check(type && type->Data.Size.x == GrassTypeData{}.Size.x, "a new grass type loads as the meadow");
+		GrassTypeData edited;
+		edited.Size.x = 1.25f;
+		edited.TipColor = { 0.5f, 0.4f, 0.1f, 0.2f };
+		GrassTypeData read;
+		Check(GrassTypeSerializer::FromText(GrassTypeSerializer::ToText(edited), read) && read.Size.x == 1.25f && read.TipColor == edited.TipColor, "a grass type round trips");
+		Check(GrassTypeSerializer::FromText("GrassType:\n  Height: 1000\n  Width: .nan\n", read) && read.Size.x == 3.0f && read.Size.z == GrassTypeData{}.Size.z,
+			"bad grass values are clamped or ignored");
+		Check(!GrassTypeSerializer::FromText("Height: [", read), "text that is not a grass type is refused");
+
+		scene->GetAllEntitiesWith<TerrainComponent>().each([&](TerrainComponent& component) { component.BladeGrass = true; component.GrassTypes[1] = grass; });
+		Check(SceneSerializer(scene).Serialize(scenePath), "a scene with grass saves");
+		Ref<Scene> grassy = Ref<Scene>::Create();
+		bool grown = SceneSerializer(grassy).Deserialize(scenePath);
+		auto grassView = grassy->GetAllEntitiesWith<TerrainComponent>();
+		grown &= grassView.begin() != grassView.end() && grassView.get<TerrainComponent>(*grassView.begin()).GrassTypes[1] == grass;
+		Check(grown, "the terrain's grass types load back");
+		Check(grown && grassy->GetAssetList().contains(grass), "a scene ships its grass types");
+
+		// Grass behind a hill is not drawn.
+		{
+			Ref<Terrain> hill = Ref<Terrain>::Create(65, 64.0f, 20.0f);
+			TerrainBrush brush;
+			brush.Radius = 8.0f;
+			brush.Strength = 10.0f;
+			Check(!TerrainHides(*hill, { -20.0f, 2.0f, 0.0f }, { 20.0f, 1.0f, 0.0f }), "flat ground hides nothing");
+			for (int i = 0; i < 120; i++)
+				hill->ApplyBrush(brush, 0.0f, 0.0f, 1.0f / 30.0f);
+			Check(TerrainHides(*hill, { -20.0f, 2.0f, 0.0f }, { 20.0f, 1.0f, 0.0f }), "a hill hides the grass behind it");
+			Check(!TerrainHides(*hill, { -20.0f, 100.0f, 0.0f }, { 20.0f, 1.0f, 0.0f }), "not from high above");
+		}
+
+		// Grass tracks: a swept capsule, what stays apart from what springs back, on both sides of a tile's edge.
+		{
+			GrassTracks trails;
+			auto texel = [&](int32_t x, int32_t z)
+			{
+				const GrassTracks::Entry* entry = trails.Find(glm::ivec2(x, z) >> 6);
+				return entry ? entry->Cells[(z & 63) * 64 + (x & 63)] : GrassTracks::Texel{};
+			};
+			trails.Stamp({ -1.0f, 0.0f }, { 1.0f, 0.0f }, 0.3f, 1.0f, true, 1.0f);
+			Check(((texel(-4, 0).Bits >> 8) & 255u) == 255u && ((texel(4, 0).Bits >> 8) & 255u) == 255u, "a swept track is whole across tiles");
+			Check(texel(0, 8).Bits == 0, "beside a track the grass stands");
+			const uint64_t tracks = trails.TrackRevision();
+			trails.Stamp({ 0.0f, 0.0f }, { 0.0f, 0.0f }, 0.3f, 1.0f, false, 2.0f);
+			Check((texel(0, 0).Bits >> 24) > 0 && ((texel(0, 0).Bits >> 8) & 255u) == 255u && texel(0, 0).Time == 2.0f && trails.TrackRevision() == tracks,
+				"a passing body leaves the track as it was");
+			const uint64_t revision = trails.Find({ 0, 0 })->Revision;
+			trails.Stamp({ 0.0f, 0.0f }, { 0.0f, 0.0f }, 0.3f, 1.0f, false, 2.05f);
+			Check(trails.Find({ 0, 0 })->Revision == revision, "a body at rest is not uploaded every frame");
+		}
+
+		// The wind: still without speed, within 0..twice the speed, and the same after the gusts have gone round.
+		WindState wind;
+		Check(SampleWind(wind, { 3.0f, 4.0f }) == glm::vec2(0.0f), "no speed, no wind");
+		wind.Speed = 5.0f;
+		wind.Gustiness = 1.0f;
+		bool inRange = true;
+		float low = 100.0f, high = 0.0f;
+		for (int i = 0; i < 4000; i++)
+		{
+			const float speed = glm::length(SampleWind(wind, { i * 1.7f - 3000.0f, i * 0.9f }));
+			inRange &= speed >= 0.0f && speed <= 10.0001f;
+			low = std::min(low, speed);
+			high = std::max(high, speed);
+		}
+		Check(inRange && low < 3.0f && high > 7.0f, "gusts range around the speed");
+		const float before = SampleWind(wind, { 10.0f, 20.0f }).x;
+		AdvanceWind(wind, WindPeriod * wind.GustSize / wind.Speed);
+		Check(std::abs(SampleWind(wind, { 10.0f, 20.0f }).x - before) < 0.05f, "the gusts repeat without a jump");
+		AdvanceWind(wind, 3.0f);
+		const float moved = glm::length(SampleWind(wind, { 10.0f, 20.0f }));
+		wind.Direction = { 0.0f, 1.0f };
+		Check(std::abs(glm::length(SampleWind(wind, { 10.0f, 20.0f })) - moved) < 1e-4f, "turning the wind does not move the gusts");
 
 		PhysicsSystem::Init();
 		Ref<PhysicsScene> physics = Ref<PhysicsScene>::Create(reloaded.Raw());

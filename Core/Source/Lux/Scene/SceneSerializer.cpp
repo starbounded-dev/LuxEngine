@@ -935,6 +935,30 @@ namespace Lux {
 				out << Yaml::EndMap;
 			}
 
+			if (entity.HasComponent<WindComponent>())
+			{
+				const auto& wind = entity.GetComponent<WindComponent>();
+				out << Yaml::Key << "WindComponent";
+				out << Yaml::BeginMap;
+				out << Yaml::Key << "Enabled" << Yaml::Value << wind.Enabled;
+				out << Yaml::Key << "Direction" << Yaml::Value << wind.Direction;
+				out << Yaml::Key << "Speed" << Yaml::Value << wind.Speed;
+				out << Yaml::Key << "GustSize" << Yaml::Value << wind.GustSize;
+				out << Yaml::Key << "Gustiness" << Yaml::Value << wind.Gustiness;
+				out << Yaml::EndMap;
+			}
+
+			if (entity.HasComponent<GrassPusherComponent>())
+			{
+				const auto& pusher = entity.GetComponent<GrassPusherComponent>();
+				out << Yaml::Key << "GrassPusherComponent";
+				out << Yaml::BeginMap;
+				out << Yaml::Key << "Radius" << Yaml::Value << pusher.Radius;
+				out << Yaml::Key << "Strength" << Yaml::Value << pusher.Strength;
+				out << Yaml::Key << "LeavesTracks" << Yaml::Value << pusher.LeavesTracks;
+				out << Yaml::EndMap;
+			}
+
 			if (entity.HasComponent<CloudLayerComponent>())
 			{
 				const auto& layer = entity.GetComponent<CloudLayerComponent>();
@@ -1080,6 +1104,12 @@ namespace Lux {
 				{
 					out << Yaml::Key << "Recipe" << Yaml::Value;
 					AssetReference::WriteValue(out, recipe);
+				}
+				out << Yaml::Key << "BladeGrass" << Yaml::Value << entity.GetComponent<TerrainComponent>().BladeGrass;
+				for (size_t layer = 0; layer < 4; layer++)
+				{
+					out << Yaml::Key << ("GrassType" + std::to_string(layer + 1)) << Yaml::Value;
+					AssetReference::WriteValue(out, entity.GetComponent<TerrainComponent>().GrassTypes[layer]);
 				}
 				out << Yaml::EndMap;
 			}
@@ -2066,6 +2096,24 @@ namespace Lux {
 					component.ShadowDensityScale = cloud["ShadowDensityScale"].as<float>(component.ShadowDensityScale);
 				}
 
+				if (const auto node = entity["WindComponent"])
+				{
+					auto& component = deserializedEntity.AddComponent<WindComponent>();
+					component.Enabled = node["Enabled"].as<bool>(component.Enabled);
+					component.Direction = node["Direction"].as<float>(component.Direction);
+					component.Speed = glm::clamp(node["Speed"].as<float>(component.Speed), 0.0f, 60.0f);
+					component.GustSize = glm::clamp(node["GustSize"].as<float>(component.GustSize), 1.0f, 500.0f);
+					component.Gustiness = glm::clamp(node["Gustiness"].as<float>(component.Gustiness), 0.0f, 1.0f);
+				}
+
+				if (const auto node = entity["GrassPusherComponent"])
+				{
+					auto& component = deserializedEntity.AddComponent<GrassPusherComponent>();
+					component.Radius = glm::clamp(node["Radius"].as<float>(component.Radius), 0.0f, 8.0f);
+					component.Strength = glm::clamp(node["Strength"].as<float>(component.Strength), 0.0f, 1.0f);
+					component.LeavesTracks = node["LeavesTracks"].as<bool>(component.LeavesTracks);
+				}
+
 				if (const auto layer = entity["CloudLayerComponent"])
 				{
 					auto& component = deserializedEntity.AddComponent<CloudLayerComponent>();
@@ -2162,10 +2210,16 @@ namespace Lux {
 
 				if (const auto terrainNode = entity["TerrainComponent"])
 				{
-					auto& terrain = deserializedEntity.AddComponent<TerrainComponent>();
-					terrain.Terrain = AssetReference::ReadValue(terrainNode["Terrain"]);
+					auto& component = deserializedEntity.AddComponent<TerrainComponent>();
+					component.Terrain = AssetReference::ReadValue(terrainNode["Terrain"]);
+					component.BladeGrass = terrainNode["BladeGrass"].as<bool>(false);
 					if (terrainNode["Recipe"])
-						terrain.Recipe = AssetReference::ReadValue(terrainNode["Recipe"]);
+						component.Recipe = AssetReference::ReadValue(terrainNode["Recipe"]);
+					for (size_t layer = 0; layer < 4; layer++)
+					{
+						if (const auto grass = terrainNode["GrassType" + std::to_string(layer + 1)])
+							component.GrassTypes[layer] = AssetReference::ReadValue(grass);
+					}
 				}
 
 				if (const auto tilemapNode = entity["TilemapComponent"])

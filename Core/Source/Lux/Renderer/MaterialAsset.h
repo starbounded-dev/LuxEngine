@@ -157,6 +157,7 @@ namespace Lux {
 		float Roughness[4] = {};
 		float Tiling[4] = {};    // texture repeats across the terrain
 		float Size = 1.0f;       // metres across
+		glm::vec3 FarGrass[4] = {}; // linear: the colour a layer's blade grass leaves beyond its reach; 0 for none
 	};
 
 	class MaterialAsset : public Asset

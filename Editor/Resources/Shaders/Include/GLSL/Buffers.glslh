@@ -178,6 +178,8 @@ layout(std140, set = 2, binding = 1) uniform RendererData
 	// Unit-disk sample offsets built on the CPU: xy = filter tap i of ShadowFilterSampleCount,
 	// zw = blocker-search tap i of ShadowBlockerSampleCount. Each set is a Vogel disk over its own count.
 	uniform vec4 ShadowKernel[SHADOW_KERNEL_SIZE];
+	uniform vec4 Wind;      // xy direction in XZ, z speed in m/s, w time in seconds (Wind.glslh)
+	uniform vec4 WindGusts; // xy drift in gust sizes, z 1 / gust size, w gustiness
 } u_RendererData;
 
 layout(std140, set = 2, binding = 2) uniform ScreenData

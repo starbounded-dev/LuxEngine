@@ -1,0 +1,13 @@
+GrassType:
+  Height: 0.18
+  HeightRandomness: 0.1
+  Width: 0.02
+  ClumpSize: 0.4
+  ClumpPull: 0.1
+  ClumpOutward: 0.3
+  RootOcclusion: 0.6
+  Specular: 0.1
+  Roughness: 0.75
+  RootColor: [0.03, 0.04, 0.012]
+  TipColor: [0.14, 0.17, 0.055]
+  ClumpColor: [0.24, 0.17, 0.07]

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Downloads the Wilds sample's scanned materials from Poly Haven (all CC0, https://polyhaven.com/license) and
-makes the plant pictures from them.
+"""Downloads the Wilds sample's scanned materials (all CC0): the surfaces (ground, rock, snow, road, bark) from
+ambientCG (https://docs.ambientcg.com/license), the plants and models from Poly Haven (https://polyhaven.com/license).
+Makes the plant pictures from them.
 
     python tools/samples/fetch_wilds_assets.py [--project <project folder>]
 
-Needs Pillow and numpy. About 150 MB is downloaded into bin/wilds-assets; what the engine reads goes into
+Needs Pillow and numpy. About 270 MB is downloaded into bin/wilds-assets; what the engine reads goes into
 <project>/Assets/World, which git ignores. The engine uses whichever of these files a project has.
 """
 import argparse
@@ -13,6 +14,7 @@ import json
 import random
 import struct
 import urllib.request
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -20,19 +22,25 @@ from PIL import Image, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[2]
 CACHE = ROOT / "bin/wilds-assets"
-# file in Assets/World -> (asset, map). The _n files are normal maps.
-TEXTURES = {
-    "ground": "forrest_ground_01", "cliff": "rock_face_03", "floor": "brown_mud_leaves_01", "snow": "snow_02",
+# file in Assets/World -> (ambientCG download, SHA-256, with a normal map as _n)
+SURFACES = {
+    "ground": ("Ground037_1K-JPG", "4e69db2b7251b1736fa70fe6fe4ab80d64bd220117dd5dd4c7caaead51c2574e", True),
+    "cliff": ("Rock051_1K-JPG", "036c5c18beb3c63cca9411c898d3a42a6a0dd923b5672ee35b021cd81b888aa9", True),
+    "floor": ("Ground048_1K-JPG", "3decfdd20e6c8f8c1ff02840cbd336922fca678e23987111af4bebb0a7a89c96", True),
+    "snow": ("Snow006_1K-JPG", "442ff74e547014523aaa7a4579ba6bf3e61992644e44a8cb539dd430cda1a321", True),
+    "asphalt": ("Asphalt026C_2K-JPG", "957e37e07fa7631c4172fadb2445c0a75ac39b80595b9b7813e81ee0e121eebb", False),
+    "stone": ("Rock051_2K-JPG", "3494755ee283b120a62e1adf1c46b00aad1436ed21c48882dffb9654e7830d64", False),
+    "bark": ("Bark014_2K-JPG", "2ae21b265b55512521b0c1f161ebaa5bbc9867d8e47327974027d38fb711d7eb", True),
 }
-SINGLES = {"asphalt": "asphalt_02", "stone": "rock_face_03"}
+# Colour corrections, red green blue: the road scan is nearly black, the rock reads blue under an overcast sky.
+GAINS = {"asphalt": (1.7, 1.7, 1.7), "cliff": (1.12, 1.0, 0.82), "stone": (1.12, 1.0, 0.82)}
 # name in Assets/World -> (model, end of the node's name or "" for the first, size factor, leaves to cut out)
 SCANS = {
     "log": ("dead_tree_trunk", "", 2.0, False), "rock": ("rock_moss_set_01", "rock03", 1.2, False),
     "fern": ("fern_02", "_a", 1.5, True), "bush": ("shrub_03", "_a", 2.5, True),
     "weed": ("weed_plant_02", "_a_LOD0", 1.3, True), "branches": ("dry_branches_medium_01", "_a", 1.0, False),
 }
-USED = sorted({*TEXTURES.values(), *SINGLES.values(), *(scan[0] for scan in SCANS.values()), "pine_bark", "fir_sapling",
-               "grass_medium_01", "island_tree_02"})
+USED = sorted({*(scan[0] for scan in SCANS.values()), "fir_sapling", "grass_medium_01", "island_tree_02"})
 
 
 def fetch(url):
@@ -54,6 +62,23 @@ def download(entry, relative):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
     return path
+
+
+def surface(name, download_name, digest, normal, folder):
+    path = CACHE / f"{download_name}.zip"
+    if not (path.exists() and hashlib.sha256(path.read_bytes()).hexdigest() == digest):
+        data = fetch(f"https://ambientcg.com/get?file={download_name}.zip")
+        if hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError(f"checksum mismatch: {download_name}")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    with zipfile.ZipFile(path) as archive:
+        for kind, suffix in (("Color", ""), ("NormalGL", "_n"))[: 2 if normal else 1]:
+            (folder / f"{name}{suffix}.jpg").write_bytes(archive.read(f"{download_name}_{kind}.jpg"))
+    if name in GAINS:
+        picture = Image.open(folder / f"{name}.jpg").convert("RGB")
+        channels = [channel.point(lambda v, gain=gain: min(255, int(v * gain))) for channel, gain in zip(picture.split(), GAINS[name])]
+        Image.merge("RGB", channels).save(folder / f"{name}.jpg", quality=92)
 
 
 def files_of(asset):
@@ -273,27 +298,21 @@ def main():
     parser.add_argument("--project", type=Path, default=ROOT / "Editor/Samples/Wilds")
     folder = parser.parse_args().project / "Assets/World"
     folder.mkdir(parents=True, exist_ok=True)
-    for name, asset in {**TEXTURES, **SINGLES}.items():
-        files = files_of(asset)
-        for kind, suffix in (("Diffuse", ""), ("nor_gl", "_n")):
-            if suffix and name in SINGLES:
-                continue
-            entry = files[kind]["2k"]["jpg"]
-            (folder / f"{name}{suffix}.jpg").write_bytes(download(entry, f"{asset}{suffix}_2k.jpg").read_bytes())
+    for name, (download_name, digest, normal) in SURFACES.items():
+        surface(name, download_name, digest, normal, folder)
         print(name, flush=True)
     for image, name in zip(spruce_branch(), ("spruce.png", "spruce_n.png")):
         image.save(folder / name)
     leaf_spray().save(folder / "leaves.png")
     crop(scanned("grass_medium_01"), 0.19, 0.758, 0.49, 0.892).save(folder / "grass.png")
-    bark = files_of("pine_bark")
-    for kind, suffix in (("Diffuse", ""), ("nor_gl", "_n")):
-        entry = bark[kind]["2k"]["jpg"]
-        (folder / f"bark{suffix}.jpg").write_bytes(download(entry, f"pine_bark{suffix}_2k.jpg").read_bytes())
     for name, (asset, node, size, leaves) in SCANS.items():
         scan(name, asset, node, size, leaves, folder)
         print(name, flush=True)
 
-    credits = ["# Wilds materials", "", "All from [Poly Haven](https://polyhaven.com), CC0: https://polyhaven.com/license", ""]
+    credits = ["# Wilds materials", "", "All CC0.", "", "Surfaces from [ambientCG](https://ambientcg.com): https://docs.ambientcg.com/license", ""]
+    for asset in sorted({download_name.split("_")[0] for download_name, _, _ in SURFACES.values()}):
+        credits.append(f"- [{asset}](https://ambientcg.com/a/{asset})")
+    credits += ["", "Plants and models from [Poly Haven](https://polyhaven.com): https://polyhaven.com/license", ""]
     for asset in USED:
         info = json.loads(fetch(f"https://api.polyhaven.com/info/{asset}"))
         credits.append(f"- [{info['name']}](https://polyhaven.com/a/{asset}) by {', '.join(info['authors'])}")

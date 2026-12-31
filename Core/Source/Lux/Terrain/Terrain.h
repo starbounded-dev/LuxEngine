@@ -122,6 +122,7 @@ namespace Lux {
 		void SetDirty(bool dirty) { m_Dirty = dirty; }
 		// Bumped when a height changes (collision and picking caches).
 		uint64_t GetHeightRevision() const { return m_HeightRevision; }
+		uint64_t GetWeightRevision() const { return m_WeightRevision; }
 
 		void Serialize(StreamWriter& stream) const;
 		// False, leaving the terrain unchanged, when the data is not a terrain this build can read.
@@ -131,6 +132,8 @@ namespace Lux {
 		void SetSculpting(bool sculpting) { m_Sculpting = sculpting; }
 
 		// -- Render data (main thread, TerrainRender.cpp) ---------------------------------------
+		// The blade grass on each layer, seen from too far for blades (linear; 0 for none).
+		void SetFarGrass(const std::array<glm::vec3, LayerCount>& colors);
 		// Builds or rebuilds what changed: the ground meshes, the weight texture and the material. A generated world
 		// draws distant ground as a quadtree of coarser meshes and drops the meshes it has moved away from.
 		// viewer: local coordinates. A generated world builds its meshes around it first, over several frames.
@@ -149,6 +152,8 @@ namespace Lux {
 		// Fells the tree nearest the point, within 4 m; false if none stands there.
 		bool CutTree(float x, float z);
 		const Ref<MaterialTable>& GetMaterialTable() const { return m_MaterialTable; }
+		// The paint weights as a texture, one byte per layer.
+		const Ref<Texture2D>& GetWeightTexture() const { return m_WeightTexture; }
 
 	private:
 		size_t Index(int32_t x, int32_t z) const;
@@ -190,6 +195,7 @@ namespace Lux {
 		std::array<TerrainLayer, LayerCount> m_Layers;
 		bool m_Dirty = false;
 		uint64_t m_HeightRevision = 1;
+		uint64_t m_WeightRevision = 0;
 
 		struct PlantInstance
 		{
@@ -246,6 +252,7 @@ namespace Lux {
 		bool m_Sculpting = false;
 		bool m_WeightsDirty = true;
 		bool m_LayersDirty = true;
+		std::array<glm::vec3, LayerCount> m_FarGrass{};
 
 		std::vector<PlantInstance> PlacePlants(const glm::vec3& camera) const;
 		// Last, so that it is waited for before anything it reads is destroyed.

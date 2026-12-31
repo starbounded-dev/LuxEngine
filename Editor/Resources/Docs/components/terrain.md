@@ -19,6 +19,14 @@ Pick **Sculpt Terrain** (T) or **Paint Terrain** (Y) on the Scene View's tool sh
 
 A terrain has four ground layers: grass, rock, dirt and snow colours to start with. Each has an **Albedo** and **Normal** texture, a **Tint** that multiplies the albedo, **Roughness**, and **Tile Size** (how many metres one repeat of the texture covers).
 
+## Blade grass
+
+Tick **Blade Grass** in the Inspector to grow grass blades wherever the first ground layer is painted. Paint another layer to clear a path. Each layer under **Layers** can take its own grass type (Content Browser, **Grass Type**); layers mix where their paint overlaps. A **Wind** component makes it sway, with gusts that travel across the field. It is an early version: blades reach 72 m from the camera, with fewer and wider ones further out and the ground taking the grass's colour beyond. With the sun's shadows on, grass shades the ground under it and itself (with ray-traced shadows, only close up). Characters and moving bodies push it aside and it springs back.
+
+## Grass Pusher
+
+Sets how an entity pushes blade grass: **Radius** in metres, **Strength** (0 leaves the grass alone), and **Leaves Tracks**, which keeps the grass down, as under a wheel. Works on any entity, with or without physics. Tracks are not saved.
+
 ## Saving, physics and export
 
 The sculpted terrain is saved in its `.lterrain` file when you save the scene. In Play and in exported games it is a static collider. Exporting includes the terrain and its textures.

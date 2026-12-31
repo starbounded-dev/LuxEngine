@@ -49,6 +49,12 @@ Entities:
       Position: [0, 0, 0]
       Rotation: [0, 0, 0]
       Scale: [1, 1, 1]
+    WindComponent:
+      Enabled: true
+      Direction: 20
+      Speed: 3
+      GustSize: 14
+      Gustiness: 0.6
     CloudLayerComponent:
       Enabled: true
       ShadowDensityScale: 0.35
@@ -64,6 +70,11 @@ Entities:
       Scale: [1, 1, 1]
     TerrainComponent:
       Terrain: 0
+      BladeGrass: true
+      GrassType1: Grass/Meadow.lgrass
+      GrassType2: 0
+      GrassType3: Grass/Forest.lgrass
+      GrassType4: 0
   - Entity: 5400000000000000007
     TagComponent:
       Tag: MapModel

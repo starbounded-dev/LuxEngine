@@ -764,16 +764,18 @@ namespace Lux {
 			if (up > 0.65f && at.y < 1700.0f && Next(random) < 0.6f * glm::smoothstep(0.5f, 0.8f, Patches(m_PlantSeed + 29u, at.x, at.z, 24.0f)))
 				add(id, Bush, at, 6.2831853f * Next(random), 0.5f + 1.1f * Next(random), 0.0f);
 		});
+		// Blade grass takes the place of the four rings of grass tufts, far cards and reeds.
+		const bool blades = m_FarGrass != std::array<glm::vec3, LayerCount>{};
 		// Sparser, larger tufts carry the grass further out than the near ones.
 		place({ 3.2f, 130.0f }, 6, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
 		{
-			if (up > 0.8f && at.y < 1900.0f && glm::length(glm::vec2(at.x - camera.x, at.z - camera.z)) > 45.0f && Next(random) < 0.6f)
+			if (!blades && up > 0.8f && at.y < 1900.0f && glm::length(glm::vec2(at.x - camera.x, at.z - camera.z)) > 45.0f && Next(random) < 0.6f)
 				add(id, Grass, at, 6.2831853f * Next(random), 1.5f + 0.9f * Next(random), 0.0f);
 		});
 		// Beyond the real tufts, pictures of them reach to where grass no longer shows.
 		place({ 5.0f, 330.0f }, 7, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
 		{
-			if (up > 0.8f && at.y < 1900.0f && glm::length(glm::vec2(at.x - camera.x, at.z - camera.z)) > 125.0f && Next(random) < 0.6f)
+			if (!blades && up > 0.8f && at.y < 1900.0f && glm::length(glm::vec2(at.x - camera.x, at.z - camera.z)) > 125.0f && Next(random) < 0.6f)
 				add(id, GrassCard, at, 6.2831853f * Next(random), 1.8f + 1.2f * Next(random), 0.0f);
 		});
 		// Low broad-leaved plants in beds, and dead branches, under the trees.
@@ -790,7 +792,7 @@ namespace Lux {
 		// Reeds: tall tufts in stands just above the water line.
 		place({ 1.1f, 70.0f }, 10, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
 		{
-			if (up > 0.7f && IsUnderWater(at.x, at.z, at.y - 1.3f) && Next(random) < glm::smoothstep(0.45f, 0.7f, Patches(m_PlantSeed + 83u, at.x, at.z, 7.0f)))
+			if (!blades && up > 0.7f && IsUnderWater(at.x, at.z, at.y - 1.3f) && Next(random) < glm::smoothstep(0.45f, 0.7f, Patches(m_PlantSeed + 83u, at.x, at.z, 7.0f)))
 				add(id, Grass, at - glm::vec3(0.0f, 0.1f, 0.0f), 6.2831853f * Next(random), 1.6f + 1.4f * Next(random), 0.0f);
 		});
 		place({ 17.0f, 260.0f }, 2, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
@@ -803,7 +805,7 @@ namespace Lux {
 		place({ 0.95f, 40.0f }, 3, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
 		{
 			const float thick = Patches(m_PlantSeed + 43u, at.x, at.z, 11.0f) * 0.7f + Patches(m_PlantSeed + 57u, at.x, at.z, 3.0f) * 0.3f;
-			if (up > 0.8f && at.y < 1900.0f && Next(random) < glm::smoothstep(0.25f, 0.65f, thick))
+			if (!blades && up > 0.8f && at.y < 1900.0f && Next(random) < glm::smoothstep(0.25f, 0.65f, thick))
 				add(id, Grass, at - glm::vec3(0.0f, 0.06f, 0.0f), 6.2831853f * Next(random), 0.35f + thick * (0.6f + 1.0f * Next(random)), 0.0f);
 		});
 		// Fallen boulders and scrub crowd each cave mouth, so its rock grows out of the hill.

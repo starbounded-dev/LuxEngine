@@ -1101,6 +1101,8 @@ Coral finds `hostfxr` through nethost (`get_hostfxr_path`), so it is not tied to
   Defaults come from the C# initializers (`BuildAssemblyCache`, bools as `Coral::Bool32`); fields
   without one (references, bool arrays) start zeroed. Resolved `StoredFields` are written sorted
   by field ID, so equal values always serialize to equal text (undo diffs, prefab overrides).
+  `static` and `const` fields are not script fields: they have no per-entity value, so
+  `BuildAssemblyCache` skips them.
 - `ScriptBuilder` shells out to build the project's C# assembly.
 - `ScriptFieldMetadata::HasMethod(name)` gates lifecycle invocation so the engine doesn't call hooks
   a script doesn't define.
@@ -3116,7 +3118,8 @@ distortion or headset window yet.
 ### 2.17 Terrain
 
 `Lux/Terrain/Terrain` is the `.lterrain` asset (`Asset/TerrainSerializer`, the same bytes in packs): 16-bit
-heights, RGBA8 layer weights and four layers. `TerrainComponent` only holds its handle.
+heights, RGBA8 layer weights and four layers. `TerrainComponent` holds its handle, the Blade Grass flag and one
+`.lgrass` handle per layer.
 
 - **Rendering has no terrain pass.** `Terrain::UpdateRenderData` builds one memory-only `StaticMesh` per
   64x64-quad chunk, and `Scene::SyncRenderSceneMirror` syncs them into the `RenderScene` under synthetic IDs
@@ -3145,6 +3148,33 @@ passages and bridges to the height field (`GetSolidTriangles`). C# reaches it th
 and the `TryGet*` queries.
 
 ---
+
+### 2.18 Blade grass
+
+`Renderer/GrassRenderer` draws the first terrain that has Blade Grass on. `Scene` resolves each layer's
+`GrassType` asset (`Renderer/GrassType.h`, `Asset/GrassTypeSerializer`) into a `SceneGrassField` on the
+`RenderScene`; `GrassTypeData` is the GPU layout itself. Two graph passes: "Grass Generate" (compute, ahead of the shadow maps, one
+indirect draw per tile: 8 m tiles near, 16 m from 20 m and 32 m from 40 m, each with the same
+blade lattice count) and "Grass" (into the loaded G-buffer images, with depth write, so the pass keeps its
+own framebuffer and must be resized with the G-buffer). Grass is not in the depth prepass, the HZB
+or ray tracing scenes. Bindings set 1, 400-407.
+Shadows: `ShadowMapPass` draws the ground raised to grass height (`GrassShadow.glsl`) into cascades 0-1 wherever
+it has just rendered or restored them, so it is cached like static casters; `GrassRenderer::ShadowKey` changing
+(tile crossed, types, terrain heights or weights) invalidates those cascades. `DeferredLighting.glsl` adds a
+screen-space trace on grass and terrain, flagged by bit 16 of `RendererData.RTShadows`.
+Pushing: `Scene::StampGrass` (in the render sync) stamps characters, non-static rigid bodies and
+`GrassPusherComponent` entities into `GrassTracks` (CPU tiles, the source of truth). `GrassRenderer` keeps a
+16x16-tile window of it in a storage buffer (set 1, 405), uploading only new or changed tiles; the shaders compute
+spring-back from each stamp's time.
+A type's mesh (flowers, plumes) is placed by `GrassProps.glsl` (bindings 406, 407) and drawn by `GrassProp.glsl`
+into the G-buffer after the blades, with a `Material` per submesh for its albedo, and by `GrassPropShadow.glsl`
+into the sun's cascades (instances within 24 m are kept whatever the view, for this). Tiles wholly behind a hill
+are skipped on the CPU (`Renderer/GrassOcclusion.h`). `GrassTracks::Texel` and `GrassTerrain.glslh` must match. See `docs/Editor/Grass.md`.
+
+**Wind** is one field for the engine: `Renderer/Wind.h` (CPU) and `Include/GLSL/Wind.glslh` (GPU) are the same
+noise and must change together. `Scene::UpdateWind` takes the first enabled `WindComponent`, drifts the gusts on
+the water's clock and hands a `WindState` to the `RenderScene`; `SubmitRenderScene` puts it in `RendererData`.
+A mesh that ever sways must move identically in the depth prepass, G-buffer and shadow passes.
 
 ## Part 3: Cross-Cutting Concerns
 

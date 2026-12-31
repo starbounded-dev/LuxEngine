@@ -1427,6 +1427,11 @@ Project settings, all off by default; the panel is Scene Renderer, "Quality / Pe
 None of them measured a gain on the sample scenes: they are there for much heavier ones. The shadow meshlet task stage
 reads its indirect arguments at binding 238.
 
+## Grazing reflectance (F90)
+
+Deferred lighting (direct lights and image-based) uses `LuxF90(F0)` (`PBR.glslh`) as the grazing reflectance: 1 from an F0 of 2% up,
+fading to 0 below it. A G-buffer writer turns a highlight off completely with a `Specular` near 0 (far grass does).
+
 ## The GPU material table
 
 Every drawn material is one row of `GPUMaterialData` (`Renderer/MaterialScene.h`), uploaded to the

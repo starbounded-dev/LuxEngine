@@ -307,6 +307,7 @@ namespace Lux {
 	{
 		m_Dirty = true;
 		m_WeightsDirty |= weights;
+		m_WeightRevision += weights ? 1 : 0;
 		if (!heights)
 			return;
 		m_HeightRevision++;
