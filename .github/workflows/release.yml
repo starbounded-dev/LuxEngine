@@ -280,7 +280,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          sparse-checkout: scripts/installer
+          sparse-checkout: |
+            scripts/installer
+            Editor/Resources/Editor
 
       - name: Download the release zip
         uses: actions/download-artifact@v4
