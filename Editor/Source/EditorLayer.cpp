@@ -1286,6 +1286,49 @@ namespace Lux {
 				transform.Translation = road[i] + glm::vec3(-0.5f * map.Size, 6.0f, -0.5f * map.Size);
 				transform.SetRotationEuler({ -0.06f, std::atan2(-along.x, -along.z), 0.0f });
 			}
+			// LUX_GOLDEN_WORLD_VIEW picks another standing point for comparing pictures: forest, lake or cave.
+			const std::string view = FileSystem::GetEnvironmentVariable("LUX_GOLDEN_WORLD_VIEW");
+			const Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(ground.GetComponent<TerrainComponent>().Terrain);
+			auto look = [&](glm::vec3 from, const glm::vec3& at)
+			{
+				float height = 0.0f;
+				terrain->GetHeight(from.x, from.z, height);
+				from.y = std::max(from.y, height + 1.7f);
+				const glm::vec3 way = glm::normalize(at - from);
+				auto& transform = camera.GetComponent<TransformComponent>();
+				transform.Translation = from;
+				transform.SetRotationEuler({ std::asin(way.y), std::atan2(-way.x, -way.z), 0.0f });
+			};
+			const glm::vec3 corner(0.5f * map.Size, 0.0f, 0.5f * map.Size);
+			if (view == "forest" && !map.Roads.empty() && map.Roads.front().Points.size() > 8)
+			{
+				const std::vector<glm::vec3>& road = map.Roads.front().Points;
+				const size_t i = road.size() * 35 / 100;
+				const glm::vec3 along = glm::normalize(road[i + 4] - road[i]), aside(-along.z, 0.0f, along.x);
+				const glm::vec3 from = road[i] - corner + aside * 28.0f;
+				look({ from.x, -1.0e4f, from.z }, glm::vec3(from.x, road[i].y - 1.0f, from.z) + (aside + along) * 10.0f);
+			}
+			else if (view == "lake" && !map.Lakes.empty())
+			{
+				const WorldLake& lake = map.Lakes.front();
+				const glm::vec3 centre((lake.MinX + lake.MaxX) * 0.5f - corner.x, lake.Level, (lake.MinZ + lake.MaxZ) * 0.5f - corner.z);
+				// The first dry spot walking out from the middle.
+				glm::vec3 shore = centre;
+				for (float out = 0.0f; out < 3000.0f; out += 10.0f)
+				{
+					float height = 0.0f;
+					shore = centre + glm::vec3(out, 0.0f, 0.0f);
+					if (terrain->GetHeight(shore.x, shore.z, height) && height > lake.Level + 1.0f)
+						break;
+				}
+				look({ shore.x - 22.0f, lake.Level + 3.5f, shore.z }, { shore.x + 8.0f, lake.Level, shore.z + 60.0f });
+			}
+			else if (view == "cave" && !map.Caves.empty() && map.Caves.front().Points.size() > 1)
+			{
+				const std::vector<glm::vec3>& cave = map.Caves.front().Points;
+				const glm::vec3 mouth = cave[0] - corner, in = glm::normalize(cave[1] - cave[0]);
+				look(mouth - in * 22.0f + glm::vec3(0.0f, 3.0f, 0.0f), mouth + glm::vec3(0.0f, 2.5f, 0.0f));
+			}
 			return true;
 		};
 		goldenHooks.OpenProject = [this](const std::filesystem::path& path) { OpenProject(path); };

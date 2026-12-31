@@ -18,6 +18,10 @@
 #include "FastNoise.h"
 
 #include <stb_image.h>
+#include "meshoptimizer/meshoptimizer.h"
+
+#include <cstring>
+#include <fstream>
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -25,7 +29,7 @@ namespace Lux {
 
 	namespace {
 
-		enum PlantMesh : uint32_t { Trunk = 0, Crown0, Crown1, Crown2, Snag, FallenLog, Rock, Grass, BirchTrunk, BirchCrown, Bush, Fern, GrassCard, FootMark, TyreMark, PlantMeshCount };
+		enum PlantMesh : uint32_t { Trunk = 0, Crown0, Crown1, Crown2, Snag, FallenLog, Rock, Grass, BirchTrunk, BirchCrown, Bush, Fern, GrassCard, FootMark, TyreMark, Weed, Branches, PlantMeshCount };
 
 		uint32_t Hash(uint32_t a, uint32_t b, uint32_t c)
 		{
@@ -113,7 +117,7 @@ namespace Lux {
 			}
 
 			// A tapered round stick from `from` to `to`.
-			void Stick(const glm::vec3& from, const glm::vec3& to, float radius, float tip, int sides = 6)
+			void Stick(const glm::vec3& from, const glm::vec3& to, float radius, float tip, int sides = 8)
 			{
 				const glm::vec3 axis = glm::normalize(to - from);
 				const glm::vec3 side = glm::normalize(glm::cross(axis, std::abs(axis.y) > 0.9f ? glm::vec3(1, 0, 0) : glm::vec3(0, 1, 0)));
@@ -129,7 +133,15 @@ namespace Lux {
 					const float u0 = float(k) / sides, u1 = float(k + 1) / sides, length = glm::length(to - from);
 					const glm::vec2 uvs[6] = { { u0, 0 }, { u1, 0 }, { u1, length }, { u0, 0 }, { u1, length }, { u0, length } };
 					for (int i = 0; i < 6; i++)
-						Vertices[first + i].Texcoord = uvs[i];
+					{
+						Vertex& vertex = Vertices[first + i];
+						vertex.Texcoord = uvs[i];
+						// Round shading, and a tangent frame that follows the bark.
+						const float angle = 6.2831853f * uvs[i].x;
+						vertex.Normal = side * std::cos(angle) + other * std::sin(angle);
+						vertex.Tangent = other * std::cos(angle) - side * std::sin(angle);
+						vertex.Binormal = axis;
+					}
 				}
 			}
 
@@ -223,7 +235,15 @@ namespace Lux {
 					vertex.Texcoord = glm::vec2(vertex.Position.x + vertex.Position.y, vertex.Position.z + vertex.Position.y) * 0.5f;
 				break;
 			}
-			case Grass: // a tuft of bent blades, seen from both sides
+			case Branches: // dead sticks lying about
+				for (int k = 0; k < 5; k++)
+				{
+					const float angle = 6.2831853f * Next(random);
+					const glm::vec3 at(Next(random) - 0.5f, 0.03f, Next(random) - 0.5f);
+					out.Stick(at, at + glm::vec3(std::cos(angle), 0.05f, std::sin(angle)) * 0.7f, 0.025f, 0.008f, 4);
+				}
+				break;
+			case Weed: case Grass: // a tuft of bent blades, seen from both sides
 				for (int k = 0; k < 14; k++)
 				{
 					const float angle = 6.2831853f * Next(random), reach = 0.35f * Next(random), height = 0.25f + 0.35f * Next(random);
@@ -271,28 +291,6 @@ namespace Lux {
 			return out;
 		}
 
-		// Fronds as arched, textured strips, the picture's foot at the crown.
-		Builder FernCards(uint32_t seed)
-		{
-			Builder out;
-			uint32_t random = Hash(seed, 77u, 7u);
-			for (int k = 0; k < 9; k++)
-			{
-				const float angle = 6.2831853f * (k + Next(random) * 0.6f) / 9.0f, length = 0.6f + 0.4f * Next(random);
-				const glm::vec3 reach(std::cos(angle), 0.0f, std::sin(angle)), across = glm::vec3(-reach.z, 0.0f, reach.x) * (length * 0.14f);
-				auto spine = [&](float t) { return reach * (t * length) + glm::vec3(0.0f, (t * 1.5f - t * t * 1.3f) * length, 0.0f); };
-				for (int i = 0; i < 4; i++)
-				{
-					const float t = i / 4.0f, next = (i + 1) / 4.0f;
-					const size_t first = out.Vertices.size();
-					out.Card(spine(t), spine(next), across, { 0.0f, 1.0f, 0.0f });
-					for (size_t v = first; v < out.Vertices.size(); v++)
-						out.Vertices[v].Texcoord.x = glm::mix(t, next, out.Vertices[v].Texcoord.x);
-				}
-			}
-			return out;
-		}
-
 		// A project's own scanned pictures, in Assets/World, stand in for the painted ones.
 		bool LoadPicture(const char* name, FoliageImage& out)
 		{
@@ -304,6 +302,76 @@ namespace Lux {
 			out = { (uint32_t)width, (uint32_t)height, {} };
 			out.Pixels.assign((const uint32_t*)pixels, (const uint32_t*)pixels + (size_t)width * height);
 			stbi_image_free(pixels);
+			return true;
+		}
+
+		// A scanned model made by tools/samples/fetch_wilds_assets.py: "LXM1", the two counts, then position,
+		// normal and uv for every vertex, then the indices. Thinned to about `triangles`; leaves get a back face.
+		bool LoadScan(const char* name, uint32_t triangles, bool leaves, Builder& out)
+		{
+			std::ifstream file(Project::GetActiveAssetDirectory() / "World" / name, std::ios::binary);
+			char magic[4]{};
+			uint32_t vertexCount = 0, indexCount = 0;
+			file.read(magic, 4);
+			file.read((char*)&vertexCount, 4);
+			file.read((char*)&indexCount, 4);
+			if (!file || std::memcmp(magic, "LXM1", 4) != 0 || vertexCount < 3 || vertexCount > 1000000 || indexCount < 3 || indexCount > 3000000)
+				return false;
+			struct Point { glm::vec3 Position, Normal; glm::vec2 Texcoord; };
+			std::vector<Point> points(vertexCount);
+			std::vector<uint32_t> indices(indexCount);
+			file.read((char*)points.data(), points.size() * sizeof(Point));
+			file.read((char*)indices.data(), indices.size() * sizeof(uint32_t));
+			if (!file || std::any_of(indices.begin(), indices.end(), [&](uint32_t index) { return index >= vertexCount; }))
+				return false;
+			if (indices.size() > (size_t)triangles * 3)
+			{
+				std::vector<uint32_t> thinned(indices.size());
+				thinned.resize(meshopt_simplify(thinned.data(), indices.data(), indices.size(), &points[0].Position.x, points.size(), sizeof(Point), (size_t)triangles * 3, 0.05f));
+				indices = std::move(thinned);
+			}
+
+			// Only the vertices still used, with tangents from the uvs.
+			std::vector<uint32_t> moved(vertexCount, ~0u);
+			out = {};
+			for (uint32_t& index : indices)
+			{
+				if (moved[index] == ~0u)
+				{
+					moved[index] = (uint32_t)out.Vertices.size();
+					const Point& p = points[index];
+					out.Vertices.push_back({ p.Position, p.Normal, glm::vec3(0.0f), glm::vec3(0.0f), p.Texcoord });
+				}
+				index = moved[index];
+			}
+			for (size_t i = 0; i + 2 < indices.size(); i += 3)
+			{
+				Vertex* v[3] = { &out.Vertices[indices[i]], &out.Vertices[indices[i + 1]], &out.Vertices[indices[i + 2]] };
+				const glm::vec3 a = v[1]->Position - v[0]->Position, b = v[2]->Position - v[0]->Position;
+				const glm::vec2 s = v[1]->Texcoord - v[0]->Texcoord, t = v[2]->Texcoord - v[0]->Texcoord;
+				const float area = s.x * t.y - t.x * s.y;
+				if (std::abs(area) > 1.0e-12f)
+				{
+					for (Vertex* vertex : v)
+					{
+						vertex->Tangent += (a * t.y - b * s.y) / area;
+						vertex->Binormal += (b * s.x - a * t.x) / area;
+					}
+				}
+				out.Indices.push_back({ indices[i], indices[i + 1], indices[i + 2] });
+				if (leaves)
+					out.Indices.push_back({ indices[i], indices[i + 2], indices[i + 1] });
+			}
+			for (Vertex& vertex : out.Vertices)
+			{
+				auto across = [&](const glm::vec3& v, const glm::vec3& fallback)
+				{
+					const glm::vec3 flat = v - vertex.Normal * glm::dot(v, vertex.Normal);
+					return glm::dot(flat, flat) > 1.0e-12f ? glm::normalize(flat) : fallback;
+				};
+				vertex.Tangent = across(vertex.Tangent, { 1.0f, 0.0f, 0.0f });
+				vertex.Binormal = across(vertex.Binormal, { 0.0f, 0.0f, 1.0f });
+			}
 			return true;
 		}
 
@@ -350,12 +418,17 @@ namespace Lux {
 		}
 
 		// A matte memory material; with a `cutout` texture, cut out along its alpha and seen from both sides.
-		AssetHandle MakeMaterial(const glm::vec3& colour, AssetHandle texture, std::vector<AssetHandle>& owned, bool cutout = true)
+		AssetHandle MakeMaterial(const glm::vec3& colour, AssetHandle texture, std::vector<AssetHandle>& owned, bool cutout = true, AssetHandle normal = 0)
 		{
 			auto material = Ref<MaterialAsset>::Create(false);
 			material->SetAlbedoColor(colour);
 			material->SetRoughness(0.95f);
 			material->SetMetalness(0.0f);
+			if (normal)
+			{
+				material->SetNormalMap(normal);
+				material->SetUseNormalMap(true);
+			}
 			if (texture && !cutout)
 				material->SetAlbedoMap(texture);
 			else if (texture)
@@ -421,11 +494,11 @@ namespace Lux {
 		const std::array<glm::vec3, PlantMeshCount> colours = { {
 			{ 0.23f, 0.15f, 0.09f }, { 0.85f, 0.95f, 0.85f }, { 1.0f, 1.0f, 0.8f }, { 0.75f, 0.9f, 0.95f },
 			{ 0.42f, 0.38f, 0.33f }, { 0.30f, 0.22f, 0.14f }, { 0.36f, 0.35f, 0.33f }, { 0.24f, 0.38f, 0.10f },
-			{ 0.72f, 0.70f, 0.64f }, { 1.0f, 1.0f, 0.9f }, { 0.55f, 0.65f, 0.55f }, { 0.20f, 0.42f, 0.11f }, { 1.0f, 1.0f, 1.0f }, { 0.05f, 0.04f, 0.03f }, { 0.05f, 0.04f, 0.03f } } };
+			{ 0.72f, 0.70f, 0.64f }, { 1.0f, 1.0f, 0.9f }, { 0.55f, 0.65f, 0.55f }, { 0.20f, 0.42f, 0.11f }, { 1.0f, 1.0f, 1.0f }, { 0.05f, 0.04f, 0.03f }, { 0.05f, 0.04f, 0.03f }, { 0.20f, 0.40f, 0.10f }, { 0.16f, 0.11f, 0.07f } } };
 		// Each picture is the project's scanned one when it has it, else painted here.
-		FoliageImage branch, spray, tuft, frond, bark, stone;
+		FoliageImage branch, spray, tuft, bark, stone;
 		const bool scannedBranch = LoadPicture("spruce.png", branch), scannedSpray = LoadPicture("leaves.png", spray);
-		const bool hasTuft = LoadPicture("grass.png", tuft), hasFrond = LoadPicture("fern.png", frond);
+		const bool hasTuft = LoadPicture("grass.png", tuft);
 		const bool hasBark = LoadPicture("bark.jpg", bark), hasStone = LoadPicture("stone.jpg", stone);
 		if (!scannedBranch)
 			branch = PaintSpruceBranch(m_PlantSeed);
@@ -439,9 +512,19 @@ namespace Lux {
 		const AssetHandle branchTexture = MakeTexture(paintedBranch, "Spruce branch", m_PlantAssets);
 		const AssetHandle sprayTexture = MakeTexture(paintedSpray, "Leaf spray", m_PlantAssets);
 		const AssetHandle tuftTexture = hasTuft ? MakeTexture(tuft, "Grass tuft", m_PlantAssets) : AssetHandle(0);
-		const AssetHandle frondTexture = hasFrond ? MakeTexture(frond, "Fern frond", m_PlantAssets) : AssetHandle(0);
 		const AssetHandle barkTexture = hasBark ? MakeTexture(bark, "Bark", m_PlantAssets) : AssetHandle(0);
 		const AssetHandle stoneTexture = hasStone ? MakeTexture(stone, "Stone", m_PlantAssets) : AssetHandle(0);
+
+		auto loadTexture = [&](const std::string& name)
+		{
+			FoliageImage image;
+			return LoadPicture(name.c_str(), image) ? MakeTexture(image, name.c_str(), m_PlantAssets) : AssetHandle(0);
+		};
+		const AssetHandle barkNormal = hasBark ? loadTexture("bark_n.jpg") : AssetHandle(0);
+		// The meshes that can be scanned models: file name and how many triangles to keep.
+		struct Scanned { uint32_t Mesh; const char* Name; uint32_t Triangles; bool Leaves; };
+		constexpr Scanned scans[] = { { FallenLog, "log", 5000, false }, { Rock, "rock", 2000, false }, { Fern, "fern", 800, true },
+			{ Bush, "bush", 2400, true }, { Weed, "weed", 3000, true }, { Branches, "branches", 1500, false } };
 
 		std::vector<Builder> builders;
 		for (uint32_t i = 0; i < PlantMeshCount; i++)
@@ -450,8 +533,22 @@ namespace Lux {
 			AssetHandle texture = 0;
 			bool cutout = true;
 			Builder shape;
+			AssetHandle normal = 0;
+			const Scanned* scan = nullptr;
+			for (const Scanned& candidate : scans)
+			{
+				if (candidate.Mesh == i && LoadScan((std::string(candidate.Name) + ".mesh").c_str(), candidate.Triangles, candidate.Leaves, shape))
+					scan = &candidate;
+			}
 			const bool wooden = i == Trunk || i == Snag || i == FallenLog;
-			if (i == Crown0 || i == Crown1 || i == Crown2)
+			if (scan)
+			{
+				texture = loadTexture(std::string(scan->Name) + (scan->Leaves ? ".png" : ".jpg"));
+				normal = loadTexture(std::string(scan->Name) + "_n.jpg");
+				cutout = scan->Leaves;
+				colour = glm::vec3(1.0f);
+			}
+			else if (i == Crown0 || i == Crown1 || i == Crown2)
 				texture = branchTexture;
 			else if (i == BirchCrown || i == Bush)
 				texture = sprayTexture;
@@ -461,13 +558,13 @@ namespace Lux {
 				texture = stoneTexture, cutout = false, colour = glm::vec3(0.8f);
 			else if ((i == Grass || i == GrassCard) && hasTuft)
 				texture = tuftTexture, colour = glm::vec3(1.0f);
-			else if (i == Fern && hasFrond)
-				texture = frondTexture, colour = glm::vec3(1.0f);
+			if (wooden && !scan)
+				normal = barkNormal;
 
-			if (i == Grass && hasTuft)
+			if (scan)
+				; // its shape is already loaded
+			else if (i == Grass && hasTuft)
 				shape = GrassCards(0.38f, 0.58f, 3);
-			else if (i == Fern && hasFrond)
-				shape = FernCards(m_PlantSeed);
 			else if (i == GrassCard)
 				shape = GrassCards();
 			else if (i == FootMark || i == TyreMark)
@@ -486,7 +583,7 @@ namespace Lux {
 				texture = MakeTexture(clump, "Grass impostor", m_PlantAssets);
 			}
 			const Builder& builder = builders.emplace_back(std::move(shape));
-			const AssetHandle material = MakeMaterial(colour, texture, m_PlantAssets, cutout);
+			const AssetHandle material = MakeMaterial(colour, texture, m_PlantAssets, cutout, normal);
 			auto source = Ref<MeshSource>::Create(builder.Vertices, builder.Indices, glm::mat4(1.0f), false);
 			source->GetMaterials().push_back(material);
 			AssetManager::AddMemoryOnlyAsset(source);
@@ -637,6 +734,17 @@ namespace Lux {
 		{
 			if (up > 0.8f && at.y < 1900.0f && glm::length(glm::vec2(at.x - camera.x, at.z - camera.z)) > 125.0f && Next(random) < 0.6f)
 				add(id, GrassCard, at, 6.2831853f * Next(random), 1.8f + 1.2f * Next(random), 0.0f);
+		});
+		// Low broad-leaved plants in beds, and dead branches, under the trees.
+		place({ 1.2f, 32.0f }, 8, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
+		{
+			if (up > 0.8f && at.y < 1600.0f && Next(random) < 1.3f * ForestDensity(m_PlantSeed, at.x, at.z, at.y, up) * glm::smoothstep(0.45f, 0.8f, Patches(m_PlantSeed + 71u, at.x, at.z, 6.0f)))
+				add(id, Weed, at, 6.2831853f * Next(random), 0.6f + 1.0f * Next(random), 0.0f);
+		});
+		place({ 5.0f, 70.0f }, 9, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
+		{
+			if (up > 0.85f && at.y < 1600.0f && Next(random) < 0.6f * ForestDensity(m_PlantSeed, at.x, at.z, at.y, up))
+				add(id, Branches, at, 6.2831853f * Next(random), 0.7f + 0.8f * Next(random), 0.0f);
 		});
 		place({ 17.0f, 260.0f }, 2, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
 		{
@@ -945,11 +1053,11 @@ namespace Lux {
 		}
 	}
 
-	void Terrain::AddFeatureMesh(const std::vector<Vertex>& vertices, const std::vector<Lux::Index>& indices, const glm::vec3& colour, AssetHandle texture, bool cutout)
+	void Terrain::AddFeatureMesh(const std::vector<Vertex>& vertices, const std::vector<Lux::Index>& indices, const glm::vec3& colour, AssetHandle texture, bool cutout, AssetHandle normal)
 	{
 		std::vector<AssetHandle> material;
 		auto source = Ref<MeshSource>::Create(vertices, indices, glm::mat4(1.0f), false);
-		source->GetMaterials().push_back(MakeMaterial(colour, texture, material, cutout));
+		source->GetMaterials().push_back(MakeMaterial(colour, texture, material, cutout, normal));
 		AssetManager::AddMemoryOnlyAsset(source);
 		auto mesh = Ref<StaticMesh>::Create(source->Handle, false);
 		AssetManager::AddMemoryOnlyAsset(mesh);
@@ -1047,6 +1155,15 @@ namespace Lux {
 	{
 		constexpr uint32_t arch = 13; // points over the roof, floor to floor
 		constexpr float shell = 2.5f; // rock thickness
+		FoliageImage rock, relief;
+		const AssetHandle rockTexture = LoadPicture("cliff.jpg", rock) ? MakeTexture(rock, "Cave rock", m_FeatureAssets) : AssetHandle(0);
+		const AssetHandle rockNormal = rockTexture && LoadPicture("cliff_n.jpg", relief) ? MakeTexture(relief, "Cave rock relief", m_FeatureAssets) : AssetHandle(0);
+		// Lumps of a metre or so, from the position alone, so that neighbouring pieces stay joined.
+		auto lumpy = [&](const glm::vec3& p)
+		{
+			return p + glm::vec3(Patches(m_PlantSeed + 3u, p.z + p.y, p.y - p.z, 1.7f), Patches(m_PlantSeed + 5u, p.x, p.z, 1.3f),
+				Patches(m_PlantSeed + 7u, p.x + p.y, p.y - p.x, 1.7f)) * 1.3f - 0.65f;
+		};
 		for (const std::vector<glm::vec3>& line : m_Caves)
 		{
 			if (line.size() < 2)
@@ -1072,18 +1189,43 @@ namespace Lux {
 			std::vector<Vertex> vertices;
 			std::vector<Lux::Index> indices;
 			// Flat shaded, both faces, so no angle sees through the rock.
-			auto triangle = [&](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c)
+			auto flat = [&](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c)
 			{
 				const glm::vec3 cross = glm::cross(b - a, c - a);
 				if (glm::dot(cross, cross) < 1.0e-6f)
 					return;
-				const glm::vec3 normal = glm::normalize(cross), tangent = glm::normalize(b - a);
+				const glm::vec3 normal = glm::normalize(cross), size = glm::abs(normal);
+				// The picture is laid on from whichever side the face shows most of.
+				const int u = size.x > size.y && size.x > size.z ? 2 : 0, v = size.y >= size.x && size.y >= size.z ? 2 : 1;
+				glm::vec3 across(0.0f), up(0.0f);
+				across[u] = 1.0f;
+				up[v] = 1.0f;
 				for (const bool back : { false, true })
 				{
 					const uint32_t first = (uint32_t)vertices.size();
+					const glm::vec3 n = back ? -normal : normal;
 					for (const glm::vec3& p : { a, back ? c : b, back ? b : c })
-						vertices.push_back({ p, back ? -normal : normal, tangent, glm::cross(normal, tangent), { p.x, p.z } });
+						vertices.push_back({ p, n, glm::normalize(across - n * n[u]), glm::normalize(up - n * n[v]), glm::vec2(p[u], p[v]) / 4.0f });
 					indices.push_back({ first, first + 1, first + 2 });
+				}
+			};
+			// Each face is split in nine and roughened; the floor is left level, to walk on.
+			bool rough = true;
+			auto triangle = [&](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c)
+			{
+				auto at = [&](int i, int j)
+				{
+					const glm::vec3 p = a + (b - a) * (float(i) / 3.0f) + (c - a) * (float(j) / 3.0f);
+					return rough ? lumpy(p) : p;
+				};
+				for (int i = 0; i < 3; i++)
+				{
+					for (int j = 0; i + j < 3; j++)
+					{
+						flat(at(i, j), at(i + 1, j), at(i, j + 1));
+						if (i + j < 2)
+							flat(at(i + 1, j), at(i + 1, j + 1), at(i, j + 1));
+					}
 				}
 			};
 			auto quad = [&](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, const glm::vec3& d)
@@ -1111,11 +1253,13 @@ namespace Lux {
 				const glm::vec3 along = glm::normalize(centre[std::min(i + 1, centre.size() - 1)] - centre[i ? i - 1 : 0]);
 				return glm::normalize(glm::cross(along, glm::vec3(0.0f, 1.0f, 0.0f))) * (WorldCave::HalfWidth + 1.5f);
 			};
+			rough = false;
 			for (size_t i = 0; i + 1 < centre.size(); i++)
 			{
 				const glm::vec3 lift(0.0f, 0.05f, 0.0f);
 				quad(centre[i] - edge(i) + lift, centre[i] + edge(i) + lift, centre[i + 1] + edge(i + 1) + lift, centre[i + 1] - edge(i + 1) + lift);
 			}
+			rough = true;
 			for (uint32_t k = 0; k + 1 < arch; k++)
 			{
 				// A broad rock face around the mouth, which the hillside swallows: it covers where the ground was cut.
@@ -1130,7 +1274,7 @@ namespace Lux {
 				const size_t last = (rings - 1) * arch;
 				triangle(line.back(), inner[last + k], inner[last + k + 1]); // back wall
 			}
-			AddFeatureMesh(vertices, indices, { 0.42f, 0.38f, 0.33f });
+			AddFeatureMesh(vertices, indices, rockTexture ? glm::vec3(0.75f) : glm::vec3(0.42f, 0.38f, 0.33f), rockTexture, false, rockNormal);
 		}
 	}
 

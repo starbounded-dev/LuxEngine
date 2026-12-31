@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import json
 import random
+import struct
 import urllib.request
 from pathlib import Path
 
@@ -21,10 +22,17 @@ ROOT = Path(__file__).resolve().parents[2]
 CACHE = ROOT / "bin/wilds-assets"
 # file in Assets/World -> (asset, map). The _n files are normal maps.
 TEXTURES = {
-    "ground": "forrest_ground_01", "rock": "rock_face_03", "floor": "brown_mud_leaves_01", "snow": "snow_02",
+    "ground": "forrest_ground_01", "cliff": "rock_face_03", "floor": "brown_mud_leaves_01", "snow": "snow_02",
 }
-SINGLES = {"asphalt": "asphalt_02", "bark": "pine_bark", "stone": "rock_face_03"}
-USED = sorted({*TEXTURES.values(), *SINGLES.values(), "fir_sapling", "grass_medium_01", "fern_02", "island_tree_02"})
+SINGLES = {"asphalt": "asphalt_02", "stone": "rock_face_03"}
+# name in Assets/World -> (model, end of the node's name or "" for the first, size factor, leaves to cut out)
+SCANS = {
+    "log": ("dead_tree_trunk", "", 2.0, False), "rock": ("rock_moss_set_01", "rock03", 1.2, False),
+    "fern": ("fern_02", "_a", 1.5, True), "bush": ("shrub_03", "_a", 2.5, True),
+    "weed": ("weed_plant_02", "_a_LOD0", 1.3, True), "branches": ("dry_branches_medium_01", "_a", 1.0, False),
+}
+USED = sorted({*TEXTURES.values(), *SINGLES.values(), *(scan[0] for scan in SCANS.values()), "pine_bark", "fir_sapling",
+               "grass_medium_01", "island_tree_02"})
 
 
 def fetch(url):
@@ -164,6 +172,57 @@ def leaf_spray():
     return spray
 
 
+def scan(name, asset, node, size, leaves, folder):
+    """A scanned model as <name>.mesh (counts, then position, normal and uv per vertex, then indices) and pictures."""
+    files = files_of(asset)
+    gltf = files["gltf"]["1k"]["gltf"]
+    model = download(gltf, f"{asset}/model.gltf")
+    for relative, entry in gltf["include"].items():
+        download(entry, f"{asset}/{relative}")
+    document = json.loads(model.read_text())
+    blob = (model.parent / document["buffers"][0]["uri"]).read_bytes()
+
+    def read(index):
+        accessor = document["accessors"][index]
+        view = document["bufferViews"][accessor["bufferView"]]
+        kind = {5126: np.float32, 5125: np.uint32, 5123: np.uint16}[accessor["componentType"]]
+        width = {"SCALAR": 1, "VEC2": 2, "VEC3": 3}[accessor["type"]]
+        offset = view.get("byteOffset", 0) + accessor.get("byteOffset", 0)
+        return np.frombuffer(blob, kind, accessor["count"] * width, offset).reshape(-1, width)
+
+    chosen = next(n for n in document["nodes"] if "mesh" in n and n.get("name", "").endswith(node))
+    primitive = document["meshes"][chosen["mesh"]]["primitives"][0]
+    positions = read(primitive["attributes"]["POSITION"]).astype(np.float64) * chosen.get("scale", [1, 1, 1])
+    normals = read(primitive["attributes"]["NORMAL"]).astype(np.float64)
+    x, y, z, w = chosen.get("rotation", [0, 0, 0, 1])
+    turn = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                     [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                     [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+    positions, normals = positions @ turn.T, normals @ turn.T
+    low, high = positions.min(0), positions.max(0)
+    positions = (positions - [(low[0] + high[0]) / 2, low[1], (low[2] + high[2]) / 2]) * size
+    uvs = read(primitive["attributes"]["TEXCOORD_0"]).astype(np.float64).copy()
+    uvs[:, 1] = 1 - uvs[:, 1]  # the mesh shaders sample at 1 - v
+    indices = read(primitive["indices"]).astype(np.uint32).ravel()
+    vertices = np.hstack([positions, normals, uvs]).astype("<f4")
+    (folder / f"{name}.mesh").write_bytes(b"LXM1" + struct.pack("<II", len(vertices), len(indices))
+                                          + vertices.tobytes() + indices.astype("<u4").tobytes())
+
+    material = document["materials"][primitive["material"]]
+
+    def image(slot):
+        source = document["textures"][slot["index"]]["source"]
+        return model.parent / document["images"][source]["uri"]
+
+    colour = image(material["pbrMetallicRoughness"]["baseColorTexture"])
+    if leaves:
+        rgb = np.asarray(Image.open(colour).convert("RGB"), np.float32) / 255
+        cutout(rgb, picture(files, "Alpha", f"{asset}_alpha")).save(folder / f"{name}.png")
+    else:
+        Image.open(colour).convert("RGB").save(folder / f"{name}.jpg", quality=92)
+    Image.open(image(material["normalTexture"])).convert("RGB").save(folder / f"{name}_n.jpg", quality=92)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--project", type=Path, default=ROOT / "Editor/Samples/Wilds")
@@ -180,8 +239,13 @@ def main():
     spruce_branch().save(folder / "spruce.png")
     leaf_spray().save(folder / "leaves.png")
     crop(scanned("grass_medium_01"), 0.19, 0.758, 0.49, 0.892).save(folder / "grass.png")
-    # A frond lies along the picture's width, its foot at the left.
-    crop(scanned("fern_02"), 0.31, 0.02, 0.45, 0.76).transpose(Image.ROTATE_270).save(folder / "fern.png")
+    bark = files_of("pine_bark")
+    for kind, suffix in (("Diffuse", ""), ("nor_gl", "_n")):
+        entry = bark[kind]["2k"]["jpg"]
+        (folder / f"bark{suffix}.jpg").write_bytes(download(entry, f"pine_bark{suffix}_2k.jpg").read_bytes())
+    for name, (asset, node, size, leaves) in SCANS.items():
+        scan(name, asset, node, size, leaves, folder)
+        print(name, flush=True)
 
     credits = ["# Wilds materials", "", "All from [Poly Haven](https://polyhaven.com), CC0: https://polyhaven.com/license", ""]
     for asset in USED:

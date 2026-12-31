@@ -107,7 +107,7 @@ namespace Lux {
 		// A generated world takes its ground from the project's scans, where no texture was set.
 		if (m_HasPlants && m_LayersDirty)
 		{
-			constexpr const char* names[LayerCount] = { "ground", "rock", "floor", "snow" };
+			constexpr const char* names[LayerCount] = { "ground", "cliff", "floor", "snow" };
 			const std::filesystem::path folder = Project::GetActiveAssetDirectory() / "World";
 			for (uint32_t i = 0; i < LayerCount; i++)
 			{
