@@ -32,6 +32,22 @@ namespace Lux {
 		static constexpr float HalfWidth = 5.0f, Height = 7.0f;
 	};
 
+	// A river in a shallow bed it cut, from high up down to a lake or the edge. Its points are in metres
+	// from the map's corner, y the water's surface, which never rises on the way down.
+	struct WorldRiver
+	{
+		std::vector<glm::vec3> Points;
+		static constexpr float Width = 18.0f;
+	};
+
+	// Is `at` within `beside` metres of the river piece from `a` to `b`, and less than `above` over its surface?
+	inline bool InRiverPiece(const glm::vec3& a, const glm::vec3& b, const glm::vec3& at, float beside, float above)
+	{
+		const glm::vec2 from(a.x, a.z), along = glm::vec2(b.x, b.z) - from, p(at.x, at.z);
+		const float t = glm::clamp(glm::dot(p - from, along) / glm::max(glm::dot(along, along), 1.0e-4f), 0.0f, 1.0f);
+		return glm::length(p - from - along * t) < WorldRiver::Width * 0.5f + beside && at.y < glm::mix(a.y, b.y, t) + above;
+	}
+
 	// The coarse map of a whole generated world. Row-major, Resolution samples per side.
 	struct WorldMap
 	{
@@ -42,7 +58,8 @@ namespace Lux {
 		std::vector<float> Water;         // water surface: equals the ground where it is dry, higher in lakes
 		std::vector<float> Drainage;      // samples whose water passes through this one, itself included
 		std::vector<WorldLake> Lakes;     // the largest first, at most MaxLakes
-		std::vector<uint8_t> LakeOf;      // 1 + index into Lakes, 0 elsewhere
+		std::vector<uint8_t> LakeOf;      // 1 + index into Lakes, RiverSample under a river, 0 elsewhere
+		std::vector<WorldRiver> Rivers;   // at most MaxRivers
 
 		std::vector<WorldRoad> Roads;
 		std::vector<uint8_t> RoadAt;      // 1 on and right beside a road
@@ -50,7 +67,9 @@ namespace Lux {
 		std::vector<WorldCave> Caves;
 
 		static constexpr uint32_t MaxCaves = 6;
-		static constexpr uint32_t MaxLakes = 8; // the renderer's limit of water bodies
+		// The renderer draws 8 water bodies of 64 straight pieces together: a lake is one, a river one per bend.
+		static constexpr uint32_t MaxLakes = 5, MaxRivers = 3, MaxRiverPoints = 20;
+		static constexpr uint8_t RiverSample = 255;
 	};
 
 	// Lays roads between level places and shapes the ground under them. GenerateWorldMap calls it.

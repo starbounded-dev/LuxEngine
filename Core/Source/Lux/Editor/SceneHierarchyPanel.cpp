@@ -1550,7 +1550,7 @@ namespace Lux {
 		std::vector<Entity> old;
 		for (const UUID child : ground.Children())
 		{
-			if (const Entity entity = scene->TryGetEntityWithUUID(child); entity && entity.Name().starts_with("World Lake "))
+			if (const Entity entity = scene->TryGetEntityWithUUID(child); entity && (entity.Name().starts_with("World Lake ") || entity.Name().starts_with("World River ")))
 				old.push_back(entity);
 		}
 		for (const Entity entity : old)
@@ -1569,6 +1569,21 @@ namespace Lux {
 			component.WaveLength = 5.0f;
 			component.Clarity = 3.0f;
 			component.ShoreFoam = 0.03f;
+		}
+		for (size_t i = 0; i < map.Rivers.size(); i++)
+		{
+			Entity water = scene->CreateChildEntity(ground, std::format("World River {}", i + 1));
+			WaterComponent& component = water.AddComponent<WaterComponent>();
+			component.Shape = WaterShape::River;
+			component.RiverWidth = WorldRiver::Width;
+			component.FlowSpeed = 1.2f;
+			component.Colour = { 0.02f, 0.06f, 0.045f };
+			component.WaveHeight = 0.04f;
+			component.WaveLength = 2.5f;
+			component.Clarity = 2.0f;
+			component.ShoreFoam = 0.1f;
+			for (const glm::vec3& point : map.Rivers[i].Points)
+				scene->CreateChildEntity(water, "Point").GetComponent<TransformComponent>().Translation = point - glm::vec3(map.Size * 0.5f, 0.0f, map.Size * 0.5f);
 		}
 	}
 

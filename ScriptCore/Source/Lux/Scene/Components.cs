@@ -84,7 +84,7 @@ namespace Lux
 		}
 
 		/// <summary>
-		/// One of the eight biggest lakes of a seed's world, largest first, for a water body over it: the centre of its
+		/// One of the five biggest lakes of a seed's world, largest first, for a water body over it: the centre of its
 		/// rectangle at the surface height, and its size. For a terrain at the origin. False past the last lake.
 		/// </summary>
 		public bool TryGetLake(uint seed, uint index, out Vector3 centre, out Vector2 size)
@@ -94,6 +94,18 @@ namespace Lux
 			bool found = InternalCalls.TerrainComponent_GetLake(Entity.ID, seed, index, &c, &s);
 			centre = c;
 			size = s;
+			return found;
+		}
+
+		/// <summary>
+		/// A point of one of the seed's rivers, from its source down, y at the water's surface: the child points of
+		/// a river water body, 18 wide. For a terrain at the origin. False past the last point or river.
+		/// </summary>
+		public bool TryGetRiverPoint(uint seed, uint river, uint index, out Vector3 point)
+		{
+			Vector3 p;
+			bool found = InternalCalls.TerrainComponent_GetRiverPoint(Entity.ID, seed, river, index, &p);
+			point = p;
 			return found;
 		}
 

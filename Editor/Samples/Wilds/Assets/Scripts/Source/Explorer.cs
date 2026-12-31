@@ -23,6 +23,7 @@ namespace Wilds
 		TerrainComponent m_Ground;
 		TerrainComponent m_Model;
 		readonly Entity[] m_Lakes = new Entity[8];
+		readonly List<Entity> m_Rivers = new();
 		Entity m_Marker;
 		Entity m_Info;
 		Vector3 m_Position;
@@ -182,6 +183,7 @@ namespace Wilds
 			m_Ground.Generate((uint)Seed, 2049, WorldSize);
 			m_Model.Generate((uint)Seed, 257, MapSize, MapSize / WorldSize * 1.3f, 1.0f);
 			FillLakes();
+			FillRivers();
 			Restore();
 			m_Built = true;
 			Say("", Help);
@@ -227,6 +229,39 @@ namespace Wilds
 				water.WaveHeight = 0.06f;
 				water.WaveLength = 5.0f;
 				water.Clarity = 3.0f;
+			}
+		}
+
+		void FillRivers()
+		{
+			foreach (Entity river in m_Rivers)
+			{
+				foreach (Entity point in river.Children)
+					point.Destroy();
+				river.Destroy();
+			}
+			m_Rivers.Clear();
+			for (uint i = 0; m_Ground.TryGetRiverPoint((uint)Seed, i, 0, out Vector3 point); i++)
+			{
+				Entity river = Entity.Create($"River{i}");
+				WaterComponent water = river.AddComponent<WaterComponent>();
+				water.Shape = WaterShape.River;
+				water.RiverWidth = 18.0f;
+				water.FlowSpeed = 1.2f;
+				water.Colour = new Vector3(0.02f, 0.06f, 0.045f);
+				water.WaveHeight = 0.04f;
+				water.WaveLength = 2.5f;
+				water.Clarity = 2.0f;
+				water.ShoreFoam = 0.1f;
+				for (uint k = 1; ; k++)
+				{
+					Entity child = Entity.Create("Point");
+					child.Parent = river;
+					child.Translation = point;
+					if (!m_Ground.TryGetRiverPoint((uint)Seed, i, k, out point))
+						break;
+				}
+				m_Rivers.Add(river);
 			}
 		}
 

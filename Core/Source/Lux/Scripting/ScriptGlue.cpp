@@ -928,6 +928,15 @@ namespace Lux {
 		return true;
 	}
 
+	static Coral::Bool32 TerrainComponent_GetRiverPoint(uint64_t entityID, uint32_t seed, uint32_t river, uint32_t index, glm::vec3* point)
+	{
+		const WorldMap& map = GeneratedWorld(entityID, seed);
+		if (river >= map.Rivers.size() || index >= map.Rivers[river].Points.size())
+			return false;
+		*point = map.Rivers[river].Points[index] - glm::vec3(map.Size * 0.5f, 0.0f, map.Size * 0.5f);
+		return true;
+	}
+
 	// A point a `fraction` of the way along the seed's road `index`, and the way it runs there.
 	static Coral::Bool32 TerrainComponent_GetRoadPoint(uint64_t entityID, uint32_t seed, uint32_t index, float fraction, glm::vec3* point, glm::vec3* direction)
 	{
@@ -1883,6 +1892,7 @@ namespace Lux {
 		LUX_ADD_ENTITY_CALL(TerrainComponent_GetHeight);
 		LUX_ADD_ENTITY_CALL(TerrainComponent_SetLayer);
 		LUX_ADD_ENTITY_CALL(TerrainComponent_GetLake);
+		LUX_ADD_ENTITY_CALL(TerrainComponent_GetRiverPoint);
 		LUX_ADD_ENTITY_CALL(TerrainComponent_GetRoadPoint);
 		LUX_ADD_ENTITY_CALL(TerrainComponent_GetCave);
 		LUX_ADD_ENTITY_CALL(TerrainComponent_AddTrack);

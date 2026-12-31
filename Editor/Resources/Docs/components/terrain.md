@@ -25,7 +25,7 @@ The sculpted terrain is saved in its `.lterrain` file when you save the scene. I
 
 ## Generated worlds
 
-A whole 10 km world from one number: mountains, lakes, forests, roads and caves. The same seed gives the same world.
+A whole 10 km world from one number: mountains, lakes, rivers, forests, roads and caves. The same seed gives the same world.
 
 **In the editor:** leave the **Terrain** field empty, set a **Seed** under **Generated World** and press **Generate World**. It takes about 20 seconds, and you can keep working meanwhile. This is a preview: it is not saved with the scene.
 
@@ -40,7 +40,7 @@ if (ground.Prepare(4217))
 
 `Generate` on its own also works and freezes the game while it makes the world. After it, the ground and forest around the viewer appear at once and the rest fills in over the next seconds.
 
-The biggest lakes are dug for water: add a `WaterComponent` where `TryGetLake` says. `TryGetRoadPoint`, `TryGetCave` and `GetHeight` find places to stand. `AddTrack` and `CutTree` change the world; keep those in a `SaveGame` and apply them again after generating. The **Wilds** sample does all of this.
+The biggest lakes and rivers are dug for water: add a `WaterComponent` where `TryGetLake` says, and a river one through the points of `TryGetRiverPoint`. `TryGetRoadPoint`, `TryGetCave` and `GetHeight` find places to stand. `AddTrack` and `CutTree` change the world; keep those in a `SaveGame` and apply them again after generating. The **Wilds** sample does all of this.
 
 Far ground and far forest are drawn with coarser meshes, and ones left well behind are freed. Rock on steep ground is textured from the sides so it does not stretch, and broad colour patches and cliff bands break up the ground.
 

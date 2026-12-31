@@ -3106,8 +3106,8 @@ heights, RGBA8 layer weights and four layers. `TerrainComponent` only holds its 
 **Generated worlds** (`Core/Source/Lux/Terrain/World*.cpp`, `TerrainPlants.cpp`, `TerrainFoliage.cpp`,
 `TerrainRecipe.cpp`). `GenerateWorldMap(seed, resolution, size, erosionSteps, recipe)` is a pure CPU function: base
 shape, optional `TerrainRecipe` (node graph asset, `.ltrecipe`, edited in the Node Canvas, referenced by
-`TerrainComponent::Recipe`), erosion, lakes, then roads and caves. `Terrain::ImportWorldMap` turns it into an ordinary
-terrain and keeps the roads, caves, lake rectangles and seed. From those it builds memory-only meshes (roads, cave
+`TerrainComponent::Recipe`), erosion, lakes, rivers (bed cut under at most 3 x 19 straight water pieces; 5 lakes, as the renderer draws 8 water bodies of 64 pieces), then roads and caves. `Terrain::ImportWorldMap` turns it into an ordinary
+terrain and keeps the roads, caves, lake rectangles, river pieces and seed. From those it builds memory-only meshes (roads, cave
 rock, far-forest impostor tiles), which `Scene::SyncRenderSceneMirror` submits next to the chunks, and places
 near plants, far grass cards, footprints and tyre marks as instances around the view camera (`SyncPlants`, placed
 on a `std::async` thread while moving; call `FinishPlanting` before changing what placement reads).

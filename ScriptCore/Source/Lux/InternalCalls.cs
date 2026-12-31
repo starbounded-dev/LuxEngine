@@ -197,6 +197,7 @@ namespace Lux
 		internal static delegate*<ulong, uint, Bool32> TerrainComponent_Prepare;
 		internal static delegate*<ulong, float, float, float> TerrainComponent_GetHeight;
 		internal static delegate*<ulong, uint, uint, Vector3*, Vector2*, Bool32> TerrainComponent_GetLake;
+		internal static delegate*<ulong, uint, uint, uint, Vector3*, Bool32> TerrainComponent_GetRiverPoint;
 		internal static delegate*<ulong, uint, uint, float, Vector3*, Vector3*, Bool32> TerrainComponent_GetRoadPoint;
 		internal static delegate*<ulong, float, float, float, Bool32, void> TerrainComponent_AddTrack;
 		internal static delegate*<ulong, float, float, Bool32> TerrainComponent_CutTree;

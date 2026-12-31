@@ -355,6 +355,24 @@ namespace Lux {
 		return patch;
 	}
 
+	namespace {
+
+		// Is `at` within `beside` metres of a river's edge and less than `above` over its surface?
+		bool NearRiver(const WorldMap& map, const glm::vec3& at, float beside, float above)
+		{
+			for (const WorldRiver& river : map.Rivers)
+			{
+				for (size_t i = 0; i + 1 < river.Points.size(); i++)
+				{
+					if (InRiverPiece(river.Points[i], river.Points[i + 1], at, beside, above))
+						return true;
+				}
+			}
+			return false;
+		}
+
+	}
+
 	void Terrain::ImportWorldMap(const WorldMap& map, float heightScale, float terrace)
 	{
 		FinishPlanting();
@@ -426,7 +444,10 @@ namespace Lux {
 					const float forest = ForestDensity(map.Seed, x * GetSpacing() - half, z * GetSpacing() - half, height, up) * weights.x;
 					weights.x -= forest;
 					weights.z += forest;
-					// Mud along the lake shores.
+					// Mud along the river banks and lake shores.
+					const glm::vec3 bank(x * GetSpacing(), height, z * GetSpacing());
+					if (NearRiver(map, bank, 6.0f, 1.6f))
+						weights = glm::vec4(0.0f, 0.25f, 0.75f, 0.0f);
 					const glm::vec2 at(x * GetSpacing(), z * GetSpacing());
 					for (const WorldLake& lake : map.Lakes)
 					{
@@ -454,6 +475,14 @@ namespace Lux {
 			const float half = 0.5f * m_Size;
 			m_LakeRects.push_back({ lake.MinX - half, lake.Level, lake.MinZ - half });
 			m_LakeRects.push_back({ lake.MaxX - half, lake.Level, lake.MaxZ - half });
+		}
+
+		m_RiverPieces.clear();
+		for (const WorldRiver& river : map.Rivers)
+		{
+			const glm::vec3 shift(0.5f * m_Size, 0.0f, 0.5f * m_Size);
+			for (size_t i = 0; i + 1 < river.Points.size(); i++)
+				m_RiverPieces.insert(m_RiverPieces.end(), { river.Points[i] - shift, river.Points[i + 1] - shift });
 		}
 
 		m_RoadAt = map.RoadAt;

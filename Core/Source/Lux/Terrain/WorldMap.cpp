@@ -190,6 +190,127 @@ namespace Lux {
 			}
 		}
 
+		// The longest streams that carry much water, followed up from where they end in a lake or leave the
+		// world, then each given a bed along the straight pieces the water is drawn with.
+		void BuildRivers(WorldMap& map, const std::vector<uint32_t>& receiver, float spacing)
+		{
+			const int n = (int)map.Resolution;
+			auto wet = [&](uint32_t i) { return map.Water[i] > map.Heights[i]; };
+			auto inside = [&](uint32_t i) { const int x = i % n, z = i / n; return x > 2 && z > 2 && x < n - 3 && z < n - 3; };
+			const float enough = 250000.0f / (spacing * spacing); // square metres of land draining into it
+
+			// Where dry streams end, the biggest first.
+			std::vector<uint32_t> mouths;
+			for (uint32_t i = 0; i < receiver.size(); i++)
+			{
+				if (inside(i) && !wet(i) && map.Drainage[i] > enough && (wet(receiver[i]) || !inside(receiver[i])))
+					mouths.push_back(i);
+			}
+			std::sort(mouths.begin(), mouths.end(), [&](uint32_t a, uint32_t b) { return map.Drainage[a] > map.Drainage[b]; });
+
+			std::vector<uint8_t> taken(map.Heights.size(), 0);
+			map.Rivers.clear();
+			for (const uint32_t mouth : mouths)
+			{
+				if (map.Rivers.size() == WorldMap::MaxRivers)
+					break;
+				// Up the bigger branch each time, until the stream is small or turns into a waterfall.
+				std::vector<uint32_t> path{ mouth };
+				float length = 0.0f;
+				while (length < 1800.0f)
+				{
+					const uint32_t at = path.back();
+					uint32_t up = at;
+					for (const int step : { -1, 1, -n, n, -n - 1, -n + 1, n - 1, n + 1 })
+					{
+						const uint32_t from = at + step;
+						if (inside(from) && receiver[from] == at && !wet(from) && !taken[from] && (up == at || map.Drainage[from] > map.Drainage[up]))
+							up = from;
+					}
+					const size_t back = path.size() > 12 ? path.size() - 12 : 0;
+					if (up == at || map.Drainage[up] < enough * 0.4f || map.Heights[up] - map.Heights[path[back]] > 0.12f * spacing * float(path.size() - back))
+						break;
+					length += std::hypot(float(int(up % n) - int(at % n)), float(int(up / n) - int(at / n))) * spacing;
+					path.push_back(up);
+				}
+				if (length < 500.0f)
+					continue;
+				for (const uint32_t i : path)
+					taken[i] = 1;
+				std::reverse(path.begin(), path.end());
+
+				// A few evenly spaced points, smoothed over their neighbours in the path.
+				const uint32_t points = std::min<uint32_t>(WorldMap::MaxRiverPoints, (uint32_t)(length / 60.0f) + 2);
+				WorldRiver river;
+				for (uint32_t k = 0; k < points; k++)
+				{
+					const int at = int(float(k) / float(points - 1) * float(path.size() - 1));
+					const int reach = std::min({ 3, at, (int)path.size() - 1 - at });
+					glm::vec2 sum(0.0f);
+					for (int j = at - reach; j <= at + reach; j++)
+						sum += glm::vec2(float(path[j] % n), float(path[j] / n)) * spacing;
+					sum /= float(2 * reach + 1);
+					float level = map.Heights[path[at]] - 1.0f;
+					if (k)
+						level = std::min(level, river.Points.back().y - 0.05f);
+					river.Points.push_back({ sum.x, level, sum.y });
+				}
+				const uint32_t end = receiver[mouth];
+				if (wet(end))
+				{
+					// Down into the lake, never below its surface.
+					for (glm::vec3& p : river.Points)
+						p.y = std::max(p.y, map.Water[end]);
+					river.Points.back() = { float(end % n) * spacing, map.Water[end], float(end / n) * spacing };
+				}
+				map.Rivers.push_back(std::move(river));
+			}
+
+			// The bed under each piece, and banks that hold the water.
+			const float half = WorldRiver::Width * 0.5f, reach = half + 22.0f;
+			std::vector<std::pair<float, float>> nearest(map.Heights.size(), { reach, 0.0f }); // distance, surface
+			for (const WorldRiver& river : map.Rivers)
+			{
+				for (size_t k = 0; k + 1 < river.Points.size(); k++)
+				{
+					const glm::vec3 &a = river.Points[k], &b = river.Points[k + 1];
+					const glm::vec2 from(a.x, a.z), along = glm::vec2(b.x, b.z) - from;
+					const int x0 = std::max(int((std::min(a.x, b.x) - reach) / spacing), 1), x1 = std::min(int((std::max(a.x, b.x) + reach) / spacing) + 1, n - 2);
+					const int z0 = std::max(int((std::min(a.z, b.z) - reach) / spacing), 1), z1 = std::min(int((std::max(a.z, b.z) + reach) / spacing) + 1, n - 2);
+					for (int z = z0; z <= z1; z++)
+					{
+						for (int x = x0; x <= x1; x++)
+						{
+							const glm::vec2 p = glm::vec2(float(x), float(z)) * spacing;
+							const float t = std::clamp(glm::dot(p - from, along) / std::max(glm::dot(along, along), 1.0e-4f), 0.0f, 1.0f);
+							const float distance = glm::length(p - from - along * t);
+							auto& best = nearest[(size_t)z * n + x];
+							if (distance < best.first)
+								best = { distance, glm::mix(a.y, b.y, t) };
+						}
+					}
+				}
+			}
+			for (size_t i = 0; i < nearest.size(); i++)
+			{
+				const auto [distance, level] = nearest[i];
+				if (distance >= reach || map.LakeOf[i])
+					continue;
+				if (distance < half)
+				{
+					const float across = distance / half;
+					map.Heights[i] = level - 0.6f - 1.8f * (1.0f - across * across);
+					map.Water[i] = level;
+					map.LakeOf[i] = WorldMap::RiverSample;
+				}
+				else if (!wet((uint32_t)i))
+				{
+					map.Heights[i] = std::clamp(map.Heights[i], level + 0.4f, level + 1.0f + (distance - half) * 0.8f);
+					map.Water[i] = map.Heights[i];
+				}
+			}
+		}
+
 		float SmoothStep(float a, float b, float x)
 		{
 			const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
@@ -374,6 +495,7 @@ namespace Lux {
 				map.Water[i] = map.Heights[i];
 		}
 		FindLakes(map, spacing);
+		BuildRivers(map, receiver, spacing);
 		BuildWorldRoads(map);
 		BuildWorldCaves(map);
 		return map;

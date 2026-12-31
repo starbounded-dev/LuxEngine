@@ -449,6 +449,36 @@ namespace Lux {
 			return material->Handle;
 		}
 
+		// White bark with the short dark bands and scars of a birch, one repeat round the trunk and a metre up it.
+		FoliageImage PaintBirchBark(uint32_t seed)
+		{
+			FoliageImage out{ 128, 256, {} };
+			uint32_t random = Hash(seed, 401u, 1u);
+			out.Pixels.resize((size_t)out.Width * out.Height);
+			auto pack = [](float r, float g, float b) { return glm::packUnorm4x8({ r, g, b, 1.0f }); };
+			for (uint32_t y = 0; y < out.Height; y++)
+			{
+				for (uint32_t x = 0; x < out.Width; x++)
+				{
+					const float shade = 0.82f + 0.18f * Patches(seed + 402u, float(x), float(y), 17.0f) - 0.1f * Next(random);
+					out.Pixels[(size_t)y * out.Width + x] = pack(shade, shade * 0.98f, shade * 0.93f);
+				}
+			}
+			for (int dash = 0; dash < 90; dash++)
+			{
+				const uint32_t x0 = uint32_t(Next(random) * out.Width), y0 = uint32_t(Next(random) * out.Height);
+				const float big = Next(random);
+				const uint32_t width = 4 + uint32_t(big * big * 40), height = 1 + uint32_t(big * big * big * 8);
+				const float dark = 0.1f + 0.25f * Next(random);
+				for (uint32_t y = 0; y < height; y++)
+				{
+					for (uint32_t x = 0; x < width; x++)
+						out.Pixels[(size_t)((y0 + y) % out.Height) * out.Width + (x0 + x) % out.Width] = pack(dark, dark * 0.95f, dark * 0.9f);
+				}
+			}
+			return out;
+		}
+
 		// `count` upright cards around one spot, `half` to each side.
 		Builder GrassCards(float half = 0.6f, float height = 0.65f, int count = 2)
 		{
@@ -513,6 +543,7 @@ namespace Lux {
 		const AssetHandle sprayTexture = MakeTexture(paintedSpray, "Leaf spray", m_PlantAssets);
 		const AssetHandle tuftTexture = hasTuft ? MakeTexture(tuft, "Grass tuft", m_PlantAssets) : AssetHandle(0);
 		const AssetHandle barkTexture = hasBark ? MakeTexture(bark, "Bark", m_PlantAssets) : AssetHandle(0);
+		const AssetHandle birchTexture = MakeTexture(PaintBirchBark(m_PlantSeed), "Birch bark", m_PlantAssets);
 		const AssetHandle stoneTexture = hasStone ? MakeTexture(stone, "Stone", m_PlantAssets) : AssetHandle(0);
 
 		auto loadTexture = [&](const std::string& name)
@@ -552,6 +583,8 @@ namespace Lux {
 				texture = branchTexture;
 			else if (i == BirchCrown || i == Bush)
 				texture = sprayTexture;
+			else if (i == BirchTrunk)
+				texture = birchTexture, cutout = false, colour = glm::vec3(0.75f);
 			else if (wooden && hasBark)
 				texture = barkTexture, cutout = false, colour = i == Snag ? glm::vec3(1.0f, 0.95f, 0.9f) : glm::vec3(0.8f);
 			else if (i == Rock && hasStone)
@@ -765,6 +798,28 @@ namespace Lux {
 			if (up > 0.8f && at.y < 1900.0f && Next(random) < glm::smoothstep(0.25f, 0.65f, thick))
 				add(id, Grass, at - glm::vec3(0.0f, 0.06f, 0.0f), 6.2831853f * Next(random), 0.35f + thick * (0.6f + 1.0f * Next(random)), 0.0f);
 		});
+		// Fallen boulders and scrub crowd each cave mouth, so its rock grows out of the hill.
+		for (size_t cave = 0; cave < m_Caves.size(); cave++)
+		{
+			if (m_Caves[cave].size() < 2 || glm::length(glm::vec2(m_Caves[cave][0].x - camera.x, m_Caves[cave][0].z - camera.z)) > 300.0f)
+				continue;
+			const glm::vec3 mouth = m_Caves[cave][0], into = glm::normalize(m_Caves[cave][1] - mouth);
+			const glm::vec3 across = glm::normalize(glm::cross(into, glm::vec3(0.0f, 1.0f, 0.0f)));
+			uint32_t random = Hash(m_PlantSeed + 11u, (uint32_t)cave, 1u);
+			for (uint32_t k = 0; k < 60; k++)
+			{
+				const float side = (k % 2 ? 1.0f : -1.0f) * (WorldCave::HalfWidth + 0.5f + 11.0f * Next(random));
+				glm::vec3 at = mouth + across * side + into * (-5.0f + 9.0f * Next(random));
+				const float size = Next(random), yaw = 6.2831853f * Next(random);
+				if (!GetHeight(at.x, at.z, at.y) || IsHole(at.x, at.z))
+					continue;
+				const uint64_t id = (uint64_t(11) << 56) | (uint64_t(cave) << 28) | k;
+				if (k % 3)
+					add(id, Bush, at, yaw, 0.7f + 1.2f * size, 0.0f);
+				else
+					add(id, Rock, at - glm::vec3(0.0f, 0.25f, 0.0f), yaw, 0.6f + 2.2f * size * size, 0.0f);
+			}
+		}
 		return plants;
 	}
 
@@ -1293,6 +1348,11 @@ namespace Lux {
 		{
 			const glm::vec3 &low = m_LakeRects[i], &high = m_LakeRects[i + 1];
 			if (x >= low.x && x <= high.x && z >= low.z && z <= high.z && height < low.y + 0.3f) // the raised ground around a lake, at + 0.5, grows plants
+				return true;
+		}
+		for (size_t i = 0; i + 1 < m_RiverPieces.size(); i += 2)
+		{
+			if (InRiverPiece(m_RiverPieces[i], m_RiverPieces[i + 1], { x, height, z }, 1.0f, 0.3f))
 				return true;
 		}
 		return false;
