@@ -61,7 +61,7 @@ Vulkan is the only graphics backend. You need a driver that supports Vulkan 1.3 
 
 ## Download
 
-Every push to `dev` publishes an alpha build for Windows and Linux on the [Releases page](https://github.com/starbounded-dev/LuxEngine/releases). Each zip holds the editor, its resources, the .NET runtime host and the sample project. Windows also has `LuxEngine-Setup-<version>.exe`, a per-user installer with a Start menu entry, an uninstaller and `.luxproj` double-click; it is not signed yet, so SmartScreen warns. Building your own C# scripts needs the .NET 10 SDK.
+Every push to `dev` publishes an alpha build for Windows and Linux on the [Releases page](https://github.com/starbounded-dev/LuxEngine/releases). Each zip holds the editor, its resources, the .NET runtime host and the sample games. Windows also has `LuxEngine-Setup-<version>.exe`, a per-user installer with a Start menu entry, an uninstaller and `.luxproj` double-click; it is not signed yet, so SmartScreen warns (see the [code signing policy](#code-signing-policy)). Building your own C# scripts needs the .NET 10 SDK.
 
 **Versions**
 
@@ -294,6 +294,12 @@ See the [project board](https://github.com/orgs/starbounded-dev/projects/3) and 
 
 ***
 
+## Code signing policy
+
+Releases are not signed yet. The team, the signing rules and what is planned are in the [code signing policy](CODE_SIGNING_POLICY.md). What the editor sends over the network is in the [privacy policy](PRIVACY.md).
+
+***
+
 ## License
 
-LuxEngine is licensed under the **[Apache License 2.0](LICENSE)**. Third-party components and the Hazel lineage are credited in [NOTICE](NOTICE). The license covers LuxEngine's own code: if you distribute builds, meeting NVIDIA's terms for the bundled Aftermath libraries is up to you.
+LuxEngine is licensed under the **[Apache License 2.0](LICENSE)**. Third-party components and the Hazel lineage are credited in [NOTICE](NOTICE). The license covers LuxEngine's own code: if you distribute builds, meeting NVIDIA's terms for the Aftermath libraries in this repository is up to you. Release packages do not include them.

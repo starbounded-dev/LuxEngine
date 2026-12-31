@@ -7,12 +7,24 @@
 #ifndef AppVersion
   #define AppVersion "2026.1"
 #endif
+; "2026.1-abc1234" -> "2026.1": Windows version numbers are digits only.
+#define Series Copy(AppVersion, 1, Pos("-", AppVersion + "-") - 1)
 
 [Setup]
 AppId={{6B0E4E0B-5C43-4B8E-9B59-2F2B7F3C9A11}
 AppName=Lux Studio
 AppVersion={#AppVersion}
 AppPublisher=Lux Engine
+AppSupportURL=https://github.com/starbounded-dev/LuxEngine/issues
+; SignPath Foundation wants one product name and version on every signed file.
+VersionInfoVersion={#Series}.0.0
+VersionInfoProductName=LuxEngine
+VersionInfoProductVersion={#Series}.0.0
+VersionInfoCopyright=Lux Engine
+; Without this the installer itself shows Inno Setup's generic icon.
+SetupIconFile=..\..\Editor\Resources\Editor\LuxIcon.ico
+; The privacy policy is shown during installation, as plain text: keep PRIVACY.md free of tables and [links](url).
+InfoBeforeFile=..\..\PRIVACY.md
 DefaultDirName={localappdata}\Programs\LuxEngine
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
