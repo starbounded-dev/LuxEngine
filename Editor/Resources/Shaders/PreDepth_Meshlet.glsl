@@ -80,7 +80,8 @@ void main()
 #include <Samplers.glslh>
 #include <MaterialCutout.glslh>
 
-layout(location = 0) in vec2 InputTexCoord;
+// Tested at every sample, not once a pixel, or MSAA cannot smooth a cut-out edge (no effect with one sample).
+layout(location = 0) sample in vec2 InputTexCoord;
 layout(location = 1) flat in uint InputObjectIndex;
 layout(location = 2) in vec3 InputViewPosition;
 layout(location = 3) in vec3 InputWorldPosition;

@@ -56,7 +56,8 @@ void main()
 
 layout(location = 0) in vec3 v_ViewNormal;
 layout(location = 1) in vec3 v_ViewPosition;
-layout(location = 2) in vec2 v_TexCoord;
+// Tested at every sample, not once a pixel, or MSAA cannot smooth a cut-out edge (no effect with one sample).
+layout(location = 2) sample in vec2 v_TexCoord;
 
 layout(set = 0, binding = 0) uniform texture2D u_PropAlbedo;
 
