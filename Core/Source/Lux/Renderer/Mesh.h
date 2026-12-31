@@ -270,6 +270,9 @@ namespace Lux {
 		const std::vector<Index>& GetIndices() const { return m_Indices; }
 		uint32_t GetSubmeshLODCount(uint32_t submeshIndex) const;
 		// Moves every generated LOD's switch distance (terrain chunks are much larger than most meshes).
+		// Terrain: the global max draw distance must not remove the ground.
+		void SetIgnoresGlobalDrawDistance() { m_IgnoresGlobalDrawDistance = true; }
+		bool IgnoresGlobalDrawDistance() const { return m_IgnoresGlobalDrawDistance; }
 		void ScaleLODDistances(float scale)
 		{
 			for (auto& lods : m_SubmeshLODs)
@@ -280,6 +283,11 @@ namespace Lux {
 
 		// Meshlet data for the mesh-shader path. Built by BuildRenderGeometry when
 		// meshlet building is enabled (set once at startup from GPU support).
+		// The project's 16-bit index option: set on the main thread, read by asset loader threads.
+		static void SetCompactIndices(bool compact) { s_CompactIndices = compact; }
+		// The project's skinned LOD option, the same way. Skinned draws index the skinning output with the
+		// mesh's own vertex numbers, so a level needs only its indices.
+		static void SetSkinnedLODs(bool enabled) { s_SkinnedLODs = enabled; }
 		static void SetBuildMeshlets(bool build) { s_BuildMeshlets = build; }
 		bool HasMeshlets() const { return static_cast<bool>(m_MeshletBuffer); }
 		// Render-thread only: the set of the meshlet SSBOs (set 0 of the meshlet shader), created on
@@ -361,6 +369,7 @@ namespace Lux {
 		std::vector<VertexAttributes> m_VertexAttributes; // empty, or one per vertex
 		std::vector<Index> m_Indices;
 		std::vector<std::vector<SubmeshLOD>> m_SubmeshLODs;
+		bool m_IgnoresGlobalDrawDistance = false;
 		bool m_DeriveGeometry = true;
 		std::vector<uint8_t> m_BakedLODs;
 
@@ -374,6 +383,8 @@ namespace Lux {
 		std::vector<std::pair<const nri::PipelineLayout*, Ref<DescriptorSetGroup>>> m_MeshletSets;
 
 		inline static bool s_BuildMeshlets = false;
+		inline static std::atomic<bool> s_CompactIndices = false;
+		inline static std::atomic<bool> s_SkinnedLODs = false;
 
 		// A player that can trace rays retains the packed render vertices for BLAS inputs.
 		// Other players keep only positions for physics and acoustic queries.
