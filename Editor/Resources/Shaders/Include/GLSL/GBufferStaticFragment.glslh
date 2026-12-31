@@ -299,6 +299,8 @@ void main()
 		// Texel i of the weight map is heightmap sample i (the vertex shader flipped V).
 		vec2 weightSize = vec2(textureSize(sampler2D(u_GPUMaterialTextures[nonuniformEXT(weightIndex)], r_LinearSampler), 0));
 		vec4 weights = SampleMaterialSceneTexture(weightIndex, (vec2(Input.TexCoord.x, 1.0 - Input.TexCoord.y) * (weightSize - 1.0) + 0.5) / weightSize, 0.0);
+		// Weights that fall short of one mark wet ground, beside water.
+		const float wet = clamp(1.0 - (weights.x + weights.y + weights.z + weights.w) - 0.02, 0.0, 0.4);
 		weights /= max(weights.x + weights.y + weights.z + weights.w, 1e-4);
 
 		// On steep ground the textures of a top-down projection stretch, so rock (layer 1) is projected from
@@ -444,9 +446,9 @@ void main()
 		// Ground under blades takes its patches from the grass instead, so the two do not stack.
 		terrainColor = mix(terrainColor, plain, grassed);
 		terrainColor *= mix(vec3(1.0), LuxMeadowTint(Input.WorldPosition.xz), grassed);
-		baseColor = terrainColor * reliefShade;
+		baseColor = terrainColor * reliefShade * (1.0 - wet);
 		// Lit like the far blades (Grass.glsl), or the ground where they stop is brighter and greyer than they are.
-		roughness = mix(max(terrainRoughness, 0.05), 0.85, grassed);
+		roughness = mix(max(terrainRoughness, 0.05), 0.85, grassed) * (1.0 - wet);
 		specular = mix(specular, 0.03, grassed);
 		occlusion = mix(occlusion, 0.7, grassed);
 		metalness = 0.0;

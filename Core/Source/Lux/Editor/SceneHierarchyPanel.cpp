@@ -1668,11 +1668,13 @@ namespace Lux {
 			component.Shape = WaterShape::River;
 			component.RiverWidth = WorldRiver::Width;
 			component.FlowSpeed = 1.2f;
-			component.Colour = { 0.02f, 0.06f, 0.045f };
+			// Wider rivers have gathered more silt: browner and harder to see into, with more foam on their banks.
+			const float silt = glm::clamp((map.Rivers[i].Widths.back() - 10.0f) / 24.0f, 0.0f, 1.0f);
+			component.Colour = glm::mix(glm::vec3(0.02f, 0.06f, 0.045f), glm::vec3(0.07f, 0.065f, 0.038f), silt);
 			component.WaveHeight = 0.04f;
 			component.WaveLength = 2.5f;
-			component.Clarity = 2.0f;
-			component.ShoreFoam = 0.1f;
+			component.Clarity = glm::mix(2.0f, 1.2f, silt);
+			component.ShoreFoam = 0.1f + 0.2f * silt;
 			for (size_t k = 0; k < map.Rivers[i].Points.size(); k++)
 			{
 				TransformComponent& point = scene->CreateChildEntity(water, "Point").GetComponent<TransformComponent>();
