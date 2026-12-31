@@ -20,7 +20,10 @@ AppSupportURL=https://github.com/starbounded-dev/LuxEngine/issues
 VersionInfoVersion={#Series}.0.0
 VersionInfoProductName=LuxEngine
 VersionInfoProductVersion={#Series}.0.0
-; The privacy policy is shown during installation.
+VersionInfoCopyright=Lux Engine
+; Without this the installer itself shows Inno Setup's generic icon.
+SetupIconFile=..\..\Editor\Resources\Editor\LuxIcon.ico
+; The privacy policy is shown during installation, as plain text: keep PRIVACY.md free of tables and [links](url).
 InfoBeforeFile=..\..\PRIVACY.md
 DefaultDirName={localappdata}\Programs\LuxEngine
 DisableProgramGroupPage=yes
