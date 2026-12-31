@@ -66,6 +66,7 @@ namespace Lux
 				case AssetType::SpriteSheet:
 				case AssetType::Terrain:
 				case AssetType::StringTable:
+				case AssetType::GrassType:
 				case AssetType::Prefab:
 				case AssetType::Skeleton:
 				case AssetType::Animation:

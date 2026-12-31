@@ -23,7 +23,7 @@ layout(std430, set = 1, binding = 402) buffer GrassArguments
 } b_Arguments;
 
 layout(set = 1, binding = 403) uniform texture2D u_GrassHeights; // local metres, one texel a terrain sample
-layout(set = 1, binding = 404) uniform texture2D u_GrassMask;    // the terrain's paint weights; layer 0 grows grass
+layout(set = 1, binding = 404) uniform texture2D u_GrassMask;    // the terrain's paint weights, one a layer
 
 layout(push_constant) uniform Tile
 {
@@ -60,13 +60,10 @@ float TerrainHeight(vec2 grid)
 	return h00 + (h10 - h00) * f.x + (h11 - h10) * f.y;
 }
 
-const float c_ClumpSize = 0.7;  // metres between clump points
-const float c_ClumpPull = 0.3;  // how far a blade moves to its clump's point
-
 // The nearest of the jittered points around a position, one in each cell of a grid over the whole terrain.
-vec2 NearestClump(vec2 position, out vec3 random)
+vec2 NearestClump(vec2 position, float size, out vec3 random)
 {
-	ivec2 home = ivec2(floor(position / c_ClumpSize));
+	ivec2 home = ivec2(floor(position / size));
 	float best = 1e9;
 	vec2 nearest = position;
 	for (int z = -1; z <= 1; z++)
@@ -75,7 +72,7 @@ vec2 NearestClump(vec2 position, out vec3 random)
 		{
 			ivec2 cell = home + ivec2(x, z);
 			vec3 jitter = Random(uvec3(uvec2(cell), 3u));
-			vec2 point = (vec2(cell) + jitter.xy) * c_ClumpSize;
+			vec2 point = (vec2(cell) + jitter.xy) * size;
 			float d = dot(point - position, point - position);
 			if (d < best)
 			{
@@ -96,14 +93,27 @@ void main()
 	ivec2 lane = u_Tile.Cell.xy * int(perSide) + ivec2(gl_GlobalInvocationID.xy);
 	vec3 random = Random(uvec3(uvec2(lane), 1u));
 	vec3 more = Random(uvec3(uvec2(lane), 2u));
+	vec3 extra = Random(uvec3(uvec2(lane), 5u));
 	vec2 local = (vec2(lane) + random.xy) * spacing;
+	float size = u_Grass.Terrain.x;
+
+	// The blade's kind: one of the layers painted here, as likely as its paint weight, so two kinds of grass
+	// mix blade by blade across a painted edge.
+	vec2 uv = ((local + 0.5 * size) / u_Grass.Terrain.y + 0.5) / u_Grass.Terrain.z;
+	vec4 weights = texture(sampler2D(u_GrassMask, r_LinearSampler), uv);
+	weights *= vec4(u_Grass.Types[0].Surface.w, u_Grass.Types[1].Surface.w, u_Grass.Types[2].Surface.w, u_Grass.Types[3].Surface.w);
+	float grown = weights.x + weights.y + weights.z + weights.w;
+	if (grown <= 0.0)
+		return;
+	float pick = extra.x * grown;
+	uint kind = pick < weights.x ? 0u : (pick < weights.x + weights.y ? 1u : (pick < weights.x + weights.y + weights.z ? 2u : 3u));
+	GrassType type = u_Grass.Types[kind];
 
 	vec3 clump;
-	vec2 centre = NearestClump(local, clump);
+	vec2 centre = NearestClump(local, type.Clump.x, clump);
 	vec2 away = local - centre;
-	local = mix(local, centre, c_ClumpPull);
+	local = mix(local, centre, type.Clump.y);
 
-	float size = u_Grass.Terrain.x;
 	vec2 grid = (local + 0.5 * size) / u_Grass.Terrain.y;
 	if (any(lessThan(grid, vec2(0.0))) || any(greaterThan(grid, vec2(u_Grass.Terrain.z - 1.0))))
 		return;
@@ -114,8 +124,9 @@ void main()
 	if (distanceToCamera > range)
 		return;
 
-	float mask = texture(sampler2D(u_GrassMask, r_LinearSampler), (grid + 0.5) / u_Grass.Terrain.z).r;
-	float height = u_Grass.BladeShape.x * mix(0.7, 1.3, clump.x) * mix(0.8, 1.2, random.z) * mask * (1.0 - smoothstep(0.75 * range, range, distanceToCamera));
+	// Paint also sets how tall: a faded edge of paint grows short grass.
+	float height = type.Size.x * (1.0 + type.Size.y * (2.0 * random.z - 1.0)) * (1.0 + type.Shape.x * (2.0 * clump.x - 1.0))
+		* min(grown, 1.0) * (1.0 - smoothstep(0.75 * range, range, distanceToCamera));
 	if (height < 0.02)
 		return;
 
@@ -125,18 +136,22 @@ void main()
 	if (clip.w < -height || abs(clip.x) > clip.w + reach || abs(clip.y) > clip.w + reach)
 		return;
 
-	// A blade leans out from its clump's centre, the clump as a whole one way, and each blade its own a little.
+	// A blade leans with its clump, out from the clump's centre, and a little its own way.
 	float clumpAngle = 6.2831853 * clump.y;
 	vec2 clumpFacing = vec2(cos(clumpAngle), sin(clumpAngle));
 	float angle = 6.2831853 * more.x;
-	vec2 lean = clumpFacing + 0.8 * away / max(length(away), 1e-4) + 0.7 * vec2(cos(angle), sin(angle));
+	vec2 own = vec2(cos(angle), sin(angle));
+	vec2 lean = clumpFacing * type.Clump.z + away / max(length(away), 1e-4) * type.Clump.w + own * type.Shape.y;
+	lean = dot(lean, lean) > 1e-6 ? lean : own;
 	vec3 facing = mat3(u_Grass.Model) * vec3(lean.x, 0.0, lean.y);
 	vec3 clumpWorld = mat3(u_Grass.Model) * vec3(clumpFacing.x, 0.0, clumpFacing.y);
+
 	GrassBlade blade;
 	blade.PositionHash = vec4(position, more.y);
-	blade.FacingWindType = vec4(facing.xz / max(length(facing.xz), 1e-4), 0.0, 0.0);
+	blade.FacingWindType = vec4(facing.xz / max(length(facing.xz), 1e-4), 0.0, float(kind));
 	blade.ClumpHeight = vec4(clumpWorld.xz / max(length(clumpWorld.xz), 1e-4), clump.z, height);
-	blade.Shape = vec4(u_Grass.BladeShape.y * mix(0.75, 1.25, more.z), mix(0.25, 0.85, more.y), mix(0.08, 0.3, random.x), 0.0);
+	blade.Shape = vec4(type.Size.z * mix(0.75, 1.25, more.z), mix(type.Lean.x, type.Lean.y, more.y),
+		mix(type.Lean.z, type.Lean.w, random.x), type.Size.w * (2.0 * extra.y - 1.0));
 
 	uint slot = uint(u_Tile.Cell.z);
 	uint index = atomicAdd(b_Arguments.Data[slot * 5u + 1u], 1u);

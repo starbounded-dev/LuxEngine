@@ -4,22 +4,38 @@ An early version of the method in Sucker Punch's talk "Procedural Grass in Ghost
 
 ## Use it
 
-Tick **Blade Grass** on a Terrain component. Blades grow where the first ground layer is painted, shorter where
-it is only partly painted.
+1. Tick **Blade Grass** on a Terrain component. The first ground layer grows the built-in meadow, shorter where it
+   is only partly painted.
+2. To use another grass, make one in the Content Browser (right click, **Grass Type**) and drop it on a layer's
+   **Grass** slot, under Layers. A layer without one grows nothing, except the first. Painted layers mix blade by
+   blade where they overlap.
+
+## Grass types (.lgrass)
+
+A text file; there is no editor for it yet. Lengths in metres, angles in radians, colours linear.
+
+| Value | What it changes |
+|---|---|
+| `Height`, `HeightRandomness`, `Width` | Blade size |
+| `Tilt`, `Bend`, `SideCurve` | How far a blade leans (min, max), how much it curves, sideways curl |
+| `ClumpSize`, `ClumpPull`, `ClumpFacing`, `ClumpOutward`, `ClumpHeightRandomness`, `FacingRandomness` | How blades gather in clumps and which way they face |
+| `VertexBias` | Above 1 puts more of the 15 vertices near the tip |
+| `RootColor`, `TipColor`, `ClumpColor` | Colour from root to tip; some clumps take `ClumpColor` at the tip |
+| `VeinStrength`, `Roughness`, `Specular`, `RootOcclusion`, `Translucency` | Shading |
 
 ## How it works
 
 | Step | Where |
 |---|---|
 | Pick the 8 m tiles around the camera that the view sees, upload terrain heights | `Core/Source/Lux/Renderer/GrassRenderer.cpp` |
-| One compute thread per possible blade (6.25 cm apart): random offset, distance and view culling, height and mask from the terrain, 16 floats per blade | `Editor/Resources/Shaders/GrassGenerate.glsl` |
-| One indirect draw per tile into the G-buffer: a cubic Bezier blade of 15 vertices, rounded normals, edge-on widening | `Editor/Resources/Shaders/Grass.glsl` |
+| One compute thread per possible blade (6.25 cm apart): kind from the painted weights, clump, distance and view culling, height from the terrain, 16 floats per blade | `Editor/Resources/Shaders/GrassGenerate.glsl` |
+| One indirect draw per tile into the G-buffer: a cubic Bezier blade of 15 vertices, rounded normals, edge-on widening; far blades take their clump's normal and lose their highlight, so they do not sparkle | `Editor/Resources/Shaders/Grass.glsl` |
 
 One difference from the talk: the compute pass counts blades straight into the draw arguments, with no second pass.
 
 ## Not there yet
 
-Grass types, clumping, textures, wind, distance levels and occlusion culling, shadows, pushing and tracks, flowers,
+Painted colour, vein and gloss textures (they are computed from the grass type), a grass type editor, wind, distance levels and occlusion culling, shadows, pushing and tracks, flowers,
 painting tools and C#. Only the first terrain with Blade Grass on is drawn. Screen-space ambient occlusion and
 reflections use a depth pyramid without the blades.
 

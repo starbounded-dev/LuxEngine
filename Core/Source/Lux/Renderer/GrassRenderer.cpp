@@ -17,13 +17,12 @@ namespace Lux {
 			glm::vec4 Terrain;
 			glm::vec4 CameraRange;
 			glm::vec4 BladeShape;
+			std::array<GrassTypeData, 4> Types;
 		};
+		static_assert(sizeof(GrassTypeData) == 8 * sizeof(glm::vec4));
 
 		constexpr uint32_t c_BladeBytes = 16 * sizeof(float);
 		constexpr uint32_t c_BladeIndices = 39; // 15 vertices, 13 triangles
-		constexpr float c_BladeHeight = 0.55f;
-		constexpr float c_BladeWidth = 0.028f;
-
 	}
 
 	GrassRenderer::GrassRenderer(const Ref<Framebuffer>& gbuffer, const Ref<UniformBufferSet>& camera)
@@ -77,6 +76,7 @@ namespace Lux {
 		passSpec.Pipeline = Pipeline::Create(pipelineSpec);
 		m_DrawPass = RenderPass::Create(passSpec);
 		m_DrawPass->SetInput("Camera", camera);
+		m_DrawPass->SetInput("GrassParams", m_Params);
 		m_DrawPass->SetInput("GrassBlades", m_Blades);
 		LUX_CORE_VERIFY(m_DrawPass->Validate());
 		m_DrawPass->Bake();
@@ -130,7 +130,18 @@ namespace Lux {
 		const float half = 0.5f * terrain->GetSize();
 		const float spacing = terrain->GetSpacing();
 
-		constexpr float margin = 0.5f; // clumps pull blades out of their tile (GrassGenerate.glsl)
+		// How far a blade reaches out of its tile (clumps pull it, then it leans) and above the ground.
+		float tallest = 0.0f, pull = 0.0f;
+		for (const GrassTypeData& type : field.Types)
+		{
+			if (type.Surface.w <= 0.0f)
+				continue;
+			tallest = std::max(tallest, type.Size.x * (1.0f + type.Size.y) * (1.0f + type.Shape.x));
+			pull = std::max(pull, type.Clump.x * type.Clump.y * 1.5f);
+		}
+		if (tallest <= 0.0f)
+			return;
+		const float margin = pull + tallest;
 		std::vector<std::pair<float, glm::ivec4>> tiles;
 		const glm::ivec2 first = glm::ivec2(glm::floor((glm::max(glm::vec2(local.x, local.z) - reach, glm::vec2(-half))) / TileSize));
 		const glm::ivec2 last = glm::ivec2(glm::floor((glm::min(glm::vec2(local.x, local.z) + reach, glm::vec2(half))) / TileSize));
@@ -161,7 +172,7 @@ namespace Lux {
 				for (int corner = 0; corner < 8; corner++)
 				{
 					const glm::vec3 point = glm::vec3(field.Transform * glm::vec4((corner & 1) ? min.x + TileSize + margin : min.x - margin,
-						(corner & 2) ? high + 1.3f : low, (corner & 4) ? min.y + TileSize + margin : min.y - margin, 1.0f));
+						(corner & 2) ? high + tallest : low, (corner & 4) ? min.y + TileSize + margin : min.y - margin, 1.0f));
 					box.Min = glm::min(box.Min, point);
 					box.Max = glm::max(box.Max, point);
 				}
@@ -178,7 +189,8 @@ namespace Lux {
 		params.Model = field.Transform;
 		params.Terrain = { terrain->GetSize(), spacing, (float)terrain->GetResolution(), 0.0f };
 		params.CameraRange = { cameraPosition, Distance };
-		params.BladeShape = { c_BladeHeight, c_BladeWidth, TileSize, (float)BladesPerSide };
+		params.BladeShape = { 0.0f, 0.0f, TileSize, (float)BladesPerSide };
+		params.Types = field.Types;
 		Renderer::Submit([commandBuffer = commandBuffer, set = m_Params, params]() mutable { set->RT_Get()->RT_SetData(commandBuffer, &params, sizeof(params)); });
 
 		std::array<DrawIndexedIndirectCommand, MaxTiles> arguments{};

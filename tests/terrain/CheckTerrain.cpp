@@ -8,6 +8,7 @@
 //
 // Built and run by tests/terrain/run_terrain_checks.py.
 
+#include "Lux/Asset/GrassTypeSerializer.h"
 #include "Lux/Asset/AssetImporter.h"
 #include "Lux/Asset/AssetManager.h"
 #include "Lux/Core/Base.h"
@@ -220,6 +221,28 @@ int main(int argc, char** argv)
 		auto view = reloaded->GetAllEntitiesWith<TerrainComponent>();
 		kept &= view.begin() != view.end() && view.get<TerrainComponent>(*view.begin()).Terrain == handle;
 		Check(kept, "the terrain component loads back");
+
+		// Grass types: the file keeps what was set and clamps what is out of range, and a scene that uses one ships it.
+		const AssetHandle grass = GrassTypeSerializer::CreateFile(out / "Assets" / "Grass");
+		Ref<GrassType> type = AssetManager::GetAsset<GrassType>(grass);
+		Check(type && type->Data.Size.x == GrassTypeData{}.Size.x, "a new grass type loads as the meadow");
+		GrassTypeData edited;
+		edited.Size.x = 1.25f;
+		edited.TipColor = { 0.5f, 0.4f, 0.1f, 0.2f };
+		GrassTypeData read;
+		Check(GrassTypeSerializer::FromText(GrassTypeSerializer::ToText(edited), read) && read.Size.x == 1.25f && read.TipColor == edited.TipColor, "a grass type round trips");
+		Check(GrassTypeSerializer::FromText("GrassType:\n  Height: 1000\n  Width: .nan\n", read) && read.Size.x == 3.0f && read.Size.z == GrassTypeData{}.Size.z,
+			"bad grass values are clamped or ignored");
+		Check(!GrassTypeSerializer::FromText("Height: [", read), "text that is not a grass type is refused");
+
+		scene->GetAllEntitiesWith<TerrainComponent>().each([&](TerrainComponent& component) { component.BladeGrass = true; component.GrassTypes[1] = grass; });
+		Check(SceneSerializer(scene).Serialize(scenePath), "a scene with grass saves");
+		Ref<Scene> grassy = Ref<Scene>::Create();
+		bool grown = SceneSerializer(grassy).Deserialize(scenePath);
+		auto grassView = grassy->GetAllEntitiesWith<TerrainComponent>();
+		grown &= grassView.begin() != grassView.end() && grassView.get<TerrainComponent>(*grassView.begin()).GrassTypes[1] == grass;
+		Check(grown, "the terrain's grass types load back");
+		Check(grown && grassy->GetAssetList().contains(grass), "a scene ships its grass types");
 
 		PhysicsSystem::Init();
 		Ref<PhysicsScene> physics = Ref<PhysicsScene>::Create(reloaded.Raw());

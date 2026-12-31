@@ -275,7 +275,8 @@ void main()
 	const float diffuseTransmission = clamp(gbuffer.DiffuseTransmission, 0.0, 1.0);
 	if (diffuseTransmission > 0.0)
 	{
-		const vec3 transmissionColor = r_GPUMaterials.Materials[gbuffer.MaterialID].Transmission.rgb;
+		// Grass and particles have no material row: light through them takes their own colour.
+		const vec3 transmissionColor = noMaterial ? m_Params.Albedo : r_GPUMaterials.Materials[gbuffer.MaterialID].Transmission.rgb;
 		g_DiffuseTransmission = transmissionColor * diffuseTransmission * (1.0 - m_Params.Metalness);
 		m_Params.Albedo *= 1.0 - diffuseTransmission;
 	}

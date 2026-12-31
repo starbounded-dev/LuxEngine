@@ -4,6 +4,7 @@
 #pragma once
 
 #include "Lux/Core/Ref.h"
+#include "Lux/Renderer/GrassType.h"
 #include "Lux/Terrain/Terrain.h"
 
 #include <glm/glm.hpp>
@@ -15,6 +16,7 @@ namespace Lux {
 	{
 		Ref<Terrain> Terrain;
 		glm::mat4 Transform{ 1.0f };
+		std::array<GrassTypeData, 4> Types; // one a painted layer; Surface.w 0 where nothing grows
 	};
 
 }

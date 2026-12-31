@@ -3116,7 +3116,8 @@ distortion or headset window yet.
 ### 2.17 Terrain
 
 `Lux/Terrain/Terrain` is the `.lterrain` asset (`Asset/TerrainSerializer`, the same bytes in packs): 16-bit
-heights, RGBA8 layer weights and four layers. `TerrainComponent` only holds its handle.
+heights, RGBA8 layer weights and four layers. `TerrainComponent` holds its handle, the Blade Grass flag and one
+`.lgrass` handle per layer.
 
 - **Rendering has no terrain pass.** `Terrain::UpdateRenderData` builds one memory-only `StaticMesh` per
   64x64-quad chunk, and `Scene::SyncRenderSceneMirror` syncs them into the `RenderScene` under synthetic IDs
@@ -3127,6 +3128,15 @@ heights, RGBA8 layer weights and four layers. `TerrainComponent` only holds its 
 - **Physics** builds a Jolt `HeightFieldShape` split along the same quad diagonal as the chunks.
 - **Editing** (brush in `EditorLayer`, settings in the Inspector) is Edit-mode only; a stroke is one custom
   undo step holding the changed rect. Dirty terrains are saved with the scene.
+
+### 2.18 Blade grass
+
+`Renderer/GrassRenderer` draws the first terrain that has Blade Grass on. `Scene` resolves each layer's
+`GrassType` asset (`Renderer/GrassType.h`, `Asset/GrassTypeSerializer`) into a `SceneGrassField` on the
+`RenderScene`; `GrassTypeData` is the GPU layout itself. Two graph passes: "Grass Generate" (compute, one
+indirect draw per 8 m tile) and "Grass" (into the loaded G-buffer images, with depth write, so the pass keeps its
+own framebuffer and must be resized with the G-buffer). Grass is not in the depth prepass, the HZB, shadow maps
+or ray tracing scenes. Bindings set 1, 400-404. See `docs/Editor/Grass.md`.
 
 ## Part 3: Cross-Cutting Concerns
 

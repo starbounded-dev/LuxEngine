@@ -3776,7 +3776,23 @@ namespace Lux {
 			inputs.Visible = !IsInactive(e);
 			const UUID id = m_Registry.get<IDComponent>(e).ID;
 			if (inputs.Visible && m_Registry.get<TerrainComponent>(e).BladeGrass)
-				grassFields.push_back({ terrain, inputs.WorldTransform });
+			{
+				SceneGrassField field{ terrain, inputs.WorldTransform };
+				for (size_t layer = 0; layer < field.Types.size(); layer++)
+				{
+					const AssetHandle grass = m_Registry.get<TerrainComponent>(e).GrassTypes[layer];
+					if (grass && AssetManager::GetAssetType(grass) == AssetType::GrassType)
+					{
+						if (Ref<GrassType> type = AssetManager::GetAsset<GrassType>(grass))
+						{
+							field.Types[layer] = type->Data;
+							continue;
+						}
+					}
+					field.Types[layer].Surface.w = layer == 0 ? 1.0f : 0.0f;
+				}
+				grassFields.push_back(std::move(field));
+			}
 			const std::vector<AssetHandle>& chunks = terrain->GetChunkMeshes();
 			for (size_t chunk = 0; chunk < chunks.size(); chunk++)
 			{
@@ -5394,6 +5410,8 @@ namespace Lux {
 		{
 			const AssetHandle handle = m_Registry.get<TerrainComponent>(entity).Terrain;
 			addIfValid(handle);
+			for (const AssetHandle grass : m_Registry.get<TerrainComponent>(entity).GrassTypes)
+				addIfValid(grass);
 			if (!handle || AssetManager::GetAssetType(handle) != AssetType::Terrain)
 				continue;
 			if (Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(handle))

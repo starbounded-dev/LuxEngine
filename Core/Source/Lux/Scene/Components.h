@@ -275,7 +275,9 @@ namespace Lux {
 	struct TerrainComponent
 	{
 		AssetHandle Terrain = 0;
-		bool BladeGrass = false; // blades grow where the first ground layer is painted
+		bool BladeGrass = false; // blades grow on the painted ground layers
+		// The grass of each layer (.lgrass). The first layer without one grows the built-in meadow, the others nothing.
+		std::array<AssetHandle, 4> GrassTypes{};
 
 		TerrainComponent() = default;
 		TerrainComponent(const TerrainComponent&) = default;

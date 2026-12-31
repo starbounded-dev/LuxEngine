@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Renderer/GrassType.h"
 #include "Lux/Asset/TerrainSerializer.h"
 #include "Lux/ImGui/AudioWidgets.h"
 
@@ -1616,7 +1617,7 @@ namespace Lux {
 			ApplyToSelection<TerrainComponent>(m_Context, selectedEntities, [value = component.BladeGrass](TerrainComponent& target, Entity) { target.BladeGrass = value; });
 			EditorStack::Get().MarkEntitiesEdited(selectedEntities, "Blade Grass");
 		}
-		ImGui::SetItemTooltip("Grass blades grow where the first ground layer is painted.");
+		ImGui::SetItemTooltip("Grass blades grow on the painted ground; each layer below picks its kind of grass.");
 
 		if (m_OpenTerrainToolCallback)
 		{
@@ -1640,6 +1641,17 @@ namespace Lux {
 			ImGuiEx::BeginPropertyGrid();
 			bool layerChanged = ImGuiEx::PropertyAssetReference<Texture2D>("Albedo", layer.Albedo, "Colour texture, multiplied by the tint.");
 			layerChanged |= ImGuiEx::PropertyAssetReference<Texture2D>("Normal", layer.Normal, "Tangent-space normal map.");
+			if (component.BladeGrass)
+			{
+				AssetHandle grass = component.GrassTypes[i];
+				if (ImGuiEx::PropertyAssetReference<GrassType>("Grass", grass, i == 0 ? "The grass that grows on this layer (.lgrass). Empty: the built-in meadow."
+					: "The grass that grows on this layer (.lgrass). Empty: none."))
+				{
+					component.GrassTypes[i] = grass;
+					ApplyToSelection<TerrainComponent>(m_Context, selectedEntities, [grass, i](TerrainComponent& target, Entity) { target.GrassTypes[i] = grass; });
+					EditorStack::Get().MarkEntitiesEdited(selectedEntities, "Grass Type");
+				}
+			}
 			ImGuiEx::EndPropertyGrid();
 			layerChanged |= ImGui::ColorEdit3("Tint", &layer.Tint.x);
 			layerChanged |= ImGui::SliderFloat("Roughness", &layer.Roughness, 0.05f, 1.0f, "%.2f");

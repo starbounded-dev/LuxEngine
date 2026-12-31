@@ -17,6 +17,8 @@ layout(location = 1) out vec3 v_ViewPosition;
 layout(location = 2) out vec2 v_Along; // x 0..1 from root to tip, y the colour variation
 layout(location = 3) out vec3 v_ViewClumpNormal;
 layout(location = 4) out float v_Far; // 0 near, 1 where single blades are too small to shade on their own
+layout(location = 5) out float v_Side; // -1..1 across the width
+layout(location = 6) out flat uint v_Kind;
 
 void main()
 {
@@ -24,7 +26,10 @@ void main()
 
 	// Seven pairs of vertices up the blade, then the tip.
 	int row = gl_VertexIndex / 2;
-	float t = float(row) / 7.0;
+	v_Kind = uint(blade.FacingWindType.w);
+	// The bias moves vertices to where the blade bends most: the tip above 1, the root below.
+	float t = pow(float(row) / 7.0, u_Grass.Types[v_Kind].Shape.z);
+	v_Side = 0.0;
 	float side = gl_VertexIndex == 14 ? 0.0 : ((gl_VertexIndex & 1) == 0 ? -1.0 : 1.0);
 
 	float height = blade.ClumpHeight.w;
@@ -36,6 +41,8 @@ void main()
 	vec3 away = up * sin(tilt) - facing * cos(tilt);
 	vec3 p1 = tip / 3.0 + away * blade.Shape.z * height;
 	vec3 p2 = tip * (2.0 / 3.0) + away * blade.Shape.z * height;
+	p1 += across * blade.Shape.w * height * 0.2;
+	p2 += across * blade.Shape.w * height * 0.3;
 
 	float s = 1.0 - t;
 	vec3 point = 3.0 * s * s * t * p1 + 3.0 * s * t * t * p2 + t * t * t * tip;
@@ -45,6 +52,7 @@ void main()
 	float halfWidth = 0.5 * blade.Shape.x * (1.0 - t * t);
 	vec3 world = blade.PositionHash.xyz + point + across * side * halfWidth;
 
+	v_Side = side;
 	vec4 view = u_Camera.ViewMatrix * vec4(world, 1.0);
 	vec3 viewNormal = mat3(u_Camera.ViewMatrix) * normal;
 	// Seen edge on a blade is a hair that rasterizes badly and leaves the field thin: push it open sideways.
@@ -65,12 +73,15 @@ void main()
 #version 450 core
 #pragma stage : frag
 #include <LuxGBuffer.glslh>
+#include <GrassCommon.glslh>
 
 layout(location = 0) in vec3 v_ViewNormal;
 layout(location = 1) in vec3 v_ViewPosition;
 layout(location = 2) in vec2 v_Along;
 layout(location = 3) in vec3 v_ViewClumpNormal;
 layout(location = 4) in float v_Far;
+layout(location = 5) in float v_Side;
+layout(location = 6) in flat uint v_Kind;
 
 layout(location = 0) out vec4 o_GBufferBaseColor;
 layout(location = 1) out vec4 o_GBufferViewNormal;
@@ -89,15 +100,23 @@ void main()
 
 	float t = v_Along.x;
 	LuxGBufferData gbuffer;
-	gbuffer.BaseColor = mix(vec3(0.018, 0.045, 0.008), vec3(0.16, 0.27, 0.045), t) * mix(0.85, 1.15, v_Along.y);
+	GrassType type = u_Grass.Types[v_Kind];
+	// Root to tip along the blade, clump to clump toward the type's second tip colour.
+	vec3 tipColor = mix(type.TipColor.rgb, type.ClumpColor.rgb, smoothstep(0.4, 1.0, v_Along.y));
+	// A pale midrib and darker veins beside it, gone where they are thinner than a pixel.
+	float vein = type.ClumpColor.a * (1.0 - v_Far);
+	float veins = 1.0 + vein * (0.35 * exp(-30.0 * v_Side * v_Side) - 0.15 * (0.5 - 0.5 * cos(9.42478 * v_Side)));
+	gbuffer.BaseColor = mix(type.RootColor.rgb, tipColor, t) * mix(0.85, 1.15, v_Along.y) * veins;
 	gbuffer.Opacity = 1.0;
 	gbuffer.ViewNormal = normal;
-	gbuffer.DiffuseTransmission = 0.0;
+	// Thin toward the tip: the sun shows through.
+	gbuffer.DiffuseTransmission = type.TipColor.a * smoothstep(0.0, 0.6, t);
 	gbuffer.Metalness = 0.0;
-	gbuffer.Roughness = mix(0.55, 0.85, v_Far);
-	gbuffer.AmbientOcclusion = mix(mix(0.3, 1.0, t), 0.7, v_Far);
+	// Glossier along the middle of the blade than at its edges.
+	gbuffer.Roughness = mix(type.RootColor.a + 0.15 * v_Side * v_Side, 0.85, v_Far);
+	gbuffer.AmbientOcclusion = mix(mix(type.Surface.y, 1.0, t), 0.7, v_Far);
 	// Nothing shadows the blades yet: the root, which the field would cover, reflects least.
-	gbuffer.Specular = mix(0.3 * t * t, 0.03, v_Far);
+	gbuffer.Specular = mix(type.Surface.x * t * t, 0.03, v_Far);
 	gbuffer.MaterialID = 0xffffffffu;
 	gbuffer.ObjectID = 0u;
 	gbuffer.Baked = false;

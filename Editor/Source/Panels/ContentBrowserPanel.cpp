@@ -37,6 +37,7 @@
 #include "Lux/Scene/SceneSerializer.h"
 #include "Lux/Scene/Prefab.h"
 #include "Lux/Asset/PrefabSerializer.h"
+#include "Lux/Asset/GrassTypeSerializer.h"
 #include "Lux/Asset/TerrainSerializer.h"
 #include "Lux/Utilities/FileSystem.h"
 #include "Lux/Utilities/StringUtils.h"
@@ -263,7 +264,12 @@ namespace Lux {
 								CreateSoundBankAsset();
 							if (ImGui::MenuItem("Sprite Sheet"))
 								CreateSpriteSheetAsset();
-							if (ImGui::MenuItem("Terrain") && m_CurrentDirectory)
+							if (ImGui::MenuItem("Grass Type") && m_CurrentDirectory)
+							{
+								GrassTypeSerializer::CreateFile(Project::GetActiveAssetDirectory() / m_CurrentDirectory->FilePath);
+								Refresh();
+							}
+														if (ImGui::MenuItem("Terrain") && m_CurrentDirectory)
 							{
 								TerrainSerializer::CreateFile(Project::GetActiveAssetDirectory() / m_CurrentDirectory->FilePath);
 								Refresh();
@@ -875,7 +881,12 @@ namespace Lux {
 				CreateSoundBankAsset();
 			if (ImGui::MenuItem("Sprite Sheet"))
 				CreateSpriteSheetAsset();
-			if (ImGui::MenuItem("Terrain") && m_CurrentDirectory)
+			if (ImGui::MenuItem("Grass Type") && m_CurrentDirectory)
+			{
+				GrassTypeSerializer::CreateFile(Project::GetActiveAssetDirectory() / m_CurrentDirectory->FilePath);
+				Refresh();
+			}
+						if (ImGui::MenuItem("Terrain") && m_CurrentDirectory)
 			{
 				TerrainSerializer::CreateFile(Project::GetActiveAssetDirectory() / m_CurrentDirectory->FilePath);
 				Refresh();
@@ -2354,6 +2365,7 @@ namespace Lux {
 		case AssetType::DialogueTable:
 		case AssetType::AudioSurfaceTable: return EditorResources::AudioIcon;
 		case AssetType::StringTable: return EditorResources::FileIcon;
+		case AssetType::GrassType: return EditorResources::FileIcon;
 		case AssetType::Sound: return EditorResources::SoundConfigFileIcon;
 		case AssetType::SoundBank: return EditorResources::SoundGraphFileIcon;
 		case AssetType::ScriptFile: return EditorResources::CSFileIcon;
