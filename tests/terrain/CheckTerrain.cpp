@@ -208,6 +208,8 @@ namespace {
 		return SceneSerializer(scene).Serialize(out / "Assets" / "Scenes" / "T.luxscene") ? 0 : 1;
 	}
 
+	float Height(const Terrain& terrain, float x, float z);
+
 	// A scene saves a generated world as its seed, and opening it builds the same ground again.
 	void CheckSavedWorld(const std::filesystem::path& out)
 	{
@@ -222,8 +224,34 @@ namespace {
 		Ref<Scene> opened = Ref<Scene>::Create();
 		Check(SceneSerializer(scene).Serialize(out / "Assets" / "W.luxscene") && SceneSerializer(opened).Deserialize(out / "Assets" / "W.luxscene"), "a scene with a generated world saves and opens");
 		const Entity ground = opened->TryGetEntityWithTag("Ground");
-		const Ref<Terrain> world = ground ? AssetManager::GetAsset<Terrain>(ground.GetComponent<TerrainComponent>().Terrain) : nullptr;
+		Ref<Terrain> world = ground ? AssetManager::GetAsset<Terrain>(ground.GetComponent<TerrainComponent>().Terrain) : nullptr;
 		Check(world && world->GetResolution() == 2049, "opening it builds the world from its seed");
+		if (!world)
+			return;
+
+		// Raise a spot, save, open: the spot is still raised. Then the same edit on another seed.
+		const float before = Height(*world, 100.0f, 100.0f);
+		TerrainBrush brush;
+		brush.Radius = 20.0f;
+		brush.Strength = 1.0f;
+		for (int i = 0; i < 30; i++)
+			world->ApplyBrush(brush, 100.0f, 100.0f, 1.0f / 60.0f);
+		const float raised = Height(*world, 100.0f, 100.0f);
+		scene->TryGetEntityWithTag("Ground").GetComponent<TerrainComponent>().Terrain = AssetManager::AddMemoryOnlyAsset(world);
+		SceneSerializer(scene).Serialize(out / "Assets" / "E.luxscene");
+		Ref<Scene> edited = Ref<Scene>::Create();
+		SceneSerializer(edited).Deserialize(out / "Assets" / "E.luxscene");
+		// The memory asset is still there, so make the next open build it afresh.
+		AssetManager::RemoveAsset(edited->TryGetEntityWithTag("Ground").GetComponent<TerrainComponent>().Terrain);
+		edited = Ref<Scene>::Create();
+		SceneSerializer(edited).Deserialize(out / "Assets" / "E.luxscene");
+		Ref<Terrain> again = AssetManager::GetAsset<Terrain>(edited->TryGetEntityWithTag("Ground").GetComponent<TerrainComponent>().Terrain);
+		Check(raised > before + 1.0f && again && std::abs(Height(*again, 100.0f, 100.0f) - raised) < 0.5f, "sculpting on a generated world is kept");
+		Check(!again->EncodeEdits().empty(), "and is still known as an edit");
+		auto [other, map] = BuildGeneratedTerrain(8u, {}, {});
+		const float plain = Height(*other, 100.0f, 100.0f);
+		other->ApplyEdits(again->EncodeEdits());
+		Check(Height(*other, 100.0f, 100.0f) > plain + 1.0f, "the same edit raises the same place on another seed");
 	}
 
 	float Height(const Terrain& terrain, float x, float z)

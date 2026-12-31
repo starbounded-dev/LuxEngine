@@ -115,6 +115,11 @@ namespace Lux {
 
 		const std::array<TerrainLayer, LayerCount>& GetLayers() const { return m_Layers; }
 		void SetLayer(uint32_t index, const TerrainLayer& layer);
+		// What has been sculpted and painted on a generated world since it was built, as text for the scene file;
+		// empty when nothing has. Applied to another build, of any seed, it raises and lowers the same places.
+		std::string EncodeEdits() const;
+		void ApplyEdits(const std::string& edits);
+
 		// The world this terrain was built from, when BuildGeneratedTerrain made it.
 		const WorldMap* GetSourceWorld() const { return m_SourceWorld.get(); }
 		void SetSourceWorld(std::shared_ptr<const WorldMap> world) { m_SourceWorld = std::move(world); }
@@ -206,6 +211,9 @@ namespace Lux {
 		std::array<AssetHandle, LayerCount> m_HeightAlbedo{}; // albedos loaded with a height in their alpha
 		bool m_GroundDepth = true;
 		std::shared_ptr<const WorldMap> m_SourceWorld;
+		// shortcut: a second copy of a generated world's ground (25 MB), to tell what was edited since.
+		std::vector<uint16_t> m_BuiltHeights;
+		std::vector<uint32_t> m_BuiltWeights;
 		bool m_Dirty = false;
 		uint64_t m_HeightRevision = 1;
 		uint64_t m_WeightRevision = 0;

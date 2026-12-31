@@ -1111,6 +1111,14 @@ namespace Lux {
 				}
 				if (const uint32_t seed = entity.GetComponent<TerrainComponent>().WorldSeed)
 					out << Yaml::Key << "WorldSeed" << Yaml::Value << seed;
+				if (const AssetHandle handle = entity.GetComponent<TerrainComponent>().Terrain; handle && AssetManager::IsAssetHandleValid(handle) && AssetManager::IsMemoryAsset(handle))
+				{
+					if (const Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(handle))
+					{
+						if (const std::string edits = terrain->EncodeEdits(); !edits.empty())
+							out << Yaml::Key << "WorldEdits" << Yaml::Value << edits;
+					}
+				}
 				if (const WorldTuning& world = entity.GetComponent<TerrainComponent>().World; world != WorldTuning{})
 				{
 					out << Yaml::Key << "WorldAge" << Yaml::Value << world.Age;
@@ -2250,6 +2258,8 @@ namespace Lux {
 					{
 						const Ref<TerrainRecipe> recipe = component.Recipe ? AssetManager::GetAsset<TerrainRecipe>(component.Recipe) : nullptr;
 						component.Terrain = AssetManager::AddMemoryOnlyAsset(BuildGeneratedTerrain(component.WorldSeed, CompileWorldShape(component.WorldSeed, recipe.Raw(), component.World, Project::GetActiveAssetDirectory()), component.World).first);
+						if (const auto edits = terrainNode["WorldEdits"])
+							AssetManager::GetAsset<Terrain>(component.Terrain)->ApplyEdits(edits.as<std::string>(std::string()));
 					}
 				}
 

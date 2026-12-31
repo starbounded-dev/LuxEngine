@@ -8582,7 +8582,8 @@ namespace Lux {
 		for (auto entity : scene->GetAllEntitiesWith<TerrainComponent>())
 		{
 			const AssetHandle handle = scene->GetAllEntitiesWith<TerrainComponent>().get<TerrainComponent>(entity).Terrain;
-			if (!handle || AssetManager::GetAssetType(handle) != AssetType::Terrain)
+			// A generated world's edits are in the scene file.
+			if (!handle || AssetManager::GetAssetType(handle) != AssetType::Terrain || AssetManager::IsMemoryAsset(handle))
 				continue;
 			if (Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(handle); terrain && terrain->IsDirty())
 				AssetImporter::Serialize(terrain.As<Asset>());

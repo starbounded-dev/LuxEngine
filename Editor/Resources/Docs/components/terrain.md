@@ -35,7 +35,7 @@ The sculpted terrain is saved in its `.lterrain` file when you save the scene. I
 
 A whole 10 km world from one number: mountains, lakes, rivers, forests, roads and caves. The same seed gives the same world.
 
-**In the editor:** leave the **Terrain** field empty, set a **Seed** under **Generated World** and press **Generate World**. It takes about 20 seconds, and you can keep working meanwhile. Saving the scene keeps the seed and the recipe, and opening it builds the world again, which takes about 15 seconds. Sculpting and painting on a generated world are not kept.
+**In the editor:** leave the **Terrain** field empty, set a **Seed** under **Generated World** and press **Generate World**. It takes about 20 seconds, and you can keep working meanwhile. Saving the scene keeps the seed and the recipe, and opening it builds the world again, which takes about 15 seconds. Sculpting and painting on a generated world are saved with the scene, and stay in the same places when you generate another seed.
 
 Under **Seed** you can also shape the world:
 - **Age**: young worlds have high sharp peaks and steep faces, old ones are worn down to gentle hills. Press **Generate World** to see the change.

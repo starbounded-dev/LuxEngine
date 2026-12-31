@@ -14,6 +14,8 @@
 
 #include <glm/gtc/packing.hpp>
 
+#include <cstring>
+
 namespace Lux {
 
 	namespace
@@ -377,6 +379,8 @@ namespace Lux {
 	void Terrain::ImportWorldMap(const WorldMap& map, float heightScale, float terrace)
 	{
 		FinishPlanting();
+		// Sculpting done on the world that was here stays on the new one.
+		const std::string edits = EncodeEdits();
 		const uint32_t from = map.Resolution;
 		auto sample = [&](const std::vector<float>& values, float x, float z)
 		{
@@ -600,7 +604,90 @@ namespace Lux {
 		m_CutTrees.clear();
 		m_Tracks.clear();
 		m_LayersDirty = true;
+		if (realWater)
+		{
+			m_BuiltHeights = m_Heights;
+			m_BuiltWeights = m_Weights;
+			ApplyEdits(edits);
+		}
+		else
+			m_BuiltHeights.clear(), m_BuiltWeights.clear();
 		MarkRect(GetFullRect(), true, true);
+	}
+
+	// Runs of changed samples: where one starts and how many, then for each the height's change and the new
+	// weights, or all ones for weights left as built.
+	namespace {
+		constexpr const char* k_Base64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+		constexpr uint32_t k_KeptWeights = 0xffffffffu;
+	}
+
+	std::string Terrain::EncodeEdits() const
+	{
+		if (m_BuiltHeights.size() != m_Heights.size())
+			return {};
+		std::vector<uint8_t> bytes;
+		auto put = [&](uint32_t value, int size) { for (int i = 0; i < size; i++) bytes.push_back(uint8_t(value >> (8 * i))); };
+		auto changed = [&](size_t i) { return m_Heights[i] != m_BuiltHeights[i] || m_Weights[i] != m_BuiltWeights[i]; };
+		for (size_t i = 0; i < m_Heights.size();)
+		{
+			if (!changed(i))
+			{
+				i++;
+				continue;
+			}
+			size_t end = i;
+			while (end < m_Heights.size() && changed(end))
+				end++;
+			put((uint32_t)i, 4);
+			put((uint32_t)(end - i), 4);
+			for (; i < end; i++)
+			{
+				put(uint16_t(m_Heights[i] - m_BuiltHeights[i]), 2);
+				put(m_Weights[i] != m_BuiltWeights[i] ? m_Weights[i] : k_KeptWeights, 4);
+			}
+		}
+		std::string text;
+		for (size_t i = 0; i < bytes.size(); i += 3)
+		{
+			const uint32_t three = bytes[i] << 16 | (i + 1 < bytes.size() ? bytes[i + 1] << 8 : 0) | (i + 2 < bytes.size() ? bytes[i + 2] : 0);
+			const size_t have = std::min<size_t>(bytes.size() - i, 3);
+			for (size_t k = 0; k < 4; k++)
+				text += k <= have ? k_Base64[(three >> (18 - 6 * k)) & 63] : '=';
+		}
+		return text;
+	}
+
+	void Terrain::ApplyEdits(const std::string& edits)
+	{
+		std::vector<uint8_t> bytes;
+		uint32_t held = 0, bits = 0;
+		for (const char c : edits)
+		{
+			const char* found = c ? std::strchr(k_Base64, c) : nullptr;
+			if (!found)
+				continue;
+			held = held << 6 | uint32_t(found - k_Base64);
+			if ((bits += 6) >= 8)
+				bytes.push_back(uint8_t(held >> (bits -= 8)));
+		}
+		size_t at = 0;
+		auto get = [&](int size) { uint32_t value = 0; for (int i = 0; i < size; i++) value |= uint32_t(bytes[at++]) << (8 * i); return value; };
+		while (at + 8 <= bytes.size())
+		{
+			const uint32_t first = get(4), count = get(4);
+			// A damaged file changes nothing past where it stops making sense.
+			if (first >= m_Heights.size() || count > m_Heights.size() - first || bytes.size() - at < size_t(count) * 6)
+				break;
+			for (uint32_t i = first; i < first + count; i++)
+			{
+				m_Heights[i] = (uint16_t)std::clamp(int(m_Heights[i]) + int16_t(get(2)), 0, 65535);
+				if (const uint32_t weights = get(4); weights != k_KeptWeights)
+					m_Weights[i] = weights;
+			}
+		}
+		if (!edits.empty())
+			MarkRect(GetFullRect(), true, true);
 	}
 
 	void Terrain::ApplyPatch(const TerrainPatch& patch)

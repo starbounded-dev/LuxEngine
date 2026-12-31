@@ -1691,12 +1691,17 @@ namespace Lux {
 		return CompileWorldShape(seed, recipe.Raw(), ground.GetComponent<TerrainComponent>().World, Project::GetActiveAssetDirectory());
 	}
 
-	static void ApplyWorld(Entity ground, const Ref<Terrain>& world, const WorldMap& map)
+	static void ApplyWorld(Entity ground, Ref<Terrain> world, const WorldMap& map)
 	{
 		TerrainComponent& component = ground.GetComponent<TerrainComponent>();
 		// The last preview goes, so another seed does not leave a second world in memory.
 		if (component.Terrain && AssetManager::IsMemoryAsset(component.Terrain))
+		{
+			// What was sculpted on the last one is carried over.
+			if (Ref<Terrain> last = AssetManager::GetAsset<Terrain>(component.Terrain))
+				world->ApplyEdits(last->EncodeEdits());
 			AssetManager::RemoveAsset(component.Terrain);
+		}
 		component.Terrain = AssetManager::AddMemoryOnlyAsset(world);
 		ShowWorldLakes(ground, map);
 	}
