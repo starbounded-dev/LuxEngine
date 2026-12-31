@@ -1863,7 +1863,7 @@ namespace Lux {
 			NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 			RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 			MeshComponent, MeshTagComponent, PrefabComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, LightningComponent, VolumetricCloudComponent,
+			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, WindComponent, LightningComponent, VolumetricCloudComponent,
 			AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent,
 			FolderComponent>;
 
@@ -1954,7 +1954,7 @@ namespace Lux {
 		NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 		RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 		MeshComponent, MeshTagComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, LightningComponent, VolumetricCloudComponent,
+		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, WindComponent, LightningComponent, VolumetricCloudComponent,
 		AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent, FolderComponent>;
 
 	Entity Scene::ClonePrefabEntity(Entity source, UUID uuid)
@@ -2150,7 +2150,7 @@ namespace Lux {
 			NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 			RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 			MeshComponent, MeshTagComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, LightningComponent, VolumetricCloudComponent,
+			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, WindComponent, LightningComponent, VolumetricCloudComponent,
 			AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent, FolderComponent>;
 
 		ReconcileComponents(PrefabSyncComponents{}, destination, source);
@@ -4139,6 +4139,34 @@ namespace Lux {
 		return m_IsRunning || m_PhysicsScene ? m_WaterClock : Application::Get().GetTime();
 	}
 
+	const WindState& Scene::UpdateWind() const
+	{
+		const WindComponent* settings = nullptr;
+		for (auto entity : m_Registry.view<const WindComponent>())
+		{
+			const auto& wind = m_Registry.get<WindComponent>(entity);
+			if (wind.Enabled && !IsInactive(entity))
+			{
+				settings = &wind;
+				break;
+			}
+		}
+		m_Wind.Speed = settings ? std::max(settings->Speed, 0.0f) : 0.0f;
+		if (settings)
+		{
+			const float direction = glm::radians(settings->Direction);
+			m_Wind.Direction = { std::cos(direction), std::sin(direction) };
+			m_Wind.GustSize = std::max(settings->GustSize, 1.0f);
+			m_Wind.Gustiness = glm::clamp(settings->Gustiness, 0.0f, 1.0f);
+		}
+		// The waves' clock, so pausing Play stills the wind too. A second call at the same moment moves nothing.
+		const float now = GetWaterTime();
+		AdvanceWind(m_Wind, glm::clamp(now - m_WindClock, 0.0f, 0.25f));
+		m_WindClock = now;
+		m_Wind.Time = std::fmod(now, 3600.0f);
+		return m_Wind;
+	}
+
 	static GPUFogVolume MakeFogVolume(const glm::mat4& world, const FogVolumeComponent& volume)
 	{
 		GPUFogVolume data;
@@ -4199,6 +4227,7 @@ namespace Lux {
 		renderScene.SetFogVolumes(std::move(volumes));
 
 		renderScene.SetWater(GatherWater(), GetWaterTime());
+		renderScene.SetWind(UpdateWind());
 
 		SceneFogTerrain fogTerrain;
 		for (auto entity : m_Registry.view<const TransformComponent, const TerrainComponent>())
@@ -5913,6 +5942,11 @@ namespace Lux {
 
 	template<>
 	void Scene::OnComponentAdded<VolumetricCloudComponent>(Entity entity, VolumetricCloudComponent& component)
+	{
+	}
+
+	template<>
+	void Scene::OnComponentAdded<WindComponent>(Entity entity, WindComponent& component)
 	{
 	}
 

@@ -935,6 +935,19 @@ namespace Lux {
 				out << Yaml::EndMap;
 			}
 
+			if (entity.HasComponent<WindComponent>())
+			{
+				const auto& wind = entity.GetComponent<WindComponent>();
+				out << Yaml::Key << "WindComponent";
+				out << Yaml::BeginMap;
+				out << Yaml::Key << "Enabled" << Yaml::Value << wind.Enabled;
+				out << Yaml::Key << "Direction" << Yaml::Value << wind.Direction;
+				out << Yaml::Key << "Speed" << Yaml::Value << wind.Speed;
+				out << Yaml::Key << "GustSize" << Yaml::Value << wind.GustSize;
+				out << Yaml::Key << "Gustiness" << Yaml::Value << wind.Gustiness;
+				out << Yaml::EndMap;
+			}
+
 			if (entity.HasComponent<CloudLayerComponent>())
 			{
 				const auto& layer = entity.GetComponent<CloudLayerComponent>();
@@ -2065,6 +2078,16 @@ namespace Lux {
 					component.Wind = cloud["Wind"].as<glm::vec3>(component.Wind);
 					ReadVolumeMaterial(cloud["Material"], component.Material);
 					component.ShadowDensityScale = cloud["ShadowDensityScale"].as<float>(component.ShadowDensityScale);
+				}
+
+				if (const auto node = entity["WindComponent"])
+				{
+					auto& component = deserializedEntity.AddComponent<WindComponent>();
+					component.Enabled = node["Enabled"].as<bool>(component.Enabled);
+					component.Direction = node["Direction"].as<float>(component.Direction);
+					component.Speed = glm::clamp(node["Speed"].as<float>(component.Speed), 0.0f, 60.0f);
+					component.GustSize = glm::clamp(node["GustSize"].as<float>(component.GustSize), 1.0f, 500.0f);
+					component.Gustiness = glm::clamp(node["Gustiness"].as<float>(component.Gustiness), 0.0f, 1.0f);
 				}
 
 				if (const auto layer = entity["CloudLayerComponent"])

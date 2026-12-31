@@ -25,7 +25,7 @@ namespace Lux {
 		constexpr uint32_t c_BladeIndices = 39; // 15 vertices, 13 triangles
 	}
 
-	GrassRenderer::GrassRenderer(const Ref<Framebuffer>& gbuffer, const Ref<UniformBufferSet>& camera)
+	GrassRenderer::GrassRenderer(const Ref<Framebuffer>& gbuffer, const Ref<UniformBufferSet>& camera, const Ref<UniformBufferSet>& rendererData)
 	{
 		m_Params = UniformBufferSet::Create(sizeof(GrassParams));
 
@@ -54,6 +54,7 @@ namespace Lux {
 		generateSpec.Pipeline = PipelineCompute::Create(Renderer::GetShaderLibrary()->Get("GrassGenerate"));
 		m_GeneratePass = ComputePass::Create(generateSpec);
 		m_GeneratePass->SetInput("Camera", camera);
+		m_GeneratePass->SetInput("RendererData", rendererData);
 		m_GeneratePass->SetInput("GrassParams", m_Params);
 		m_GeneratePass->SetInput("GrassBlades", m_Blades);
 		m_GeneratePass->SetInput("GrassArguments", m_Arguments);
@@ -76,6 +77,7 @@ namespace Lux {
 		passSpec.Pipeline = Pipeline::Create(pipelineSpec);
 		m_DrawPass = RenderPass::Create(passSpec);
 		m_DrawPass->SetInput("Camera", camera);
+		m_DrawPass->SetInput("RendererData", rendererData);
 		m_DrawPass->SetInput("GrassParams", m_Params);
 		m_DrawPass->SetInput("GrassBlades", m_Blades);
 		LUX_CORE_VERIFY(m_DrawPass->Validate());

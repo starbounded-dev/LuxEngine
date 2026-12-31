@@ -44,6 +44,17 @@ void main()
 	p1 += across * blade.Shape.w * height * 0.2;
 	p2 += across * blade.Shape.w * height * 0.3;
 
+	// Each blade bobs in the wind at its own beat, more toward the tip, in waves that travel downwind.
+	float wind = blade.FacingWindType.z;
+	if (wind > 0.0)
+	{
+		float phase = u_RendererData.Wind.w * (2.5 + 0.35 * wind) + 6.2831853 * blade.PositionHash.w
+			- dot(blade.PositionHash.xz, u_RendererData.Wind.xy) * 1.3;
+		float amplitude = 0.14 * min(wind / 4.0, 1.0) * height;
+		p2 += away * sin(phase + 1.2) * amplitude * 0.5;
+		tip += away * sin(phase) * amplitude;
+	}
+
 	float s = 1.0 - t;
 	vec3 point = 3.0 * s * s * t * p1 + 3.0 * s * t * t * p2 + t * t * t * tip;
 	vec3 derivative = 3.0 * s * s * p1 + 6.0 * s * t * (p2 - p1) + 3.0 * t * t * (tip - p2);

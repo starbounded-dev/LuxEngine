@@ -29,7 +29,7 @@ namespace Lux {
 		static constexpr float Distance = 25.0f;
 
 		// `gbuffer`: the G-buffer's images, loaded and depth written.
-		GrassRenderer(const Ref<Framebuffer>& gbuffer, const Ref<UniformBufferSet>& camera);
+		GrassRenderer(const Ref<Framebuffer>& gbuffer, const Ref<UniformBufferSet>& camera, const Ref<UniformBufferSet>& rendererData);
 
 		// Main thread, in frame order: picks the tiles and writes the blades.
 		void Generate(const Ref<RenderCommandBuffer>& commandBuffer, const SceneGrassField& field, const Frustum& frustum, const glm::vec3& cameraPosition);

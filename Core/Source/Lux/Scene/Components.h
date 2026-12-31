@@ -1179,6 +1179,16 @@ namespace Lux {
 	enum class WaterShape : uint8_t { Rectangle = 0, Ellipse, River };
 
 	// A lake, sea or river at the entity (docs/Editor/Water.md). A river runs through the entity's children, in order.
+	// The scene's wind (Renderer/Wind.h): grass sways in it, and scripts can sample it. The first enabled one counts.
+	struct WindComponent
+	{
+		bool Enabled = true;
+		float Direction = 20.0f;  // degrees from world +x towards +z, where the wind blows to
+		float Speed = 3.0f;       // m/s
+		float GustSize = 12.0f;   // metres between gusts
+		float Gustiness = 0.6f;   // 0 steady .. 1 from calm to twice the speed
+	};
+
 	struct WaterComponent
 	{
 		bool Enabled = true;
@@ -1299,7 +1309,7 @@ namespace Lux {
 		SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent,
 		TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 		MeshComponent, MeshTagComponent, PrefabComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, LightningComponent, VolumetricCloudComponent, CloudLayerComponent,
+		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, WindComponent, LightningComponent, VolumetricCloudComponent, CloudLayerComponent,
 		AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent,
 		FolderComponent>;
 

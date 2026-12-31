@@ -1,0 +1,32 @@
+// The scene's wind, the same field as Lux::SampleWind (Renderer/Wind.h). Include Buffers.glslh first.
+#ifndef LUX_WIND_GLSLH
+#define LUX_WIND_GLSLH
+
+float LuxWindLattice(ivec2 cell)
+{
+	uvec2 c = uvec2(cell & 255);
+	uint n = c.x * 1597334677u ^ c.y * 3812015801u;
+	return float((n * 1597334677u) >> 8) / 16777216.0;
+}
+
+float LuxWindNoise(vec2 p)
+{
+	ivec2 cell = ivec2(floor(p));
+	vec2 f = p - floor(p);
+	vec2 s = f * f * (3.0 - 2.0 * f);
+	return mix(mix(LuxWindLattice(cell), LuxWindLattice(cell + ivec2(1, 0)), s.x),
+		mix(LuxWindLattice(cell + ivec2(0, 1)), LuxWindLattice(cell + 1), s.x), s.y);
+}
+
+// The wind over a place (world XZ), m/s. Its direction is everywhere u_RendererData.Wind.xy.
+float LuxWindSpeed(vec2 position)
+{
+	float speed = u_RendererData.Wind.z;
+	if (speed <= 0.0)
+		return 0.0;
+	vec2 p = position * u_RendererData.WindGusts.z - u_RendererData.WindGusts.xy;
+	float gust = LuxWindNoise(p) * 0.65 + LuxWindNoise(p * 2.0 + vec2(17.0, 31.0)) * 0.35;
+	return speed * max(0.0, 1.0 + u_RendererData.WindGusts.w * (2.0 * gust - 1.0));
+}
+
+#endif

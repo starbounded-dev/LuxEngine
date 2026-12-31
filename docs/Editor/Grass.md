@@ -10,6 +10,20 @@ An early version of the method in Sucker Punch's talk "Procedural Grass in Ghost
    **Grass** slot, under Layers. A layer without one grows nothing, except the first. Painted layers mix blade by
    blade where they overlap.
 
+## Wind
+
+Add a **Wind** component to any entity (Add Component, **Wind**). Without one the air is still.
+
+| Setting | What it does |
+|---|---|
+| Direction | Degrees from world +x towards +z, where the wind blows to |
+| Speed | Metres per second. 2 is a breeze, 8 flattens the grass |
+| Gust Size, Gustiness | How far apart gusts are, and how much they differ from the steady speed |
+
+C# can change these (`WindComponent`) and read the wind anywhere with `WindComponent.Sample(position)`. Shaders
+include `Wind.glslh` and call `LuxWindSpeed(worldXZ)`; only grass moves with it today. Waves, clouds, fog and
+particles keep their own wind settings.
+
 ## Grass types (.lgrass)
 
 A text file; there is no editor for it yet. Lengths in metres, angles in radians, colours linear.
@@ -35,7 +49,7 @@ One difference from the talk: the compute pass counts blades straight into the d
 
 ## Not there yet
 
-Painted colour, vein and gloss textures (they are computed from the grass type), a grass type editor, wind, distance levels and occlusion culling, shadows, pushing and tracks, flowers,
+Painted colour, vein and gloss textures (they are computed from the grass type), a grass type editor, distance levels and occlusion culling, shadows, pushing and tracks, flowers,
 painting tools and C#. Only the first terrain with Blade Grass on is drawn. Screen-space ambient occlusion and
 reflections use a depth pyramid without the blades.
 

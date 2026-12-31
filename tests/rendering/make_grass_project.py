@@ -54,7 +54,7 @@ def write_terrain(path):
     path.write_bytes(data)
 
 
-def write_scene(scenes, name, eye, pitch, grass=True, x=4.0):
+def write_scene(scenes, name, eye, pitch, grass=True, x=4.0, wind=5.0):
     scene = Scene(name)
     scene.sun(32, 120)
     scene.sky()
@@ -62,6 +62,10 @@ def write_scene(scenes, name, eye, pitch, grass=True, x=4.0):
       Terrain: Terrain/Field.lterrain
       BladeGrass: {str(grass).lower()}
       GrassType3: Grass/Dry.lgrass
+""")
+    scene.add("Wind", body=f"""    WindComponent:
+      Direction: 35
+      Speed: {wind}
 """)
     z = 12.0
     scene.camera((x, height(x, z) + eye, z), (pitch, 0, 0))
@@ -88,6 +92,8 @@ def main():
     # Grass_Low moved a centimetre: the far field's difference between the two is its shimmer.
     write_scene(scenes, "Grass_Low_Shift", 0.7, -0.08, x=4.01)
     write_scene(scenes, "Grass_Bare", 1.4, -0.3, grass=False)
+    # The same field in still air, for what the wind costs.
+    write_scene(scenes, "Grass_Calm", 1.4, -0.3, wind=0.0)
     print(f"Wrote {output / 'LuxGrass.luxproj'}")
 
 

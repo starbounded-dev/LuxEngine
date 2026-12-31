@@ -2505,6 +2505,7 @@ namespace Lux {
 				const bool canAddDecal = canAddComponent.template operator()<DecalComponent>();
 				const bool canAddFogVolume = canAddComponent.template operator()<FogVolumeComponent>();
 				const bool canAddCloud = canAddComponent.template operator()<VolumetricCloudComponent>();
+				const bool canAddWind = canAddComponent.template operator()<WindComponent>();
 				const bool canAddLightning = canAddComponent.template operator()<LightningComponent>();
 				const bool canAddWater = canAddComponent.template operator()<WaterComponent>();
 
@@ -3018,7 +3019,7 @@ namespace Lux {
 					});
 				}
 
-				if (canAddDirectionalLight || canAddPointLight || canAddSpotLight || canAddAreaLight || canAddSkyLight || canAddReflectionProbe || canAddDecal || canAddFogVolume || canAddLightning || canAddWater || canAddCloud)
+				if (canAddDirectionalLight || canAddPointLight || canAddSpotLight || canAddAreaLight || canAddSkyLight || canAddReflectionProbe || canAddDecal || canAddFogVolume || canAddLightning || canAddWater || canAddCloud || canAddWind)
 					addCategoryHeader("Lighting");
 
 				if (canAddDirectionalLight)
@@ -3108,6 +3109,19 @@ namespace Lux {
 							Entity entity = m_Context->GetEntityByUUID(entityID);
 							if (entity && !entity.HasComponent<DecalComponent>())
 								entity.AddComponent<DecalComponent>();
+						}
+					});
+				}
+
+				if (canAddWind)
+				{
+					addComponentRow("Wind", EditorResources::SpriteIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<WindComponent>())
+								entity.AddComponent<WindComponent>();
 						}
 					});
 				}
@@ -3137,7 +3151,7 @@ namespace Lux {
 						}
 					});
 				}
-				if (canAddDirectionalLight || canAddPointLight || canAddSpotLight || canAddAreaLight || canAddSkyLight || canAddReflectionProbe || canAddDecal || canAddFogVolume || canAddWater || canAddCloud)
+				if (canAddDirectionalLight || canAddPointLight || canAddSpotLight || canAddAreaLight || canAddSkyLight || canAddReflectionProbe || canAddDecal || canAddFogVolume || canAddWater || canAddCloud || canAddWind)
 					addCategoryHeader("Lighting");
 
 				if (canAddDirectionalLight)
@@ -3227,6 +3241,19 @@ namespace Lux {
 							Entity entity = m_Context->GetEntityByUUID(entityID);
 							if (entity && !entity.HasComponent<DecalComponent>())
 								entity.AddComponent<DecalComponent>();
+						}
+					});
+				}
+
+				if (canAddWind)
+				{
+					addComponentRow("Wind", EditorResources::SpriteIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<WindComponent>())
+								entity.AddComponent<WindComponent>();
 						}
 					});
 				}
@@ -3429,6 +3456,7 @@ namespace Lux {
 						row.operator()<LightningComponent>("LightningComponent", "Lightning");
 						row.operator()<WaterComponent>("WaterComponent", "Water");
 						row.operator()<FogVolumeComponent>("FogVolumeComponent", "Fog Volume");
+						row.operator()<WindComponent>("WindComponent", "Wind");
 						row.operator()<VolumetricCloudComponent>("VolumetricCloudComponent", "Volumetric Cloud");
 						row.operator()<RigidBodyComponent>("RigidBodyComponent", "Rigid Body");
 						row.operator()<JointComponent>("JointComponent", "Joint");
@@ -6593,6 +6621,31 @@ namespace Lux {
 					apply(&FogVolumeComponent::NoiseScale);
 				if (ImGuiEx::Property("Wind", first.Wind, 0.05f, -100.0f, 100.0f, "Metres per second"))
 					apply(&FogVolumeComponent::Wind);
+				ImGuiEx::EndPropertyGrid();
+			});
+
+		DrawComponentSection<WindComponent>(m_Context, entityIDs, "Wind", EditorResources::SpriteIcon,
+			[this](WindComponent& first, const std::vector<UUID>& selectedEntities, bool)
+			{
+				const auto apply = [&](auto member)
+				{
+					ApplyToSelection<WindComponent>(m_Context, selectedEntities, [&first, member](WindComponent& component, Entity)
+					{
+						component.*member = first.*member;
+					});
+				};
+
+				ImGuiEx::BeginPropertyGrid();
+				if (ImGuiEx::Property("Enabled", first.Enabled))
+					apply(&WindComponent::Enabled);
+				if (ImGuiEx::Property("Direction", first.Direction, 1.0f, -360.0f, 360.0f, "Degrees from world +x towards +z, where the wind blows to"))
+					apply(&WindComponent::Direction);
+				if (ImGuiEx::Property("Speed", first.Speed, 0.1f, 0.0f, 60.0f, "Metres per second"))
+					apply(&WindComponent::Speed);
+				if (ImGuiEx::Property("Gust Size", first.GustSize, 0.5f, 1.0f, 500.0f, "Metres between gusts"))
+					apply(&WindComponent::GustSize);
+				if (ImGuiEx::Property("Gustiness", first.Gustiness, 0.01f, 0.0f, 1.0f, "0 steady, 1 from calm to twice the speed"))
+					apply(&WindComponent::Gustiness);
 				ImGuiEx::EndPropertyGrid();
 			});
 

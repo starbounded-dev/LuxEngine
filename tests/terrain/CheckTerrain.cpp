@@ -8,6 +8,7 @@
 //
 // Built and run by tests/terrain/run_terrain_checks.py.
 
+#include "Lux/Renderer/Wind.h"
 #include "Lux/Asset/GrassTypeSerializer.h"
 #include "Lux/Asset/AssetImporter.h"
 #include "Lux/Asset/AssetManager.h"
@@ -243,6 +244,29 @@ int main(int argc, char** argv)
 		grown &= grassView.begin() != grassView.end() && grassView.get<TerrainComponent>(*grassView.begin()).GrassTypes[1] == grass;
 		Check(grown, "the terrain's grass types load back");
 		Check(grown && grassy->GetAssetList().contains(grass), "a scene ships its grass types");
+
+		// The wind: still without speed, within 0..twice the speed, and the same after the gusts have gone round.
+		WindState wind;
+		Check(SampleWind(wind, { 3.0f, 4.0f }) == glm::vec2(0.0f), "no speed, no wind");
+		wind.Speed = 5.0f;
+		wind.Gustiness = 1.0f;
+		bool inRange = true;
+		float low = 100.0f, high = 0.0f;
+		for (int i = 0; i < 4000; i++)
+		{
+			const float speed = glm::length(SampleWind(wind, { i * 1.7f - 3000.0f, i * 0.9f }));
+			inRange &= speed >= 0.0f && speed <= 10.0001f;
+			low = std::min(low, speed);
+			high = std::max(high, speed);
+		}
+		Check(inRange && low < 3.0f && high > 7.0f, "gusts range around the speed");
+		const float before = SampleWind(wind, { 10.0f, 20.0f }).x;
+		AdvanceWind(wind, WindPeriod * wind.GustSize / wind.Speed);
+		Check(std::abs(SampleWind(wind, { 10.0f, 20.0f }).x - before) < 0.05f, "the gusts repeat without a jump");
+		AdvanceWind(wind, 3.0f);
+		const float moved = glm::length(SampleWind(wind, { 10.0f, 20.0f }));
+		wind.Direction = { 0.0f, 1.0f };
+		Check(std::abs(glm::length(SampleWind(wind, { 10.0f, 20.0f })) - moved) < 1e-4f, "turning the wind does not move the gusts");
 
 		PhysicsSystem::Init();
 		Ref<PhysicsScene> physics = Ref<PhysicsScene>::Create(reloaded.Raw());

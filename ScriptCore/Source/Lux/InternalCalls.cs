@@ -404,6 +404,7 @@ namespace Lux
 
 		internal static delegate*<ulong, int, Vector4*, Bool32> Property_Get;
 		internal static delegate*<Vector3*, float*, Vector3*, Vector3*, Bool32> Water_GetSurface;
+		internal static delegate*<Vector3*, Vector3*, void> Wind_Sample;
 		internal static delegate*<ulong, int, Vector4*, Bool32> Property_Set;
 		internal static delegate*<ulong, ulong> UIImage_GetTexture;
 		internal static delegate*<ulong, ulong, Bool32> UIImage_SetTexture;

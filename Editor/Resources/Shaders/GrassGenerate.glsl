@@ -8,6 +8,7 @@
 #include <Buffers.glslh>
 #include <Samplers.glslh>
 #include <GrassCommon.glslh>
+#include <Wind.glslh>
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -145,12 +146,23 @@ void main()
 	lean = dot(lean, lean) > 1e-6 ? lean : own;
 	vec3 facing = mat3(u_Grass.Model) * vec3(lean.x, 0.0, lean.y);
 	vec3 clumpWorld = mat3(u_Grass.Model) * vec3(clumpFacing.x, 0.0, clumpFacing.y);
+	vec2 facingXZ = facing.xz / max(length(facing.xz), 1e-4);
+	vec2 clumpXZ = clumpWorld.xz / max(length(clumpWorld.xz), 1e-4);
+
+	// The wind turns blades and clumps its way and leans them over: the clump too, so gusts show far away.
+	float wind = LuxWindSpeed(position.xz);
+	float turned = clamp(wind * 0.1, 0.0, 0.85);
+	vec2 downwind = u_RendererData.Wind.xy;
+	facingXZ = mix(facingXZ, downwind, turned);
+	facingXZ = dot(facingXZ, facingXZ) > 1e-6 ? normalize(facingXZ) : downwind;
+	clumpXZ = mix(clumpXZ, downwind, turned);
+	clumpXZ = dot(clumpXZ, clumpXZ) > 1e-6 ? normalize(clumpXZ) : downwind;
 
 	GrassBlade blade;
 	blade.PositionHash = vec4(position, more.y);
-	blade.FacingWindType = vec4(facing.xz / max(length(facing.xz), 1e-4), 0.0, float(kind));
-	blade.ClumpHeight = vec4(clumpWorld.xz / max(length(clumpWorld.xz), 1e-4), clump.z, height);
-	blade.Shape = vec4(type.Size.z * mix(0.75, 1.25, more.z), mix(type.Lean.x, type.Lean.y, more.y),
+	blade.FacingWindType = vec4(facingXZ, wind, float(kind));
+	blade.ClumpHeight = vec4(clumpXZ, clump.z, height);
+	blade.Shape = vec4(type.Size.z * mix(0.75, 1.25, more.z), min(mix(type.Lean.x, type.Lean.y, more.y) + min(wind * 0.05, 0.7), 1.5),
 		mix(type.Lean.z, type.Lean.w, random.x), type.Size.w * (2.0 * extra.y - 1.0));
 
 	uint slot = uint(u_Tile.Cell.z);

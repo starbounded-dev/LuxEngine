@@ -2279,7 +2279,7 @@ namespace Lux {
 				for (auto& attachment : grassSpec.Attachments.Attachments)
 					attachment.LoadOp = AttachmentLoadOp::Load;
 				grassSpec.DebugName = "Grass";
-				m_Grass = Ref<GrassRenderer>::Create(Framebuffer::Create(grassSpec), m_UBSCamera);
+				m_Grass = Ref<GrassRenderer>::Create(Framebuffer::Create(grassSpec), m_UBSCamera, m_UBSRendererData);
 			}
 
 			PipelineSpecification pipelineSpec;
@@ -7071,6 +7071,23 @@ namespace Lux {
 		m_SubmittedRenderScene = renderScene;
 		if (!renderScene)
 			return;
+
+		// The wind is the scene's, known only now: upload the renderer data again with it.
+		{
+			WindState wind = renderScene->GetWind();
+			if (m_Options.WindTime >= 0.0f)
+			{
+				wind.Time = m_Options.WindTime;
+				wind.Offset = glm::vec2(0.0f);
+				AdvanceWind(wind, wind.Time);
+			}
+			m_RendererDataUB.Wind = { wind.Direction, wind.Speed, wind.Time };
+			m_RendererDataUB.WindGusts = { wind.Offset, 1.0f / wind.GustSize, wind.Gustiness };
+			Renderer::Submit([instance = Ref<SceneRenderer>(this), data = m_RendererDataUB]() mutable
+				{
+					instance->m_UBSRendererData->RT_Get()->RT_SetData(instance->m_UploadCommandBuffer, &data, sizeof(UBRendererData));
+				});
+		}
 
 		m_FrameHasRefraction = renderScene->GetMaterialScene().HasRefractiveMaterials();
 

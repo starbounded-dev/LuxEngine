@@ -3138,6 +3138,11 @@ indirect draw per 8 m tile) and "Grass" (into the loaded G-buffer images, with d
 own framebuffer and must be resized with the G-buffer). Grass is not in the depth prepass, the HZB, shadow maps
 or ray tracing scenes. Bindings set 1, 400-404. See `docs/Editor/Grass.md`.
 
+**Wind** is one field for the engine: `Renderer/Wind.h` (CPU) and `Include/GLSL/Wind.glslh` (GPU) are the same
+noise and must change together. `Scene::UpdateWind` takes the first enabled `WindComponent`, drifts the gusts on
+the water's clock and hands a `WindState` to the `RenderScene`; `SubmitRenderScene` puts it in `RendererData`.
+A mesh that ever sways must move identically in the depth prepass, G-buffer and shadow passes.
+
 ## Part 3: Cross-Cutting Concerns
 
 ### Smart pointers

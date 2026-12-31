@@ -431,6 +431,7 @@ namespace Lux {
 		float OcclusionBoundsScale = 1.15f;
 		bool  EnableGPUDrivenRendering = true;
 		bool  EnableMeshLODs = true;
+		float WindTime = -1.0f; // golden captures: freeze the wind at this second; below 0 the scene's clock
 		float MeshLODDistanceScale = 1.0f;
 		bool SkinnedMeshLODs = false; // LODs for rigged meshes too; applies to meshes loaded after
 		bool CompactMeshIndices = false; // 16-bit index buffers where a mesh fits; applies to meshes loaded after
@@ -1939,8 +1940,10 @@ namespace Lux {
 			glm::vec4 ShadowCascadeDepthRange{ 100.0f };
 			// xy = filter tap i, zw = blocker-search tap i; each a Vogel disk over its own count.
 			glm::vec4 ShadowKernel[ShadowKernelSize] = {};
+			glm::vec4 Wind{ 1.0f, 0.0f, 0.0f, 0.0f };
+			glm::vec4 WindGusts{ 0.0f };
 		} m_RendererDataUB;
-		static_assert(sizeof(UBRendererData) == 688, "UBRendererData must match the GLSL std140 RendererData block.");
+		static_assert(sizeof(UBRendererData) == 720, "UBRendererData must match the GLSL std140 RendererData block.");
 
 		struct UBScreenData
 		{

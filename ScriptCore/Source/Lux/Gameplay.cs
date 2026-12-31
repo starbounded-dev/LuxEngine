@@ -36,6 +36,7 @@ namespace Lux
 		SkyCloudsWeatherScale, SkyCloudsSeed, SkyCloudsShadowDensity,
 		CloudFluid, CloudFluidGrowth, CloudFluidTurbulence,
 		WaterShape, WaterSize, WaterRiverWidth, WaterFlowSpeed, WaterColour, WaterClarity, WaterWaveHeight, WaterWaveLength, WaterWaveSpeed, WaterWindDirection, WaterRoughness, WaterShoreFoam, WaterCrestFoam, WaterCaustics, WaterBuoyancy, WaterDensity, WaterDrag,
+		WindEnabled, WindDirection, WindSpeed, WindGustSize, WindGustiness,
 		CloudLayerFirst = 1000
 	}
 
