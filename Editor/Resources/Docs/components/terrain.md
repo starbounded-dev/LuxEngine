@@ -21,7 +21,7 @@ A terrain has four ground layers: grass, rock, dirt and snow colours to start wi
 
 ## Blade grass
 
-Tick **Blade Grass** in the Inspector to grow grass blades wherever the first ground layer is painted. Paint another layer to clear a path. Each layer under **Layers** can take its own grass type (Content Browser, **Grass Type**); layers mix where their paint overlaps. A **Wind** component makes it sway, with gusts that travel across the field. It is an early version: blades reach 25 m from the camera and cast no shadows yet.
+Tick **Blade Grass** in the Inspector to grow grass blades wherever the first ground layer is painted. Paint another layer to clear a path. Each layer under **Layers** can take its own grass type (Content Browser, **Grass Type**); layers mix where their paint overlaps. A **Wind** component makes it sway, with gusts that travel across the field. It is an early version: blades reach 72 m from the camera, with fewer and wider ones further out and the ground taking the grass's colour beyond, and they cast no shadows yet.
 
 ## Saving, physics and export
 

@@ -115,6 +115,8 @@ namespace Lux {
 
 		// -- Render data (main thread, TerrainRender.cpp) ---------------------------------------
 		// Builds or rebuilds what changed: a static mesh per chunk, the weight texture and the material.
+		// The blade grass on each layer, seen from too far for blades (linear; 0 for none).
+		void SetFarGrass(const std::array<glm::vec3, LayerCount>& colors);
 		void UpdateRenderData();
 		void ReleaseRenderData();
 		const std::vector<AssetHandle>& GetChunkMeshes() const { return m_ChunkMeshes; }
@@ -145,6 +147,7 @@ namespace Lux {
 		bool m_Sculpting = false;
 		bool m_WeightsDirty = true;
 		bool m_LayersDirty = true;
+		std::array<glm::vec3, LayerCount> m_FarGrass{};
 	};
 
 }

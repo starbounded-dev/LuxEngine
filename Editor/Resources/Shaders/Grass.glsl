@@ -24,13 +24,14 @@ void main()
 {
 	GrassBlade blade = b_Blades.Data[gl_InstanceIndex];
 
-	// Seven pairs of vertices up the blade, then the tip.
+	// Pairs of vertices up the blade, then the tip: seven pairs near the camera, three further away.
+	v_Kind = uint(blade.FacingWindType.w) % 4u;
+	int pairs = blade.FacingWindType.w >= 4.0 ? 3 : 7;
 	int row = gl_VertexIndex / 2;
-	v_Kind = uint(blade.FacingWindType.w);
 	// The bias moves vertices to where the blade bends most: the tip above 1, the root below.
-	float t = pow(float(row) / 7.0, u_Grass.Types[v_Kind].Shape.z);
+	float t = pow(float(row) / float(pairs), u_Grass.Types[v_Kind].Shape.z);
 	v_Side = 0.0;
-	float side = gl_VertexIndex == 14 ? 0.0 : ((gl_VertexIndex & 1) == 0 ? -1.0 : 1.0);
+	float side = gl_VertexIndex == 2 * pairs ? 0.0 : ((gl_VertexIndex & 1) == 0 ? -1.0 : 1.0);
 
 	float height = blade.ClumpHeight.w;
 	vec3 up = vec3(0.0, 1.0, 0.0);

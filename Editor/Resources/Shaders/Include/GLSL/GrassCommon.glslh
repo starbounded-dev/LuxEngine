@@ -28,7 +28,7 @@ layout(std140, set = 1, binding = 400) uniform GrassParams
 	mat4 Model;          // terrain local to world
 	vec4 Terrain;        // x size, y sample spacing, z samples per side, w unused
 	vec4 CameraRange;    // xyz camera position, w grass distance
-	vec4 BladeShape;     // z tile size, w blades per tile side
+	vec4 BladeShape;     // xy distances of the second and third levels, z tile size, w blades per tile side
 	GrassType Types[4];
 } u_Grass;
 

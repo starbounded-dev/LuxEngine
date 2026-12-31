@@ -28,7 +28,7 @@ layout(set = 1, binding = 404) uniform texture2D u_GrassMask;    // the terrain'
 
 layout(push_constant) uniform Tile
 {
-	ivec4 Cell; // xy tile coordinates in tiles from the terrain's centre, z slot
+	ivec4 Cell; // xy tile coordinates in 8 m tiles from the terrain's centre, z slot, w lane stride (1, 2, 4)
 } u_Tile;
 
 // pcg3d: Jarzynski and Olano, "Hash Functions for GPU Rendering".
@@ -91,7 +91,10 @@ void main()
 	uint perSide = uint(u_Grass.BladeShape.w);
 	float tileSize = u_Grass.BladeShape.z;
 	float spacing = tileSize / float(perSide);
-	ivec2 lane = u_Tile.Cell.xy * int(perSide) + ivec2(gl_GlobalInvocationID.xy);
+	// A tile twice as large takes every second blade of the same lattice each way, so the blades that carry on
+	// into the next level stand exactly where they stood.
+	int stride = u_Tile.Cell.w;
+	ivec2 lane = u_Tile.Cell.xy * int(perSide) + ivec2(gl_GlobalInvocationID.xy) * stride;
 	vec3 random = Random(uvec3(uvec2(lane), 1u));
 	vec3 more = Random(uvec3(uvec2(lane), 2u));
 	vec3 extra = Random(uvec3(uvec2(lane), 5u));
@@ -125,9 +128,19 @@ void main()
 	if (distanceToCamera > range)
 		return;
 
+	// Blades that the next level does not have shrink away before it begins; the rest widen to cover for them.
+	vec2 levels = u_Grass.BladeShape.xy; // where the second and third levels begin
+	float keep = 1.0;
+	if (any(notEqual(lane & 3, ivec2(0))))
+		keep = 1.0 - smoothstep(0.7 * levels.y, levels.y, distanceToCamera);
+	if (any(notEqual(lane & 1, ivec2(0))))
+		keep = 1.0 - smoothstep(0.7 * levels.x, levels.x, distanceToCamera);
+	float widen = mix(1.0, 1.7, smoothstep(0.7 * levels.x, levels.x, distanceToCamera))
+		* mix(1.0, 1.7, smoothstep(0.7 * levels.y, levels.y, distanceToCamera));
+
 	// Paint also sets how tall: a faded edge of paint grows short grass.
 	float height = type.Size.x * (1.0 + type.Size.y * (2.0 * random.z - 1.0)) * (1.0 + type.Shape.x * (2.0 * clump.x - 1.0))
-		* min(grown, 1.0) * (1.0 - smoothstep(0.75 * range, range, distanceToCamera));
+		* min(grown, 1.0) * keep * (1.0 - smoothstep(0.8 * range, range, distanceToCamera));
 	if (height < 0.02)
 		return;
 
@@ -160,9 +173,10 @@ void main()
 
 	GrassBlade blade;
 	blade.PositionHash = vec4(position, more.y);
-	blade.FacingWindType = vec4(facingXZ, wind, float(kind));
+	// The kind, plus 4 for the blades of 7 vertices.
+	blade.FacingWindType = vec4(facingXZ, wind, float(kind + (stride > 1 ? 4u : 0u)));
 	blade.ClumpHeight = vec4(clumpXZ, clump.z, height);
-	blade.Shape = vec4(type.Size.z * mix(0.75, 1.25, more.z), min(mix(type.Lean.x, type.Lean.y, more.y) + min(wind * 0.05, 0.7), 1.5),
+	blade.Shape = vec4(type.Size.z * mix(0.75, 1.25, more.z) * widen, min(mix(type.Lean.x, type.Lean.y, more.y) + min(wind * 0.05, 0.7), 1.5),
 		mix(type.Lean.z, type.Lean.w, random.x), type.Size.w * (2.0 * extra.y - 1.0));
 
 	uint slot = uint(u_Tile.Cell.z);

@@ -23,6 +23,9 @@ namespace Lux {
 
 		constexpr uint32_t c_BladeBytes = 16 * sizeof(float);
 		constexpr uint32_t c_BladeIndices = 39; // 15 vertices, 13 triangles
+		constexpr uint32_t c_FarBladeIndices = 15; // 7 vertices, 5 triangles, after the near ones
+		// Where tiles of 16 m and of 32 m begin, each with a quarter of the blades of the level before.
+		constexpr float c_SecondLevel = 20.0f, c_ThirdLevel = 40.0f;
 	}
 
 	GrassRenderer::GrassRenderer(const Ref<Framebuffer>& gbuffer, const Ref<UniformBufferSet>& camera, const Ref<UniformBufferSet>& rendererData)
@@ -45,6 +48,7 @@ namespace Lux {
 		}
 		indices.insert(indices.end(), { 12, 13, 14 });
 		LUX_CORE_ASSERT(indices.size() == c_BladeIndices);
+		indices.insert(indices.end(), { 0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4, 4, 5, 6 });
 		m_Indices = IndexBuffer::Create(Buffer(indices.data(), indices.size() * sizeof(uint32_t)));
 		const std::array<float, 15> vertices{};
 		m_Vertices = VertexBuffer::Create(Buffer(vertices.data(), sizeof(vertices)));
@@ -145,22 +149,26 @@ namespace Lux {
 			return;
 		const float margin = pull + tallest;
 		std::vector<std::pair<float, glm::ivec4>> tiles;
-		const glm::ivec2 first = glm::ivec2(glm::floor((glm::max(glm::vec2(local.x, local.z) - reach, glm::vec2(-half))) / TileSize));
-		const glm::ivec2 last = glm::ivec2(glm::floor((glm::min(glm::vec2(local.x, local.z) + reach, glm::vec2(half))) / TileSize));
-		for (int32_t z = first.y; z <= last.y; z++)
-		{
-			for (int32_t x = first.x; x <= last.x; x++)
+		// A quadtree around the camera: 32 m tiles, split where a finer level reaches.
+		auto visit = [&](auto&& self, glm::ivec2 cell, int32_t stride) -> void
 			{
-				const glm::vec2 min = glm::vec2(x, z) * TileSize;
-				const glm::vec2 nearest = glm::clamp(glm::vec2(local.x, local.z), min, min + TileSize);
+				const float tileSize = TileSize * stride;
+				const glm::vec2 min = glm::vec2(cell) * TileSize;
+				const glm::vec2 nearest = glm::clamp(glm::vec2(local.x, local.z), min, min + tileSize);
 				const float distance = glm::distance(nearest, glm::vec2(local.x, local.z));
-				if (distance > reach)
-					continue;
+				if (distance > reach || min.x >= half || min.y >= half || min.x + tileSize <= -half || min.y + tileSize <= -half)
+					return;
+				if (stride > 1 && distance < (stride == 4 ? c_ThirdLevel : c_SecondLevel) / scale)
+				{
+					for (int child = 0; child < 4; child++)
+						self(self, cell + glm::ivec2(child & 1, child >> 1) * (stride / 2), stride / 2);
+					return;
+				}
 
 				float low = std::numeric_limits<float>::max(), high = std::numeric_limits<float>::lowest();
-				for (int32_t j = (int32_t)((min.y - margin + half) / spacing); j <= (int32_t)std::ceil((min.y + TileSize + margin + half) / spacing); j++)
+				for (int32_t j = (int32_t)((min.y - margin + half) / spacing); j <= (int32_t)std::ceil((min.y + tileSize + margin + half) / spacing); j++)
 				{
-					for (int32_t i = (int32_t)((min.x - margin + half) / spacing); i <= (int32_t)std::ceil((min.x + TileSize + margin + half) / spacing); i++)
+					for (int32_t i = (int32_t)((min.x - margin + half) / spacing); i <= (int32_t)std::ceil((min.x + tileSize + margin + half) / spacing); i++)
 					{
 						const float height = terrain->GetSampleHeight(i, j);
 						low = std::min(low, height);
@@ -173,16 +181,24 @@ namespace Lux {
 				box.Max = glm::vec3(std::numeric_limits<float>::lowest());
 				for (int corner = 0; corner < 8; corner++)
 				{
-					const glm::vec3 point = glm::vec3(field.Transform * glm::vec4((corner & 1) ? min.x + TileSize + margin : min.x - margin,
-						(corner & 2) ? high + tallest : low, (corner & 4) ? min.y + TileSize + margin : min.y - margin, 1.0f));
+					const glm::vec3 point = glm::vec3(field.Transform * glm::vec4((corner & 1) ? min.x + tileSize + margin : min.x - margin,
+						(corner & 2) ? high + tallest : low, (corner & 4) ? min.y + tileSize + margin : min.y - margin, 1.0f));
 					box.Min = glm::min(box.Min, point);
 					box.Max = glm::max(box.Max, point);
 				}
 				if (frustum.IsBoxVisible(box))
-					tiles.push_back({ distance, glm::ivec4(x, z, 0, 0) });
-			}
+					tiles.push_back({ distance, glm::ivec4(cell, 0, stride) });
+			};
+		const glm::ivec2 first = glm::ivec2(glm::floor((glm::vec2(local.x, local.z) - reach) / (4.0f * TileSize)));
+		const glm::ivec2 last = glm::ivec2(glm::floor((glm::vec2(local.x, local.z) + reach) / (4.0f * TileSize)));
+		for (int32_t z = first.y; z <= last.y; z++)
+		{
+			for (int32_t x = first.x; x <= last.x; x++)
+				visit(visit, glm::ivec2(x, z) * 4, 4);
 		}
 		std::ranges::sort(tiles, {}, [](const auto& tile) { return tile.first; });
+		if (tiles.size() > MaxTiles)
+			LUX_CORE_WARN_TAG("Grass", "{} tiles in view, drawing the nearest {}", tiles.size(), MaxTiles);
 		m_TileCount = (uint32_t)std::min<size_t>(tiles.size(), MaxTiles);
 		if (m_TileCount == 0)
 			return;
@@ -191,14 +207,16 @@ namespace Lux {
 		params.Model = field.Transform;
 		params.Terrain = { terrain->GetSize(), spacing, (float)terrain->GetResolution(), 0.0f };
 		params.CameraRange = { cameraPosition, Distance };
-		params.BladeShape = { 0.0f, 0.0f, TileSize, (float)BladesPerSide };
+		params.BladeShape = { c_SecondLevel, c_ThirdLevel, TileSize, (float)BladesPerSide };
 		params.Types = field.Types;
 		Renderer::Submit([commandBuffer = commandBuffer, set = m_Params, params]() mutable { set->RT_Get()->RT_SetData(commandBuffer, &params, sizeof(params)); });
 
 		std::array<DrawIndexedIndirectCommand, MaxTiles> arguments{};
 		for (uint32_t slot = 0; slot < m_TileCount; slot++)
 		{
-			arguments[slot].IndexCount = c_BladeIndices;
+			const bool close = tiles[slot].second.w == 1;
+			arguments[slot].IndexCount = close ? c_BladeIndices : c_FarBladeIndices;
+			arguments[slot].FirstIndex = close ? 0 : c_BladeIndices;
 			arguments[slot].FirstInstance = slot * BladesPerTile;
 		}
 		m_Arguments->SetData(commandBuffer, arguments.data(), m_TileCount * sizeof(DrawIndexedIndirectCommand));

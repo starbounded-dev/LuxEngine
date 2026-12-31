@@ -3136,7 +3136,8 @@ heights, RGBA8 layer weights and four layers. `TerrainComponent` holds its handl
 `Renderer/GrassRenderer` draws the first terrain that has Blade Grass on. `Scene` resolves each layer's
 `GrassType` asset (`Renderer/GrassType.h`, `Asset/GrassTypeSerializer`) into a `SceneGrassField` on the
 `RenderScene`; `GrassTypeData` is the GPU layout itself. Two graph passes: "Grass Generate" (compute, one
-indirect draw per 8 m tile) and "Grass" (into the loaded G-buffer images, with depth write, so the pass keeps its
+indirect draw per tile: 8 m tiles near, 16 m from 20 m and 32 m from 40 m, each with the same
+blade lattice count) and "Grass" (into the loaded G-buffer images, with depth write, so the pass keeps its
 own framebuffer and must be resized with the G-buffer). Grass is not in the depth prepass, the HZB, shadow maps
 or ray tracing scenes. Bindings set 1, 400-404. See `docs/Editor/Grass.md`.
 

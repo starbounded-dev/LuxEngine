@@ -94,6 +94,8 @@ def main():
     write_scene(scenes, "Grass_Bare", 1.4, -0.3, grass=False)
     # The same field in still air, for what the wind costs.
     write_scene(scenes, "Grass_Calm", 1.4, -0.3, wind=0.0)
+    # Higher up, for the far levels.
+    write_scene(scenes, "Grass_Far", 7.0, -0.25)
     print(f"Wrote {output / 'LuxGrass.luxproj'}")
 
 

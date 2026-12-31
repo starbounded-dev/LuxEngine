@@ -156,6 +156,7 @@ namespace Lux {
 		glm::vec3 Tint[4] = {};  // sRGB
 		float Roughness[4] = {};
 		float Tiling[4] = {};    // texture repeats across the terrain
+		glm::vec3 FarGrass[4] = {}; // linear: the colour a layer's blade grass leaves beyond its reach; 0 for none
 	};
 
 	class MaterialAsset : public Asset

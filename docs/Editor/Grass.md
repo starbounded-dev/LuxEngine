@@ -10,6 +10,12 @@ An early version of the method in Sucker Punch's talk "Procedural Grass in Ghost
    **Grass** slot, under Layers. A layer without one grows nothing, except the first. Painted layers mix blade by
    blade where they overlap.
 
+## Distance
+
+Blades reach 72 m. From 20 m and again from 40 m a tile is twice as wide with the same number of blades; the ones
+that will be dropped shrink first and the rest widen, and the blades that stay do not move. Beyond the blades the
+ground takes each grass type's colour.
+
 ## Wind
 
 Add a **Wind** component to any entity (Add Component, **Wind**). Without one the air is still.
@@ -49,7 +55,7 @@ One difference from the talk: the compute pass counts blades straight into the d
 
 ## Not there yet
 
-Painted colour, vein and gloss textures (they are computed from the grass type), a grass type editor, distance levels and occlusion culling, shadows, pushing and tracks, flowers,
+Painted colour, vein and gloss textures (they are computed from the grass type), a grass type editor, occlusion culling, shadows, pushing and tracks, flowers,
 painting tools and C#. Only the first terrain with Blade Grass on is drawn. Screen-space ambient occlusion and
 reflections use a depth pyramid without the blades.
 

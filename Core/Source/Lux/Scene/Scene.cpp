@@ -3802,17 +3802,11 @@ namespace Lux {
 			Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(handle);
 			if (!terrain)
 				continue;
-			terrain->UpdateRenderData();
-
-			const Entity entity{ e, const_cast<Scene*>(this) };
-			StaticMeshSyncInputs inputs;
-			inputs.ComponentMaterialTable = &terrain->GetMaterialTable();
-			inputs.WorldTransform = GetWorldSpaceTransformMatrix(entity);
-			inputs.Visible = !IsInactive(e);
-			const UUID id = m_Registry.get<IDComponent>(e).ID;
-			if (inputs.Visible && m_Registry.get<TerrainComponent>(e).BladeGrass)
+			std::optional<SceneGrassField> grassField;
+			std::array<glm::vec3, Terrain::LayerCount> farGrass{};
+			if (!IsInactive(e) && m_Registry.get<TerrainComponent>(e).BladeGrass)
 			{
-				SceneGrassField field{ terrain, inputs.WorldTransform };
+				SceneGrassField field{ terrain };
 				for (size_t layer = 0; layer < field.Types.size(); layer++)
 				{
 					const AssetHandle grass = m_Registry.get<TerrainComponent>(e).GrassTypes[layer];
@@ -3826,7 +3820,28 @@ namespace Lux {
 					}
 					field.Types[layer].Surface.w = layer == 0 ? 1.0f : 0.0f;
 				}
-				grassFields.push_back(std::move(field));
+				for (size_t layer = 0; layer < field.Types.size(); layer++)
+				{
+					const GrassTypeData& type = field.Types[layer];
+					if (type.Surface.w > 0.0f)
+						// Darker than the blades' own colour: a field shades itself.
+						farGrass[layer] = 0.7f * glm::mix(glm::vec3(type.RootColor), glm::mix(glm::vec3(type.TipColor), glm::vec3(type.ClumpColor), 0.25f), 0.5f);
+				}
+				grassField = std::move(field);
+			}
+			terrain->SetFarGrass(farGrass);
+			terrain->UpdateRenderData();
+
+			const Entity entity{ e, const_cast<Scene*>(this) };
+			StaticMeshSyncInputs inputs;
+			inputs.ComponentMaterialTable = &terrain->GetMaterialTable();
+			inputs.WorldTransform = GetWorldSpaceTransformMatrix(entity);
+			inputs.Visible = !IsInactive(e);
+			const UUID id = m_Registry.get<IDComponent>(e).ID;
+			if (grassField)
+			{
+				grassField->Transform = inputs.WorldTransform;
+				grassFields.push_back(std::move(*grassField));
 			}
 			const std::vector<AssetHandle>& chunks = terrain->GetChunkMeshes();
 			for (size_t chunk = 0; chunk < chunks.size(); chunk++)

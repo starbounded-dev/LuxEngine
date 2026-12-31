@@ -61,6 +61,14 @@ namespace Lux {
 		m_LayersDirty = true;
 	}
 
+	void Terrain::SetFarGrass(const std::array<glm::vec3, LayerCount>& colors)
+	{
+		if (colors == m_FarGrass)
+			return;
+		m_FarGrass = colors;
+		m_LayersDirty = true;
+	}
+
 	void Terrain::UpdateRenderData()
 	{
 		const Buffer weights(m_Weights.data(), (uint64_t)m_Weights.size() * sizeof(uint32_t));
@@ -105,6 +113,7 @@ namespace Lux {
 				surface.Tint[i] = layer.Tint;
 				surface.Roughness[i] = std::clamp(layer.Roughness, 0.05f, 1.0f);
 				surface.Tiling[i] = m_Size / std::max(layer.TileSize, 0.1f);
+				surface.FarGrass[i] = m_FarGrass[i];
 			}
 			m_Material->SetTerrainSurface(surface);
 			m_LayersDirty = false;

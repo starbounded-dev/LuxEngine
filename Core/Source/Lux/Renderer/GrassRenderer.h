@@ -26,7 +26,7 @@ namespace Lux {
 		static constexpr uint32_t BladesPerSide = 128; // 6.25 cm apart
 		static constexpr uint32_t BladesPerTile = BladesPerSide * BladesPerSide;
 		static constexpr uint32_t MaxTiles = 64;
-		static constexpr float Distance = 25.0f;
+		static constexpr float Distance = 72.0f;
 
 		// `gbuffer`: the G-buffer's images, loaded and depth written.
 		GrassRenderer(const Ref<Framebuffer>& gbuffer, const Ref<UniformBufferSet>& camera, const Ref<UniformBufferSet>& rendererData);
