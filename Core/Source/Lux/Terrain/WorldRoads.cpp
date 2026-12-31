@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <queue>
 
 namespace Lux {
@@ -60,11 +61,13 @@ namespace Lux {
 						const int next = z * side + x;
 						const float length = grid.Spacing * (dx && dz ? 1.41421356f : 1.0f);
 						const float grade = std::abs(grid.Height(next) - grid.Height(cell)) / length;
-						float cost = length * (1.0f + 90.0f * grade * grade + (grid.Wet(next) ? 25.0f : 0.0f));
+						const float steep = std::max(grade - 0.09f, 0.0f);
+						// Past what a road can climb the cost rises fast, so the route winds up the valley instead.
+						float cost = length * (1.0f + 90.0f * grade * grade + 5000.0f * steep * steep + (grid.Wet(next) ? 25.0f : 0.0f));
 						// The low, level rim of the world would otherwise draw every long road round it.
 						const float inland = std::min({ x, z, side - 1 - x, side - 1 - z }) * grid.Spacing;
 						const float rim = std::max(0.0f, 1.0f - inland / 800.0f);
-						cost *= 1.0f + 80.0f * rim * rim;
+						cost *= 1.0f + 3000.0f * rim * rim;
 						if (road[next])
 							cost *= 0.5f;
 						if (best[cell] + cost < best[next])
@@ -118,8 +121,34 @@ namespace Lux {
 			return places;
 		}
 
-		// Smooth the grid's zigzags and give each point the height the road will have.
-		WorldRoad Lay(const Grid& grid, const std::vector<int>& path, bool highway)
+		// Running mean that leaves both ends, and the slope at them, as they were.
+		void Smooth(std::vector<float>& height, int window)
+		{
+			const int count = (int)height.size();
+			std::vector<double> sum{ 0.0 };
+			for (int i = -window; i < count + window; i++)
+			{
+				const int inside = std::clamp(i < 0 ? -i : i >= count ? 2 * (count - 1) - i : i, 0, count - 1);
+				const float end = height[i < 0 ? 0 : count - 1];
+				sum.push_back(sum.back() + (i < 0 || i >= count ? 2.0f * end - height[inside] : height[inside]));
+			}
+			for (int i = 0; i < count; i++)
+				height[i] = float((sum[i + 2 * window + 1] - sum[i]) / (2 * window + 1));
+		}
+
+		// The least (or, with `sign` -1, the most) each point may be so nothing is steeper than `grade`.
+		std::vector<float> Envelope(std::vector<float> height, const std::vector<float>& along, float grade, float sign)
+		{
+			for (size_t i = 1; i < height.size(); i++)
+				height[i] = sign * std::min(sign * height[i], sign * height[i - 1] + grade * (along[i] - along[i - 1]));
+			for (size_t i = height.size() - 1; i-- > 0;)
+				height[i] = sign * std::min(sign * height[i], sign * height[i + 1] + grade * (along[i + 1] - along[i]));
+			return height;
+		}
+
+		// Smooth the grid's zigzags and give each point the height the road will have. `laid` holds the
+		// height of the roads already there (NaN elsewhere), so that roads meet and share a stretch level.
+		WorldRoad Lay(const Grid& grid, const std::vector<int>& path, bool highway, std::vector<float>& laid)
 		{
 			const WorldMap& map = grid.Map;
 			WorldRoad road;
@@ -149,22 +178,67 @@ namespace Lux {
 					sum += corners[k];
 				line[i] = sum / float(2 * reach + 1);
 			}
+			// Even steps along it, or the heights below are averaged unevenly where a hairpin bunched the points.
+			{
+				const std::vector<glm::vec2> bunched = line;
+				line = { bunched.front() };
+				float left = 2.5f;
+				for (size_t i = 0; i + 1 < bunched.size(); i++)
+				{
+					glm::vec2 at = bunched[i];
+					for (float rest = glm::distance(at, bunched[i + 1]); rest >= left; rest = glm::distance(at, bunched[i + 1]), left = 2.5f)
+					{
+						at += (bunched[i + 1] - at) * (left / rest);
+						line.push_back(at);
+					}
+					left -= glm::distance(at, bunched[i + 1]);
+				}
+				line.push_back(bunched.back());
+			}
 			const float spacing = map.Size / float(map.Resolution - 1);
-			std::vector<float> ground;
+			auto sample = [&](const glm::vec2& p) { return (size_t)(p.y / spacing + 0.5f) * map.Resolution + (size_t)(p.x / spacing + 0.5f); };
+			std::vector<float> height, along, bridge;
 			for (const glm::vec2& p : line)
 			{
-				const size_t i = (size_t)(p.y / spacing + 0.5f) * map.Resolution + (size_t)(p.x / spacing + 0.5f);
+				const size_t i = sample(p);
 				// Over water the road rides above the surface, as a bridge.
-				ground.push_back(map.Water[i] > map.Heights[i] ? map.Water[i] + 2.5f : map.Heights[i]);
+				const bool wet = map.Water[i] > map.Heights[i];
+				height.push_back(wet ? map.Water[i] + 2.5f : map.Heights[i]);
+				bridge.push_back(wet ? map.Water[i] + 2.5f : -1.0e9f);
+				along.push_back(along.empty() ? 0.0f : along.back() + glm::distance(p, line[along.size() - 1]));
 			}
-			const int window = 24;
-			for (int i = 0; i < (int)line.size(); i++)
+			// Long gentle curves over the ground, then nothing steeper than a road climbs: hills are cut through
+			// and hollows filled. Where an earlier road is, its height holds.
+			const float grade = highway ? 0.08f : 0.12f;
+			for (int pass = 0; pass < 3; pass++)
+				Smooth(height, 24);
+			const std::vector<float> low = Envelope(height, along, grade, 1.0f), high = Envelope(height, along, grade, -1.0f);
+			const std::vector<float> over = Envelope(bridge, along, grade, -1.0f);
+			for (size_t i = 0; i < height.size(); i++)
+				height[i] = std::max((low[i] + high[i]) * 0.5f, over[i]);
+			std::vector<float> pin, under, above;
+			for (const glm::vec2& p : line)
 			{
-				float sum = 0.0f;
-				int count = 0;
-				for (int k = std::max(i - window, 0); k <= std::min(i + window, (int)line.size() - 1); k++, count++)
-					sum += ground[k];
-				road.Points.push_back({ line[i].x, sum / count, line[i].y });
+				pin.push_back(laid[sample(p)]);
+				under.push_back(std::isnan(pin.back()) ? -1.0e9f : pin.back());
+				above.push_back(std::isnan(pin.back()) ? 1.0e9f : pin.back());
+			}
+			under = Envelope(under, along, grade, -1.0f);
+			above = Envelope(above, along, grade, 1.0f);
+			for (size_t i = 0; i < height.size(); i++)
+				height[i] = under[i] <= above[i] ? std::clamp(height[i], under[i], above[i]) : (under[i] + above[i]) * 0.5f;
+			for (int pass = 0; pass < 2; pass++)
+				Smooth(height, 8);
+			for (size_t i = 0; i < height.size(); i++)
+				road.Points.push_back({ line[i].x, height[i], line[i].y });
+			const int reach = (int)(road.Width * 0.5f / spacing) + 1, side = (int)map.Resolution;
+			for (const glm::vec3& p : road.Points)
+			{
+				const int px = (int)(p.x / spacing + 0.5f), pz = (int)(p.z / spacing + 0.5f);
+				for (int z = std::max(pz - reach, 0); z <= std::min(pz + reach, side - 1); z++)
+					for (int x = std::max(px - reach, 0); x <= std::min(px + reach, side - 1); x++)
+						if (std::isnan(laid[(size_t)z * side + x]))
+							laid[(size_t)z * side + x] = p.y;
 			}
 			return road;
 		}
@@ -173,32 +247,39 @@ namespace Lux {
 		void Carve(WorldMap& map, const WorldRoad& road)
 		{
 			const float spacing = map.Size / float(map.Resolution - 1);
-			const float flat = road.Width * 0.5f + spacing, blend = flat + 3.0f * spacing;
-			std::vector<std::pair<size_t, std::pair<float, float>>> touched; // sample, (distance, height)
+			const float flat = road.Width * 0.5f + spacing;
+			struct Touch { size_t Sample; float Distance, Height, Blend; };
+			std::vector<Touch> touched;
 			for (const glm::vec3& p : road.Points)
 			{
-				const int reach = (int)(blend / spacing) + 1, px = (int)(p.x / spacing + 0.5f), pz = (int)(p.z / spacing + 0.5f);
+				const int px = (int)(p.x / spacing + 0.5f), pz = (int)(p.z / spacing + 0.5f);
+				// Deep cuts and high banks spread wider, or the road runs between walls.
+				const float depth = std::abs(map.Heights[(size_t)pz * map.Resolution + px] - p.y);
+				const float blend = flat + std::clamp(depth * 1.5f, 3.0f * spacing, 120.0f);
+				const int reach = (int)(blend / spacing) + 1;
 				for (int z = std::max(pz - reach, 0); z <= std::min(pz + reach, (int)map.Resolution - 1); z++)
 				{
 					for (int x = std::max(px - reach, 0); x <= std::min(px + reach, (int)map.Resolution - 1); x++)
 					{
 						const float distance = std::hypot(x * spacing - p.x, z * spacing - p.z);
 						if (distance < blend)
-							touched.push_back({ (size_t)z * map.Resolution + x, { distance, p.y } });
+							touched.push_back({ (size_t)z * map.Resolution + x, distance, p.y, blend });
 					}
 				}
 			}
 			// The nearest point of the road decides each sample.
-			std::sort(touched.begin(), touched.end());
+			std::sort(touched.begin(), touched.end(), [](const Touch& a, const Touch& b)
+				{ return a.Sample != b.Sample ? a.Sample < b.Sample : a.Distance < b.Distance; });
 			for (size_t i = 0; i < touched.size(); i++)
 			{
-				const auto& [sample, value] = touched[i];
-				if ((i && touched[i - 1].first == sample) || map.Water[sample] > map.Heights[sample])
+				const Touch& touch = touched[i];
+				const size_t sample = touch.Sample;
+				if ((i && touched[i - 1].Sample == sample) || map.Water[sample] > map.Heights[sample])
 					continue;
-				const float t = std::clamp((value.first - flat) / (blend - flat), 0.0f, 1.0f);
-				map.Heights[sample] += (value.second - 0.3f - map.Heights[sample]) * (1.0f - t * t * (3.0f - 2.0f * t));
+				const float t = std::clamp((touch.Distance - flat) / (touch.Blend - flat), 0.0f, 1.0f);
+				map.Heights[sample] += (touch.Height - 0.3f - map.Heights[sample]) * (1.0f - t * t * (3.0f - 2.0f * t));
 				map.Water[sample] = map.Heights[sample];
-				map.RoadAt[sample] = value.first < road.Width * 0.5f + 4.0f ? 1 : map.RoadAt[sample];
+				map.RoadAt[sample] = touch.Distance < road.Width * 0.5f + 4.0f ? 1 : map.RoadAt[sample];
 			}
 		}
 
@@ -217,6 +298,7 @@ namespace Lux {
 			return;
 		// Join every place with the shortest set of links; the first two joined get the highway.
 		joined[0] = 1;
+		std::vector<float> laid(map.Heights.size(), std::numeric_limits<float>::quiet_NaN());
 		for (size_t link = 1; link < places.size(); link++)
 		{
 			float best = 1.0e30f;
@@ -234,7 +316,7 @@ namespace Lux {
 			const std::vector<int> path = Route(grid, places[a], places[b], used);
 			for (const int cell : path)
 				used[cell] = 1;
-			map.Roads.push_back(Lay(grid, path, link <= 2));
+			map.Roads.push_back(Lay(grid, path, link <= 2, laid));
 		}
 		for (const WorldRoad& road : map.Roads)
 			Carve(map, road);

@@ -251,6 +251,27 @@ int main(int argc, char** argv)
 				step = std::max(step, std::abs(map.Heights[i] - map.Heights[i + 1]));
 		}
 		std::printf("seed %s: steepest step %.0f m\n", argv[arg], step);
+		// Roads drive smoothly: no steep pitch, no sharp crest or dip. Measured over 20 m.
+		float grade = 0.0f, kink = 0.0f;
+		for (const Lux::WorldRoad& road : map.Roads)
+		{
+			float last = 0.0f, slope = 0.0f;
+			size_t from = 0;
+			bool first = true;
+			for (size_t i = 1; i < road.Points.size(); i++)
+			{
+				last += std::hypot(road.Points[i].x - road.Points[i - 1].x, road.Points[i].z - road.Points[i - 1].z);
+				if (last < 20.0f)
+					continue;
+				const float next = (road.Points[i].y - road.Points[from].y) / last;
+				grade = std::max(grade, std::abs(next));
+				if (!first)
+					kink = std::max(kink, std::abs(next - slope));
+				slope = next, first = false, from = i, last = 0.0f;
+			}
+		}
+		std::printf("seed %s: roads steepest %.0f %%, sharpest change %.1f %% per 20 m\n", argv[arg], grade * 100.0f, kink * 100.0f);
+		ok &= grade <= 0.15f && kink <= 0.12f;
 		Draw(map, std::string(argv[1]) + "/world-" + argv[arg] + ".png");
 		DrawView(map, std::string(argv[1]) + "/view-" + argv[arg] + ".png");
 	}
