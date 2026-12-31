@@ -1189,6 +1189,15 @@ namespace Lux {
 		float Gustiness = 0.6f;   // 0 steady .. 1 from calm to twice the speed
 	};
 
+	// Pushes blade grass over (Renderer/GrassTracks.h). Characters and moving rigid bodies push it without one,
+	// and it springs back; this sets the size, and whether the track stays.
+	struct GrassPusherComponent
+	{
+		float Radius = 0.5f;   // world metres
+		float Strength = 1.0f; // 0 leaves the grass alone, 1 lays it flat
+		bool LeavesTracks = false;
+	};
+
 	struct WaterComponent
 	{
 		bool Enabled = true;
@@ -1309,7 +1318,7 @@ namespace Lux {
 		SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent,
 		TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 		MeshComponent, MeshTagComponent, PrefabComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, WindComponent, LightningComponent, VolumetricCloudComponent, CloudLayerComponent,
+		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, WindComponent, GrassPusherComponent, LightningComponent, VolumetricCloudComponent, CloudLayerComponent,
 		AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent,
 		FolderComponent>;
 

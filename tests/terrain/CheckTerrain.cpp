@@ -8,6 +8,7 @@
 //
 // Built and run by tests/terrain/run_terrain_checks.py.
 
+#include "Lux/Renderer/GrassTracks.h"
 #include "Lux/Renderer/Wind.h"
 #include "Lux/Asset/GrassTypeSerializer.h"
 #include "Lux/Asset/AssetImporter.h"
@@ -244,6 +245,26 @@ int main(int argc, char** argv)
 		grown &= grassView.begin() != grassView.end() && grassView.get<TerrainComponent>(*grassView.begin()).GrassTypes[1] == grass;
 		Check(grown, "the terrain's grass types load back");
 		Check(grown && grassy->GetAssetList().contains(grass), "a scene ships its grass types");
+
+		// Grass tracks: a swept capsule, what stays apart from what springs back, on both sides of a tile's edge.
+		{
+			GrassTracks trails;
+			auto texel = [&](int32_t x, int32_t z)
+			{
+				const GrassTracks::Entry* entry = trails.Find(glm::ivec2(x, z) >> 6);
+				return entry ? entry->Cells[(z & 63) * 64 + (x & 63)] : GrassTracks::Texel{};
+			};
+			trails.Stamp({ -1.0f, 0.0f }, { 1.0f, 0.0f }, 0.3f, 1.0f, true, 1.0f);
+			Check(((texel(-4, 0).Bits >> 8) & 255u) == 255u && ((texel(4, 0).Bits >> 8) & 255u) == 255u, "a swept track is whole across tiles");
+			Check(texel(0, 8).Bits == 0, "beside a track the grass stands");
+			const uint64_t tracks = trails.TrackRevision();
+			trails.Stamp({ 0.0f, 0.0f }, { 0.0f, 0.0f }, 0.3f, 1.0f, false, 2.0f);
+			Check((texel(0, 0).Bits >> 24) > 0 && ((texel(0, 0).Bits >> 8) & 255u) == 255u && texel(0, 0).Time == 2.0f && trails.TrackRevision() == tracks,
+				"a passing body leaves the track as it was");
+			const uint64_t revision = trails.Find({ 0, 0 })->Revision;
+			trails.Stamp({ 0.0f, 0.0f }, { 0.0f, 0.0f }, 0.3f, 1.0f, false, 2.05f);
+			Check(trails.Find({ 0, 0 })->Revision == revision, "a body at rest is not uploaded every frame");
+		}
 
 		// The wind: still without speed, within 0..twice the speed, and the same after the gusts have gone round.
 		WindState wind;

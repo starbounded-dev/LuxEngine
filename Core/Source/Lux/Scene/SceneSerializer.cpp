@@ -948,6 +948,17 @@ namespace Lux {
 				out << Yaml::EndMap;
 			}
 
+			if (entity.HasComponent<GrassPusherComponent>())
+			{
+				const auto& pusher = entity.GetComponent<GrassPusherComponent>();
+				out << Yaml::Key << "GrassPusherComponent";
+				out << Yaml::BeginMap;
+				out << Yaml::Key << "Radius" << Yaml::Value << pusher.Radius;
+				out << Yaml::Key << "Strength" << Yaml::Value << pusher.Strength;
+				out << Yaml::Key << "LeavesTracks" << Yaml::Value << pusher.LeavesTracks;
+				out << Yaml::EndMap;
+			}
+
 			if (entity.HasComponent<CloudLayerComponent>())
 			{
 				const auto& layer = entity.GetComponent<CloudLayerComponent>();
@@ -2088,6 +2099,14 @@ namespace Lux {
 					component.Speed = glm::clamp(node["Speed"].as<float>(component.Speed), 0.0f, 60.0f);
 					component.GustSize = glm::clamp(node["GustSize"].as<float>(component.GustSize), 1.0f, 500.0f);
 					component.Gustiness = glm::clamp(node["Gustiness"].as<float>(component.Gustiness), 0.0f, 1.0f);
+				}
+
+				if (const auto node = entity["GrassPusherComponent"])
+				{
+					auto& component = deserializedEntity.AddComponent<GrassPusherComponent>();
+					component.Radius = glm::clamp(node["Radius"].as<float>(component.Radius), 0.0f, 8.0f);
+					component.Strength = glm::clamp(node["Strength"].as<float>(component.Strength), 0.0f, 1.0f);
+					component.LeavesTracks = node["LeavesTracks"].as<bool>(component.LeavesTracks);
 				}
 
 				if (const auto layer = entity["CloudLayerComponent"])

@@ -3143,7 +3143,13 @@ or ray tracing scenes. Bindings set 1, 400-404.
 Shadows: `ShadowMapPass` draws the ground raised to grass height (`GrassShadow.glsl`) into cascades 0-1 wherever
 it has just rendered or restored them, so it is cached like static casters; `GrassRenderer::ShadowKey` changing
 (tile crossed, types, terrain heights or weights) invalidates those cascades. `DeferredLighting.glsl` adds a
-screen-space trace on grass and terrain, flagged by bit 16 of `RendererData.RTShadows`. See `docs/Editor/Grass.md`.
+screen-space trace on grass and terrain, flagged by bit 16 of `RendererData.RTShadows`.
+Pushing: `Scene::StampGrass` (in the render sync) stamps characters, non-static rigid bodies and
+`GrassPusherComponent` entities into `GrassTracks` (CPU tiles, the source of truth). `GrassRenderer` keeps a
+16x16-tile window of it in a storage buffer (set 1, 405), uploading only new or changed tiles; the shaders compute
+spring-back from each stamp's time.
+A type's mesh (flowers, plumes) is placed by `GrassProps.glsl` (bindings 406, 407) and drawn by `GrassProp.glsl`
+into the G-buffer after the blades, with a `Material` per submesh for its albedo. `GrassTracks::Texel` and `GrassTerrain.glslh` must match. See `docs/Editor/Grass.md`.
 
 **Wind** is one field for the engine: `Renderer/Wind.h` (CPU) and `Include/GLSL/Wind.glslh` (GPU) are the same
 noise and must change together. `Scene::UpdateWind` takes the first enabled `WindComponent`, drifts the gusts on

@@ -42,7 +42,8 @@ void main()
 	// A ragged top, so the edge of the shadow is not a sheet's.
 	uint n = uint(cell.x) * 1597334677u ^ uint(cell.y) * 3812015801u;
 	float ragged = mix(0.35, 0.9, float((n * 1597334677u) >> 8) / 16777216.0);
-	v_Height = outside || grown <= 0.0 ? 0.0 : tall / grown * min(grown, 1.0) * ragged;
+	v_Height = outside || grown <= 0.0 ? 0.0 : tall / grown * min(grown, 1.0) * ragged
+		* (1.0 - clamp(length(TrailLean(local, 0.0)), 0.0, 1.0)); // nothing stands in a track
 
 	vec3 world = (u_Grass.Model * vec4(local.x, TerrainHeight(grid) + v_Height, local.y, 1.0)).xyz;
 	gl_Position = u_DirShadow.DirLightMatrices[u_Patch.First.z] * vec4(world, 1.0);

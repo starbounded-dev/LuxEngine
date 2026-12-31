@@ -153,13 +153,28 @@ void main()
 	clumpXZ = mix(clumpXZ, downwind, turned);
 	clumpXZ = dot(clumpXZ, clumpXZ) > 1e-6 ? normalize(clumpXZ) : downwind;
 
+	// Pushed over by a body, or lying in its track.
+	vec2 push = TrailLean(local, 1.0);
+	float down = clamp(length(push), 0.0, 1.0);
+	if (down > 0.02)
+	{
+		vec3 world = mat3(u_Grass.Model) * vec3(push.x, 0.0, push.y);
+		vec2 way = world.xz / max(length(world.xz), 1e-4);
+		facingXZ = mix(facingXZ, way, min(down * 2.0, 1.0));
+		facingXZ = dot(facingXZ, facingXZ) > 1e-6 ? normalize(facingXZ) : way;
+		clumpXZ = mix(clumpXZ, way, min(down * 2.0, 1.0));
+		clumpXZ = dot(clumpXZ, clumpXZ) > 1e-6 ? normalize(clumpXZ) : way;
+		wind *= 1.0 - down;
+	}
+
 	GrassBlade blade;
 	blade.PositionHash = vec4(position, more.y);
 	// The kind, plus 4 for the blades of 7 vertices.
 	blade.FacingWindType = vec4(facingXZ, wind, float(kind + (stride > 1 ? 4u : 0u)));
 	blade.ClumpHeight = vec4(clumpXZ, clump.z, height);
-	blade.Shape = vec4(type.Size.z * mix(0.75, 1.25, more.z) * widen, min(mix(type.Lean.x, type.Lean.y, more.y) + min(wind * 0.05, 0.7), 1.5),
-		mix(type.Lean.z, type.Lean.w, random.x), type.Size.w * (2.0 * extra.y - 1.0));
+	float tilt = min(mix(type.Lean.x, type.Lean.y, more.y) + min(wind * 0.05, 0.7), 1.5);
+	blade.Shape = vec4(type.Size.z * mix(0.75, 1.25, more.z) * widen, mix(tilt, 1.5, down),
+		mix(type.Lean.z, type.Lean.w, random.x) * (1.0 - 0.8 * down), type.Size.w * (2.0 * extra.y - 1.0));
 
 	uint slot = uint(u_Tile.Cell.z);
 	uint index = atomicAdd(b_Arguments.Data[slot * 5u + 1u], 1u);

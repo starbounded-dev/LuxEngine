@@ -65,6 +65,10 @@ namespace Lux {
 		// Invoked by the Particle System's Open Particle Editor button.
 		void SetOpenParticleEditorCallback(std::function<void()> callback) { m_OpenParticleEditorCallback = std::move(callback); }
 	private:
+		// The values of a .lgrass: live in the scene, saved to its file when the edit ends.
+		void DrawGrassType(AssetHandle handle);
+		AssetHandle m_EditedGrass = 0;
+
 		void PruneInvalidSelection();
 		void QueueEntityDeletion(const std::vector<UUID>& entityIDs);
 		void FlushQueuedEntityDeletions();

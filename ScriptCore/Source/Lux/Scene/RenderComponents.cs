@@ -325,6 +325,17 @@ namespace Lux
 		}
 	}
 
+	/// <summary>Pushes blade grass over as the entity moves through it.</summary>
+	public sealed partial class GrassPusherComponent : Component
+	{
+		/// <summary>Meters around the entity.</summary>
+		public float Radius { get => Properties.Float(Entity.ID, Property.GrassPusherRadius); set => Properties.Set(Entity.ID, Property.GrassPusherRadius, value); }
+		/// <summary>0 leaves the grass alone, 1 lays it flat.</summary>
+		public float Strength { get => Properties.Float(Entity.ID, Property.GrassPusherStrength); set => Properties.Set(Entity.ID, Property.GrassPusherStrength, value); }
+		/// <summary>Whether the grass stays down, as under a wheel.</summary>
+		public bool LeavesTracks { get => Properties.Bool(Entity.ID, Property.GrassPusherLeavesTracks); set => Properties.Set(Entity.ID, Property.GrassPusherLeavesTracks, value); }
+	}
+
 	/// <summary>The scene's wind, which grass sways in. The first enabled one counts.</summary>
 	public sealed partial class WindComponent : Component
 	{

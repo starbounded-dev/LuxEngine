@@ -6,6 +6,43 @@
 layout(set = 1, binding = 403) uniform texture2D u_GrassHeights; // local metres, one texel a terrain sample
 layout(set = 1, binding = 404) uniform texture2D u_GrassMask;    // the terrain's paint weights, one a layer
 
+// Where bodies have pushed the grass over (GrassTracks.h): a window of 16x16 tiles of 64x64 cells of 12.5 cm.
+layout(std430, set = 1, binding = 405) readonly buffer GrassTrails { uvec2 Cells[]; } b_Trails;
+
+vec2 TrailVector(uint packed)
+{
+	float angle = float(packed & 255u) / 256.0 * 6.2831853;
+	return vec2(cos(angle), sin(angle)) * (float((packed >> 8) & 255u) / 255.0);
+}
+
+// The lean at one cell: its direction, its length how far the grass is down (0 to 1). `passing` scales what
+// springs back: 0 leaves the tracks alone.
+vec2 TrailCell(ivec2 cell, float passing)
+{
+	ivec2 tile = cell >> 6;
+	if (any(lessThan(tile - ivec2(u_Grass.Trails.xy), ivec2(0))) || any(greaterThanEqual(tile - ivec2(u_Grass.Trails.xy), ivec2(16))))
+		return vec2(0.0);
+	ivec2 slot = tile & 15, inside = cell & 63;
+	uvec2 texel = b_Trails.Cells[(slot.y * 16 + slot.x) * 4096 + inside.y * 64 + inside.x];
+	vec2 stays = TrailVector(texel.x & 0xFFFFu);
+	// A body at rest stamps again within 0.1 s: it holds the grass down.
+	float age = max(u_Grass.Trails.z - uintBitsToFloat(texel.y) - 0.15, 0.0);
+	// A damped spring: down while pressed, then up past upright and back.
+	vec2 sprung = TrailVector(texel.x >> 16) * (age < 3.0 ? exp(-2.0 * age) * cos(6.0 * age) * passing : 0.0);
+	return dot(stays, stays) >= dot(sprung, sprung) ? stays : sprung;
+}
+
+vec2 TrailLean(vec2 local, float passing)
+{
+	if (u_Grass.Trails.w == 0.0)
+		return vec2(0.0);
+	vec2 at = local * 8.0 - 0.5;
+	ivec2 cell = ivec2(floor(at));
+	vec2 f = at - vec2(cell);
+	return mix(mix(TrailCell(cell, passing), TrailCell(cell + ivec2(1, 0), passing), f.x),
+		mix(TrailCell(cell + ivec2(0, 1), passing), TrailCell(cell + ivec2(1, 1), passing), f.x), f.y);
+}
+
 // On the rendered and collided triangles: each quad splits along its (0,0)-(1,1) diagonal (Terrain::GetHeight).
 float TerrainHeight(vec2 grid)
 {

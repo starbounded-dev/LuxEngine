@@ -32,7 +32,8 @@ particles keep their own wind settings.
 
 ## Grass types (.lgrass)
 
-A text file; there is no editor for it yet. Lengths in metres, angles in radians, colours linear.
+A text file. Its main values are edited under the terrain layer that uses it (**Edit Grass Type**), and saved to the
+file as you go; there is no undo for them. Lengths in metres, angles in radians, colours linear.
 
 | Value | What it changes |
 |---|---|
@@ -42,6 +43,12 @@ A text file; there is no editor for it yet. Lengths in metres, angles in radians
 | `VertexBias` | Above 1 puts more of the 15 vertices near the tip |
 | `RootColor`, `TipColor`, `ClumpColor` | Colour from root to tip; some clumps take `ClumpColor` at the tip |
 | `VeinStrength`, `Roughness`, `Specular`, `RootOcclusion`, `Translucency` | Shading |
+| `Mesh`, `MeshDensity` | Flowers, plumes or any mesh scattered over the layer, and how many a square metre (up to 8) |
+
+A `Mesh` is a static mesh or an imported model (its path under Assets), modelled upright with its foot at the
+origin. It is placed by compute wherever the layer is painted, out to 40 m, turned and sized at random, sways in
+the wind and lies down where something pushes. Its materials give it colour and albedo texture (with alpha cut-out);
+other material settings are not used. It casts no shadow. Up to 4 submeshes and 8192 instances a layer.
 
 ## How it works
 
@@ -65,10 +72,26 @@ the view is still, and is drawn again only when a shadow cascade is. It reaches 
 24 m of the camera. With ray-traced sun shadows the shadow map is not read, and grass has the screen-space trace
 alone.
 
+## Pushing and tracks
+
+Characters and moving rigid bodies push the grass aside, and it springs back in about a second. Add a **Grass
+Pusher** component to choose the size (**Radius**), how flat it presses (**Strength**, 0 leaves the grass alone)
+and whether it **Leaves Tracks**: the grass then stays down, as under wheels or in footprints. It works on any
+entity, so a scripted wheel needs no physics body.
+
+Only what is within grass height of the ground counts, so jumps and bridges leave nothing. The tracks last as
+long as the scene runs (up to 512 tiles of 8 m; past that, old ones are forgotten) and are not saved. They show
+within 64 m of the camera and come back when it returns. In the editor, entities push where they stand.
+
+## Painting and scripts
+
+Grass grows where its terrain layer is painted, so the terrain's **Paint** brush paints it. C# scripts reach
+`GrassPusherComponent` (Radius, Strength, LeavesTracks) and `WindComponent`.
+
 ## Not there yet
 
-Painted colour, vein and gloss textures (they are computed from the grass type), a grass type editor, occlusion culling, pushing and tracks, flowers,
-painting tools and C#. Only the first terrain with Blade Grass on is drawn. Screen-space ambient occlusion and
+Painted colour, vein and gloss textures (they are computed from the grass type), occlusion culling,
+Only the first terrain with Blade Grass on is drawn. Screen-space ambient occlusion and
 reflections use a depth pyramid without the blades.
 
 ## Test field

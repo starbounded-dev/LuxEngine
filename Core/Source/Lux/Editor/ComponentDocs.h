@@ -41,6 +41,7 @@ namespace Lux {
 		LUX_COMPONENT_DOC_TOPIC(FogVolumeComponent, "components/probes-and-decals", "Fog Volumes")
 	LUX_COMPONENT_DOC_TOPIC(WaterComponent, "components/water", "Water")
 	LUX_COMPONENT_DOC_TOPIC(WindComponent, "components/terrain", "Wind")
+	LUX_COMPONENT_DOC_TOPIC(GrassPusherComponent, "components/terrain", "Grass Pusher")
 	LUX_COMPONENT_DOC_TOPIC(LightningComponent, "components/probes-and-decals", "Lightning")
 	LUX_COMPONENT_DOC_TOPIC(VolumetricCloudComponent, "components/volumetric-clouds", "Volumetric Clouds")
 	LUX_COMPONENT_DOC_TOPIC(RigidBodyComponent, "components/physics", "Physics")

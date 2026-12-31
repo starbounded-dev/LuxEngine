@@ -64,6 +64,7 @@ namespace Lux
 			// Water, in WaterComponent's order.
 			WaterShape, WaterSize, WaterRiverWidth, WaterFlowSpeed, WaterColour, WaterClarity, WaterWaveHeight, WaterWaveLength, WaterWaveSpeed, WaterWindDirection, WaterRoughness, WaterShoreFoam, WaterCrestFoam, WaterCaustics, WaterBuoyancy, WaterDensity, WaterDrag,
 			WindEnabled, WindDirection, WindSpeed, WindGustSize, WindGustiness,
+			GrassPusherRadius, GrassPusherStrength, GrassPusherLeavesTracks,
 			CloudLayerFirst = 1000
 		};
 		constexpr int32_t CloudLayerStride = 32;
@@ -557,6 +558,9 @@ namespace Lux
 				case Property::WindSpeed: return With<WindComponent>(entity, [&](auto& c) { return access(c.Speed, 0.0f); });
 				case Property::WindGustSize: return With<WindComponent>(entity, [&](auto& c) { return access(c.GustSize, 1.0f); });
 				case Property::WindGustiness: return With<WindComponent>(entity, [&](auto& c) { return access(c.Gustiness, 0.0f); });
+				case Property::GrassPusherRadius: return With<GrassPusherComponent>(entity, [&](auto& c) { return access(c.Radius, 0.0f); });
+				case Property::GrassPusherStrength: return With<GrassPusherComponent>(entity, [&](auto& c) { return access(c.Strength, 0.0f); });
+				case Property::GrassPusherLeavesTracks: return With<GrassPusherComponent>(entity, [&](auto& c) { return access(c.LeavesTracks); });
 				// JointConnected holds an entity ID, which does not fit a float: see Joint_GetConnected.
 				default:
 					return property >= Property::CloudLayerFirst

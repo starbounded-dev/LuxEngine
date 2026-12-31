@@ -5,6 +5,7 @@
 #include "GrassTypeSerializer.h"
 
 #include "AssetManager.h"
+#include "AssetReference.h"
 #include "Lux/Project/Project.h"
 #include "Lux/Serialization/Yaml.h"
 #include "Lux/Utilities/FileSystem.h"
@@ -41,6 +42,7 @@ namespace Lux
 			{ "ClumpHeightRandomness", &GrassTypeData::Shape, 0, 1, 0.0f, 0.9f },
 			{ "FacingRandomness", &GrassTypeData::Shape, 1, 1, 0.0f, 2.0f },
 			{ "VertexBias", &GrassTypeData::Shape, 2, 1, 0.3f, 3.0f },
+			{ "MeshDensity", &GrassTypeData::Shape, 3, 1, 0.0f, 8.0f },
 			{ "RootColor", &GrassTypeData::RootColor, 0, 3, 0.0f, 1.0f },
 			{ "Roughness", &GrassTypeData::RootColor, 3, 1, 0.1f, 1.0f },
 			{ "TipColor", &GrassTypeData::TipColor, 0, 3, 0.0f, 1.0f },
@@ -52,7 +54,7 @@ namespace Lux
 		};
 	}
 
-	std::string GrassTypeSerializer::ToText(const GrassTypeData& data)
+	std::string GrassTypeSerializer::ToText(const GrassTypeData& data, AssetHandle mesh)
 	{
 		Yaml::Writer out;
 		out << Yaml::BeginMap << Yaml::Key << "GrassType" << Yaml::Value << Yaml::BeginMap;
@@ -70,11 +72,16 @@ namespace Lux
 				out << value[field.First + i];
 			out << Yaml::EndSeq;
 		}
+		if (mesh)
+		{
+			out << Yaml::Key << "Mesh" << Yaml::Value;
+			AssetReference::WriteValue(out, mesh);
+		}
 		out << Yaml::EndMap << Yaml::EndMap;
 		return std::string(out.c_str()) + "\n";
 	}
 
-	bool GrassTypeSerializer::FromText(const std::string& text, GrassTypeData& data)
+	bool GrassTypeSerializer::FromText(const std::string& text, GrassTypeData& data, AssetHandle* mesh)
 	{
 		try
 		{
@@ -83,6 +90,8 @@ namespace Lux
 			if (!grass.IsMap())
 				return false;
 			data = {};
+			if (mesh)
+				*mesh = AssetReference::ReadValue(grass["Mesh"]);
 			for (const Field& field : c_Fields)
 			{
 				const Yaml::Node node = grass[field.Name];
@@ -129,8 +138,9 @@ namespace Lux
 		const Ref<GrassType> grass = asset.As<GrassType>();
 		if (!grass)
 			return false;
+		AssetReference::PathModeScope pathMode; // the file stores the mesh's path; the pack copy stays numeric
 		std::ofstream file(Project::GetActiveAssetDirectory() / metadata.FilePath, std::ios::binary);
-		file << ToText(grass->Data);
+		file << ToText(grass->Data, grass->Mesh);
 		file.flush();
 		if (!file)
 			LUX_CORE_ERROR_TAG("Grass", "Failed to save grass type '{}'", metadata.FilePath.string());
@@ -148,7 +158,7 @@ namespace Lux
 		std::string text(static_cast<size_t>(file.tellg()), '\0');
 		file.seekg(0);
 		Ref<GrassType> grass = Ref<GrassType>::Create();
-		if (!file.read(text.data(), text.size()) || !FromText(text, grass->Data))
+		if (!file.read(text.data(), text.size()) || !FromText(text, grass->Data, &grass->Mesh))
 		{
 			LUX_CORE_ERROR_TAG("Grass", "'{}' is not a grass type", metadata.FilePath.string());
 			return false;
@@ -163,7 +173,7 @@ namespace Lux
 		const Ref<GrassType> grass = AssetManager::GetAsset<GrassType>(handle);
 		if (!grass)
 			return false;
-		const std::string text = ToText(grass->Data);
+		const std::string text = ToText(grass->Data, grass->Mesh);
 		outInfo.Offset = stream.GetStreamPosition();
 		stream.WriteRaw<uint64_t>(text.size());
 		stream.WriteData(text.data(), text.size());
@@ -183,7 +193,7 @@ namespace Lux
 		}
 		std::string text(static_cast<size_t>(size), '\0');
 		Ref<GrassType> grass = Ref<GrassType>::Create();
-		if (!stream.ReadData(text.data(), text.size()) || !FromText(text, grass->Data))
+		if (!stream.ReadData(text.data(), text.size()) || !FromText(text, grass->Data, &grass->Mesh))
 			return nullptr;
 		return grass;
 	}

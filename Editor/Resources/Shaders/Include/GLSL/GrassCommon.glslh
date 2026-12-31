@@ -10,13 +10,23 @@ struct GrassBlade
 	vec4 Shape;           // x width, y tilt, z bend, w side curve
 };
 
+// One of a grass type's meshes (GrassProps.glsl places, GrassProp.glsl draws).
+struct GrassProp
+{
+	vec4 PositionScale; // xyz world, w scale
+	vec4 FacingLean;    // xy turn (cos, sin), zw how it is pushed over, world XZ
+};
+
+#define GRASS_PROPS_PER_TYPE 8192u
+#define GRASS_PROP_REACH 40.0
+
 // A painted layer's grass (GrassTypeData in GrassType.h).
 struct GrassType
 {
 	vec4 Size;       // height, height randomness, width, side curve
 	vec4 Lean;       // tilt min and max, bend min and max
 	vec4 Clump;      // size, pull, shared facing, facing outward
-	vec4 Shape;      // clump height randomness, own facing, vertex bias, unused
+	vec4 Shape;      // clump height randomness, own facing, vertex bias, mesh instances a square metre
 	vec4 RootColor;  // a roughness
 	vec4 TipColor;   // a translucency
 	vec4 ClumpColor; // a vein strength
@@ -29,6 +39,7 @@ layout(std140, set = 1, binding = 400) uniform GrassParams
 	vec4 Terrain;        // x size, y sample spacing, z samples per side, w unused
 	vec4 CameraRange;    // xyz camera position, w grass distance
 	vec4 BladeShape;     // xy distances of the second and third levels, z tile size, w blades per tile side
+	vec4 Trails;         // xy the first 8 m tile of the track window, z the time, w 1 when there are tracks
 	GrassType Types[4];
 } u_Grass;
 

@@ -4,7 +4,9 @@
 #pragma once
 
 #include "Lux/Core/Ref.h"
+#include "Lux/Renderer/GrassTracks.h"
 #include "Lux/Renderer/GrassType.h"
+#include "Lux/Renderer/Mesh.h"
 #include "Lux/Terrain/Terrain.h"
 
 #include <glm/glm.hpp>
@@ -17,6 +19,9 @@ namespace Lux {
 		Ref<Terrain> Terrain;
 		glm::mat4 Transform{ 1.0f };
 		std::array<GrassTypeData, 4> Types; // one a painted layer; Surface.w 0 where nothing grows
+		std::array<Ref<StaticMesh>, 4> Meshes; // scattered over the layer
+		Ref<GrassTracks> Tracks;
+		float Time = 0.0f; // on the clock of the stamps
 	};
 
 }

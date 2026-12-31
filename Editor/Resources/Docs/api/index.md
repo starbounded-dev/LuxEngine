@@ -33,6 +33,7 @@ Everything a script can use from the `Lux` namespace, generated from the scripti
 - [Component](Component) — The base of the component classes scripts read and change.
 - [DirectionalLightComponent](DirectionalLightComponent) — A light like the sun: parallel rays from the direction the entity faces.
 - [EdgeCollider2DComponent](EdgeCollider2DComponent) — A 2D collider made of a line through points, for ground and walls.
+- [GrassPusherComponent](GrassPusherComponent) — Pushes blade grass over as the entity moves through it.
 - [Joint2DComponent](Joint2DComponent) — Joins this entity's 2D body to another one, or to a fixed point of the world.
 - [JointComponent](JointComponent) — Joins this entity's 3D body to another body, or to the world.
 - [LightComponent](LightComponent) — The base of the lights that shine from an entity: [`DirectionalLightComponent`](DirectionalLightComponent), [`PointLightComponent`](PointLightComponent), [`SpotLightComponent`](SpotLightComponent) and [`AreaLightComponent`](AreaLightComponent).

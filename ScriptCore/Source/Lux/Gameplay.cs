@@ -37,6 +37,7 @@ namespace Lux
 		CloudFluid, CloudFluidGrowth, CloudFluidTurbulence,
 		WaterShape, WaterSize, WaterRiverWidth, WaterFlowSpeed, WaterColour, WaterClarity, WaterWaveHeight, WaterWaveLength, WaterWaveSpeed, WaterWindDirection, WaterRoughness, WaterShoreFoam, WaterCrestFoam, WaterCaustics, WaterBuoyancy, WaterDensity, WaterDrag,
 		WindEnabled, WindDirection, WindSpeed, WindGustSize, WindGustiness,
+		GrassPusherRadius, GrassPusherStrength, GrassPusherLeavesTracks,
 		CloudLayerFirst = 1000
 	}
 
