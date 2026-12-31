@@ -460,6 +460,9 @@ Windows builds `Debug`, `Release`, `Dist` (`fail-fast: false`), generates with `
 `master` / `dev` pushes, manual runs and fork PRs; a `feature/**` push builds Windows only. A commit
 that only touches `docs/`, `specs/`, `.claude/`, `.agents/`, `.specify/` or root `*.md` runs nothing
 (`paths-ignore`; editor help under `Editor/Resources/Docs` still runs, for the API reference check).
+A new push to any branch except `dev` and `master` cancels that branch's unfinished run (`concurrency`);
+`dev`, `master`, manual and PR runs are never cancelled this way. Windows jobs have time limits (tests 20
+minutes, builds 90, the .NET SDK step 10), so a stalled job can't hold the only Windows runner for hours.
 After saving its compiler cache (keyed by commit), each Linux build deletes that branch's older entries
 for the same configuration, which keeps the repository under the 10 GB cache limit.
 
