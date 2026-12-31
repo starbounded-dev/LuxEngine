@@ -242,6 +242,8 @@ namespace Lux {
 		// The mesh of rock arch `index`, drawn and stood on alike.
 		void ShapeArch(size_t index, std::vector<struct Vertex>& vertices, std::vector<struct Index>& indices) const;
 
+		std::vector<std::vector<glm::vec3>> m_Tunnels; // where roads run under the ground: local floor lines
+		std::vector<float> m_TunnelHalves;            // half the width of each
 		std::vector<std::vector<glm::vec3>> m_Caves; // local floor lines
 		std::vector<glm::vec4> m_CaveBounds;         // min x, min z, max x, max z of each
 		struct FarTile

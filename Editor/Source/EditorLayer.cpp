@@ -1287,6 +1287,7 @@ namespace Lux {
 			if (!ground || !ground.HasComponent<TerrainComponent>() || !camera)
 				return false;
 			ground.GetComponent<TerrainComponent>().World.Sea = FileSystem::GetEnvironmentVariable("LUX_GOLDEN_WORLD_VIEW") == "sea";
+			ground.GetComponent<TerrainComponent>().World.HeightMap = FileSystem::GetEnvironmentVariable("LUX_GOLDEN_HEIGHTMAP");
 			const WorldMap map = SceneHierarchyPanel::GenerateWorld(ground, seed);
 			if (!map.Roads.empty() && map.Roads.front().Points.size() > 8)
 			{
@@ -1411,6 +1412,22 @@ namespace Lux {
 				terrain->GetHeight(at.x, at.z, ground);
 				const float turn = float(seed % 7);
 				look({ at.x - std::sin(turn) * 55.0f, ground + 8.0f, at.z + std::cos(turn) * 55.0f }, { at.x, ground + 7.0f, at.z });
+			}
+			else if (view == "tunnel" || view == "intunnel")
+			{
+				// The first tunnel: from outside its mouth, or from inside it.
+				for (const WorldRoad& road : map.Roads)
+				{
+					if (road.Tunnels.empty() || road.Tunnels.front().first < 30)
+						continue;
+					const size_t first = road.Tunnels.front().first;
+					const size_t eye = view == "tunnel" ? first - 12 : first + 10;
+					const glm::vec3 from = road.Points[eye] - corner, way = glm::normalize(road.Points[eye + 8] - road.Points[eye]);
+					auto& transform = camera.GetComponent<TransformComponent>();
+					transform.Translation = from + glm::vec3(0.0f, view == "tunnel" ? 4.0f : 2.0f, 0.0f);
+					transform.SetRotationEuler({ 0.0f, std::atan2(-way.x, -way.z), 0.0f });
+					return true;
+				}
 			}
 			else if (view == "lake" && !map.Lakes.empty())
 			{

@@ -1150,7 +1150,8 @@ namespace Lux {
 					glm::vec3 p = line[i] + across * side;
 					float ground = p.y;
 					GetHeight(p.x, p.z, ground);
-					p.y = std::max(line[i].y - 0.3f, ground) + lift; // never under the ground, level across bridges
+					// Never under the ground, level across bridges, and down in its tunnel under a hill.
+					p.y = (ground > line[i].y + 1.0f ? line[i].y : std::max(line[i].y - 0.3f, ground)) + lift;
 					vertices.push_back({ p, { 0.0f, 1.0f, 0.0f }, along, across, glm::vec2(p.x, p.z) * 0.25f });
 				}
 				for (uint32_t k = 0; i && k + 1 < points; k++)
@@ -1269,6 +1270,70 @@ namespace Lux {
 				AddFeatureMesh(vertices, indices, { 0.42f, 0.41f, 0.39f }, 0, false);
 		}
 
+		// Tunnels: an arched concrete lining with a wall of rock at each mouth to hold the hill back.
+		FoliageImage stonework;
+		const AssetHandle portalTexture = !m_Tunnels.empty() && LoadPicture("cliff.jpg", stonework) ? MakeTexture(stonework, "Tunnel mouth", m_FeatureAssets) : AssetHandle(0);
+		for (size_t t = 0; t < m_Tunnels.size(); t++)
+		{
+			const std::vector<glm::vec3>& line = m_Tunnels[t];
+			const float half = m_TunnelHalves[t];
+			constexpr uint32_t points = 11;
+			std::vector<Vertex> lining, portals;
+			std::vector<Lux::Index> liningFaces, portalFaces;
+			auto quad = [](std::vector<Vertex>& vertices, std::vector<Lux::Index>& indices, const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, const glm::vec3& d)
+			{
+				const glm::vec3 normal = glm::normalize(glm::cross(b - a, c - a) + glm::vec3(0.0f, 1.0e-5f, 0.0f));
+				const uint32_t v = (uint32_t)vertices.size();
+				for (const glm::vec3& p : { a, b, c, d })
+					vertices.push_back({ p, normal, glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f), glm::vec2(p.x + p.z, p.y) * 0.25f });
+				indices.push_back({ v, v + 1, v + 2 });
+				indices.push_back({ v, v + 2, v + 3 });
+				indices.push_back({ v, v + 2, v + 1 });
+				indices.push_back({ v, v + 3, v + 2 });
+			};
+			auto ring = [&](size_t i, std::array<glm::vec3, points>& out)
+			{
+				const glm::vec3 along = glm::normalize(line[std::min(i + 1, line.size() - 1)] - line[i ? i - 1 : 0] + glm::vec3(1.0e-5f, 0.0f, 0.0f));
+				const glm::vec3 across = glm::normalize(glm::cross(along, glm::vec3(0.0f, 1.0f, 0.0f)));
+				for (uint32_t k = 0; k < points; k++)
+				{
+					const float angle = 3.14159265f * float(k) / float(points - 1);
+					out[k] = line[i] + across * (std::cos(angle) * half) + glm::vec3(0.0f, std::sin(angle) * 6.5f - 0.2f, 0.0f);
+				}
+				return across;
+			};
+			std::array<glm::vec3, points> here, next;
+			for (size_t i = 0; i + 1 < line.size(); i++)
+			{
+				const glm::vec3 across = ring(i, here) * (half + 0.3f), ahead = ring(i + 1, next) * (half + 0.3f);
+				for (uint32_t k = 0; k + 1 < points; k++)
+					quad(lining, liningFaces, here[k], here[k + 1], next[k + 1], next[k]);
+				const glm::vec3 sunk(0.0f, -0.25f, 0.0f);
+				quad(lining, liningFaces, line[i] - across + sunk, line[i] + across + sunk, line[i + 1] + ahead + sunk, line[i + 1] - ahead + sunk);
+			}
+			for (const size_t end : { size_t(0), line.size() - 1 })
+			{
+				const glm::vec3 across = ring(end, here);
+				// As tall as the hill stands just behind it.
+				const glm::vec3 behind = line[end ? end - std::min<size_t>(end, 5) : std::min<size_t>(5, end + line.size() - 1)];
+				float ground = behind.y;
+				GetHeight(behind.x, behind.z, ground);
+				const float tall = glm::clamp(ground - behind.y + 1.0f, 11.0f, 40.0f);
+				auto outer = [&](uint32_t k)
+				{
+					const float angle = 3.14159265f * float(k) / float(points - 1);
+					return line[end] + across * (glm::clamp(std::cos(angle) * 1.6f, -1.0f, 1.0f) * (half + 7.0f)) + glm::vec3(0.0f, glm::min(std::sin(angle) * 1.6f, 1.0f) * tall - 0.6f, 0.0f);
+				};
+				for (uint32_t k = 0; k + 1 < points; k++)
+					quad(portals, portalFaces, here[k], outer(k), outer(k + 1), here[k + 1]);
+			}
+			if (liningFaces.empty())
+				continue;
+			// The sky does not light the inside of a hill.
+			AddFeatureMesh(lining, liningFaces, { 0.07f, 0.068f, 0.064f }, 0, false);
+			AddFeatureMesh(portals, portalFaces, portalTexture ? glm::vec3(0.7f, 0.68f, 0.63f) : glm::vec3(0.4f, 0.39f, 0.36f), portalTexture, false);
+		}
+
 		FoliageImage asphalt;
 		AssetHandle asphaltTexture = 0;
 		if (LoadPicture("asphalt.jpg", asphalt))
@@ -1324,6 +1389,22 @@ namespace Lux {
 					outFloor = point.y;
 					if (roof)
 						*roof = WorldCave::Height * WorldCave::HighAt(wide);
+					return true;
+				}
+			}
+		}
+		for (size_t t = 0; t < m_Tunnels.size(); t++)
+		{
+			const std::vector<glm::vec3>& line = m_Tunnels[t];
+			for (size_t i = 0; i + 1 < line.size(); i++)
+			{
+				const glm::vec2 from(line[i].x, line[i].z), along = glm::vec2(line[i + 1].x, line[i + 1].z) - from, at = glm::vec2(x, z) - from;
+				const float s = glm::clamp(glm::dot(at, along) / glm::max(glm::dot(along, along), 1.0e-4f), 0.0f, 1.0f);
+				if (glm::length(at - along * s) < m_TunnelHalves[t] + margin)
+				{
+					outFloor = glm::mix(line[i].y, line[i + 1].y, s);
+					if (roof)
+						*roof = WorldCave::Height;
 					return true;
 				}
 			}
@@ -1418,7 +1499,7 @@ namespace Lux {
 			{
 				float ground = 0.0f;
 				// On dry ground the road lies on the height field, which already carries it.
-				if (!GetHeight(line[i].x, line[i].z, ground) || line[i].y < ground + 1.0f)
+				if (!GetHeight(line[i].x, line[i].z, ground) || (line[i].y < ground + 1.0f && ground < line[i].y + 5.0f))
 					continue;
 				const glm::vec3 side = across(line[i + 1] - line[i], m_RoadWidths[road] * 0.5f), lift(0.0f, 0.45f, 0.0f);
 				quad(line[i] - side + lift, line[i] + side + lift, line[i + 1] + side + lift, line[i + 1] - side + lift);

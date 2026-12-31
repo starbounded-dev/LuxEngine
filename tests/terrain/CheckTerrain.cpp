@@ -254,6 +254,20 @@ namespace {
 		for (const glm::vec3& corner : again->GetSolidTriangles())
 			above = std::max(above, corner.y - Height(*again, corner.x, corner.z));
 		Check(above > 8.0f, "a generated world's arches can be stood on");
+
+		// A road under a hill: the floor is there to stand on, far below the ground.
+		auto [deep, deepMap] = BuildGeneratedTerrain(7u, {}, {});
+		bool tunnel = false;
+		for (const WorldRoad& road : deepMap->Roads)
+		{
+			for (size_t i = 0; i < road.Points.size() && !tunnel; i += 8)
+			{
+				const glm::vec3 p = road.Points[i] - glm::vec3(deepMap->Size * 0.5f, 0.0f, deepMap->Size * 0.5f);
+				float floor = 0.0f;
+				tunnel = road.Width > 3.0f && Height(*deep, p.x, p.z) > p.y + 15.0f && deep->GetCaveFloor(p.x, p.z, floor) && std::abs(floor - p.y) < 2.0f;
+			}
+		}
+		Check(tunnel, "roads go through hills in tunnels");
 		auto [other, map] = BuildGeneratedTerrain(8u, {}, {});
 		const float plain = Height(*other, 100.0f, 100.0f);
 		other->ApplyEdits(again->EncodeEdits());

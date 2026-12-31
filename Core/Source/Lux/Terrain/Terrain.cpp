@@ -426,6 +426,16 @@ namespace Lux {
 				m_Heights[Index(x, z)] = EncodeHeight(height, m_MaxHeight);
 			}
 		}
+		// Samples within 40 m or so of a lake's water, where its shore is muddy.
+		std::vector<uint8_t> shore(map.LakeOf.size(), 0);
+		for (size_t i = 0; i < shore.size(); i++)
+			shore[i] = map.LakeOf[i] && map.LakeOf[i] != WorldMap::RiverSample;
+		for (int pass = 0; pass < 5; pass++)
+		{
+			const std::vector<uint8_t> before = shore;
+			for (size_t i = from; i + from < shore.size(); i++)
+				shore[i] = before[i] | before[i - 1] | before[i + 1] | before[i - from] | before[i + from];
+		}
 		for (int32_t z = 0; z < (int32_t)m_Resolution; z++)
 		{
 			for (int32_t x = 0; x < (int32_t)m_Resolution; x++)
@@ -469,7 +479,7 @@ namespace Lux {
 					const glm::vec2 at(x * GetSpacing(), z * GetSpacing());
 					for (const WorldLake& lake : map.Lakes)
 					{
-						if (at.x > lake.MinX - 30.0f && at.x < lake.MaxX + 30.0f && at.y > lake.MinZ - 30.0f && at.y < lake.MaxZ + 30.0f)
+						if (!shore.empty() && shore[std::min<size_t>(nearest, shore.size() - 1)] && at.x > lake.MinX - 30.0f && at.x < lake.MaxX + 30.0f && at.y > lake.MinZ - 30.0f && at.y < lake.MaxZ + 30.0f)
 						{
 							const float mud = 1.0f - glm::smoothstep(lake.Level + 0.5f, lake.Level + 1.8f, height);
 							weights = glm::mix(weights, glm::vec4(0.0f, 0.7f, 0.3f, 0.0f), mud);
@@ -559,6 +569,61 @@ namespace Lux {
 			for (const glm::vec3& point : road.Points)
 				line.push_back({ point.x - half, point.y * heightScale, point.z - half });
 			m_RoadWidths.push_back(road.Width);
+		}
+		m_Tunnels.clear();
+		m_TunnelHalves.clear();
+		for (const WorldRoad& road : map.Roads)
+		{
+			if (!realWater)
+				break;
+			const glm::vec3 shift(0.5f * m_Size, 0.0f, 0.5f * m_Size);
+			for (const auto& [first, last] : road.Tunnels)
+			{
+				// A little out from the hill, so the mouths stand against it.
+				const size_t from = first > 2 ? first - 2 : 0, to = std::min<size_t>(last + 2, road.Points.size() - 1);
+				const glm::vec3 middle = road.Points[(from + to) / 2] - shift;
+				// Two roads that share a stretch share its tunnel.
+				if (std::any_of(m_Tunnels.begin(), m_Tunnels.end(), [&](const std::vector<glm::vec3>& other)
+					{ return std::any_of(other.begin(), other.end(), [&](const glm::vec3& p) { return glm::distance(p, middle) < 8.0f; }); }))
+					continue;
+				std::vector<glm::vec3>& tunnel = m_Tunnels.emplace_back();
+				for (size_t k = from; k < to; k += 2)
+					tunnel.push_back(road.Points[k] - shift);
+				tunnel.push_back(road.Points[to] - shift);
+				m_TunnelHalves.push_back(0.5f * road.Width + 1.5f);
+			}
+		}
+		// The hill is cut back to road level for the first 20 m at each mouth, or its foot would hang across the
+		// opening. Higher ground past that is left open where it meets the passage (IsHole).
+		for (size_t t = 0; t < m_Tunnels.size(); t++)
+		{
+			const std::vector<glm::vec3>& line = m_Tunnels[t];
+			const float half = 0.5f * m_Size, reach = m_TunnelHalves[t] + 3.5f;
+			const int32_t around = (int32_t)(reach / GetSpacing()) + 1;
+			// The ten metres in front of each mouth too.
+			std::vector<glm::vec3> cut;
+			for (size_t k = 0; k < line.size(); k++)
+			{
+				if (k <= 4 || k + 5 >= line.size())
+					cut.push_back(line[k]);
+			}
+			for (const auto& [mouth, inner] : { std::pair{ line.front(), line[1] }, std::pair{ line.back(), line[line.size() - 2] } })
+			{
+				const glm::vec3 out = glm::normalize(mouth - inner);
+				cut.insert(cut.end(), { mouth + out * 5.0f, mouth + out * 10.0f });
+			}
+			for (const glm::vec3& point : cut)
+			{
+				const int32_t cx = (int32_t)((point.x + half) / GetSpacing()), cz = (int32_t)((point.z + half) / GetSpacing());
+				for (int32_t z = std::max(cz - around, 0); z <= std::min(cz + around + 1, (int32_t)m_Resolution - 1); z++)
+				{
+					for (int32_t x = std::max(cx - around, 0); x <= std::min(cx + around + 1, (int32_t)m_Resolution - 1); x++)
+					{
+						if (std::hypot(x * GetSpacing() - half - point.x, z * GetSpacing() - half - point.z) < reach && GetSampleHeight(x, z) > point.y - 0.1f)
+							m_Heights[Index(x, z)] = EncodeHeight(point.y - 0.3f, m_MaxHeight);
+					}
+				}
+			}
 		}
 		m_Caves.clear();
 		m_CaveBounds.clear();

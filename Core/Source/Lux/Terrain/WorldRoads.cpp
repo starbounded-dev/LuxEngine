@@ -243,8 +243,33 @@ namespace Lux {
 			return road;
 		}
 
+		// Where a road would need a cut over 20 m deep for 60 m or more it goes through in a tunnel. The samples
+		// over one are marked in `hill`, so that no road cuts them away.
+		void FindTunnels(const WorldMap& map, WorldRoad& road, std::vector<uint8_t>& hill)
+		{
+			const float spacing = map.Size / float(map.Resolution - 1);
+			const int side = (int)map.Resolution, reach = (int)(road.Width * 0.5f / spacing) + 2;
+			for (size_t i = 0, run = 0; i <= road.Points.size(); i++)
+			{
+				const bool deep = i < road.Points.size() && map.Heights[(size_t)(road.Points[i].z / spacing + 0.5f) * side + (size_t)(road.Points[i].x / spacing + 0.5f)] - road.Points[i].y > 20.0f;
+				if (!deep && run >= 24)
+				{
+					road.Tunnels.emplace_back((uint32_t)(i - run), (uint32_t)(i - 1));
+					// The mark reaches some 15 m round a point, so it starts that far in, and the cut runs up to the mouth.
+					for (size_t k = i - run + 6; k + 6 < i; k++)
+					{
+						const int px = (int)(road.Points[k].x / spacing + 0.5f), pz = (int)(road.Points[k].z / spacing + 0.5f);
+						for (int z = std::max(pz - reach, 0); z <= std::min(pz + reach, side - 1); z++)
+							for (int x = std::max(px - reach, 0); x <= std::min(px + reach, side - 1); x++)
+								hill[(size_t)z * side + x] = 1;
+					}
+				}
+				run = deep ? run + 1 : 0;
+			}
+		}
+
 		// Cut and fill the dry ground under and beside a road.
-		void Carve(WorldMap& map, const WorldRoad& road)
+		void Carve(WorldMap& map, const WorldRoad& road, const std::vector<uint8_t>& hill)
 		{
 			const float spacing = map.Size / float(map.Resolution - 1);
 			const float flat = road.Width * 0.5f + spacing;
@@ -274,7 +299,7 @@ namespace Lux {
 			{
 				const Touch& touch = touched[i];
 				const size_t sample = touch.Sample;
-				if ((i && touched[i - 1].Sample == sample) || map.Water[sample] > map.Heights[sample])
+				if ((i && touched[i - 1].Sample == sample) || map.Water[sample] > map.Heights[sample] || hill[sample])
 					continue;
 				const float t = std::clamp((touch.Distance - flat) / (touch.Blend - flat), 0.0f, 1.0f);
 				map.Heights[sample] += (touch.Height - 0.3f - map.Heights[sample]) * (1.0f - t * t * (3.0f - 2.0f * t));
@@ -318,8 +343,11 @@ namespace Lux {
 				used[cell] = 1;
 			map.Roads.push_back(Lay(grid, path, link <= 2, laid));
 		}
+		std::vector<uint8_t> hill(map.Heights.size(), 0);
+		for (WorldRoad& road : map.Roads)
+			FindTunnels(map, road, hill);
 		for (const WorldRoad& road : map.Roads)
-			Carve(map, road);
+			Carve(map, road, hill);
 
 		// Foot trails from the nearest road to the biggest lakes' shores: worn earth that follows the ground.
 		const float spacing = map.Size / float(map.Resolution - 1);

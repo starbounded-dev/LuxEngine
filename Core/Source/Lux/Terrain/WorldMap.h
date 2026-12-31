@@ -24,6 +24,7 @@ namespace Lux {
 	{
 		std::vector<glm::vec3> Points;
 		float Width = 6.0f; // highways are wider
+		std::vector<std::pair<uint32_t, uint32_t>> Tunnels; // first and last point of each stretch under a hill
 	};
 
 	// A level passage into a hillside: its floor's centre line, from the mouth inwards.
