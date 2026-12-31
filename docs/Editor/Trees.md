@@ -22,34 +22,42 @@ guide is the in-editor manual page (`Editor/Resources/Docs/components/tree.md`).
 - Levels of detail are whole regenerated meshes (fewer, larger leaves and fewer tubes) with the same shape, not
   the paper's section 5 masses of lines and points.
 - Not done: helical stems (negative CurveV), fanned leaves (negative Leaves, palms).
-- Wind sway is not section 4.7's stem deflection: the vertex shaders (`Sway.glslh`) lean the whole tree and
-  flutter its tips with the scene's wind. Shadows, ray tracing and motion vectors use the resting mesh.
+- The wind shader bends the trunk, moves lateral branches and flutters the leaf submesh. Directional and spot
+  shadow maps follow the same motion. Ray tracing and motion vectors still use the resting mesh.
 - The spruce is ours; the other four are the paper's appendix.
 
 ## Levels of detail
 
 `MeshSource` has a constructor taking authored levels, because mesh simplification strips leaf cards. A level is
-chosen by distance in bounding-sphere radii (3.5, 9, 22). Meshlets are built for every level; with "Mesh Shaders" on,
+chosen by distance in bounding-sphere radii (5, 14, 34). Meshlets are built for every level; with "Mesh Shaders" on,
 forests of thin leaf cards draw slower than on the vertex path, which is the default. Leaf textures carry
 their own mip chain that keeps the share of pixels passing the alpha test.
 
-Near a switch distance the two levels are dithered into each other ("LOD Crossfade" in the renderer settings, for
-every GPU-culled mesh).
+Trees switch directly at each threshold regardless of LOD Crossfade. Cutout mips stop at eight texels per
+atlas cell so that the coarsest sample still has a silhouette. Projected card area is a proxy for coverage.
+The headless checks compare triangle areas and cannot catch a texture sampling problem.
 
-## Swaying shadows: not done
+## Wind and neighbours
 
-Shadows are cast from the resting mesh. Redrawing every tree's shadow each frame added 14 ms to a 266-tree wood
-(4070 Ti, 720p), so only trees near the camera could sway. That needs:
+A living tree within 18 metres of the view position rounded to a four-metre grid moves with scene wind.
+Only moving trees bypass the static shadow cache. Near the boundary a tree can start or stop moving abruptly.
+The 266-tree wood needs a GPU timing check when tuning this range.
 
-- a per-tree option (off by default) and a GPUScene instance flag for it;
-- `LuxSway` in the directional and spot shadow shaders (plain, masked, meshlet) and `RendererData` bound to each
-  of their passes;
-- the near flagged trees classed as moving shadow casters in `SceneRenderer`, from a camera position snapped to
-  a grid of a few metres;
-- the kept GPU cull groups rebuilt when that class changes (they are not revisited when only the camera moves),
-  and the static shadow cache redrawn with them.
+**Compete for light** lets nearby living trees shorten and suppress primary branches facing them.
+A spatial grid limits the search to 12 metres. Turn this off for specimens that must keep an exact shape.
+Use **Crown width**, **Trunk width** and **Leaf density** to customize a species and save its entity as a prefab.
+**Add trunk collision** adds a capsule for a standing tree and a static rigid body if needed. Adjust the capsule
+after changing growth parameters. Use a manually oriented collider for fallen wood.
 
-The last two touch the shadow cache that the grass shadows also use.
+## Research adaptations
+
+- [Cook et al.](https://graphics.pixar.com/library/StochasticPruning/paper.pdf) inspired seeded thinning with
+  area compensation. Willow strands grow in width only.
+- [Pałubicki et al.](https://algorithmicbotany.org/papers/selforg.sig2009.html) inspired competition for space.
+  Eight directional sectors approximate exposure without simulating years of growth.
+- [Habel et al.](https://repositum.tuwien.at/bitstream/20.500.12708/14697/2/Habel%20Ralf%20-%202009%20-%20Real-time%20rendering%20and%20animation%20of%20vegetation.pdf#page=51)
+  motivated spatially varying transmission. A synthetic vein and thickness map modulates direct transmission,
+  and the underside has a rougher finish.
 
 ## Age and dead wood
 
@@ -65,8 +73,8 @@ goes with it, and an automatic tree also gets its own turn and a slightly differ
 shape, for an artist who wants that tree again.
 
 A tree of its own costs 8 to 23 MB of geometry (held on the CPU and the GPU). `TreeMeshes` grows missing ones in
-parallel and keeps different shapes up to 768 MB, about 100 trees; past that a tree borrows a shape of its kind
-(species, age, condition), still with its own turn and size, and the log says so. Shapes unused for a while are freed.
+parallel and keeps different shapes up to 768 MB, a count that varies with species and quality; past that a tree borrows a shape of its kind
+(species, age, condition), still with its own turn, width, depth and lean, and the log says so. Shapes unused for a while are freed.
 
 ## Testing
 

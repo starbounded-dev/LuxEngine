@@ -7,6 +7,7 @@
 #pragma stage : vert
 
 #include <Buffers.glslh>
+#include <Sway.glslh>
 
 layout(location = 0) in vec3 a_Position;
 layout(location = 1) in vec4 a_QTangent; // tangent frame, QTangent.glslh
@@ -33,15 +34,16 @@ void main()
 {
 	uint objectIndex = u_Renderer.ObjectIndexBase + gl_InstanceIndex;
 	mat4 transform = GetInstanceTransform(objectIndex);
+	vec4 worldPosition = LuxSway(objectIndex, transform[3].xyz, transform * vec4(a_Position, 1.0));
 
 	// The UVs GBuffer_Static samples, so the shadow is cut from the mask that is drawn.
 	OutputTexCoord = vec2(a_TexCoord.x, 1.0 - a_TexCoord.y);
 	OutputObjectIndex = objectIndex;
-	OutputWorldPosition = (transform * vec4(a_Position, 1.0)).xyz;
+	OutputWorldPosition = worldPosition.xyz;
 	const mat3 worldFrame = LuxWorldTangentFrame(mat3(transform), QTangent_ToTBN(a_QTangent));
 	OutputNormal = worldFrame[2];
 	OutputWorldNormals = worldFrame;
-	gl_Position = u_SpotLightMatrices.Mats[u_Renderer.LightIndex] * transform * vec4(a_Position, 1.0);
+	gl_Position = u_SpotLightMatrices.Mats[u_Renderer.LightIndex] * worldPosition;
 }
 
 #version 450 core

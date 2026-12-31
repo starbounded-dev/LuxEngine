@@ -1,6 +1,7 @@
 // The shadow meshlet passes' mesh stage: positions from the light's view. With MESHLET_CUTOUT also what
 // ShadowCutoutFragment.glslh reads.
 #include <Buffers.glslh>
+#include <Sway.glslh>
 #include <MeshletVertex.glslh>
 
 layout(push_constant) uniform PushConstants
@@ -39,12 +40,13 @@ void main()
 		const uint vertexIndex = r_MeshletVertices.Data[meshlet.Counts.x + i];
 		const vec3 position = MeshletPosition(vertexIndex);
 		// As the vertex shadow shaders write it.
-		gl_MeshVerticesEXT[i].gl_Position = lightViewProjection * transform * vec4(position, 1.0);
+		vec4 worldPosition = LuxSway(i_Payload.ObjectIndex, transform[3].xyz, transform * vec4(position, 1.0));
+		gl_MeshVerticesEXT[i].gl_Position = lightViewProjection * worldPosition;
 #ifdef MESHLET_CUTOUT
 		const mat3 worldFrame = LuxWorldTangentFrame(mat3(transform), MeshletTangentFrame(vertexIndex));
 		OutputTexCoord[i] = MeshletTexCoord(vertexIndex);
 		OutputObjectIndex[i] = i_Payload.ObjectIndex;
-		OutputWorldPosition[i] = (transform * vec4(position, 1.0)).xyz;
+		OutputWorldPosition[i] = worldPosition.xyz;
 		OutputNormal[i] = worldFrame[2];
 		OutputWorldNormals[i] = worldFrame;
 #endif

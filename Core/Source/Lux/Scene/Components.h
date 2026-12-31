@@ -1203,6 +1203,10 @@ namespace Lux {
 	struct TreeComponent
 	{
 		TreeSpecies Species = TreeSpecies::QuakingAspen;
+		float CrownWidth = 1.0f;
+		float LeafDensity = 1.0f;
+		float TrunkWidth = 1.0f;
+		bool Competition = true;
 		uint32_t Seed = 0;             // 0: this entity's own, so no two trees are alike
 		float Quality = 1.0f;          // below 1: fewer, larger leaves
 		float Age = 0.5f;              // 0 sapling, 0.5 grown, 1 old

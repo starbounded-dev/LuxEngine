@@ -212,7 +212,8 @@ void main()
 			// In the last tenth before a switch distance both levels draw, on opposite pixels. Each level has its
 			// own range of instanceCount slots, so an instance in two of them still fits.
 			uint fade = 0u;
-			if (u_PushConstants.LODEnabled == 2u && lod + 1u < lodCount)
+			// Tree levels use independent cutout masks. Switch directly, including in early depth.
+			if (u_PushConstants.LODEnabled == 2u && lod + 1u < lodCount && (r_GPUSceneInstances.Instances[objectIndex].Metadata.w & 8u) == 0u)
 			{
 				float switchAt = uintBitsToFloat(lodData[lod + 1u]);
 				float progress = (MeshLODMetric(boundsSphere, cameraPosition, u_PushConstants.CameraPositionAndLODScale.w) - switchAt * 0.9) / max(switchAt * 0.1, 1e-4);

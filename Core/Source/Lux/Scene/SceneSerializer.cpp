@@ -954,6 +954,10 @@ namespace Lux {
 				out << Yaml::Key << "TreeComponent";
 				out << Yaml::BeginMap;
 				out << Yaml::Key << "Species" << Yaml::Value << static_cast<int32_t>(tree.Species);
+				out << Yaml::Key << "CrownWidth" << Yaml::Value << tree.CrownWidth;
+				out << Yaml::Key << "LeafDensity" << Yaml::Value << tree.LeafDensity;
+				out << Yaml::Key << "TrunkWidth" << Yaml::Value << tree.TrunkWidth;
+				out << Yaml::Key << "Competition" << Yaml::Value << tree.Competition;
 				out << Yaml::Key << "Seed" << Yaml::Value << tree.Seed;
 				out << Yaml::Key << "Quality" << Yaml::Value << tree.Quality;
 				out << Yaml::Key << "Age" << Yaml::Value << tree.Age;
@@ -2123,6 +2127,10 @@ namespace Lux {
 				if (const auto node = entity["TreeComponent"])
 				{
 					auto& component = deserializedEntity.AddComponent<TreeComponent>();
+					component.CrownWidth = glm::clamp(node["CrownWidth"].as<float>(1.0f), 0.5f, 1.5f);
+					component.LeafDensity = glm::clamp(node["LeafDensity"].as<float>(1.0f), 0.5f, 1.5f);
+					component.TrunkWidth = glm::clamp(node["TrunkWidth"].as<float>(1.0f), 0.5f, 1.5f);
+					component.Competition = node["Competition"].as<bool>(true);
 					component.Species = static_cast<TreeSpecies>(glm::clamp(node["Species"].as<int32_t>(0), 0, static_cast<int32_t>(TreeSpecies::Count) - 1));
 					component.Seed = node["Seed"].as<uint32_t>(component.Seed);
 					component.Quality = glm::clamp(node["Quality"].as<float>(component.Quality), 0.05f, 2.0f);

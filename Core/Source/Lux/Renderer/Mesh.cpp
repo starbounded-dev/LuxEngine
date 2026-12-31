@@ -657,9 +657,11 @@ namespace Lux
 	}
 
 	MeshSource::MeshSource(const std::vector<Vertex>& vertices, const std::vector<Index>& indices, const std::vector<Submesh>& submeshes,
-		std::vector<std::vector<SubmeshLOD>> lods)
+		std::vector<std::vector<SubmeshLOD>> lods, std::vector<VertexAttributes> attributes)
 		: m_Vertices(vertices), m_Indices(indices), m_Submeshes(submeshes), m_AuthoredLODs(std::move(lods))
 	{
+		LUX_CORE_VERIFY(attributes.empty() || attributes.size() == vertices.size());
+		m_VertexAttributes = std::move(attributes);
 		Handle = {};
 		m_DeriveGeometry = false;
 

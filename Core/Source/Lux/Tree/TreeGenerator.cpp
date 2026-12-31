@@ -161,14 +161,15 @@ namespace Lux {
 				TreeGeometry& bark = Mesh.Bark;
 				const uint32_t first = (uint32_t)bark.Vertices.size();
 				const int32_t sides = Sides(stem.Level);
-				const float radius = RadiusAt(stem, z);
+				const float collar = stem.Level == 1 ? 1.0f - glm::smoothstep(0.0f, 0.12f, z) : 0.0f;
+				const float radius = RadiusAt(stem, z) * (1.0f + 0.48f * collar);
 				for (int32_t k = 0; k <= sides; k++) // the seam is doubled for the uvs
 				{
 					const float u = float(k) / sides, angle = 2.0f * Pi * u;
 					const float lobe = stem.Level == 0 && P.Lobes > 0 ? 1.0f + P.LobeDepth * std::sin(P.Lobes * angle) : 1.0f;
 					const glm::vec3 out = frame[0] * std::cos(angle) + frame[1] * std::sin(angle);
 					const glm::vec3 tangent = frame[1] * std::cos(angle) - frame[0] * std::sin(angle);
-					bark.Vertices.push_back({ ToYUp(centre + out * radius * lobe), ToYUp(out), ToYUp(tangent), { u * repeats, z * stem.Length } });
+					bark.Vertices.push_back({ ToYUp(centre + out * radius * lobe), ToYUp(glm::normalize(out + frame[2] * (0.32f * collar))), ToYUp(tangent), { u * repeats, z * stem.Length } });
 				}
 				return first;
 			}
@@ -179,6 +180,30 @@ namespace Lux {
 				{
 					const uint32_t a = below + k, b = below + k + 1, c = above + k + 1, d = above + k;
 					Mesh.Bark.Indices.insert(Mesh.Bark.Indices.end(), { a, b, c, a, c, d });
+				}
+			}
+
+			void Roots(const Stem& trunk)
+			{
+				Random random{ trunk.Seed };
+				for (int i = 0; i < 6; i++)
+				{
+					Stem root;
+					root.Level = 2;
+					root.Length = trunk.Radius * (4.6f + random.Signed());
+					root.Radius = trunk.Radius * 0.67f;
+					const glm::mat3 frame = RotZ(i * 60.0f + 16.0f * random.Signed()) * RotY(90.0f);
+					uint32_t previous = 0;
+					for (int k = 0; k <= 5; k++)
+					{
+						const float t = k * 0.2f;
+						glm::vec3 centre = frame[2] * (t * root.Length);
+						centre.z = trunk.Radius * (1.5f * (1.0f - t) * (1.0f - t) - 0.32f);
+						const uint32_t ring = Ring(root, centre, frame, t, 1.0f);
+						if (k)
+							Join(previous, ring, Sides(root.Level));
+						previous = ring;
+					}
 				}
 			}
 
@@ -366,16 +391,41 @@ namespace Lux {
 					const float u0 = oneStrand ? 0.10f : 0.0f;
 					const float u1 = oneStrand ? (Settings.Quality > 0.2f ? 0.42f : 0.34f) : 1.0f;
 					// A curved strand is cut into pieces near the camera, one is enough elsewhere.
-					const int32_t pieces = P.HangingStrands && Settings.Quality > 0.2f ? 3 : 1;
+					const int32_t pieces = P.HangingStrands ? (Settings.Quality > 0.6f ? 5 : Settings.Quality > 0.2f ? 3 : 1) : 1;
+					const float twist = pieces > 1 ? 1.9f * (float(Hash(seed, 242u) % 1001u) / 500.0f - 1.0f) : 0.0f;
+					auto edge = [&](float t)
+					{
+						return pieces == 1 ? across : RotZ(57.29578f * twist * t) * across * (1.0f - 0.26f * t * t);
+					};
+					auto spine = [&](float t)
+					{
+						return foot + along * t + bow * std::sin(Pi * t) + across * (0.19f * twist * std::sin(2.0f * Pi * t));
+					};
+					if (pieces == 5 && plane == 0 && Hash(seed, 43u) % 5u == 0)
+					{
+						Stem twig;
+						twig.Level = 3;
+						twig.Length = glm::length(along);
+						twig.Radius = twig.Length * 0.005f;
+						uint32_t previous = 0;
+						for (int k = 0; k <= pieces; k++)
+						{
+							const float t = float(k) / pieces;
+							const uint32_t ring = Ring(twig, spine(t), RotX(180.0f), t, 1.0f);
+							if (k)
+								Join(previous, ring, Sides(3));
+							previous = ring;
+						}
+					}
 					// Both faces share their corners: the back is the same triangles wound the other way.
 					for (int32_t piece = 0; piece < pieces; piece++)
 					{
 						const float t0 = float(piece) / pieces, t1 = float(piece + 1) / pieces;
-						const glm::vec3 from = foot + along * t0 + bow * std::sin(Pi * t0), to = foot + along * t1 + bow * std::sin(Pi * t1);
-						const glm::vec3 corners[4] = { from - across, from + across, to + across, to - across };
+						const glm::vec3 from = spine(t0), to = spine(t1);
+						const glm::vec3 corners[4] = { from - edge(t0), from + edge(t0), to + edge(t1), to - edge(t1) };
 						const glm::vec2 uvs[4] = { { u0, t0 }, { u1, t0 }, { u1, t1 }, { u0, t1 } };
 						const glm::vec3 centre = (from + to) * 0.5f;
-						glm::vec3 face = glm::normalize(glm::cross(across, to - from));
+						glm::vec3 face = glm::normalize(glm::cross(edge((t0 + t1) * 0.5f), to - from));
 						if (glm::dot(face, centre - MassCentre) < 0.0f)
 							face = -face;
 						const uint32_t first = (uint32_t)Mesh.Leaves.Vertices.size();
@@ -387,7 +437,7 @@ namespace Lux {
 							const float weight = P.HangingStrands ? 1.4f : blades ? 0.5f : 0.8f;
 							const glm::vec3 normal = glm::normalize(outward + face * weight + glm::vec3(0.0f, 0.0f, up));
 							const glm::vec2 uv = LeafUV((uvs[i] + cellAt) / static_cast<float>(atlas));
-							Mesh.Leaves.Vertices.push_back({ ToYUp(corners[i]), ToYUp(normal), ToYUp(glm::normalize(across)), uv });
+							Mesh.Leaves.Vertices.push_back({ ToYUp(corners[i]), ToYUp(normal), ToYUp(glm::normalize(edge(i < 2 ? t0 : t1))), uv });
 						}
 						LeafQuad(first, first + 1, first + 2, first + 3);
 					}
@@ -445,16 +495,21 @@ namespace Lux {
 				else
 					count = Level(n + 1).Branches * (1.0f - 0.5f * stem.Offset / std::max(stem.ParentLength, 1.0e-4f));
 				count *= stem.Share;
-				// Far off the curtains thin out into holes unless more strands hang.
-				if (leafy && P.HangingStrands && Settings.Quality <= 0.2f)
-					count *= 3.0f;
+				// Willow length stays fixed. Compensate the width alone, before stochastic rounding
+				// so sparse twigs are distributed across the whole crown.
+				if (leafy && P.HangingStrands && Settings.MaxCardGrowth > 0.0f)
+				{
+					const float width = std::min(1.0f / std::sqrt(Settings.Quality), Settings.MaxCardGrowth);
+					const float taper = Settings.Quality <= 0.2f ? 1.4f : 1.6f;
+					count *= taper / (Settings.Quality * width);
+				}
 				// Far levels ask a twig for less than one leaf, which would round to none on every twig: give
 				// that many twigs one leaf each instead.
 				if (leafy && count > 0.0f && count < 1.0f && Settings.Quality < 1.0f)
 					count = float(Hash(stem.Seed, 95u) >> 8) / 16777216.0f < count ? 1.0f : 0.0f;
 				// Offset the card-growth cap: more, smaller cards keep the same projected coverage (Cook et al.).
 				// Applied after the sub-one dither above, or the multiplier would be swallowed by it at far levels.
-				if (leafy)
+				if (leafy && !P.HangingStrands)
 					count *= Settings.LeafCountScale;
 
 				const int32_t sides = Sides(n);
@@ -474,7 +529,7 @@ namespace Lux {
 					const glm::mat3 frame = stem.Frame;
 
 					// The tube along this segment, with extra rings where the flare or the lobes need them.
-					const int32_t rings = n == 0 && i == 0 ? 8 : 1;
+					const int32_t rings = n == 0 && i == 0 ? 8 : n == 1 && i == 0 ? 3 : 1;
 					if (drawn)
 					{
 						for (int32_t r = 1; r <= rings; r++)
@@ -576,6 +631,15 @@ namespace Lux {
 				}
 				else
 					stem.Length = stem.LengthMax * (parent.Length - 0.6f * offset);
+				if (n == 1)
+				{
+					const float angle = std::atan2(-stem.Frame[2].y, stem.Frame[2].x);
+					const int sector = static_cast<int>(std::round(angle * 4.0f / Pi)) & 7;
+					const float shade = P.Shade[sector];
+					if (float(Hash(stem.Seed, 71u) >> 8) < shade * 0.65f * 16777216.0f)
+						return;
+					stem.Length *= 1.0f - 0.55f * shade;
+				}
 				if (P.PruneRatio > 0.0f)
 					stem.Length = Prune(stem);
 				if (stem.Length <= 0.0f)
@@ -875,6 +939,24 @@ namespace Lux {
 			const float top = grower.Top + parameters.LeafScale * 2.0f;
 			for (TreeVertex& vertex : mesh.Leaves.Vertices)
 				vertex.Position.y = std::min(vertex.Position.y, top);
+		}
+
+		if (!parameters.Fallen)
+			grower.Roots(trunk);
+
+		// Bake the distance from the crown shell into the vertex colour, once per level.
+		if (!mesh.Leaves.Vertices.empty())
+		{
+			glm::vec3 lo(FLT_MAX), hi(-FLT_MAX);
+			for (const TreeVertex& v : mesh.Leaves.Vertices)
+			{
+				lo = glm::min(lo, v.Position);
+				hi = glm::max(hi, v.Position);
+			}
+			const glm::vec3 centre = (lo + hi) * 0.5f;
+			const glm::vec3 extent = glm::max((hi - lo) * 0.5f, glm::vec3(0.001f));
+			for (TreeVertex& v : mesh.Leaves.Vertices)
+				v.Light = 0.48f + 0.52f * glm::smoothstep(0.15f, 0.95f, glm::length((v.Position - centre) / extent));
 		}
 
 		if (parameters.Fallen)

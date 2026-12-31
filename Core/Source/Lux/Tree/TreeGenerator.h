@@ -52,6 +52,7 @@ namespace Lux {
 		float PruneRatio = 0.0f;
 		float PruneWidth = 0.5f, PruneWidthPeak = 0.5f, PrunePowerLow = 0.5f, PrunePowerHigh = 0.5f;
 		std::array<TreeLevel, 4> Level;
+		std::array<float, 8> Shade{}; // neighbouring crowns in local azimuth sectors
 	};
 
 	enum class TreeSpecies : uint8_t { QuakingAspen = 0, BlackTupelo, WeepingWillow, CaliforniaOak, Spruce, Count };
@@ -72,6 +73,7 @@ namespace Lux {
 	{
 		glm::vec3 Position, Normal, Tangent;
 		glm::vec2 Texcoord;
+		float Light = 1.0f;
 	};
 
 	struct TreeGeometry

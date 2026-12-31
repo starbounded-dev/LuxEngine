@@ -6762,6 +6762,14 @@ namespace Lux {
 					species[i] = TreeSpeciesName(static_cast<TreeSpecies>(i));
 				if (ImGuiEx::PropertyDropdown("Species", species, static_cast<int32_t>(TreeSpecies::Count), first.Species))
 					apply(&TreeComponent::Species);
+				if (ImGuiEx::Property("Crown width", first.CrownWidth, 0.01f, 0.5f, 1.5f))
+					apply(&TreeComponent::CrownWidth);
+				if (ImGuiEx::Property("Leaf density", first.LeafDensity, 0.01f, 0.5f, 1.5f))
+					apply(&TreeComponent::LeafDensity);
+				if (ImGuiEx::Property("Trunk width", first.TrunkWidth, 0.01f, 0.5f, 1.5f))
+					apply(&TreeComponent::TrunkWidth);
+				if (ImGuiEx::Property("Compete for light", first.Competition))
+					apply(&TreeComponent::Competition);
 				if (ImGuiEx::Property("Seed", first.Seed, 0u, 1000000u, "0: this tree's own shape, unlike any other. A number: that shape again wherever it is used"))
 					apply(&TreeComponent::Seed);
 				if (ImGuiEx::Property("Quality", first.Quality, 0.01f, 0.05f, 2.0f, "Below 1: fewer, larger leaves"))
@@ -6778,6 +6786,23 @@ namespace Lux {
 				if (ImGuiEx::Property("Visible", first.Visible))
 					apply(&TreeComponent::Visible);
 				ImGuiEx::EndPropertyGrid();
+				if (ImGui::Button("Add trunk collision"))
+				{
+					ApplyToSelection<TreeComponent>(m_Context, selectedEntities, [](TreeComponent& tree, Entity entity)
+					{
+						if (tree.Condition == TreeCondition::Fallen || entity.HasComponent<CapsuleColliderComponent>())
+							return;
+						const TreeParameters p = GetTreeParameters(tree.Species, tree.Age, tree.Condition);
+						const float height = p.Scale * glm::max(p.BaseSize, 0.45f);
+						if (!entity.HasComponent<RigidBodyComponent>())
+							entity.AddComponent<RigidBodyComponent>();
+						auto& capsule = entity.AddComponent<CapsuleColliderComponent>();
+						capsule.Radius = glm::max(0.02f, p.Scale * p.Ratio * p.Scale0 * tree.TrunkWidth);
+						capsule.HalfHeight = glm::max(0.01f, height * 0.5f - capsule.Radius);
+						capsule.Offset.y = height * 0.5f;
+					});
+				}
+				ImGui::SetItemTooltip("Adds a capsule to standing trees without one. Adjust it under Capsule Collider.");
 			});
 
 		DrawComponentSection<GrassPusherComponent>(m_Context, entityIDs, "Grass Pusher", EditorResources::SpriteIcon,

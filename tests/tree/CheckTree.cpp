@@ -166,6 +166,10 @@ int main()
 	{
 		const TreeParameters kind = GetTreeParameters((TreeSpecies)s, 0.5f, TreeCondition::Living);
 		std::printf("%-16s coverage:", TreeSpeciesName((TreeSpecies)s));
+		TreeParameters crowded = kind;
+		crowded.Shade.fill(0.75f);
+		const TreeMesh shaded = GenerateTree(crowded, 7);
+		Check(shaded.LeafCount < GenerateTree(kind, 7).LeafCount && Sound(shaded.Leaves), "neighbours suppress growth");
 		float nearArea = 0.0f;
 		for (const LodProbe& probe : probes)
 		{
@@ -182,7 +186,16 @@ int main()
 				const glm::vec3& c = tree.Leaves.Vertices[tree.Leaves.Indices[i + 2]].Position;
 				area += glm::length(glm::cross(b - a, c - a)) * 0.5f;
 			}
-			if (nearArea == 0.0f) nearArea = area;
+			if (nearArea == 0.0f)
+				nearArea = area;
+			Check(area > 0.7f * nearArea && area < 1.32f * nearArea, "each level keeps crown area");
+			float minLight = 1.0f, maxLight = 0.0f;
+			for (const TreeVertex& vertex : tree.Leaves.Vertices)
+			{
+				minLight = glm::min(vertex.Light, minLight);
+				maxLight = glm::max(vertex.Light, maxLight);
+			}
+			Check(minLight < 0.85f && maxLight > 0.95f, "crown shade has a dark core and a bright rim");
 			std::printf(" %s=%.2f (%u leaves)", probe.Name, area / nearArea, tree.LeafCount);
 		}
 		std::printf("\n");

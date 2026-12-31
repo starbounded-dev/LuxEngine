@@ -261,7 +261,7 @@ namespace Lux {
 		// For meshes that make their own coarser levels (trees, where simplifying strips the leaves): `lods`
 		// holds up to 4 levels per submesh, the first being the submesh itself. Each may use its own vertices.
 		MeshSource(const std::vector<Vertex>& vertices, const std::vector<Index>& indices, const std::vector<Submesh>& submeshes,
-			std::vector<std::vector<SubmeshLOD>> lods);
+			std::vector<std::vector<SubmeshLOD>> lods, std::vector<VertexAttributes> attributes = {});
 		virtual ~MeshSource();
 
 		void DumpVertexBuffer();

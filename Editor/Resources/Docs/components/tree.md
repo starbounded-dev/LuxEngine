@@ -15,19 +15,23 @@ seed, so no model is needed. Every tree you add is its own: no two have the same
 | Bark Material, Leaf Material | Your own materials. Empty uses the engine's. A leaf material should be a cutout |
 | Visible | Hides the tree |
 
-Far trees switch to coarser levels by themselves. Add a **Wind** component to the scene and the trees sway in it.
+Trees switch directly between detail levels. With **Wind** in the scene, nearby living trees sway and cast
+moving directional and spot shadows. Distant trees and ray-traced reflections stay still.
 
-## Forests
+## Custom species and forests
 
-A tree of its own takes graphics memory. About 100 different shapes are kept; in a bigger wood the other trees
-reuse one of their species, turned and sized differently. Lower Quality to fit more.
+Choose a species, adjust **Crown width**, **Trunk width** and **Leaf density**, then save the entity as a prefab.
+Leave Seed at zero for different individuals. **Compete for light** shortens branches facing nearby living trees.
+For a fixed specimen, choose a nonzero seed and disable competition.
+
+Large woods reuse meshes within a memory budget. Automatic trees vary in proportions, lean and rotation.
+
+## Collision
+
+Click **Add trunk collision** for standing trees. This keeps an existing capsule or rigid body. Check the fit
+under **Capsule Collider** after editing the tree. For a fallen log, add and orient a collider manually.
 
 ## From C#
 
 `Entity.GetComponent<TreeComponent>()` has `Species`, `Seed`, `Quality` and `Visible`. Changing the seed or
 species grows the new tree on the next frame.
-
-## Not there yet
-
-Trees have no collider of their own (add a capsule for the trunk) and no flat stand-in for very long
-distances. Their shadows and ray-traced reflections do not sway.

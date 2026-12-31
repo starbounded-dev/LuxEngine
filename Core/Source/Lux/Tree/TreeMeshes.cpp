@@ -286,7 +286,12 @@ namespace Lux {
 			const glm::vec2 slope = tilt + curve + relief * 2.8f;
 			const glm::vec2 side(along.y, -along.x);
 			const glm::vec3 normal = glm::normalize(glm::vec3(side * slope.x + along * slope.y, 1.0f));
-			return Pack(normal * 0.5f + 0.5f, glm::clamp(0.78f * light, 0.22f, 1.0f));
+			// Approximate optical depth from the midrib, secondary veins and photographed relief.
+			const float lateral = std::abs(uv.x - 0.5f);
+			const float rib = 1.0f - glm::smoothstep(0.005f, 0.024f, lateral);
+			const float vein = 1.0f - glm::smoothstep(0.0f, 0.12f, std::abs(std::sin(24.0f * (uv.y - 0.55f * lateral))));
+			const float thickness = 0.13f + rib + 0.42f * vein + 0.45f * glm::length(relief);
+			return Pack(normal * 0.5f + 0.5f, glm::clamp(light * std::exp(-thickness), 0.12f, 1.0f));
 		}
 
 		// The last cell on a broadleaf holds one large blade for the nearest level.
@@ -302,8 +307,7 @@ namespace Lux {
 			// Outside the leaves the colour is a leaf's, so the smaller mips get no pale edges.
 			const glm::vec3 padding = glm::mix(foliage.Colour, foliage.Young, broadleaf ? 0.45f : 0.0f);
 			Image out{ Size, Size, std::vector<uint32_t>(Size * Size, Pack(padding, 0.0f)) };
-			if (broadleaf)
-				detail = { Size, Size, std::vector<uint32_t>(Size * Size, Pack({ 0.5f, 0.5f, 1.0f }, 0.75f)) };
+			detail = { Size, Size, std::vector<uint32_t>(Size * Size, Pack({ 0.5f, 0.5f, 1.0f }, 0.75f)) };
 			const bool willow = look == TreeSpecies::WeepingWillow;
 			const uint32_t seed = (uint32_t)look * 1009u;
 			for (uint32_t cell = 0; cell < 4; cell++)
@@ -335,8 +339,7 @@ namespace Lux {
 						if (broadleaf && std::abs(u - 0.5f) > 0.5f - v * 0.23f)
 							return;
 						out.Pixels[index] = Pack({ 0.18f, 0.14f, 0.08f });
-						if (broadleaf)
-							detail.Pixels[index] = Pack({ 0.5f, 0.5f, 1.0f }, 0.0f);
+						detail.Pixels[index] = Pack({ 0.5f, 0.5f, 1.0f }, 0.0f);
 					});
 				};
 				auto blade = [&](glm::vec2 foot, const glm::vec2& along, float length, float width, const glm::vec3& tint, const glm::vec2& tilt)
@@ -350,8 +353,7 @@ namespace Lux {
 							return;
 						const float light = Luminance(sample) / mean;
 						out.Pixels[index] = Pack(tint * (broadleaf ? glm::clamp(1.0f + 1.8f * (light - 1.0f), 0.35f, 1.45f) : light));
-						if (broadleaf)
-							detail.Pixels[index] = LeafDetail(leaf, x, y, along, tilt, light);
+						detail.Pixels[index] = LeafDetail(leaf, x, y, along, tilt, light);
 					});
 				};
 				if (broadleaf && cell == 3)
@@ -413,13 +415,14 @@ namespace Lux {
 			{
 				size_t count = 0;
 				for (uint32_t pixel : level)
-					count += float(pixel >> 24) * scale > AlphaCut * 255.0f;
+					count += std::round(float(pixel >> 24) * scale) >= std::ceil(AlphaCut * 255.0f);
 				return float(count) / level.size();
 			};
 			std::vector<uint32_t> level = pixels;
 			const float wanted = covered(level, 1.0f);
 			uint32_t mips = 1;
-			while (width > 1 || height > 1)
+			// Keep at least 8x8 samples per atlas cell. The 1x1 tail would turn every cutout into a square or erase it.
+			while (width > 16 || height > 16)
 			{
 				const uint32_t w = std::max(width / 2, 1u), h = std::max(height / 2, 1u);
 				std::vector<uint32_t> half((size_t)w * h);
@@ -446,7 +449,7 @@ namespace Lux {
 				}
 				for (uint32_t pixel : level)
 				{
-					const uint32_t alpha = std::min(uint32_t(float(pixel >> 24) * high), 255u);
+					const uint32_t alpha = std::min(static_cast<uint32_t>(std::round(float(pixel >> 24) * high)), 255u);
 					pixels.push_back((pixel & 0x00FFFFFFu) | (alpha << 24));
 				}
 				mips++;
@@ -575,6 +578,7 @@ namespace Lux {
 			std::vector<Vertex> Vertices;
 			std::vector<Index> Indices;
 			std::vector<std::vector<SubmeshLOD>> Lods;
+			std::vector<VertexAttributes> Attributes;
 		};
 
 		// The costly part, free of assets so that any thread can run it.
@@ -611,7 +615,12 @@ namespace Lux {
 					lod.DistanceMultiplier = detail.Radii;
 					out.Lods[part].push_back(lod);
 					for (const TreeVertex& v : parts[part]->Vertices)
+					{
+						VertexAttributes attributes = VertexAttributes::Default(v.Texcoord);
+						attributes.Color = glm::packUnorm4x8(glm::vec4(glm::vec3(v.Light), 1.0f));
+						out.Attributes.push_back(attributes);
 						out.Vertices.push_back({ v.Position, v.Normal, v.Tangent, glm::cross(v.Normal, v.Tangent), v.Texcoord });
+					}
 					for (size_t i = 0; i + 2 < parts[part]->Indices.size(); i += 3)
 						out.Indices.push_back({ parts[part]->Indices[i], parts[part]->Indices[i + 1], parts[part]->Indices[i + 2] });
 				}
@@ -640,7 +649,7 @@ namespace Lux {
 				materials[1] = leaf;
 			}
 
-			const auto& [vertices, indices, lods] = geometry;
+			const auto& [vertices, indices, lods, attributes] = geometry;
 			const uint32_t partCount = (uint32_t)lods.size();
 			std::vector<Submesh> submeshes(partCount);
 
@@ -662,14 +671,14 @@ namespace Lux {
 				}
 			}
 
-			auto source = Ref<MeshSource>::Create(vertices, indices, submeshes, lods);
+			auto source = Ref<MeshSource>::Create(vertices, indices, submeshes, lods, attributes);
 			source->GetMaterials() = { materials[0] };
 			if (!leafless)
 				source->GetMaterials().push_back(materials[1]);
 			AssetManager::AddMemoryOnlyAsset(source);
 			auto mesh = Ref<StaticMesh>::Create(source->Handle, false);
 			AssetManager::AddMemoryOnlyAsset(mesh);
-			const size_t bytes = vertices.size() * sizeof(Vertex) + indices.size() * sizeof(Index);
+			const size_t bytes = vertices.size() * (sizeof(Vertex) + sizeof(VertexAttributes)) + indices.size() * sizeof(Index);
 			return { mesh->Handle, source->Handle, bytes };
 		}
 

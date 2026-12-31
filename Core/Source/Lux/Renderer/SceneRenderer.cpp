@@ -1718,6 +1718,7 @@ namespace Lux {
 				m_ShadowMapPasses[cascade]->SetInput("ShadowData", m_UBSShadow);
 				m_ShadowMapPasses[cascade]->SetInput("GPUSceneInstances", m_SBSGPUSceneInstances);
 				m_ShadowMapPasses[cascade]->SetInput("ObjectIndexes", m_SBSObjectIndexes);
+				m_ShadowMapPasses[cascade]->SetInput("RendererData", m_UBSRendererData);
 				LUX_CORE_VERIFY(m_ShadowMapPasses[cascade]->Validate());
 				m_ShadowMapPasses[cascade]->Bake();
 
@@ -1737,6 +1738,7 @@ namespace Lux {
 				m_ShadowMapStaticCachePasses[cascade]->SetInput("ShadowData", m_UBSShadow);
 				m_ShadowMapStaticCachePasses[cascade]->SetInput("GPUSceneInstances", m_SBSGPUSceneInstances);
 				m_ShadowMapStaticCachePasses[cascade]->SetInput("ObjectIndexes", m_SBSObjectIndexes);
+				m_ShadowMapStaticCachePasses[cascade]->SetInput("RendererData", m_UBSRendererData);
 				LUX_CORE_VERIFY(m_ShadowMapStaticCachePasses[cascade]->Validate());
 				m_ShadowMapStaticCachePasses[cascade]->Bake();
 
@@ -1756,6 +1758,7 @@ namespace Lux {
 				m_ShadowMapDynamicPasses[cascade]->SetInput("ShadowData", m_UBSShadow);
 				m_ShadowMapDynamicPasses[cascade]->SetInput("GPUSceneInstances", m_SBSGPUSceneInstances);
 				m_ShadowMapDynamicPasses[cascade]->SetInput("ObjectIndexes", m_SBSObjectIndexes);
+				m_ShadowMapDynamicPasses[cascade]->SetInput("RendererData", m_UBSRendererData);
 				LUX_CORE_VERIFY(m_ShadowMapDynamicPasses[cascade]->Validate());
 				m_ShadowMapDynamicPasses[cascade]->Bake();
 			}
@@ -1832,6 +1835,7 @@ namespace Lux {
 			m_SpotShadowMapPass->SetInput("SpotShadowData", m_UBSSpotShadow);
 			m_SpotShadowMapPass->SetInput("GPUSceneInstances", m_SBSGPUSceneInstances);
 			m_SpotShadowMapPass->SetInput("ObjectIndexes", m_SBSObjectIndexes);
+			m_SpotShadowMapPass->SetInput("RendererData", m_UBSRendererData);
 			LUX_CORE_VERIFY(m_SpotShadowMapPass->Validate());
 			m_SpotShadowMapPass->Bake();
 
@@ -1851,6 +1855,7 @@ namespace Lux {
 			m_SpotShadowStaticCachePass->SetInput("SpotShadowData", m_UBSSpotShadow);
 			m_SpotShadowStaticCachePass->SetInput("GPUSceneInstances", m_SBSGPUSceneInstances);
 			m_SpotShadowStaticCachePass->SetInput("ObjectIndexes", m_SBSObjectIndexes);
+			m_SpotShadowStaticCachePass->SetInput("RendererData", m_UBSRendererData);
 			LUX_CORE_VERIFY(m_SpotShadowStaticCachePass->Validate());
 			m_SpotShadowStaticCachePass->Bake();
 
@@ -1870,6 +1875,7 @@ namespace Lux {
 			m_SpotShadowDynamicPass->SetInput("SpotShadowData", m_UBSSpotShadow);
 			m_SpotShadowDynamicPass->SetInput("GPUSceneInstances", m_SBSGPUSceneInstances);
 			m_SpotShadowDynamicPass->SetInput("ObjectIndexes", m_SBSObjectIndexes);
+			m_SpotShadowDynamicPass->SetInput("RendererData", m_UBSRendererData);
 			LUX_CORE_VERIFY(m_SpotShadowDynamicPass->Validate());
 			m_SpotShadowDynamicPass->Bake();
 
@@ -2278,11 +2284,11 @@ namespace Lux {
 						pass->SetInput(spot ? "SpotShadowData" : "ShadowData", spot ? m_UBSSpotShadow : m_UBSShadow);
 						pass->SetInput("GPUSceneInstances", m_SBSGPUSceneInstances);
 						pass->SetInput("ObjectIndexes", m_SBSObjectIndexes);
+						pass->SetInput("RendererData", m_UBSRendererData);
 						pass->SetInput("ShadowIndirectDrawCommands", m_SBSIndirectDrawCommands);
 						if (masked)
 						{
 							pass->SetOptionalInput("SceneData", m_UBSScene);
-							pass->SetOptionalInput("RendererData", m_UBSRendererData);
 							SetRenderPassInputIfValid(pass, "GPUMaterials", m_SBSGPUMaterials);
 							SetRenderPassInputIfValid(pass, "r_MaterialSampler", Renderer::GetRepeatSampler());
 							pass->SetBindlessTextures(m_BindlessTextures);
@@ -7804,6 +7810,10 @@ namespace Lux {
 					if (!instanceData)
 						continue;
 
+					// The CPU shadow path must redraw wind even when the transform is unchanged.
+					if ((GetGPUSceneInstanceFlags(*instanceData) & static_cast<uint32_t>(GPUSceneInstanceFlags::Sways)) != 0)
+						hash = HashCombine(hash, m_ShadowMotionFrameIndex);
+
 					// The rows' bits 64 at a time: the hash is only compared with last frame's.
 					uint64_t rowBits[6];
 					static_assert(sizeof(rowBits) == sizeof(instanceData->TransformRows));
@@ -8141,7 +8151,7 @@ namespace Lux {
 			// and shadows and picks the LOD. The CPU still submits selection outlines.
 			const bool gpuCullGroup = m_UseGPUCullGroups && !skinnedSubmesh && gpuSceneInstanceRef && gpuSceneInstanceRef->InstanceID != InvalidGPUSceneInstanceID;
 			const uint32_t sceneFrame = m_SubmittedRenderScene ? m_SubmittedRenderScene->GetFrameIndex() : 0u;
-			const bool staticCaster = gpuCullGroup && renderProxy && sceneFrame - renderProxy->LastMovedFrame >= StaticShadowCasterStableFrames;
+			const bool staticCaster = gpuCullGroup && renderProxy && !renderProxy->Sways && sceneFrame - renderProxy->LastMovedFrame >= StaticShadowCasterStableFrames;
 			if (gpuCullGroup && !m_CullGroupsFrozen)
 			{
 				AddToCullGroup(data, staticMesh, meshSource, materialTable, submeshIndex, gpuSceneInstanceRef->InstanceID, staticCaster, mirrored);
@@ -8160,7 +8170,7 @@ namespace Lux {
 					m_ShadowCullGroupPrimitives[renderProxy->PrimitiveID] = 1;
 				}
 			}
-			if (gpuCullGroup && castsShadows && !staticCaster && renderProxy)
+			if (gpuCullGroup && castsShadows && !staticCaster && renderProxy && !renderProxy->Sways)
 				m_NextStaticCasterFrame = glm::min(m_NextStaticCasterFrame, renderProxy->LastMovedFrame + StaticShadowCasterStableFrames);
 
 			// Past its draw distance nothing is drawn, shadows included. (The GPU culls its own groups.) Ray
@@ -8326,7 +8336,7 @@ namespace Lux {
 			{
 				// ── Shadow pass list ──────────────────────────────────────────────
 				const bool dynamicShadowCaster = !skinnedSubmesh && gpuSceneInstance && !IsTransientGPUSceneInstanceIndex(sceneInstanceIndex)
-					? UpdateShadowCasterMotion(sceneInstanceIndex, gpuSceneInstance)
+					? (renderProxy && renderProxy->Sways) || UpdateShadowCasterMotion(sceneInstanceIndex, gpuSceneInstance)
 					: true;
 				// A Cutout caster draws through the alpha-tested shadow pipelines.
 				MeshKey shadowKey{ meshKeyHandle, 0, submeshIndex, lodIndex, false, !dynamicShadowCaster };
