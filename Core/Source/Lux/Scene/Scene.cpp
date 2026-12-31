@@ -3791,11 +3791,6 @@ namespace Lux {
 				renderScene->SyncStaticMesh((uint64_t)id ^ (0xA24BAED4963EE407ull * (road + 1)), inputs);
 			}
 			inputs.Visible = !IsInactive(e);
-			if (terrain->GetTrackMesh())
-			{
-				inputs.StaticMeshHandle = terrain->GetTrackMesh();
-				renderScene->SyncStaticMesh((uint64_t)id ^ 0x9FB21C651E98DF25ull, inputs);
-			}
 			if (viewer)
 				terrain->SyncPlants(*renderScene, inputs.WorldTransform, *viewer, (uint64_t)id, inputs.Visible);
 		}

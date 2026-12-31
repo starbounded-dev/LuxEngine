@@ -77,14 +77,21 @@ namespace Lux {
 
 	void GPUScene::RemovePrimitive(RenderPrimitiveID primitiveID)
 	{
+		RemovePrimitives({ primitiveID });
+	}
+
+	// One pass over every instance however many go: a moving view can drop thousands of plants in a frame.
+	void GPUScene::RemovePrimitives(const std::vector<RenderPrimitiveID>& primitiveIDs)
+	{
 		LUX_PROFILE_FUNCTION_AUTO;
-		if (primitiveID == InvalidRenderPrimitiveID)
+		const std::unordered_set<RenderPrimitiveID> removed(primitiveIDs.begin(), primitiveIDs.end());
+		if (removed.empty())
 			return;
 
 		std::vector<InstanceKey> removedKeys;
 		for (const auto& [key, instanceID] : m_InstanceIDByKey)
 		{
-			if (key.PrimitiveID == primitiveID)
+			if (key.PrimitiveID != InvalidRenderPrimitiveID && removed.contains(key.PrimitiveID))
 				removedKeys.push_back(key);
 		}
 
@@ -96,7 +103,7 @@ namespace Lux {
 
 			const GPUSceneInstanceID instanceID = it->second;
 			GPUSceneInstanceData clearedData;
-			clearedData.Metadata = glm::uvec4(primitiveID, key.SubmeshIndex, 0, (uint32_t)GPUSceneInstanceFlags::None);
+			clearedData.Metadata = glm::uvec4(key.PrimitiveID, key.SubmeshIndex, 0, (uint32_t)GPUSceneInstanceFlags::None);
 			clearedData.ObjectData.z = instanceID;
 			m_Instances[instanceID] = clearedData;
 			m_InstanceKeys[instanceID] = {};

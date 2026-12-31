@@ -506,7 +506,6 @@ namespace Lux {
 		m_FarTiles.clear();
 		m_CutTrees.clear();
 		m_Tracks.clear();
-		m_TracksDirty = true;
 		m_LayersDirty = true;
 		MarkRect(GetFullRect(), true, true);
 	}

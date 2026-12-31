@@ -137,7 +137,6 @@ namespace Lux {
 		void ReleaseRenderData();
 		const std::vector<AssetHandle>& GetChunkMeshes() const { return m_ChunkMeshes; }
 		const std::vector<AssetHandle>& GetFeatureMeshes() const { return m_FeatureMeshes; }
-		AssetHandle GetTrackMesh() const { return m_TrackMesh; }
 		// A far-forest tile that real trees stand in for right now.
 		bool IsFeatureHidden(size_t index) const { return m_HiddenFeatures.contains(index); }
 		// Marks left on a generated world (local coordinates): a footprint or a piece of tyre track.
@@ -154,7 +153,6 @@ namespace Lux {
 		static float GetFarTileSize();
 		void BuildFarForest();
 		void BuildFarTile(int32_t tile);
-		void BuildTracks();
 		bool PlantSpot(uint32_t layer, float cell, int32_t cx, int32_t cz, uint32_t& random, glm::vec3& at, float& up) const;
 		bool IsOpenGround(const glm::vec3& at) const;
 		float TreeChance(const glm::vec3& at, float up) const;
@@ -210,15 +208,8 @@ namespace Lux {
 		std::vector<FarTile> m_FarTiles;
 		std::unordered_set<size_t> m_HiddenFeatures;
 		std::unordered_set<uint64_t> m_CutTrees; // tree cells
-		struct Track
-		{
-			float X, Z, Yaw;
-			bool Tyre;
-		};
-		std::vector<Track> m_Tracks;
-		AssetHandle m_TrackMesh = 0;
-		AssetHandle m_TrackAssets[3]{};
-		bool m_TracksDirty = false;
+		std::vector<PlantInstance> m_Tracks; // footprints and tyre marks
+		uint64_t m_NextTrack = 0;
 		std::vector<AssetHandle> m_FeatureMeshes, m_FeatureAssets; // roads and caves, memory only
 		std::vector<PlantInstance> m_Plants;
 		glm::vec3 m_PlantCentre{ 1.0e9f };

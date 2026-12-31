@@ -22,7 +22,7 @@ namespace Lux {
 
 	namespace {
 
-		enum PlantMesh : uint32_t { Trunk = 0, Crown0, Crown1, Crown2, Snag, FallenLog, Rock, Grass, BirchTrunk, BirchCrown, Bush, Fern, GrassCard, PlantMeshCount };
+		enum PlantMesh : uint32_t { Trunk = 0, Crown0, Crown1, Crown2, Snag, FallenLog, Rock, Grass, BirchTrunk, BirchCrown, Bush, Fern, GrassCard, FootMark, TyreMark, PlantMeshCount };
 
 		uint32_t Hash(uint32_t a, uint32_t b, uint32_t c)
 		{
@@ -337,6 +337,17 @@ namespace Lux {
 			return out;
 		}
 
+		// A footprint or a length of tyre track: a flat mark, facing up.
+		Builder Mark(float halfWidth, float halfLength)
+		{
+			Builder out;
+			for (const glm::vec2 p : { glm::vec2(-halfWidth, halfLength), glm::vec2(halfWidth, halfLength), glm::vec2(halfWidth, -halfLength), glm::vec2(-halfWidth, -halfLength) })
+				out.Vertices.push_back({ { p.x, 0.0f, p.y }, { 0.0f, 1.0f, 0.0f }, { 1.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f } });
+			out.Indices.push_back({ 0, 1, 2 });
+			out.Indices.push_back({ 0, 2, 3 });
+			return out;
+		}
+
 		// The far card's picture holds this much of a tree: metres to each side and up.
 		constexpr float ImpostorHalfWidth = 3.2f, ImpostorHeight = 12.5f;
 		constexpr uint32_t ImpostorTiles = 4, ImpostorTileWidth = 128; // three spruces and a birch
@@ -348,7 +359,7 @@ namespace Lux {
 		const std::array<glm::vec3, PlantMeshCount> colours = { {
 			{ 0.23f, 0.15f, 0.09f }, { 0.85f, 0.95f, 0.85f }, { 1.0f, 1.0f, 0.8f }, { 0.75f, 0.9f, 0.95f },
 			{ 0.42f, 0.38f, 0.33f }, { 0.30f, 0.22f, 0.14f }, { 0.36f, 0.35f, 0.33f }, { 0.24f, 0.38f, 0.10f },
-			{ 0.72f, 0.70f, 0.64f }, { 1.0f, 1.0f, 0.9f }, { 0.55f, 0.65f, 0.55f }, { 0.20f, 0.42f, 0.11f }, { 1.0f, 1.0f, 1.0f } } };
+			{ 0.72f, 0.70f, 0.64f }, { 1.0f, 1.0f, 0.9f }, { 0.55f, 0.65f, 0.55f }, { 0.20f, 0.42f, 0.11f }, { 1.0f, 1.0f, 1.0f }, { 0.05f, 0.04f, 0.03f }, { 0.05f, 0.04f, 0.03f } } };
 		const FoliageImage branch = PaintSpruceBranch(m_PlantSeed), spray = PaintLeafSpray(m_PlantSeed);
 		FoliageImage paintedBranch = branch, paintedSpray = spray;
 		BleedColour(paintedBranch, { 0.16f, 0.30f, 0.13f });
@@ -371,7 +382,7 @@ namespace Lux {
 				card = MakeTexture(clump, "Grass impostor", m_PlantAssets);
 			}
 			const bool needles = i >= Crown0 && i <= Crown2, leaves = i == BirchCrown || i == Bush;
-			const Builder& builder = builders.emplace_back(i == GrassCard ? GrassCards() : Grow(i, m_PlantSeed));
+			const Builder& builder = builders.emplace_back(i == GrassCard ? GrassCards() : i == FootMark ? Mark(0.07f, 0.16f) : i == TyreMark ? Mark(0.16f, 0.6f) : Grow(i, m_PlantSeed));
 			const AssetHandle material = MakeMaterial(colours[i], needles ? branchTexture : leaves ? sprayTexture : card, m_PlantAssets);
 			auto source = Ref<MeshSource>::Create(builder.Vertices, builder.Indices, glm::mat4(1.0f), false);
 			source->GetMaterials().push_back(material);
@@ -668,51 +679,22 @@ namespace Lux {
 		return true;
 	}
 
+	// Each mark is one instance of a small mesh, so a new one costs no mesh building.
 	void Terrain::AddTrack(float x, float z, float yaw, bool tyre)
 	{
 		// The oldest marks fade out of the world first.
 		if (m_Tracks.size() == MaxTracks)
 			m_Tracks.erase(m_Tracks.begin());
-		m_Tracks.push_back({ x, z, yaw, tyre });
-		m_TracksDirty = true;
-	}
-
-	// shortcut: one mesh of all marks, rebuilt whenever one is added; split into blocks if MaxTracks grows.
-	void Terrain::BuildTracks()
-	{
-		std::vector<Vertex> vertices;
-		std::vector<Lux::Index> indices;
-		for (const Track& track : m_Tracks)
-		{
-			const glm::vec2 ahead(-std::sin(track.Yaw), -std::cos(track.Yaw)), side(-ahead.y, ahead.x);
-			const float length = track.Tyre ? 0.6f : 0.16f, width = track.Tyre ? 0.16f : 0.07f;
-			const uint32_t first = (uint32_t)vertices.size();
-			for (const glm::vec2 corner : { glm::vec2(-1, -1), glm::vec2(1, -1), glm::vec2(1, 1), glm::vec2(-1, 1) })
-			{
-				const glm::vec2 p = glm::vec2(track.X, track.Z) + side * (corner.x * width) + ahead * (corner.y * length);
-				float height = 0.0f;
-				GetHeight(p.x, p.y, height);
-				const float lift = IsRoad(p.x, p.y) ? 0.5f : 0.04f;
-				vertices.push_back({ { p.x, height + lift, p.y }, { 0.0f, 1.0f, 0.0f }, { 1.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f } });
-			}
-			indices.push_back({ first, first + 2, first + 1 });
-			indices.push_back({ first, first + 3, first + 2 });
-		}
-		for (const AssetHandle handle : m_TrackAssets)
-		{
-			if (handle)
-				AssetManager::RemoveAsset(handle);
-		}
-		std::fill(std::begin(m_TrackAssets), std::end(m_TrackAssets), AssetHandle(0));
-		m_TrackMesh = 0;
-		m_TracksDirty = false;
-		if (indices.empty())
-			return;
-		AddFeatureMesh(vertices, indices, { 0.05f, 0.04f, 0.03f });
-		m_TrackMesh = m_FeatureMeshes.back();
-		m_FeatureMeshes.pop_back();
-		std::copy(m_FeatureAssets.end() - 3, m_FeatureAssets.end(), m_TrackAssets);
-		m_FeatureAssets.erase(m_FeatureAssets.end() - 3, m_FeatureAssets.end());
+		float height = 0.0f;
+		GetHeight(x, z, height);
+		const float half = 0.5f * m_Size;
+		const glm::vec3 up = GetSampleNormal((int32_t)((x + half) / GetSpacing()), (int32_t)((z + half) / GetSpacing()));
+		const bool road = IsRoad(x, z);
+		glm::mat4 transform = glm::translate(glm::mat4(1.0f), { x, height + (road ? 0.5f : 0.06f), z });
+		// On open ground the mark leans with the slope; roads are level across.
+		if (const glm::vec3 axis = glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), up); !road && glm::dot(axis, axis) > 1.0e-6f)
+			transform = glm::rotate(transform, std::acos(glm::clamp(up.y, -1.0f, 1.0f)), glm::normalize(axis));
+		m_Tracks.push_back({ m_NextTrack++, tyre ? (uint32_t)TyreMark : (uint32_t)FootMark, glm::rotate(transform, yaw, { 0.0f, 1.0f, 0.0f }) });
 	}
 
 	bool Terrain::IsRoad(float x, float z) const
@@ -974,7 +956,7 @@ namespace Lux {
 		if (m_PlantMeshes.empty())
 			BuildPlantMeshes();
 		const glm::vec3 local = glm::vec3(glm::inverse(transform) * glm::vec4(camera, 1.0f));
-		if (glm::length(glm::vec2(local.x - m_PlantCentre.x, local.z - m_PlantCentre.z)) > 8.0f)
+		if (glm::length(glm::vec2(local.x - m_PlantCentre.x, local.z - m_PlantCentre.z)) > 12.0f)
 		{
 			m_PlantCentre = local;
 			PlacePlants(local);
@@ -986,6 +968,12 @@ namespace Lux {
 			inputs.StaticMeshHandle = m_PlantMeshes[plant.Mesh];
 			inputs.WorldTransform = transform * plant.Transform;
 			renderScene.SyncStaticMesh(owner ^ (0xD1B54A32D192ED03ull * (plant.ID + 1)), inputs);
+		}
+		for (const PlantInstance& mark : m_Tracks)
+		{
+			inputs.StaticMeshHandle = m_PlantMeshes[mark.Mesh];
+			inputs.WorldTransform = transform * mark.Transform;
+			renderScene.SyncStaticMesh(owner ^ (0x9FB21C651E98DF25ull * (mark.ID + 1)), inputs);
 		}
 	}
 

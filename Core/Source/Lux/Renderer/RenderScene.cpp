@@ -447,7 +447,6 @@ namespace Lux {
 			if (it->second.LastTouchedFrame != m_FrameIndex)
 			{
 				ReleaseInstanceMaterials(it->second);
-				m_GPUScene.RemovePrimitive(it->second.PrimitiveID);
 				m_RemovedPrimitives.push_back(it->second.PrimitiveID);
 				m_PrimitiveIDsByEntity.erase(it->first);
 				it = m_StaticMeshProxiesByEntity.erase(it);
@@ -458,6 +457,8 @@ namespace Lux {
 				++it;
 			}
 		}
+
+		m_GPUScene.RemovePrimitives(m_RemovedPrimitives);
 
 		m_SameSyncOrder = m_SameSyncOrder && m_SyncOrder.size() == m_PreviousSyncOrder.size();
 		std::swap(m_SyncOrder, m_PreviousSyncOrder);
