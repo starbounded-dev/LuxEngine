@@ -1901,3 +1901,9 @@ request individual pages through storage buffer set 2 binding 180. Each request 
 The per-view cache reads feedback after the frame slot's fence, verifies the page table generation
 and uploads pages within its fine-texture budget. Path tracing uses ray cones to select a virtual
 mip. Devices without fragment storage atomics and alpha-tested textures use mip streaming instead.
+
+### Visibility MSAA
+
+SceneRenderer shares draw logic between PreDepth and a second multisampled D32 pass before HZB. Keep the early instance list, mirrored winding, two-sided and cutout variants in sync. Deferred lighting still reads the single-sample depth. VisibilityResolve reads texture2DMS at (1, 337), reconstructs linear-light edge colour from the composite and matching neighbour depths, then VisibilityCopy writes back before SMAA and DOF. The scratch image can be reused by SMAA. Sample count participates in render graph compatibility, hashing and byte estimates. Do not alias textures with different sample counts. Background pipeline compilation can delay activation. Probe first bounce, debug views and path tracing skip the resolve.
+
+Verify with tests/play/run_play.py --config debug --msaa 4 or --msaa 2. The check requires all three passes to be GPU active, the requested count and passing render graph self-tests.

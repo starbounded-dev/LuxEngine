@@ -183,3 +183,7 @@ while the complete shared workflows remain under `.claude/skills/` as the single
 When adding, renaming, or removing a skill under `.claude/skills/`, update the matching
 `.agents/skills/<name>/SKILL.md` adapter in the same change. Keep Codex-specific content limited to
 discovery metadata and tool/invocation translation, so the workflow itself does not fork.
+
+### Visibility MSAA checks
+
+Keep the main and multisampled depth draws in sync. See .claude/docs/Rendering.md and run the guarded Debug Play test with --msaa 2 and --msaa 4 after coverage changes. Old projects default to single sampling.

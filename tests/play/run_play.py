@@ -7,7 +7,7 @@ LUX_PLAY_SELFTEST: it plays the start scene for a fixed number of frames and clo
 log "PLAYTEST PASS <name>" or "PLAYTEST FAIL <name>: <reason>". Runs under both threading policies;
 fails on a missing PASS, any FAIL, a managed exception or a graphics/validation failure.
 
-    python tests/play/run_play.py [--config debug|release] [--policies Single,Multi] [--frames 900]
+    python tests/play/run_play.py [--config debug|release] [--policies Single,Multi] [--frames 900] [--msaa 2|4]
 
 Also covers the M4 gameplay API (tests/play/Scripts/ApiTests.cs): time, transforms, active/enabled, finders, physics
 queries, components, timers, application events and scene loading, which runs last and ends the main scene.
@@ -162,7 +162,7 @@ def write_two_material_cube(path):
     path.write_text(json.dumps(gltf, indent=1) + "\n", encoding="utf-8", newline="\n")
 
 
-def write_project(project, keep=None, runtime_config="dist", simulation_thread=False):
+def write_project(project, keep=None, runtime_config="dist", simulation_thread=False, msaa=None):
     assets = project / "Assets"
     (assets / "Scenes").mkdir(parents=True)
     (assets / "Prefabs").mkdir()
@@ -170,6 +170,7 @@ def write_project(project, keep=None, runtime_config="dist", simulation_thread=F
         "Project:\n  Name: PlayTest\n  AssetDirectory: Assets\n  AssetRegistry: Assets/AssetRegistry.lzr\n"
         f"  ScriptModulePath: Scripts/Binaries/PlayTest.dll\n  DefaultNamespace: {NAMESPACE}\n"
         f"  StartScene: {SCENE_HANDLE}\n  AutomaticallyReloadAssembly: false\n  AutoSave: false\n" + ("  SimulationThread: true\n" if simulation_thread else "") +
+        (f"  SceneRenderer:\n    Rendering:\n      MSAASamples: {msaa}\n" if msaa else "") +
         # Two physics layers (bit 0 and bit 1 of a query layer mask) that collide with each other and themselves.
         "  Physics:\n    Layers:\n      - Name: Default\n        CollidesWithSelf: true\n        CollidesWith:\n          - Name: Props\n"
         "      - Name: Props\n        CollidesWithSelf: true\n        CollidesWith:\n          - Name: Default\n"
@@ -528,9 +529,12 @@ def main():
     parser.add_argument("--timeout", type=int, default=300)
     parser.add_argument("--only", default="", help="bisecting: keep only these top-level entities (comma list)")
     parser.add_argument("--export", action="store_true", help="export the project and run the checks in the packaged player")
+    parser.add_argument("--msaa", type=int, choices=(2, 4), help="require the requested hardware coverage mode and all three passes in the editor")
     parser.add_argument("--simulation-thread", action="store_true", help="turn the project setting on (only Multi overlaps)")
     parser.add_argument("--runtime-config", default="dist", choices=["debug", "release", "dist"], help="player configuration for --export")
     args = parser.parse_args()
+    if args.msaa and args.export:
+        parser.error("--msaa checks the editor's render passes and cannot be combined with --export")
     # shortcut: a frame budget scales with frame rate (Release runs ~500 fps); count Play time in the editor hook if a faster GPU outruns 6000.
     args.frames = args.frames or (6000 if args.config == "release" else 900)
 
@@ -546,7 +550,7 @@ def main():
         root = output / policy
         project, user = root / "project", root / "user"
         user.mkdir(parents=True)
-        write_project(project, set(filter(None, args.only.split(","))), args.runtime_config, args.simulation_thread)
+        write_project(project, set(filter(None, args.only.split(","))), args.runtime_config, args.simulation_thread, args.msaa)
         build_scripts(project, root)
         user.mkdir(parents=True, exist_ok=True)
         if args.export:
@@ -561,6 +565,8 @@ def main():
 
         passed, failures, exceptions, missing = check_log(log.read_text(encoding="utf-8", errors="replace"))
         problems = []
+        if args.msaa and f"[PlayTest] Visibility MSAA {args.msaa}x active" not in log.read_text(encoding="utf-8", errors="replace"):
+            problems.append(f"expected {args.msaa}x visibility MSAA, including depth, resolve, copy and render graph checks")
         if code:
             problems.append(f"{'player' if args.export else 'editor'} exit code {code}")
         if not played:

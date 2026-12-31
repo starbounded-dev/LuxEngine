@@ -616,7 +616,7 @@ namespace Lux {
 		}
 
 		// ---- Screen-Space Effects ------------------------------------------------------------
-		if (CardHasMatch(query, "Screen Space Effects", { "GTAO", "GTAO Bent Normals", "GTAO Visibility Bitmask", "GTAO Thickness", "GTAO Noise Passes", "GTAO Resolution", "GTAO Denoise Passes", "SSR", "SSR Quality", "SMAA", "SMAA Threshold", "SMAA Local Contrast", "Jump Flood Outline", "Async Compute" }))
+		if (CardHasMatch(query, "Screen Space Effects", { "GTAO", "GTAO Bent Normals", "GTAO Visibility Bitmask", "GTAO Thickness", "GTAO Noise Passes", "GTAO Resolution", "GTAO Denoise Passes", "SSR", "SSR Quality", "Visibility MSAA", "SMAA", "SMAA Threshold", "SMAA Local Contrast", "Jump Flood Outline", "Async Compute" }))
 		{
 			if (BeginSettingsCard("card_ss", LUX_ICON_MAGIC, "Screen-Space Effects", m_CardScreenSpace, searching))
 			{
@@ -654,6 +654,24 @@ namespace Lux {
 				if (options.SSRQuality == SceneRendererOptions::SSRQualityPreset::QuarterDebug && !searching)
 					ImGuiEx::PanelMessage("Quarter SSR",
 										  "Debug-only; use Full or Half + Bilateral for normal rendering.");
+				if (match("Visibility MSAA"))
+				{
+					const char* labels[] = { "Off", "2x", "4x" };
+					int selection = options.MSAASamples == 4 ? 2 : (options.MSAASamples == 2 ? 1 : 0);
+					if (DrawComboProperty("Visibility MSAA", selection, labels, IM_ARRAYSIZE(labels)))
+					{
+						options.MSAASamples = 1u << std::clamp(selection, 0, 2);
+						projectSettingsChanged = true;
+					}
+					if (options.MSAASamples > 1)
+					{
+						const uint32_t actual = m_Context->GetVisibilitySamples();
+						if (actual < options.MSAASamples)
+							ImGuiEx::PanelMessage("Visibility MSAA fallback", actual == 1 ? "Unsupported on this device. Coverage is off." : "This device uses 2x coverage.");
+						else
+							ImGuiEx::PanelMessage("Multisampled depth", "Adds a depth pass to smooth opaque silhouettes. Shading runs once per pixel.");
+					}
+				}
 				projectSettingsChanged |= owned(QualityCategory::AntiAliasing, toggle("SMAA", options.EnableSMAA));
 				if (options.EnableSMAA)
 				{

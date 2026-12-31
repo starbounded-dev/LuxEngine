@@ -123,6 +123,7 @@ namespace Lux {
 		LUX_CORE_VERIFY(m_Specification.Height == sourceSpec.Height);
 		LUX_CORE_VERIFY(m_Specification.Mips == sourceSpec.Mips);
 		LUX_CORE_VERIFY(m_Specification.Layers == sourceSpec.Layers);
+		LUX_CORE_VERIFY(m_Specification.Samples == sourceSpec.Samples);
 
 		if (m_TransientAliasSource == source)
 			return;
@@ -275,9 +276,9 @@ namespace Lux {
 		// attachment view or descriptor set. Fail here, where the image and its size are still known.
 		LUX_CORE_VERIFY(newTexture, "Failed to create image \"{}\" ({}x{}, {} mip(s), {} layer(s), ~{} MB) - the GPU is most likely out of memory",
 			m_Specification.DebugName, textureDesc.Width, textureDesc.Height, textureDesc.MipLevels, textureDesc.ArraySize,
-			Utils::GetImageMemorySize(m_Specification.Format, m_Specification.Width, m_Specification.Height, m_Specification.Mips, m_Specification.Layers) / (1024 * 1024));
+			Utils::GetImageMemorySize(m_Specification.Format, m_Specification.Width, m_Specification.Height, m_Specification.Mips, m_Specification.Layers, m_Specification.Samples) / (1024 * 1024));
 
-		auto newAllocationSize = Utils::GetImageMemorySize(m_Specification.Format, m_Specification.Width, m_Specification.Height, m_Specification.Mips, m_Specification.Layers);
+		auto newAllocationSize = Utils::GetImageMemorySize(m_Specification.Format, m_Specification.Width, m_Specification.Height, m_Specification.Mips, m_Specification.Layers, m_Specification.Samples);
 		if (m_Specification.Dimension == TextureDimension::Texture3D)
 			newAllocationSize *= glm::max(m_Specification.Depth, 1u);
 

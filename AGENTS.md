@@ -134,3 +134,7 @@ The complete skill bodies live under `.claude/skills/`. The Codex adapters under
 provide native discovery and translation **without duplicating the workflows** — they point at the
 shared body so the two cannot drift. When adding, renaming, or removing a skill under
 `.claude/skills/`, update the matching adapter in the same change.
+
+### Visibility MSAA checks
+
+Keep the main and multisampled depth draws in sync. See .claude/docs/Rendering.md and run the guarded Debug Play test with --msaa 2 and --msaa 4 after coverage changes. Old projects default to single sampling.

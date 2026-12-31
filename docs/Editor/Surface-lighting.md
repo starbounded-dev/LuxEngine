@@ -14,3 +14,9 @@ An HDR environment map, a manually positioned sky sun, a positive **Moon Size** 
 Flatten a sphere along one axis. Move around it to check that the highlight follows the new surface. With **Metallic** at 0 and **Specular** at 0.5, the smooth surface reflects about 4% at normal incidence. The environment lookup already accounts for increasing reflection at grazing angles. Raise **Roughness** to broaden the reflection. A local reflection probe can supply objects outside the screen.
 
 See the [test results and limitations](../PHOTOREALISM_PROGRESS.md) for the numerical checks.
+
+## Visibility MSAA
+
+In **Scene Renderer → Screen-Space Effects → Visibility MSAA**, try **2×** for jagged opaque silhouettes. Use **4×** for finer coverage or **Off** to save a depth pass and memory. The project saves this setting. Older projects default to Off. Unsupported counts fall back to the next lower supported setting.
+
+The GPU samples depth at multiple positions and shades once per pixel. The resolve blends nearby colours at matching depths before optional SMAA. A wire too thin to shade a single pixel can still disappear. This mode does not independently sample transparency, cutout texture detail or specular highlights. At 1080p the additional depth data takes about 15.8 MiB at 2× or 31.6 MiB at 4× before driver overhead.

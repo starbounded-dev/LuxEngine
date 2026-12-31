@@ -3328,3 +3328,7 @@ fix it rather than working around it — a stale architecture doc is worse than 
 trusted.
 
 Keep it structural. Function-by-function detail belongs in the header.
+
+### Visibility MSAA project setting
+
+Project.SceneRenderer.Rendering.MSAASamples stores 1 (off), 2 or 4. Runtime project format 48 appends a uint32 after SkinnedMeshLODs in the renderer block. Earlier versions consume no extra bytes and use 1. RHIDevice resolves supported D32 counts without changing the saved request.
