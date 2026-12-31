@@ -231,7 +231,9 @@ namespace Lux {
 			uint32_t RefitOrdinal = 0; // vertex-buffer order among updatable BLASes
 			uint32_t RefitIndex = 0;  // slot hint, validated against the current refit batch
 			uint64_t PoseHash = 0;    // pose the BLAS currently holds
+			Ref<MeshSource> Source;   // held so that no other mesh takes its address, and with it its key
 		};
+		using BLASMap = std::unordered_map<SubmeshKey, BLASRecord, SubmeshKeyHash>;
 		struct BLASRefit
 		{
 			BLASRecord* Record;
@@ -253,7 +255,6 @@ namespace Lux {
 			nri::Buffer* Readback = nullptr;
 			std::vector<SubmeshKey> Keys;
 			std::vector<nri::AccelerationStructure*> Sources;
-			std::vector<nri::BottomLevelGeometryDesc> Geometries;
 			uint64_t IssuedAt = 0;
 		};
 		static SubmeshKey KeyOf(const InstanceInput& input) { return { input.Source.Raw(), input.Submesh, input.Variant }; }
@@ -268,9 +269,17 @@ namespace Lux {
 		bool RefitSkinned(Ref<RenderCommandBuffer> cb, const std::vector<InstanceInput>& instances);
 		bool ProcessCompaction(Ref<RenderCommandBuffer> cb); // true when a BLAS was swapped (the TLAS must be rebuilt)
 		void ReleaseGeometry();
+		static void ReleaseStructures(BLASMap& records);
+		template<typename Pending>
+		void LimitToMemory(std::vector<Pending>& pending);
 		void ReleaseTLAS();
 
-		std::unordered_map<SubmeshKey, BLASRecord, SubmeshKeyHash> m_BLASes;
+		BLASMap m_BLASes;
+		uint64_t m_VertexEnd = 0, m_IndexEnd = 0; // how far the vertex and index buffers are filled
+		bool m_WarnedMemory = false;
+		bool m_LeftOut = false; // some mesh has no BLAS for lack of memory
+		uint32_t m_Retries = 0;
+		uint64_t m_BuildFrame = 0;
 		// The last input sequence may describe geometry whose BLAS build failed.
 		std::vector<SubmeshKey> m_ObservedGeometryKeys;
 		std::vector<size_t> m_ObservedGeometryFirstInstances;
