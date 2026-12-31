@@ -15,5 +15,6 @@ A part of the graphics a player can set a tier for.
 | `Textures` | 4 | Texture filtering. |
 | `ResolutionScale` | 5 | Render resolution. |
 | `PostProcessing` | 6 | Post-processing effects. |
+| `Atmosphere` | 7 | Volumetric clouds. |
 
 [All types](index)

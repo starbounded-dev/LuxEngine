@@ -206,7 +206,7 @@ namespace Lux
 					changed = true;
 				ImGuiEx::EndPropertyGrid();
 
-				if (ImGui::CollapsingHeader("Grid", ImGuiTreeNodeFlags_DefaultOpen))
+				if (ImGuiEx::BoundedCollapsingHeader("Grid", ImGuiTreeNodeFlags_DefaultOpen))
 				{
 					changed |= ImGui::DragInt2("Cell Size##sheet_cell", &sheet->CellSize.x, 1.0f, 1, 16384);
 					changed |= ImGui::DragInt2("Spacing##sheet_spacing", &sheet->Spacing.x, 1.0f, 0, 16384);
@@ -221,7 +221,7 @@ namespace Lux
 					ImGui::SetItemTooltip("Replaces the frame rectangles with this grid. Frames keep their name, pivot and Solid flag by index.");
 				}
 
-				if (ImGui::CollapsingHeader("Frames", ImGuiTreeNodeFlags_DefaultOpen))
+				if (ImGuiEx::BoundedCollapsingHeader("Frames", ImGuiTreeNodeFlags_DefaultOpen))
 				{
 					ImGui::Text("%d frames", frameCount);
 					if (ImGui::BeginChild("##sheet_frame_list", ImVec2(0.0f, ImGui::GetTextLineHeightWithSpacing() * 7.0f), ImGuiChildFlags_Borders))
@@ -252,7 +252,7 @@ namespace Lux
 					}
 				}
 
-				if (ImGui::CollapsingHeader("Clips", ImGuiTreeNodeFlags_DefaultOpen))
+				if (ImGuiEx::BoundedCollapsingHeader("Clips", ImGuiTreeNodeFlags_DefaultOpen))
 				{
 					if (ImGui::Button("Add Clip##sheet_add_clip") && sheet->Clips.size() < SpriteSheet::MaxClips)
 					{

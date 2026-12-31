@@ -59,6 +59,7 @@
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtx/component_wise.hpp>
 #include <glm/gtx/rotate_vector.hpp>
 
 #include <algorithm>
@@ -567,6 +568,14 @@ namespace Lux {
 	{
 		if (!entity)
 			return;
+
+		// The sky clouds stay with the scene: deleting their parent only unparents them.
+		if (entity.HasComponent<CloudLayerComponent>())
+		{
+			if (!first)
+				UnparentEntity(entity);
+			return;
+		}
 
 		if (!excludeChildren && entity.HasComponent<RelationshipComponent>())
 		{
@@ -1323,6 +1332,7 @@ namespace Lux {
 		{
 			UpdateSpriteAnimators(scaledTs);
 			UpdateParticles(scaledTs, false);
+			m_WaterClock += static_cast<float>(scaledTs);
 		}
 		AudioScriptBindings::Update(m_IsPaused);
 		ScriptGlue::UpdateInput();
@@ -1530,7 +1540,15 @@ namespace Lux {
 				const std::span<const Particles::Collider> all = *m_ParticleColliders;
 				colliders = component.Settings.Mode == Particles::RenderMode::Sprite2D ? all.subspan(m_ParticleColliders3D) : all.first(m_ParticleColliders3D);
 			}
-			Particles::Step(*state, component.Settings, GetWorldSpaceTransformMatrix(entity), static_cast<float>(ts), gpu, colliders);
+			glm::mat4 transform = GetWorldSpaceTransformMatrix(entity);
+			if (component.FollowCamera)
+			{
+				if (m_EditorViewPosition && !m_IsRunning)
+					transform[3] += glm::vec4(*m_EditorViewPosition, 0.0f);
+				else if (const Entity camera = GetPrimaryCameraEntity())
+					transform[3] += glm::vec4(glm::vec3(GetWorldSpaceTransformMatrix(camera)[3]), 0.0f);
+			}
+			Particles::Step(*state, component.Settings, transform, static_cast<float>(ts), gpu, colliders);
 		}
 
 		// A system that lost its component or its entity leaves nothing behind.
@@ -1689,6 +1707,7 @@ namespace Lux {
 		{
 			UpdateSpriteAnimators(ts);
 			UpdateParticles(ts, false);
+			m_WaterClock += static_cast<float>(ts);
 		}
 		if (!m_IsPaused || m_StepFrames-- > 0)
 		{
@@ -1705,6 +1724,7 @@ namespace Lux {
 	void Scene::OnUpdateEditor(Timestep ts, EditorCamera& camera)
 	{
 		AdvanceAnimators(m_Registry, ts, false, false);
+		m_EditorViewPosition = camera.GetPosition();
 		UpdateParticles(ts, true);
 		// Render 2D
 		RenderScene(camera);
@@ -1812,11 +1832,12 @@ namespace Lux {
 			NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 			RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 			MeshComponent, MeshTagComponent, PrefabComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent,
+			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, LightningComponent, VolumetricCloudComponent,
 			AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent,
 			FolderComponent>;
 
-		if (!entity)
+		// A scene has one set of sky clouds.
+		if (!entity || entity.HasComponent<CloudLayerComponent>())
 			return {};
 
 		std::unordered_map<UUID, UUID> entityMap;
@@ -1902,7 +1923,7 @@ namespace Lux {
 		NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 		RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 		MeshComponent, MeshTagComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent,
+		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, LightningComponent, VolumetricCloudComponent,
 		AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent, FolderComponent>;
 
 	Entity Scene::ClonePrefabEntity(Entity source, UUID uuid)
@@ -2098,7 +2119,7 @@ namespace Lux {
 			NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 			RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 			MeshComponent, MeshTagComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent,
+			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, LightningComponent, VolumetricCloudComponent,
 			AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent, FolderComponent>;
 
 		ReconcileComponents(PrefabSyncComponents{}, destination, source);
@@ -3033,6 +3054,7 @@ namespace Lux {
 			steps = m_PhysicsScene2D->AdvanceFixedClock(ts);
 		}
 
+		const WaterBodies water = steps && m_PhysicsScene ? GatherWater() : WaterBodies{};
 		for (; steps > 0; steps--)
 		{
 			if (runScripts)
@@ -3044,7 +3066,10 @@ namespace Lux {
 				m_DrawingFixedStep = false;
 			}
 			if (m_PhysicsScene)
+			{
+				ApplyWaterForces(water, fixedTimestep);
 				m_PhysicsScene->SimulateStep(fixedTimestep);
+			}
 			if (m_PhysicsScene2D)
 				m_PhysicsScene2D->SimulateStep(fixedTimestep);
 		}
@@ -3264,6 +3289,17 @@ namespace Lux {
 	{
 		LightEnvironment lightEnv;
 
+		auto skyLights = m_Registry.view<const SkyLightComponent>();
+		for (auto entity : skyLights)
+		{
+			const auto& skyLight = skyLights.get<const SkyLightComponent>(entity);
+			if (!skyLight.Enabled || IsInactive(entity))
+				continue;
+			lightEnv.Stars = skyLight.Stars;
+			lightEnv.MoonSize = skyLight.MoonSize;
+			break;
+		}
+
 		// Collect directional lights
 		{
 			auto view = m_Registry.view<const TransformComponent, const DirectionalLightComponent>();
@@ -3318,6 +3354,40 @@ namespace Lux {
 					| (pointLight.SoftShadows ? PointLightShadowSoft : 0u);
 
 				lightEnv.PointLights.push_back(pl);
+			}
+		}
+
+		// Lightning: each interval holds one strike at a moment picked from the entity and the interval's number.
+		{
+			const float time = Application::Get().GetTime();
+			auto view = m_Registry.view<const TransformComponent, const LightningComponent>();
+			for (auto entity : view)
+			{
+				const auto& lightning = view.get<const LightningComponent>(entity);
+				if (!lightning.Enabled || lightning.Intensity <= 0.0f || IsInactive(entity))
+					continue;
+				const float interval = std::max(lightning.Interval, 0.1f);
+				const float duration = glm::clamp(lightning.Duration, 0.05f, interval);
+				const uint32_t cycle = static_cast<uint32_t>(time / interval);
+				const uint32_t mixed = (cycle * 2654435761u) ^ (static_cast<uint32_t>(entity) * 40503u);
+				const float random = static_cast<float>((mixed >> 8) & 0xffffu) / 65535.0f;
+				const float age = time - (static_cast<float>(cycle) * interval + random * (interval - duration));
+				if (age < 0.0f || age > duration)
+					continue;
+
+				PointLight pl;
+				pl.Position = glm::vec3(GetWorldSpaceTransformMatrix(Entity{ entity, const_cast<Scene*>(this) })[3]);
+				pl.Radiance = lightning.Colour;
+				pl.Intensity = lightning.Intensity * std::exp(-3.0f * age / duration) * (0.35f + 0.65f * std::abs(std::sin(age * 55.0f + random * 6.3f)));
+				pl.Radius = lightning.Radius;
+				pl.LightSize = 1.0f;
+				pl.ShadowFlags = 0u;
+				lightEnv.PointLights.push_back(pl);
+				if (lightning.BoltLength > 0.0f) // one bolt at a time: the last strike found
+				{
+					lightEnv.Bolt = { pl.Position, lightning.BoltLength };
+					lightEnv.BoltColour = { pl.Radiance * (40.0f * pl.Intensity / lightning.Intensity), static_cast<float>(mixed & 0xffu) };
+				}
 			}
 		}
 
@@ -3855,6 +3925,179 @@ namespace Lux {
 		}
 	}
 
+	WaterBodies Scene::GatherWater() const
+	{
+		WaterBodies water;
+		for (auto handle : m_Registry.view<const TransformComponent, const WaterComponent>())
+		{
+			const auto& component = m_Registry.get<WaterComponent>(handle);
+			if (!component.Enabled || IsInactive(handle) || water.Bodies.size() == MaxWaterBodies)
+				continue;
+			Entity entity{ handle, const_cast<Scene*>(this) };
+
+			const float index = static_cast<float>(water.Bodies.size());
+			GPUWaterBody body;
+			body.Colour = { glm::clamp(component.Colour, 0.0f, 1.0f), std::max(component.Clarity, 0.01f) };
+			body.Waves = { std::max(component.WaveHeight, 0.0f), std::max(component.WaveLength, 0.1f), component.WaveSpeed, glm::radians(component.WindDirection) };
+			body.Surface = { glm::clamp(component.Roughness, 0.0f, 1.0f), std::max(component.ShoreFoam, 0.0f), glm::clamp(component.CrestFoam, 0.0f, 1.0f), std::max(component.Caustics, 0.0f) };
+
+			const size_t before = water.Patches.size();
+			if (component.Shape == WaterShape::River)
+			{
+				const float halfWidth = std::max(component.RiverWidth * 0.5f, 0.05f);
+				float distance = 0.0f;
+				std::optional<glm::vec3> previous;
+				for (const UUID child : entity.Children())
+				{
+					const Entity point = TryGetEntityWithUUID(child);
+					if (!point)
+						continue;
+					const glm::vec3 position = glm::vec3(GetWorldSpaceTransformMatrix(point)[3]);
+					if (previous && water.Patches.size() < MaxWaterPatches)
+					{
+						const glm::vec3 delta = position - *previous;
+						const float length = glm::length(glm::vec2(delta.x, delta.z));
+						if (length > 0.01f)
+						{
+							GPUWaterPatch patch;
+							patch.Center = { (*previous + position) * 0.5f, index };
+							// The overlap closes the wedge a bend would leave open.
+							patch.Axis = { delta.x / length, delta.z / length, length * 0.5f + halfWidth * 0.3f, halfWidth };
+							float slope = delta.y / length;
+							// A river patch is told from a lake by a nonzero rise, so a level one rises imperceptibly.
+							if (slope == 0.0f)
+								slope = 1e-6f;
+							patch.Shape = { slope, component.FlowSpeed, 0.0f, distance + length * 0.5f };
+							water.Patches.push_back(patch);
+							distance += length;
+						}
+					}
+					previous = position;
+				}
+			}
+			else if (water.Patches.size() < MaxWaterPatches)
+			{
+				const glm::mat4 world = GetWorldSpaceTransformMatrix(entity);
+				const glm::vec2 scale{ glm::length(glm::vec3(world[0])), glm::length(glm::vec3(world[2])) };
+				const glm::vec2 half = glm::max(component.Size * scale * 0.5f, glm::vec2(0.01f));
+				glm::vec2 axis{ world[0].x, world[0].z };
+				axis = glm::length(axis) > 1e-4f ? glm::normalize(axis) : glm::vec2(1.0f, 0.0f);
+				GPUWaterPatch patch;
+				patch.Center = { glm::vec3(world[3]), index };
+				patch.Axis = { axis, half };
+				patch.Shape.z = component.Shape == WaterShape::Ellipse ? 1.0f : 0.0f;
+				water.Patches.push_back(patch);
+			}
+			if (water.Patches.size() != before)
+			{
+				water.Bodies.push_back(body);
+				water.Physics.push_back({ component.Density, component.Drag, component.Buoyancy });
+			}
+		}
+		const float now = GetWaterTime();
+		for (const glm::vec4& ripple : m_WaterRipples)
+			if (now >= ripple.z && now - ripple.z <= 4.0f)
+				water.Ripples.push_back(ripple);
+		return water;
+	}
+
+	void Scene::ApplyWaterForces(const WaterBodies& water, float fixedTimestep)
+	{
+		if (std::none_of(water.Physics.begin(), water.Physics.end(), [](const WaterPhysics& body) { return body.Buoyancy; }))
+			return;
+
+		const float time = GetWaterTime();
+		for (auto handle : m_Registry.view<const RigidBodyComponent>())
+		{
+			Entity entity{ handle, this };
+			Ref<PhysicsBody> body = m_PhysicsScene->GetBody(entity);
+			if (!body || !body->IsDynamic())
+				continue;
+
+			// The body as a box: from its collider, else its scale.
+			const glm::mat4 world = GetWorldSpaceTransformMatrix(entity);
+			const glm::vec3 scale{ glm::length(glm::vec3(world[0])), glm::length(glm::vec3(world[1])), glm::length(glm::vec3(world[2])) };
+			glm::vec3 half = scale * 0.5f, offset{ 0.0f };
+			float fill = 1.0f;
+			if (const auto* box = m_Registry.try_get<BoxColliderComponent>(handle))
+				half = box->HalfSize * scale, offset = box->Offset;
+			else if (const auto* sphere = m_Registry.try_get<SphereColliderComponent>(handle))
+				half = glm::vec3(sphere->Radius * glm::compMax(scale)), offset = sphere->Offset, fill = 0.52f;
+			else if (const auto* capsule = m_Registry.try_get<CapsuleColliderComponent>(handle))
+				half = glm::vec3(capsule->Radius, capsule->HalfHeight + capsule->Radius, capsule->Radius) * scale, offset = capsule->Offset, fill = 0.65f;
+
+			const glm::quat rotation = body->GetRotation();
+			const glm::vec3 centre = body->GetTranslation() + rotation * (offset * scale);
+			const glm::mat3 axes = glm::mat3_cast(rotation);
+			const float volume = 8.0f * half.x * half.y * half.z * fill;
+			const float mass = body->GetMass();
+			const glm::vec3 velocity = body->GetLinearVelocity(), spin = body->GetAngularVelocity();
+
+			float submerged = 0.0f;
+			const WaterPhysics* in = nullptr;
+			std::optional<WaterSample> surface;
+			for (int corner = 0; corner < 8; corner++)
+			{
+				const glm::vec3 local = half * 0.5f * glm::vec3(corner & 1 ? 1.0f : -1.0f, corner & 2 ? 1.0f : -1.0f, corner & 4 ? 1.0f : -1.0f);
+				const glm::vec3 point = centre + axes * local;
+				const auto sample = SampleWater(water, { point.x, point.z }, time);
+				if (!sample || !water.Physics[sample->Body].Buoyancy)
+					continue;
+				// Each corner stands for an eighth of the box, as tall as half of it.
+				const float height = std::max(std::abs(axes[0].y) * half.x + std::abs(axes[1].y) * half.y + std::abs(axes[2].y) * half.z, 0.01f);
+				const float wet = glm::clamp((sample->Height - point.y) / height + 0.5f, 0.0f, 1.0f);
+				if (wet <= 0.0f)
+					continue;
+				in = &water.Physics[sample->Body];
+				surface = sample;
+				submerged += wet / 8.0f;
+
+				// Never more than four times its weight, so a light, large body cannot be shot out of the water.
+				const float lift = std::min(in->Density * 9.81f * volume, mass * 9.81f * 4.0f) * wet / 8.0f;
+				const glm::vec3 pointVelocity = velocity + glm::cross(spin, point - body->GetTranslation());
+				const float drag = std::min(in->Drag * 2.0f, 0.5f / fixedTimestep) * mass * wet / 8.0f;
+				body->AddForce(glm::vec3(0.0f, lift, 0.0f) - (pointVelocity - sample->Flow) * drag, point, EForceMode::Force);
+			}
+			if (!in)
+			{
+				m_WaterRippleTimes.erase(entity.GetUUID());
+				continue;
+			}
+			body->AddTorque(-spin * std::min(in->Drag, 0.5f / fixedTimestep) * mass * glm::dot(half, half) * 0.3f * submerged);
+
+			// A ring when it hits the water, then while it moves through the surface.
+			const float speed = glm::length(velocity - surface->Flow);
+			const auto last = m_WaterRippleTimes.find(entity.GetUUID());
+			if (submerged < 0.98f && speed > 0.25f && (last == m_WaterRippleTimes.end() || time - last->second > 0.35f))
+			{
+				if (m_WaterRipples.size() >= MaxWaterRipples)
+					m_WaterRipples.erase(m_WaterRipples.begin());
+				m_WaterRipples.push_back({ centre.x, centre.z, time, std::min(speed * glm::compMax(half) * (last == m_WaterRippleTimes.end() ? 2.0f : 1.0f), 4.0f) });
+				m_WaterRippleTimes[entity.GetUUID()] = time;
+			}
+		}
+	}
+
+	float Scene::GetWaterTime() const
+	{
+		// Waves move in the editor too; while playing they follow the game clock, so pausing freezes them.
+		return m_IsRunning || m_PhysicsScene ? m_WaterClock : Application::Get().GetTime();
+	}
+
+	static GPUFogVolume MakeFogVolume(const glm::mat4& world, const FogVolumeComponent& volume)
+	{
+		GPUFogVolume data;
+		data.WorldToVolume = glm::inverse(world * glm::scale(glm::mat4(1.0f), glm::max(volume.Size, glm::vec3(0.01f))));
+		const float density = std::max(volume.Density, 0.0f);
+		data.Scattering = { glm::clamp(volume.Albedo, 0.0f, 1.0f) * density, density };
+		data.Medium = { glm::clamp(volume.Anisotropy, -0.95f, 0.95f), std::max(volume.EmissiveIntensity, 0.0f),
+			std::max(volume.AmbientIntensity, 0.0f), 0.0f };
+		data.Shape = { static_cast<float>(volume.Shape), static_cast<float>(volume.Blend), glm::clamp(volume.Softness, 0.001f, 1.0f),
+			glm::clamp(volume.NoiseStrength, 0.0f, 1.0f) };
+		data.Wind = { volume.Wind, std::max(volume.NoiseScale, 0.05f) };
+		return data;
+	}
+
 	void Scene::SyncProbesAndDecals(::Lux::RenderScene& renderScene) const
 	{
 		std::vector<SceneReflectionProbe> probes;
@@ -3882,6 +4125,34 @@ namespace Lux {
 			decals.push_back(MakeDecal(world, decal.Size, decal.Opacity, decal.NormalStrength, decal.AffectSurface, decal.AngleLimit, decal.SortOrder, decal.Material));
 		}
 		renderScene.SetDecals(std::move(decals));
+
+		std::vector<GPUFogVolume> volumes;
+		for (auto entity : m_Registry.view<const TransformComponent, const FogVolumeComponent>())
+		{
+			const auto& volume = m_Registry.get<FogVolumeComponent>(entity);
+			if (!volume.Enabled || IsInactive(entity))
+				continue;
+			const glm::mat4 world = GetWorldSpaceTransformMatrix(Entity{ entity, const_cast<Scene*>(this) });
+			volumes.push_back(MakeFogVolume(world, volume));
+		}
+		// Additive volumes first, so that an alpha one can carve an interior out of them.
+		std::stable_partition(volumes.begin(), volumes.end(), [](const GPUFogVolume& v) { return v.Shape.y == 0.0f; });
+		renderScene.SetFogVolumes(std::move(volumes));
+
+		renderScene.SetWater(GatherWater(), GetWaterTime());
+
+		SceneFogTerrain fogTerrain;
+		for (auto entity : m_Registry.view<const TransformComponent, const TerrainComponent>())
+		{
+			const AssetHandle handle = m_Registry.get<TerrainComponent>(entity).Terrain;
+			if (!handle || IsInactive(entity) || AssetManager::GetAssetType(handle) != AssetType::Terrain)
+				continue;
+			fogTerrain.Asset = AssetManager::GetAsset<Terrain>(handle);
+			fogTerrain.World = GetWorldSpaceTransformMatrix(Entity{ entity, const_cast<Scene*>(this) });
+			if (fogTerrain.Asset)
+				break;
+		}
+		renderScene.SetFogTerrain(std::move(fogTerrain));
 	}
 
 	void Scene::RenderProbeView(Ref<SceneRenderer> renderer, const SceneRendererCamera& camera)
@@ -3914,6 +4185,51 @@ namespace Lux {
 		SubmitRenderPacket(renderer, packet);
 	}
 
+	void Scene::EnsureCloudLayer()
+	{
+		if (m_Registry.view<CloudLayerComponent>().empty())
+			CreateEntity("Environment Clouds").AddComponent<CloudLayerComponent>();
+	}
+
+	void Scene::CaptureClouds(FrameRenderPacket& packet)
+	{
+		for (auto entity : m_Registry.view<const CloudLayerComponent>())
+		{
+			if (!IsInactive(entity))
+				packet.CloudLayer = m_Registry.get<CloudLayerComponent>(entity);
+			break;
+		}
+
+		for (auto entity : m_Registry.view<const TransformComponent, const VolumetricCloudComponent>())
+		{
+			const auto& component = m_Registry.get<VolumetricCloudComponent>(entity);
+			if (!component.Enabled || IsInactive(entity))
+				continue;
+			if (packet.Clouds.size() == MaxClouds)
+				break;
+
+			CloudShapeCache& cache = m_CloudShapes[entity];
+			if (!cache.Ellipsoids || cache.Params != component.Shape)
+				cache = { component.Shape, std::make_shared<const std::vector<CloudEllipsoid>>(GenerateCloudShape(component.Shape)) };
+
+			const Entity wrapped{ entity, this };
+			SceneRendererCloud cloud;
+			cloud.Transform = GetWorldSpaceTransformMatrix(wrapped);
+			cloud.Extents = glm::max(component.Shape.Extents, glm::vec3(0.1f));
+			cloud.Ellipsoids = cache.Ellipsoids;
+			cloud.Softness = component.Softness;
+			cloud.Fluid = component.Fluid;
+			cloud.Seed = component.Shape.Seed;
+			cloud.Erosion = component.Erosion;
+			cloud.NoiseScale = component.NoiseScale;
+			cloud.Wind = component.Wind;
+			cloud.Material = component.Material;
+			cloud.ShadowDensityScale = component.ShadowDensityScale;
+			cloud.EntityID = static_cast<uint64_t>(m_Registry.get<IDComponent>(entity).ID);
+			packet.Clouds.push_back(std::move(cloud));
+		}
+	}
+
 	void Scene::BuildRenderPacketEditor(FrameRenderPacket& packet, const EditorCamera& camera,
 		Ref<SceneRenderer> renderer, const std::function<bool(Entity)>& isSelected)
 	{
@@ -3939,6 +4255,7 @@ namespace Lux {
 		packet.Meshes = SyncRenderScene(isSelected);
 		packet.MeshSyncMs = meshSyncTimer.ElapsedMillis();
 		CaptureDraw2D(packet);
+		CaptureClouds(packet);
 		CaptureParticles(packet);
 		CaptureColliderDebug(packet, renderer, isSelected);
 		CaptureAudioZones(packet, isSelected);
@@ -4534,6 +4851,8 @@ namespace Lux {
 				renderer->SubmitPhysicsStaticDebugMesh(collider.Mesh, collider.Source, collider.Transform, collider.SimpleCollider, collider.DebugCategory);
 		}
 
+		renderer->SetClouds(packet.Clouds);
+		renderer->SetCloudLayer(packet.CloudLayer);
 		renderer->SetParticleColliders(packet.ParticleColliders);
 		for (const SceneRendererParticleBatch& batch : packet.ParticleBatches)
 			renderer->SubmitParticles(batch);
@@ -4709,6 +5028,7 @@ namespace Lux {
 		packet.Meshes = SyncRenderSceneMirror(m_RuntimeRenderScene, nullptr);
 		packet.MeshSyncMs = meshSyncTimer.ElapsedMillis();
 		CaptureDraw2D(packet);
+		CaptureClouds(packet);
 		CaptureParticles(packet);
 		{
 			const glm::vec2 screen{ (float)m_ViewportWidth, (float)m_ViewportHeight };
@@ -4917,6 +5237,7 @@ namespace Lux {
 
 	void Scene::OnRenderEditor(Ref<SceneRenderer> renderer, const EditorCamera& camera, const std::function<bool(Entity)>& isSelected)
 	{
+		m_EditorViewPosition = camera.GetPosition(); // Simulate: rain follows the editor camera
 		AdvanceAnimators(m_Registry, 0.0f, false, true, true);
 		Render3D(camera, renderer, isSelected);
 	}
@@ -5507,6 +5828,31 @@ namespace Lux {
 
 	template<>
 	void Scene::OnComponentAdded<ReflectionProbeComponent>(Entity entity, ReflectionProbeComponent& component)
+	{
+	}
+
+	template<>
+	void Scene::OnComponentAdded<CloudLayerComponent>(Entity entity, CloudLayerComponent& component)
+	{
+	}
+
+	template<>
+	void Scene::OnComponentAdded<VolumetricCloudComponent>(Entity entity, VolumetricCloudComponent& component)
+	{
+	}
+
+	template<>
+	void Scene::OnComponentAdded<WaterComponent>(Entity entity, WaterComponent& component)
+	{
+	}
+
+	template<>
+	void Scene::OnComponentAdded<FogVolumeComponent>(Entity entity, FogVolumeComponent& component)
+	{
+	}
+
+	template<>
+	void Scene::OnComponentAdded<LightningComponent>(Entity entity, LightningComponent& component)
 	{
 	}
 

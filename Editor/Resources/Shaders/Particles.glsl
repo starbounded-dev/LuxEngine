@@ -166,6 +166,7 @@ void main()
 #include <Buffers.glslh>
 #include <Samplers.glslh>
 #include <GlassMask.glslh>
+#include <VolumetricFogSample.glslh>
 
 layout(location = 0) in vec2 v_TexCoord;
 layout(location = 1) in vec2 v_Local;
@@ -214,6 +215,13 @@ void main()
 			color.a = 0.0;
 		else if (u_Batch.Params.w < 0.5)
 			color.rgb *= color.a;
+	}
+	if (soft >= 0.0) // the 2D overlay has no depth in the fog
+	{
+		const vec4 fog = VolumetricFogAt(gl_FragCoord, v_ViewDepth);
+		color.rgb *= fog.a;
+		if (u_Batch.Params.z <= 0.5) // additive light only dims: the fog's own light is already behind it
+			color.rgb += fog.rgb * (u_Batch.Params.w > 0.5 ? color.a : 1.0);
 	}
 	o_Color = color;
 }

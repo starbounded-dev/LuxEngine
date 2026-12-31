@@ -1,0 +1,73 @@
+#ifndef LUX_VOLUMETRIC_FOG_MEDIUM_GLSLH
+#define LUX_VOLUMETRIC_FOG_MEDIUM_GLSLH
+
+#include <LuxNoise.glslh>
+
+// The scene-wide fog away from placed volumes: height fog, the fog map and rain fog, and the sun's way through
+// terrain and clouds. Include after Buffers.glslh, Samplers.glslh and VolumetricFog.glslh.
+
+layout(set = 1, binding = 320) uniform texture2D u_FogTerrain; // world height of the terrain
+layout(set = 1, binding = 321) uniform texture2D u_FogSunMap;  // terrain shadow height, occluder distance, cloud sun transmittance, cloud cover
+
+// Integer hashed: a float hash rounded differently on the two sides of a lattice line, a seam in the mist.
+float FogHash2(vec2 cell)
+{
+	return LuxHashCell(ivec3(ivec2(cell), 0)).x;
+}
+
+float FogNoise2(vec2 p)
+{
+	const vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(FogHash2(i), FogHash2(i + vec2(1, 0)), f.x), mix(FogHash2(i + vec2(0, 1)), FogHash2(i + vec2(1, 1)), f.x), f.y);
+}
+
+vec2 FogSunMapUV(vec2 xz)
+{
+	return (xz - u_Fog.SunMap.xy) * u_Fog.SunMap.z + 0.5;
+}
+
+// Extinction added by the fog map (patches of ground fog) and by rain under clouds.
+float FogMapDensity(vec3 world)
+{
+	float density = 0.0;
+	if (u_Fog.Map.x > 0.0)
+	{
+		float start = u_Fog.Map.y;
+		const vec2 terrainUV = (world.xz - u_Fog.Terrain.xy) * u_Fog.Terrain.z;
+		// Following the terrain, the map's height is measured from the ground: mist fills the valleys.
+		if (u_Fog.Terrain.w != 0.0 && all(greaterThanEqual(terrainUV, vec2(0.0))) && all(lessThanEqual(terrainUV, vec2(1.0))))
+			start += textureLod(sampler2D(u_FogTerrain, r_LinearSampler), terrainUV, 0.0).r;
+		const vec2 p = (world.xz - u_Fog.Noise.xz * u_RendererData.Time) / u_Fog.Map.w;
+		const float n = (FogNoise2(p) * 2.0 + FogNoise2(p * 2.7 + 11.3)) / 3.0;
+		const float patches = smoothstep(1.0 - u_Fog.Map2.x - 0.15, 1.0 - u_Fog.Map2.x + 0.15, n);
+		density += u_Fog.Map.x * patches * exp(-max(world.y - start, 0.0) / u_Fog.Map.z);
+	}
+	if (u_Fog.Map2.y > 0.0)
+	{
+		const float cover = textureLod(sampler2D(u_FogSunMap, r_LinearSampler), FogSunMapUV(world.xz), 0.0).a;
+		density += u_Fog.Map2.y * cover * (1.0 - smoothstep(u_Fog.Map2.z * 0.7, u_Fog.Map2.z, world.y));
+	}
+	return density;
+}
+
+// How much sunlight terrain and clouds let reach a point.
+float FogSunMapVisibility(vec3 world)
+{
+	if (u_Fog.SunMap.z <= 0.0)
+		return 1.0;
+	const vec2 uv = FogSunMapUV(world.xz);
+	if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))))
+		return 1.0;
+	const vec4 here = textureLod(sampler2D(u_FogSunMap, r_LinearSampler), uv, 0.0);
+	// The farther the occluder, the softer its edge.
+	const float soft = max(here.g * 0.03, 1.0);
+	float visibility = smoothstep(here.r - soft, here.r + soft, world.y);
+	// The cloud shadow was taken at the reference height: follow the sun's ray down or up to it.
+	const vec3 sun = u_Scene.DirectionalLights.Direction;
+	const vec2 ground = world.xz - sun.xz * (world.y - u_Fog.SunMap.w) / max(sun.y, 0.05);
+	return visibility * textureLod(sampler2D(u_FogSunMap, r_LinearSampler), FogSunMapUV(ground), 0.0).b;
+}
+
+#endif

@@ -26,6 +26,16 @@ namespace Lux {
 		None = 2   // No tonemap (clamp); useful for debugging
 	};
 
+	// Quality of water bodies (WaterComponent holds what each one looks like).
+	struct WaterSettings
+	{
+		bool Enabled = true;
+		int MarchSteps = 24;      // along the ray through a body's waves
+		int ReflectionSteps = 32; // screen-space reflection
+		bool RayTracedReflections = true; // used while ray-traced reflections are on
+		bool LightShafts = true;  // underwater
+	};
+
 	struct HeightFogSettings
 	{
 		bool Enabled = false;
@@ -35,6 +45,44 @@ namespace Lux {
 		float StartDistance = 0.0f;
 		float MaxDistance = 100.0f;
 		glm::vec3 Colour{ 0.6f, 0.7f, 0.8f }; // linear scene radiance
+	};
+
+	// Near-camera froxel fog lit by the sun, sky and local lights, with a closed-form continuation behind it.
+	// Replaces HeightFog while enabled.
+	struct VolumetricFogSettings
+	{
+		bool Enabled = false;
+		float Density = 0.02f; // extinction per metre at the reference height
+		float ReferenceHeight = 0.0f;
+		float HeightFalloff = 0.05f; // zero is a homogeneous fog
+		float StartDistance = 0.0f;
+		float Distance = 160.0f; // metres of view depth covered by the froxels
+		float FarDistance = 4000.0f; // where the closed-form fog behind them ends, also for the sky
+		glm::vec3 Albedo{ 0.9f, 0.92f, 0.95f };
+		float Anisotropy = 0.6f;
+		float SecondOctave = 0.35f; // weight of the softer phase lobe that stands in for multiple scattering
+		float BackScatter = 0.15f;
+		float SunIntensity = 1.0f;
+		float AmbientIntensity = 1.0f;
+		glm::vec3 Emissive{ 0.0f };
+		bool SunShadows = true;
+		bool LocalLights = true;
+		float WaterDroplets = 0.0f; // rainbow strength in the scene fog
+		float MapDensity = 0.0f; // patches of ground fog; 0 = no fog map
+		float MapHeight = 0.0f;  // top of the thick part, above the terrain when following it
+		float MapFalloff = 8.0f; // metres over which it thins out above that
+		float MapScale = 120.0f; // metres per patch
+		float MapCoverage = 0.5f;
+		bool MapFollowsTerrain = true;
+		float RainDensity = 0.0f; // fog under clouds
+		float RainHeight = 600.0f; // where it meets them
+		bool TerrainShadows = true;
+		bool SkyOcclusion = true; // hills hide part of the sky light from the ground and the fog
+		float AerialPerspective = 0.0f; // distant geometry fades into the sky; 1 = real distances, 0 = off
+		float NoiseStrength = 0.0f;
+		float NoiseScale = 8.0f; // metres per noise cell
+		glm::vec3 Wind{ 1.0f, 0.0f, 0.0f }; // metres per second the noise drifts
+		float Smoothing = 0.9f; // share of last frame kept in the material and sun shadow volumes
 	};
 
 	// Scene-wide post-processing. Authored once per scene rather than per placed volume:
@@ -93,6 +141,8 @@ namespace Lux {
 		glm::vec3 GradeGamma = { 1.0f, 1.0f, 1.0f }; // midtones (power)
 		glm::vec3 Gain = { 1.0f, 1.0f, 1.0f };       // highlights (multiplicative)
 		HeightFogSettings HeightFog;
+		VolumetricFogSettings VolumetricFog;
+		WaterSettings Water;
 	};
 
 } // namespace Lux

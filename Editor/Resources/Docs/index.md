@@ -30,6 +30,7 @@ Welcome. This manual ships with the editor, so it works offline and always match
 - [Project Versions and Upgrades](editor/project-versions) — what happens when you open a project made by another Lux.
 - [Localization](editor/localization) — the game's text in several languages.
 - [Exporting a Game](editor/export) — building a standalone player, and its settings.
+- [Tool Shelf](editor/tool-shelf) — select, move, sculpt and paint from the Scene View, with a key for each tool.
 - [Keyboard Shortcuts](editor/shortcuts)
 
 ## Components
@@ -43,6 +44,9 @@ Welcome. This manual ships with the editor, so it works offline and always match
 - [Camera](components/camera)
 - [Lights](components/lights)
 - [Reflection Probes and Decals](components/probes-and-decals)
+- [Volumetric Clouds](components/volumetric-clouds)
+- [Water](components/water)
+- [Environment Panel](components/environment) — one-click weather and sky, and brushes for grass, meshes, rivers and mist.
 - [Physics](components/physics)
 - [Physics Layers](components/physics-layers)
 - [Audio](components/audio)

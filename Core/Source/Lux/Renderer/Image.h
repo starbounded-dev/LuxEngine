@@ -51,6 +51,7 @@ namespace Lux {
 		DEPTH24STENCIL8,
 		// Append formats to preserve the values stored in existing asset packs.
 		RGBA16UN,
+		RED16F,
 
 		// Defaults
 		// D24S8 is optional in the Vulkan spec and unsupported on Mesa RADV/ANV (AMD/Intel), which
@@ -312,6 +313,7 @@ namespace Lux {
 			case ImageFormat::RED16UI: return 2;
 			case ImageFormat::RED32UI: return 4;
 			case ImageFormat::RG32UI: return 8;
+			case ImageFormat::RED16F:  return 2;
 			case ImageFormat::RED32F:  return 4;
 			case ImageFormat::RG8:     return 2;
 			case ImageFormat::RG16F:   return 2 * 2;
@@ -442,6 +444,7 @@ namespace Lux {
 			case ImageFormat::RED16UI: return "RED16UI";
 			case ImageFormat::RED32UI: return "RED32UI";
 			case ImageFormat::RG32UI: return "RG32UI";
+			case ImageFormat::RED16F: return "RED16F";
 			case ImageFormat::RED32F: return "RED32F";
 			case ImageFormat::RG8: return "RG8";
 			case ImageFormat::RG16F: return "RG16F";

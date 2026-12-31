@@ -135,6 +135,71 @@ float LuxNoiseFractal(vec3 p, float detail, float roughness, float lacunarity, i
 	return 0.5 + 0.5 * sum / max(total, 1e-5);
 }
 
+// Gradient noise that repeats every `period` lattice cells on each axis, for baking tiling volumes.
+float LuxPeriodicGradientNoise(vec3 p, int period)
+{
+	const ivec3 i = ivec3(floor(p));
+	const vec3 f = fract(p);
+	const vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+	float corner[8];
+	for (int c = 0; c < 8; c++)
+	{
+		const ivec3 offset = ivec3(c & 1, (c >> 1) & 1, (c >> 2) & 1);
+		const ivec3 cell = (((i + offset) % period) + period) % period;
+		corner[c] = LuxGradientCorner(cell, f - vec3(offset));
+	}
+	const vec4 x = mix(vec4(corner[0], corner[2], corner[4], corner[6]), vec4(corner[1], corner[3], corner[5], corner[7]), u.x);
+	const vec2 y = mix(x.xz, x.yw, u.y);
+	return mix(y.x, y.y, u.z) * 1.15;
+}
+
+// Tiling fBm over uvw in [0, 1), mean about 0.5. The period doubles with each octave.
+float LuxPeriodicFbm(vec3 uvw, int basePeriod, int octaves)
+{
+	float sum = 0.0;
+	float total = 0.0;
+	float amplitude = 1.0;
+	int period = basePeriod;
+	for (int i = 0; i < octaves; i++)
+	{
+		sum += LuxPeriodicGradientNoise(uvw * float(period), period) * amplitude;
+		total += amplitude;
+		amplitude *= 0.5;
+		period *= 2;
+	}
+	return clamp(0.5 + sum / total, 0.0, 1.0);
+}
+
+// Tiling Worley fBm: high near feature points, so it billows. period as for LuxPeriodicFbm.
+float LuxPeriodicWorleyFbm(vec3 uvw, int basePeriod, int octaves)
+{
+	float sum = 0.0;
+	float total = 0.0;
+	float amplitude = 1.0;
+	int period = basePeriod;
+	for (int octave = 0; octave < octaves; octave++)
+	{
+		const vec3 p = uvw * float(period);
+		const ivec3 cell = ivec3(floor(p));
+		const vec3 f = fract(p);
+		float nearest = 1.0;
+		for (int z = -1; z <= 1; z++)
+			for (int y = -1; y <= 1; y++)
+				for (int x = -1; x <= 1; x++)
+				{
+					const ivec3 offset = ivec3(x, y, z);
+					const ivec3 wrapped = (((cell + offset) % period) + period) % period;
+					const vec3 d = vec3(offset) + LuxHashCell(wrapped) - f;
+					nearest = min(nearest, dot(d, d));
+				}
+		sum += (1.0 - sqrt(nearest)) * amplitude;
+		total += amplitude;
+		amplitude *= 0.5;
+		period *= 2;
+	}
+	return sum / total;
+}
+
 struct LuxVoronoiResult
 {
 	float Distance;

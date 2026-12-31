@@ -54,8 +54,19 @@ namespace Lux
 			UITextAlignHorizontal, UITextAlignVertical, UITextWrap, UITextLineSpacing, WidgetMaxLength,
 			TextScreenSpace, TextDropShadow, TextShadowDistance, TextShadowColor,
 			MeshVisible,
-			SkyDynamic, SkyFollowsSun, SkyParameters, SkyLod
+			SkyDynamic, SkyFollowsSun, SkyParameters, SkyLod,
+			// Placed clouds; the material values follow VolumeMaterialProperty's order.
+			CloudSeed, CloudEllipsoidCount, CloudExtents, CloudSoftness, CloudErosion, CloudNoiseScale, CloudWind, CloudShadowDensity,
+			CloudDensityScale, CloudScattering, CloudScatteringStrength, CloudAbsorption, CloudAbsorptionStrength, CloudAnisotropy,
+			// Sky clouds. Each layer's values start at CloudLayerFirst + layer * CloudLayerStride.
+			SkyCloudsWeatherScale, SkyCloudsSeed, SkyCloudsShadowDensity,
+			CloudFluid, CloudFluidGrowth, CloudFluidTurbulence,
+			// Water, in WaterComponent's order.
+			WaterShape, WaterSize, WaterRiverWidth, WaterFlowSpeed, WaterColour, WaterClarity, WaterWaveHeight, WaterWaveLength, WaterWaveSpeed, WaterWindDirection, WaterRoughness, WaterShoreFoam, WaterCrestFoam, WaterCaustics, WaterBuoyancy, WaterDensity, WaterDrag,
+			CloudLayerFirst = 1000
 		};
+		constexpr int32_t CloudLayerStride = 32;
+		constexpr int32_t CloudLayerMaterial = 11; // the first material value of a layer
 
 		enum class PointList : int32_t { Polygon = 0, Edge };
 
@@ -299,6 +310,47 @@ namespace Lux
 			return true;
 		}
 
+		bool VolumeMaterialProperty(VolumeMaterial& material, int32_t field, const Access& access)
+		{
+			switch (field)
+			{
+				case 0: return access(material.DensityScale, 0.0f);
+				case 1: return access(material.ScatteringColor);
+				case 2: return access(material.ScatteringStrength, 0.0f);
+				case 3: return access(material.AbsorptionColor);
+				case 4: return access(material.AbsorptionStrength, 0.0f);
+				case 5: return access(material.Anisotropy, -0.95f);
+				default: return false;
+			}
+		}
+
+		bool CloudLayerProperty(Entity entity, int32_t offset, const Access& access)
+		{
+			return With<CloudLayerComponent>(entity, [&](auto& sky)
+			{
+				const int32_t layer = offset / CloudLayerStride;
+				if (offset < 0 || layer >= static_cast<int32_t>(sky.Layers.size()))
+					return false;
+				CloudLayer& sheet = sky.Layers[layer];
+				const int32_t field = offset % CloudLayerStride;
+				switch (field)
+				{
+					case 0: return access(sheet.Enabled);
+					case 1: return access(sheet.BaseAltitude, 0.0f);
+					case 2: return access(sheet.Thickness, 1.0f);
+					case 3: return access(sheet.CoverageMin, 0.0f);
+					case 4: return access(sheet.CoverageMax, 0.0f);
+					case 5: return access(sheet.CloudType, 0.0f);
+					case 6: return access(sheet.NoiseScale, 1.0f);
+					case 7: return access(sheet.DetailScale, 1.0f);
+					case 8: return access(sheet.Erosion, 0.0f);
+					case 9: return access(sheet.Stretch, 1.0f);
+					case 10: return access(sheet.Wind);
+					default: return VolumeMaterialProperty(sheet.Material, field - CloudLayerMaterial, access);
+				}
+			});
+		}
+
 		bool EntityProperty(Scene& scene, Entity entity, Property property, const Access& access)
 		{
 			auto body = [&] { return With<RigidBodyComponent>(entity, [&](auto& c) { return BodyProperty(scene, entity, c, property, access); }); };
@@ -452,8 +504,57 @@ namespace Lux
 				case Property::SkyFollowsSun: return With<SkyLightComponent>(entity, [&](auto& c) { return access(c.SunFollowsLight); });
 				case Property::SkyParameters: return With<SkyLightComponent>(entity, [&](auto& c) { return access(c.TurbidityAzimuthInclination); });
 				case Property::SkyLod: return With<SkyLightComponent>(entity, [&](auto& c) { return access(c.Lod, 0.0f); });
+				case Property::CloudSeed: return With<VolumetricCloudComponent>(entity, [&](auto& c) { return access.Integer(c.Shape.Seed, 0, 1000000); });
+				case Property::CloudEllipsoidCount: return With<VolumetricCloudComponent>(entity, [&](auto& c) { return access.Integer(c.Shape.EllipsoidCount, 0, MaxCloudEllipsoids); });
+				case Property::CloudExtents: return With<VolumetricCloudComponent>(entity, [&](auto& c) { return access(c.Shape.Extents); });
+				case Property::CloudSoftness: return With<VolumetricCloudComponent>(entity, [&](auto& c) { return access(c.Softness, 0.01f); });
+				case Property::CloudErosion: return With<VolumetricCloudComponent>(entity, [&](auto& c) { return access(c.Erosion, 0.0f); });
+				case Property::CloudNoiseScale: return With<VolumetricCloudComponent>(entity, [&](auto& c) { return access(c.NoiseScale, 1.0f); });
+				case Property::CloudWind: return With<VolumetricCloudComponent>(entity, [&](auto& c) { return access(c.Wind); });
+				case Property::CloudFluid: return With<VolumetricCloudComponent>(entity, [&](auto& c) { return access(c.Fluid.Enabled); });
+				case Property::CloudFluidGrowth: return With<VolumetricCloudComponent>(entity, [&](auto& c) { return access(c.Fluid.Growth, 0.0f); });
+				case Property::CloudFluidTurbulence: return With<VolumetricCloudComponent>(entity, [&](auto& c) { return access(c.Fluid.Turbulence, 0.0f); });
+				case Property::WaterShape: return With<WaterComponent>(entity, [&](auto& c)
+				{
+					int shape = static_cast<int>(c.Shape);
+					const bool done = access.Integer(shape, 0, 2);
+					c.Shape = static_cast<WaterShape>(shape);
+					return done;
+				});
+				case Property::WaterSize: return With<WaterComponent>(entity, [&](auto& c) { return access(c.Size); });
+				case Property::WaterRiverWidth: return With<WaterComponent>(entity, [&](auto& c) { return access(c.RiverWidth, 0.1f); });
+				case Property::WaterFlowSpeed: return With<WaterComponent>(entity, [&](auto& c) { return access(c.FlowSpeed); });
+				case Property::WaterColour: return With<WaterComponent>(entity, [&](auto& c) { return access(c.Colour); });
+				case Property::WaterClarity: return With<WaterComponent>(entity, [&](auto& c) { return access(c.Clarity, 0.01f); });
+				case Property::WaterWaveHeight: return With<WaterComponent>(entity, [&](auto& c) { return access(c.WaveHeight, 0.0f); });
+				case Property::WaterWaveLength: return With<WaterComponent>(entity, [&](auto& c) { return access(c.WaveLength, 0.1f); });
+				case Property::WaterWaveSpeed: return With<WaterComponent>(entity, [&](auto& c) { return access(c.WaveSpeed, 0.0f); });
+				case Property::WaterWindDirection: return With<WaterComponent>(entity, [&](auto& c) { return access(c.WindDirection); });
+				case Property::WaterRoughness: return With<WaterComponent>(entity, [&](auto& c) { return access(c.Roughness, 0.0f); });
+				case Property::WaterShoreFoam: return With<WaterComponent>(entity, [&](auto& c) { return access(c.ShoreFoam, 0.0f); });
+				case Property::WaterCrestFoam: return With<WaterComponent>(entity, [&](auto& c) { return access(c.CrestFoam, 0.0f); });
+				case Property::WaterCaustics: return With<WaterComponent>(entity, [&](auto& c) { return access(c.Caustics, 0.0f); });
+				case Property::WaterBuoyancy: return With<WaterComponent>(entity, [&](auto& c) { return access(c.Buoyancy); });
+				case Property::WaterDensity: return With<WaterComponent>(entity, [&](auto& c) { return access(c.Density, 1.0f); });
+				case Property::WaterDrag: return With<WaterComponent>(entity, [&](auto& c) { return access(c.Drag, 0.0f); });
+				case Property::CloudShadowDensity: return With<VolumetricCloudComponent>(entity, [&](auto& c) { return access(c.ShadowDensityScale, 0.0f); });
+				case Property::CloudDensityScale:
+				case Property::CloudScattering:
+				case Property::CloudScatteringStrength:
+				case Property::CloudAbsorption:
+				case Property::CloudAbsorptionStrength:
+				case Property::CloudAnisotropy:
+					return With<VolumetricCloudComponent>(entity, [&](auto& c)
+					{
+						return VolumeMaterialProperty(c.Material, static_cast<int32_t>(property) - static_cast<int32_t>(Property::CloudDensityScale), access);
+					});
+				case Property::SkyCloudsWeatherScale: return With<CloudLayerComponent>(entity, [&](auto& c) { return access(c.WeatherScale, 1.0f); });
+				case Property::SkyCloudsSeed: return With<CloudLayerComponent>(entity, [&](auto& c) { return access.Integer(c.Seed, 0, 1000000); });
+				case Property::SkyCloudsShadowDensity: return With<CloudLayerComponent>(entity, [&](auto& c) { return access(c.ShadowDensityScale, 0.0f); });
 				// JointConnected holds an entity ID, which does not fit a float: see Joint_GetConnected.
-				default: return false;
+				default:
+					return property >= Property::CloudLayerFirst
+						&& CloudLayerProperty(entity, static_cast<int32_t>(property) - static_cast<int32_t>(Property::CloudLayerFirst), access);
 			}
 		}
 
@@ -485,6 +586,17 @@ namespace Lux
 				return false;
 			}
 			return Apply(id, property, true, value);
+		}
+
+		// The water surface above or below a world position.
+		Coral::Bool32 Water_GetSurface(glm::vec3* position, float* height, glm::vec3* normal, glm::vec3* flow)
+		{
+			Scene* scene = CurrentScene();
+			const auto sample = scene ? scene->SampleWaterAt({ position->x, position->z }) : std::nullopt;
+			*height = sample ? sample->Height : 0.0f;
+			*normal = sample ? sample->Normal : glm::vec3(0.0f, 1.0f, 0.0f);
+			*flow = sample ? sample->Flow : glm::vec3(0.0f);
+			return sample.has_value();
 		}
 
 		// -- The UI image's texture (a handle does not fit a float) -------------------------------------
@@ -663,6 +775,7 @@ namespace Lux
 #define LUX_ADD_GAMEPLAY_CALL(Name) assembly.AddInternalCall("Lux.InternalCalls", #Name, reinterpret_cast<void*>(&Name))
 		LUX_ADD_GAMEPLAY_CALL(Property_Get);
 		LUX_ADD_GAMEPLAY_CALL(Property_Set);
+		LUX_ADD_GAMEPLAY_CALL(Water_GetSurface);
 		LUX_ADD_GAMEPLAY_CALL(UIImage_GetTexture);
 		LUX_ADD_GAMEPLAY_CALL(UIImage_SetTexture);
 		LUX_ADD_GAMEPLAY_CALL(Points_Count);

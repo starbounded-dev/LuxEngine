@@ -9,6 +9,9 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 layout(set = 1, binding = 177) uniform texture2D u_HeightFogScene;
 layout(set = 1, binding = 178) uniform texture2D u_HeightFogDepth;
 layout(rgba16f, set = 1, binding = 179) uniform writeonly image2D o_HeightFogScene;
+// Quarter-resolution clouds: their transmittance (a) and mean hit distance. White without clouds.
+layout(set = 1, binding = 260) uniform texture2D u_HeightFogClouds;
+layout(set = 1, binding = 261) uniform texture2D u_HeightFogCloudDistance;
 
 layout(push_constant) uniform HeightFogSettings
 {
@@ -45,6 +48,12 @@ void main()
 		const vec4 viewPoint = u_Camera.InverseProjectionMatrix * vec4(ndc, deviceDepth, 1.0);
 		travel = min(travel, dot(viewPoint.xyz / viewPoint.w - origin, direction));
 	}
+
+	// Where clouds cover the pixel, the fog ends at the cloud rather than at what is behind it.
+	const ivec2 cloudTexel = ivec2(uv * vec2(textureSize(u_HeightFogClouds, 0)));
+	const float cloudTransmittance = texelFetch(u_HeightFogClouds, cloudTexel, 0).a;
+	if (cloudTransmittance < 0.999)
+		travel = mix(min(texelFetch(u_HeightFogCloudDistance, cloudTexel, 0).r, travel), travel, cloudTransmittance);
 
 	vec4 scene = texelFetch(u_HeightFogScene, pixel, 0);
 	const float entry = u_HeightFog.ColourStart.w;

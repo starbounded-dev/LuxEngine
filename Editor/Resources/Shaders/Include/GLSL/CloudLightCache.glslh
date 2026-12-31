@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2025-2026 starbounded-dev
+
+// The sky layers' lighting, cached so the march does not walk toward the sun and the sky at every sample: a
+// world-space volume around the camera, x and y across the ground, the three layers' heights stacked along z.
+// r: optical depth to the sun, g: optical depth straight up. Written by CloudLightCache.glsl, a few rows a frame.
+// It repeats across the ground, so the camera moves over it without copying, and it is stored in the noise's own
+// space (position plus wind offset), so wind does not make it stale. Include after CloudLayer.glslh.
+
+#ifndef LUX_CLOUD_LIGHT_CACHE_GLSLH
+#define LUX_CLOUD_LIGHT_CACHE_GLSLH
+
+const float CloudCacheSpan = 24000.0; // metres across
+const uint CloudCacheSize = 192u;     // voxels across; CloudRenderer.cpp allocates it
+const uint CloudCacheHeights = 24u;   // voxels per layer
+
+#endif

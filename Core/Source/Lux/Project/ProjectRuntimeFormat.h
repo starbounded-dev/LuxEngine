@@ -38,7 +38,10 @@ namespace Lux
 			// 15: removed all temporal settings (TAA, SMAA T2x, GTAO/SSR accumulation)
 			// 38: custom render scale and upscale sharpness close the scene-renderer block (36: simulation thread, 37: input actions)
 			// 39: the asset streaming budget closes the file
-			uint32_t Version = 39;
+			// 40: the cloud quality values close the scene-renderer block
+			// 41: the cloud draw and detail distances follow them
+			// 42: clouds in reflections
+			uint32_t Version = 43;
 		};
 
 		struct Audio

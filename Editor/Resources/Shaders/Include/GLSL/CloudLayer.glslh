@@ -1,0 +1,234 @@
+#ifndef LUX_CLOUD_LAYER_GLSLH
+#define LUX_CLOUD_LAYER_GLSLH
+
+// The environment clouds: up to three altitude bands of procedural cloud over a curved ground. The density
+// function is shared by every renderer. Include after CloudDensity.glslh (noise volume, sampler, phase).
+// Mirrors GPUCloudLayer in Renderer/Clouds/CloudGPUData.h.
+
+struct GPUCloudLayer
+{
+	vec4 Shape;                // base altitude, thickness, coverage minimum, coverage maximum
+	vec4 Noise;                // metres per shape tile, per detail tile, erosion, cloud type (0 flat .. 1 tall)
+	vec4 WindOffsetStretch;    // xyz: metres, w: stretch along the wind
+	vec4 StreakAxis;           // xy: wind direction in the ground plane
+	vec4 ScatteringAnisotropy; // per metre at density 1
+	vec4 AbsorptionShadow;     // w: shadow density scale
+};
+
+layout(std430, set = 1, binding = 256) readonly buffer CloudLayerData
+{
+	uvec4 Count; // x: enabled layers, lowest first
+	vec4 Weather; // x: metres per tile of the coverage pattern, y: its offset (from the seed)
+	vec4 View;    // camera x and z, draw distance, detail distance (metres)
+	GPUCloudLayer Layers[3];
+} u_CloudLayers;
+
+const float CloudPlanetRadius = 6360000.0;
+
+// Height above the curved ground. A parabola stands in for the sphere: exact enough to horizon distances,
+// and it keeps metres in single precision.
+float CloudAltitude(vec3 p)
+{
+	return p.y + dot(p.xz, p.xz) / (2.0 * CloudPlanetRadius);
+}
+
+// The two roots of a t^2 + b t + c, lesser first (a > 0, discriminant > 0). Written so that neither subtracts two
+// nearly equal numbers: straight up, a is tiny and the textbook form loses the near root entirely.
+vec2 CloudRoots(float a, float b, float c, float discriminant)
+{
+	const float root = sqrt(discriminant);
+	if (b >= 0.0)
+	{
+		const float sum = -b - root;
+		return vec2(sum / (2.0 * a), 2.0 * c / sum);
+	}
+	const float sum = -b + root;
+	return vec2(2.0 * c / sum, sum / (2.0 * a));
+}
+
+// The first stretch of the ray between two altitudes, clipped to [0, tMax].
+bool CloudShellInterval(vec3 origin, vec3 direction, float low, float high, float tMax, out float entry, out float exit)
+{
+	const float a = max(dot(direction.xz, direction.xz) / (2.0 * CloudPlanetRadius), 1e-12);
+	const float b = direction.y + dot(origin.xz, direction.xz) / CloudPlanetRadius;
+	const float altitude = CloudAltitude(origin);
+
+	// Where the altitude is below a height: between the roots of a t^2 + b t + (altitude - height).
+	const float highDiscriminant = b * b - 4.0 * a * (altitude - high);
+	if (highDiscriminant <= 0.0)
+		return false;
+	const vec2 highRoots = CloudRoots(a, b, altitude - high, highDiscriminant);
+	entry = max(highRoots.x, 0.0);
+	exit = min(highRoots.y, tMax);
+
+	const float lowDiscriminant = b * b - 4.0 * a * (altitude - low);
+	if (lowDiscriminant > 0.0)
+	{
+		const vec2 lowRoots = CloudRoots(a, b, altitude - low, lowDiscriminant);
+		const float inside = lowRoots.x;
+		const float outside = lowRoots.y;
+		if (entry >= inside && entry < outside)
+			entry = outside; // starts below the band
+		else if (inside > entry)
+			exit = min(exit, inside); // leaves through the bottom
+	}
+	return exit > entry;
+}
+
+float CloudRemap(float value, float low)
+{
+	return clamp((value - low) / max(1.0 - low, 1e-3), 0.0, 1.0);
+}
+
+// The height in the band (0..1) above which a layer is empty. Flat layers fill only the lower part of their band;
+// tall cumulus rises to the top and rounds off.
+float CloudLayerTop(GPUCloudLayer layer)
+{
+	return mix(0.45, 1.0, layer.Noise.w);
+}
+
+// A rotation by 37 degrees, so the second weather pattern does not tile along the same axes as the first.
+const mat2 CloudTurn = mat2(0.7986, 0.6018, -0.6018, 0.7986);
+
+// A random shift in [0, 1) for one corner of the layer's triangle grid (Jarzynski and Olano's PCG hash).
+vec2 CloudShift(ivec2 corner, uint layerIndex)
+{
+	uvec3 v = uvec3(uvec2(corner), layerIndex) * 1664525u + 1013904223u;
+	v.x += v.y * v.z;
+	v.y += v.z * v.x;
+	v.z += v.x * v.y;
+	v ^= v >> 16u;
+	v.x += v.y * v.z;
+	v.y += v.z * v.x;
+	return vec2(v.xy >> 8u) / 16777216.0;
+}
+
+// Density 0..1 of one layer at a world position. detail is false for the cheap lookups.
+float SampleCloudLayerDensity(uint layerIndex, vec3 worldPosition, bool detail)
+{
+	const GPUCloudLayer layer = u_CloudLayers.Layers[layerIndex];
+	const float height = (CloudAltitude(worldPosition) - layer.Shape.x) / layer.Shape.y;
+	if (height <= 0.0 || height >= 1.0)
+		return 0.0;
+
+	// Distance from the camera: layers fade out at the draw distance and lose their fine noise past the detail
+	// distance. Every pass and the path tracer sample through here, so they agree.
+	const float range = u_CloudLayers.View.z;
+	const float away = distance(worldPosition.xz, u_CloudLayers.View.xy);
+	const float fade = 1.0 - smoothstep(0.85 * range, range, away);
+	if (fade <= 0.0)
+		return 0.0;
+
+	vec3 p = worldPosition + layer.WindOffsetStretch.xyz;
+	const float along = dot(p.xz, layer.StreakAxis.xy);
+	p.xz += layer.StreakAxis.xy * along * (1.0 / layer.WindOffsetStretch.w - 1.0);
+
+	// The noise volume tiles every few kilometres, so one lookup of it draws the same clouds in a grid. Every
+	// further lookup is turned and scaled by an odd amount so the tiles never line up, and each layer has its own
+	// place in the pattern.
+	const float seed = u_CloudLayers.Weather.y + 1.618034 * float(layerIndex);
+	const float slice = 0.37 + 0.21 * float(layerIndex);
+
+	// Weather: two slow, horizontal patterns that vary the coverage. The noise volume doubles as their texture.
+	const vec2 ground = p.xz / u_CloudLayers.Weather.x;
+	const float weather1 = textureLod(sampler3D(u_CloudNoise, r_RepeatSampler), vec3(ground + seed, slice), 0.0).r;
+	const float weather2 = textureLod(sampler3D(u_CloudNoise, r_RepeatSampler), vec3(CloudTurn * ground * 0.2871 - seed, slice + 0.43), 0.0).r;
+	const float weather = 0.5 * (weather1 + weather2);
+	const float coverage = mix(layer.Shape.z, layer.Shape.w, smoothstep(0.34, 0.66, weather));
+	if (coverage <= 0.0)
+		return 0.0;
+
+	const float top = CloudLayerTop(layer);
+	const float profile = smoothstep(0.0, 0.08, height) * (1.0 - smoothstep(top * 0.4, top, height));
+
+	// The noise is broad around one half: this keeps coverage close to the share of sky that is cloud.
+	// Where even a full shape stays under it there is no cloud, and the shape lookup is skipped.
+	const float threshold = mix(0.95, 0.15, coverage);
+	if (profile <= threshold)
+		return 0.0;
+
+	// The coarse pattern pushes the clouds gently aside. Only the coarse one: the fine one bends their outlines
+	// into jagged steps.
+	p.xz += (weather2 - 0.5) * layer.Noise.x * vec2(0.6, -0.6);
+	// The noise repeats every Noise.x metres, which shows as a lattice from high up. So the ground is cut into
+	// triangles, each corner reads the noise at its own random shift, and a point blends its three corners,
+	// mostly the nearest one. The sum is rescaled to keep the noise's contrast, so blends do not turn to mush.
+	const vec2 grid = mat2(1.0, 0.0, -0.57735, 1.15470) * p.xz / (layer.Noise.x * 0.75);
+	const vec2 cell = floor(grid);
+	const vec2 f = grid - cell;
+	const bool lower = f.x + f.y < 1.0;
+	const vec2 corners[3] = vec2[3](lower ? cell : cell + 1.0, cell + vec2(1.0, 0.0), cell + vec2(0.0, 1.0));
+	vec3 weights = lower ? vec3(1.0 - f.x - f.y, f.x, f.y) : vec3(f.x + f.y - 1.0, 1.0 - f.y, 1.0 - f.x);
+	weights = pow(max(weights, vec3(0.0)), vec3(6.0));
+	weights /= weights.x + weights.y + weights.z;
+	float deviation = 0.0;
+	for (int i = 0; i < 3; i++)
+	{
+		if (weights[i] < 0.005)
+			continue;
+		const vec2 shift = CloudShift(ivec2(corners[i]), layerIndex);
+		deviation += weights[i] * (textureLod(sampler3D(u_CloudNoise, r_RepeatSampler), p / layer.Noise.x + vec3(shift.x, 0.0, shift.y), 0.0).r - 0.5);
+	}
+	const float base = clamp(0.5 + deviation / length(weights), 0.0, 1.0);
+	float density = CloudRemap(base * profile, threshold);
+	if (density <= 0.0 || !detail)
+		return density * fade;
+	// Far away the fine noise is smaller than a pixel: its average stands in, without the texture read.
+	const float coarse = smoothstep(0.75 * u_CloudLayers.View.w, u_CloudLayers.View.w, away);
+	float fine = 0.5;
+	if (coarse < 1.0)
+	{
+		// Two flat lookups push the fine noise around, which curls the edges instead of leaving round bumps
+		// (after Red Dead Redemption 2's detail displacement).
+		const float a = textureLod(sampler3D(u_CloudNoise, r_RepeatSampler), vec3(p.xy / (layer.Noise.y * 1.7), 0.19), 0.0).r - 0.5;
+		const float b = textureLod(sampler3D(u_CloudNoise, r_RepeatSampler), vec3(p.xz / (layer.Noise.y * 1.7), 0.71), 0.0).r - 0.5;
+		const vec3 pushed = p + vec3(a, b, a - b) * layer.Noise.y * 0.8;
+		fine = mix(textureLod(sampler3D(u_CloudNoise, r_RepeatSampler), pushed / layer.Noise.y, 0.0).r, 0.5, coarse);
+	}
+	return CloudRemap(density, (1.0 - fine) * layer.Noise.z) * fade;
+}
+
+// Optical depth toward the sun: a few samples at growing distances.
+float CloudLayerSunDepth(uint layerIndex, vec3 position, vec3 sunDirection)
+{
+	const GPUCloudLayer layer = u_CloudLayers.Layers[layerIndex];
+	const float extinction = dot(layer.ScatteringAnisotropy.rgb + layer.AbsorptionShadow.rgb, vec3(1.0 / 3.0));
+	float depth = 0.0;
+	float travelled = 0.0;
+	// A low sun crosses much more of the layer, so the samples reach farther (fitted to the path tracer).
+	float stepLength = layer.Shape.y * 0.04 * clamp(0.5 / max(sunDirection.y, 0.01), 1.0, 4.0);
+	// Far clouds get three longer samples instead of five.
+	int samples = 5;
+	float growth = 2.0;
+	if (distance(position.xz, u_CloudLayers.View.xy) > min(u_CloudLayers.View.w, 10800.0))
+	{
+		samples = 3;
+		growth = 5.0; // the same first sample and reach
+	}
+	for (int i = 0; i < samples; i++)
+	{
+		const float sampleT = travelled + 0.5 * stepLength;
+		depth += SampleCloudLayerDensity(layerIndex, position + sunDirection * sampleT, false) * stepLength;
+		travelled += stepLength;
+		stepLength *= growth;
+	}
+	return depth * extinction * layer.AbsorptionShadow.w;
+}
+
+// Optical depth straight up: how much cloud stands between a position and the sky's light.
+float CloudLayerSkyDepth(uint layerIndex, vec3 position)
+{
+	const GPUCloudLayer layer = u_CloudLayers.Layers[layerIndex];
+	float depth = 0.0;
+	float travelled = 0.0;
+	float stepLength = layer.Shape.y * 0.05;
+	for (int i = 0; i < 3; i++)
+	{
+		depth += SampleCloudLayerDensity(layerIndex, position + vec3(0.0, travelled + 0.5 * stepLength, 0.0), false) * stepLength;
+		travelled += stepLength;
+		stepLength *= 2.0;
+	}
+	return depth * dot(layer.ScatteringAnisotropy.rgb + layer.AbsorptionShadow.rgb, vec3(1.0 / 3.0));
+}
+
+#endif

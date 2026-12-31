@@ -193,7 +193,8 @@ checked against moving bodies; a Play-time toggle isn't saved as the preference.
    (`EditorWorkspaceManager::ToggleSide`), and the window controls. See [Viewport & Camera](Viewport-and-Camera.md) and
    [Keybindings](Keybindings.md#menus).
 2. **`UI_DrawMenubar()`** — File / Edit / View / Tools / Help.
-3. The **icon rail** down the left edge (`UI_PanelRail`, drawn by `EditorChrome::Rail`), then the
+3. The **icon rail** down the left edge (`UI_PanelRail`, drawn by `EditorChrome::Rail`), which switches
+   workspace presets (`EditorWorkspaceManager::Activate`; factory layouts are saved when changed), then the
    **dockspace** — the ImGui dockspace that panels dock into — and `UI_StatusBar` in the row
    under it (drawn by `EditorChrome::StatusBar`).
 4. **`m_PanelManager->OnImGuiRender()`** — every open panel (`EditorLayer.cpp:651`).

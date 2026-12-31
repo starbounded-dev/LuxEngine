@@ -1,0 +1,37 @@
+// The wave spectrum, compiled both by the water shader and by C++ (Renderer/Water/Water.h), so what floats sits on
+// what is drawn. Keep to what both languages accept: f suffixes, no in/out parameters, no swizzles.
+#ifndef LUX_WATER_WAVES_GLSLH
+#define LUX_WATER_WAVES_GLSLH
+
+const int WATER_WAVES = 32;
+
+// p: metres in the body's wave space. Returns height, slope along p.x and p.y, and the laplacian (for caustics).
+// The first `count` waves (the longest); waves shorter than a few `footprint`s fade out.
+#ifdef __cplusplus
+inline
+#endif
+vec4 WaterWaveSum(vec2 p, float time, float height, float longest, float speed, float windAngle, float footprint, int count)
+{
+	vec4 sum = vec4(0.0f);
+	float weight = 1.0f;
+	float wavelength = longest;
+	for (int i = 0; i < count; i++)
+	{
+		const float n = float(i);
+		const float k = 6.2831853f / wavelength;
+		const float angle = windAngle + (fract(n * 0.61803399f + 0.5f) - 0.5f) * (0.9f + 2.2f * n / float(WATER_WAVES));
+		const vec2 d = vec2(cos(angle), sin(angle));
+		const float theta = k * dot(d, p) - sqrt(9.81f * k) * speed * time + n * 1.7f;
+		// Never steeper than water gets before it breaks.
+		const float amplitude = min(height / 5.1f * weight, wavelength * 0.02f) * (1.0f - smoothstep(0.25f, 0.6f, footprint / wavelength));
+		const float e = exp(sin(theta) - 1.0f); // sharp crests, wide troughs
+		const float c = cos(theta);
+		const float first = 2.0f * amplitude * e * c;
+		sum += vec4(amplitude * (2.0f * e - 0.9315f), first * k * d.x, first * k * d.y, 2.0f * amplitude * e * (c * c - sin(theta)) * k * k);
+		weight *= 0.8815f; // 32 waves from the longest down to a fiftieth of it
+		wavelength *= 0.8815f;
+	}
+	return sum;
+}
+
+#endif

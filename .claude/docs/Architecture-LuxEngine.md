@@ -421,14 +421,22 @@ Structurally:
 
 - `SceneRenderer` owns a `RenderGraph` and rebuilds its description each frame, caching the compile
   behind a structure hash. The pipeline is deferred PBR: G-buffer, clustered (froxel) light culling,
-  HZB + GPU mesh culling (with GPU LOD through persistent main-view and shadow cull groups), GTAO, SSR, volumetric clouds, sky atmosphere, transparent forward, particles, then
-  post (TAA, auto-exposure, bloom, composite, SMAA, DOF).
+  HZB + GPU mesh culling (with GPU LOD through persistent main-view and shadow cull groups), GTAO, SSR, transparent forward, particles, height fog, then
+  post (auto-exposure, bloom, composite, SMAA, DOF).
 - Shadow groups separate moving and static instances of each submesh. The GPU culls the moving
   groups for the dynamic overlay even when the static depth is cached. On a cache miss the same
   dispatch includes the static groups. During sustained movement `SceneRenderer` compares
   the GPU cost of restoring the directional cache with drawing both groups together. The
   combined path invalidates its mixed depth on every draw. Skinned meshes and instances without persistent GPUScene
   rows use the CPU shadow lists. See `Rendering.md` for the settlement and cache rules.
+- Volumetric fog (`PostProcessSettings::VolumetricFog`, off by default) replaces the height fog pass. `Scene` sends
+  `FogVolumeComponent`s and the first terrain through `RenderScene`; `LightningComponent` flashes are added to the
+  light environment. See Rendering.md and `docs/Editor/Fog.md`.
+- `Editor/EnvironmentTools` (namespace `EnvironmentTools`) is the one place that sets up sky, weather, water, grass
+  and brush strokes on a `Scene`; the Environment panel and the hierarchy's create menu call it, callers record undo.
+  A `ParticleSystemComponent` with `FollowCamera` is offset by the view: the primary camera while running, else the editor's.
+- Water (`WaterComponent`): `Scene::GatherWater` turns components into `WaterBodies` (`Renderer/Water/Water.h`), used
+  by the renderer, by buoyancy in `Scene::StepPhysics` and by C# height queries. See `docs/Editor/Water.md`.
 - The renderer's fog settings supply the same homogeneous medium to raster direct lighting and
   ray-traced transport. Raster shaders read density, radius and centre from `SceneData`; the
   path tracer, ReSTIR, RT reflections, probes, RTGI and the lightmap baker use the shared path
@@ -649,6 +657,12 @@ Structurally:
   buffers use GPU-only storage with staged CPU initialization so the tracker tracks their
   transitions.
 
+**Volumetric clouds** live in `Renderer/Clouds/` (`CloudRenderer`, `CloudTypes.h`, `CloudGPUData.h`). Scene data
+reaches them only through `FrameRenderPacket` (`Clouds`, `CloudLayer`); `SceneRenderer` creates the renderer while
+a frame has clouds and frees it otherwise. `CloudDensity.glslh` and `CloudLayer.glslh` are the density functions
+shared between renderers. The environment layers are a `CloudLayerComponent` on one entity per edited scene
+(`Scene::EnsureCloudLayer`). Passes and bindings: `Rendering.md`.
+
 ### 2.4 Scene / ECS
 
 `Scene` (`Core/Source/Lux/Scene/Scene.h`) derives `Asset` and owns the `entt::registry`, the
@@ -666,7 +680,7 @@ transform and render paths), `PrefabComponent`; rendering (`MeshComponent`, `Sta
 `CircleRendererComponent`, `SpriteAnimatorComponent`, `TilemapComponent`, `TerrainComponent`,
 `ParticleSystemComponent`, `TextComponent`, `CameraComponent`); lighting
 (`DirectionalLightComponent`, `PointLightComponent`, `SpotLightComponent`, `AreaLightComponent`,
-`SkyLightComponent`, `ReflectionProbeComponent`, `DecalComponent`); game UI (`UICanvasComponent`,
+`SkyLightComponent`, `ReflectionProbeComponent`, `DecalComponent`); environment (`FogVolumeComponent`, `WaterComponent`, `LightningComponent`, `VolumetricCloudComponent`, `CloudLayerComponent`); game UI (`UICanvasComponent`,
 `UIElementComponent`, `UIImageComponent`, `UIWidgetComponent`, `UITextComponent`); physics 3D
 (`RigidBodyComponent`, `JointComponent`, `CharacterControllerComponent`,
 `Box`/`Sphere`/`Capsule`/`Mesh`/`CompoundColliderComponent`); physics 2D (`RigidBody2DComponent`,
@@ -1362,16 +1376,16 @@ Split between engine-owned framework (`Core/Source/Lux/Editor/`) and the editor 
   the Sound Editor lets non-text undo/redo reach the shared history. Asset open requests queue window
   focus for the next `Begin`, including a request to re-open an already loaded document.
 - `EditorWorkspaceManager` (`Editor/Source/Workspace/`) is `EditorLayer`-owned (`Scope`), main-thread
-  only. View → Workspaces exposes protected Layout/Shading/Audio/Scripting/Debugging defaults
-  and autosaved personal layouts. There is no workspace strip. Ctrl+1–9 switches in menu order
+  only. View → Workspaces exposes the Layout/Shading/Audio/Scripting/Debugging/Scene Focus/Assets
+  presets (also the far-left rail, through `Activate`) and autosaved personal layouts. There is no workspace strip. Ctrl+1–9 switches in menu order
   (defaults, then non-deleted personal records); EditorLayer dispatches these before panel input,
   suppresses repeats and respects export/modal/camera capture. Camera bookmark storage uses
   Ctrl+Shift+1–9. Copy/rename/delete/reset/recovery stay in the menu; DrawPopups runs each frame
   in the dock host so naming dialogs survive menu closure. Layout rows use stable record IDs and
   bounded literal labels, with full names/shortcuts on hover; the active-name caption is bounded too.
   Panel search exposes empty-result feedback and Clear search without changing panel visibility.
-  Default edits are session-only;
-  Save as Personal Layout copies the arrangement. Stable IDs survive rename. Switches capture the outgoing layout, then
+  Preset edits persist in `Workspaces.yaml`
+  (Restore Default clears them); Save as Personal Layout copies the arrangement. Stable IDs survive rename. Switches capture the outgoing layout, then
   restore docking, managed window settings and panel visibility together through
   `ImGuiLayer::SetBeforeFrameCallback` before `NewFrame`, deferring active edits, drags and modal
   decisions. Panels/documents remain alive; workspace changes do not mutate scene or asset data.

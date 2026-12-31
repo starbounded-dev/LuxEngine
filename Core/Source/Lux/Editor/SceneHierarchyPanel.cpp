@@ -6,6 +6,7 @@
 #include "Lux/ImGui/AudioWidgets.h"
 
 #include "SceneHierarchyPanel.h"
+#include "EnvironmentTools.h"
 #include "Lux/Scene/NativeScripts.h"
 #include "ParticleWidgets.h"
 
@@ -20,6 +21,8 @@
 #include "Lux/Core/Events/KeyEvent.h"
 #include "Lux/Core/Events/MouseEvent.h"
 #include "Lux/Core/Input.h"
+#include "Lux/Editor/CloudPresets.h"
+#include "Lux/Editor/CloudLayerWidgets.h"
 #include "Lux/Editor/ComponentDocs.h"
 #include "Lux/Editor/EditorDocs.h"
 #include "Lux/Editor/EditorResources.h"
@@ -279,7 +282,12 @@ namespace Lux {
 			    entity.HasComponent<AreaLightComponent>())        return { LUX_ICON_LIGHTBULB_O, warm };
 			if (entity.HasComponent<SkyLightComponent>())         return { LUX_ICON_SUN_O, warm };
 			if (entity.HasComponent<ReflectionProbeComponent>())  return { LUX_ICON_CUBE, cool };
+			if (entity.HasComponent<FogVolumeComponent>())        return { LUX_ICON_PICTURE_O, cool };
+			if (entity.HasComponent<WaterComponent>())            return { LUX_ICON_PICTURE_O, cool };
+			if (entity.HasComponent<LightningComponent>())        return { LUX_ICON_PICTURE_O, cool };
 			if (entity.HasComponent<DecalComponent>())            return { LUX_ICON_PICTURE_O, cool };
+			if (entity.HasComponent<CloudLayerComponent>())       return { LUX_ICON_CLOUD, cool };
+			if (entity.HasComponent<VolumetricCloudComponent>())  return { LUX_ICON_CLOUD, neutral };
 			if (entity.HasComponent<StaticMeshComponent>() ||
 			    entity.HasComponent<MeshComponent>())             return { LUX_ICON_CUBE, neutral };
 			if (entity.HasComponent<TextComponent>())             return { LUX_ICON_FONT, neutral };
@@ -338,7 +346,7 @@ namespace Lux {
 				const float font = ImGui::GetFontSize();
 				Eye = right - font * 1.6f;
 				Components = Eye - font * 5.6f;
-				ShowComponents = right - left >= font * 15.0f;
+				ShowComponents = right - left >= font * 18.0f; // narrower, the names get the room
 			}
 		};
 
@@ -630,7 +638,7 @@ namespace Lux {
 			ImGuiEx::ScopedID id(label.c_str());
 			const float available = ImGui::GetContentRegionAvail().x;
 			const float spacing = ImGui::GetStyle().ItemSpacing.x * 0.5f;
-			const float buttonWidth = ImGui::GetFontSize() * 0.8f;
+			const float buttonWidth = ImGui::GetFontSize() * 1.15f;
 			// Room for "-180.00", so the label only leaves the row in a very thin panel.
 			const float minimumAxis = buttonWidth + ImGui::GetFontSize() * 2.8f;
 			const float labelColumn = ImGui::GetFontSize() * 4.4f;
@@ -658,7 +666,8 @@ namespace Lux {
 					ImGui::SameLine(0.0f, spacing);
 				ImGui::BeginGroup();
 				{
-					ImGuiEx::ScopedColour axisLetter(ImGuiCol_Text, colors[axis]);
+					ImGuiEx::ScopedColourStack chip(ImGuiCol_Text, Colors::Theme::titlebar, ImGuiCol_Button, colors[axis],
+													ImGuiCol_ButtonHovered, colors[axis], ImGuiCol_ButtonActive, Colors::Theme::textBrighter);
 					ImGuiEx::ScopedStyle letter(ImGuiStyleVar_FramePadding, ImVec2(0.0f, ImGui::GetStyle().FramePadding.y));
 					if (ImGui::Button(axes[axis], {buttonWidth, 0.0f}))
 					{
@@ -702,26 +711,32 @@ namespace Lux {
 
 			ImGui::PushID((void*)typeid(TComponent).hash_code());
 
-			(void)icon; // texture section icons dropped for the flat concept look
-
-			// Collapsible section: a clipped label + chevron drawn over an empty-label node, on a bar that
-			// sets one component apart from the next.
+			// Collapsible section: an edge-to-edge band that sets one component apart from the next.
+			const float lineHeight = std::floor(ImGui::GetFontSize() * 2.0f);
 			{
-				const ImVec2 min = ImGui::GetCursorScreenPos();
-				ImGui::GetWindowDrawList()->AddRectFilled(min, {min.x + ImGui::GetContentRegionAvail().x, min.y + ImGui::GetFrameHeight()},
-														  Colors::Theme::groupHeader, ImGui::GetStyle().FrameRounding);
+				const ImGuiWindow* window = ImGui::GetCurrentWindow();
+				const float top = ImGui::GetCursorScreenPos().y;
+				ImDrawList* drawList = ImGui::GetWindowDrawList();
+				drawList->PushClipRect(window->InnerRect.Min, window->InnerRect.Max, false);
+				drawList->AddRectFilled({window->InnerRect.Min.x, top}, {window->InnerRect.Max.x, top + lineHeight},
+										Colors::Theme::button);
+				drawList->PopClipRect();
 			}
-			ImGui::PushStyleColor(ImGuiCol_Header, IM_COL32(255, 255, 255, 10));
+			ImGui::PushStyleColor(ImGuiCol_Header, IM_COL32_BLACK_TRANS);
 			ImGui::PushStyleColor(ImGuiCol_HeaderHovered, IM_COL32(255, 255, 255, 16));
 			ImGui::PushStyleColor(ImGuiCol_HeaderActive, IM_COL32(255, 255, 255, 22));
 			const ImGuiTreeNodeFlags sectionFlags = ImGuiTreeNodeFlags_SpanAvailWidth
 				| ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_FramePadding;
-			const bool open = ImGui::TreeNodeEx("##section", sectionFlags, "");
+			bool open = false;
+			{
+				ImGuiEx::ScopedStyle tall(ImGuiStyleVar_FramePadding,
+										  ImVec2(ImGui::GetStyle().FramePadding.x, (lineHeight - ImGui::GetFontSize()) * 0.5f));
+				open = ImGui::TreeNodeEx("##section", sectionFlags, "");
+			}
 			ImGui::PopStyleColor(3);
 
 			const ImRect sectionRect = ImGuiEx::GetItemRect();
 			const ImVec2 afterHeader = ImGui::GetCursorScreenPos();
-			const float lineHeight = ImGui::GetFrameHeight();
 			const float settingsX = sectionRect.Max.x - lineHeight;
 			const float labelRight = settingsX -
 									 (ComponentDocTopic<TComponent>::Topic.empty() ? 0.0f : lineHeight) -
@@ -744,7 +759,7 @@ namespace Lux {
 					});
 
 					ImGui::SameLine();
-					ImGui::SetCursorScreenPos(ImVec2(labelX, secRect.Min.y));
+					ImGui::SetCursorScreenPos(ImVec2(labelX, secRect.Min.y + (lineHeight - ImGui::GetFrameHeight()) * 0.5f));
 					{
 						ImGuiEx::ScopedItemFlags mixedFlag(ImGuiItemFlags_MixedValue, mixed);
 						if (ImGui::Checkbox("##ComponentEnabled", &enabled))
@@ -760,6 +775,16 @@ namespace Lux {
 						ImGui::SetTooltip("%s", enabled ? "Enabled - untick to switch this component off" : "Disabled - tick to switch this component on");
 
 					labelX = ImGui::GetItemRectMax().x + g.Style.ItemInnerSpacing.x;
+				}
+
+				if (icon)
+				{
+					const float size = g.FontSize;
+					const float iconY = secRect.Min.y + (secRect.GetHeight() - size) * 0.5f;
+					ImGui::GetWindowDrawList()->AddImage(ImGuiEx::GetTextureID(icon), {labelX, iconY},
+														 {labelX + size, iconY + size}, {0, 0}, {1, 1},
+														 enabled ? Colors::Theme::textBrighter : Colors::Theme::textDarker);
+					labelX += size + g.Style.ItemInnerSpacing.x * 1.5f;
 				}
 
 				ImGuiEx::Fonts::PushFont("BoldTitle");
@@ -833,7 +858,11 @@ namespace Lux {
 			if (open)
 			{
 				ImGui::Unindent(); // rows use the panel's full width
+				ImGuiEx::PushInspectorStyle();
+				ImGui::Spacing();
 				drawUI(firstComponent, entityIDs, entityIDs.size() > 1);
+				ImGui::Spacing();
+				ImGuiEx::PopInspectorStyle();
 				ImGui::Indent();
 				ImGui::TreePop();
 			}
@@ -867,7 +896,8 @@ namespace Lux {
 				}
 			}
 
-			if (removeComponent)
+			// The sky clouds are part of the scene; they are turned off, not removed.
+			if (removeComponent && !std::is_same_v<TComponent, CloudLayerComponent>)
 			{
 				for (UUID entityID : entityIDs)
 				{
@@ -996,7 +1026,7 @@ namespace Lux {
 		for (UUID entityID : queuedDeletions)
 		{
 			Entity entity = m_Context->GetEntityByUUID(entityID);
-			if (!entity)
+			if (!entity || entity.HasComponent<CloudLayerComponent>())
 				continue;
 
 			entitiesToDeselect.emplace_back(entityID);
@@ -1014,7 +1044,7 @@ namespace Lux {
 		for (UUID entityID : queuedDeletions)
 		{
 			Entity entity = m_Context->GetEntityByUUID(entityID);
-			if (entity)
+			if (entity && !entity.HasComponent<CloudLayerComponent>())
 			{
 				Scene::RecordPrefabRemoval(entity); // a prefab child deleted from an instance stays deleted
 				m_Context->DestroyEntity(entity);
@@ -1257,6 +1287,29 @@ namespace Lux {
 			folder.AddComponent<FolderComponent>();
 		}
 
+		if (ImGui::BeginMenu("Create Environment"))
+		{
+			const auto apply = [&](const char* name, auto&& tool)
+			{
+				if (!ImGui::MenuItem(name))
+					return;
+				if (Entity entity = tool())
+					SetSelectedEntity(entity);
+				EditorStack::Get().MarkSceneEdited("Create Environment");
+			};
+			Scene& scene = *m_Context;
+			const EnvironmentTools::View view;
+			apply("Clouds", [&] { return EnvironmentTools::Clouds(scene); });
+			apply("Fog", [&] { EnvironmentTools::Fog(scene); return Entity{}; });
+			apply("Mist", [&] { return EnvironmentTools::MistVolume(scene, view); });
+			apply("Water", [&] { return EnvironmentTools::Water(scene, view); });
+			apply("Rain", [&] { return EnvironmentTools::Rain(scene); });
+			apply("Lightning", [&] { return EnvironmentTools::Lightning(scene, view); });
+			apply("Moon", [&] { EnvironmentTools::Moon(scene, 2.2f); return EnvironmentTools::Sky(scene); });
+			apply("Stars", [&] { EnvironmentTools::Stars(scene, 1.2f); return EnvironmentTools::Sky(scene); });
+			ImGui::EndMenu();
+		}
+
 		if (ImGui::BeginMenu("Create Effects"))
 		{
 			if (ImGui::MenuItem("Particle System"))
@@ -1485,6 +1538,9 @@ namespace Lux {
 					entity.AddComponent<ReflectionProbeComponent>();
 				}
 
+				if (ImGui::MenuItem("Cloud"))
+					createEntity("Cloud").AddComponent<VolumetricCloudComponent>();
+
 				if (ImGui::MenuItem("Decal"))
 				{
 					Entity entity = createEntity("Decal");
@@ -1555,22 +1611,14 @@ namespace Lux {
 
 		ImGui::TextDisabled("%.0f m, %u x %u samples, %.0f m tall", terrain->GetSize(), terrain->GetResolution(), terrain->GetResolution(), terrain->GetMaxHeight());
 
-		ImGui::SeparatorText("Sculpt and Paint");
-		ImGui::Checkbox("Brush", &m_TerrainTool.Active);
-		ImGui::SetItemTooltip("Left drag in the Scene View. Shift swaps Raise and Lower.");
-		TerrainBrush& brush = m_TerrainTool.Brush;
-		const char* modes[] = { "Raise", "Lower", "Smooth", "Flatten", "Paint" };
-		int mode = (int)brush.Mode;
-		if (ImGui::Combo("Mode", &mode, modes, 5))
-			brush.Mode = (TerrainBrushMode)mode;
-		ImGui::SliderFloat("Radius", &brush.Radius, 1.0f, 100.0f, "%.0f m");
-		ImGui::SliderFloat("Strength", &brush.Strength, 0.05f, 1.0f, "%.2f");
-		if (brush.Mode == TerrainBrushMode::Paint)
+		if (m_OpenTerrainToolCallback)
 		{
-			int layer = (int)brush.Layer;
-			const char* layers[] = { "Layer 1", "Layer 2", "Layer 3", "Layer 4" };
-			if (ImGui::Combo("Paint With", &layer, layers, 4))
-				brush.Layer = (uint32_t)layer;
+			if (ImGui::Button("Sculpt##terrain_tool"))
+				m_OpenTerrainToolCallback(false);
+			ImGui::SameLine();
+			if (ImGui::Button("Paint##terrain_tool"))
+				m_OpenTerrainToolCallback(true);
+			ImGui::SetItemTooltip("The brushes are on the Scene View's tool shelf.");
 		}
 
 		ImGui::SeparatorText("Layers");
@@ -1689,7 +1737,12 @@ namespace Lux {
 
 		// Empty label: the type icon and name are drawn manually below so the icon keeps its own
 		// category tint and the name turns accent when selected.
-		const bool opened = ImGui::TreeNodeEx(nodeID, flags, "");
+		bool opened = false;
+		{
+			ImGuiEx::ScopedStyle roomy(ImGuiStyleVar_FramePadding,
+									   ImVec2(ImGui::GetStyle().FramePadding.x, std::floor(ImGui::GetFontSize() * 0.25f)));
+			opened = ImGui::TreeNodeEx(nodeID, flags | ImGuiTreeNodeFlags_FramePadding, "");
+		}
 		ImGui::PopStyleColor(3);
 
 		const auto drawChildren = [&]
@@ -2420,6 +2473,10 @@ namespace Lux {
 				const bool canAddSkyLight = canAddComponent.template operator()<SkyLightComponent>();
 				const bool canAddReflectionProbe = canAddComponent.template operator()<ReflectionProbeComponent>();
 				const bool canAddDecal = canAddComponent.template operator()<DecalComponent>();
+				const bool canAddFogVolume = canAddComponent.template operator()<FogVolumeComponent>();
+				const bool canAddCloud = canAddComponent.template operator()<VolumetricCloudComponent>();
+				const bool canAddLightning = canAddComponent.template operator()<LightningComponent>();
+				const bool canAddWater = canAddComponent.template operator()<WaterComponent>();
 
 				if (canAddCamera || canAddScript || canAddNativeScript)
 					addCategoryHeader("General");
@@ -2931,7 +2988,7 @@ namespace Lux {
 					});
 				}
 
-				if (canAddDirectionalLight || canAddPointLight || canAddSpotLight || canAddAreaLight || canAddSkyLight || canAddReflectionProbe || canAddDecal)
+				if (canAddDirectionalLight || canAddPointLight || canAddSpotLight || canAddAreaLight || canAddSkyLight || canAddReflectionProbe || canAddDecal || canAddFogVolume || canAddLightning || canAddWater || canAddCloud)
 					addCategoryHeader("Lighting");
 
 				if (canAddDirectionalLight)
@@ -2999,6 +3056,19 @@ namespace Lux {
 					});
 				}
 
+				if (canAddCloud)
+				{
+					addComponentRow("Volumetric Cloud", EditorResources::SkyLightIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<VolumetricCloudComponent>())
+								entity.AddComponent<VolumetricCloudComponent>();
+						}
+					});
+				}
+
 				if (canAddDecal)
 				{
 					addComponentRow("Decal", EditorResources::SpriteIcon, [this, &entityIDs]()
@@ -3008,6 +3078,151 @@ namespace Lux {
 							Entity entity = m_Context->GetEntityByUUID(entityID);
 							if (entity && !entity.HasComponent<DecalComponent>())
 								entity.AddComponent<DecalComponent>();
+						}
+					});
+				}
+
+				if (canAddFogVolume)
+				{
+					addComponentRow("Fog Volume", EditorResources::SpriteIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<FogVolumeComponent>())
+								entity.AddComponent<FogVolumeComponent>();
+						}
+					});
+				}
+
+				if (canAddLightning)
+				{
+					addComponentRow("Lightning", EditorResources::PointLightIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<LightningComponent>())
+								entity.AddComponent<LightningComponent>();
+						}
+					});
+				}
+				if (canAddDirectionalLight || canAddPointLight || canAddSpotLight || canAddAreaLight || canAddSkyLight || canAddReflectionProbe || canAddDecal || canAddFogVolume || canAddWater || canAddCloud)
+					addCategoryHeader("Lighting");
+
+				if (canAddDirectionalLight)
+				{
+					addComponentRow("Directional Light", EditorResources::DirectionalLightIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<DirectionalLightComponent>())
+								entity.AddComponent<DirectionalLightComponent>();
+						}
+					});
+				}
+
+				if (canAddPointLight)
+				{
+					addComponentRow("Point Light", EditorResources::PointLightIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<PointLightComponent>())
+								entity.AddComponent<PointLightComponent>();
+						}
+					});
+				}
+
+				if (canAddSpotLight)
+				{
+					addComponentRow("Spot Light", EditorResources::SpotLightIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<SpotLightComponent>())
+								entity.AddComponent<SpotLightComponent>();
+						}
+					});
+				}
+
+				if (canAddAreaLight)
+				{
+					addComponentRow("Area Light", EditorResources::PointLightIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<AreaLightComponent>())
+								entity.AddComponent<AreaLightComponent>();
+						}
+					});
+				}
+
+				if (canAddReflectionProbe)
+				{
+					addComponentRow("Reflection Probe", EditorResources::SkyLightIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<ReflectionProbeComponent>())
+								entity.AddComponent<ReflectionProbeComponent>();
+						}
+					});
+				}
+
+				if (canAddCloud)
+				{
+					addComponentRow("Volumetric Cloud", EditorResources::SkyLightIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<VolumetricCloudComponent>())
+								entity.AddComponent<VolumetricCloudComponent>();
+						}
+					});
+				}
+
+				if (canAddDecal)
+				{
+					addComponentRow("Decal", EditorResources::SpriteIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<DecalComponent>())
+								entity.AddComponent<DecalComponent>();
+						}
+					});
+				}
+
+				if (canAddFogVolume)
+				{
+					addComponentRow("Fog Volume", EditorResources::SpriteIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<FogVolumeComponent>())
+								entity.AddComponent<FogVolumeComponent>();
+						}
+					});
+				}
+
+				if (canAddWater)
+				{
+					addComponentRow("Water", EditorResources::PointLightIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<WaterComponent>())
+								entity.AddComponent<WaterComponent>();
 						}
 					});
 				}
@@ -3181,6 +3396,10 @@ namespace Lux {
 						row.operator()<SkyLightComponent>("SkyLightComponent", "Sky Light");
 						row.operator()<ReflectionProbeComponent>("ReflectionProbeComponent", "Reflection Probe");
 						row.operator()<DecalComponent>("DecalComponent", "Decal");
+						row.operator()<LightningComponent>("LightningComponent", "Lightning");
+						row.operator()<WaterComponent>("WaterComponent", "Water");
+						row.operator()<FogVolumeComponent>("FogVolumeComponent", "Fog Volume");
+						row.operator()<VolumetricCloudComponent>("VolumetricCloudComponent", "Volumetric Cloud");
 						row.operator()<RigidBodyComponent>("RigidBodyComponent", "Rigid Body");
 						row.operator()<JointComponent>("JointComponent", "Joint");
 						row.operator()<CharacterControllerComponent>("CharacterControllerComponent", "Character Controller");
@@ -4964,6 +5183,7 @@ namespace Lux {
 				changed |= ImGuiEx::Property("Seed", first.Seed, 0u, 0xFFFFFFFFu, "The same seed gives the same particles every time.");
 				changed |= ImGuiEx::Property("Play On Awake", first.PlayOnAwake, "Off: nothing is released until a script plays it.");
 				changed |= ImGuiEx::Property("Preview In Editor", first.PreviewInEditor, "Plays the system in the editor, outside Play.");
+				changed |= ImGuiEx::Property("Follow Camera", first.FollowCamera, "The position is an offset from the camera, so rain or snow stays around the player.");
 				if (s.Mode == RenderMode::Sprite2D)
 					DrawSortingProperties(m_Context, first, selectedEntities);
 				ImGuiEx::EndPropertyGrid();
@@ -6279,6 +6499,217 @@ namespace Lux {
 				ImGuiEx::EndPropertyGrid();
 			});
 
+		DrawComponentSection<FogVolumeComponent>(m_Context, entityIDs, "Fog Volume", EditorResources::SpriteIcon,
+			[this](FogVolumeComponent& first, const std::vector<UUID>& selectedEntities, bool)
+			{
+				const auto apply = [&](auto member)
+				{
+					ApplyToSelection<FogVolumeComponent>(m_Context, selectedEntities, [&first, member](FogVolumeComponent& component, Entity)
+					{
+						component.*member = first.*member;
+					});
+				};
+
+				ImGuiEx::BeginPropertyGrid();
+				static const char* s_Shapes[] = { "Box", "Sphere" };
+				static const char* s_Blends[] = { "Additive", "Alpha" };
+				if (ImGuiEx::PropertyDropdown("Shape", s_Shapes, 2, first.Shape))
+					apply(&FogVolumeComponent::Shape);
+				if (ImGuiEx::PropertyDropdown("Blend", s_Blends, 2, first.Blend))
+					apply(&FogVolumeComponent::Blend);
+				if (ImGuiEx::Property("Size", first.Size, 0.1f, 0.01f, 10000.0f, "Metres, multiplied by the entity's scale"))
+					apply(&FogVolumeComponent::Size);
+				if (ImGuiEx::Property("Density", first.Density, 0.005f, 0.0f, 10.0f, "Extinction per metre"))
+					apply(&FogVolumeComponent::Density);
+				if (ImGuiEx::PropertyColor("Albedo", first.Albedo))
+					apply(&FogVolumeComponent::Albedo);
+				if (ImGuiEx::Property("Anisotropy", first.Anisotropy, 0.01f, -0.95f, 0.95f))
+					apply(&FogVolumeComponent::Anisotropy);
+				if (ImGuiEx::Property("Softness", first.Softness, 0.01f, 0.0f, 1.0f))
+					apply(&FogVolumeComponent::Softness);
+				if (ImGuiEx::Property("Ambient Intensity", first.AmbientIntensity, 0.01f, 0.0f, 10.0f, "Lower it for interiors"))
+					apply(&FogVolumeComponent::AmbientIntensity);
+				if (ImGuiEx::Property("Emissive Intensity", first.EmissiveIntensity, 0.01f, 0.0f, 100.0f, "Scales the scene fog's emissive colour"))
+					apply(&FogVolumeComponent::EmissiveIntensity);
+				if (ImGuiEx::Property("Noise Strength", first.NoiseStrength, 0.01f, 0.0f, 1.0f))
+					apply(&FogVolumeComponent::NoiseStrength);
+				if (ImGuiEx::Property("Noise Scale", first.NoiseScale, 0.05f, 0.05f, 1000.0f, "Metres per noise cell"))
+					apply(&FogVolumeComponent::NoiseScale);
+				if (ImGuiEx::Property("Wind", first.Wind, 0.05f, -100.0f, 100.0f, "Metres per second"))
+					apply(&FogVolumeComponent::Wind);
+				ImGuiEx::EndPropertyGrid();
+			});
+
+		DrawComponentSection<WaterComponent>(m_Context, entityIDs, "Water", EditorResources::SpriteIcon,
+			[this](WaterComponent& first, const std::vector<UUID>& selectedEntities, bool)
+			{
+				const auto apply = [&](auto member)
+				{
+					ApplyToSelection<WaterComponent>(m_Context, selectedEntities, [&first, member](WaterComponent& component, Entity)
+					{
+						component.*member = first.*member;
+					});
+				};
+
+				ImGuiEx::BeginPropertyGrid();
+				if (ImGuiEx::Property("Enabled", first.Enabled))
+					apply(&WaterComponent::Enabled);
+				int shape = static_cast<int>(first.Shape);
+				const char* shapes[] = { "Rectangle", "Ellipse", "River" };
+				if (ImGuiEx::PropertyDropdown("Shape", shapes, 3, &shape))
+				{
+					first.Shape = static_cast<WaterShape>(shape);
+					apply(&WaterComponent::Shape);
+				}
+				if (first.Shape == WaterShape::River)
+				{
+				if (ImGuiEx::Property("River Width", first.RiverWidth, 0.1f, 0.1f, 10000.0f, "The river runs through the child entities, in order"))
+					apply(&WaterComponent::RiverWidth);
+				if (ImGuiEx::Property("Flow Speed", first.FlowSpeed, 0.05f, -20.0f, 20.0f, "Metres per second, towards the last child"))
+					apply(&WaterComponent::FlowSpeed);
+				}
+				else
+				{
+				if (ImGuiEx::Property("Size", first.Size, 1.0f, 0.1f, 100000.0f, "Metres along the entity's x and z axes"))
+					apply(&WaterComponent::Size);
+				}
+				if (ImGuiEx::PropertyColor("Deep Colour", first.Colour))
+					apply(&WaterComponent::Colour);
+				if (ImGuiEx::Property("Clarity", first.Clarity, 0.1f, 0.05f, 200.0f, "Metres one can roughly see through"))
+					apply(&WaterComponent::Clarity);
+				if (ImGuiEx::Property("Wave Height", first.WaveHeight, 0.01f, 0.0f, 10.0f))
+					apply(&WaterComponent::WaveHeight);
+				if (ImGuiEx::Property("Wave Length", first.WaveLength, 0.1f, 0.2f, 500.0f, "Of the longest wave"))
+					apply(&WaterComponent::WaveLength);
+				if (ImGuiEx::Property("Wave Speed", first.WaveSpeed, 0.01f, 0.0f, 10.0f))
+					apply(&WaterComponent::WaveSpeed);
+				if (ImGuiEx::Property("Wind Direction", first.WindDirection, 1.0f, -360.0f, 360.0f, "Degrees from +x towards +z, where the waves travel"))
+					apply(&WaterComponent::WindDirection);
+				if (ImGuiEx::Property("Roughness", first.Roughness, 0.005f, 0.0f, 1.0f))
+					apply(&WaterComponent::Roughness);
+				if (ImGuiEx::Property("Shore Foam", first.ShoreFoam, 0.01f, 0.0f, 10.0f, "Water depth that foams, 0 = none"))
+					apply(&WaterComponent::ShoreFoam);
+				if (ImGuiEx::Property("Crest Foam", first.CrestFoam, 0.01f, 0.0f, 1.0f, "Whitecaps, and rapids on sloped river stretches"))
+					apply(&WaterComponent::CrestFoam);
+				if (ImGuiEx::Property("Caustics", first.Caustics, 0.01f, 0.0f, 1.0f, "Light patterns on the bed"))
+					apply(&WaterComponent::Caustics);
+				if (ImGuiEx::Property("Buoyancy", first.Buoyancy, "Dynamic rigid bodies float"))
+					apply(&WaterComponent::Buoyancy);
+				if (first.Buoyancy)
+				{
+				if (ImGuiEx::Property("Density", first.Density, 5.0f, 1.0f, 20000.0f, "Kilograms per cubic metre"))
+					apply(&WaterComponent::Density);
+				if (ImGuiEx::Property("Drag", first.Drag, 0.05f, 0.0f, 20.0f))
+					apply(&WaterComponent::Drag);
+				}
+				ImGuiEx::EndPropertyGrid();
+			});
+
+		DrawComponentSection<LightningComponent>(m_Context, entityIDs, "Lightning", EditorResources::PointLightIcon,
+			[this](LightningComponent& first, const std::vector<UUID>& selectedEntities, bool)
+			{
+				const auto apply = [&](auto member)
+				{
+					ApplyToSelection<LightningComponent>(m_Context, selectedEntities, [&first, member](LightningComponent& component, Entity)
+					{
+						component.*member = first.*member;
+					});
+				};
+
+				ImGuiEx::BeginPropertyGrid();
+				if (ImGuiEx::PropertyColor("Colour", first.Colour))
+					apply(&LightningComponent::Colour);
+				if (ImGuiEx::Property("Intensity", first.Intensity, 100.0f, 0.0f, 10000000.0f, "At the peak of a flash"))
+					apply(&LightningComponent::Intensity);
+				if (ImGuiEx::Property("Radius", first.Radius, 1.0f, 1.0f, 100000.0f))
+					apply(&LightningComponent::Radius);
+				if (ImGuiEx::Property("Interval", first.Interval, 0.1f, 0.1f, 600.0f, "Seconds between strikes, on average"))
+					apply(&LightningComponent::Interval);
+				if (ImGuiEx::Property("Duration", first.Duration, 0.01f, 0.05f, 5.0f, "Seconds a strike flickers"))
+					apply(&LightningComponent::Duration);
+				if (ImGuiEx::Property("Bolt Length", first.BoltLength, 1.0f, 0.0f, 10000.0f, "Metres of bolt drawn downwards during a strike; 0 is none. Needs volumetric fog"))
+					apply(&LightningComponent::BoltLength);
+				ImGuiEx::EndPropertyGrid();
+			});
+
+		DrawComponentSection<CloudLayerComponent>(m_Context, entityIDs, "Environment Clouds", EditorResources::SkyLightIcon,
+			[](CloudLayerComponent& component, const std::vector<UUID>&, bool)
+			{
+				DrawCloudLayerSettings(component);
+			});
+
+		DrawComponentSection<VolumetricCloudComponent>(m_Context, entityIDs, "Volumetric Cloud", EditorResources::SkyLightIcon,
+			[this](VolumetricCloudComponent& first, const std::vector<UUID>& selectedEntities, bool)
+			{
+				// Writes one value of the first selected cloud to the whole selection.
+				const auto apply = [&](auto&& get)
+				{
+					ApplyToSelection<VolumetricCloudComponent>(m_Context, selectedEntities, [&first, &get](VolumetricCloudComponent& component, Entity)
+					{
+						get(component) = get(first);
+					});
+				};
+#define LUX_APPLY_CLOUD(member) apply([](VolumetricCloudComponent& c) -> auto& { return c.member; })
+
+				ImGuiEx::BeginPropertyGrid();
+				static const char* presets[] = { "Apply...", "Fair Weather", "Towering", "Stratocumulus", "Wisp", "Storm" };
+				int32_t preset = 0;
+				if (ImGuiEx::PropertyDropdown("Preset", presets, IM_ARRAYSIZE(presets), &preset, "Replaces the shape and material; keeps the seed and wind") && preset > 0)
+				{
+					const VolumetricCloudComponent values = MakeCloudPreset(static_cast<CloudPreset>(preset - 1));
+					ApplyToSelection<VolumetricCloudComponent>(m_Context, selectedEntities, [&values](VolumetricCloudComponent& component, Entity)
+					{
+						const bool enabled = component.Enabled;
+						const uint32_t seed = component.Shape.Seed;
+						const glm::vec3 wind = component.Wind;
+						const CloudFluidParams fluid = component.Fluid;
+						component = values;
+						component.Enabled = enabled;
+						component.Shape.Seed = seed;
+						component.Wind = wind;
+						component.Fluid = fluid;
+					});
+				}
+				if (ImGuiEx::Property("Seed", first.Shape.Seed, 0u, 1000000u, "The same seed and shape settings give the same cloud"))
+					LUX_APPLY_CLOUD(Shape.Seed);
+				if (ImGuiEx::Property("Ellipsoids", first.Shape.EllipsoidCount, 1u, MaxCloudEllipsoids, "Before the hidden ones are dropped"))
+					LUX_APPLY_CLOUD(Shape.EllipsoidCount);
+				if (ImGuiEx::Property("Extents", first.Shape.Extents, 1.0f, 1.0f, 5000.0f, "Half size of the bounds in metres"))
+					LUX_APPLY_CLOUD(Shape.Extents);
+				if (ImGuiEx::Property("Fluid Simulation", first.Fluid.Enabled, "Grow the shape with a Navier-Stokes simulation. It runs once after an edit, then stays still."))
+					LUX_APPLY_CLOUD(Fluid.Enabled);
+				if (ImGuiEx::Property("Growth", first.Fluid.Growth, 0.005f, 0.0f, 1.0f, "Fluid simulation: how long the cloud grows"))
+					LUX_APPLY_CLOUD(Fluid.Growth);
+				if (ImGuiEx::Property("Turbulence", first.Fluid.Turbulence, 0.005f, 0.0f, 1.0f, "Fluid simulation: strength of the small whirls"))
+					LUX_APPLY_CLOUD(Fluid.Turbulence);
+				if (ImGuiEx::Property("Drop Core", first.Shape.DropCoreEllipsoids, "Drop ellipsoids near the centre to march faster"))
+					LUX_APPLY_CLOUD(Shape.DropCoreEllipsoids);
+				if (ImGuiEx::Property("Softness", first.Softness, 0.005f, 0.01f, 1.0f, "Fraction of each ellipsoid's radius that fades out"))
+					LUX_APPLY_CLOUD(Softness);
+				if (ImGuiEx::Property("Erosion", first.Erosion, 0.005f, 0.0f, 1.0f, "How much noise eats into the shape"))
+					LUX_APPLY_CLOUD(Erosion);
+				if (ImGuiEx::Property("Noise Scale", first.NoiseScale, 1.0f, 1.0f, 2000.0f, "Metres covered by one tile of the noise"))
+					LUX_APPLY_CLOUD(NoiseScale);
+				if (ImGuiEx::Property("Wind", first.Wind, 0.1f, -200.0f, 200.0f, "World metres per second. It moves the noise, not the entity."))
+					LUX_APPLY_CLOUD(Wind);
+				if (ImGuiEx::Property("Density Scale", first.Material.DensityScale, 0.01f, 0.0f, 10.0f, "Multiplies the density"))
+					LUX_APPLY_CLOUD(Material.DensityScale);
+				if (ImGuiEx::PropertyColor("Scattering", first.Material.ScatteringColor, "Colour of the scattered light"))
+					LUX_APPLY_CLOUD(Material.ScatteringColor);
+				if (ImGuiEx::Property("Scattering Strength", first.Material.ScatteringStrength, 0.001f, 0.0f, 1.0f, "Per metre; makes the cloud white"))
+					LUX_APPLY_CLOUD(Material.ScatteringStrength);
+				if (ImGuiEx::PropertyColor("Absorption", first.Material.AbsorptionColor, "Colour of the absorbed light"))
+					LUX_APPLY_CLOUD(Material.AbsorptionColor);
+				if (ImGuiEx::Property("Absorption Strength", first.Material.AbsorptionStrength, 0.001f, 0.0f, 1.0f, "Per metre; darkens. Near zero for clouds"))
+					LUX_APPLY_CLOUD(Material.AbsorptionStrength);
+				if (ImGuiEx::Property("Anisotropy", first.Material.Anisotropy, 0.005f, -0.95f, 0.95f, "-1 scatters backward, 0 evenly, 1 forward"))
+					LUX_APPLY_CLOUD(Material.Anisotropy);
+				if (ImGuiEx::Property("Shadow Density", first.ShadowDensityScale, 0.01f, 0.0f, 4.0f, "Raster only. 1 matches the path tracer; lower brightens the inside"))
+					LUX_APPLY_CLOUD(ShadowDensityScale);
+				ImGuiEx::EndPropertyGrid();
+#undef LUX_APPLY_CLOUD
+			});
+
 		DrawComponentSection<SkyLightComponent>(m_Context, entityIDs, "Sky Light", EditorResources::SkyLightIcon,
 			[this](SkyLightComponent& firstComponent, const std::vector<UUID>& selectedEntities, bool isMultiEdit)
 			{
@@ -6356,6 +6787,22 @@ namespace Lux {
 						component.DynamicSky = firstComponent.DynamicSky;
 						if (component.DynamicSky)
 							component.SceneEnvironment = 0;
+					});
+				}
+
+				if (ImGuiEx::Property("Stars", firstComponent.Stars, 0.01f, 0.0f, 10.0f, "Brightness of the stars; 0 is none"))
+				{
+					ApplyToSelection<SkyLightComponent>(m_Context, selectedEntities, [&firstComponent](SkyLightComponent& component, Entity)
+					{
+						component.Stars = firstComponent.Stars;
+					});
+				}
+
+				if (ImGuiEx::Property("Moon Size", firstComponent.MoonSize, 0.05f, 0.0f, 20.0f, "Degrees across; 0 is no moon. It sits where the first directional light comes from"))
+				{
+					ApplyToSelection<SkyLightComponent>(m_Context, selectedEntities, [&firstComponent](SkyLightComponent& component, Entity)
+					{
+						component.MoonSize = firstComponent.MoonSize;
 					});
 				}
 

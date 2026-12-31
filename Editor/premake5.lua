@@ -17,6 +17,9 @@ project "Editor"
 
 	defines { "GLM_FORCE_DEPTH_ZERO_TO_ONE", }
 
+	-- The commit shown in Help > About. A failure leaves "unknown" and never stops the build.
+	prebuildcommands { (os.host() == "windows" and "python" or "python3") .. " ../scripts/write_build_commit.py || cd ." }
+
 	if _OPTIONS["discord"] then
 		defines { "LUX_ENABLE_DISCORD" }
 	end

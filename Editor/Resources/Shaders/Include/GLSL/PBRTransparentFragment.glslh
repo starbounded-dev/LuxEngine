@@ -11,6 +11,11 @@
 #include <ReflectionProbeLighting.glslh>
 #include <MaterialMapping.glslh>
 #include <MaterialGraph.glslh>
+#define CLOUD_SHADOW_STEPS 4
+#define CLOUD_SHADOW_DETAIL false
+#include <CloudSunShadow.glslh>
+#include <CloudSkyMap.glslh>
+#include <VolumetricFogSample.glslh>
 
 // The opaque scene before transparents, pre-convolved by roughness (SceneRenderer binds it only on
 // frames with refractive materials, a black texture otherwise).
@@ -48,6 +53,8 @@ vec3 RefractedBackground(GPUMaterial material, vec3 worldPosition, vec3 N, vec3 
 		vec3 direction = RotateVectorAboutY(envMapRotation, refractDirection);
 		background = textureLod(samplerCube(u_EnvRadianceTex, r_LinearSampler), direction, blur * (levels - 1.0)).rgb
 			* u_Scene.EnvironmentMapIntensity;
+		const vec4 cloud = CloudSkyLookup(r_LinearSampler, refractDirection);
+		background = mix(background, background * cloud.a + cloud.rgb, CloudSkyRoughnessWeight(roughness));
 	}
 
 	float attenuationDistance = material.Refraction.w;
@@ -314,6 +321,9 @@ void main()
 
 	shadowScale = 1.0 - clamp(u_Scene.DirectionalLights.ShadowAmount - shadowScale, 0.0f, 1.0f);
 
+	// Clouds shadow transparent surfaces too; with no cloud in the scene both loops are empty.
+	shadowScale *= CloudSunTransmittance(Input.WorldPosition, u_Scene.DirectionalLights.Direction);
+
 	vec3 lightContribution = CalculateDirLights(F0, Input.WorldPosition) * shadowScale;
 	lightContribution += CalculatePointLightsShadowed(F0, Input.WorldPosition, u_SpotShadowTexture);
 	lightContribution += CalculateSpotLightsShadowed(F0, Input.WorldPosition, u_SpotShadowTexture);
@@ -324,6 +334,16 @@ void main()
 	// Indirect lighting (material AO occludes ambient light only, as in deferred lighting)
 	vec3 iblContribution = LuxApplyLobesIBL(IBL(F0, Lr, materialEnvMapRotation), u_EnvRadianceTex, u_EnvIrradianceTex,
 		m_Params.Normal, m_Params.View, materialEnvMapRotation + u_Scene.EnvironmentMapRotation, 1.0) * occlusion * u_Scene.EnvironmentMapIntensity;
+	// Clouds in the sky's reflection, as DeferredLighting does: swap the clear sky along Lr for the clouded one.
+	const float cloudWeight = CloudSkyRoughnessWeight(m_Params.Roughness);
+	const vec4 cloud = CloudSkyLookup(r_LinearSampler, Lr);
+	if (cloudWeight > 0.0 && cloud.a < 1.0)
+	{
+		const vec3 clearSky = LuxSampleSpecularEnvironment(u_EnvRadianceTex, Lr, m_Params.Roughness, materialEnvMapRotation + u_Scene.EnvironmentMapRotation) * u_Scene.EnvironmentMapIntensity;
+		const vec2 brdf = SampleLinearLOD(u_BRDFLUTTexture, vec2(m_Params.NdotV, m_Params.Roughness), 0.0).rg;
+		iblContribution += cloudWeight * LuxSpecularIBLReflectance(F0, m_Params.Roughness, m_Params.NdotV, brdf)
+			* LuxSpecularOcclusion(m_Params.NdotV, occlusion, m_Params.Roughness) * (cloud.rgb - clearSky * (1.0 - cloud.a));
+	}
 
 	iblContribution = LuxApplyReflectionProbes(iblContribution, u_BRDFLUTTexture, Input.WorldPosition, m_Params.Normal, m_Params.View, Lr,
 		m_Params.Albedo, m_Params.Roughness, m_Params.Metalness, m_Params.NdotV, F0, occlusion, vec3(0.0));
@@ -337,6 +357,9 @@ void main()
 			m_Params.Roughness, materialEnvMapRotation + u_Scene.EnvironmentMapRotation);
 		color.rgb += transmission * (1.0 - fresnel) * background * transmissionTint;
 	}
+
+	const vec4 fog = VolumetricFogAt(gl_FragCoord, LinearizeDeviceDepth(gl_FragCoord.z));
+	color.rgb = color.rgb * fog.a + fog.rgb;
 
 	// Draws are sorted back to front and this attachment does not blend, so the nearest surface wins.
 	o_GlassMask = vec2(gl_FragCoord.z, color.a * (1.0 - clamp(transmission, 0.0, 1.0)));

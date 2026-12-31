@@ -6,6 +6,7 @@
 #include "Lux/Asset/Asset.h"
 #include "Lux/Core/Ref.h"
 #include "Lux/Renderer/SceneEnvironment.h"
+#include "Lux/Terrain/Terrain.h"
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -42,6 +43,24 @@ namespace Lux {
 		glm::vec4 AxisY{ 0.0f, 1.0f, 0.0f, 0.0f }; // xyz bitangent, w cosine of the angle limit
 		glm::vec4 AxisZ{ 0.0f, 0.0f, 1.0f, 1.0f }; // xyz toward the projector, w normal strength
 		glm::uvec4 Material{ 0u };                 // x GPU material row, y 1 = affects roughness/metalness
+	};
+
+	inline constexpr uint32_t MaxFogVolumes = 32;
+
+	// std430, mirrored by GPUFogVolume in Shaders/Fog/VolumetricFogMaterial.glsl.
+	struct GPUFogVolume
+	{
+		glm::mat4 WorldToVolume{ 1.0f };  // to a unit box or ball, -0.5..0.5
+		glm::vec4 Scattering{ 0.0f };     // rgb scattering, a extinction
+		glm::vec4 Medium{ 0.0f };         // g, emissive, ambient, unused
+		glm::vec4 Shape{ 0.0f };          // x FogVolumeShape, y FogVolumeBlend, z softness, w noise strength
+		glm::vec4 Wind{ 0.0f };           // xyz metres per second, w noise scale
+	};
+
+	struct SceneFogTerrain
+	{
+		Ref<Terrain> Asset;
+		glm::mat4 World{ 1.0f };
 	};
 
 	struct SceneDecal
