@@ -9,11 +9,11 @@ Entities:
       []
     TransformComponent:
       Position: [0, 0, 0]
-      Rotation: [-0.65, -0.55, 0]
+      Rotation: [-0.55, -0.95, 0]
       Scale: [1, 1, 1]
     DirectionalLightComponent:
-      Intensity: 5
-      Radiance: [1, 0.95, 0.85]
+      Intensity: 7
+      Radiance: [1, 0.86, 0.66]
       Unit: 0
       ColorTemperature: 6500
       UseColorTemperature: false
@@ -35,10 +35,22 @@ Entities:
       Scale: [1, 1, 1]
     SkyLightComponent:
       EnvironmentMap: 0
-      Intensity: 1.7
+      Intensity: 1.8
       Lod: 0
       DynamicSky: true
-      TurbidityAzimuthInclination: [2, 0, 0.4]
+      TurbidityAzimuthInclination: [2.5, 0, 0.4]
+  - Entity: 5400000000000000008
+    TagComponent:
+      Tag: Clouds
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    CloudLayerComponent:
+      Enabled: true
   - Entity: 5400000000000000006
     TagComponent:
       Tag: Ground
@@ -162,6 +174,9 @@ Entities:
       AlignH: 1
       AlignV: 1
 PostProcess:
+  ExposureMode: 1
+  ExposureEV100: -0.5
+  WhiteTemperature: 0.22
   HeightFog:
     Enabled: true
     Density: 0.00012

@@ -158,14 +158,14 @@ namespace Lux {
 				for (int w = 0; w < whorls; w++)
 				{
 					const float t = float(w) / whorls, y = 3.0f + t * 8.2f, turn = 6.2831853f * Next(random);
-					for (int k = 0; k < 5; k++)
+					for (int k = 0; k < 6; k++)
 					{
-						const float angle = turn + 6.2831853f * (k + 0.5f * Next(random)) / 5.0f;
+						const float angle = turn + 6.2831853f * (k + 0.5f * Next(random)) / 6.0f;
 						const float length = (width * (1.0f - t * 0.85f) + 0.35f) * (0.8f + 0.4f * Next(random));
 						const glm::vec3 out_(std::cos(angle), 0.0f, std::sin(angle)), side(-out_.z, 0.0f, out_.x);
 						// Rolled a little, so branches show from the side and not only from above.
 						const float roll = (Next(random) - 0.5f) * 1.9f;
-						const glm::vec3 half = (side * std::cos(roll) + glm::vec3(0.0f, std::sin(roll), 0.0f)) * (length * 0.36f);
+						const glm::vec3 half = (side * std::cos(roll) + glm::vec3(0.0f, std::sin(roll), 0.0f)) * (length * 0.5f);
 						const glm::vec3 from(0.0f, y + Next(random) * 0.3f, 0.0f);
 						out.Card(from, from + out_ * length - glm::vec3(0.0f, length * (0.45f - 0.35f * t), 0.0f), half,
 							glm::normalize(out_ * 0.7f + glm::vec3(0.0f, 1.0f, 0.0f)));
@@ -455,7 +455,7 @@ namespace Lux {
 				texture = frondTexture, colour = glm::vec3(1.0f);
 
 			if (i == Grass && hasTuft)
-				shape = GrassCards(0.45f, 0.45f, 3);
+				shape = GrassCards(0.38f, 0.58f, 3);
 			else if (i == Fern && hasFrond)
 				shape = FernCards(m_PlantSeed);
 			else if (i == GrassCard)
@@ -635,10 +635,10 @@ namespace Lux {
 			const float size = Next(random);
 			add(id, Rock, at - glm::vec3(0.0f, 0.1f, 0.0f), 6.2831853f * Next(random), 0.3f + size * size * size * 3.5f, 0.0f);
 		});
-		place({ 1.3f, 45.0f }, 3, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
+		place({ 0.95f, 40.0f }, 3, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
 		{
 			if (up > 0.8f && at.y < 1900.0f && Next(random) < 0.75f)
-				add(id, Grass, at, 6.2831853f * Next(random), 0.7f + 0.8f * Next(random), 0.0f);
+				add(id, Grass, at - glm::vec3(0.0f, 0.06f, 0.0f), 6.2831853f * Next(random), 0.5f + 1.1f * Next(random) * Next(random), 0.0f);
 		});
 		return plants;
 	}
