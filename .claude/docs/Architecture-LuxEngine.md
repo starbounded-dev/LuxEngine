@@ -1101,6 +1101,8 @@ Coral finds `hostfxr` through nethost (`get_hostfxr_path`), so it is not tied to
   Defaults come from the C# initializers (`BuildAssemblyCache`, bools as `Coral::Bool32`); fields
   without one (references, bool arrays) start zeroed. Resolved `StoredFields` are written sorted
   by field ID, so equal values always serialize to equal text (undo diffs, prefab overrides).
+  `static` and `const` fields are not script fields: they have no per-entity value, so
+  `BuildAssemblyCache` skips them.
 - `ScriptBuilder` shells out to build the project's C# assembly.
 - `ScriptFieldMetadata::HasMethod(name)` gates lifecycle invocation so the engine doesn't call hooks
   a script doesn't define.
