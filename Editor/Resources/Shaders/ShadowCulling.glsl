@@ -13,7 +13,7 @@
 // Three uvec4 per shadow cull group, mirroring SceneRenderer's shadow records:
 //   [0] x ObjectIndexBase, y InstanceCount, z OutputBase, w IndirectArgsBase
 //   [1] as MeshLOD.glslh's lodData
-//   [2] unused
+//   [2] y floatBits of the global max draw distance
 // Slot (target, lod) = target * LODCount + lod: its instances at OutputBase + slot * InstanceCount, its
 // args at IndirectArgsBase + slot. The frustum planes (six per frustum: four cascades, then the spot
 // tiles) start at uvec4 FrustumBase.
@@ -123,6 +123,12 @@ void main()
 	{
 		uint objectIndex = r_ObjectIndexes.Indices[objectIndexBase + instanceIndex];
 		vec4 sphere = r_GPUSceneInstances.Instances[objectIndex].BoundsSphere;
+		// Not drawn, so no shadow either.
+		vec3 cameraPosition = u_PushConstants.CameraPositionAndLODScale.xyz;
+		if (!IsWithinDrawDistance(sphere, cameraPosition, uintBitsToFloat(r_MeshCullDrawData.Draws[record + 2u].y))
+			|| !IsWithinDrawDistance(sphere, cameraPosition, uintBitsToFloat(r_GPUSceneInstances.Instances[objectIndex].ObjectData.w)))
+			continue;
+
 		uint lod = SelectMeshLOD(sphere, u_PushConstants.CameraPositionAndLODScale.xyz, u_PushConstants.CameraPositionAndLODScale.w, lodEnabled, lodCount, lodData);
 
 		for (uint cascade = 0u; cascade < u_PushConstants.CascadeCount; cascade++)

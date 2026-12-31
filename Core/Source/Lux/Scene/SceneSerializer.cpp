@@ -643,6 +643,8 @@ namespace Lux {
 				AssetReference::WriteValue(out, GetSerializableStaticMeshHandle(staticMesh.StaticMesh));
 				SerializeMaterialTable(out, staticMesh.MaterialTable);
 				out << Yaml::Key << "Visible" << Yaml::Value << staticMesh.Visible;
+				if (staticMesh.MaxDrawDistance > 0.0f)
+					out << Yaml::Key << "MaxDrawDistance" << Yaml::Value << staticMesh.MaxDrawDistance;
 				out << Yaml::EndMap;
 			}
 
@@ -1830,6 +1832,7 @@ namespace Lux {
 					component.StaticMesh = GetDeserializedStaticMeshHandle(staticMesh, deserializedEntity);
 					component.MaterialTable = DeserializeMaterialTable(staticMesh["MaterialTable"]);
 					component.Visible = staticMesh["Visible"].as<bool>(true);
+					component.MaxDrawDistance = std::max(staticMesh["MaxDrawDistance"].as<float>(0.0f), 0.0f);
 				}
 
 				if (const auto skeleton = entity["SkeletonComponent"])

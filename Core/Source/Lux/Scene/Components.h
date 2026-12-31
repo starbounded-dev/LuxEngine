@@ -946,10 +946,12 @@ namespace Lux {
 		AssetHandle StaticMesh = 0;
 		Ref<Lux::MaterialTable> MaterialTable = Ref<Lux::MaterialTable>::Create();
 		bool Visible = true;
+		float MaxDrawDistance = 0.0f; // not drawn further than this from the camera; 0 = unlimited
 
 		StaticMeshComponent() = default;
 		StaticMeshComponent(const StaticMeshComponent& other)
-			: StaticMesh(other.StaticMesh), MaterialTable(Ref<Lux::MaterialTable>::Create(other.MaterialTable)), Visible(other.Visible)
+			: StaticMesh(other.StaticMesh), MaterialTable(Ref<Lux::MaterialTable>::Create(other.MaterialTable)), Visible(other.Visible),
+			MaxDrawDistance(other.MaxDrawDistance)
 		{
 		}
 		StaticMeshComponent(AssetHandle staticMesh)

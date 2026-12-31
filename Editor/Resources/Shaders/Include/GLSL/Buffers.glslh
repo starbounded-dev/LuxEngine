@@ -221,7 +221,7 @@ struct GPUSceneInstance
 	vec4 PreviousTransformRows[3];
 	vec4 BoundsSphere;
 	uvec4 Metadata;   // x = primitive ID, y = submesh index, z = RenderMaterialID, w = flags
-	uvec4 ObjectData; // x/y = entity UUID low/high, z = GPUScene instance ID, w = reserved
+	uvec4 ObjectData; // x/y = entity UUID low/high, z = GPUScene instance ID, w = floatBits of the entity's max draw distance
 };
 
 layout (std430, set = 2, binding = 5) readonly buffer GPUSceneInstances

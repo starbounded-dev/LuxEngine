@@ -23,4 +23,10 @@ uint SelectMeshLOD(vec4 sphere, vec3 cameraPosition, float lodDistanceScale, boo
 	return selectedLOD;
 }
 
+// Lux::IsWithinDrawDistance (DrawDistance.h) on the GPU. 0 or less is unlimited.
+bool IsWithinDrawDistance(vec4 sphere, vec3 cameraPosition, float maxDistance)
+{
+	return maxDistance <= 0.0 || max(distance(cameraPosition, sphere.xyz) - sphere.w, 0.0) <= maxDistance;
+}
+
 #endif

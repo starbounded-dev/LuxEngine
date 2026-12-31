@@ -428,6 +428,9 @@ namespace Lux {
 		bool  EnableGPUDrivenRendering = true;
 		bool  EnableMeshLODs = true;
 		float MeshLODDistanceScale = 1.0f;
+		bool SkinnedMeshLODs = false; // LODs for rigged meshes too; applies to meshes loaded after
+		bool CompactMeshIndices = false; // 16-bit index buffers where a mesh fits; applies to meshes loaded after
+		float MaxDrawDistance = 0.0f; // static meshes further than this from the camera are not drawn; 0 = unlimited
 		bool  EnableVariableRateShading = true;
 		// Experimental: task/mesh-shader PreDepth with per-meshlet culling.
 		// Requires VK_EXT_mesh_shader; ignored (classic path) when unsupported.
@@ -1373,7 +1376,8 @@ namespace Lux {
 			uint32_t LODCountAndFlags = 1;       // low byte LOD count, MeshCullEarlyDrawFlag when the early cull draws it
 			float    LODDistanceMultipliers[3] = {}; // SubmeshLOD::DistanceMultiplier of LOD 1..3
 			uint32_t EarlyObjectIndexBase = 0;   // the early cull writes LOD l's instances at + l * InstanceCount
-			uint32_t Padding[3] = {};
+			float    MaxDrawDistance = 0.0f; // the global limit for this mesh
+			uint32_t Padding[2] = {};
 		};
 		static_assert(sizeof(MeshCullDrawData) == 48, "MeshCullDrawData is three uvec4 in MeshCulling.glsl");
 		static constexpr uint32_t MeshCullEarlyDrawFlag = 0x100u;
@@ -1525,6 +1529,8 @@ namespace Lux {
 		uint32_t GetDirectionalShadowCascadeMask(const BoundingSphere& bounds) const;
 		bool IsSpotShadowCasterVisible(const BoundingSphere& bounds) const;
 		bool ShouldCullTinyDirectionalShadowCaster(const BoundingSphere& bounds, uint32_t cascade) const;
+		// The global draw distance as it applies to this mesh (terrain is exempt).
+		float GetMaxDrawDistance(const MeshSource& meshSource) const;
 		uint32_t SelectStaticMeshLOD(const MeshSource& meshSource, uint32_t submeshIndex, const BoundingSphere& bounds) const;
 		void ApplyCoarseFragmentShadingRate();
 		void BuildSortedDrawCommandOrder(const DrawCommandList& drawList, DrawCommandOrder& drawOrder, uint64_t& orderCacheHash) const;
@@ -2758,6 +2764,7 @@ namespace Lux {
 			glm::vec3 CameraPosition{ 0.0f };
 			float TinyCasterPixelsPerRadian = 0.0f;
 			float LODDistanceScale = 0.0f;
+			float MaxDrawDistance = 0.0f;
 			bool LODEnabled = false;
 			bool ShadowCullingEnabled = false;
 
@@ -2766,6 +2773,7 @@ namespace Lux {
 			bool operator==(const ShadowCullCameraState& other) const
 			{
 				return TinyCasterPixelsPerRadian == other.TinyCasterPixelsPerRadian && LODDistanceScale == other.LODDistanceScale
+					&& MaxDrawDistance == other.MaxDrawDistance
 					&& LODEnabled == other.LODEnabled && ShadowCullingEnabled == other.ShadowCullingEnabled;
 			}
 		};
@@ -2773,6 +2781,8 @@ namespace Lux {
 		ShadowCullCameraState m_ShadowCullCameraState;
 		bool m_ShadowCullCameraStateValid = false;
 		glm::vec3 m_SpotShadowLODPosition{ 0.0f };
+		glm::vec3 m_ShadowDrawDistancePosition{ 0.0f };
+		bool m_ShadowCastersHaveDrawDistance = false; // some static group caster has its own
 		std::vector<glm::vec4> m_ScratchShadowCullPlanes;
 		std::vector<GPUSceneInstanceData>    m_TransientGPUSceneInstances;
 		std::vector<GPUMaterialData>         m_TransientGPUMaterials;

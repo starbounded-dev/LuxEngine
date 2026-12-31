@@ -94,10 +94,10 @@ namespace Lux {
 			return palette.empty() ? meshBounds : result;
 		}
 
-		glm::uvec4 BuildGPUSceneObjectData(UUID entityID)
+		glm::uvec4 BuildGPUSceneObjectData(UUID entityID, float maxDrawDistance)
 		{
 			const uint64_t value = (uint64_t)entityID;
-			return glm::uvec4((uint32_t)value, (uint32_t)(value >> 32), 0, 0);
+			return glm::uvec4((uint32_t)value, (uint32_t)(value >> 32), 0, std::bit_cast<uint32_t>(maxDrawDistance));
 		}
 
 		void AccumulateDirtyStats(RenderSceneSyncStats& stats, RenderProxyDirtyFlags dirtyFlags)
@@ -250,6 +250,7 @@ namespace Lux {
 				&& record->ComponentMaterialTable == componentMaterialTable
 				&& record->Visible == inputs.Visible
 				&& record->Selected == inputs.Selected
+				&& record->MaxDrawDistance == inputs.MaxDrawDistance
 				&& record->SkinPaletteHash == inputs.SkinPaletteHash
 				&& MatrixEquals(record->WorldTransform, inputs.WorldTransform))
 			{
@@ -356,8 +357,12 @@ namespace Lux {
 			dirtyFlags |= RenderProxyDirtyFlags::Visibility;
 		if (!created && proxy.Selected != inputs.Selected)
 			dirtyFlags |= RenderProxyDirtyFlags::Selection;
+		// Dirtied as a move: the rows are rebuilt and the static shadow caches notice.
+		if (!created && proxy.MaxDrawDistance != inputs.MaxDrawDistance)
+			dirtyFlags |= RenderProxyDirtyFlags::Transform;
 		proxy.Visible = inputs.Visible;
 		proxy.Selected = inputs.Selected;
+		proxy.MaxDrawDistance = inputs.MaxDrawDistance;
 
 		const bool gpuInstanceTopologyDirty = created
 			|| HasDirtyFlag(dirtyFlags, RenderProxyDirtyFlags::Mesh)
@@ -407,6 +412,7 @@ namespace Lux {
 		record.WorldTransform = inputs.WorldTransform;
 		record.Visible = inputs.Visible;
 		record.Selected = inputs.Selected;
+		record.MaxDrawDistance = inputs.MaxDrawDistance;
 		record.SkinPaletteHash = skinHash;
 		record.Dirty = dirtyFlags != RenderProxyDirtyFlags::None;
 
@@ -543,7 +549,7 @@ namespace Lux {
 					? glm::vec4(proxy.WorldBounds.Center, proxy.WorldBounds.Radius)
 					: CalculateWorldBoundsSphere(submesh.BoundingBox, submeshTransform);
 				instanceData.Metadata = glm::uvec4(proxy.PrimitiveID, submeshIndex, materialID, (uint32_t)flags);
-				instanceData.ObjectData = BuildGPUSceneObjectData(proxy.EntityID);
+				instanceData.ObjectData = BuildGPUSceneObjectData(proxy.EntityID, proxy.MaxDrawDistance);
 
 				GPUSceneInstanceRef& instanceRef = proxy.SubmeshInstances.emplace_back();
 				instanceRef.InstanceID = m_GPUScene.UpsertInstance(instanceData, forceDirty);
