@@ -349,7 +349,7 @@ namespace Lux {
 			const glm::vec2 low = glm::vec2(x, z) * side;
 			return glm::length(glm::max(glm::max(low - eye, eye - low - side), glm::vec2(0.0f)));
 		};
-		auto splitWithin = [&](uint32_t level) { return 1.5f * chunkSize * float(1u << level); };
+		auto splitWithin = [&](uint32_t level) { return 2.5f * chunkSize * float(1u << level); }; // far enough that the change to finer ground is hard to see
 		auto wanted = [&](uint32_t node, float away)
 		{
 			// Built during a stroke: left alone until it ends.
