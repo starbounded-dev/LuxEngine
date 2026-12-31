@@ -225,7 +225,7 @@ namespace Lux {
 			{ { 0.16f, 0.31f, 0.08f }, { 0.34f, 0.44f, 0.12f }, 0.20f, 0.55f, 9, 1.0f },  // tupelo: oval, deep glossy green
 			{ { 0.30f, 0.39f, 0.23f }, { 0.47f, 0.54f, 0.31f }, 0.065f, 0.5f, 44, 0.75f }, // willow: long, narrow, grey green
 			{ { 0.21f, 0.29f, 0.11f }, { 0.40f, 0.45f, 0.17f }, 0.17f, 0.6f, 9, 1.0f },  // live oak: small, dark olive
-			{ { 0.11f, 0.23f, 0.15f }, { 0.22f, 0.37f, 0.20f }, 0.42f, 0.5f, 3, 0.8f } };  // spruce: blue green sprays of needles
+			{ { 0.18f, 0.28f, 0.13f }, { 0.36f, 0.46f, 0.20f }, 0.42f, 0.5f, 3, 0.8f } };  // spruce: olive green sprays of needles
 
 		float Luminance(uint32_t pixel)
 		{

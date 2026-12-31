@@ -463,7 +463,7 @@ namespace Lux {
 		{
 			TreeParameters p;
 			p.Shape = 7; p.BaseSize = 0.4f; p.Scale = 13; p.ScaleV = 3; p.Levels = 3; p.Ratio = 0.015f; p.RatioPower = 1.2f;
-			p.Lobes = 5; p.LobeDepth = 0.07f; p.Flare = 0.6f; p.Leaves = 7; p.LeafStart = 0.35f; p.LeafScale = 0.32f; p.LeafScaleX = 0.9f; p.LeafAtlas = 2;
+			p.Lobes = 5; p.LobeDepth = 0.07f; p.Flare = 0.6f; p.Leaves = 6; p.LeafStart = 0.4f; p.LeafScale = 0.27f; p.LeafScaleX = 0.9f; p.LeafAtlas = 2;
 			p.AttractionUp = 0.5f;
 			//           down  V    rot  V  n   len  V   tap split ang  V  res curve back V
 			p.Level = { { { 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 3, 0, 0, 20 },
