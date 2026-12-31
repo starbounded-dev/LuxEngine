@@ -415,13 +415,12 @@ namespace Lux {
 	namespace {
 		// Real trees fill whole tiles whose centre is within TreeRadius, and those tiles' stand-ins are hidden.
 		constexpr float TreeCell = 6.5f, TreeRadius = 340.0f, FarTileSize = 250.0f;
+		constexpr int32_t FarGroup = 4; // tiles each way in a distant group
 		constexpr uint32_t TreeLayer = 1;
 		constexpr size_t MaxTracks = 1500;
 
 		uint64_t CellKey(int32_t cx, int32_t cz) { return (uint64_t(uint32_t(cx)) << 32) | uint32_t(cz); }
 	}
-
-	float Terrain::GetFarTileSize() { return FarTileSize; }
 
 	// The one spot a placement cell offers. Near and far plants both come from here, so they agree.
 	bool Terrain::PlantSpot(uint32_t layer, float cell, int32_t cx, int32_t cz, uint32_t& random, glm::vec3& at, float& up) const
@@ -444,9 +443,9 @@ namespace Lux {
 	}
 
 	// Everything within reach of the camera (local coordinates).
-	void Terrain::PlacePlants(const glm::vec3& camera)
+	std::vector<Terrain::PlantInstance> Terrain::PlacePlants(const glm::vec3& camera) const
 	{
-		m_Plants.clear();
+		std::vector<PlantInstance> plants;
 		auto place = [&](const Ring& ring, uint32_t layer, auto&& grow)
 		{
 			const int32_t first = (int32_t)std::floor((camera.x - ring.Radius) / ring.Cell), last = (int32_t)std::floor((camera.x + ring.Radius) / ring.Cell);
@@ -472,7 +471,7 @@ namespace Lux {
 			glm::mat4 transform = glm::translate(glm::mat4(1.0f), position);
 			transform = glm::rotate(transform, yaw, { 0.0f, 1.0f, 0.0f });
 			transform = glm::rotate(transform, lean, { 0.0f, 0.0f, 1.0f });
-			m_Plants.push_back({ id * PlantMeshCount + mesh, mesh, glm::scale(transform, glm::vec3(scale)) });
+			plants.push_back({ id * PlantMeshCount + mesh, mesh, glm::scale(transform, glm::vec3(scale)) });
 		};
 
 		const float half = 0.5f * m_Size;
@@ -481,12 +480,6 @@ namespace Lux {
 		{
 			return glm::length(glm::vec2((tx + 0.5f) * FarTileSize - half - camera.x, (tz + 0.5f) * FarTileSize - half - camera.z)) < TreeRadius;
 		};
-		m_HiddenFeatures.clear();
-		for (int32_t tile = 0; tile < (int32_t)m_FarTiles.size(); tile++)
-		{
-			if (m_FarTiles[tile].Feature != SIZE_MAX && isNear(tile % tiles, tile / tiles))
-				m_HiddenFeatures.insert(m_FarTiles[tile].Feature);
-		}
 
 		place({ TreeCell, TreeRadius + FarTileSize * 0.72f }, TreeLayer, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
 		{
@@ -501,7 +494,7 @@ namespace Lux {
 			{
 				// A stump is left.
 				glm::mat4 transform = glm::translate(glm::mat4(1.0f), at);
-				m_Plants.push_back({ id * PlantMeshCount + Trunk, Trunk, glm::scale(transform, glm::vec3(scale * 1.3f, scale * 0.07f, scale * 1.3f)) });
+				plants.push_back({ id * PlantMeshCount + Trunk, Trunk, glm::scale(transform, glm::vec3(scale * 1.3f, scale * 0.07f, scale * 1.3f)) });
 				return;
 			}
 			if (kind < 0.05f)
@@ -554,6 +547,7 @@ namespace Lux {
 			if (up > 0.8f && at.y < 1900.0f && Next(random) < 0.75f)
 				add(id, Grass, at, 6.2831853f * Next(random), 0.7f + 0.8f * Next(random), 0.0f);
 		});
+		return plants;
 	}
 
 	float Terrain::TreeChance(const glm::vec3& at, float up) const
@@ -561,22 +555,93 @@ namespace Lux {
 		return ForestDensity(m_PlantSeed, at.x, at.z, at.y, up) * 0.85f + 0.012f * (up > 0.85f && at.y < 1500.0f);
 	}
 
-	// Stand-ins for every tree of the world, so woods reach the horizon: one small pyramid each, sized to
-	// hide inside the real crown once the camera is close. A mesh per 625 m tile, so that tiles out of view
-	// are not drawn and a felled tree rebuilds only its own.
+	// Stand-ins for every tree of the world, so woods reach the horizon: two crossed cards each, sized to
+	// hide inside the real crown once the camera is close. Near the camera a mesh per 250 m tile, further out
+	// one per group of tiles, to keep the draws few.
 	void Terrain::BuildFarForest()
 	{
-		const int32_t tiles = (int32_t)std::ceil(m_Size / FarTileSize);
-		m_FarTiles.assign((size_t)tiles * tiles, {});
+		const int32_t tiles = (int32_t)std::ceil(m_Size / FarTileSize), groups = (tiles + FarGroup - 1) / FarGroup;
+		m_FarTiles.assign((size_t)tiles * tiles + (size_t)groups * groups, {});
 	}
 
-	void Terrain::BuildFarTile(int32_t tile)
+	void Terrain::FreeFarTile(int32_t tile)
 	{
-		m_FarTiles[tile].Pending = false;
+		FarTile& entry = m_FarTiles[tile];
+		if (entry.Feature == SIZE_MAX)
+			return;
+		// The last mesh takes the freed place.
+		for (FarTile& other : m_FarTiles)
+		{
+			if (other.Feature == m_FeatureMeshes.size() - 1)
+				other.Feature = entry.Feature;
+		}
+		m_FeatureMeshes[entry.Feature] = m_FeatureMeshes.back();
+		m_FeatureMeshes.pop_back();
+		for (const AssetHandle handle : entry.Assets)
+		{
+			AssetManager::RemoveAsset(handle);
+			std::erase(m_FeatureAssets, handle);
+		}
+		entry.Feature = SIZE_MAX;
+		entry.Pending = true;
+	}
+
+	void Terrain::UpdateFarForest(const glm::vec3& viewer, std::vector<std::pair<float, int32_t>>& pieces)
+	{
+		m_HiddenFeatures.clear();
+		if (m_FarTiles.empty())
+			return;
 		const float half = 0.5f * m_Size;
-		const int32_t tiles = (int32_t)std::ceil(m_Size / FarTileSize), tx = tile % tiles, tz = tile / tiles;
-		std::vector<Vertex> vertices;
-		std::vector<Lux::Index> indices;
+		const int32_t tiles = (int32_t)std::ceil(m_Size / FarTileSize), groups = (tiles + FarGroup - 1) / FarGroup;
+		auto distance = [&](float x, float z) { return glm::length(glm::vec2(x - half - viewer.x, z - half - viewer.z)); };
+		for (int32_t gz = 0; gz < groups; gz++)
+		{
+			for (int32_t gx = 0; gx < groups; gx++)
+			{
+				const int32_t group = tiles * tiles + gz * groups + gx;
+				const float away = distance((gx + 0.5f) * FarGroup * FarTileSize, (gz + 0.5f) * FarGroup * FarTileSize);
+				if (m_FarTiles[group].Pending)
+					pieces.emplace_back(away, -1 - group);
+
+				// Single tiles where real trees are close, and a tile's width before.
+				bool close = false, ready = true;
+				for (int32_t tz = gz * FarGroup; tz < std::min((gz + 1) * FarGroup, tiles); tz++)
+					for (int32_t tx = gx * FarGroup; tx < std::min((gx + 1) * FarGroup, tiles); tx++)
+						close |= distance((tx + 0.5f) * FarTileSize, (tz + 0.5f) * FarTileSize) < TreeRadius + FarTileSize;
+				for (int32_t tz = gz * FarGroup; tz < std::min((gz + 1) * FarGroup, tiles); tz++)
+				{
+					for (int32_t tx = gx * FarGroup; tx < std::min((gx + 1) * FarGroup, tiles); tx++)
+					{
+						const int32_t tile = tz * tiles + tx;
+						if (close && m_FarTiles[tile].Pending)
+						{
+							ready = false;
+							pieces.emplace_back(distance((tx + 0.5f) * FarTileSize, (tz + 0.5f) * FarTileSize), -1 - tile);
+						}
+						else if (!close && away > 2.0f * FarGroup * FarTileSize)
+							FreeFarTile(tile);
+					}
+				}
+				const bool single = close && ready;
+				if (single && m_FarTiles[group].Feature != SIZE_MAX)
+					m_HiddenFeatures.insert(m_FarTiles[group].Feature);
+				for (int32_t tz = gz * FarGroup; tz < std::min((gz + 1) * FarGroup, tiles); tz++)
+				{
+					for (int32_t tx = gx * FarGroup; tx < std::min((gx + 1) * FarGroup, tiles); tx++)
+					{
+						// Real trees replace the stand-ins of the nearest tiles.
+						const size_t feature = m_FarTiles[tz * tiles + tx].Feature;
+						if (feature != SIZE_MAX && (!single || distance((tx + 0.5f) * FarTileSize, (tz + 0.5f) * FarTileSize) < TreeRadius))
+							m_HiddenFeatures.insert(feature);
+					}
+				}
+			}
+		}
+	}
+
+	void Terrain::AppendFarTrees(int32_t tx, int32_t tz, std::vector<Vertex>& vertices, std::vector<Lux::Index>& indices) const
+	{
+		const float half = 0.5f * m_Size;
 		// Cells belong to the tile their corner is in, so none is counted twice.
 		const int32_t x0 = (int32_t)std::ceil((tx * FarTileSize - half) / TreeCell), x1 = (int32_t)std::ceil((std::min((tx + 1) * FarTileSize, m_Size) - half) / TreeCell);
 		const int32_t z0 = (int32_t)std::ceil((tz * FarTileSize - half) / TreeCell), z1 = (int32_t)std::ceil((std::min((tz + 1) * FarTileSize, m_Size) - half) / TreeCell);
@@ -615,29 +680,39 @@ namespace Lux {
 				}
 			}
 		}
+	}
+
+	void Terrain::BuildFarTile(int32_t tile)
+	{
+		const int32_t tiles = (int32_t)std::ceil(m_Size / FarTileSize), groups = (tiles + FarGroup - 1) / FarGroup;
+		const bool group = tile >= tiles * tiles;
+		const int32_t span = group ? FarGroup : 1;
+		const int32_t tx = group ? (tile - tiles * tiles) % groups * FarGroup : tile % tiles;
+		const int32_t tz = group ? (tile - tiles * tiles) / groups * FarGroup : tile / tiles;
+
+		FarTile& entry = m_FarTiles[tile];
+		const int32_t next = entry.Gathered++;
+		if (tx + next % span < tiles && tz + next / span < tiles)
+			AppendFarTrees(tx + next % span, tz + next / span, entry.Vertices, entry.Indices);
+		if (entry.Gathered < span * span)
+			return;
+
+		std::vector<Vertex> vertices = std::move(entry.Vertices);
+		std::vector<Lux::Index> indices = std::move(entry.Indices);
+		entry.Vertices = {};
+		entry.Indices = {};
+		entry.Gathered = 0;
 		if (indices.empty())
 		{
-			if (m_FarTiles[tile].Feature == SIZE_MAX)
-				return;
-			// Its last tree was felled: a mesh with nothing to see takes the old one's place.
-			vertices.assign(3, Vertex{ { (tx + 0.5f) * FarTileSize - half, 0.0f, (tz + 0.5f) * FarTileSize - half }, { 0.0f, 1.0f, 0.0f }, { 1.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f } });
-			indices.push_back({ 0, 1, 2 });
+			// No trees, or the last was felled: nothing to draw.
+			FreeFarTile(tile);
+			entry.Pending = false;
+			return;
 		}
+		FreeFarTile(tile);
 		AddFeatureMesh(vertices, indices, glm::vec3(1.0f), m_ImpostorTexture);
-		FarTile& entry = m_FarTiles[tile];
-		if (entry.Feature != SIZE_MAX)
-		{
-			// Take the new mesh into the old one's place and drop the old.
-			m_FeatureMeshes[entry.Feature] = m_FeatureMeshes.back();
-			m_FeatureMeshes.pop_back();
-			for (const AssetHandle handle : entry.Assets)
-			{
-				AssetManager::RemoveAsset(handle);
-				std::erase(m_FeatureAssets, handle);
-			}
-		}
-		else
-			entry.Feature = m_FeatureMeshes.size() - 1;
+		entry.Feature = m_FeatureMeshes.size() - 1;
+		entry.Pending = false;
 		std::copy(m_FeatureAssets.end() - 3, m_FeatureAssets.end(), entry.Assets);
 	}
 
@@ -667,6 +742,7 @@ namespace Lux {
 		}
 		if (!any)
 			return false;
+		FinishPlanting();
 		m_CutTrees.insert(found);
 		m_PlantCentre = glm::vec3(1.0e9f); // place the plants again
 		if (!m_FarTiles.empty())
@@ -674,7 +750,16 @@ namespace Lux {
 			const int32_t tiles = (int32_t)std::ceil(m_Size / FarTileSize);
 			const int32_t tx = (int32_t)(((int32_t)std::floor(spot.x / TreeCell) * TreeCell + 0.5f * m_Size) / FarTileSize);
 			const int32_t tz = (int32_t)(((int32_t)std::floor(spot.z / TreeCell) * TreeCell + 0.5f * m_Size) / FarTileSize);
-			BuildFarTile(std::clamp(tz, 0, tiles - 1) * tiles + std::clamp(tx, 0, tiles - 1));
+			const int32_t cutX = std::clamp(tx, 0, tiles - 1), cutZ = std::clamp(tz, 0, tiles - 1);
+			// The single tile changes at once when it is up; its group is gathered again.
+			if (!m_FarTiles[cutZ * tiles + cutX].Pending)
+				BuildFarTile(cutZ * tiles + cutX);
+			const int32_t groups = (tiles + FarGroup - 1) / FarGroup;
+			FarTile& group = m_FarTiles[(size_t)tiles * tiles + cutZ / FarGroup * groups + cutX / FarGroup];
+			group.Pending = true;
+			group.Gathered = 0;
+			group.Vertices = {};
+			group.Indices = {};
 		}
 		return true;
 	}
@@ -949,6 +1034,13 @@ namespace Lux {
 		return false;
 	}
 
+	void Terrain::FinishPlanting()
+	{
+		if (m_PlantJob.valid())
+			m_PlantJob.get();
+		m_PlantCentre = glm::vec3(1.0e9f);
+	}
+
 	void Terrain::SyncPlants(RenderScene& renderScene, const glm::mat4& transform, const glm::vec3& camera, uint64_t owner, bool visible)
 	{
 		if (!m_HasPlants)
@@ -956,10 +1048,17 @@ namespace Lux {
 		if (m_PlantMeshes.empty())
 			BuildPlantMeshes();
 		const glm::vec3 local = glm::vec3(glm::inverse(transform) * glm::vec4(camera, 1.0f));
-		if (glm::length(glm::vec2(local.x - m_PlantCentre.x, local.z - m_PlantCentre.z)) > 12.0f)
+		if (m_PlantJob.valid() && m_PlantJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+			m_Plants = m_PlantJob.get();
+		if (!m_PlantJob.valid() && glm::length(glm::vec2(local.x - m_PlantCentre.x, local.z - m_PlantCentre.z)) > 12.0f)
 		{
+			// The first time, and after a jump, at once; while moving, on another thread so no frame waits.
+			const bool jump = glm::length(glm::vec2(local.x - m_PlantCentre.x, local.z - m_PlantCentre.z)) > 60.0f;
 			m_PlantCentre = local;
-			PlacePlants(local);
+			if (jump)
+				m_Plants = PlacePlants(local);
+			else
+				m_PlantJob = std::async(std::launch::async, [this, local] { return PlacePlants(local); });
 		}
 		StaticMeshSyncInputs inputs;
 		inputs.Visible = visible;

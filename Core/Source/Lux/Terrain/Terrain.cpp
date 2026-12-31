@@ -205,6 +205,7 @@ namespace Lux {
 
 	TerrainRect Terrain::ApplyBrush(const TerrainBrush& brush, float x, float z, float deltaTime)
 	{
+		FinishPlanting();
 		const float spacing = GetSpacing();
 		const float radius = std::max(brush.Radius, spacing);
 		const float gridX = (x + 0.5f * m_Size) / spacing;
@@ -309,15 +310,18 @@ namespace Lux {
 		if (!heights)
 			return;
 		m_HeightRevision++;
-		if (m_ChunkDirty.empty())
+		if (m_Nodes.empty())
 			return;
 		// A sample also sets the normals of its neighbours, and border samples belong to two chunks.
 		const int32_t chunks = (int32_t)GetChunksPerSide();
 		const glm::ivec2 first = glm::max((rect.Min - 2) / (int32_t)ChunkQuads, glm::ivec2(0));
 		const glm::ivec2 last = glm::min((rect.Max + 1) / (int32_t)ChunkQuads, glm::ivec2(chunks - 1));
-		for (int32_t z = first.y; z <= last.y; z++)
-			for (int32_t x = first.x; x <= last.x; x++)
-				m_ChunkDirty[(size_t)z * chunks + x] = 1;
+		for (Node& node : m_Nodes)
+		{
+			const glm::ivec2 low = glm::ivec2(node.X, node.Z) << (int32_t)node.Level, high = low + ((1 << node.Level) - 1);
+			if (glm::all(glm::lessThanEqual(low, last)) && glm::all(glm::greaterThanEqual(high, first)))
+				node.Dirty = 1;
+		}
 	}
 
 	TerrainPatch Terrain::CopyPatch(const TerrainRect& rect) const
@@ -353,6 +357,7 @@ namespace Lux {
 
 	void Terrain::ImportWorldMap(const WorldMap& map, float heightScale, float terrace)
 	{
+		FinishPlanting();
 		const uint32_t from = map.Resolution;
 		auto sample = [&](const std::vector<float>& values, float x, float z)
 		{
@@ -512,6 +517,7 @@ namespace Lux {
 
 	void Terrain::ApplyPatch(const TerrainPatch& patch)
 	{
+		FinishPlanting();
 		if (patch.Rect.IsEmpty())
 			return;
 		const size_t width = (size_t)(patch.Rect.Max.x - patch.Rect.Min.x);
@@ -555,6 +561,7 @@ namespace Lux {
 
 	bool Terrain::Deserialize(StreamReader& stream, uint64_t size)
 	{
+		FinishPlanting();
 		constexpr uint64_t headerBytes = 5 * sizeof(uint32_t);
 		constexpr uint64_t layerFloatBytes = 5 * sizeof(float);
 		uint32_t magic = 0, version = 0, resolution = 0;

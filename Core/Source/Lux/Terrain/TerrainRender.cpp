@@ -27,8 +27,9 @@ namespace Lux {
 	// changed from there.
 	Terrain::~Terrain()
 	{
-		std::vector<AssetHandle> owned = m_ChunkMeshes;
-		owned.insert(owned.end(), m_ChunkMeshSources.begin(), m_ChunkMeshSources.end());
+		std::vector<AssetHandle> owned;
+		for (const Node& node : m_Nodes)
+			owned.insert(owned.end(), { node.Mesh, node.Source });
 		owned.insert(owned.end(), m_PlantAssets.begin(), m_PlantAssets.end());
 		owned.insert(owned.end(), m_FeatureAssets.begin(), m_FeatureAssets.end());
 		if (m_Material)
@@ -46,10 +47,11 @@ namespace Lux {
 
 	void Terrain::ReleaseRenderData()
 	{
-		for (AssetHandle handle : m_ChunkMeshes)
-			RemoveMemoryAsset(handle);
-		for (AssetHandle handle : m_ChunkMeshSources)
-			RemoveMemoryAsset(handle);
+		for (const Node& node : m_Nodes)
+		{
+			RemoveMemoryAsset(node.Mesh);
+			RemoveMemoryAsset(node.Source);
+		}
 		for (AssetHandle handle : m_PlantAssets)
 			RemoveMemoryAsset(handle);
 		m_PlantAssets.clear();
@@ -60,8 +62,7 @@ namespace Lux {
 		m_FarTiles.clear();
 		m_PlantMeshes.clear();
 		m_ChunkMeshes.clear();
-		m_ChunkMeshSources.clear();
-		m_ChunkDirty.clear();
+		m_Nodes.clear();
 		if (m_Material)
 			RemoveMemoryAsset(m_Material->Handle);
 		if (m_WeightTexture)
@@ -133,58 +134,120 @@ namespace Lux {
 			LUX_CORE_INFO_TAG("Terrain", "Roads and caves built in {:.1f} s", timer.ElapsedMillis() * 0.001f);
 		}
 
-		const uint32_t chunks = GetChunksPerSide();
-		if (m_ChunkMeshes.empty())
+		if (m_Nodes.empty())
 		{
-			m_ChunkMeshes.assign((size_t)chunks * chunks, 0);
-			m_ChunkMeshSources.assign((size_t)chunks * chunks, 0);
-			m_ChunkDirty.assign((size_t)chunks * chunks, 1);
-		}
-		// What is left to build, nearest first: ground chunks, then (negative) far forest tiles.
-		std::vector<std::pair<float, int32_t>> pieces;
-		auto distance = [&](float x, float z) { return glm::length(glm::vec2(x - 0.5f * m_Size - viewer.x, z - 0.5f * m_Size - viewer.z)); };
-		const float chunkSize = ChunkQuads * GetSpacing();
-		for (uint32_t z = 0; z < chunks; z++)
-		{
-			for (uint32_t x = 0; x < chunks; x++)
+			const uint32_t chunks = GetChunksPerSide();
+			m_LevelStart.clear();
+			for (uint32_t level = 0; level < (m_HasPlants ? 4u : 1u) && chunks % (1u << level) == 0; level++)
 			{
-				const size_t chunk = (size_t)z * chunks + x;
-				// 1: heights changed. 2: built during a stroke, still without LODs and meshlets.
-				// shortcut: releasing a very large stroke builds them all in one frame.
-				if (m_ChunkDirty[chunk] && !(m_Sculpting && m_ChunkDirty[chunk] == 2))
-					pieces.emplace_back(distance((x + 0.5f) * chunkSize, (z + 0.5f) * chunkSize), (int32_t)chunk);
+				m_LevelStart.push_back((uint32_t)m_Nodes.size());
+				for (uint32_t z = 0; z < chunks >> level; z++)
+					for (uint32_t x = 0; x < chunks >> level; x++)
+						m_Nodes.push_back({ level, x, z });
 			}
+			m_ChunkMeshes.assign(m_Nodes.size(), 0);
 		}
-		const int32_t tiles = (int32_t)std::sqrt((float)m_FarTiles.size());
-		for (int32_t tile = 0; tile < (int32_t)m_FarTiles.size(); tile++)
-		{
-			if (m_FarTiles[tile].Pending)
-				pieces.emplace_back(distance((tile % tiles + 0.5f) * GetFarTileSize(), (tile / tiles + 0.5f) * GetFarTileSize()), -1 - tile);
-		}
+
+		// What is left to build, nearest first: ground nodes, then (negative) far forest meshes.
+		std::vector<std::pair<float, int32_t>> pieces;
+		UpdateGround(viewer, pieces);
+		UpdateFarForest(viewer, pieces);
 		if (m_HasPlants)
 			std::sort(pieces.begin(), pieces.end());
 
 		Timer timer;
 		for (const auto& [away, piece] : pieces)
 		{
-			// A generated world puts up what is close at once and streams the rest, a few milliseconds a frame.
-			if (m_HasPlants && away > 700.0f && timer.ElapsedMillis() > 8.0f)
+			// A generated world streams what is not underfoot, a few milliseconds a frame.
+			if (m_HasPlants && timer.ElapsedMillis() > 8.0f)
 				break;
 			if (piece < 0)
 			{
 				BuildFarTile(-1 - piece);
 				continue;
 			}
-			// shortcut: a generated world keeps chunks without LODs or meshlets, which would add many seconds to
-			// creating it and measured no faster on an RTX 4070 Ti; build them off the main thread if a weaker GPU needs them.
-			BuildChunk((uint32_t)piece % chunks, (uint32_t)piece / chunks, !m_Sculpting && !m_HasPlants);
-			m_ChunkDirty[piece] = m_Sculpting ? 2 : 0;
+			// shortcut: a generated world keeps meshes without LODs or meshlets, which would add many seconds to
+			// creating it; its quadtree already coarsens the distance.
+			BuildNode((uint32_t)piece, !m_Sculpting && !m_HasPlants);
 		}
 	}
 
-	void Terrain::BuildChunk(uint32_t chunkX, uint32_t chunkZ, bool full)
+	// Walks the quadtree from its coarsest nodes: a node near the viewer is replaced by its four children once
+	// they are all built.
+	void Terrain::UpdateGround(const glm::vec3& viewer, std::vector<std::pair<float, int32_t>>& pieces)
+	{
+		const uint32_t chunks = GetChunksPerSide();
+		const float chunkSize = ChunkQuads * GetSpacing();
+		const glm::vec2 eye = glm::vec2(viewer.x, viewer.z) + 0.5f * m_Size;
+		auto index = [&](uint32_t level, uint32_t x, uint32_t z) { return m_LevelStart[level] + z * (chunks >> level) + x; };
+		auto distance = [&](uint32_t level, uint32_t x, uint32_t z)
+		{
+			const float side = chunkSize * float(1u << level);
+			const glm::vec2 low = glm::vec2(x, z) * side;
+			return glm::length(glm::max(glm::max(low - eye, eye - low - side), glm::vec2(0.0f)));
+		};
+		auto splitWithin = [&](uint32_t level) { return 1.5f * chunkSize * float(1u << level); };
+		auto wanted = [&](uint32_t node, float away)
+		{
+			// Built during a stroke: left alone until it ends.
+			if (m_Nodes[node].Dirty && !(m_Sculpting && m_Nodes[node].Dirty == 2))
+				pieces.emplace_back(away, (int32_t)node);
+		};
+
+		std::fill(m_ChunkMeshes.begin(), m_ChunkMeshes.end(), AssetHandle(0));
+		auto visit = [&](auto&& self, uint32_t level, uint32_t x, uint32_t z) -> void
+		{
+			const uint32_t node = index(level, x, z);
+			const float away = distance(level, x, z);
+			if (level > 0 && away < splitWithin(level))
+			{
+				bool ready = true;
+				for (uint32_t i = 0; i < 4; i++)
+				{
+					const uint32_t cx = x * 2 + (i & 1), cz = z * 2 + i / 2, child = index(level - 1, cx, cz);
+					const float closeness = distance(level - 1, cx, cz);
+					// What is close is put up at once.
+					if (!m_Nodes[child].Mesh && closeness < 700.0f)
+						BuildNode(child, false);
+					if (!m_Nodes[child].Mesh)
+					{
+						ready = false;
+						wanted(child, closeness);
+					}
+				}
+				if (ready)
+				{
+					for (uint32_t i = 0; i < 4; i++)
+						self(self, level - 1, x * 2 + (i & 1), z * 2 + i / 2);
+					return;
+				}
+			}
+			wanted(node, away);
+			m_ChunkMeshes[node] = m_Nodes[node].Mesh;
+		};
+		const uint32_t top = (uint32_t)m_LevelStart.size() - 1;
+		for (uint32_t z = 0; z < chunks >> top; z++)
+			for (uint32_t x = 0; x < chunks >> top; x++)
+				visit(visit, top, x, z);
+
+		// Meshes well behind the viewer go.
+		for (Node& node : m_Nodes)
+		{
+			if (node.Level < top && node.Mesh && distance(node.Level + 1, node.X / 2, node.Z / 2) > 1.5f * splitWithin(node.Level + 1))
+			{
+				RemoveMemoryAsset(node.Mesh);
+				RemoveMemoryAsset(node.Source);
+				node.Mesh = node.Source = 0;
+				node.Dirty = 1;
+			}
+		}
+	}
+
+	void Terrain::BuildNode(uint32_t index, bool full)
 	{
 		constexpr uint32_t side = ChunkQuads + 1;
+		Node& node = m_Nodes[index];
+		const uint32_t step = 1u << node.Level;
 		const float spacing = GetSpacing();
 		const float half = 0.5f * m_Size;
 		const float uvScale = 1.0f / float(m_Resolution - 1);
@@ -194,8 +257,8 @@ namespace Lux {
 		{
 			for (uint32_t i = 0; i < side; i++)
 			{
-				const int32_t x = int32_t(chunkX * ChunkQuads + i);
-				const int32_t z = int32_t(chunkZ * ChunkQuads + j);
+				const int32_t x = int32_t((node.X * ChunkQuads + i) * step);
+				const int32_t z = int32_t((node.Z * ChunkQuads + j) * step);
 				Vertex& vertex = vertices[j * side + i];
 				vertex.Position = { x * spacing - half, GetSampleHeight(x, z), z * spacing - half };
 				vertex.Normal = GetSampleNormal(x, z);
@@ -224,6 +287,30 @@ namespace Lux {
 			}
 		}
 
+		// A skirt hangs from each edge, so that neighbours of another level show no gap between them.
+		if (m_LevelStart.size() > 1)
+		{
+			const glm::vec3 drop(0.0f, spacing * step * 1.5f, 0.0f);
+			for (uint32_t edge = 0; edge < 4; edge++)
+			{
+				auto along = [&](uint32_t i) { return edge == 0 ? i : edge == 1 ? i + (side - 1) * side : edge == 2 ? i * side : i * side + side - 1; };
+				const uint32_t first = (uint32_t)vertices.size();
+				for (uint32_t i = 0; i < side; i++)
+				{
+					Vertex low = vertices[along(i)];
+					low.Position -= drop;
+					vertices.push_back(low);
+				}
+				for (uint32_t i = 0; i < ChunkQuads; i++)
+				{
+					const uint32_t a = along(i), b = along(i + 1), c = first + i, d = c + 1;
+					const bool outward = edge == 0 || edge == 3;
+					indices.push_back(outward ? Lux::Index{ a, b, d } : Lux::Index{ a, d, b });
+					indices.push_back(outward ? Lux::Index{ a, d, c } : Lux::Index{ a, c, d });
+				}
+			}
+		}
+
 		auto meshSource = Ref<MeshSource>::Create(vertices, indices, glm::mat4(1.0f), full);
 		meshSource->GetMaterials().push_back(m_Material->Handle);
 		meshSource->ScaleLODDistances(0.125f); // LOD 1 from about 3 chunk radii instead of 24
@@ -231,11 +318,12 @@ namespace Lux {
 		auto staticMesh = Ref<StaticMesh>::Create(meshSource->Handle, false);
 		AssetManager::AddMemoryOnlyAsset(staticMesh);
 
-		const size_t chunk = (size_t)chunkZ * GetChunksPerSide() + chunkX;
-		RemoveMemoryAsset(m_ChunkMeshes[chunk]);
-		RemoveMemoryAsset(m_ChunkMeshSources[chunk]);
-		m_ChunkMeshes[chunk] = staticMesh->Handle;
-		m_ChunkMeshSources[chunk] = meshSource->Handle;
+		RemoveMemoryAsset(node.Mesh);
+		RemoveMemoryAsset(node.Source);
+		node.Mesh = staticMesh->Handle;
+		node.Source = meshSource->Handle;
+		node.Dirty = m_Sculpting ? 2 : 0;
+		m_ChunkMeshes[index] = m_ChunkMeshes[index] ? node.Mesh : AssetHandle(0);
 	}
 
 }

@@ -7,17 +7,17 @@
 #include "Lux/Asset/Asset.h"
 #include "Lux/Core/Ref.h"
 #include "Lux/Renderer/MaterialAsset.h"
+#include "Lux/Renderer/Mesh.h"
 #include "Lux/Renderer/Texture.h"
 
 #include <glm/glm.hpp>
 
 #include <array>
+#include <future>
 #include <vector>
 
 namespace Lux {
 
-	struct Vertex;
-	struct Index;
 
 	class StreamReader;
 	class StreamWriter;
@@ -131,10 +131,12 @@ namespace Lux {
 		void SetSculpting(bool sculpting) { m_Sculpting = sculpting; }
 
 		// -- Render data (main thread, TerrainRender.cpp) ---------------------------------------
-		// Builds or rebuilds what changed: a static mesh per chunk, the weight texture and the material.
+		// Builds or rebuilds what changed: the ground meshes, the weight texture and the material. A generated world
+		// draws distant ground as a quadtree of coarser meshes and drops the meshes it has moved away from.
 		// viewer: local coordinates. A generated world builds its meshes around it first, over several frames.
 		void UpdateRenderData(const glm::vec3& viewer = glm::vec3(0.0f));
 		void ReleaseRenderData();
+		// One entry per quadtree node, 0 when that node is not drawn.
 		const std::vector<AssetHandle>& GetChunkMeshes() const { return m_ChunkMeshes; }
 		const std::vector<AssetHandle>& GetFeatureMeshes() const { return m_FeatureMeshes; }
 		// A far-forest tile that real trees stand in for right now.
@@ -150,16 +152,18 @@ namespace Lux {
 		void BuildPlantMeshes();
 		void BuildRoadMeshes();
 		void BuildCaveMeshes();
-		static float GetFarTileSize();
 		void BuildFarForest();
 		void BuildFarTile(int32_t tile);
+		void AppendFarTrees(int32_t tx, int32_t tz, std::vector<Vertex>& vertices, std::vector<Lux::Index>& indices) const;
+		// Which far-forest meshes are wanted around `viewer` (local), and which are shown. Frees distant ones.
+		void UpdateFarForest(const glm::vec3& viewer, std::vector<std::pair<float, int32_t>>& pieces);
+		void FreeFarTile(int32_t tile);
 		bool PlantSpot(uint32_t layer, float cell, int32_t cx, int32_t cz, uint32_t& random, glm::vec3& at, float& up) const;
 		bool IsOpenGround(const glm::vec3& at) const;
 		float TreeChance(const glm::vec3& at, float up) const;
 		// Adds a plain one-colour memory mesh to the feature meshes.
 		void AddFeatureMesh(const std::vector<Vertex>& vertices, const std::vector<Lux::Index>& indices, const glm::vec3& colour, AssetHandle texture = 0);
 		AssetHandle m_ImpostorTexture = 0;
-		void PlacePlants(const glm::vec3& camera);
 		bool IsUnderWater(float x, float z, float height) const;
 		bool IsRoad(float x, float z) const;
 		// The floor of the cave passage under or over this point.
@@ -172,7 +176,8 @@ namespace Lux {
 		std::vector<glm::vec3> GetSolidTriangles() const;
 	private:
 		void MarkRect(const TerrainRect& rect, bool heights, bool weights);
-		void BuildChunk(uint32_t chunkX, uint32_t chunkZ, bool full);
+		void BuildNode(uint32_t node, bool full);
+		void UpdateGround(const glm::vec3& viewer, std::vector<std::pair<float, int32_t>>& pieces);
 
 		uint32_t m_Resolution;
 		float m_Size;
@@ -189,6 +194,8 @@ namespace Lux {
 			uint32_t Mesh;
 			glm::mat4 Transform; // local
 		};
+		// Waits for plants being placed on another thread; call before changing what they are placed from.
+		void FinishPlanting();
 		bool m_HasPlants = false;
 		uint32_t m_PlantSeed = 0;
 		std::vector<glm::vec3> m_LakeRects; // pairs: (min x, surface, min z), (max x, surface, max z), local
@@ -204,7 +211,12 @@ namespace Lux {
 			size_t Feature = SIZE_MAX; // its place in m_FeatureMeshes
 			bool Pending = true; // not built yet
 			AssetHandle Assets[3]{};
+			// A group's mesh is gathered one tile a step.
+			int32_t Gathered = 0;
+			std::vector<Vertex> Vertices;
+			std::vector<Lux::Index> Indices;
 		};
+		// The 250 m tiles, row by row, then the 1 km groups of them that stand for the distance.
 		std::vector<FarTile> m_FarTiles;
 		std::unordered_set<size_t> m_HiddenFeatures;
 		std::unordered_set<uint64_t> m_CutTrees; // tree cells
@@ -214,15 +226,26 @@ namespace Lux {
 		std::vector<PlantInstance> m_Plants;
 		glm::vec3 m_PlantCentre{ 1.0e9f };
 
-		std::vector<AssetHandle> m_ChunkMeshes;       // static mesh per chunk, memory only
-		std::vector<AssetHandle> m_ChunkMeshSources;
-		std::vector<uint8_t> m_ChunkDirty;
+		// A ground mesh of 64 x 64 quads covering 2^Level chunks each way.
+		struct Node
+		{
+			uint32_t Level, X, Z;
+			AssetHandle Mesh = 0, Source = 0; // memory only
+			uint8_t Dirty = 1; // 1: build it. 2: built during a stroke, without LODs and meshlets.
+		};
+		std::vector<Node> m_Nodes;               // level 0 first
+		std::vector<uint32_t> m_LevelStart;      // where each level begins in m_Nodes
+		std::vector<AssetHandle> m_ChunkMeshes;  // drawn this frame, one per node
 		Ref<Texture2D> m_WeightTexture;
 		Ref<MaterialAsset> m_Material;
 		Ref<MaterialTable> m_MaterialTable;
 		bool m_Sculpting = false;
 		bool m_WeightsDirty = true;
 		bool m_LayersDirty = true;
+
+		std::vector<PlantInstance> PlacePlants(const glm::vec3& camera) const;
+		// Last, so that it is waited for before anything it reads is destroyed.
+		std::future<std::vector<PlantInstance>> m_PlantJob;
 	};
 
 }
