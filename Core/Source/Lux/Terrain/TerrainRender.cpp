@@ -54,6 +54,12 @@ namespace Lux {
 		}
 		for (AssetHandle handle : m_PlantAssets)
 			RemoveMemoryAsset(handle);
+		// Ground scans loaded here went with them.
+		for (TerrainLayer& layer : m_Layers)
+		{
+			if (std::find(m_PlantAssets.begin(), m_PlantAssets.end(), layer.Albedo) != m_PlantAssets.end())
+				layer.Albedo = layer.Normal = 0;
+		}
 		m_PlantAssets.clear();
 		for (AssetHandle handle : m_FeatureAssets)
 			RemoveMemoryAsset(handle);
@@ -96,6 +102,35 @@ namespace Lux {
 			// shortcut: uploads the whole map (4 MB at 1025) per painted frame; upload the rect if that shows.
 			m_WeightTexture->SetData(weights);
 			m_WeightsDirty = false;
+		}
+
+		// A generated world takes its ground from the project's scans, where no texture was set.
+		if (m_HasPlants && m_LayersDirty)
+		{
+			constexpr const char* names[LayerCount] = { "ground", "rock", "floor", "snow" };
+			const std::filesystem::path folder = Project::GetActiveAssetDirectory() / "World";
+			for (uint32_t i = 0; i < LayerCount; i++)
+			{
+				TerrainLayer& layer = m_Layers[i];
+				if (layer.Albedo || !std::filesystem::exists(folder / (std::string(names[i]) + ".jpg")))
+					continue;
+				auto load = [&](const std::string& file)
+				{
+					TextureSpecification spec;
+					spec.DebugName = file;
+					Ref<Texture2D> texture = Texture2D::Create(spec, folder / file);
+					texture->Handle = {};
+					AssetManager::AddMemoryOnlyAsset(texture);
+					m_PlantAssets.push_back(texture->Handle);
+					return texture->Handle;
+				};
+				layer.Albedo = load(std::string(names[i]) + ".jpg");
+				if (std::filesystem::exists(folder / (std::string(names[i]) + "_n.jpg")))
+					layer.Normal = load(std::string(names[i]) + "_n.jpg");
+				// The scan brings its own colour.
+				layer.Tint = i == 0 ? glm::vec3(0.75f, 0.9f, 0.6f) : glm::vec3(0.9f);
+				layer.TileSize = i == 1 ? 12.0f : 4.0f;
+			}
 		}
 
 		if (!m_Material)

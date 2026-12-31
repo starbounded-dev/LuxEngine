@@ -181,10 +181,6 @@ namespace Wilds
 		{
 			m_Ground.Generate((uint)Seed, 2049, WorldSize);
 			m_Model.Generate((uint)Seed, 257, MapSize, MapSize / WorldSize * 1.3f, 1.0f);
-			// Scanned ground from Poly Haven (tools/samples/fetch_wilds_assets.py); plain colours without it.
-			Texture(0, "forrest_ground_01", new Vector3(0.6f, 0.85f, 0.45f));
-			Texture(1, "rock_face_03", new Vector3(0.8f, 0.85f, 0.95f));
-			Texture(3, "snow_02", new Vector3(1.0f));
 			FillLakes();
 			Restore();
 			m_Built = true;
@@ -231,9 +227,6 @@ namespace Wilds
 				water.Clarity = 6.0f;
 			}
 		}
-
-		void Texture(uint layer, string name, Vector3 tint)
-			=> m_Ground.SetLayer(layer, $"Textures/{name}_diff.jpg", $"Textures/{name}_nor.jpg", tint);
 
 		// The nearest ground to the middle that is not level: lakes are dead flat.
 		Vector3 DryStart()

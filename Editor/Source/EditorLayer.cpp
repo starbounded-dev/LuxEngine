@@ -6583,6 +6583,19 @@ namespace Lux {
 				}
 				LUX_CONSOLE_LOG_INFO("  Lightmaps: copied");
 			}
+
+			// A generated world reads its scanned pictures from <project directory>/World/ (Terrain).
+			const std::filesystem::path worldPictures = Project::GetActiveAssetDirectory() / "World";
+			if (std::filesystem::is_directory(worldPictures, ec))
+			{
+				std::filesystem::copy(worldPictures, exportAssets / "World", std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing, ec);
+				if (ec)
+				{
+					LUX_CONSOLE_LOG_ERROR("Runtime export failed while copying the world pictures: {}", ec.message());
+					return false;
+				}
+				LUX_CONSOLE_LOG_INFO("  World pictures: copied");
+			}
 			return true;
 		}
 

@@ -9,12 +9,15 @@
 #include "TerrainFoliage.h"
 
 #include "Lux/Asset/AssetManager.h"
+#include "Lux/Project/Project.h"
 #include "Lux/Renderer/MaterialAsset.h"
 #include "Lux/Renderer/Mesh.h"
 #include "Lux/Renderer/RenderScene.h"
 #include "Lux/Renderer/Texture.h"
 
 #include "FastNoise.h"
+
+#include <stb_image.h>
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -109,8 +112,14 @@ namespace Lux {
 				{
 					const float a = 6.2831853f * k / sides, b = 6.2831853f * (k + 1) / sides;
 					const glm::vec3 da = side * std::cos(a) + other * std::sin(a), db = side * std::cos(b) + other * std::sin(b);
+					const uint32_t first = (uint32_t)Vertices.size();
 					Triangle(from + da * radius, from + db * radius, to + db * tip);
 					Triangle(from + da * radius, to + db * tip, to + da * tip);
+					// Bark runs up the stick, a metre of it to each repeat.
+					const float u0 = float(k) / sides, u1 = float(k + 1) / sides, length = glm::length(to - from);
+					const glm::vec2 uvs[6] = { { u0, 0 }, { u1, 0 }, { u1, length }, { u0, 0 }, { u1, length }, { u0, length } };
+					for (int i = 0; i < 6; i++)
+						Vertices[first + i].Texcoord = uvs[i];
 				}
 			}
 
@@ -200,6 +209,8 @@ namespace Lux {
 					out.Triangle(ca, bc, lump(c));
 					out.Triangle(ab, bc, ca);
 				}
+				for (Vertex& vertex : out.Vertices)
+					vertex.Texcoord = glm::vec2(vertex.Position.x + vertex.Position.y, vertex.Position.z + vertex.Position.y) * 0.5f;
 				break;
 			}
 			case Grass: // a tuft of bent blades, seen from both sides
@@ -250,6 +261,42 @@ namespace Lux {
 			return out;
 		}
 
+		// Fronds as arched, textured strips, the picture's foot at the crown.
+		Builder FernCards(uint32_t seed)
+		{
+			Builder out;
+			uint32_t random = Hash(seed, 77u, 7u);
+			for (int k = 0; k < 9; k++)
+			{
+				const float angle = 6.2831853f * (k + Next(random) * 0.6f) / 9.0f, length = 0.6f + 0.4f * Next(random);
+				const glm::vec3 reach(std::cos(angle), 0.0f, std::sin(angle)), across = glm::vec3(-reach.z, 0.0f, reach.x) * (length * 0.14f);
+				auto spine = [&](float t) { return reach * (t * length) + glm::vec3(0.0f, (t * 1.5f - t * t * 1.3f) * length, 0.0f); };
+				for (int i = 0; i < 4; i++)
+				{
+					const float t = i / 4.0f, next = (i + 1) / 4.0f;
+					const size_t first = out.Vertices.size();
+					out.Card(spine(t), spine(next), across, { 0.0f, 1.0f, 0.0f });
+					for (size_t v = first; v < out.Vertices.size(); v++)
+						out.Vertices[v].Texcoord.x = glm::mix(t, next, out.Vertices[v].Texcoord.x);
+				}
+			}
+			return out;
+		}
+
+		// A project's own scanned pictures, in Assets/World, stand in for the painted ones.
+		bool LoadPicture(const char* name, FoliageImage& out)
+		{
+			const std::filesystem::path path = Project::GetActiveAssetDirectory() / "World" / name;
+			int width = 0, height = 0, channels = 0;
+			stbi_uc* pixels = std::filesystem::exists(path) ? stbi_load(path.string().c_str(), &width, &height, &channels, 4) : nullptr;
+			if (!pixels)
+				return false;
+			out = { (uint32_t)width, (uint32_t)height, {} };
+			out.Pixels.assign((const uint32_t*)pixels, (const uint32_t*)pixels + (size_t)width * height);
+			stbi_image_free(pixels);
+			return true;
+		}
+
 		struct Ring
 		{
 			float Cell;   // metres between candidate spots
@@ -292,14 +339,16 @@ namespace Lux {
 			return texture->Handle;
 		}
 
-		// A matte memory material; with a texture, cut out along its alpha and seen from both sides.
-		AssetHandle MakeMaterial(const glm::vec3& colour, AssetHandle texture, std::vector<AssetHandle>& owned)
+		// A matte memory material; with a `cutout` texture, cut out along its alpha and seen from both sides.
+		AssetHandle MakeMaterial(const glm::vec3& colour, AssetHandle texture, std::vector<AssetHandle>& owned, bool cutout = true)
 		{
 			auto material = Ref<MaterialAsset>::Create(false);
 			material->SetAlbedoColor(colour);
 			material->SetRoughness(0.95f);
 			material->SetMetalness(0.0f);
-			if (texture)
+			if (texture && !cutout)
+				material->SetAlbedoMap(texture);
+			else if (texture)
 			{
 				MaterialSurfaceParameters surface = material->GetSurfaceParameters();
 				surface.AlphaMode = MaterialAlphaMode::Cutout;
@@ -317,14 +366,17 @@ namespace Lux {
 			return material->Handle;
 		}
 
-		Builder GrassCards()
+		// `count` upright cards around one spot, `half` to each side.
+		Builder GrassCards(float half = 0.6f, float height = 0.65f, int count = 2)
 		{
 			Builder out;
 			const glm::vec3 up(0.0f, 1.0f, 0.0f);
-			for (const glm::vec3 side : { glm::vec3(0.6f, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, 0.6f) })
+			for (int k = 0; k < count; k++)
 			{
+				const float angle = 3.14159265f * float(k) / float(count);
+				const glm::vec3 side = glm::vec3(std::cos(angle), 0.0f, std::sin(angle)) * half;
 				const uint32_t first = (uint32_t)out.Vertices.size();
-				const glm::vec3 corners[4] = { -side, side, side + up * 0.65f, -side + up * 0.65f };
+				const glm::vec3 corners[4] = { -side, side, side + up * height, -side + up * height };
 				const glm::vec2 uvs[4] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f } };
 				const glm::vec3 tangent = glm::normalize(side);
 				for (int i = 0; i < 4; i++)
@@ -360,30 +412,71 @@ namespace Lux {
 			{ 0.23f, 0.15f, 0.09f }, { 0.85f, 0.95f, 0.85f }, { 1.0f, 1.0f, 0.8f }, { 0.75f, 0.9f, 0.95f },
 			{ 0.42f, 0.38f, 0.33f }, { 0.30f, 0.22f, 0.14f }, { 0.36f, 0.35f, 0.33f }, { 0.24f, 0.38f, 0.10f },
 			{ 0.72f, 0.70f, 0.64f }, { 1.0f, 1.0f, 0.9f }, { 0.55f, 0.65f, 0.55f }, { 0.20f, 0.42f, 0.11f }, { 1.0f, 1.0f, 1.0f }, { 0.05f, 0.04f, 0.03f }, { 0.05f, 0.04f, 0.03f } } };
-		const FoliageImage branch = PaintSpruceBranch(m_PlantSeed), spray = PaintLeafSpray(m_PlantSeed);
+		// Each picture is the project's scanned one when it has it, else painted here.
+		FoliageImage branch, spray, tuft, frond, bark, stone;
+		const bool scannedBranch = LoadPicture("spruce.png", branch), scannedSpray = LoadPicture("leaves.png", spray);
+		const bool hasTuft = LoadPicture("grass.png", tuft), hasFrond = LoadPicture("fern.png", frond);
+		const bool hasBark = LoadPicture("bark.jpg", bark), hasStone = LoadPicture("stone.jpg", stone);
+		if (!scannedBranch)
+			branch = PaintSpruceBranch(m_PlantSeed);
+		if (!scannedSpray)
+			spray = PaintLeafSpray(m_PlantSeed);
 		FoliageImage paintedBranch = branch, paintedSpray = spray;
-		BleedColour(paintedBranch, { 0.16f, 0.30f, 0.13f });
-		BleedColour(paintedSpray, { 0.36f, 0.50f, 0.15f });
+		if (!scannedBranch)
+			BleedColour(paintedBranch, { 0.16f, 0.30f, 0.13f });
+		if (!scannedSpray)
+			BleedColour(paintedSpray, { 0.36f, 0.50f, 0.15f });
 		const AssetHandle branchTexture = MakeTexture(paintedBranch, "Spruce branch", m_PlantAssets);
 		const AssetHandle sprayTexture = MakeTexture(paintedSpray, "Leaf spray", m_PlantAssets);
+		const AssetHandle tuftTexture = hasTuft ? MakeTexture(tuft, "Grass tuft", m_PlantAssets) : AssetHandle(0);
+		const AssetHandle frondTexture = hasFrond ? MakeTexture(frond, "Fern frond", m_PlantAssets) : AssetHandle(0);
+		const AssetHandle barkTexture = hasBark ? MakeTexture(bark, "Bark", m_PlantAssets) : AssetHandle(0);
+		const AssetHandle stoneTexture = hasStone ? MakeTexture(stone, "Stone", m_PlantAssets) : AssetHandle(0);
 
 		std::vector<Builder> builders;
 		for (uint32_t i = 0; i < PlantMeshCount; i++)
 		{
-			// Far grass is a picture of the near tuft on two crossed cards.
-			AssetHandle card = 0;
-			if (i == GrassCard)
+			glm::vec3 colour = colours[i];
+			AssetHandle texture = 0;
+			bool cutout = true;
+			Builder shape;
+			const bool wooden = i == Trunk || i == Snag || i == FallenLog;
+			if (i == Crown0 || i == Crown1 || i == Crown2)
+				texture = branchTexture;
+			else if (i == BirchCrown || i == Bush)
+				texture = sprayTexture;
+			else if (wooden && hasBark)
+				texture = barkTexture, cutout = false, colour = i == Snag ? glm::vec3(1.0f, 0.95f, 0.9f) : glm::vec3(0.8f);
+			else if (i == Rock && hasStone)
+				texture = stoneTexture, cutout = false, colour = glm::vec3(0.8f);
+			else if ((i == Grass || i == GrassCard) && hasTuft)
+				texture = tuftTexture, colour = glm::vec3(1.0f);
+			else if (i == Fern && hasFrond)
+				texture = frondTexture, colour = glm::vec3(1.0f);
+
+			if (i == Grass && hasTuft)
+				shape = GrassCards(0.45f, 0.45f, 3);
+			else if (i == Fern && hasFrond)
+				shape = FernCards(m_PlantSeed);
+			else if (i == GrassCard)
+				shape = GrassCards();
+			else if (i == FootMark || i == TyreMark)
+				shape = i == FootMark ? Mark(0.07f, 0.16f) : Mark(0.16f, 0.6f);
+			else
+				shape = Grow(i, m_PlantSeed);
+
+			// Without a scanned tuft, far grass is a picture of the near one.
+			if (i == GrassCard && !hasTuft)
 			{
 				FoliageImage clump{ 128, 128, {} };
 				clump.Pixels.assign((size_t)clump.Width * clump.Height, 0);
 				std::vector<float> behind(clump.Pixels.size(), -1.0e9f);
 				DrawImpostor(clump, behind, 0, clump.Width, 0.6f, 0.65f, builders[Grass].Vertices, builders[Grass].Indices, nullptr, colours[Grass]);
 				BleedColour(clump, colours[Grass]);
-				card = MakeTexture(clump, "Grass impostor", m_PlantAssets);
+				texture = MakeTexture(clump, "Grass impostor", m_PlantAssets);
 			}
-			const bool needles = i >= Crown0 && i <= Crown2, leaves = i == BirchCrown || i == Bush;
-			const Builder& builder = builders.emplace_back(i == GrassCard ? GrassCards() : i == FootMark ? Mark(0.07f, 0.16f) : i == TyreMark ? Mark(0.16f, 0.6f) : Grow(i, m_PlantSeed));
-			const AssetHandle material = MakeMaterial(colours[i], needles ? branchTexture : leaves ? sprayTexture : card, m_PlantAssets);
+			const Builder& builder = builders.emplace_back(std::move(shape));
+			const AssetHandle material = MakeMaterial(colour, texture, m_PlantAssets, cutout);
 			auto source = Ref<MeshSource>::Create(builder.Vertices, builder.Indices, glm::mat4(1.0f), false);
 			source->GetMaterials().push_back(material);
 			AssetManager::AddMemoryOnlyAsset(source);
@@ -405,7 +498,7 @@ namespace Lux {
 				DrawImpostor(atlas, depth, tile * ImpostorTileWidth, ImpostorTileWidth, ImpostorHalfWidth, ImpostorHeight,
 					builders[mesh].Vertices, builders[mesh].Indices, texture, colours[mesh]);
 			};
-			draw(birch ? BirchTrunk : Trunk, nullptr);
+			draw(birch ? BirchTrunk : Trunk, !birch && hasBark ? &bark : nullptr);
 			draw(birch ? BirchCrown : Crown0 + tile, birch ? &spray : &branch);
 		}
 		BleedColour(atlas, { 0.14f, 0.27f, 0.12f });
@@ -795,7 +888,7 @@ namespace Lux {
 	// A flat ribbon along each road, with a yellow line on the highways.
 	void Terrain::BuildRoadMeshes()
 	{
-		auto ribbon = [&](const std::vector<glm::vec3>& line, float width, float lift, const glm::vec3& colour)
+		auto ribbon = [&](const std::vector<glm::vec3>& line, float width, float lift, const glm::vec3& colour, AssetHandle texture)
 		{
 			std::vector<Vertex> vertices;
 			std::vector<Lux::Index> indices;
@@ -812,7 +905,7 @@ namespace Lux {
 					float ground = p.y;
 					GetHeight(p.x, p.z, ground);
 					p.y = std::max(line[i].y - 0.3f, ground) + lift; // never under the ground, level across bridges
-					vertices.push_back({ p, { 0.0f, 1.0f, 0.0f }, along, across, { side, (float)i } });
+					vertices.push_back({ p, { 0.0f, 1.0f, 0.0f }, along, across, glm::vec2(p.x, p.z) * 0.25f });
 				}
 				for (uint32_t k = 0; i && k + 1 < points; k++)
 				{
@@ -823,22 +916,28 @@ namespace Lux {
 			}
 			if (indices.empty())
 				return;
-			AddFeatureMesh(vertices, indices, colour);
+			AddFeatureMesh(vertices, indices, colour, texture, false);
 		};
+
+		FoliageImage asphalt;
+		AssetHandle asphaltTexture = 0;
+		if (LoadPicture("asphalt.jpg", asphalt))
+			asphaltTexture = MakeTexture(asphalt, "Asphalt", m_FeatureAssets);
 		for (size_t i = 0; i < m_Roads.size(); i++)
 		{
 			const bool highway = m_RoadWidths[i] > 10.0f;
-			ribbon(m_Roads[i], m_RoadWidths[i], 0.45f, highway ? glm::vec3(0.16f, 0.16f, 0.17f) : glm::vec3(0.45f, 0.34f, 0.22f));
+			// Asphalt carries the highway's colour; the tracks stay plain earth.
+			ribbon(m_Roads[i], m_RoadWidths[i], 0.45f, highway ? glm::vec3(asphaltTexture ? 0.75f : 0.16f) : glm::vec3(0.45f, 0.34f, 0.22f), highway ? asphaltTexture : AssetHandle(0));
 			if (highway)
-				ribbon(m_Roads[i], 0.35f, 0.5f, { 0.85f, 0.65f, 0.1f });
+				ribbon(m_Roads[i], 0.35f, 0.5f, { 0.85f, 0.65f, 0.1f }, 0);
 		}
 	}
 
-	void Terrain::AddFeatureMesh(const std::vector<Vertex>& vertices, const std::vector<Lux::Index>& indices, const glm::vec3& colour, AssetHandle texture)
+	void Terrain::AddFeatureMesh(const std::vector<Vertex>& vertices, const std::vector<Lux::Index>& indices, const glm::vec3& colour, AssetHandle texture, bool cutout)
 	{
 		std::vector<AssetHandle> material;
 		auto source = Ref<MeshSource>::Create(vertices, indices, glm::mat4(1.0f), false);
-		source->GetMaterials().push_back(MakeMaterial(colour, texture, material));
+		source->GetMaterials().push_back(MakeMaterial(colour, texture, material, cutout));
 		AssetManager::AddMemoryOnlyAsset(source);
 		auto mesh = Ref<StaticMesh>::Create(source->Handle, false);
 		AssetManager::AddMemoryOnlyAsset(mesh);

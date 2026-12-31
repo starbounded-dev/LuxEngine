@@ -162,7 +162,7 @@ namespace Lux {
 		bool IsOpenGround(const glm::vec3& at) const;
 		float TreeChance(const glm::vec3& at, float up) const;
 		// Adds a plain one-colour memory mesh to the feature meshes.
-		void AddFeatureMesh(const std::vector<Vertex>& vertices, const std::vector<Lux::Index>& indices, const glm::vec3& colour, AssetHandle texture = 0);
+		void AddFeatureMesh(const std::vector<Vertex>& vertices, const std::vector<Lux::Index>& indices, const glm::vec3& colour, AssetHandle texture = 0, bool cutout = true);
 		AssetHandle m_ImpostorTexture = 0;
 		bool IsUnderWater(float x, float z, float height) const;
 		bool IsRoad(float x, float z) const;

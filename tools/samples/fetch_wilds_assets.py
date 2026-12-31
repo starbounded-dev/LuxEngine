@@ -1,38 +1,193 @@
 #!/usr/bin/env python3
-"""Downloads the Wilds sample's ground textures from Poly Haven (all CC0, https://polyhaven.com/license).
+"""Downloads the Wilds sample's scanned materials from Poly Haven (all CC0, https://polyhaven.com/license) and
+makes the plant pictures from them.
 
-    python tools/samples/fetch_wilds_assets.py
+    python tools/samples/fetch_wilds_assets.py [--project <project folder>]
 
-About 25 MB into Editor/Samples/Wilds/Assets/Textures, which git ignores.
+Needs Pillow and numpy. About 150 MB is downloaded into bin/wilds-assets; what the engine reads goes into
+<project>/Assets/World, which git ignores. The engine uses whichever of these files a project has.
 """
+import argparse
 import hashlib
 import json
+import random
 import urllib.request
 from pathlib import Path
 
-TEXTURES = ["forrest_ground_01", "rock_face_03", "snow_02"]
-FOLDER = Path(__file__).resolve().parents[2] / "Editor/Samples/Wilds/Assets/Textures"
+import numpy as np
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[2]
+CACHE = ROOT / "bin/wilds-assets"
+# file in Assets/World -> (asset, map). The _n files are normal maps.
+TEXTURES = {
+    "ground": "forrest_ground_01", "rock": "rock_face_03", "floor": "brown_mud_leaves_01", "snow": "snow_02",
+}
+SINGLES = {"asphalt": "asphalt_02", "bark": "pine_bark", "stone": "rock_face_03"}
+USED = sorted({*TEXTURES.values(), *SINGLES.values(), "fir_sapling", "grass_medium_01", "fern_02", "island_tree_02"})
 
 
 def fetch(url):
     request = urllib.request.Request(url, headers={"User-Agent": "luxengine-samples/1.0"})
-    with urllib.request.urlopen(request, timeout=300) as response:
+    with urllib.request.urlopen(request, timeout=600) as response:
         return response.read()
 
 
+def download(entry, relative):
+    path = (CACHE / relative).resolve()
+    if not path.is_relative_to(CACHE.resolve()):
+        raise ValueError(f"path escapes the download folder: {relative}")
+    if not entry["url"].startswith("https://dl.polyhaven.org/"):
+        raise ValueError(f"unexpected host: {entry['url']}")
+    if not (path.exists() and hashlib.md5(path.read_bytes()).hexdigest() == entry["md5"]):
+        data = fetch(entry["url"])
+        if hashlib.md5(data).hexdigest() != entry["md5"]:
+            raise ValueError(f"checksum mismatch: {entry['url']}")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    return path
+
+
+def files_of(asset):
+    return json.loads(fetch(f"https://api.polyhaven.com/files/{asset}"))
+
+
+def picture(files, key, name):
+    entry = files[key]["1k"]
+    entry = entry.get("png") or entry["jpg"]
+    path = download(entry, f"{name}.{entry['url'].rsplit('.', 1)[1]}")
+    return np.asarray(Image.open(path).convert("RGB"), np.float32) / 255
+
+
+def cutout(colour, alpha):
+    rgba = np.dstack([colour, alpha[..., 0]])
+    # Carry the colour into the cut-away texels, so that mipmaps do not darken the edges.
+    rgba[..., :3][rgba[..., 3] < 0.5] = rgba[..., :3][rgba[..., 3] >= 0.5].mean(0)
+    return Image.fromarray((rgba.clip(0, 1) * 255).astype(np.uint8), "RGBA")
+
+
+def crop(image, x0, y0, x1, y1):
+    return image.crop((int(x0 * image.width), int(y0 * image.height), int(x1 * image.width), int(y1 * image.height)))
+
+
+def spruce_branch():
+    """One branch of the scanned fir seen from above, stem at the left."""
+    files = files_of("fir_sapling")
+    gltf = files["gltf"]["1k"]["gltf"]
+    model = download(gltf, "fir/fir_sapling.gltf")
+    for relative, entry in gltf["include"].items():
+        download(entry, f"fir/{relative}")
+    document = json.loads(model.read_text())
+    blob = (model.parent / document["buffers"][0]["uri"]).read_bytes()
+
+    def read(index):
+        accessor = document["accessors"][index]
+        view = document["bufferViews"][accessor["bufferView"]]
+        kind = {5126: np.float32, 5125: np.uint32, 5123: np.uint16}[accessor["componentType"]]
+        width = {"SCALAR": 1, "VEC2": 2, "VEC3": 3}[accessor["type"]]
+        offset = view.get("byteOffset", 0) + accessor.get("byteOffset", 0)
+        return np.frombuffer(blob, kind, accessor["count"] * width, offset).reshape(-1, width)
+
+    primitive = next(p for p in document["meshes"][0]["primitives"]
+                     if "twig" in document["materials"][p["material"]]["name"])
+    triangles = read(primitive["indices"]).reshape(-1, 3).astype(int)
+    positions = read(primitive["attributes"]["POSITION"])[triangles]
+    uvs = read(primitive["attributes"]["TEXCOORD_0"])[triangles]
+    colour, alpha = picture(files, "twigs_diff", "fir_twigs"), picture(files, "twigs_alpha", "fir_twigs_alpha")[..., 0]
+
+    low, high = positions.reshape(-1, 3).min(0), positions.reshape(-1, 3).max(0)
+    centre = positions.mean(1)
+    height = high[1] - low[1]
+    keep = ((centre[:, 1] > low[1] + 0.22 * height) & (centre[:, 1] < low[1] + 0.45 * height)
+            & (np.abs(np.arctan2(centre[:, 2], centre[:, 0])) < 0.55))
+    positions, uvs = positions[keep], uvs[keep]
+    reach = np.percentile(positions.mean(1)[:, 0], 99.5)
+
+    # A small orthographic renderer, at twice the size for smooth edges.
+    width, rows = 1024, 512
+    x = positions[:, :, 0] / reach * width
+    y = (0.5 - positions[:, :, 2] / (reach * 0.62)) * rows
+    z = positions[:, :, 1]
+    rgb = np.zeros((rows, width, 3), np.float32)
+    covered = np.zeros((rows, width), bool)
+    depth = np.full((rows, width), -1.0e9)
+    for t in range(len(positions)):
+        x0, x1 = max(int(x[t].min()), 0), min(int(x[t].max()) + 1, width)
+        y0, y1 = max(int(y[t].min()), 0), min(int(y[t].max()) + 1, rows)
+        area = (x[t, 1] - x[t, 0]) * (y[t, 2] - y[t, 0]) - (y[t, 1] - y[t, 0]) * (x[t, 2] - x[t, 0])
+        if x0 >= x1 or y0 >= y1 or abs(area) < 1e-9:
+            continue
+        gx, gy = np.meshgrid(np.arange(x0, x1) + 0.5, np.arange(y0, y1) + 0.5)
+
+        def edge(i, j):
+            return ((x[t, j] - x[t, i]) * (gy - y[t, i]) - (y[t, j] - y[t, i]) * (gx - x[t, i])) / area
+
+        w0, w1 = edge(1, 2), edge(2, 0)
+        w2 = 1 - w0 - w1
+        inside = (w0 >= 0) & (w1 >= 0) & (w2 >= 0)
+        if not inside.any():
+            continue
+        over = w0 * z[t, 0] + w1 * z[t, 1] + w2 * z[t, 2]
+        uv = w0[..., None] * uvs[t, 0] + w1[..., None] * uvs[t, 1] + w2[..., None] * uvs[t, 2]
+        rows_, columns = colour.shape[:2]
+        u = (uv[..., 0] % 1 * columns).astype(int) % columns
+        v = (uv[..., 1] % 1 * rows_).astype(int) % rows_
+        win = inside & (alpha[v, u] > 0.5) & (over > depth[y0:y1, x0:x1])
+        depth[y0:y1, x0:x1][win] = over[win]
+        rgb[y0:y1, x0:x1][win] = colour[v, u][win]
+        covered[y0:y1, x0:x1][win] = True
+    image = np.dstack([rgb * covered[..., None], covered]).reshape(256, 2, 512, 2, 4).mean((1, 3))
+    image[..., :3] /= np.maximum(image[..., 3:], 1e-3)
+    return cutout(image[..., :3], image[..., 3:])
+
+
+def scanned(asset, colour="Diffuse", alpha="Alpha"):
+    files = files_of(asset)
+    return cutout(picture(files, colour, f"{asset}_colour"), picture(files, alpha, f"{asset}_alpha"))
+
+
+def leaf_spray():
+    atlas = scanned("island_tree_02", "leaves_diff", "leaves_alpha")
+    boxes = [(0.015, 0.02, 0.135, 0.40), (0.16, 0.02, 0.32, 0.40), (0.36, 0.02, 0.47, 0.40),
+             (0.52, 0.02, 0.65, 0.40), (0.69, 0.02, 0.82, 0.40)]
+    leaves = [crop(atlas, *box) for box in boxes]
+    choice = random.Random(3)
+    spray = Image.new("RGBA", (512, 512), (80, 100, 40, 0))
+    for _ in range(150):
+        leaf = choice.choice(leaves)
+        size = choice.uniform(0.5, 0.75)
+        leaf = leaf.resize((max(int(leaf.width * size * 0.5), 1), max(int(leaf.height * size * 0.5), 1)))
+        leaf = leaf.rotate(choice.uniform(0, 360), expand=True, resample=Image.BICUBIC)
+        angle, reach = choice.uniform(0, 6.2832), 215 * choice.random() ** 0.5
+        at = (int(256 + reach * np.cos(angle) - leaf.width / 2), int(256 + reach * np.sin(angle) - leaf.height / 2))
+        spray.alpha_composite(leaf, (max(at[0], 0), max(at[1], 0)))
+    return spray
+
+
 def main():
-    FOLDER.mkdir(parents=True, exist_ok=True)
-    for name in TEXTURES:
-        files = json.loads(fetch(f"https://api.polyhaven.com/files/{name}"))
-        for kind, suffix in (("Diffuse", "diff"), ("nor_gl", "nor")):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--project", type=Path, default=ROOT / "Editor/Samples/Wilds")
+    folder = parser.parse_args().project / "Assets/World"
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, asset in {**TEXTURES, **SINGLES}.items():
+        files = files_of(asset)
+        for kind, suffix in (("Diffuse", ""), ("nor_gl", "_n")):
+            if suffix and name in SINGLES:
+                continue
             entry = files[kind]["2k"]["jpg"]
-            if not entry["url"].startswith("https://dl.polyhaven.org/"):
-                raise ValueError(f"unexpected host: {entry['url']}")
-            data = fetch(entry["url"])
-            if hashlib.md5(data).hexdigest() != entry["md5"]:
-                raise ValueError(f"checksum mismatch: {entry['url']}")
-            (FOLDER / f"{name}_{suffix}.jpg").write_bytes(data)
-        print(name)
+            (folder / f"{name}{suffix}.jpg").write_bytes(download(entry, f"{asset}{suffix}_2k.jpg").read_bytes())
+        print(name, flush=True)
+    spruce_branch().save(folder / "spruce.png")
+    leaf_spray().save(folder / "leaves.png")
+    crop(scanned("grass_medium_01"), 0.19, 0.758, 0.49, 0.892).save(folder / "grass.png")
+    # A frond lies along the picture's width, its foot at the left.
+    crop(scanned("fern_02"), 0.31, 0.02, 0.45, 0.76).transpose(Image.ROTATE_270).save(folder / "fern.png")
+
+    credits = ["# Wilds materials", "", "All from [Poly Haven](https://polyhaven.com), CC0: https://polyhaven.com/license", ""]
+    for asset in USED:
+        info = json.loads(fetch(f"https://api.polyhaven.com/info/{asset}"))
+        credits.append(f"- [{info['name']}](https://polyhaven.com/a/{asset}) by {', '.join(info['authors'])}")
+    (folder / "CREDITS.md").write_text("\n".join(credits) + "\n", encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":
