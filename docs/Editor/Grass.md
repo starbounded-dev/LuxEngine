@@ -16,6 +16,9 @@ Blades reach 72 m. From 20 m and again from 40 m a tile is twice as wide with th
 that will be dropped shrink first and the rest widen, and the blades that stay do not move. Beyond the blades the
 ground takes each grass type's colour.
 
+The bare ground out there is mottled in tufts and patches so it does not read as flat paint. Up close, about one
+blade in eight is straw coloured and many are dry at the tip; both take their brightness from the type's colours.
+
 ## Wind
 
 Add a **Wind** component to any entity (Add Component, **Wind**). Without one the air is still.

@@ -19,6 +19,7 @@ layout(location = 3) out vec3 v_ViewClumpNormal;
 layout(location = 4) out float v_Far; // 0 near, 1 where single blades are too small to shade on their own
 layout(location = 5) out float v_Side; // -1..1 across the width
 layout(location = 6) out flat uint v_Kind;
+layout(location = 7) out flat float v_Blade; // 0..1, this blade's own
 
 void main()
 {
@@ -79,6 +80,7 @@ void main()
 	vec3 clumpFacing = vec3(blade.ClumpHeight.x, 0.0, blade.ClumpHeight.y);
 	v_ViewClumpNormal = mat3(u_Camera.ViewMatrix) * (up * sin(tilt) - clumpFacing * cos(tilt));
 	v_Along = vec2(t, mix(blade.ClumpHeight.z, blade.PositionHash.w, 0.35 * (1.0 - v_Far)));
+	v_Blade = blade.PositionHash.w;
 	gl_Position = u_Camera.ProjectionMatrix * view;
 }
 
@@ -94,6 +96,7 @@ layout(location = 3) in vec3 v_ViewClumpNormal;
 layout(location = 4) in float v_Far;
 layout(location = 5) in float v_Side;
 layout(location = 6) in flat uint v_Kind;
+layout(location = 7) in flat float v_Blade;
 
 layout(location = 0) out vec4 o_GBufferBaseColor;
 layout(location = 1) out vec4 o_GBufferViewNormal;
@@ -119,6 +122,11 @@ void main()
 	float vein = type.ClumpColor.a * (1.0 - v_Far);
 	float veins = 1.0 + vein * (0.35 * exp(-30.0 * v_Side * v_Side) - 0.15 * (0.5 - 0.5 * cos(9.42478 * v_Side)));
 	gbuffer.BaseColor = mix(type.RootColor.rgb, tipColor, t) * mix(0.85, 1.15, v_Along.y) * veins;
+	// A meadow is never all alive: about one blade in eight is straw, and many are dry at the tip. Both take their
+	// brightness from the type's own colour, and fade where single blades are too small to see.
+	float pick = fract(v_Blade * 61.7);
+	float dry = (pick > 0.88 ? 0.85 : smoothstep(0.75, 1.0, t) * step(0.55, pick)) * (1.0 - v_Far);
+	gbuffer.BaseColor = mix(gbuffer.BaseColor, dot(gbuffer.BaseColor, vec3(0.2126, 0.7152, 0.0722)) * vec3(1.7, 1.25, 0.55), dry);
 	gbuffer.Opacity = 1.0;
 	gbuffer.ViewNormal = normal;
 	// Thin toward the tip: the sun shows through.
