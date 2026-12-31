@@ -558,7 +558,17 @@ namespace Lux {
 		const FastNoise range = Layer(seed, 3, 6000.0f, 3, FastNoise::FBM);
 		const FastNoise ridge = Layer(seed, 4, 4500.0f, 6, FastNoise::RigidMulti);
 		const FastNoise hills = Layer(seed, 5, 700.0f, 5, FastNoise::FBM);
-		std::vector<float> massif(map.Heights.size());
+		// The open land is not the same everywhere: regions a few kilometres across each have their own shape, and
+		// what is between them stays gently rolling.
+		const FastNoise regionA = Layer(seed, 9, 3200.0f, 2, FastNoise::FBM);
+		const FastNoise regionB = Layer(seed, 10, 3200.0f, 2, FastNoise::FBM);
+		const FastNoise hummock = Layer(seed, 11, 320.0f, 3, FastNoise::Billow);
+		const FastNoise broken = Layer(seed, 12, 700.0f, 4, FastNoise::RigidMulti);
+		const FastNoise bench = Layer(seed, 13, 1100.0f, 3, FastNoise::FBM);
+		FastNoise knoll = Layer(seed, 14, 420.0f, 1, FastNoise::FBM);
+		knoll.SetNoiseType(FastNoise::Cellular);
+		knoll.SetCellularReturnType(FastNoise::Distance);
+		std::vector<float> massif(map.Heights.size()), regional(map.Heights.size());
 		for (uint32_t z = 0; z < n; z++)
 		{
 			for (uint32_t x = 0; x < n; x++)
@@ -575,6 +585,21 @@ namespace Lux {
 				massif[(size_t)z * n + x] = mountains * peak * peak * peak * inland;
 				map.Heights[(size_t)z * n + x] = 300.0f + land.GetNoise(px, pz) * 260.0f + hills.GetNoise(px, pz) * (65.0f + 100.0f * mountains)
 					+ mountains * peak * peak * inland * 380.0f; // foothills, so peaks do not stand alone on a plain
+
+				const float a = regionA.GetNoise(px, pz), b = regionB.GetNoise(px, pz);
+				const float humps = SmoothStep(0.08f, 0.3f, a), ridged = SmoothStep(0.08f, 0.3f, -a);
+				const float rest = 1.0f - humps - ridged;
+				const float benches = rest * SmoothStep(0.08f, 0.3f, b), knolls = rest * SmoothStep(0.08f, 0.3f, -b);
+				float shape = 0.0f;
+				if (humps > 0.0f)
+					shape += humps * hummock.GetNoise(px, pz) * 50.0f;
+				if (ridged > 0.0f)
+					shape += ridged * broken.GetNoise(px, pz) * 100.0f;
+				if (benches > 0.0f) // flat tops with steep rims, one bench over another
+					shape += benches * (SmoothStep(-0.04f, 0.04f, bench.GetNoise(px, pz)) + SmoothStep(0.2f, 0.28f, bench.GetNoise(px, pz))) * 50.0f;
+				if (knolls > 0.0f) // rounded hills packed side by side (Voronoi)
+					shape += knolls * -knoll.GetNoise(px, pz) * 100.0f;
+				regional[(size_t)z * n + x] = shape * (1.0f - 0.8f * mountains);
 			}
 		}
 		// Every world gets one summit of real mountain size; the seed picks how high, 2800 to 4200 m.
@@ -621,6 +646,14 @@ namespace Lux {
 		std::vector<uint32_t> receiver(map.Heights.size()), order;
 		for (uint32_t step = 0; step < erosionSteps; step++)
 		{
+			// Late, so the water only has time to cut ways out of the new hollows and line the new slopes, not to
+			// wear the shapes away.
+			if (step == erosionSteps - std::min(erosionSteps, 7u))
+			{
+				for (size_t i = 0; i < regional.size(); i++)
+					map.Heights[i] += regional[i];
+				lowerEdge();
+			}
 			Flood(map, map.Water, receiver, order, seed);
 			Drain(map, receiver, order);
 			for (uint32_t i : order)
