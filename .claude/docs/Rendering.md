@@ -1703,7 +1703,11 @@ GPU runs. With every ray-traced option off the frame is bit-identical to before 
   when the pool owns the sole reference. A backlog that holds every pool entry gets a separate snapshot without waiting.
   `RT_Update` records builds on the render thread. Skinned meshes use per-instance geometry and in-place pose refits.
   A changed instance order rechecks the distinct geometry keys. Only a membership change advances the geometry
-  revision that triggers a BLAS rebuild. Rebuilds use the observed first instance of each key, in input order.
+  revision that triggers a BLAS update. The update builds only the keys without a BLAS, from the observed first
+  instance of each, and frees those whose key left the scene (each record holds its `MeshSource`). New vertex and
+  index data goes at the end of the shared buffers; they are packed again, without rebuilding a BLAS, when full or
+  mostly dead. Meshes that would not fit in the free video memory (minus a reserve) are left out with a warning and
+  their instances are inactive; `LUX_RT_MEMORY_LIMIT_MB` caps all ray-tracing geometry for tests.
   Pose checks compare skinned instance keys and pose hashes against the last successful BLAS update. Reordered
   instances are checked against their built BLAS by key before requesting a pose update. Transform and shading checks
   compare the fields read by the GPU against the staging rows from the last successful TLAS update.
