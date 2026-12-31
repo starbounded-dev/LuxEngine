@@ -72,21 +72,22 @@ void main()
 	vec3 normal = normalize(cross(across, derivative));
 
 	float halfWidth = 0.5 * blade.Shape.x * (1.0 - t * t);
-	// Never thinner than about a pixel and a half: a hair that slips between pixel centres flashes as it moves.
-	float away3d = distance(blade.PositionHash.xyz, u_Grass.CameraRange.xyz);
-	float pixel = 2.0 * away3d / (abs(u_Camera.ProjectionMatrix[1][1]) * u_Grass.View.x);
-	halfWidth = max(halfWidth, 1.1 * pixel * (1.0 - t * t * t * t));
-	vec3 world = blade.PositionHash.xyz + point + across * side * halfWidth;
 
 	v_Side = side;
-	vec4 view = u_Camera.ViewMatrix * vec4(world, 1.0);
+	vec4 view = u_Camera.ViewMatrix * vec4(blade.PositionHash.xyz + point, 1.0);
 	vec3 viewNormal = mat3(u_Camera.ViewMatrix) * normal;
-	// Seen edge on a blade is a hair that rasterizes badly and leaves the field thin: push it open sideways.
-	float edgeOn = 1.0 - abs(dot(viewNormal, normalize(view.xyz)));
-	vec2 open = viewNormal.xy / max(length(viewNormal.xy), 1e-4);
-	view.xy += open * side * halfWidth * smoothstep(0.6, 1.0, edgeOn) * 0.8;
+	// The two edges are set apart on screen, across the blade's own direction there. Offsetting them in the world
+	// lets a blade turned edge on, or far away, drop below a pixel and draw as a flashing dotted line.
+	float pixel = 2.0 * length(view.xyz) / (abs(u_Camera.ProjectionMatrix[1][1]) * u_Grass.View.x);
+	mat3 toView = mat3(u_Camera.ViewMatrix);
+	vec3 along3 = toView * derivative - view.xyz * (dot(toView * derivative, view.xyz) / dot(view.xyz, view.xyz));
+	vec2 perp = vec2(-along3.y, along3.x);
+	perp = dot(perp, perp) > 1e-10 ? normalize(perp) : vec2(1.0, 0.0);
+	float projected = dot((toView * across).xy, perp);
+	float want = max(0.75 * pixel, 0.5 * halfWidth) * (1.0 - t * t * t * t);
+	view.xy += perp * side * max(halfWidth * abs(projected), want);
 
-	v_ViewNormal = mat3(u_Camera.ViewMatrix) * normalize(normal + across * side * 0.45);
+	v_ViewNormal = toView * normalize(normal + across * side * (projected < 0.0 ? -0.45 : 0.45));
 	v_ViewPosition = view.xyz;
 	// Far blades take their clump's normal and colour: their own would sparkle.
 	v_Far = smoothstep(3.0, 16.0, length(view.xyz));

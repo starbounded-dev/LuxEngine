@@ -28,6 +28,10 @@ which calms near blades; it costs the whole frame (6.1 to 8.7 ms in the test fie
 A meadow is not one flat colour: broad patches, tens of metres across, are lusher or drier, and with a Wind
 component the gusts show as lighter bands sweeping over it, on the blades and on the ground beyond them.
 
+**Ready-made plants.** `Editor/Samples/GrassPlants` has two grass types to copy into a project as
+`Assets/Meshes/Source/Plants`: `MeadowMix.lgrass` (short grass with sorrel and a broad-leaved weed) and
+`ForestFloor.lgrass` (ferns). See its `CREDITS.md`.
+
 ## Wind
 
 Add a **Wind** component to any entity (Add Component, **Wind**). Without one the air is still.

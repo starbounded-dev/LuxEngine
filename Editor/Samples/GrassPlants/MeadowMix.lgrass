@@ -1,0 +1,6 @@
+GrassType:
+  Height: 0.26
+  HeightRandomness: 0.35
+  ClumpColor: [0.22, 0.27, 0.05]
+  Mesh: Meshes/Source/Plants/MeadowPlants.gltf
+  MeshDensity: 1.2
