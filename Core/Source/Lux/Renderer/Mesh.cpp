@@ -713,7 +713,7 @@ namespace Lux
 		{
 			// The geometry key plus what else decides the result: the authored UV1s and which submeshes are unwrapped.
 			WordHasher64 hasher;
-			const uint64_t inputs[] = { GetGeometryCacheKey(m_Vertices, m_Indices, m_Submeshes), k_UnwrapCacheVersion, onlyOverlapping ? 1u : 0u };
+			const uint64_t inputs[] = { GetGeometryCacheKey(m_Vertices, m_Indices, m_Submeshes, false), k_UnwrapCacheVersion, onlyOverlapping ? 1u : 0u };
 			hasher.Add(inputs, sizeof(inputs));
 			hasher.Add(m_VertexAttributes.data(), m_VertexAttributes.size() * sizeof(VertexAttributes));
 			cacheKey = hasher.Get();
