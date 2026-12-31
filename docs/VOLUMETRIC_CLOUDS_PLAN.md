@@ -1,399 +1,394 @@
-# LuxEngine Volumetric Clouds and Sky Atmosphere Plan
-
-Planning document, written 2026-11-17 on `feature/volumetric-clouds` (off `dev` at `6094574e`). It
-describes work that has not been built. What exists today is described by
-`.claude/docs/Architecture-LuxEngine.md`, which is the authority; `docs/` is history (see
-`CLAUDE.md`). Every "exists" claim below was read in the source this session; anything unread is
-marked **NEW** or sits under Open questions.
-
+# LuxEngine Volumetric Clouds Plan
+ 
+Planning document. First written 2026-11-17 on `feature/volumetric-clouds`; **revised 2026-12-28**
+against `dev` at `81c8478b`. It describes work that has not been built. What exists today is
+described by `.claude/docs/Architecture-LuxEngine.md`, which is the authority; `docs/` is history (see
+`CLAUDE.md`). The ledger in Part 0 was re-read in source for this revision. Nothing was built,
+launched or measured.
+ 
+**What changed in this revision**
+ 
+- **Placeable cloud volumes come first** (Part B): cumulus built from groups of soft ellipsoids, after
+  Jiménez de Parga & Gómez Palomo 2018. The Horizon-style sky layer moves to Part C and reuses
+  Part B's march, lighting and composite.
+- **The sky atmosphere is mostly done.** A physical sky and its image-based lighting landed since
+  November, so old phases A1 and A3 are closed. Only aerial perspective (A2) is left, and it no longer
+  blocks clouds.
+- **One `VolumeMaterial`** is shared by every volume type, so fog, smoke and fire can follow (Part D).
+- **Rasterization and path tracing are both v1 targets** (owner, 2026-12-28), from one density function and
+  one material. The raster result stays physically based and is calibrated against the path tracer.
+- Old phases B1-B6 are now split between V1-V7 and C1-C3.
+ 
 **Goal card**
-
-- **Goal:** physically based volumetric clouds (Horizon / Nubis / Frostbite lineage) in the Vulkan
-  renderer, on top of a rebuilt Hillaire-style sky atmosphere.
-- **Success:** in the editor and in Runtime, a scene with clouds enabled shows lit, depth-correct
-  clouds in front of and behind geometry; they react to the sun (sunset reddening, silver lining,
-  milky multi-scatter); they cost **under 1 ms at 1080p on the RTX 4070 Ti**; with the feature off
-  they cost nothing (no pass, no memory); existing scenes and projects load unchanged.
-- **Full customization (added 2026-11-17):** every sky and cloud parameter is editable live in a
-  **Cloud Debug Panel** (editor panel, tabs Debug View / March / Art / Gen / Sky), built **in the same
-  phases as the features it controls**, not at the end. See "Cloud Debug Panel" below.
-- **Non-goals:** no in-game/runtime UI (none exists to host it; see the panel section for the
-  follow-up), no height fog, no local fog, no volumetric fog (all deleted 2026-08-16); no
-  froxel/voxel Nubis Cubed renderer; no clouds in reflections (SSR) or refraction in v1; no VR
-  stereo or orthographic support in v1; no C# API in v1.
-- **Emphatic constraints (user's words):** *no temporal rendering, ghosting is a red line*; the
-  brief's Agent 4 (ping-pong history, temporal reconstruction) is **dropped**. Quarter-res
-  everywhere, spatial reconstruction only. Build the sky atmosphere **first**.
-
+ 
+- **Goal:** a volumetric system in the Vulkan renderer, whose first feature is ray-marched cumulus
+  clouds you can place, approach, go around and fly through, **in both the raster renderer and the path
+  tracer**.
+- **Success:** in the editor and in Runtime, clouds are lit and depth-correct in front of and behind
+  geometry; they react to the sun; thick clouds stay bright on the sunlit side; they cost **under 1 ms
+  at 1080p on the RTX 4070 Ti** in raster (march + denoise + composite + cloud shadows); with no cloud in the scene they cost
+  nothing (no pass, no memory, no path tracer slowdown); existing scenes and projects load unchanged.
+  Switching between raster and path tracing keeps the same cloud shape, brightness and ground shadow.
+- **Customization:** every cloud parameter is editable live, and its UI is built in the same phase as
+  the feature it controls.
+- **Non-goals for v1:** raster clouds in SSR or refraction (the path tracer gets both for free); raster
+  clouds lit by point, spot or area lights; clouds in baked lightmaps, GI probes and the hybrid
+  ray-traced passes; orthographic cameras; VR stereo; a C# API; an in-game UI.
+- **Emphatic constraint (owner's words):** *no temporal rendering, ghosting is a red line*. No
+  history, reprojection or accumulation in raster. Quarter-res, spatial reconstruction only. The path
+  tracer's existing running mean is allowed because it restarts whenever anything changes.
+- **Raster stays PBR (owner's words: "keep the rasterize render PBR").** Surface shading is not changed
+  except that sunlight is multiplied by cloud transmittance. Clouds use physical units, a normalized phase
+  function and energy-conserving integration. No "powder" term or other look-only trick.
+ 
 ## Decisions this plan is built on
-
+ 
 | Decision | Choice | Who | Consequence |
 |---|---|---|---|
-| Temporal reprojection / history | **None.** Spatial denoise + depth-aware upsample | user (standing rule) | Horizon's 20 ms raw march only fit via its 1/16 reprojection; we buy it back with quarter-res, cheap/full dual march, early exit, cheap light samples |
-| Settings home | **Scene-level structs** (`SkyAtmosphereSettings`, `CloudSettings`) beside `PostProcessSettings` | user | One serialized block, one packet field, no component playbook, no hierarchy row |
-| Sky coupling | **Rebuild the Hillaire sky atmosphere first** | user | Plan is two parts; A must land before B3 (lighting) and B4 (aerial perspective) |
-| GPU budget | **< 1 ms**, quarter-res everywhere at 1080p | user | Fewer light samples, softer detail; measured in Phase 0 and again in B2, not assumed |
-| Reuse of the deleted cloud code | **Fresh implementation.** `git show e878071a^` is a design reference only | assistant | It "had never executed" (commit message). Same posture as the RT/terrain/GI restart rule |
-| Noise texture format | RGBA8 base 128³ (8 MB), RGBA8 detail 32³ (128 KB), 128² curl | assistant | The deleted bake used RGBA16F (16 MB); Horizon used 8-bit |
-| Frame position | After Deferred Lighting / Area Lights / SSR composite, **before** Transparent Forward | assistant | Transparents then draw over clouds; SSR and refraction do not contain clouds (documented limit) |
-| Per-pixel jitter | Interleaved gradient noise computed in the shader, no texture | assistant | The repo has no blue-noise asset; add one only if B4's comparison shows IGN patterning |
-| Customization UI | One new `CloudDebugPanel` editor panel, grown phase by phase | user | Playbook "Add a new editor panel"; each phase lists the controls it adds; ImGui audit every phase |
-| Earlier verdict superseded | `docs/FEATURE_CATALOG_2027.md` row R8 said "physical atmosphere and clouds: DEFER to 2028" | user (now wants it) | Update that row when Phase B5 lands |
-| Quality category | New `Atmosphere` category | assistant | `ProjectSerializer` reads `QualityCategories` as a name-keyed map defaulting to `"Custom"`, so old projects load; verified in source |
-
-## Part 0 — Where we are (ledger)
-
+| Temporal reprojection / history | **None** | owner (standing rule) | The budget is paid in resolution and sample count |
+| GPU budget | **< 1 ms**, quarter-res at 1080p | owner | Measured in V3 before lighting is written |
+| Order | **Placeable volumes, then the sky layer** | assistant, delegated by owner 2026-12-28 | Smallest first step; Part C reuses Part B |
+| Authoring of placeable clouds | `VolumetricCloudComponent` on an entity | proposed 2026-12-28 | The transform places the cloud; needs every step of the component playbook |
+| Settings home of the sky layer | Scene-level struct beside `PostProcessSettings` | owner (2026-11-17) | Applies to Part C only |
+| Renderers | Raster **and** path tracer | owner 2026-12-28 | One `SampleCloudDensity` and one `VolumeMaterial`; path tracer is the reference |
+| Volume look | One `VolumeMaterial` struct + one shader include | proposed 2026-12-28 | Shape code never contains lighting code |
+| Cached sunlight | Small 3D grid per cloud, rebuilt when its inputs change | proposed 2026-12-28 | A cache of current inputs, not history |
+| Multiple scattering | Octaves of single scattering | assistant | Real extra bounces are an offline technique |
+| Deleted cloud code | **Fresh implementation**; `git show e878071a^` is reference only | assistant | It never executed |
+| Per-pixel jitter | Interleaved gradient noise in the shader | assistant | Add a blue-noise asset only if V6 shows patterning |
+| Frame position | After SSR Composite, **before** Transparent Forward | assistant | Transparents and particles draw over clouds |
+| Quality category | New `Atmosphere` category | assistant | Old projects load: categories are a name-keyed map |
+ 
+## Part 0 — Where we are (ledger, re-read 2026-12-28)
+ 
 | Capability | State | Evidence |
 |---|---|---|
-| Volumetric clouds, sky atmosphere, height fog | ❌ Removed. The code **never executed**: passes declared, never assigned | `e878071a` (2026-08-16), `d98265cf` (2026-07-04); grep of `Core`/`Editor` finds no `VolumetricCloudComponent`, `SkyAtmosphereComponent`, `ExponentialHeightFog` |
-| Docs still list them | ⚠️ **Stale** | `.claude/docs/Rendering.md:254`, `Architecture-LuxEngine.md:383` and `:525-526` name cloud, atmosphere and fog passes and components |
-| Sky today | ✅ Preetham cubemap → skybox pass + IBL | `Renderer::CreatePreethamSky` (`Renderer.cpp:1511`), `Skybox.glsl`, `SceneRenderer::SkyboxPass`, `Scene::m_DynamicSkyEnvironment` |
-| Scene-wide settings home | ✅ `PostProcessSettings` on `Scene` → packet → renderer | `Scene.h:79-81,319`, `FrameRenderPacket.h:77`, `SceneSerializer.cpp:1515-1593` |
-| Sun | ✅ `LightEnvironment::DirectionalLights[0]`; shader `u_Scene.DirectionalLights` (direction **toward** light, radiance × multiplier = illuminance) | `SceneRenderer.h:119,220`, `Buffers.glslh:20-30`, `Rendering.md § The sun's direction` |
-| Depth, camera helpers | ✅ reverse-Z (sky = 0), `LinearizeDeviceDepth`, `InverseViewProjectionMatrix`, `IsOrthographic` | `Buffers.glslh:105-137`, `Rendering.md` (GTAO note) |
-| 3D images | ⚠️ **Built, unproven.** `ImageSpecification{Dimension=Texture3D, Depth}`, NRI volume creation, `StorageImage3DVolume` / `ImageSampler3DVolume` reflection types exist; **nothing live creates or binds one** (the old cloud bake did, and never ran). The class is named `Image2D` | `Image.h:96-102`, `Image.cpp:223,279`, `RHIResources.cpp:168`, `ShaderReflection.h:38-41` |
-| Tiling sampler | ✅ `r_RepeatSampler` (set 3, binding 4) declared and bound | `Samplers.glslh:8`, `DescriptorSetManager.cpp:302-309`, `Renderer::GetRepeatSampler` |
-| Noise primitives | ⚠️ `LuxNoise.glslh` has PCG3D, gradient noise, `LuxVoronoi`, but **not periodic**: cell hashes take no wrap period, so baked volumes would seam when tiled | `LuxNoise.glslh:23,36,147` |
-| Half/quarter-res effect pattern | ✅ `EffectResolutionScale {Full, Half, Quarter}`; SSR = compute at scale + composite pass | `SceneRenderer.h:261`, `SSRCompute`/`SSRCompositePass` (`SceneRenderer.cpp:9949-9994`) |
-| Upsample lesson | ⚠️ SSR's alpha-weighted bilateral upscale bled dark, high-confidence texels and was replaced by a plain bilinear tap | comment in `SSRCompositePass` |
-| Graph insertion point | ✅ `addPass(...)` blocks; `sceneColorCurrent` threads colour between passes | `SceneRenderer.cpp:4379-4532` |
-| Quality tiers | ✅ `QualityCategory` (7), `RendererQualityCategories`, `ProjectSceneRendererSettings::QualityCategories` name-keyed map | `SceneRenderer.h:77-101`, `Project.h:97-101`, `ProjectSerializer.cpp:226,337-340` |
-| Blue-noise texture | ❌ none in the repo | grep |
-| Runtime behaviour of any of the above | ❌ nothing was launched this session | — |
-
+| Volumetric clouds | ❌ None. Old code removed in `e878071a`, never executed | no `VolumetricCloudComponent` in `Core` or `Editor` |
+| Physical sky | ✅ **New.** Clear-sky cubemap (up to 512²) with multi-scattering | `Renderer::CreateSkyEnvironment` (`Renderer.cpp:1565`), `AtmosphereSky.glsl`, `AtmosphereMultiScattering.glsl` |
+| Sky drives image-based lighting | ✅ **New.** Irradiance rebuilt when the sun turns more than about 0.05° | `CreateSkyEnvironment`, `Scene.cpp:3425-3435` |
+| Sun colour through the atmosphere | ✅ **New.** Shader function, no LUT; it loops, so do not call it per march step | `AtmosphereSunTransmittance` in `Atmosphere.glslh` |
+| Aerial perspective | ❌ None | no pass in `SceneRenderer.cpp` |
+| Height fog | ✅ **New.** Analytic, compute, after Particles and RTReflections | `HeightFogPass` (`SceneRenderer.cpp:12411`), `PostProcessing/HeightFog.glsl` |
+| Scene settings surviving Play | ✅ **Fixed.** Both copy paths now carry post-process settings | `Scene.cpp:254`, `:2800` |
+| Docs still list removed features | ⚠️ Stale: clouds, "temporal" passes, cloud/atmosphere/fog components | `Rendering.md:272-274`, `Architecture-LuxEngine.md:423,665-666` |
+| Sun | ✅ `DirectionalLights[0]`, direction toward the light, physical units | `Rendering.md § The sun's direction`, `PhysicalLight.h` |
+| Depth | ✅ reverse-Z, sky = 0 | `Buffers.glslh` |
+| 3D images | ⚠️ **Built, unproven.** Creation, views and reflection types exist; no engine shader uses `image3D` or `texture3D` | `Image.h:90,104`, `RHIResources.cpp:174`, `ShaderReflection.h:38-42` |
+| Tiling sampler | ✅ `r_RepeatSampler` (set 3, binding 4) | `Samplers.glslh:8` |
+| Noise | ⚠️ Gradient, fBm and Voronoi exist but are **not periodic**; baked volumes would seam | `LuxNoise.glslh` |
+| Scaled-effect pattern | ✅ `EffectResolutionScale {Full, Half, Quarter}` | `SceneRenderer.h:282` |
+| Upsample lesson | ⚠️ SSR's alpha-weighted upscale bled dark texels and was replaced | `SSRCompositePass` |
+| Quality tiers | ✅ 7 categories | `SceneRenderer.h:90` |
+| Blue-noise texture | ❌ None found | grep |
+| Path tracer media | ✅ Homogeneous fog, optionally in a sphere: free-flight sampling, HG phase, light and environment sampling with MIS | `TraceBounces`, `MediumDirectLight`, `EnvironmentMediumLight`, `FogToLight` in `PathTraceCommon.glslh` |
+| Path tracer varying density | ❌ None | same file |
+| Path tracer push constants | ⚠️ 112 bytes, shared by many kernels: put clouds in a buffer instead | `PathTracePush`, `PathTraceCommon.glslh:13` |
+| Accumulation restart | ✅ Hash of camera, lights, fog, materials | `PathTracePass.cpp:966-1046` |
+ 
 ## Part 1 — Design
-
-**Systems and data flow.** Settings are plain structs in a new header `Renderer/AtmosphereSettings.h`
-(**NEW**), held by `Scene`, copied into `FrameRenderPacket::Atmosphere` on the main thread in
-`BuildRenderPacket*`, and read by `SceneRenderer` on the render thread from the packet copy only
-(`Rendering.md § Feeding the renderer from the scene`). Passes live in `SceneRenderer` and run in the
-RenderGraph; nothing reads the ECS during submission.
-
-**Threads.** All pass bodies and all image creation run on the render thread (Windows default) or
-inline (Linux single-threaded). Lazy resource creation (noise volumes on first enable) is submitted
-through `Renderer::Submit`; teardown through `Renderer::SubmitResourceFree`. Scene switch with
-atmosphere resources alive must not free anything an in-flight frame references; there is no
-dedicated drain helper, so the plan keeps the resources **renderer-owned, not scene-owned**, and
-frees them only on renderer shutdown or an explicit disable (via `SubmitResourceFree`).
-
-**Render passes (new, all feature-gated to zero cost when off):**
-
+ 
+**Three separate pieces.** Keep them apart so each volume type reuses the other two:
+ 
+1. **Density source:** answers "how dense is it here?" Part B: ellipsoid groups. Part C: a sky layer.
+   Part D: fog, smoke, imported grids.
+2. **`VolumeMaterial`:** how the medium treats light.
+3. **The two integrators:** raster march + denoise + composite, and the path tracer. Neither may have its
+   own copy of the density or material code.
+ 
+**Data flow.** Components are collected on the main thread into `FrameRenderPacket` by
+`BuildRenderPacket*`. `SceneRenderer` reads only the packet. Shapes are generated on the CPU from a
+seed, only when parameters change.
+ 
+**Passes** (gated: absent when no cloud is active)
+ 
 ```
-... PreDepth -> HZB -> ... -> cluster light culling
-    -> Sky Atmosphere LUTs (transmittance, multi-scatter, sky-view: compute)   [Part A]
-    -> Sky Atmosphere draw (in place of Skybox's colour when enabled)          [Part A]
-    -> Selected Geometry -> GBuffer -> GTAO -> Deferred Lighting -> Area Lights
-    -> Aerial Perspective (froxel volume compute + geometry apply)             [Part A]
-    -> SSR -> SSR Composite
-    -> Clouds (quarter-res compute) -> Cloud Denoise (quarter-res) -> Cloud Composite  [Part B]
-    -> Transparent Forward -> ...
+... Deferred Lighting -> Area Lights -> SSR -> SSR Composite
+    -> Cloud Light Volumes (compute, only for clouds whose inputs changed)
+    -> Cloud March (quarter-res compute) -> Cloud Denoise -> Cloud Composite
+    -> Transparent Forward -> Particles -> RTReflections -> Height Fog -> ...
 ```
-
-The LUT compute and the sky draw sit where `Skybox` is today, **before** the G-buffer
-(`SceneRenderer.cpp:4380`), because G-buffer emission and lighting treat sky pixels as already
-holding colour. Aerial Perspective, which needs depth and lit geometry, is the only Part A pass that
-runs after lighting.
-
-**LUT lifetime (one rule).** The LUTs and the aerial-perspective volume are **persistent
-renderer-owned images**, created lazily on first enable and registered in the graph with `addTexture`
-(the way `m_SSRImage` is), **not** transient. Every later reader (A2's apply, B3's sun transmittance,
-B4's aerial perspective) declares its read, so the graph orders and keeps them alive. Transmittance
-and multi-scatter are rebuilt only when the atmosphere parameters change; the sky-view is rebuilt
-every frame from the current sun, which is parameterised recomputation, not history, so it is
-allowed. Because they persist across frames, only the pass that writes them may write them (a stale
-read is a graph `ReadBeforeWrite`, not a silent bug).
-
-**Units.** Scene lighting is physical (sun radiance × multiplier is illuminance, `PhysicalLight.h`).
-Cloud and sky luminance must use the same convention and the same `EnvironmentMapIntensity`, so that
-auto-exposure and the composite treat them like any other lit surface.
-
-**Cloud model (from the Horizon and Nubis talks, adapted).** Layer between two altitudes on a planet
-sphere; density = remap(base-shape noise × height gradient × coverage, eroded by detail noise,
-domain-warped by curl); dual march (cheap samples until a hit, step back, full samples, cheap again
-after several empty samples, exit at transmittance ≈ 0); lighting per Hillaire (analytic in-step
-integration, dual-lobe Henyey–Greenstein, octave multi-scatter), 6-sample cone toward the sun;
-ambient from the sky-view/irradiance; sun transmittance from the transmittance LUT.
-
-**Depth interaction.** The march ends at scene depth. Quarter-res uses a per-block depth choice
-resolved in B2 (nearest geometry keeps clouds from leaking in front of near objects). The composite
-reconstructs at full-res with a depth-aware, **non-alpha-weighted** upsample.
-
-**Serialization.** A new `Atmosphere:` YAML block in the scene next to `PostProcess:` (absent ⇒
-defaults, disabled), so every existing `.luxscene` loads unchanged. Quality knobs follow the
-renderer-owned project path and therefore land in `LuxSample.luxproj`: diff that file first on any
-visual regression (known trap).
-
+ 
+**Shape.** A cloud is a bounding box plus a list of ellipsoids (the paper uses about 35 spheres).
+Centres come from a clamped 3D Gaussian, radii shrink away from the centre, the bottom is flattened.
+Ellipsoids fully inside another are dropped, and optionally some near the core: the paper reports about
+20% fewer spheres and 30% better frame rate for that. Proposed limits, to be set by V3's numbers: 64
+ellipsoids per cloud and 16 active clouds.
+ 
+**Density.** Soft falloff from each ellipsoid's centre, max over overlapping ellipsoids, eroded by a
+pre-baked tiling fBm volume. It lives in one include, `CloudDensity.glslh` (**NEW**), as
+`SampleCloudDensity(cloud, p)`, returning 0 to 1. Inside, it either evaluates ellipsoids or reads the
+shape baked into a small per-cloud 3D texture. V3 measures both and keeps one **for both renderers**; the
+path tracer samples density many times per ray, so constant cost matters more there.
+ 
+**Raster march.** Ray/box per cloud, ray/ellipsoid inside it, hits insertion-sorted by entry. Walk the merged
+intervals with a cursor so overlaps are marched once and gaps are skipped (the paper's "no duplicate
+tracing"). Each step evaluates every candidate covering it, or seams show. Front to back, stop near
+zero transmittance, end at scene depth, longer steps far away. Overlapping clouds share one sorted list.
+ 
+**`VolumeMaterial`.** Physical values only, per metre: density scale, scattering colour, absorption colour,
+anisotropy `g`, emission (zero for clouds). Both renderers read it. Shadow density scale and the octave
+factors are **not** material values: they are raster approximation settings, and the path tracer ignores
+them. Shadow density scale defaults to 1; any other value departs from the reference, and its tooltip
+says so.
+ 
+**Raster lighting.**
+- *Light volume:* per cloud, in cloud-local space, holding optical depth toward the sun. The paper
+  uses 20³ on the CPU; use compute. Rebuild when shape, density, rotation, scale or the relative sun
+  direction changes. Moving a cloud does not rebuild it. It is baked from the smooth shape with the
+  erosion's **average** instead of its animated detail, so wind does not force a rebuild and the mean
+  density still matches.
+- *Integration:* `S = sigma_s * (sun + ambient) + emission`, then
+  `L += T * S * (1 - exp(-sigma_t * ds)) / sigma_t`.
+- *Multiple scattering:* 2-4 octaves reusing one light-volume sample, each weakening contribution,
+  extinction and `g`. Keep contribution ≤ extinction factor so energy is not gained.
+- *Sun and ambient:* sun colour once per cloud, not per step; ambient from the sky irradiance.
+  Physical units throughout, so auto-exposure treats clouds like any surface.
+  Ambient is the sky's phase-weighted mean radiance; check the irradiance map's π convention.
+- *Cloud shadows on surfaces:* needed for PBR and to match the path tracer. The light volume already holds
+  the answer: intersect the surface's sun ray with each cloud box and read the optical depth where it
+  enters. Multiply `exp(-tau)` into the directional light where `DirectionalFogTransmittance` is applied
+  (deferred and transparent). No extra shadow map. The same lookup lets one cloud shadow another.
+ 
+**Path tracer.** Clouds are a second medium in `TraceBounces`, beside the fog.
+ 
+- *Scattering:* **delta tracking** through each cloud's box. The density function is at most 1, so
+  `max(sigma_t) * densityScale` is a safe upper bound; sum the bounds where boxes overlap. Unbiased, no
+  step size. Handle coloured extinction with per-channel weights, as the fog code does.
+- *Fog and clouds together:* sample a scatter distance for each and take the nearer. Apply the other
+  medium's weight only up to that point.
+- *Shadow rays:* **ratio tracking** gives cloud transmittance toward any light or the sky. Multiply it in
+  wherever `FogToLight` and `FogTransmittance` are used by the path tracer. Ground shadows, reflections and
+  light through glass then work without special code. Unlike unbounded fog, clouds also attenuate the sun.
+- *Bounces:* a white cloud needs far more scatter events than `MaxBounces`, and cutting them darkens it.
+  Give clouds their own limit per quality tier plus Russian roulette, following the subsurface walk, which
+  already does not use up bounces. A reference setting uses a very high limit.
+- *Inside glass or subsurface objects:* no clouds, same rule as the fog (`g_InObject`).
+- *Data:* a storage buffer of clouds plus the shared textures. Not push constants.
+- *Permutation:* cloud code is behind `LUX_CLOUDS`, compiled only when a scene has clouds. Path tracer
+  pipelines take 15-35 s to compile cold, and other kernels include the same file and do not bind clouds.
+- *Accumulation:* add the cloud data and wind time to the signature, so changes restart it. Moving wind
+  would restart it every frame, so **wind is frozen by default while path tracing**, with a toggle.
+- *Fast mode and Ray Reconstruction* reuse earlier frames guided by the G-buffer, which has no clouds, so
+  clouds would smear. **Both turn off while a cloud is active**, falling back to the plain path tracer, and
+  the panel says why. Same for ReSTIR DI, SER and wavefront until each is given clouds.
+- *Raster cloud passes* are skipped while the path tracer produces the image, or clouds appear twice.
+ 
+**What must match, and what will not.** Shape, extinction, colour and units match by construction. Raster
+approximates multiple scattering, sky light inside the cloud, and geometry shadowing a cloud; those are
+measured against the path tracer rather than assumed.
+ 
+**Height fog.** Height fog runs later and uses geometry depth. **Accepted in v1**, because the error is
+small: the fog shader caps its distance at `MaxDistance` (100 m by default), so a cloud farther than that,
+with open sky or equally distant geometry behind it, gets exactly the fog it should. Only clouds nearer
+than `MaxDistance` are over-fogged. V6 checks that case; if it looks wrong, fog the cloud by its mean hit
+distance and have the fog pass skip the cloud's share.
+ 
+**Resource lifetime.** Noise and light volumes are renderer-owned, created on first use and freed
+through `Renderer::SubmitResourceFree`. Pipelines are created once, never per frame.
+ 
 ## Part 2 — Phases
-
-Each phase builds, runs in the editor, verifies on its own, and leaves the engine shippable. New
-files need `scripts\Win-GenProjects.bat`. Implement through `/dev`, review with `/cr`.
-**Do not launch the editor without explicit OK that turn** (standing rule).
-
-### Phase 0 — Measure, spike, fix the docs
-
-**Goal:** the two unproven assumptions are settled and the stale docs are corrected.
-
-- Measure: `/profile` the Benchmark scene and the sample scene at 1080p for frame and per-pass GPU
-  time (baseline for the 1 ms claim).
-- Spike (throwaway, not committed): create one `Texture3D` storage image through
-  `Image2D::Create`, write it from a compute shader, sample it as `texture3D` with
-  `r_RepeatSampler` in another. Capture in RenderDoc (`renderdoc-scripted-capture` recipe) and read
-  it back. Also confirm reflection assigns `ImageSampler3DVolume` / `StorageImage3DVolume`.
-- Docs (docs-only, straight to `dev`): remove the cloud, atmosphere and fog passes and components
-  from `Rendering.md:254` and `Architecture-LuxEngine.md:383,525-526`.
-
-**Exit:** a 3D image round-trips on the GPU (or the exact failure is recorded and Phase B1 gains a
-fix-up step); baseline numbers written down; docs match source.
-**Rollback:** the spike is not committed; docs revert with git.
-
-### Part A — Sky atmosphere (Hillaire 2020, MIT reference exists)
-
-### Phase A1 — Sky atmosphere with LUTs, replacing the skybox colour when enabled
-
-**Changes**
-- `Renderer/AtmosphereSettings.h` — **NEW**: `SkyAtmosphereSettings` (planet radius, Rayleigh, Mie,
-  ozone, ground albedo, sun disc), `Enabled=false`.
-- `Scene.h/.cpp`, `SceneSerializer.cpp`, `FrameRenderPacket.h`, `Scene::BuildRenderPacket*` — carry
-  the struct (serialize **and** deserialize; packet capture). **Play-mode trap, verified by grep:**
-  `Scene::Copy` (`Scene.cpp:232`) and `Scene::CopyTo` (`:2242`) copy the name, viewport, sound banks
-  and entities but **do not copy `m_PostProcessSettings`**, and the only other writers are the
-  serializer and the editor panel. So a scene-level struct must be copied **explicitly** in both
-  functions or it silently resets to defaults on Play. Whether Play today goes through `Copy`/`CopyTo`
-  (which would mean scene post-process settings are already lost on Play) is **unconfirmed at
-  runtime**; check it in Phase A1 and, if so, report it as an existing bug rather than fixing it here.
-- `Editor/Resources/Shaders/SkyAtmosphereLUT.glsl`, `SkyAtmosphere.glsl`,
-  `Include/GLSL/Atmosphere.glslh` — **NEW**: transmittance, multi-scatter and sky-view bakes,
-  and the sky draw. LUT sizes follow the paper (typically 256×64, 32×32, 192×108: verify against
-  the paper, not memory).
-- `SceneRenderer.h/.cpp` — pipelines created once in `Init()`; LUT images persistent, created on
-  first enable and registered with `addTexture` (see "LUT lifetime"); passes added with accurate
-  `Reads`/`Writes`; skipped when disabled.
-- `Editor/Source/Panels/CloudDebugPanel.{h,cpp}` — **NEW**: the panel, Sky tab only at this point
-  (see "Cloud Debug Panel"; `SceneRendererPanel.cpp` is not touched). Register in `EditorLayer` with
-  a menubar toggle (playbook "Add a new editor panel").
-
-**Playbook:** "Add a new render pass" (all steps) and the scene-struct serialization steps above.
-**Thread/lifetime:** render thread; LUT images created in `Init()` only when first enabled, freed
-via `SubmitResourceFree`.
-
-**Verification**
-- Build Debug + Release (regenerate projects). Delete `Resources/Cache/Shader/` before judging a shader.
-- Run (with OK): enable atmosphere on the sample scene, move the sun through a full day. Sky
-  reddens at the horizon, ground-side fade is sane; disable ⇒ pre-change image.
-- Log: **no** `Uniform buffer binding collision`, no validation errors, no RenderGraph
-  diagnostics above Info. `RenderGraph::RunValidationSelfTests` clean if compile logic touched.
-- Numbers: `/profile` before/after; target < 0.3 ms for LUTs + sky at 1080p.
-- Golden: a new scene reference; with the feature **off** the existing golden (`lm8`) is bit-identical.
-
-**Exit:** enabled sky is plausible and sun-driven; off = unchanged; budget met.
-**Rollback:** `Enabled=false` default; revert the commit.
-
-### Phase A2 — Aerial perspective on geometry
-
-- `AerialPerspective.glsl` — **NEW**: camera-froxel inscatter + transmittance volume
-  (`Texture3D`, from Phase 0's proof), applied by a fullscreen pass that reads depth.
-- Graph: after Area Lights, before SSR composite. Orthographic cameras skip it.
-- **Known v1 limits, stated up front:** the apply pass fogs **opaque** geometry only, so glass drawn
-  by `Transparent Forward` (`HazelPBR_Transparent.glsl`) is unfogged against fogged distance. Fix by
-  sampling the same volume in that shader if the mismatch is visible in review; not in v1 otherwise.
-  The froxel volume has a finite far slice: distances beyond it **clamp to the last slice** for
-  geometry, and B4 handles cloud hit distances past it by falling back to the sky-view transmittance
-  toward the horizon (clouds at 30-60 km routinely exceed a froxel range).
-
-**Verify:** a long corridor/terrain shot fades toward sky colour with distance and matches the sky
-at the horizon; off = unchanged golden. **Exit:** budget < 0.3 ms. **Rollback:** feature flag.
-
-### Phase A3 — Sky drives image-based lighting
-
-Capture the atmosphere sky into the sky-light cubemap and re-run irradiance
-(`CreateEnvironmentIrradianceMap`, `Renderer.cpp:1566`) when the sun moves beyond a threshold, so
-ambient light matches the sky. Throttled, never per frame. **Verify:** sun elevation sweep changes
-ambient tint with no one-frame pop; cost is paid only on threshold crossings. **Rollback:** keep the
-Preetham environment path as the fallback and the default.
-
-### Part B — Volumetric clouds
-
-### Phase B1 — Noise volumes
-
-- `Editor/Resources/Shaders/CloudNoiseBake.glsl` — **NEW**: one compute shader, one mode per dispatch:
-  base 128³ RGBA8 (R Perlin–Worley, GBA Worley at rising frequency), detail 32³ RGBA8 (Worley),
-  curl 128² RG8. Channel layout follows the Horizon talk (verified from the slides: 128³ ×4 ch,
-  32³ ×3 ch, 128² curl ×3 ch).
-- `Include/GLSL/LuxNoise.glslh` — add **periodic** variants (`period` parameter wrapping cell
-  coordinates); leave the existing functions untouched for the material graph.
-- `SceneRenderer` — lazy bake on first enable, kept in renderer-owned images; `SubmitResourceFree`
-  on teardown.
-
-**Verification:** read back the volumes; assert wrap continuity (texel 0 vs texel N−1 difference
-no larger than interior neighbours) and identical hash across two runs. A debug slice view in the
-Renderer Debugger. **Exit:** deterministic, seamless volumes; ~8.1 MB only when clouds are enabled.
-**Rollback:** nothing consumes them yet.
-
-### Phase B2 — Ray march, density, depth (unlit)
-
-- `VolumetricClouds.glsl` — **NEW** compute at quarter-res: ray–sphere layer intersection (camera
-  below / inside / above the layer), `LinearizeDeviceDepth` clamp, dual cheap/full march, 64→128
-  samples by ray length, early exit, IGN start offset, wind by time offset. Output RGBA16F
-  (transmittance + provisional white luminance) plus a mean-hit-distance R16F.
-- Pixel → UV uses the engine's **Y flip** (NVRHI viewports are negative-height); a mirrored result
-  is the symptom.
-- `CloudSettings` (coverage, density, type blend, layer bottom/top, wind speed/direction, quality
-  step counts), `Enabled=false`.
-- A debug view that shows the cloud buffer directly.
-
-**Verify:** silhouettes correct from below/inside/above the layer; clouds are occluded by a mountain
-or building in front of them and **not** drawn over near geometry; no screen-space mirror. `/profile`
-per-pass time: record it, and **stop and re-plan if the march alone exceeds 0.6 ms** (leaves room
-for lighting + composite inside 1 ms). **Rollback:** feature flag.
-
-### Phase B3 — Lighting
-
-Hillaire analytic in-step integration, dual-lobe HG (forward g ≈ 0.8–0.85, back lobe for silver
-and glow), Wrenninge octave multi-scatter (constants **not verified** here; start from the common
-`a = b = c = 0.5` and check against the Oz/Wrenninge sources before treating them as correct), powder
-term, 6-sample cone to the sun with the far shadow sample, ambient from sky irradiance, sun colour
-from the transmittance LUT (Part A1). Shadow/ambient use physical units.
-
-**Verify:** sunrise-to-sunset sweep reads milky white overhead, warm at the horizon, dark underside,
-no negative or NaN luminance (clamp-check in a debug view); numbers within the B2 budget.
-**Rollback:** previous phase output.
-
-### Phase B4 — Spatial reconstruction and composite
-
-- `CloudDenoise.glsl` — quarter-res edge-aware blur driven by the mean-hit-distance and
-  transmittance, to hide the per-pixel jitter without history.
-- `VolumetricCloudComposite.glsl` — graphics pass: depth-aware upsample to full-res
-  (nearest/most-similar-depth taps; **never** weight by the sampled alpha and renormalise, which is
-  exactly the SSR bleed), then `scene * T + L`; apply aerial perspective to cloud luminance by the
-  mean hit distance (Part A2 volume); **past the volume's far slice** fall back to the sky-view
-  transmittance toward the horizon rather than clamping, so distant clouds do not stop fading.
-- Graph: before Transparent Forward; skipped for orthographic cameras; same `ApplyCoarseFragmentShadingRate`
-  pattern as the SSR composite if appropriate.
-
-**Verify (the red-line check):** pan the camera and spin it fast; **no** smear, trail or ghost
-anywhere, because there is no history to produce one. Compare silhouette stability and noise
-against the IGN baseline; add a blue-noise texture only if IGN shows visible structure.
-Total clouds cost (march + denoise + composite) **< 1 ms at 1080p** (`/profile`, 4070 Ti).
-**Rollback:** feature flag.
-
-### Phase B5 — Settings, UI, tiers, serialization polish
-
-- `CloudSettings` in the **Atmosphere** block (serialize + deserialize), panel presets and polish,
-  `QualityCategory::Atmosphere` with Low/Medium/High/Ultra/Cinematic step counts and light-sample
-  counts, `ProjectSceneRendererSettings` field, `s_QualityCategoryKeys` entry.
-- Dist: new shaders in the engine shader pack; run `tests/shaders/check_engine_pack.py`.
-
-**Verify:** save/load a scene both ways; open an old scene (no `Atmosphere:` block) and an old
-`.luxproj` (7 category keys) with no changes and no warnings. **ImGui audit before hand-off:** every
-`Push/Pop/Begin/End/Scoped*` balanced on every path, unique `##`/`###` IDs per row, scoped guards
-inside popups die before `EndPopup`; drive every new control in the editor. **Docs:** update
-`Rendering.md` (pass order, new invariants), `Architecture-LuxEngine.md` (renderer paragraph, scene
-settings), `Conventions.md` only if a helper appears.
-**Rollback:** feature defaults off.
-
-### Phase B6 — Hardening
-
-Linux shader compile (no `Platform/` code is added, so this is a shader-compile and
-single-threaded check), Dist (no shader compiler in the player: pack must carry the shaders), runtime
-export, golden-image set for a cloud scene, perf record in the golden `perf.json`, memory check that
-disabling clouds releases the volumes, and a stress capture across quality tiers. Optional follow-ups
-listed below.
-
-## Cloud Debug Panel (built with the phases)
-
-**What it is.** A dockable editor panel, `Editor/Source/Panels/CloudDebugPanel.{h,cpp}` (**NEW**,
-`EditorPanel`, registered in `EditorLayer` with a menubar toggle; project regeneration), bound to the
-active scene's `SkyAtmosphereSettings` and `CloudSettings`. It follows the layout of the panel you
-showed from the Project_NervLand post (title, "Clouds rendering" checkbox, tabs, sliders, a
-"Reload shaders" button), but the parameters are Lux's own, mapped below. The screenshots show a
-third-party engine's UI; only the idea and the parameter vocabulary are borrowed.
-
-**"In-game" means the editor.** No game-facing UI exists today. `Lux-Runtime` creates ImGui only in
-non-Dist builds, for the accessibility overlay (`RuntimeApplication.cpp:146-151`, F10 toggle in
-`RuntimeLayer::OnImGuiRender`), so a runtime copy of this panel would be possible later in
-Debug/Release runtime builds but is **not** in this plan. A C# API for weather-by-script is likewise a
-follow-up.
-
-**Where edits go.**
-- Artistic values (altitude, coverage, lighting, sky) edit the **scene struct**, so they are saved
-  with the scene and survive Play (copied explicitly; see A1).
-- Cost knobs (max steps, light steps, resolution, denoise strength) edit the renderer-owned
-  `Atmosphere` quality category and flip it to `Custom` through `MarkCategoryCustom`, like the other
-  categories; they land in `LuxSample.luxproj` (diff that file first on any visual regression).
-- Every slider has a reset-to-default, a tooltip with units, and the same clamp the shader assumes.
-- **Reload shaders** calls the existing `Renderer::ReloadShaders` (the same path the Renderer
-  Debugger uses); remember that a stale shader cache looks like a broken shader.
-
-**Tabs and controls, mapped to the plan's phases.** Names in the left column are the vocabulary of
-the screenshots, in Lux terms in the right.
-
-| Tab | Control (screenshot name) → Lux field | Added in |
+ 
+Each phase builds, runs in the editor, verifies on its own and leaves the engine shippable. New files
+need `scripts\Win-GenProjects.bat`. Implement through `/dev`, review with `/cr`. **Do not launch the
+editor without explicit OK that turn** (standing rule).
+ 
+### Phase 0 — Baseline and docs
+ 
+- `/profile` the Benchmark and sample scenes at 1080p; write the numbers down.
+- Docs only: remove the features listed as stale in Part 0 from `Rendering.md` and
+  `Architecture-LuxEngine.md`; list the height fog and sky that do exist.
+ 
+**Exit:** baseline recorded, docs match source.
+ 
+### Part A — Sky atmosphere
+ 
+- **A1 (physical sky): closed.** Shipped as a cubemap sky instead of a sky-view LUT.
+- **A3 (sky drives image-based lighting): closed.** Shipped with a sun-movement threshold.
+- **A2 (aerial perspective): open, deferred until after V7.** Distant geometry and clouds fade toward
+  the sky colour. Needed by Part C, where clouds sit 30-60 km away; not by nearby clouds. Budget < 0.3 ms.
+ 
+### Part B — Placeable cloud volumes
+ 
+#### V1 — 3D texture proof and noise
+ 
+- Create a `Texture3D` storage image, write it in one compute shader, sample it with
+  `r_RepeatSampler` in another, read it back.
+- Add periodic variants to `LuxNoise.glslh`; leave the existing functions alone.
+- `CloudNoiseBake.glsl` (**NEW**): start with one 64³ fBm volume, 5 octaves as in the paper. Go to 128³
+  only if tiling shows.
+- Debug slice view.
+ 
+**Verify:** round trip correct; the volume wraps without a seam; two bakes are identical.
+**Exit:** 3D images work, or the exact failure is recorded and fixed first.
+ 
+#### V2 — Component and shape generator
+ 
+- `VolumetricCloudComponent` (**NEW**): seed, ellipsoid count, extents, softness, erosion, noise scale,
+  wind, `VolumeMaterial`. Follow the whole "Add a new component" playbook: copy, duplicate, prefab,
+  serialize both ways, inspector, packet capture.
+- CPU generator, and a debug wireframe of the ellipsoids and bounds.
+ 
+**Verify:** same seed gives the same cloud; it survives save/load, duplicate, prefab and Play.
+ 
+#### V3 — Unlit march
+ 
+- `VolumetricClouds.glsl` (**NEW**): quarter-res compute writing colour + transmittance and mean hit
+  distance.
+- Views: density, transmittance, step count.
+ 
+**Verify:** correct from outside, at the edge and inside; geometry hides clouds and clouds hide
+geometry; no vertical flip; no seams between ellipsoids.
+**Stop rule:** if the march alone is over **0.6 ms**, first try fewer steps, tighter bounds and fewer
+ellipsoids. If it is still over, stop and re-plan with the owner.
+ 
+#### V4 — Path tracer
+ 
+Comes before raster lighting on purpose: it is the reference V5 is tuned against.
+ 
+- `VolumeMaterial.glslh` (**NEW**) and the path tracer design from Part 1, in `PathTrace.glsl` and its cutout
+  variant. Extend `tests/rendering/run_path_trace_check.py`.
+ 
+**Verify:**
+- *Transmittance:* a cloud with constant density matches `exp(-sigma_t * d)`.
+- *White furnace:* a non-absorbing cloud in a uniform environment becomes invisible at the reference bounce
+  limit.
+- *Convergence:* noise falls with samples, no fireflies or NaN; fog plus cloud together is still correct.
+- Ground shadow, mirror reflection and a cloud seen through glass all appear.
+- With no cloud, path traced captures are bit-identical and no slower.
+- Report ms per sample; there is no fixed budget for this mode.
+ 
+#### V5 — Raster lighting
+ 
+- `CloudLightVolume.glsl` (**NEW**), Henyey-Greenstein, octaves, ambient, cloud shadows on surfaces.
+- Tune the octave factors once against V4 captures, then ship them as fixed defaults.
+ 
+**Verify:** against the path tracer at three sun angles (front, side, behind) and noon plus sunset, the
+cloud's mean luminance and the ground shadow's are within about 10% (proposed; record the real numbers); a
+non-absorbing cloud under uniform light with no sun disappears; compare 1 octave with the full set; thick clouds are not flat grey; lowering shadow density
+scale brightens the inside without changing the outline; a noon-to-sunset sweep has no NaN or negative
+values; a still scene rebuilds no light volume; still within budget.
+ 
+#### V6 — Denoise and composite
+ 
+- `CloudDenoise.glsl` and `VolumetricCloudComposite.glsl` (**NEW**): edge-aware blur, then a depth-aware
+  upsample that is **never weighted by alpha**, then `scene * T + L`.
+- Check a cloud nearer than the height fog's `MaxDistance` (Part 1).
+ 
+**Verify:** fast pans and spins show no trail; thin objects (fences, wires) have clean edges;
+march + denoise + composite + cloud shadows **< 1 ms**.
+ 
+#### V7 — Tiers, tests, shipping
+ 
+- `QualityCategory::Atmosphere` with step, octave and light-volume tiers; path tracer cloud bounce limits per tier; its serializer key.
+- Shaders in the engine pack (`tests/shaders/check_engine_pack.py`), Linux compile, runtime export.
+- A cloud golden scene captured in **both** renderers; existing goldens unchanged with no cloud. Memory released when the last cloud
+  goes away.
+- Update `Rendering.md`, `Architecture-LuxEngine.md`, `README.md`, `docs/Editor/`, and row R8 of
+  `docs/FEATURE_CATALOG_2027.md`, which still defers clouds to 2028.
+ 
+**Rollback for V1-V7:** no component in the scene means no pass; revert the commit.
+ 
+### Part C — Sky cloud layer (after A2)
+ 
+Reuses the material, lighting, denoise and composite from Part B. Only the density source is new.
+ 
+- **C1 — Layer density:** a shell between two altitudes on a planet sphere. Horizon's noise set: 128³
+  RGBA8 base (Perlin-Worley + three Worley), 32³ detail, 128² curl, about 8.1 MB. Density = base noise ×
+  height gradient × coverage, eroded by detail. Cheap samples until a hit, step back, full samples,
+  cheap again after several empty ones.
+- **C2 — Layer lighting:** 6-sample cone toward the sun (a per-cloud light volume does not fit a layer
+  this large), sun colour by altitude, aerial perspective by hit distance.
+- **C3 — Settings:** scene-level `CloudLayerSettings`, serialized as a new block (absent = off), presets
+  (Clear, Fair-weather cumulus, Overcast, Storm).
+ 
+**Budget:** placeable clouds and the layer together stay under 1 ms.
+ 
+### Part D — Other volumes (later, each needs its own go-ahead)
+ 
+- **Local fog:** uniform density in a box or sphere, light shafts from shadow maps.
+- **Smoke and fire:** a temperature field, in both renderers, driving blackbody emission.
+- **Imported volumes:** density and temperature grids from `.vdb`, converted at import to an engine
+  format. Any library must pass the Product Principle (size, license) and be approved first. Grid names
+  are case sensitive: list the ones found when one is missing. Cap memory.
+- **More cloud shapes:** L-system grammar; from a mesh, one ellipsoid per triangle at 300-700 triangles.
+  That is far over V2's limit, so bake it into a density volume instead of marching it directly.
+ 
+## UI
+ 
+- **Placeable clouds** are edited in the component's inspector, added in V2-V5 with the features.
+- **Cloud Debug Panel** (`Editor/Source/Panels/CloudDebugPanel`, **NEW**, from V3):
+ 
+| Tab | Controls | Added in |
 |---|---|---|
-| **Sky** | Enabled, sun disc, planet radius, Rayleigh/Mie/ozone strength, ground albedo, aerial-perspective strength and distance scale, "Sun" intensity multiplier | A1, A2 |
-| **Gen** | `Base (m)` → layer bottom altitude; `Thickness` → layer thickness; `Billow amp`, `Gain` → base-shape amplitude and fBm gain; `Top rise`, `Base rise` → height-gradient shaping at the top and bottom of the layer; `Noise freq` → base-noise frequency; `Cov min` / `Cov max` → coverage remap; `Weather` → weather-noise influence; `Wthr cov` → weather coverage | B2 |
-| **March** | `Max steps`, `Step min/max` → step-count and step-length bounds; `SDF step` → how aggressively the cheap march skips empty space (Lux's cheap/full dual march); `Detail` → erosion/detail-noise amount; `Light steps` → cone light samples (0-6); `Far start/blend/step/detail` → distance LOD (cheaper steps and detail for far clouds); `Orbit shade/relief`, `Near shade` → look when the camera is above or inside the layer | B2, B3, B4 |
-| **Art** | `Ambient`, `Amb floor`, `Amb dirs` → sky-ambient strength, minimum floor, and number of ambient sample directions; `Extinction` → σ_t scale; `Sun` → sun-light multiplier; plus Lux's own: forward/back HG g, multi-scatter a/b/c and octaves, powder strength | B3 |
-| **Dbg View** | `Debug view` dropdown: Off, Density, Transmittance, Luminance, Step-count heat map, Mean hit distance, Light-sample cost, Noise slice (base/detail/curl), Depth clamp, Upsample weights; plus pass GPU times (march / denoise / composite / sky LUTs / aerial perspective) from the existing GPU profiling | B2, B4 |
-
-**What does not map in v1.** `Far use map` and `Weather` imply a painted weather map; v1 derives
-coverage from a procedural low-frequency 2D noise driven by `Weather`/`Wthr cov`. A painted weather
-texture asset is a follow-up. `Orbit shade/relief` only matters when the camera leaves the layer
-(spacecraft views); expose them but mark them low-priority in B2.
-
-**Phase hooks (each phase's exit criteria include these).**
-- **A1:** panel exists with the Sky tab and the enable checkbox; Reload shaders works.
-- **B2:** Gen and March tabs live; Dbg View shows density, step count and noise slices.
-- **B3:** Art tab live (lighting, multi-scatter); a debug view for luminance and NaN.
-- **B4:** denoise strength, upsample debug view, per-pass GPU times.
-- **B5:** presets (Clear / Fair-weather cumulus / Overcast / Storm) as saved named parameter sets,
-  reset-all, copy/paste of the whole set; the panel's scene edits are undoable only if the engine's
-  undo system already covers scene-level structs (open question 7).
-- **ImGui audit every phase** (`Conventions.md`): every `Push/Pop/Begin/End/Scoped*` closed on every
-  path including early returns; unique IDs (`##` per control, `###` for the tab labels); each tab and
-  popup driven in the running editor.
-
+| **Dbg View** | Off, Density, Transmittance, Step count, Mean hit distance, Light volume slice, Noise slice, Upsample weights; GPU time per pass; Reload shaders | V3-V6 |
+| **March** | Max steps, step min/max, far step scale, denoise strength, octaves | V3-V6 |
+| **Layer** | Base altitude, thickness, billow, height shaping, noise frequency, coverage min/max, weather, presets | C1-C3 |
+ 
+- Cost controls edit the `Atmosphere` quality category and mark it `Custom`; they are saved in the
+  project file. Look controls are saved with the scene.
+- Every slider has a tooltip with units, a reset, and the clamp the shader assumes.
+- The panel is editor-only. A painted weather map is a follow-up.
+- **ImGui audit every phase** (`Conventions.md`): `Push/Pop/Begin/End` balanced on every path, unique IDs.
+ 
 ## Part 3 — Verification beyond the phases
-
-Golden scenes: one with atmosphere only, one with clouds (fixed sun, fixed time offset) captured
-through `LUX_GOLDEN_*`. A **changed** golden is shown to the owner and accepted as a new reference
-if it is an improvement; it is not a rejection. A fast-pan capture protocol (`MoveEntities` or a
-scripted camera) proves the absence of ghosting.
-
+ 
+One golden scene per part, with a fixed sun and fixed wind time, captured through `LUX_GOLDEN_*`. A
+changed golden is shown to the owner. A scripted fast pan proves the absence of ghosting. Report the
+test scene with every timing, and say plainly what was not run.
+ 
 ## Part 4 — Risks
-
+ 
 | Risk | Likelihood | Early detection |
 |---|---|---|
-| 3D storage/sampled images do not work end to end | medium (never ran) | Phase 0 spike |
-| < 1 ms is not reachable spatial-only (Horizon needed reprojection to hit its budget) | medium | B2 stop-rule at 0.6 ms for the march |
-| Per-pixel jitter patterning without a temporal resolve | high | B4 comparison; fallback to a blue-noise texture or fewer jittered steps with a stronger blur |
-| Quarter-res silhouettes against geometry edges | medium | B4 depth-aware upsample vs thin objects (fences, wires) |
-| Atmosphere (Part A) triples the scope | high | A is its own mergeable stage; clouds can ship on a fixed-colour sky approximation if A stalls, but that is a decision to re-ask |
-| (set, binding) collision for the new UBO | medium | `set = 2, binding = 3` was the old atmosphere slot but is **used now**; grep every slot at the time of use; a collision log line is a build break |
-| Stale doc claims mislead future work | certain until Phase 0 | docs fix in Phase 0 |
-
-## Part 5 — Open questions
-
-0. **Budget wording:** the < 1 ms target is for **clouds only** (march + denoise + composite).
-   Atmosphere (LUTs, sky, aerial perspective) has its own budget, < 0.3 ms each stage.
-
-1. Does `Image2D` accept `Texture3D` end to end (Phase 0).
-2. Which LUT sizes and multi-scatter octave constants are right for Lux: read Hillaire 2020 and
-   Wrenninge 2013 directly; this session reached only secondary summaries for the constants.
-3. Does VR stereo (`docs/VR_PLAN.md`, Phase 1 coded, untested) need per-eye clouds, or do clouds
-   stay off in VR for v1.
-4. Where VRS (`ApplyCoarseFragmentShadingRate`) helps the composite.
-5. Does the sky-view/IBL recapture (A3) interact with `Scene::m_DynamicSkyEnvironment` caching.
-6. Does disabling clouds mid-session need a GPU drain before freeing the volumes (see Part 1).
-7. Does the editor's undo system cover scene-level structs (post-process today)? If not, panel edits
-   are not undoable in v1 and the panel says so; do not invent a parallel undo path.
-
-**What would invalidate the plan:** Phase 0 showing 3D images unusable (adds a backend fix phase),
-or B2 measuring far above budget (re-plan resolution/steps or revisit the budget with the owner).
-
+| 3D images do not work end to end | medium (never used) | V1 |
+| Under 1 ms is not reachable without history | medium | V3 stop rule |
+| Many ellipsoids under one pixel make the march slow | medium | V3 step-count view, camera inside a dense cloud |
+| Jitter pattern visible without temporal resolve | high | V6; blue-noise texture or stronger blur |
+| Quarter-res edges against thin geometry | medium | V6 |
+| Path traced clouds are noisy or slow | high (many bounces, no denoiser) | V4 ms per sample and noise curve |
+| Raster and path tracer drift apart | medium | shared density include; V5 comparison kept as a test |
+| Cloud permutation makes the editor freeze on first use (cold compile) | high | V4; the pipeline cache makes later runs instant |
+| Many clouds rebuilding light volumes together when the sun moves | medium | V5; measure a day-night cycle, shrink the grid if needed |
+| `(set, binding)` collision | medium | grep every slot at the time of use; a collision log line is a build break |
+ 
+## Part 5 — Questions
+ 
+**Settled 2026-12-28** (the owner delegated these choices; reopen any of them if the result looks wrong)
+ 
+1. **Order:** placeable clouds first. They need only one 3D noise texture and no aerial perspective, and
+   the sky layer reuses everything they build.
+2. **Height fog over clouds:** accepted in v1 (see Part 1).
+3. **Light-volume rebuilds:** never spread across frames. A cloud lit by an old sun is lag, too close to
+   the no-history rule. If a rebuild costs too much, use a smaller grid.
+4. **Sky layer budget:** it shares the 1 ms with placeable clouds. Revisit with C1's numbers.
+5. **VR:** clouds stay off in VR for v1.
+ 
+**Still open, answered by the work itself**
+ 
+6. Octave factors: start near 0.5, then fit them to the path tracer in V5.
+7. Can Fast mode and Ray Reconstruction support clouds later without smearing?
+8. Does the editor's undo cover scene-level structs (Part C)? If not, say so in the panel.
+ 
+**What would invalidate the plan:** V1 showing 3D images unusable, or V3 far above budget.
+ 
 ## Part 6 — Research notes (compacted)
-
-**Goal:** physically based, spatial-only volumetric clouds under 1 ms.
-
+ 
+**Added 2026-12-28**
+ 
+- **Ellipsoid clouds:** Jiménez de Parga & Gómez Palomo 2018, *Symmetry* 10(4), 125
+  ([paper](https://doi.org/10.3390/sym10040125)). Source of the shape model, no duplicate tracing, the
+  cached light grid and the later mesh and L-system shapes. **Taken differently here:** front to back
+  instead of back to front; light grid on the GPU instead of the CPU; longer steps far away (its text
+  says the opposite). It ignores half of the scattered light, hence the octaves. Its equations were not
+  available in the copy read, so the formulas here are standard forms, not its own. Its speed target was
+  30 FPS on 2007-2017 cards and says little about a 1 ms budget.
+- **Volume material:** Maxon, "Volumetric rendering"
+  ([article](https://www.maxon.net/en/article/volumetric-rendering)). Source of the material controls and
+  Part D's volume types. It describes Redshift, an offline renderer: take the model, not the sample
+  counts or brute-force bounces, and do not copy its falloff defaults.
+ 
+**From 2026-11-17** (mostly Part C)
+ 
 - **Concept (verified from the slides):** Horizon uses two 3D textures and one 2D: a 128³ RGBA base
   (Perlin–Worley + three Worley), a 32³ detail (Worley), and a 128² curl texture for distortion; cheap
   march until a cloud hit, step back, full samples, cheap again after empty samples, early exit at
@@ -428,12 +423,11 @@ or B2 measuring far above budget (re-plan resolution/steps or revisit the budget
   SDF-style skip step, ambient sampled over N directions, distance LOD with a far weather map,
   orbit shading); its frame-time readout and internals are not independently verified and none of
   its algorithms are adopted.
-- **Brief vs reality:** the brief assumes an existing sky/aerial-perspective system and a blue-noise
-  texture; neither exists in this repo, hence Part A and the IGN decision.
-- **Still unknown:** exact multi-scatter constants, LUT sizes, whether a blue-noise asset is needed.
-
+- **Still unknown:** exact multi-scatter constants; whether a blue-noise asset is needed.
+ 
 ## Follow-ups (not in this plan)
-
-Clouds in SSR and refraction; cirrus/high-altitude 2D layers (Horizon's last step); lightning and
-internal lights (Nubis Evolved's non-temporal part); VR stereo; orthographic; a C# API; a Nubis
-Cubed-style voxel path.
+ 
+Raster clouds in SSR and refraction; local lights on raster clouds; clouds in baked lightmaps and GI probes;
+clouds in Fast mode, Ray Reconstruction, ReSTIR, SER and wavefront; cirrus 2D layers; lightning
+and internal lights; VR stereo; orthographic; a C# API; a painted weather map; a Nubis Cubed-style voxel
+path.

@@ -373,6 +373,8 @@ namespace Lux
 		if (m_VRSession)
 			return;
 
+		DrawCloudPanel();
+
 		if (!m_RuntimeScene || !AudioAccessibility::IsActive() || !AudioAccessibility::GetConfig().BuiltInUI)
 			return;
 		const bool wasOpen = m_ShowAudioAccessibility;
@@ -391,6 +393,34 @@ namespace Lux
 			m_RuntimeScene->SetPaused(m_AccessibilityWasPaused);
 			Input::SetCursorMode(m_AccessibilityCursor);
 		}
+	}
+
+	void RuntimeLayer::DrawCloudPanel()
+	{
+		if (!m_RuntimeScene || !m_SceneRenderer)
+			return;
+		const bool wasOpen = m_ShowCloudPanel;
+		if (ImGui::IsKeyPressed(ImGuiKey_F6, false))
+			m_ShowCloudPanel = !m_ShowCloudPanel;
+		if (m_ShowCloudPanel)
+		{
+			ImGui::SetNextWindowPos(ImVec2(20.0f, 20.0f), ImGuiCond_FirstUseEver);
+			ImGui::SetNextWindowSize(ImVec2(430.0f, 640.0f), ImGuiCond_FirstUseEver);
+			CloudEditorUI::PushPanelStyle();
+			if (ImGui::Begin("Clouds (F6)", &m_ShowCloudPanel))
+				DrawCloudEditor(m_RuntimeScene.Raw(), *m_SceneRenderer, *m_SceneRenderer, m_CloudPanelState);
+			ImGui::End();
+			CloudEditorUI::PopPanelStyle();
+		}
+		if (m_ShowCloudPanel == wasOpen)
+			return;
+		if (m_ShowCloudPanel)
+		{
+			m_CloudPanelCursor = Input::GetCursorMode();
+			Input::SetCursorMode(CursorMode::Normal);
+		}
+		else
+			Input::SetCursorMode(m_CloudPanelCursor);
 	}
 
 	void RuntimeLayer::OnUpdate(Timestep ts)

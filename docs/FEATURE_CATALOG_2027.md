@@ -104,7 +104,7 @@ navigation, terrain, probe GI and the launcher.
 | R6 | Anti-aliasing: SMAA 1x only | ✔ | ADD a render-scale slider above 1.0 (supersampling) and a spatial upscale + sharpen for weak GPUs | 27? | M |
 | R6n | TAA, SMAA T2x, FSR 2+, DLSS, XeSS | DLSS Ray Reconstruction (path tracer only, optional SDK) | The no-temporal rule was retired on 2026-11-23 | — | — |
 | R7 | Fog | ✔ none (no fog shader) | ADD analytic height/distance fog. Froxel volumetrics without history: DEFER | 27? / 28 | M / L |
-| R8 | Sky: Preetham + HDR environment | ✔ | KEEP. Physical atmosphere and clouds (removed earlier): DEFER | 28 | L |
+| R8 | Sky: Preetham + HDR environment | ✔ | KEEP. Volumetric clouds added 2026-12 (`docs/VOLUMETRIC_CLOUDS_PLAN.md`). Physical atmosphere: DEFER | 28 | L |
 | R9 | Reflection probes | ✔ none | ADD baked, box-projected cube probes; SSR falls back to them | 27? | L |
 | R10 | Global illumination | ✔ none beyond the sky light | DEFER: a baked SH probe grid, written from scratch, baked in the editor with the existing rasteriser. No extra software, no ghosting | 28 | XL |
 | R11 | Decals | ✔ none | ADD deferred decals | 27? | M |

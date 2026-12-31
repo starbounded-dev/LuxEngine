@@ -7,7 +7,7 @@
 #include <Buffers.glslh>
 #include <GrassCommon.glslh>
 
-layout(std430, set = 1, binding = 241) readonly buffer GrassBlades
+layout(std430, set = 1, binding = 401) readonly buffer GrassBlades
 {
 	GrassBlade Data[];
 } b_Blades;

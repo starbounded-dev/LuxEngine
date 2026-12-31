@@ -5,6 +5,7 @@
 
 #include "Lux/Renderer/SceneGrass.h"
 #include "Lux/Renderer/SceneProbes.h"
+#include "Lux/Renderer/Water/Water.h"
 #include "Lux/Asset/Asset.h"
 #include "Lux/Core/Math/Sphere.h"
 #include "Lux/Renderer/GPUScene.h"
@@ -127,6 +128,13 @@ namespace Lux {
 		void SetDecals(std::vector<SceneDecal> decals);
 		void SetGrassFields(std::vector<SceneGrassField> fields) { m_GrassFields = std::move(fields); }
 		const std::vector<SceneGrassField>& GetGrassFields() const { return m_GrassFields; }
+		void SetWater(WaterBodies water, float time) { m_Water = std::move(water); m_WaterTime = time; }
+		const WaterBodies& GetWater() const { return m_Water; }
+		float GetWaterTime() const { return m_WaterTime; }
+		void SetFogVolumes(std::vector<GPUFogVolume> volumes) { m_FogVolumes = std::move(volumes); }
+		const std::vector<GPUFogVolume>& GetFogVolumes() const { return m_FogVolumes; }
+		void SetFogTerrain(SceneFogTerrain terrain) { m_FogTerrain = std::move(terrain); }
+		const SceneFogTerrain& GetFogTerrain() const { return m_FogTerrain; }
 		const std::vector<SceneReflectionProbe>& GetReflectionProbes() const { return m_ReflectionProbes; }
 		// In draw order.
 		const std::vector<SceneDecal>& GetDecals() const { return m_Decals; }
@@ -188,6 +196,10 @@ namespace Lux {
 		std::vector<SceneReflectionProbe> m_ReflectionProbes;
 		std::vector<SceneDecal> m_Decals;
 		std::vector<SceneGrassField> m_GrassFields;
+		std::vector<GPUFogVolume> m_FogVolumes;
+		WaterBodies m_Water;
+		float m_WaterTime = 0.0f;
+		SceneFogTerrain m_FogTerrain;
 
 		// This frame's and last frame's records, in sync order. Last frame's proxies were all synced,
 		// so EndSync kept them and the Proxy pointers are valid.

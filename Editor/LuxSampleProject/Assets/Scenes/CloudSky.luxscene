@@ -1,0 +1,147 @@
+FormatVersion: 1
+Scene: CloudSky
+Entities:
+  - Entity: 17500000000000304
+    TagComponent:
+      Tag: Cloud Camera
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 60, 650]
+      Rotation: [0.25, 0, 0]
+      Scale: [1, 1, 1]
+    CameraComponent:
+      Camera:
+        ProjectionType: 0
+        PerspectiveFOV: 50
+        PerspectiveNear: 0.5
+        PerspectiveFar: 3000
+        OrthographicSize: 10
+        OrthographicNear: -1
+        OrthographicFar: 1
+      Primary: true
+      FixedAspectRatio: false
+  - Entity: 17500000000000301
+    TagComponent:
+      Tag: Sun
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0, 0]
+      Rotation: [-0.9, 0.6, 0]
+      Scale: [1, 1, 1]
+    DirectionalLightComponent:
+      Intensity: 5
+      Radiance: [1, 1, 1]
+      Unit: 0
+      UseColorTemperature: false
+      CastShadows: true
+  - Entity: 17500000000000302
+    TagComponent:
+      Tag: Sky
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    SkyLightComponent:
+      EnvironmentMap: 0
+      Intensity: 0.5
+      Lod: 0
+      Rotation: 0
+      DynamicSky: true
+      TurbidityAzimuthInclination: [2, 0, 0.6]
+  - Entity: 17500000000000303
+    TagComponent:
+      Tag: Ground
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, -1, 0]
+      Rotation: [0, 0, 0]
+      Scale: [800, 2, 800]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Cube.gltf
+      MaterialTable:
+        0: Materials/GI/GI_White.lmat
+      Visible: true
+  - Entity: 17500000000000308
+    TagComponent:
+      Tag: Environment Clouds
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    CloudLayerComponent:
+      Enabled: true
+      WeatherScale: 20000
+      Seed: 1
+      ShadowDensityScale: 1
+      Low:
+        Enabled: true
+        BaseAltitude: 1500
+        Thickness: 2000
+        CoverageMin: 0.25
+        CoverageMax: 0.6
+        CloudType: 0.7
+        NoiseScale: 4000
+        DetailScale: 600
+        Erosion: 0.35
+        Stretch: 1
+        Wind: [10, 0, 0]
+        Material:
+          DensityScale: 1
+          ScatteringColor: [1, 1, 1]
+          ScatteringStrength: 0.05
+          AbsorptionColor: [1, 1, 1]
+          AbsorptionStrength: 0
+          Anisotropy: 0.6
+          Emission: [0, 0, 0]
+      Middle:
+        Enabled: true
+        BaseAltitude: 4000
+        Thickness: 600
+        CoverageMin: 0.2
+        CoverageMax: 0.5
+        CloudType: 0.3
+        NoiseScale: 1800
+        DetailScale: 300
+        Erosion: 0.45
+        Stretch: 1
+        Wind: [18, 0, 0]
+        Material:
+          DensityScale: 1
+          ScatteringColor: [1, 1, 1]
+          ScatteringStrength: 0.02
+          AbsorptionColor: [1, 1, 1]
+          AbsorptionStrength: 0
+          Anisotropy: 0.6
+          Emission: [0, 0, 0]
+      High:
+        Enabled: true
+        BaseAltitude: 8000
+        Thickness: 400
+        CoverageMin: 0.2
+        CoverageMax: 0.6
+        CloudType: 0
+        NoiseScale: 9000
+        DetailScale: 2000
+        Erosion: 0.6
+        Stretch: 5
+        Wind: [30, 0, 0]
+        Material:
+          DensityScale: 1
+          ScatteringColor: [1, 1, 1]
+          ScatteringStrength: 0.004
+          AbsorptionColor: [1, 1, 1]
+          AbsorptionStrength: 0
+          Anisotropy: 0.7
+          Emission: [0, 0, 0]

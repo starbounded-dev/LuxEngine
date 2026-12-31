@@ -858,6 +858,19 @@ namespace Lux {
 					pathTracing->Quality = options.PathTracerQuality = PathTraceQuality::Match(options.PathTracerMaxBounces, options.PathTracerTargetSamples, options.PathTracerFireflyClamp);
 					sceneSettingsChanged = true;
 				}
+				if (const Ref<CloudRenderer>& clouds = m_Context->GetClouds(); clouds && clouds->IsValid())
+				{
+					ImGui::TextWrapped("The scene has clouds, so Fast Path Tracing, Ray Reconstruction, ReSTIR DI, Ray Sorting and Shader Execution Reordering are off: they do not know about clouds yet and would smear or ignore them.");
+					toggle("Cloud Wind While Path Tracing", options.Clouds.PathTraceWind, "Off keeps clouds still so the image can converge. On moves them, which restarts accumulation every frame.");
+					toggle("Cloud Preview (Darker Clouds)", options.Clouds.PathTracePreview, "Only with sky cloud layers: stops each light path after fewer scatters in a cloud. Much faster, but clouds look darker than they are. Turn it off for reference and still images.");
+					if (options.Clouds.PathTracePreview)
+					{
+						if (match("Preview Scatter Limit"))
+							ImGuiEx::Property("Preview Scatter Limit", options.Clouds.PathTracePreviewScatters, 1u, 64u, "Cloud scatters per path while Cloud Preview is on. Lower is faster and darker.");
+					}
+					else if (match("Cloud Scatter Limit"))
+						ImGuiEx::Property("Cloud Scatter Limit", options.Clouds.PathTraceMaxScatters, 1u, 1024u, "Cloud scatters per path for the full image. Path Tracing Quality sets it.");
+				}
 				ImGui::BeginDisabled(!options.EnablePathTracer);
 				toggle("Pause Accumulation", options.PathTracerPaused, "Freezes the image as it is.");
 				ImGui::EndDisabled();
@@ -1227,6 +1240,24 @@ namespace Lux {
 			EndSettingsCard();
 		}
 
+		if (m_Scene && CardHasMatch(query, "Water", { "Enable Water", "Water March Steps", "Water Reflection Steps", "Water Ray Traced Reflections", "Water Light Shafts" }))
+		{
+			if (BeginSettingsCard("card_water", LUX_ICON_SUN_O, "Water", m_CardWater, searching))
+			{
+				auto& water = m_Scene->GetPostProcessSettings().Water;
+				ImGuiEx::BeginPropertyGrid();
+				toggle("Enable Water", water.Enabled);
+				if (match("Water March Steps"))
+					ImGuiEx::Property("Water March Steps", water.MarchSteps, 4, 128);
+				if (match("Water Reflection Steps"))
+					ImGuiEx::Property("Water Reflection Steps", water.ReflectionSteps, 0, 128);
+				toggle("Water Ray Traced Reflections", water.RayTracedReflections);
+				toggle("Water Light Shafts", water.LightShafts);
+				ImGuiEx::EndPropertyGrid();
+			}
+			EndSettingsCard();
+		}
+
 		if (m_Scene && CardHasMatch(query, "Height Fog", { "Enable Height Fog", "Density at Reference Height", "Reference Height", "Height Falloff", "Fog Start Distance", "Fog Max Distance", "Fog Colour" }))
 		{
 			if (BeginSettingsCard("card_height_fog", LUX_ICON_SUN_O, "Height Fog", m_CardHeightFog, searching))
@@ -1246,6 +1277,75 @@ namespace Lux {
 					ImGuiEx::Property("Fog Max Distance", fog.MaxDistance, 0.1f, 0.0f, 10000.0f);
 				if (match("Fog Colour"))
 					ImGuiEx::PropertyColor("Fog Colour", fog.Colour);
+				ImGuiEx::EndPropertyGrid();
+			}
+			EndSettingsCard();
+		}
+
+		if (m_Scene && CardHasMatch(query, "Volumetric Fog", { "Fog Enable Volumetric Fog", "Fog Rainbow", "Fog Map Density", "Fog Map Height", "Fog Map Falloff", "Fog Map Patch Size", "Fog Map Coverage", "Fog Map Follows Terrain", "Fog Rain Density", "Fog Rain Height", "Fog Terrain Shadows", "Fog Noise Strength", "Fog Noise Scale", "Fog Wind", "Fog Albedo", "Fog Emissive", "Fog Sun Shadows", "Fog Local Lights", "Fog Density", "Fog Reference Height", "Fog Height Falloff", "Fog Start Distance", "Fog Volume Distance", "Fog Far Distance", "Fog Anisotropy", "Fog Soft Lobe Weight", "Fog Back Scatter", "Fog Sun Intensity", "Fog Ambient Intensity", "Fog Smoothing" }))
+		{
+			if (BeginSettingsCard("card_volumetric_fog", LUX_ICON_SUN_O, "Volumetric Fog", m_CardVolumetricFog, searching))
+			{
+				auto& fog = m_Scene->GetPostProcessSettings().VolumetricFog;
+				ImGuiEx::BeginPropertyGrid();
+				toggle("Fog Enable Volumetric Fog", fog.Enabled);
+				if (match("Fog Density"))
+					ImGuiEx::Property("Fog Density", fog.Density, 0.001f, 0.0f, 10.0f);
+				if (match("Fog Reference Height"))
+					ImGuiEx::Property("Fog Reference Height", fog.ReferenceHeight, 0.1f, -10000.0f, 10000.0f);
+				if (match("Fog Height Falloff"))
+					ImGuiEx::Property("Fog Height Falloff", fog.HeightFalloff, 0.005f, 0.0f, 10.0f);
+				if (match("Fog Start Distance"))
+					ImGuiEx::Property("Fog Start Distance", fog.StartDistance, 0.1f, 0.0f, 10000.0f);
+				if (match("Fog Volume Distance"))
+					ImGuiEx::Property("Fog Volume Distance", fog.Distance, 1.0f, 10.0f, 1000.0f);
+				if (match("Fog Far Distance"))
+					ImGuiEx::Property("Fog Far Distance", fog.FarDistance, 10.0f, 10.0f, 100000.0f);
+				if (match("Fog Anisotropy"))
+					ImGuiEx::Property("Fog Anisotropy", fog.Anisotropy, 0.01f, -0.95f, 0.95f);
+				if (match("Fog Soft Lobe Weight"))
+					ImGuiEx::Property("Fog Soft Lobe Weight", fog.SecondOctave, 0.01f, 0.0f, 1.0f);
+				if (match("Fog Back Scatter"))
+					ImGuiEx::Property("Fog Back Scatter", fog.BackScatter, 0.01f, 0.0f, 1.0f);
+				if (match("Fog Sun Intensity"))
+					ImGuiEx::Property("Fog Sun Intensity", fog.SunIntensity, 0.05f, 0.0f, 20.0f);
+				if (match("Fog Ambient Intensity"))
+					ImGuiEx::Property("Fog Ambient Intensity", fog.AmbientIntensity, 0.05f, 0.0f, 20.0f);
+				if (match("Fog Smoothing"))
+					ImGuiEx::Property("Fog Smoothing", fog.Smoothing, 0.01f, 0.0f, 0.98f);
+				if (match("Fog Albedo"))
+					ImGuiEx::PropertyColor("Fog Albedo", fog.Albedo);
+				if (match("Fog Emissive"))
+					ImGuiEx::PropertyColor("Fog Emissive", fog.Emissive);
+				if (match("Fog Map Density"))
+					ImGuiEx::Property("Fog Map Density", fog.MapDensity, 0.001f, 0.0f, 10.0f);
+				if (match("Fog Map Height"))
+					ImGuiEx::Property("Fog Map Height", fog.MapHeight, 0.1f, -10000.0f, 10000.0f);
+				if (match("Fog Map Falloff"))
+					ImGuiEx::Property("Fog Map Falloff", fog.MapFalloff, 0.1f, 0.1f, 1000.0f);
+				if (match("Fog Map Patch Size"))
+					ImGuiEx::Property("Fog Map Patch Size", fog.MapScale, 1.0f, 1.0f, 10000.0f);
+				if (match("Fog Map Coverage"))
+					ImGuiEx::Property("Fog Map Coverage", fog.MapCoverage, 0.01f, 0.0f, 1.0f);
+				if (match("Fog Rain Density"))
+					ImGuiEx::Property("Fog Rain Density", fog.RainDensity, 0.001f, 0.0f, 1.0f);
+				if (match("Fog Rain Height"))
+					ImGuiEx::Property("Fog Rain Height", fog.RainHeight, 1.0f, 1.0f, 20000.0f);
+				toggle("Fog Map Follows Terrain", fog.MapFollowsTerrain);
+				toggle("Fog Terrain Shadows", fog.TerrainShadows);
+				toggle("Fog Sky Occlusion", fog.SkyOcclusion);
+				if (match("Fog Aerial Perspective"))
+					ImGuiEx::Property("Fog Aerial Perspective", fog.AerialPerspective, 0.5f, 0.0f, 1000.0f);
+				if (match("Fog Rainbow"))
+					ImGuiEx::Property("Fog Rainbow", fog.WaterDroplets, 0.01f, 0.0f, 2.0f);
+				if (match("Fog Noise Strength"))
+					ImGuiEx::Property("Fog Noise Strength", fog.NoiseStrength, 0.01f, 0.0f, 1.0f);
+				if (match("Fog Noise Scale"))
+					ImGuiEx::Property("Fog Noise Scale", fog.NoiseScale, 0.1f, 0.05f, 1000.0f);
+				if (match("Fog Wind"))
+					ImGuiEx::Property("Fog Wind", fog.Wind, 0.05f, -100.0f, 100.0f);
+				toggle("Fog Sun Shadows", fog.SunShadows);
+				toggle("Fog Local Lights", fog.LocalLights);
 				ImGuiEx::EndPropertyGrid();
 			}
 			EndSettingsCard();
@@ -1356,7 +1456,9 @@ namespace Lux {
 		out << Yaml::Key << "ShadowsOpen" << Yaml::Value << m_CardShadows;
 		out << Yaml::Key << "PostFXOpen" << Yaml::Value << m_CardPostFX;
 		out << Yaml::Key << "ColorGradingOpen" << Yaml::Value << m_CardColorGrading;
+		out << Yaml::Key << "WaterOpen" << Yaml::Value << m_CardWater;
 		out << Yaml::Key << "HeightFogOpen" << Yaml::Value << m_CardHeightFog;
+		out << Yaml::Key << "VolumetricFogOpen" << Yaml::Value << m_CardVolumetricFog;
 		out << Yaml::Key << "QualityCategoriesOpen" << Yaml::Value << m_QualityCategoriesOpen;
 	}
 
@@ -1368,7 +1470,9 @@ namespace Lux {
 		m_CardShadows = state["ShadowsOpen"].as<bool>(m_CardShadows);
 		m_CardPostFX = state["PostFXOpen"].as<bool>(m_CardPostFX);
 		m_CardColorGrading = state["ColorGradingOpen"].as<bool>(m_CardColorGrading);
+		m_CardWater = state["WaterOpen"].as<bool>(m_CardWater);
 		m_CardHeightFog = state["HeightFogOpen"].as<bool>(m_CardHeightFog);
+		m_CardVolumetricFog = state["VolumetricFogOpen"].as<bool>(m_CardVolumetricFog);
 		m_QualityCategoriesOpen = state["QualityCategoriesOpen"].as<bool>(m_QualityCategoriesOpen);
 	}
 

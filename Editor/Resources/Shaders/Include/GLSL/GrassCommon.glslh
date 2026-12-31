@@ -10,7 +10,7 @@ struct GrassBlade
 	vec4 Shape;           // x width, y tilt, z bend, w side curve
 };
 
-layout(std140, set = 1, binding = 240) uniform GrassParams
+layout(std140, set = 1, binding = 400) uniform GrassParams
 {
 	mat4 Model;          // terrain local to world
 	vec4 Terrain;        // x size, y sample spacing, z samples per side, w unused

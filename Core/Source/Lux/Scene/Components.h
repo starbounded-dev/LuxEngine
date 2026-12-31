@@ -19,6 +19,7 @@
 #include "Lux/Math/Math.h"
 #include "Lux/Particles/ParticleSystem.h"
 #include "Lux/Physics/PhysicsTypes.h"
+#include "Lux/Renderer/Clouds/CloudTypes.h"
 #include "Lux/Renderer/MaterialAsset.h"
 #include "Lux/Renderer/Texture.h"
 #include "Lux/UI/UILayout.h"
@@ -673,6 +674,7 @@ namespace Lux {
 		uint32_t Seed = 1;           // the same seed gives the same particles
 		bool PlayOnAwake = true;     // false: nothing is released until a script plays it
 		bool PreviewInEditor = false; // steps the system in the editor, outside Play
+		bool FollowCamera = false;    // the position is an offset from the camera (rain, snow, dust)
 		uint32_t SortingLayer = 0;   // 2D: the project's sorting layer
 		int32_t OrderInLayer = 0;
 
@@ -1140,6 +1142,74 @@ namespace Lux {
 		DecalComponent(const DecalComponent&) = default;
 	};
 
+	enum class FogVolumeShape : uint32_t { Box = 0, Sphere };
+	enum class FogVolumeBlend : uint32_t { Additive = 0, Alpha }; // Alpha replaces the fog around it, to carve out interiors
+
+	// A local body of fog in the volumetric fog: a box or an ellipsoid of the entity's transform times Size.
+	struct FogVolumeComponent
+	{
+		bool Enabled = true;
+		FogVolumeShape Shape = FogVolumeShape::Box;
+		FogVolumeBlend Blend = FogVolumeBlend::Additive;
+		glm::vec3 Size = { 5.0f, 3.0f, 5.0f }; // metres
+		float Density = 0.2f;                  // extinction per metre
+		glm::vec3 Albedo = { 0.9f, 0.9f, 0.9f };
+		float Anisotropy = 0.4f;
+		float Softness = 0.3f;                 // share of the radius that fades out
+		float AmbientIntensity = 1.0f;         // lower it for interiors
+		float EmissiveIntensity = 0.0f;        // scales the scene fog's emissive colour
+		float NoiseStrength = 0.0f;
+		float NoiseScale = 2.0f;               // metres per noise cell
+		glm::vec3 Wind = { 0.0f, 0.0f, 0.0f }; // metres per second the noise drifts
+
+		FogVolumeComponent() = default;
+		FogVolumeComponent(const FogVolumeComponent&) = default;
+	};
+
+	enum class WaterShape : uint8_t { Rectangle = 0, Ellipse, River };
+
+	// A lake, sea or river at the entity (docs/Editor/Water.md). A river runs through the entity's children, in order.
+	struct WaterComponent
+	{
+		bool Enabled = true;
+		WaterShape Shape = WaterShape::Rectangle;
+		glm::vec2 Size = { 200.0f, 200.0f }; // metres along the entity's x and z (rectangle and ellipse)
+		float RiverWidth = 8.0f;
+		float FlowSpeed = 1.0f;  // river, metres per second from the first child to the last
+		glm::vec3 Colour = { 0.02f, 0.16f, 0.18f }; // of deep water
+		float Clarity = 4.0f;    // metres one can roughly see through
+		float WaveHeight = 0.12f;
+		float WaveLength = 6.0f; // of the longest wave
+		float WaveSpeed = 1.0f;
+		float WindDirection = 20.0f; // degrees from world +x towards +z, where the waves travel
+		float Roughness = 0.05f;
+		float ShoreFoam = 0.25f; // water depth that foams along the shore, 0 = none
+		float CrestFoam = 0.0f;  // 0..1, whitecaps and river rapids
+		float Caustics = 1.0f;   // strength of the light patterns on the bed
+		bool Buoyancy = true;    // dynamic rigid bodies float
+		float Density = 1000.0f; // kg per cubic metre
+		float Drag = 1.0f;       // how strongly the water slows bodies and carries them with the flow
+
+		WaterComponent() = default;
+		WaterComponent(const WaterComponent&) = default;
+	};
+
+	// Lightning strikes at the entity: an unshadowed flash now and then that lights surfaces and the volumetric fog.
+	struct LightningComponent
+	{
+		bool Enabled = true;
+		glm::vec3 Colour = { 0.75f, 0.82f, 1.0f };
+		float Intensity = 20000.0f; // at the peak of a flash
+		float Radius = 500.0f;      // metres
+		float Interval = 8.0f;      // seconds between strikes, on average
+		float Duration = 0.4f;      // seconds a strike flickers
+		// Metres of forked bolt drawn downwards from the entity during a strike; 0: the flash alone. Needs volumetric fog.
+		float BoltLength = 0.0f;
+
+		LightningComponent() = default;
+		LightningComponent(const LightningComponent&) = default;
+	};
+
 	struct SkyLightComponent
 	{
 		bool Enabled = true; // false: the scene falls back to the default environment
@@ -1152,9 +1222,37 @@ namespace Lux {
 		// Haze (1 none, 2 clear, 10 thick), then the sun's azimuth and its angle from straight up in radians, used
 		// when the sun does not follow a light.
 		glm::vec3 TurbidityAzimuthInclination = { 2.0f, 0.25f, 0.9f };
+		// Night sky, drawn behind the clouds; neither lights the scene (use a weak directional light for moonlight).
+		float Stars = 0.0f;    // brightness; 0: none
+		float MoonSize = 0.0f; // degrees across; 0: no moon. It sits where the first directional light comes from.
 
 		SkyLightComponent() = default;
 		SkyLightComponent(const SkyLightComponent&) = default;
+	};
+
+	// A ray-marched cloud; the entity's transform places it. Lengths are metres.
+	struct VolumetricCloudComponent
+	{
+		bool Enabled = true;
+		CloudShapeParams Shape;
+		float Softness = 0.35f;
+		float Erosion = 0.4f;
+		float NoiseScale = 120.0f;
+		glm::vec3 Wind{ 0.0f }; // m/s, world
+		VolumeMaterial Material;
+		float ShadowDensityScale = 1.0f; // raster only; 1 matches the path tracer
+		CloudFluidParams Fluid;          // grow the shape with the fluid simulation
+
+		VolumetricCloudComponent() = default;
+		VolumetricCloudComponent(const VolumetricCloudComponent&) = default;
+	};
+
+	// The sky clouds. Each scene the editor opens has exactly one, on an entity that cannot be deleted
+	// or duplicated; off until turned on.
+	struct CloudLayerComponent : CloudLayerSettings
+	{
+		CloudLayerComponent() = default;
+		CloudLayerComponent(const CloudLayerComponent&) = default;
 	};
 
 	// ============================================================================
@@ -1191,7 +1289,7 @@ namespace Lux {
 		SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent,
 		TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 		MeshComponent, MeshTagComponent, PrefabComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent,
+		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, LightningComponent, VolumetricCloudComponent, CloudLayerComponent,
 		AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent,
 		FolderComponent>;
 

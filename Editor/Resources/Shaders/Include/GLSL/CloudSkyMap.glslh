@@ -1,0 +1,35 @@
+// The clouds as seen from the camera in every direction, for reflections and bounce light: a small latitude
+// longitude map that VolumetricClouds.glsl marches a slice of each frame. rgb radiance, a transmittance, so the sky behind
+// becomes sky * a + rgb. A black texture (alpha 1) is bound while there is nothing to show.
+
+#ifndef LUX_CLOUD_SKY_MAP_INCLUDE
+#define LUX_CLOUD_SKY_MAP_INCLUDE
+
+layout(set = 1, binding = 262) uniform texture2D u_CloudSkyMap;
+
+vec4 CloudSkyLookup(sampler linearSampler, vec3 direction)
+{
+	const vec2 uv = vec2(atan(direction.z, direction.x) * 0.15915494 + 0.5, acos(clamp(direction.y, -1.0, 1.0)) * 0.31830989);
+	// A mirror magnifies the map many times and plain filtering shows its texels as squares. A cubic B-spline
+	// (four bilinear reads) does not.
+	const vec2 size = vec2(textureSize(sampler2D(u_CloudSkyMap, linearSampler), 0));
+	const vec2 texel = uv * size - 0.5;
+	const vec2 f = fract(texel);
+	const vec2 base = texel - f;
+	const vec2 w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
+	const vec2 w3 = f * f * f / 6.0;
+	const vec2 g0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0 + w1;
+	const vec2 g1 = 1.0 - g0;
+	const vec2 low = (base - 0.5 + w1 / g0) / size;
+	const vec2 high = (base + 1.5 + w3 / g1) / size;
+	return g0.y * (g0.x * textureLod(sampler2D(u_CloudSkyMap, linearSampler), low, 0.0) + g1.x * textureLod(sampler2D(u_CloudSkyMap, linearSampler), vec2(high.x, low.y), 0.0))
+		+ g1.y * (g0.x * textureLod(sampler2D(u_CloudSkyMap, linearSampler), vec2(low.x, high.y), 0.0) + g1.x * textureLod(sampler2D(u_CloudSkyMap, linearSampler), high, 0.0));
+}
+
+// The map has no blurred levels, so rough surfaces keep the clear sky.
+float CloudSkyRoughnessWeight(float roughness)
+{
+	return 1.0 - smoothstep(0.15, 0.5, roughness);
+}
+
+#endif

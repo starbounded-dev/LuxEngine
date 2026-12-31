@@ -151,7 +151,7 @@ namespace Lux {
 			{ "PTHeat", &SceneRendererOptions::PathTracerSampleHeatmap },
 		};
 
-		constexpr std::string_view k_SpecialOptions[] = { "Bloom", "DOF", "RenderScale", "Sharpness", "Colliders", "PCSS", "MoveEntities", "MoveStop", "MoveHalfway", "Quality", "Select", "Attach", "PathTracerSamples", "PathTracerBounces", "PathTracerQuality", "PTReconstructionMode", "PTReconstructionSamples", "BakeLightmaps", "BakeProbes", "DiffPeak", "PTAdaptive", "PTFireflyClamp", "PTStepAtFrame", "PTRawHDR", "RTGIHistory", "RTGIFullResolutionAtFrame", "PrimaryCamera", "CameraSway", "CameraOrbit", "CameraVisit", "CameraWalk", "TextureStreamingBudget", "PosePulse", "PTFog", "PTFurnaceL", "PTDebug", "GIProbeSpacing", "RTReflRays", "RCLevels", "RCSpacing", "RCRange", "WindowCycle", "AutoUnwrap", "AutoUnwrapAsset", "TexLibFetch", "TexLibCached", "GTAOOff", "ReloadShader", "FreezeAfter", "Pick", "SculptTerrain" };
+		constexpr std::string_view k_SpecialOptions[] = { "Bloom", "DOF", "RenderScale", "Sharpness", "Colliders", "PCSS", "MoveEntities", "MoveStop", "MoveHalfway", "Quality", "Select", "Attach", "PathTracerSamples", "PathTracerBounces", "PathTracerQuality", "PTReconstructionMode", "PTReconstructionSamples", "BakeLightmaps", "BakeProbes", "DiffPeak", "PTAdaptive", "PTFireflyClamp", "PTStepAtFrame", "PTRawHDR", "RTGIHistory", "RTGIFullResolutionAtFrame", "PrimaryCamera", "CameraSway", "CameraOrbit", "CameraVisit", "CameraWalk", "TextureStreamingBudget", "PosePulse", "PTFog", "PTCloudScatters", "PTCloudPreview", "PTFurnaceL", "PTDebug", "GIProbeSpacing", "RTReflRays", "RCLevels", "RCSpacing", "RCRange", "WindowCycle", "AutoUnwrap", "AutoUnwrapAsset", "TexLibFetch", "TexLibCached", "GTAOOff", "ReloadShader", "FreezeAfter", "Pick", "SculptTerrain", "CloudView" };
 
 		bool IsKnownOption(std::string_view name)
 		{
@@ -317,6 +317,12 @@ namespace Lux {
 	{
 		SceneRendererOptions& options = renderer.GetOptions();
 		options.PathTracerFast = false; // captures count whole samples; PTFast=1 turns it on
+		options.Clouds.PathTracePreview = false; // captures are reference images; PTCloudPreview=<limit> turns it on
+		if (const auto it = m_Options.find("PTCloudPreview"); it != m_Options.end())
+		{
+			options.Clouds.PathTracePreview = true;
+			std::from_chars(it->second.data(), it->second.data() + it->second.size(), options.Clouds.PathTracePreviewScatters);
+		}
 
 		// A tier first, so PathTracerSamples= / PathTracerBounces= / PTFireflyClamp= still override one of its values.
 		if (const auto it = m_Options.find("PathTracerQuality"); it != m_Options.end())
@@ -344,6 +350,9 @@ namespace Lux {
 			std::from_chars(it->second.data(), it->second.data() + it->second.size(), options.PathTracerDebugView);
 		if (const auto it = m_Options.find("PTFurnaceL"); it != m_Options.end())
 			std::from_chars(it->second.data(), it->second.data() + it->second.size(), options.PathTracerFurnaceRadiance);
+
+		if (const auto it = m_Options.find("PTCloudScatters"); it != m_Options.end())
+			std::from_chars(it->second.data(), it->second.data() + it->second.size(), options.Clouds.PathTraceMaxScatters);
 
 		// PTFog=<density>:<radius>:<anisotropy>:<albedo>[:<centre x>:<y>:<z>]: the path tracer's global fog (radius 0 = unbounded).
 		if (const auto it = m_Options.find("PTFog"); it != m_Options.end())
@@ -415,6 +424,12 @@ namespace Lux {
 			else if (name == "PathTracerBounces")
 			{
 				std::from_chars(value.data(), value.data() + value.size(), options.PathTracerMaxBounces);
+			}
+			else if (name == "CloudView") // Lux::CloudDebugView
+			{
+				uint32_t view = 0;
+				std::from_chars(value.data(), value.data() + value.size(), view);
+				options.Clouds.DebugView = static_cast<CloudDebugView>(view);
 			}
 			else if (name == "Bloom")
 			{
@@ -1321,7 +1336,10 @@ namespace Lux {
 	void GoldenCapture::VerifyAudio(Scene& scene)
 	{
 		std::string report, error;
-		const auto status = CaptureSceneAudioVerification(scene, report, error);
+		// A scene without audio has nothing to verify: Play captures of it (clouds changed by scripts) still count.
+		const auto status = scene.GetAllEntitiesWith<AudioSourceComponent>().empty()
+			? (report = "Backend: none (no audio sources)\n", SceneAudioVerificationStatus::Passed)
+			: CaptureSceneAudioVerification(scene, report, error);
 		if (status == SceneAudioVerificationStatus::Pending)
 			return;
 		if (status == SceneAudioVerificationStatus::Failed)

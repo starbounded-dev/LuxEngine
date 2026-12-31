@@ -31,6 +31,7 @@ void main()
 #pragma stage : frag
 
 #include <Atmosphere.glslh>
+#include <LuxNoise.glslh>
 #include <Samplers.glslh>
 
 layout(location = 0) out vec4 finalColor;
@@ -45,9 +46,25 @@ layout (push_constant) uniform Uniforms
 	float SunDiscRadiance; // 0: this sky has no sun of its own
 	vec3 SunDirection; // towards the sun, in the sky's own space
 	float Turbidity;
+	vec3 MoonDirection; // towards the moon, world space
+	float MoonSize; // radians across; 0: no moon
+	float Stars;
 } u_Uniforms;
 
 layout (location = 0) in vec3 v_Position;
+
+// One star in about 1 of 300 cells of a grid on the sphere, a pixel or two wide whatever the resolution.
+float StarField(vec3 direction)
+{
+	const float grid = 250.0;
+	const float pixel = length(fwidth(direction));
+	const vec3 cell = floor(direction * grid);
+	const vec3 hash = LuxHashCell(ivec3(cell));
+	if (hash.x < 0.99)
+		return 0.0;
+	const vec3 star = normalize((cell + 0.25 + 0.5 * LuxHashCell(ivec3(cell) + 7919)) / grid);
+	return (0.15 + 3.0 * hash.y * hash.y * hash.y) * (1.0 - smoothstep(0.5 * pixel, 1.4 * pixel, distance(direction, star)));
+}
 
 void main()
 {
@@ -58,5 +75,23 @@ void main()
 	radiance += AtmosphereSunDisc(direction, u_Uniforms.SunDirection, u_Uniforms.Turbidity, u_Uniforms.SunDiscRadiance, edge);
 
 	finalColor.rgb = radiance * u_Uniforms.Intensity;
+
+	const vec3 view = normalize(v_Position);
+	float moonCover = 0.0;
+	if (u_Uniforms.MoonSize > 0.0)
+	{
+		// Position on the disc, -1..1 both ways.
+		const vec3 moon = normalize(u_Uniforms.MoonDirection);
+		const vec3 right = normalize(cross(moon, abs(moon.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+		const vec2 disc = vec2(dot(view, right), dot(view, cross(right, moon))) / (0.5 * u_Uniforms.MoonSize);
+		const float r = length(disc);
+		moonCover = dot(view, moon) > 0.0 ? 1.0 - smoothstep(1.0 - fwidth(r), 1.0 + fwidth(r), r) : 0.0;
+		// Darker seas, and a little limb darkening.
+		const float seas = smoothstep(-0.1, 0.35, LuxGradientNoise(vec3(disc * 2.2, 3.7)) + 0.5 * LuxGradientNoise(vec3(disc * 5.0, 9.1)));
+		const float shade = mix(1.0, 0.55, seas) * mix(0.75, 1.0, sqrt(max(1.0 - r * r, 0.0)));
+		finalColor.rgb = mix(finalColor.rgb, vec3(0.85, 0.88, 0.95) * shade, moonCover);
+	}
+	if (u_Uniforms.Stars > 0.0)
+		finalColor.rgb += u_Uniforms.Stars * StarField(view) * (1.0 - moonCover) * smoothstep(0.0, 0.2, view.y);
 	finalColor.a = 1.0f;
 }

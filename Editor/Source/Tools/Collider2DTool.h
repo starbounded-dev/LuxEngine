@@ -10,7 +10,7 @@
 
 namespace Lux
 {
-	// Edits the selected entity's 2D colliders in the Scene View: an "Edit Collider" button, then drag the
+	// Edits the selected entity's 2D colliders in the Scene View: the 2D Collider tool, then drag the
 	// handles; Shift+click removes a polygon or edge point. One drag is one undo step. Main thread only.
 	class Collider2DTool
 	{
@@ -20,7 +20,8 @@ namespace Lux
 
 		// Whether the selected collider is being edited: the gizmo steps aside.
 		bool IsEditing() const { return m_Editing; }
-		// Whether the mouse is on a handle or the button: a click there is not a selection.
+		void SetEnabled(bool enabled) { m_Enabled = enabled; }
+		// Whether the mouse is on a handle: a click there is not a selection.
 		bool IsHot() const { return m_Hot; }
 
 	private:
@@ -28,7 +29,7 @@ namespace Lux
 
 		Entity m_Entity;
 		std::optional<Collider2DHandles::Handle> m_Drag;
-		bool m_Enabled = false; // the button
+		bool m_Enabled = false;
 		bool m_Editing = false;
 		bool m_Hot = false;
 		bool m_Changed = false;

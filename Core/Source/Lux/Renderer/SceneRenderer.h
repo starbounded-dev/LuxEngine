@@ -5,6 +5,7 @@
 
 #include "Lux/Renderer/GrassRenderer.h"
 #include "Lux/Renderer/SceneProbes.h"
+#include "Lux/Renderer/Clouds/CloudRenderer.h"
 #include "Lux/Core/Base.h"
 #include "Lux/Renderer/Camera.h"
 #include "Lux/Renderer/RenderCommandBuffer.h"
@@ -97,6 +98,7 @@ namespace Lux {
 		Textures,
 		ResolutionScale,
 		PostProcessing,
+		Atmosphere,
 		COUNT
 	};
 
@@ -111,6 +113,7 @@ namespace Lux {
 		QualityPreset Textures = QualityPreset::Medium;
 		QualityPreset ResolutionScale = QualityPreset::Medium;
 		QualityPreset PostProcessing = QualityPreset::Medium;
+		QualityPreset Atmosphere = QualityPreset::Medium;
 
 		QualityPreset& Get(QualityCategory category);
 		QualityPreset Get(QualityCategory category) const;
@@ -242,6 +245,10 @@ namespace Lux {
 		std::vector<PointLight> PointLights;
 		std::vector<SpotLight>  SpotLights;
 		std::vector<AreaLight>  AreaLights; // every area light; the renderer keeps the nearest MaxAreaLights
+		float Stars = 0.0f;    // SkyLightComponent's night sky
+		float MoonSize = 0.0f; // degrees across
+		glm::vec4 Bolt{ 0.0f };       // the lightning bolt on screen: xyz its top, w its length
+		glm::vec4 BoltColour{ 0.0f }; // rgb radiance (0: no bolt), w its shape
 
 		uint64_t GetPointLightsSize() const
 		{
@@ -261,6 +268,7 @@ namespace Lux {
 	// The ray tracing options that belong to the scene are inherited from SceneRayTracingSettings (Scene/Scene.h).
 	struct SceneRendererOptions : SceneRayTracingSettings
 	{
+		CloudRenderSettings Clouds;
 		// Set on the renderer capturing a reflection probe's first bounce: no probes, and surfaces get no sky light.
 		bool ProbeCaptureFirstBounce = false;
 		uint32_t TextureStreamingBudgetMiB = 64;
@@ -890,6 +898,7 @@ namespace Lux {
 		void ApplyTextureQuality(QualityPreset level);
 		void ApplyResolutionScaleQuality(QualityPreset level);
 		void ApplyPostProcessQuality(QualityPreset level);
+		void ApplyAtmosphereQuality(QualityPreset level);
 
 		// Recomputes the derived SSR/GTAO scratch values the appliers feed into, and
 		// refreshes m_Options.Quality from the category tiers.
@@ -916,6 +925,14 @@ namespace Lux {
 		// Overlay: a 2D system, drawn by DrawOverlayParticles inside the 2D pass instead of with the 3D ones.
 		// Returns the draw's index, or -1 when it was not accepted.
 		int32_t SubmitParticles(const SceneRendererParticleBatch& batch, bool overlay = false);
+		// This frame's clouds, from FrameRenderPacket.
+		void SetClouds(const std::vector<SceneRendererCloud>& clouds) { m_Clouds = clouds; }
+		// Camera-to-world of the last frame.
+		glm::mat4 GetCameraTransform() const { return glm::inverse(m_SceneData.SceneCamera.ViewMatrix); }
+		void SetCloudLayer(const CloudLayerSettings& layer) { m_CloudLayer = layer; }
+		// Null while the scene has no cloud.
+		const Ref<CloudRenderer>& GetClouds() const { return HasClouds() ? m_CloudRenderer : m_NoCloudRenderer; }
+		bool HasClouds() const { return !m_Clouds.empty() || (m_CloudLayer.Enabled && std::any_of(m_CloudLayer.Layers.begin(), m_CloudLayer.Layers.end(), [](const CloudLayer& layer) { return layer.Enabled; })); }
 		void SetParticleColliders(std::shared_ptr<const std::vector<Particles::Collider>> colliders) { m_ParticleColliders = std::move(colliders); }
 		// Records one overlay draw into the 2D renderer's command buffer, over the composite target.
 		void DrawOverlayParticles(const Ref<RenderCommandBuffer>& commandBuffer, int32_t draw, const glm::mat4& viewProjection, const glm::mat4& view);
@@ -1595,7 +1612,7 @@ namespace Lux {
 		bool GetPathTraceDiffStats(float& mae, float& psnr) const;
 	private:
 		bool EnsurePathTracer();
-		bool EnsurePathTraceCutout();
+		bool EnsurePathTraceVariant(const char* name, Ref<ComputePass>& pass, bool& unavailable);
 		void EnsurePathTraceLights();
 		Ref<PathTraceReconstruction> EnsurePathTraceReconstruction();
 		Ref<PathTraceFast> EnsurePathTraceFast();
@@ -1641,6 +1658,14 @@ namespace Lux {
 		void SSRCompositePass();
 		void BloomCompute();
 		void HeightFogPass();
+		// Volumetric fog (SceneRendererFog.cpp).
+		bool VolumetricFogActive() const;
+		void UpdateVolumetricFog();
+		void VolumetricFogPass();
+		// Water bodies (SceneRendererWater.cpp).
+		void UpdateWater();
+		void WaterPass();
+		void DispatchRTReflections(bool water);
 		void AutoExposurePass();
 		float ComputeFinalExposure(const PostProcessSettings& settings) const;
 		void CompositePass();
@@ -2259,12 +2284,16 @@ namespace Lux {
 		Ref<RayTracingScene::InstanceSnapshot> GetRayTracingInstances();
 		Ref<ComputePass> m_PathTracePass;
 		Ref<ComputePass> m_PathTraceCutoutPass;
+		Ref<ComputePass> m_PathTraceCloudsPass;
+		Ref<ComputePass> m_PathTraceCloudsCutoutPass;
 		Ref<ComputePass> m_PathTraceSERPass;
 		Ref<RefCounted> m_PathTraceReconstruction;
 		Ref<RefCounted> m_PathTraceFast;
 		Ref<StorageBuffer> m_PathTraceCache;
 		bool m_PathTraceFastUnavailable = false;
 		bool m_PathTraceCutoutUnavailable = false;
+		bool m_PathTraceCloudsUnavailable = false;
+		bool m_PathTraceCloudsCutoutUnavailable = false;
 		bool m_PathTraceReconstructionUnavailable = false;
 		bool m_PathTraceSERUnavailable = false;
 		Ref<Image2D> m_PathTraceMomentsImage;
@@ -2927,6 +2956,83 @@ namespace Lux {
 		SSROptionsUB m_SSROptions;
 
 		SceneRendererOptions m_Options;
+		std::vector<SceneRendererCloud> m_Clouds;
+		CloudLayerSettings m_CloudLayer;
+		Ref<CloudRenderer> m_CloudRenderer;
+		const Ref<CloudRenderer> m_NoCloudRenderer;
+		void UpdateClouds();
+		bool CloudPassActive() const;
+		void CloudsPass();
+		void CloudShadowsPass();
+		void CloudSkyMapPass();
+		void BindTransparentCloudShadows(const CloudRenderer* clouds);
+		Ref<StorageBufferSet> m_NoCloudBuffer;
+		Ref<Image2D> m_NoCloudVolume;
+		Ref<ComputePass> m_CloudShadowPass;
+		Ref<ComputePass> m_CloudSkyPass;
+		Ref<Image2D> m_CloudSkyImage;       // the clouds in every direction (CloudSkyMap.glslh)
+		Ref<Image2D> m_CloudSkyDistance;    // the march shader's second output, unwritten for the sky map
+		bool m_CloudSkyReady = false;       // usable this frame
+		uint32_t m_CloudSkyAge = 0;         // frames since the map was created, for its refresh interval
+		Ref<ComputePass> m_CloudDenoisePass;
+		Ref<Image2D> m_CloudShadowImage;    // sunlight reaching each opaque surface through the clouds
+		Ref<Image2D> m_CloudDenoisedImage;
+		bool m_CloudsDrawn = false; // this frame, so height fog can end at the cloud
+
+		static constexpr glm::uvec3 FogGrid{ 160, 88, 64 }; // FOG_GRID in VolumetricFog.glslh
+		struct UBWater // mirrors WaterData in Water.glslh
+		{
+			glm::uvec4 Count{ 0u };
+			glm::vec4 Settings{ 0.0f };
+			GPUWaterBody Bodies[MaxWaterBodies];
+			GPUWaterPatch Patches[MaxWaterPatches];
+			glm::vec4 Ripples[MaxWaterRipples];
+		};
+		Ref<UniformBufferSet> m_UBSWater;
+		uint32_t m_WaterCount = 0;
+		bool m_WaterRayTraced = false;
+		bool m_CameraUnderwater = false; // the air fog passes stay out of the water
+		Ref<ComputePass> m_WaterRenderPass;
+		Ref<Image2D> m_WaterResult, m_WaterSurfaceDepth, m_WaterSurfaceNormal;
+		Ref<RenderPass> m_WaterDepthPass;
+		Ref<Material> m_WaterDepthMaterial;
+		Ref<Image2D> m_WaterDepthTarget;
+		glm::uvec2 m_WaterDepthSize{ 0u };
+
+		struct UBVolumetricFog // mirrors VolumetricFogData in VolumetricFog.glslh
+		{
+			glm::vec4 Medium, Albedo, Phase, Emissive, Grid, FarRange, Noise, Counts, Terrain, Map, Map2, SunMap, Aerial, Bolt, BoltColour;
+		};
+		Ref<UniformBufferSet> m_UBSVolumetricFog;
+		Ref<Image2D> m_NoFogVolume; // bound to the forward shaders while the fog is off
+		void BindForwardFog(Ref<RenderPass> pass);
+		void BindForwardPasses();
+		void BindFogClouds(Ref<ComputePass> pass);
+		Ref<Image2D> m_FogMaterialA[2], m_FogShadow[2]; // this frame's and last frame's, by m_FogFrame & 1
+		Ref<Image2D> m_FogMaterialB, m_FogScatter, m_FogIntegrated, m_FogResult;
+		Ref<ComputePass> m_FogMaterialPass, m_FogScatterPass, m_FogIntegratePass, m_FogApplyPass;
+		Ref<StorageBufferSet> m_SBSFogVolumes;
+		static constexpr uint32_t FogSunMapSize = 256, FogTerrainSize = 512;
+		static constexpr uint32_t FogSkyMapSize = 128;
+		Ref<Image2D> m_FogSunMap, m_FogFar[2];
+		Ref<Texture2D> m_FogTerrainTexture;
+		uint64_t m_FogTerrainKey = 0;
+		Ref<ComputePass> m_FogSunPass, m_FogFarPass, m_FogSkyPass;
+		Ref<Image2D> m_FogSkyMap; // sky visibility over the terrain, redone when it changes
+		bool m_FogSkyDirty = false;
+		uint32_t m_FogFrame = 0;
+		float m_FogTime = 0.0f;
+		bool m_FogHistoryValid = false;
+		bool m_FogUnavailable = false;
+		Ref<ComputePass> m_CloudMarchPass;
+		Ref<ComputePass> m_CloudCompositePass;
+		// Rebuild over 4 frames (CloudReconstruct.glsl): this frame's rays, and last frame's image.
+		Ref<ComputePass> m_CloudReconstructPass;
+		Ref<Image2D> m_CloudRayImage, m_CloudRayDistanceImage, m_CloudHistoryImage;
+		uint32_t m_CloudHistoryFrames = 0; // 0: there is no history yet
+		Ref<Image2D> m_CloudColorImage;    // quarter resolution: radiance, transmittance
+		Ref<Image2D> m_CloudDistanceImage; // quarter resolution: mean hit distance
+		Ref<Image2D> m_CloudCompositeImage;
 		Statistics           m_Statistics;
 		std::vector<RenderCommandBuffer::TimerQueryReadback> m_GPUProfileReads;
 		Ref<ClusterCounterReadback> m_ClusterCounterReadback = Ref<ClusterCounterReadback>::Create();

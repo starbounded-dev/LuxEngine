@@ -47,6 +47,11 @@ namespace Lux {
 			m_Viewport->GetSceneRenderer()->SetScene(context);
 	}
 
+	Ref<SceneRenderer> GameViewPanel::GetRenderer() const
+	{
+		return m_RendererCreated ? m_Viewport->GetSceneRenderer() : nullptr;
+	}
+
 	void GameViewPanel::InitRenderer()
 	{
 		const glm::uvec2 size = m_Viewport->GetOutputSize();

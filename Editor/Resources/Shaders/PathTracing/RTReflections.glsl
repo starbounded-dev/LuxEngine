@@ -18,6 +18,7 @@
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
+#define LUX_CLOUD_SKY_MAP
 #include <PathTraceCommon.glslh>
 
 // Identical to the Camera block in Buffers.glslh (same (set,binding), same name).
@@ -46,10 +47,13 @@ layout(set = 1, binding = 152) uniform texture2D u_RRMetalRough;   // x metalnes
 layout(set = 1, binding = 153) uniform texture2D u_RRBaseColor;
 layout(set = 1, binding = 154) uniform texture2D u_RRSceneColor;
 layout(rgba16f, set = 1, binding = 155) uniform writeonly image2D o_RRResult;
+layout(set = 1, binding = 335) uniform texture2D u_WaterSurfaceDepth;  // 0: no water here
+layout(set = 1, binding = 336) uniform texture2D u_WaterSurfaceNormal; // xyz world normal, a reflectance left to this pass
 
 const uint RR_REPLACE_ENVIRONMENT = 1u << 7u;
 const uint RR_ADAPTIVE_BUDGET = 1u << 8u;
 const uint RR_DENOISE = 1u << 9u;
+const uint RR_WATER = 1u << 10u; // the water surfaces only, before clouds and fog
 const float RR_MIRROR_THRESHOLD = 0.06;
 
 uint ReflectionRayCount(float roughness, float cutoff)
@@ -96,12 +100,35 @@ void main()
 		return;
 
 	vec4 scene = texelFetch(u_RRSceneColor, pixel, 0);
+	const float waterDepth = texelFetch(u_WaterSurfaceDepth, pixel, 0).r;
+	if ((u_Push.Counts.y & RR_WATER) != 0u)
+	{
+		const vec4 water = waterDepth > 0.0 ? texelFetch(u_WaterSurfaceNormal, pixel, 0) : vec4(0.0);
+		if (water.a > 0.0)
+		{
+			const vec2 at = (vec2(pixel) + vec2(0.5)) / vec2(size);
+			const vec4 position = u_Camera.InverseViewProjectionMatrix * vec4(at.x * 2.0 - 1.0, 1.0 - at.y * 2.0, waterDepth, 1.0);
+			const vec3 P = position.xyz / position.w;
+			vec3 R = reflect(normalize(P - u_Camera.InverseViewMatrix[3].xyz), normalize(water.xyz));
+			R = normalize(vec3(R.x, max(R.y, 0.02), R.z));
+			g_Rng = PCG(uint(pixel.x) + PCG(uint(pixel.y) + PCG(u_Push.SizeFrameBounces.z * 7507u + 5u)));
+			g_InitialConeAngle = 0.002;
+			g_ConeWidth = 0.0;
+			g_ConeAngle = 0.002;
+			g_CloudSkyWeight = 1.0;
+			Surface s;
+			const vec3 radiance = TraceClosest(P + vec3(0.0, 2e-2, 0.0), R, s) ? s.Emission + ShadeHit(s, -R) : Environment(R);
+			scene.rgb += water.a * radiance;
+		}
+		imageStore(o_RRResult, pixel, scene);
+		return;
+	}
 	const float depth = texelFetch(u_RRDepth, pixel, 0).r;
 	const vec2 metalRough = texelFetch(u_RRMetalRough, pixel, 0).xy;
 	const float roughness = max(metalRough.y, 0.02);
 	const float cutoff = uintBitsToFloat(u_Push.Counts.w);
 	const bool denoise = (u_Push.Counts.y & RR_DENOISE) != 0u;
-	if (depth <= 1e-6 || roughness > cutoff)
+	if (depth <= 1e-6 || roughness > cutoff || waterDepth > 0.0)
 	{
 		imageStore(o_RRResult, pixel, denoise ? vec4(scene.rgb, 0.0) : scene);
 		return;
@@ -124,6 +151,8 @@ void main()
 	vec3 t, b;
 	Basis(N, t, b);
 
+	// The same share of the clouds as deferred lighting put there, so what a hit takes away matches.
+	g_CloudSkyWeight = CloudSkyRoughnessWeight(roughness);
 	const uint rays = ReflectionRayCount(roughness, cutoff);
 	const bool replaceEnvironment = (u_Push.Counts.y & RR_REPLACE_ENVIRONMENT) != 0u;
 	vec3 sum = vec3(0.0);

@@ -1,0 +1,97 @@
+#ifndef LUX_VOLUMETRIC_FOG_GLSLH
+#define LUX_VOLUMETRIC_FOG_GLSLH
+
+// Near-camera fog in a frustum-aligned volume (froxels), after Wronski 2014 / Hillaire 2015, as laid out in
+// Bauer, "Creating the Atmospheric World of Red Dead Redemption 2" (SIGGRAPH 2019). Slices are spaced
+// exponentially in view depth. Include after Buffers.glslh.
+
+// Mirrored by UBVolumetricFog in Renderer/SceneRenderer.h.
+layout(std140, set = 1, binding = 300) uniform VolumetricFogData
+{
+	vec4 Medium;    // extinction per metre at the reference height, reference height, height falloff, froxel distance
+	vec4 Albedo;    // rgb single-scattering albedo, w Henyey-Greenstein g
+	vec4 Phase;     // second octave weight, back scatter, ambient intensity, sun intensity
+	vec4 Emissive;  // rgb radiance per metre of extinction, w history weight (0: no history)
+	vec4 Grid;      // near depth, depth jitter in 0..1, sun shadows, local lights
+	vec4 FarRange;  // end of the analytic far fog, start distance, 1 / viewport size (zero: fog off)
+	vec4 Noise;     // xyz wind in metres per second, w metres per noise cell
+	vec4 Counts;    // noise strength, fog volumes, seconds since last frame, water droplets in the scene fog
+	vec4 Terrain;   // xz corner, 1 / width, follow the terrain with the fog map
+	vec4 Map;       // fog map: extinction, start height, falloff distance, metres per patch
+	vec4 Map2;      // fog map coverage, rain extinction, rain height, terrain shadows
+	vec4 SunMap;    // xz centre, 1 / width (zero: none), reference height
+	vec4 Aerial;    // x aerial perspective distance scale, y sky occlusion
+	vec4 Bolt;       // lightning bolt: xyz top, w length
+	vec4 BoltColour; // rgb radiance (0: no bolt), w shape
+} u_Fog;
+
+const uvec3 FOG_GRID = uvec3(160, 88, 64); // mirrored by SceneRenderer::FogGrid
+
+// View depth at w in 0..1 across the slices, and back.
+float FogSliceDepth(float w)
+{
+	return u_Fog.Grid.x * pow(u_Fog.Medium.w / u_Fog.Grid.x, w);
+}
+
+float FogDepthSlice(float depth)
+{
+	return log(max(depth, u_Fog.Grid.x) / u_Fog.Grid.x) / log(u_Fog.Medium.w / u_Fog.Grid.x);
+}
+
+vec3 FogViewPosition(vec2 uv, float depth)
+{
+	const vec4 p = u_Camera.InverseProjectionMatrix * vec4(2.0 * uv.x - 1.0, 1.0 - 2.0 * uv.y, 1.0, 1.0);
+	const vec3 ray = p.xyz / p.w;
+	return ray * (depth / max(-ray.z, 1e-6));
+}
+
+vec3 FogWorldPosition(vec2 uv, float depth)
+{
+	return (u_Camera.InverseViewMatrix * vec4(FogViewPosition(uv, depth), 1.0)).xyz;
+}
+
+// World position of a froxel, `offset` slices from its near face.
+vec3 FroxelWorldPosition(uvec3 cell, float offset)
+{
+	const vec2 uv = (vec2(cell.xy) + 0.5) / vec2(FOG_GRID.xy);
+	return FogWorldPosition(uv, FogSliceDepth((float(cell.z) + offset) / float(FOG_GRID.z)));
+}
+
+float FogHeightDensity(float height)
+{
+	return u_Fog.Medium.x * exp(clamp(-u_Fog.Medium.z * (height - u_Fog.Medium.y), -80.0, 40.0));
+}
+
+float FogHG(float cosTheta, float g)
+{
+	const float g2 = g * g;
+	const float d = max(1.0 + g2 - 2.0 * g * cosTheta, 1e-4);
+	return (1.0 - g2) / (4.0 * 3.14159265359 * d * sqrt(d));
+}
+
+// Two Henyey-Greenstein octaves stand in for multiple scattering (Wrenninge 2013), and a floor that rises with
+// extinction fakes the back scattering a forward lobe lacks. cosTheta: view ray (camera to sample) dot towards light.
+float FogPhase(float cosTheta, float g, float extinction)
+{
+	const float phase = mix(FogHG(cosTheta, g), FogHG(cosTheta, g * 0.5), u_Fog.Phase.x);
+	return max(phase, u_Fog.Phase.y / 3.14159265359 * clamp(extinction / 0.1, 0.0, 1.0));
+}
+
+// One bow of the rainbow: t runs from its violet edge (0) to its red edge (1).
+vec3 FogBowColour(float t)
+{
+	if (t <= 0.0 || t >= 1.0)
+		return vec3(0.0);
+	const vec3 bands = exp(-pow((vec3(t) - vec3(0.78, 0.52, 0.25)) / 0.2, vec3(2.0)));
+	return bands * smoothstep(0.0, 0.15, t) * smoothstep(1.0, 0.85, t);
+}
+
+// Sunlight sent back by water droplets, not physically based: the primary bow 42 degrees from the point opposite
+// the sun, the fainter, reversed secondary at 51. view: camera to sample.
+vec3 FogRainbow(vec3 view, vec3 toSun)
+{
+	const float angle = degrees(acos(clamp(dot(view, -toSun), -1.0, 1.0)));
+	return (FogBowColour((angle - 40.4) / 2.2) + 0.4 * FogBowColour((53.5 - angle) / 3.2)) * 0.12;
+}
+
+#endif

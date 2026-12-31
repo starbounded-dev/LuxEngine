@@ -262,10 +262,10 @@ namespace Lux::ImGuiEx
 				ImGuiEx::ScopedStyle padding(ImGuiStyleVar_WindowPadding, ImVec2{ 0.0f, 2.0f });
 				const float framePadding = 2.0f;
 				const float outlineSpacing = 1.0f;
-				const float lineHeight = ImGui::GetTextLineHeight() + framePadding * 2.0f;
+				const float lineHeight = ImGui::GetFrameHeight();
 				const ImVec2 buttonSize = { ImGui::GetFontSize(), lineHeight };
 				const bool stacked =
-					size.x < 3.0f * (buttonSize.x + ImGui::GetFontSize() * 2.5f + outlineSpacing);
+					size.x < 3.0f * (buttonSize.x + ImGui::GetFontSize() * 2.2f + outlineSpacing);
 				const float axisWidth = stacked ? size.x : (size.x - outlineSpacing * 2.0f) / 3.0f;
 				const float inputItemWidth = std::max(1.0f, axisWidth - buttonSize.x - outlineSpacing);
 
@@ -279,12 +279,12 @@ namespace Lux::ImGuiEx
 						{
 							ImGuiEx::ScopedStyle buttonFrame(ImGuiStyleVar_FramePadding, ImVec2(framePadding, 0.0f));
 							ImGuiEx::ScopedStyle buttonRounding(ImGuiStyleVar_FrameRounding, 1.0f);
-							ImGuiEx::ScopedColour buttonColour(ImGuiCol_Text, axisColour);
+							// A filled colour chip, like the Transform rows.
+							ImGuiEx::ScopedColourStack chip(ImGuiCol_Text, Colors::Theme::titlebar, ImGuiCol_Button, axisColour,
+															ImGuiCol_ButtonHovered, axisColour, ImGuiCol_ButtonActive, Colors::Theme::textBrighter);
 
 							ImGuiEx::ScopedFont buttonFont(boldFont);
 
-							//ImGui::AlignTextToFramePadding();
-							ImGuiEx::ShiftCursorY(framePadding / 2.0f);
 							if (ImGui::Button(label.c_str(), buttonSize))
 							{
 								value = resetValue;
@@ -294,7 +294,6 @@ namespace Lux::ImGuiEx
 
 						ImGui::SameLine(0.0f, outlineSpacing);
 						ImGui::SetNextItemWidth(inputItemWidth);
-						ImGuiEx::ShiftCursorY(-framePadding / 2.0f);
 						ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, renderMultiSelect);
 						bool wasTempInputActive = ImGui::TempInputIsActive(ImGui::GetID(("##" + label).c_str()));
 						changed |= ImGuiEx::DragFloat(("##" + label).c_str(), &value, speed, v_min, v_max, format, flags);

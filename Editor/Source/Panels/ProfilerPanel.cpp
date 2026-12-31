@@ -108,7 +108,7 @@ namespace Lux {
 		Application& app = Application::Get();
 		const Application::PerformanceTimers& timers = app.GetPerformanceTimers();
 
-		if (!ImGui::CollapsingHeader(LUX_ICON_MICROCHIP "  CPU", ImGuiTreeNodeFlags_DefaultOpen))
+		if (!ImGuiEx::BoundedCollapsingHeader(LUX_ICON_MICROCHIP "  CPU", ImGuiTreeNodeFlags_DefaultOpen))
 			return;
 
 		struct NamedTime { const char* Name; float Ms; };
@@ -168,7 +168,7 @@ namespace Lux {
 
 		const SceneRenderer::Statistics& stats = m_Context->GetStatistics();
 
-		if (!ImGui::CollapsingHeader(LUX_ICON_BOLT "  GPU Passes", ImGuiTreeNodeFlags_DefaultOpen))
+		if (!ImGuiEx::BoundedCollapsingHeader(LUX_ICON_BOLT "  GPU Passes", ImGuiTreeNodeFlags_DefaultOpen))
 			return;
 
 		// Sort passes by GPU time, skipping inactive/zero-cost ones (RenderGraph skips disabled passes).
@@ -198,7 +198,7 @@ namespace Lux {
 		});
 		passes.clear();
 
-		if (ImGui::CollapsingHeader(LUX_ICON_BAR_CHART "  Pipeline Statistics"))
+		if (ImGuiEx::BoundedCollapsingHeader(LUX_ICON_BAR_CHART "  Pipeline Statistics"))
 		{
 			RenderCommandBuffer::RequestPipelineStatistics();
 			ImGui::TextDisabled("Counted only while this section is open; counting slows mesh shaders.");
@@ -219,7 +219,7 @@ namespace Lux {
 
 		const SceneRenderer::Statistics& stats = m_Context->GetStatistics();
 
-		if (!ImGui::CollapsingHeader(LUX_ICON_CUBES "  Scene & Memory", ImGuiTreeNodeFlags_DefaultOpen))
+		if (!ImGuiEx::BoundedCollapsingHeader(LUX_ICON_CUBES "  Scene & Memory", ImGuiTreeNodeFlags_DefaultOpen))
 			return;
 
 		if (ImGui::BeginTable("##profiler_scene", 2, ImGuiTableFlags_SizingStretchProp))

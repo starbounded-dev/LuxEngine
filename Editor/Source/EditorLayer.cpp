@@ -73,6 +73,8 @@
 #include "Panels/TextureLibraryPanel.h"
 #include "Panels/RendererDebuggerPanel.h"
 #include "Panels/AudioDebugPanel.h"
+#include "Panels/CloudDebugPanel.h"
+#include "Panels/EnvironmentPanel.h"
 #include "Panels/GameViewPanel.h"
 #include "Lux/Renderer/UI/Font.h"
 #include "Lux/Renderer/DebugPalette.h"
@@ -652,6 +654,7 @@ namespace Lux {
 		});
 		m_RendererDebuggerPanel = m_PanelManager->AddPanel<RendererDebuggerPanel>(PanelCategory::View, RENDERER_DEBUGGER_PANEL_ID, "Renderer Debugger", false);
 		m_ProfilerPanel = m_PanelManager->AddPanel<ProfilerPanel>(PanelCategory::View, "ProfilerPanel", "Profiler", false);
+		m_CloudDebugPanel = m_PanelManager->AddPanel<CloudDebugPanel>(PanelCategory::View, "CloudDebugPanel", "Clouds", false);
 
 		// The offline manual. Inspector help buttons (Core) reach it through EditorDocs.
 		m_HelpPanel = m_PanelManager->AddPanel<HelpPanel>(PanelCategory::View, HELP_PANEL_ID, "Help", false);
@@ -730,9 +733,11 @@ namespace Lux {
 		m_TilePalettePanel = m_PanelManager->AddPanel<TilePalettePanel>(PanelCategory::View, TILE_PALETTE_PANEL_ID, "Tile Palette", false);
 		m_SceneHierarchyPanel->SetOpenTilePaletteCallback([this]()
 		{
-			if (PanelData* panelData = m_PanelManager->GetPanelData(Hash::GenerateFNVHash(TILE_PALETTE_PANEL_ID)))
-				panelData->IsOpen = true;
+			m_PanelManager->SetOpen(Hash::GenerateFNVHash(TILE_PALETTE_PANEL_ID), true);
+			SetTool(EditorTool::Tiles);
 		});
+
+		m_SceneHierarchyPanel->SetOpenTerrainToolCallback([this](bool paint) { SetTool(paint ? EditorTool::PaintTerrain : EditorTool::Sculpt); });
 
 		m_ParticleEditorPanel = m_PanelManager->AddPanel<ParticleEditorPanel>(PanelCategory::View, PARTICLE_EDITOR_PANEL_ID, "Particle Editor", false);
 		m_ParticleEditorPanel->SetGraphCallbacks([contentBrowserPanel]() mutable { return contentBrowserPanel->CreateParticleGraph(); }, openGraph);
@@ -897,6 +902,7 @@ namespace Lux {
 		fbSpec.ClearColorOnLoad = true;
 		fbSpec.DebugName = "EditorFramebuffer";
 		m_EditorScene = Ref<Scene>::Create();
+		m_EditorScene->EnsureCloudLayer();
 		m_ActiveScene = m_EditorScene;
 
 		SceneRendererSpecification sceneRendererSpec;
@@ -907,6 +913,13 @@ namespace Lux {
 		m_EditorViewport->Init(m_ActiveScene, fbSpec, sceneRendererSpec);
 		m_EditorViewport->SetToolbar([this] { UI_SceneToolbar(); });
 		m_GameViewPanel->SetToolbar([this] { UI_GameToolbar(); });
+		m_EnvironmentPanel = m_PanelManager->AddPanel<EnvironmentPanel>(PanelCategory::View, "EnvironmentPanel", "Environment", false, [this]
+		{
+			const EditorCamera& camera = m_EditorViewport->GetCamera();
+			const glm::vec3 forward = camera.GetForwardDirection();
+			return EnvironmentTools::View{ camera.GetFocalPoint(), std::atan2(-forward.x, -forward.z) };
+		});
+		m_EnvironmentPanel->SetSceneContext(m_EditorScene);
 		m_PanelManager->AddPanel<SceneViewPanel>(PanelCategory::View, "SceneViewPanel", "Scene View", true, m_EditorViewport, [this](bool& open) { UI_DrawSceneView(open); });
 		RegisterCommands();
 		m_Framebuffer = m_EditorViewport->GetFramebuffer();
@@ -922,6 +935,8 @@ namespace Lux {
 			m_RendererDebuggerPanel->SetContext(m_SceneRenderer);
 		if (m_ProfilerPanel)
 			m_ProfilerPanel->SetContext(m_SceneRenderer);
+		if (m_CloudDebugPanel)
+			m_CloudDebugPanel->SetContext(m_SceneRenderer);
 
 		m_PanelManager->SetSceneContext(m_EditorScene);
 		m_PanelManager->OnProjectChanged(Project::GetActive());
@@ -1351,6 +1366,7 @@ namespace Lux {
 		m_SceneRenderer.reset();
 		m_RendererDebuggerPanel.reset();
 		m_ProfilerPanel.reset();
+		m_CloudDebugPanel.reset();
 		EditorDocs::SetOpenTopicHandler(nullptr);
 		m_HelpPanel.reset();
 		m_AudioDebugPanel.reset();
@@ -1672,6 +1688,7 @@ namespace Lux {
 			if (m_FocusSceneViewRequested)
 				m_PanelManager->SetOpen(Hash::GenerateFNVHash("SceneViewPanel"), true);
 			Application::Get().GetImGuiLayer()->AllowInputEvents(false);
+			UpdateCloudPanel();
 			m_PanelManager->OnImGuiRender();
 
 			// After the panels have drawn (and possibly signalled an edit), decide whether to record
@@ -1701,6 +1718,9 @@ namespace Lux {
 			if (m_ShowImGuiStyleEditor)
 				ImGui::ShowStyleEditor();
 			UI_AboutPopup();
+#if LUX_ENABLE_PROFILING
+			UI_TracyPopup();
+#endif
 			UI_ProjectDialogs();
 
 			// Command palette overlay — drawn late, brings itself to front via SetNextWindowFocus.
@@ -1796,7 +1816,7 @@ namespace Lux {
 				}
 
 				const bool paintingTiles = UpdateTilePainting();
-				const bool sculptingTerrain = UpdateTerrainSculpting(ImGui::GetIO().DeltaTime);
+				const bool sculptingTerrain = UpdateTerrainSculpting(ImGui::GetIO().DeltaTime) | UpdateEnvironmentPainting();
 				if (m_ActiveScene)
 				{
 					const Entity selected = m_SceneHierarchyPanel && m_SceneState == SceneState::Edit && !paintingTiles
@@ -1804,6 +1824,7 @@ namespace Lux {
 					m_Collider2DTool.OnViewport(selected, m_EditorViewport->GetCamera(), m_EditorViewport->GetImageBounds(), m_EditorViewport->IsHovered());
 				}
 
+				UI_ToolShelf();
 				UI_ViewportPerformanceHUD();
 				UI_AcousticMaterialLegend();
 				UI_RoomAcousticsReadout();
@@ -1830,7 +1851,7 @@ namespace Lux {
 
 					glm::mat4 transform = m_ActiveScene->GetWorldSpaceTransformMatrix(selectedEntity);
 
-					const bool controlSnap = Input::IsKeyPressed(Key::LeftControl) || Input::IsKeyPressed(Key::RightControl);
+					const bool controlSnap = Input::IsKeyDown(Key::LeftControl) || Input::IsKeyDown(Key::RightControl);
 					bool snap = m_UseGizmoSnap || controlSnap;
 					float snapValue = m_GizmoType == ImGuizmo::OPERATION::ROTATE ? m_RotationSnapValue
 						: m_GizmoType == ImGuizmo::OPERATION::SCALE ? m_ScaleSnapValue : m_TranslationSnapValue;
@@ -1941,29 +1962,7 @@ namespace Lux {
 
 	void EditorLayer::UI_AboutPopup()
 	{
-		if (m_ShowAboutPopup)
-			ImGui::OpenPopup("About " LUX_EDITOR_NAME);
-
-		ImGuiViewport* mainViewport = ImGui::GetMainViewport();
-		ImGui::SetNextWindowPos(mainViewport->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-
-		if (ImGui::BeginPopupModal("About " LUX_EDITOR_NAME, &m_ShowAboutPopup, ImGuiWindowFlags_AlwaysAutoResize))
-		{
-			ImGui::TextUnformatted(LUX_EDITOR_NAME " " LUX_VERSION_DISPLAY);
-			ImGui::TextDisabled("Built on LuxEngine");
-			ImGui::Separator();
-			ImGui::Text("Configuration: %s", Application::GetConfigurationName());
-			ImGui::Text("Platform: %s", Application::GetPlatformName());
-			ImGui::TextWrapped("Credits: Inspired by Hazel architecture and editor workflows.");
-
-			if (ImGui::Button("Close"))
-			{
-				m_ShowAboutPopup = false;
-				ImGui::CloseCurrentPopup();
-			}
-
-			ImGui::EndPopup();
-		}
+		DrawAboutCard(m_ShowAboutPopup, [this] { OpenHelpTopic(HelpPanel::HomeTopic); });
 	}
 
 #if LUX_ENABLE_PROFILING
@@ -1977,9 +1976,14 @@ namespace Lux {
 		{
 			m_TracyMessage = TracyViewer::Launch(executable);
 			m_ShowTracyPopup = !m_TracyMessage.empty();
+			if (m_ShowTracyPopup)
+				LUX_CONSOLE_LOG_ERROR("Open Tracy: {}", m_TracyMessage);
 		}
 		else
+		{
+			LUX_CONSOLE_LOG_WARN("Open Tracy: Tracy {} is not installed.", TracyViewer::Version());
 			m_ShowTracyPopup = true;
+		}
 	}
 
 	void EditorLayer::UI_TracyPopup()
@@ -1990,7 +1994,10 @@ namespace Lux {
 			if (m_TracyMessage.empty())
 				OpenTracy();
 			else
+			{
+				LUX_CONSOLE_LOG_ERROR("Open Tracy: {}", m_TracyMessage);
 				m_ShowTracyPopup = true; // also when the download was hidden
+			}
 		}
 
 		constexpr const char* title = "Open Tracy";
@@ -2021,7 +2028,10 @@ namespace Lux {
 		if (offer)
 		{
 			if (ImGui::Button("Download and open"))
+			{
+				LUX_CONSOLE_LOG_INFO("Open Tracy: downloading Tracy {}...", version);
 				m_TracyInstall = std::async(std::launch::async, &TracyViewer::Install);
+			}
 			ImGui::SameLine();
 		}
 		// A download goes on when hidden, and Tracy opens once it is done.
@@ -2157,6 +2167,13 @@ namespace Lux {
 			[this] { return SelectionManager::GetSelectionCount(SelectionContext::Scene) > 0; });
 		add("Create Prefab from Selection", "Edit", "", [this] { CreatePrefabFromSelection(); },
 			[this] { return SelectionManager::GetSelectionCount(SelectionContext::Scene) > 0; });
+
+		using Action = EditorShortcuts::Action;
+		for (const auto& [tool, action] : { std::pair{ EditorTool::Select, Action::GizmoNone }, { EditorTool::Move, Action::GizmoTranslate },
+			{ EditorTool::Rotate, Action::GizmoRotate }, { EditorTool::Scale, Action::GizmoScale }, { EditorTool::Sculpt, Action::ToolSculpt },
+			{ EditorTool::PaintTerrain, Action::ToolPaintTerrain }, { EditorTool::Grass, Action::ToolGrass }, { EditorTool::River, Action::ToolRiver },
+			{ EditorTool::Mist, Action::ToolMist }, { EditorTool::Tiles, Action::ToolTiles }, { EditorTool::Collider2D, Action::ToolCollider2D } })
+			add(EditorShortcuts::Name(action), "Scene", EditorShortcuts::Label(action), [this, tool = tool] { SetTool(tool); });
 
 		// A toggle-open command for every registered panel, resolved by ID at run time.
 		for (auto& [id, panelData] : m_PanelManager->GetPanels(PanelCategory::View))
@@ -2816,12 +2833,12 @@ namespace Lux {
 				const ImVec2 mn = ImGui::GetItemRectMin();
 				const ImVec2 mx = ImGui::GetItemRectMax();
 				if (primary)
-					dl->AddRectFilled(mn, mx, hovered ? Colors::Theme::highlight : Colors::Theme::accent, 5.0f * scale);
+					dl->AddRectFilled(mn, mx, hovered ? Colors::Theme::highlight : Colors::Theme::accent, 4.0f * scale);
 				else if (hovered)
-					dl->AddRectFilled(mn, mx, IM_COL32(255, 255, 255, 16), 5.0f * scale);
+					dl->AddRectFilled(mn, mx, IM_COL32(255, 255, 255, 16), 4.0f * scale);
 				DrawToolGlyph(dl, mn, mx, glyph, hovered ? hoverCol : normalCol);
 				if (active)
-					dl->AddRect(mn, mx, Colors::Theme::signal, 5.0f * scale, 0, 1.5f * scale);
+					dl->AddRect(mn, mx, Colors::Theme::signal, 4.0f * scale, 0, 1.5f * scale);
 				const bool clicked = ImGui::IsItemClicked(ImGuiMouseButton_Left);
 				ImGui::SetItemTooltip("%s", tooltip); // replaces the last item, so the click is read first
 				if (clicked)
@@ -2834,9 +2851,9 @@ namespace Lux {
 
 		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(transportSpacing, 0.0f));
 		controlButton("##tb_play", "Play", ToolGlyph::Play,
-			playing ? Colors::Theme::signal : Colors::Theme::titlebar,
-			playing ? Colors::Theme::signal : Colors::Theme::titlebar,
-			playing, [this]() { if (m_SceneState != SceneState::Play) OnScenePlay(); }, !playing);
+			playing ? Colors::Theme::titlebar : Colors::Theme::text,
+			playing ? Colors::Theme::titlebar : Colors::Theme::textBrighter,
+			false, [this]() { if (m_SceneState != SceneState::Play) OnScenePlay(); }, playing);
 		ImGui::SameLine();
 		controlButton("##tb_simulate", "Simulate physics", ToolGlyph::Simulate,
 			simulating ? Colors::Theme::accent : Colors::Theme::textDarker,
@@ -2900,7 +2917,7 @@ namespace Lux {
 										 : availableWidth - ImGui::GetStyle().ItemSpacing.x * 2.0f);
 		if (width < 1.0f)
 			return;
-		if (!m_EditorViewport->PrepareOverlay({0.0f, 1.0f}, {}, width))
+		if (!m_EditorViewport->PrepareOverlay({0.0f, 1.0f}, {m_ToolShelfWidth, 0.0f}, width))
 			return;
 		ImGui::SetNextWindowSize({width, 0.0f});
 		ImGui::SetNextWindowBgAlpha(0.48f);
@@ -3087,14 +3104,11 @@ namespace Lux {
 									 ImGui::IsPopupOpen("##viewport_settings_popup"), "Scene View settings"))
 			openUnder("##viewport_settings_popup");
 		ImGui::SetCursorScreenPos({x + button + spacing, y});
-		const bool alone = !m_Workspaces || !(m_Workspaces->IsSideShown(ImGuiDir_Left) || m_Workspaces->IsSideShown(ImGuiDir_Right) ||
-											  m_Workspaces->IsSideShown(ImGuiDir_Down));
-		if (EditorChrome::IconButton("##viewport_maximize", EditorChrome::Icon::Maximize, false,
-									 alone ? "Show the panels again" : "Hide the panels around the Scene View") &&
+		const bool focused = m_Workspaces && m_Workspaces->IsSceneFocus();
+		if (EditorChrome::IconButton("##viewport_maximize", EditorChrome::Icon::Maximize, focused,
+									 focused ? "Leave Scene Focus" : "Scene Focus: the scene with its tools and settings, the other panels put away") &&
 			m_Workspaces)
-			for (const ImGuiDir side : {ImGuiDir_Left, ImGuiDir_Right, ImGuiDir_Down})
-				if (alone ? side != ImGuiDir_Right || m_Workspaces->HasHiddenPanels(side) : m_Workspaces->IsSideShown(side))
-					m_Workspaces->ToggleSide(side);
+			m_Workspaces->ToggleSceneFocus();
 
 		const float transport = button * 3.0f + spacing * 2.0f;
 		const float transportX = ImFloor(std::min(origin.x + (right - origin.x - transport) * 0.5f, x - gap - transport));
@@ -3104,16 +3118,7 @@ namespace Lux {
 			ImGui::SetCursorScreenPos({transportX, y});
 			UI_TransportButtons(button, spacing);
 		}
-		const float toolsRight = origin.x + edge + EditorChrome::ToolStripWidth() + gap;
-		if (toolsRight <= (showTransport ? transportX : x))
-		{
-			ImGui::SetCursorScreenPos({origin.x + edge, y});
-			const std::string snapHelp =
-				std::format("Snap while dragging (or hold Ctrl)\nMove {:g}, rotate {:g} degrees, scale {:g}. Change them in the settings on the right.",
-							m_TranslationSnapValue, m_RotationSnapValue, m_ScaleSnapValue);
-			if (EditorChrome::ToolStrip(m_GizmoType, m_UseGizmoSnap, snapHelp))
-				SaveEditorPreferences();
-		}
+		const float toolsRight = origin.x + edge;
 
 		// Reserves room for a control to the left of the last one.
 		const float limit = showTransport ? transportX + transport + gap : toolsRight;
@@ -3250,28 +3255,24 @@ namespace Lux {
 	{
 		struct Entry
 		{
-			const char* Panel;
+			const char* ID; // a workspace preset, or a panel below the presets
 			const char* Icon;
 			const char* Tooltip;
 		};
-		static constexpr const char* k_More = "##rail_more";
 		const std::string manualKeys = EditorShortcuts::Label(EditorShortcuts::Action::Manual);
 		const std::string manualTooltip = manualKeys.empty() ? "Manual" : "Manual (" + manualKeys + ")";
 		const Entry entries[] = {
-			{"SceneViewPanel", LUX_ICON_CUBE, "Scene View"},
-			{SCENE_HIERARCHY_PANEL_ID, LUX_ICON_SITEMAP, "Scene Hierarchy"},
-			{CONTENT_BROWSER_PANEL_ID, LUX_ICON_FOLDER_OPEN_O, "Content Browser"},
-			{"TextEditorPanel", LUX_ICON_CODE, "Beam (scripts)"},
-			{NODE_CANVAS_PANEL_ID, LUX_ICON_SHARE_ALT, "Node Canvas"},
-			{AUDIO_MIXER_PANEL_ID, LUX_ICON_VOLUME_UP, "Audio Mixer"},
-			{SCENE_RENDERER_PANEL_ID, LUX_ICON_EYE, "Scene Renderer"},
-			{k_More, LUX_ICON_PLUS, "All panels"},
-			{CONSOLE_PANEL_ID, LUX_ICON_BUG, "Log"},
-			{"ProfilerPanel", LUX_ICON_TACHOMETER, "Profiler"},
+			{"default.layout", LUX_ICON_CUBE, "Layout: build the scene"},
+			{"default.focus", LUX_ICON_ARROWS_ALT, "Scene Focus: the scene, its tools and settings"},
+			{"default.assets", LUX_ICON_FOLDER_OPEN_O, "Assets: browse and import"},
+			{"default.scripting", LUX_ICON_CODE, "Scripting: write C# in Beam"},
+			{"default.shading", LUX_ICON_SHARE_ALT, "Shading: materials in the Node Canvas"},
+			{"default.audio", LUX_ICON_VOLUME_UP, "Audio: sounds and the mixer"},
+			{"default.debugging", LUX_ICON_TACHOMETER, "Debugging: profiler and renderer"},
 			{HELP_PANEL_ID, LUX_ICON_GRADUATION_CAP, manualTooltip.c_str()},
 			{APPLICATION_SETTINGS_PANEL_ID, LUX_ICON_COG, "Application Settings"},
 		};
-		constexpr size_t topCount = 8;
+		constexpr size_t presetCount = 7;
 		const auto windowOf = [&](const char* id) -> ImGuiWindow*
 		{
 			const PanelData* panel = m_PanelManager->GetPanelData(Hash::GenerateFNVHash(id));
@@ -3282,18 +3283,17 @@ namespace Lux {
 
 		std::array<EditorChrome::RailItem, std::size(entries)> items;
 		for (size_t i = 0; i < items.size(); i++)
-			items[i] = {entries[i].Panel, entries[i].Icon, entries[i].Tooltip, inFront(windowOf(entries[i].Panel)),
-						entries[i].Panel == k_More};
+			items[i] = {entries[i].ID, entries[i].Icon, entries[i].Tooltip,
+				i < presetCount ? m_Workspaces->ActiveLayout() == entries[i].ID : inFront(windowOf(entries[i].ID)), false};
 		const std::span<const EditorChrome::RailItem> all = items;
-		const int clicked = EditorChrome::Rail(position, size, all.first(topCount), all.subspan(topCount));
-		if (clicked >= 0 && entries[clicked].Panel == k_More)
-			ImGui::OpenPopup("##rail_panels");
+		const int clicked = EditorChrome::Rail(position, size, all.first(presetCount), all.subspan(presetCount));
+		if (clicked >= 0 && clicked < static_cast<int>(presetCount))
+			m_Workspaces->Activate(entries[clicked].ID);
 		else if (clicked >= 0)
 		{
-			const char* id = entries[clicked].Panel;
+			const char* id = entries[clicked].ID;
 			ImGuiWindow* window = windowOf(id);
-			// Closing the Scene View from here would leave an empty centre.
-			if (items[clicked].Active && clicked != 0)
+			if (items[clicked].Active)
 				m_PanelManager->SetOpen(Hash::GenerateFNVHash(id), false);
 			else
 			{
@@ -3302,12 +3302,202 @@ namespace Lux {
 					ImGui::FocusWindow(window);
 			}
 		}
-		const float scale = ImGui::GetStyle()._MainScale;
-		ImGuiEx::ScopedStyle padding(ImGuiStyleVar_WindowPadding, ImVec2(12.0f * scale, 10.0f * scale));
-		if (ImGui::BeginPopup("##rail_panels"))
+	}
+
+	void EditorLayer::SetTool(EditorTool tool)
+	{
+		// Not in the middle of a drag: it would orphan the stroke's undo step.
+		if (ImGuizmo::IsUsing() || Input::IsMouseButtonDown(MouseButton::Left))
+			return;
+		// The brushes edit the authored scene: their keys and palette commands do nothing during Play.
+		if (tool > EditorTool::Scale && m_SceneState != SceneState::Edit)
+			return;
+		m_ActiveTool = tool;
+		m_GizmoType = tool == EditorTool::Move ? ImGuizmo::OPERATION::TRANSLATE
+			: tool == EditorTool::Rotate ? ImGuizmo::OPERATION::ROTATE
+			: tool == EditorTool::Scale ? ImGuizmo::OPERATION::SCALE : -1;
+		m_Collider2DTool.SetEnabled(tool == EditorTool::Collider2D);
+
+		if (m_TilePalettePanel)
+			m_TilePalettePanel->SetPainting(tool == EditorTool::Tiles);
+		if (tool == EditorTool::Tiles)
+			m_PanelManager->SetOpen(Hash::GenerateFNVHash(TILE_PALETTE_PANEL_ID), true);
+
+		if (m_EnvironmentPanel)
 		{
-			m_Workspaces->DrawPanelsMenu();
-			ImGui::EndPopup();
+			using Brush = EnvironmentPanel::Brush;
+			m_EnvironmentPanel->SetBrush(tool == EditorTool::Grass ? std::optional(Brush::Grass)
+				: tool == EditorTool::River ? std::optional(Brush::River)
+				: tool == EditorTool::Mist ? std::optional(Brush::Mist) : std::nullopt);
+		}
+
+		if (tool != EditorTool::Sculpt && tool != EditorTool::PaintTerrain)
+			return;
+		if (tool == EditorTool::PaintTerrain)
+			m_TerrainBrush.Mode = TerrainBrushMode::Paint;
+		else if (m_TerrainBrush.Mode == TerrainBrushMode::Paint)
+			m_TerrainBrush.Mode = TerrainBrushMode::Raise;
+		// With a single terrain there is nothing to choose.
+		const Entity selected = m_SceneHierarchyPanel ? m_SceneHierarchyPanel->GetSelectedEntity() : Entity{};
+		if (m_SceneState != SceneState::Edit || !m_SceneHierarchyPanel || (selected && selected.HasComponent<TerrainComponent>()))
+			return;
+		auto terrains = m_ActiveScene->GetAllEntitiesWith<TerrainComponent>();
+		if (terrains.size() == 1)
+			m_SceneHierarchyPanel->SetSelectedEntity(Entity{ *terrains.begin(), m_ActiveScene.Raw() });
+	}
+
+	void EditorLayer::ScaleBrush(float factor)
+	{
+		if (m_ActiveTool == EditorTool::Sculpt || m_ActiveTool == EditorTool::PaintTerrain)
+			m_TerrainBrush.Radius = std::clamp(m_TerrainBrush.Radius * factor, 1.0f, 100.0f);
+		else if (m_EnvironmentPanel && m_EnvironmentPanel->IsPainting())
+			m_EnvironmentPanel->ScaleBrush(factor);
+	}
+
+	// The tools down the Scene View's left edge, with the chosen tool's settings beside them.
+	void EditorLayer::UI_ToolShelf()
+	{
+		m_ToolShelfWidth = 0.0f;
+		using Action = EditorShortcuts::Action;
+		using Icon = EditorChrome::Icon;
+		struct Entry
+		{
+			EditorTool Tool;
+			Action Shortcut;
+			const char* ID;
+			Icon Shape;
+			const char* Help;
+			bool Divider;
+		};
+		static constexpr Entry entries[] = {
+			{ EditorTool::Select, Action::GizmoNone, "##tool_select", Icon::Select, "Click an object to select it.", false },
+			{ EditorTool::Move, Action::GizmoTranslate, "##tool_move", Icon::Move, "Drag the arrows to move the selection.", false },
+			{ EditorTool::Rotate, Action::GizmoRotate, "##tool_rotate", Icon::Rotate, "Drag the rings to turn the selection.", false },
+			{ EditorTool::Scale, Action::GizmoScale, "##tool_scale", Icon::Scale, "Drag the handles to resize the selection.", false },
+			{ EditorTool::Sculpt, Action::ToolSculpt, "##tool_sculpt", Icon::Sculpt, "Raise, lower, smooth and flatten terrain.", true },
+			{ EditorTool::PaintTerrain, Action::ToolPaintTerrain, "##tool_paint", Icon::Paint, "Paint the terrain's layers.", false },
+			{ EditorTool::Grass, Action::ToolGrass, "##tool_grass", Icon::Grass, "Paint grass, trees, rocks or any mesh. Shift erases.", false },
+			{ EditorTool::River, Action::ToolRiver, "##tool_river", Icon::River, "Click along a river's course.", false },
+			{ EditorTool::Mist, Action::ToolMist, "##tool_mist", Icon::Mist, "Click to place a body of mist.", false },
+			{ EditorTool::Tiles, Action::ToolTiles, "##tool_tiles", Icon::Tiles, "Paint the selected tilemap.", true },
+			{ EditorTool::Collider2D, Action::ToolCollider2D, "##tool_collider2d", Icon::Collider, "Shape the selected entity's 2D colliders.", false },
+		};
+
+		const float scale = ImGui::GetStyle()._MainScale;
+		const bool editing = m_SceneState == SceneState::Edit;
+		std::array<EditorChrome::ShelfItem, std::size(entries) + 2> items; // the tools, then snapping and weather
+		for (size_t i = 0; i < std::size(entries); i++)
+		{
+			const Entry& entry = entries[i];
+			const std::string keys = EditorShortcuts::Label(entry.Shortcut);
+			std::string tooltip = EditorShortcuts::Name(entry.Shortcut) + std::string(keys.empty() ? "" : " (" + keys + ")") + "\n" + entry.Help;
+			// Moving objects also works during Play; the brushes edit the scene being authored.
+			items[i] = { entry.ID, entry.Shape, std::move(tooltip), m_ActiveTool == entry.Tool,
+				editing || entry.Tool <= EditorTool::Scale, entry.Divider };
+		}
+		// Not a mouse tool: it opens the panel and leaves the current tool in hand.
+		items[std::size(entries)] = { "##tool_snap", Icon::Snap,
+			std::format("Snap while dragging (or hold Ctrl)\nMove {:g}, rotate {:g} degrees, scale {:g}. Change them in the Scene View settings.",
+				m_TranslationSnapValue, m_RotationSnapValue, m_ScaleSnapValue), m_UseGizmoSnap, true, false };
+		// Beside the transform tools it belongs to.
+		std::rotate(items.begin() + 4, items.begin() + std::size(entries), items.begin() + std::size(entries) + 1);
+		items.back() = { "##tool_weather", Icon::Weather, "Sky and weather\nOpens the Environment panel.", false, editing, true };
+
+		const glm::vec2* bounds = m_EditorViewport->GetImageBounds();
+		const float maxHeight = bounds[1].y - bounds[0].y - 24.0f * scale;
+		constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking |
+			ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing;
+		if (!m_EditorViewport->PrepareOverlay({0.0f, 0.0f}))
+			return;
+		ImGui::SetNextWindowBgAlpha(0.85f);
+		{
+			ImGuiEx::ScopedStyleStack padding(ImGuiStyleVar_WindowPadding, ImVec2(4.0f * scale, 4.0f * scale),
+				ImGuiStyleVar_WindowRounding, EditorChrome::ShelfRounding * scale);
+			m_EditorViewport->BeginOverlay("##viewport_tool_shelf", flags);
+			const int clicked = EditorChrome::ToolShelf(items, maxHeight);
+			m_ToolShelfWidth = ImGui::GetWindowWidth() + ImGui::GetStyle().ItemSpacing.x;
+			ImGui::End();
+			if (clicked == 4)
+			{
+				m_UseGizmoSnap = !m_UseGizmoSnap;
+				SaveEditorPreferences();
+			}
+			else if (clicked == static_cast<int>(items.size()) - 1)
+				m_PanelManager->SetOpen(Hash::GenerateFNVHash("EnvironmentPanel"), true);
+			else if (clicked >= 0)
+				SetTool(entries[clicked > 4 ? clicked - 1 : clicked].Tool);
+		}
+
+		// Select, move, rotate and scale have no settings of their own (snapping is in the toolbar).
+		if (!editing || m_ActiveTool <= EditorTool::Scale)
+			return;
+		const float width = ImGui::GetFontSize() * 17.0f;
+		if (!m_EditorViewport->PrepareOverlay({0.0f, 0.0f}, {m_ToolShelfWidth, 0.0f}, width))
+			return;
+		// The Scene View window has no padding, and this one must not inherit that.
+		ImGuiEx::ScopedStyleStack optionsStyle(ImGuiStyleVar_WindowPadding, ImVec2(12.0f * scale, 8.0f * scale),
+			ImGuiStyleVar_WindowRounding, EditorChrome::ShelfRounding * scale);
+		ImGui::SetNextWindowSize({width, 0.0f});
+		ImGui::SetNextWindowBgAlpha(0.85f);
+		m_EditorViewport->BeginOverlay("##viewport_tool_options", flags);
+		DrawToolOptions();
+		m_ToolShelfWidth += ImGui::GetWindowWidth() + ImGui::GetStyle().ItemSpacing.x;
+		ImGui::End();
+	}
+
+	void EditorLayer::DrawToolOptions()
+	{
+		const Entity selected = m_SceneHierarchyPanel ? m_SceneHierarchyPanel->GetSelectedEntity() : Entity{};
+		switch (m_ActiveTool)
+		{
+		case EditorTool::Sculpt:
+		case EditorTool::PaintTerrain:
+		{
+			if (!selected || !selected.HasComponent<TerrainComponent>())
+			{
+				ImGui::TextWrapped("Select a terrain, or create one from the Scene Hierarchy.");
+				return;
+			}
+			TerrainBrush& brush = m_TerrainBrush;
+			if (m_ActiveTool == EditorTool::Sculpt)
+			{
+				static constexpr const char* modes[] = { "Raise", "Lower", "Smooth", "Flatten" };
+				for (int i = 0; i < IM_ARRAYSIZE(modes); i++)
+				{
+					if (i > 0)
+						ImGui::SameLine();
+					if (ImGui::RadioButton(modes[i], static_cast<int>(brush.Mode) == i))
+						brush.Mode = static_cast<TerrainBrushMode>(i);
+				}
+			}
+			else
+			{
+				int layer = static_cast<int>(brush.Layer);
+				if (ImGui::Combo("Layer##terrain_brush", &layer, "Layer 1\0Layer 2\0Layer 3\0Layer 4\0"))
+					brush.Layer = static_cast<uint32_t>(layer);
+			}
+			ImGui::SliderFloat("Radius##terrain_brush", &brush.Radius, 1.0f, 100.0f, "%.0f m");
+			ImGui::SliderFloat("Strength##terrain_brush", &brush.Strength, 0.05f, 1.0f, "%.2f");
+			ImGui::TextDisabled(m_ActiveTool == EditorTool::Sculpt ? "Shift swaps Raise and Lower." : "Layer textures are in Properties.");
+			return;
+		}
+		case EditorTool::Grass:
+		case EditorTool::River:
+		case EditorTool::Mist:
+			if (m_EnvironmentPanel)
+				m_EnvironmentPanel->DrawBrushOptions();
+			return;
+		case EditorTool::Tiles:
+			if (!selected || !selected.HasComponent<TilemapComponent>())
+				ImGui::TextWrapped("Select an entity with a Tilemap.");
+			else if (ImGui::Button("Open Tile Palette##tool_options", ImVec2(-FLT_MIN, 0.0f)))
+				m_PanelManager->SetOpen(Hash::GenerateFNVHash(TILE_PALETTE_PANEL_ID), true);
+			return;
+		case EditorTool::Collider2D:
+			ImGui::TextWrapped("Select an entity with a 2D collider and drag its handles. Shift+click removes a point.");
+			return;
+		default:
+			return;
 		}
 	}
 
@@ -3535,23 +3725,23 @@ namespace Lux {
 			camera.SetOrbitState(camera.GetFocalPoint(), camera.GetDistance(), pitch, yaw);
 		}
 
-		// A soft disc while the pointer is over it, so the knobs read against any scene.
-		if (ImGui::IsWindowHovered())
-			drawList->AddCircleFilled(center, windowExtent * 0.5f, IM_COL32(255, 255, 255, 22), 48);
+		// A plate in the editor's own panel colour, with square chips on the axes.
+		const ImVec2 plateMax(winMin.x + windowExtent, winMin.y + windowExtent);
+		drawList->AddRectFilled(winMin, plateMax, IM_COL32(21, 23, 26, ImGui::IsWindowHovered() ? 235 : 170), EditorChrome::ShelfRounding * scale);
+		drawList->AddRect(winMin, plateMax, Colors::Theme::borderSubtle, EditorChrome::ShelfRounding * scale);
 		for (int idx = 0; idx < 6; idx++)
 		{
 			const int axis = order[idx];
 			const Projected& p = projected[axis];
 			const bool positive = axis < 3, hovered = axis == hoveredAxis;
-			// Positive axes carry a stem and a lettered knob; negative ones are a smaller hollow dot.
-			const float radius = k_OrientationTipRadius * scale * (positive ? 1.0f : 0.7f);
+			// Positive axes carry a stem and a lettered chip; negative ones are a small tick.
+			const float half = k_OrientationTipRadius * scale * (positive || hovered ? 0.85f : 0.4f);
+			const ImVec2 lo(p.tip.x - half, p.tip.y - half), hi(p.tip.x + half, p.tip.y + half);
 			if (positive)
 				drawList->AddLine(center, p.tip, p.color, 2.0f * scale);
-			drawList->AddCircleFilled(p.tip, radius, positive || hovered ? p.color : Colors::Theme::titlebar);
-			if (!positive)
-				drawList->AddCircle(p.tip, radius, p.color, 0, 1.5f * scale);
+			drawList->AddRectFilled(lo, hi, p.color, 3.0f * scale);
 			if (hovered)
-				drawList->AddCircle(p.tip, radius + 2.0f * scale, Colors::Theme::textBrighter, 0, 1.5f * scale);
+				drawList->AddRect(lo, hi, Colors::Theme::textBrighter, 3.0f * scale, 0, 1.5f * scale);
 			if (positive || hovered)
 			{
 				ImGuiEx::Fonts::PushFont("Small");
@@ -3568,9 +3758,9 @@ namespace Lux {
 	static EditorShortcuts::Chord CurrentChord(KeyCode key)
 	{
 		return { key,
-			Input::IsKeyPressed(Key::LeftControl) || Input::IsKeyPressed(Key::RightControl),
-			Input::IsKeyPressed(Key::LeftShift) || Input::IsKeyPressed(Key::RightShift),
-			Input::IsKeyPressed(Key::LeftAlt) || Input::IsKeyPressed(Key::RightAlt) };
+			Input::IsKeyDown(Key::LeftControl) || Input::IsKeyDown(Key::RightControl),
+			Input::IsKeyDown(Key::LeftShift) || Input::IsKeyDown(Key::RightShift),
+			Input::IsKeyDown(Key::LeftAlt) || Input::IsKeyDown(Key::RightAlt) };
 	}
 
 	// A key bound without Ctrl or Alt is typing while a text field is active. F1 and up never type.
@@ -3632,10 +3822,10 @@ namespace Lux {
 			[this](KeyPressedEvent& key)
 			{
 				const bool control =
-					Input::IsKeyPressed(Key::LeftControl) || Input::IsKeyPressed(Key::RightControl);
+					Input::IsKeyDown(Key::LeftControl) || Input::IsKeyDown(Key::RightControl);
 				const bool shift =
-					Input::IsKeyPressed(Key::LeftShift) || Input::IsKeyPressed(Key::RightShift);
-				const bool alt = Input::IsKeyPressed(Key::LeftAlt) || Input::IsKeyPressed(Key::RightAlt);
+					Input::IsKeyDown(Key::LeftShift) || Input::IsKeyDown(Key::RightShift);
+				const bool alt = Input::IsKeyDown(Key::LeftAlt) || Input::IsKeyDown(Key::RightAlt);
 				if (!Project::GetActive() || !control || shift || alt || key.GetKeyCode() < Key::D1 ||
 					key.GetKeyCode() > Key::D9 || ImGui::GetTopMostPopupModal() ||
 					(m_EditorViewport && m_EditorViewport->GetCamera().IsMouseCaptured()))
@@ -3670,8 +3860,8 @@ namespace Lux {
 		// while a popup is open that key must not also edit the scene underneath it. Ctrl/Shift
 		// chords stay live: an open popup (the narrow-window Controls menu, a panel's More overflow)
 		// must not swallow Save, Undo or Open Project.
-		bool control = Input::IsKeyPressed(Key::LeftControl) || Input::IsKeyPressed(Key::RightControl);
-		bool shift = Input::IsKeyPressed(Key::LeftShift) || Input::IsKeyPressed(Key::RightShift);
+		bool control = Input::IsKeyDown(Key::LeftControl) || Input::IsKeyDown(Key::RightControl);
+		bool shift = Input::IsKeyDown(Key::LeftShift) || Input::IsKeyDown(Key::RightShift);
 		if (ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup) && !control && !shift)
 			return true;
 
@@ -3697,7 +3887,6 @@ namespace Lux {
 		// Undo and redo also stay with ImGui's own in-field undo.
 		const bool typing = ImGui::GetIO().WantTextInput;
 
-		const bool gizmoFree = !ImGuizmo::IsUsing();
 		switch (action)
 		{
 		case Action::NewScene:    NewScene(); break;
@@ -3710,10 +3899,20 @@ namespace Lux {
 		case Action::Undo: if (!typing) UndoSceneEdit(); break;
 		case Action::Redo:
 		case Action::RedoAlternate: if (!typing) RedoSceneEdit(); break;
-		case Action::GizmoNone:      if (gizmoFree) m_GizmoType = -1; break;
-		case Action::GizmoTranslate: if (gizmoFree) m_GizmoType = ImGuizmo::OPERATION::TRANSLATE; break;
-		case Action::GizmoRotate:    if (gizmoFree) m_GizmoType = ImGuizmo::OPERATION::ROTATE; break;
-		case Action::GizmoScale:     if (gizmoFree) m_GizmoType = ImGuizmo::OPERATION::SCALE; break;
+		case Action::GizmoNone:      SetTool(EditorTool::Select); break;
+		case Action::GizmoTranslate: SetTool(EditorTool::Move); break;
+		case Action::GizmoRotate:    SetTool(EditorTool::Rotate); break;
+		case Action::GizmoScale:     SetTool(EditorTool::Scale); break;
+		case Action::ToolSculpt:       SetTool(EditorTool::Sculpt); break;
+		case Action::ToolPaintTerrain: SetTool(EditorTool::PaintTerrain); break;
+		case Action::ToolGrass:        SetTool(EditorTool::Grass); break;
+		case Action::ToolRiver:        SetTool(EditorTool::River); break;
+		case Action::ToolMist:         SetTool(EditorTool::Mist); break;
+		case Action::ToolTiles:        SetTool(EditorTool::Tiles); break;
+		case Action::ToolCollider2D:   SetTool(EditorTool::Collider2D); break;
+		case Action::BrushSmaller:     ScaleBrush(1.0f / 1.2f); break;
+		case Action::BrushLarger:      ScaleBrush(1.2f); break;
+		case Action::SceneFocus:       if (m_Workspaces) m_Workspaces->ToggleSceneFocus(); break;
 		case Action::ReloadShaders:  Renderer::ReloadShaders(true); break;
 		case Action::ReloadScripts:  ReloadScriptsWithFeedback(); break;
 		case Action::PauseGame:      OnScenePause(); break;
@@ -3742,10 +3941,12 @@ namespace Lux {
 		if (e.GetMouseButton() == MouseButton::Left)
 		{
 			const bool paintingTiles = m_TilePalettePanel && m_SceneState == SceneState::Edit && m_TilePalettePanel->IsPainting();
-			const bool sculpting = m_SceneState == SceneState::Edit && m_SceneHierarchyPanel && m_SceneHierarchyPanel->GetTerrainTool().Active
+			const bool sculpting = m_SceneState == SceneState::Edit && m_SceneHierarchyPanel
+				&& (m_ActiveTool == EditorTool::Sculpt || m_ActiveTool == EditorTool::PaintTerrain)
 				&& m_SceneHierarchyPanel->GetSelectedEntity() && m_SceneHierarchyPanel->GetSelectedEntity().HasComponent<TerrainComponent>();
-			if (m_EditorViewport && m_EditorViewport->IsHovered() && !paintingTiles && !sculpting && !m_Collider2DTool.IsHot()
-				&& (m_Collider2DTool.IsEditing() || !ImGuizmo::IsOver()) && !Input::IsKeyPressed(Key::LeftAlt))
+			const bool painting = m_SceneState == SceneState::Edit && m_EnvironmentPanel && m_EnvironmentPanel->IsPainting();
+			if (m_EditorViewport && m_EditorViewport->IsHovered() && !paintingTiles && !sculpting && !painting && !m_Collider2DTool.IsHot()
+				&& (m_Collider2DTool.IsEditing() || !ImGuizmo::IsOver()) && !Input::IsKeyDown(Key::LeftAlt))
 			{
 				if (m_SceneHierarchyPanel && !RequestGPUPick())
 					m_SceneHierarchyPanel->SetSelectedEntity(CastMousePick());
@@ -3771,7 +3972,7 @@ namespace Lux {
 		Entity selected = m_SceneHierarchyPanel ? m_SceneHierarchyPanel->GetSelectedEntity() : Entity{};
 		Ref<Terrain> terrain;
 		AssetHandle handle = 0;
-		if (m_SceneState == SceneState::Edit && m_SceneHierarchyPanel && m_SceneHierarchyPanel->GetTerrainTool().Active
+		if (m_SceneState == SceneState::Edit && (m_ActiveTool == EditorTool::Sculpt || m_ActiveTool == EditorTool::PaintTerrain)
 			&& selected && selected.HasComponent<TerrainComponent>())
 		{
 			handle = selected.GetComponent<TerrainComponent>().Terrain;
@@ -3779,24 +3980,26 @@ namespace Lux {
 				terrain = AssetManager::GetAsset<Terrain>(handle);
 		}
 
+		// Read before any early return: the click that selects a terrain must not count as a new press next frame.
+		const bool down = Input::IsMouseButtonDown(MouseButton::Left);
+		const bool pressed = down && !m_TerrainMouseWasDown;
+		m_TerrainMouseWasDown = down;
+
 		// A stroke ends with the button, or with the tool or selection it belongs to.
 		if (m_TerrainStroke && (m_TerrainStroke->Terrain != handle || !Input::IsMouseButtonDown(MouseButton::Left)))
 			EndTerrainStroke();
 		if (!terrain || !m_EditorViewport)
 			return false;
 
-		TerrainBrush brush = m_SceneHierarchyPanel->GetTerrainTool().Brush;
-		if (Input::IsKeyPressed(Key::LeftShift) && brush.Mode <= TerrainBrushMode::Lower)
+		TerrainBrush brush = m_TerrainBrush;
+		if (Input::IsKeyDown(Key::LeftShift) && brush.Mode <= TerrainBrushMode::Lower)
 			brush.Mode = brush.Mode == TerrainBrushMode::Raise ? TerrainBrushMode::Lower : TerrainBrushMode::Raise;
 
-		const bool down = Input::IsMouseButtonDown(MouseButton::Left);
-		const bool pressed = down && !m_TerrainMouseWasDown;
-		m_TerrainMouseWasDown = down;
-		const bool navigating = Input::IsKeyPressed(Key::LeftAlt) || Input::IsMouseButtonDown(MouseButton::Right) || Input::IsMouseButtonDown(MouseButton::Middle);
+		const bool navigating = Input::IsKeyDown(Key::LeftAlt) || Input::IsMouseButtonDown(MouseButton::Right) || Input::IsMouseButtonDown(MouseButton::Middle);
 
 		const glm::vec2* bounds = m_EditorViewport->GetImageBounds();
 		const float width = bounds[1].x - bounds[0].x, height = bounds[1].y - bounds[0].y;
-		const float mouseX = Input::GetMouseX() - bounds[0].x, mouseY = Input::GetMouseY() - bounds[0].y;
+		const float mouseX = Viewport::MousePosition().x - bounds[0].x, mouseY = Viewport::MousePosition().y - bounds[0].y;
 		if (!m_EditorViewport->IsHovered() || navigating || width <= 1.0f || height <= 1.0f || mouseX < 0.0f || mouseY < 0.0f || mouseX > width || mouseY > height)
 			return true;
 
@@ -3855,6 +4058,86 @@ namespace Lux {
 			before->GetBytes() + after->GetBytes());
 	}
 
+	// The Scene View's mouse paints grass, meshes, rivers and mist while one of those tools is chosen.
+	// Returns whether it is, in which case selection and the gizmo step aside. Edit state only.
+	bool EditorLayer::UpdateEnvironmentPainting()
+	{
+		m_PaintPoint.reset();
+		const bool down = Input::IsMouseButtonDown(MouseButton::Left);
+		const bool pressed = down && !m_PaintMouseWasDown;
+		m_PaintMouseWasDown = down;
+		if (!m_EnvironmentPanel)
+			return false;
+		const bool painting = m_SceneState == SceneState::Edit && m_EnvironmentPanel->IsPainting() && m_EditorViewport;
+		if (!painting || !down)
+		{
+			m_PaintStroking = false;
+			m_EnvironmentPanel->EndStroke();
+		}
+		if (!painting)
+			return false;
+
+		const bool navigating = Input::IsKeyDown(Key::LeftAlt) || Input::IsMouseButtonDown(MouseButton::Right) || Input::IsMouseButtonDown(MouseButton::Middle);
+		const glm::vec2* bounds = m_EditorViewport->GetImageBounds();
+		const float width = bounds[1].x - bounds[0].x, height = bounds[1].y - bounds[0].y;
+		const float mouseX = Viewport::MousePosition().x - bounds[0].x, mouseY = Viewport::MousePosition().y - bounds[0].y;
+		if (!m_EditorViewport->IsHovered() || navigating || width <= 1.0f || height <= 1.0f || mouseX < 0.0f || mouseY < 0.0f || mouseX > width || mouseY > height)
+			return true;
+
+		glm::vec3 origin, direction;
+		if (!GetPickRay({ mouseX / width, mouseY / height }, origin, direction))
+			return true;
+
+		// The terrain under the mouse, else the level plane at height zero.
+		std::optional<glm::vec3> hit;
+		for (auto e : m_ActiveScene->GetAllEntitiesWith<TerrainComponent>())
+		{
+			Entity entity{ e, m_ActiveScene.Raw() };
+			const AssetHandle handle = entity.GetComponent<TerrainComponent>().Terrain;
+			if (!handle || AssetManager::GetAssetType(handle) != AssetType::Terrain)
+				continue;
+			const Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(handle);
+			const glm::mat4 world = m_ActiveScene->GetWorldSpaceTransformMatrix(entity);
+			const glm::mat4 inverseWorld = glm::inverse(world);
+			const glm::vec3 localOrigin = inverseWorld * glm::vec4(origin, 1.0f);
+			const glm::vec3 localDirection = inverseWorld * glm::vec4(direction, 0.0f);
+			float distance = 0.0f;
+			if (terrain && terrain->Raycast(localOrigin, localDirection, distance))
+			{
+				hit = glm::vec3(world * glm::vec4(localOrigin + localDirection * distance, 1.0f));
+				break;
+			}
+		}
+		if (!hit && std::abs(direction.y) > 1.0e-4f && -origin.y / direction.y > 0.0f)
+			hit = origin - direction * (origin.y / direction.y);
+		if (!hit)
+			return true;
+
+		m_PaintPoint = hit;
+		m_PaintStroking = down && (m_PaintStroking || pressed);
+		if (m_PaintStroking)
+			m_EnvironmentPanel->Stroke(*hit, pressed, Input::IsKeyDown(Key::LeftShift));
+		return true;
+	}
+
+	void EditorLayer::DrawEnvironmentBrush()
+	{
+		if (!m_PaintPoint)
+			return;
+		constexpr int segments = 64;
+		const float radius = m_EnvironmentPanel->GetBrushRadius();
+		glm::vec3 previous(0.0f);
+		for (int i = 0; i <= segments; i++)
+		{
+			const float angle = glm::two_pi<float>() * i / segments;
+			glm::vec3 point = *m_PaintPoint + glm::vec3(std::cos(angle), 0.0f, std::sin(angle)) * radius;
+			point.y = EnvironmentTools::GroundHeight(*m_ActiveScene, point) + 0.1f;
+			if (i > 0)
+				m_Renderer2D->DrawLine(previous, point, { 0.4f, 0.9f, 0.4f, 1.0f }, true);
+			previous = point;
+		}
+	}
+
 	// The brush circle, laid on the ground.
 	void EditorLayer::DrawTerrainBrush()
 	{
@@ -3896,7 +4179,7 @@ namespace Lux {
 		const glm::vec2 cellSize = target.GetComponent<TilemapComponent>().CellSize;
 		const EditorCamera& camera = m_EditorViewport->GetCamera();
 
-		const bool navigating = Input::IsKeyPressed(Key::LeftAlt) || Input::IsMouseButtonDown(MouseButton::Right) || Input::IsMouseButtonDown(MouseButton::Middle);
+		const bool navigating = Input::IsKeyDown(Key::LeftAlt) || Input::IsMouseButtonDown(MouseButton::Right) || Input::IsMouseButtonDown(MouseButton::Middle);
 		const bool down = m_EditorViewport->IsHovered() && !navigating && !ImGuizmo::IsOver() && Input::IsMouseButtonDown(MouseButton::Left);
 
 		// The mouse ray against the tilemap's plane (local z = 0); the NDC comes from the image, as in CastMousePick.
@@ -3904,7 +4187,7 @@ namespace Lux {
 		glm::ivec2 cell(0);
 		const glm::vec2* bounds = m_EditorViewport->GetImageBounds();
 		const float width = bounds[1].x - bounds[0].x, height = bounds[1].y - bounds[0].y;
-		const float mouseX = Input::GetMouseX() - bounds[0].x, mouseY = Input::GetMouseY() - bounds[0].y;
+		const float mouseX = Viewport::MousePosition().x - bounds[0].x, mouseY = Viewport::MousePosition().y - bounds[0].y;
 		if (m_EditorViewport->IsHovered() && width > 1.0f && height > 1.0f && mouseX >= 0.0f && mouseY >= 0.0f && mouseX <= width && mouseY <= height)
 		{
 			const glm::mat4 inverseViewProjection = glm::inverse(camera.GetViewProjection());
@@ -3958,7 +4241,7 @@ namespace Lux {
 
 		// Where the mouse ray meets the z = 0 plane, where 2D lives; straight ahead when it does not.
 		const glm::vec2* bounds = m_EditorViewport->GetImageBounds();
-		const glm::vec2 uv = (glm::vec2(Input::GetMouseX(), Input::GetMouseY()) - bounds[0]) / (bounds[1] - bounds[0]);
+		const glm::vec2 uv = (Viewport::MousePosition() - bounds[0]) / (bounds[1] - bounds[0]);
 		glm::vec3 origin, direction;
 		if (GetPickRay(uv, origin, direction))
 		{
@@ -4005,7 +4288,7 @@ namespace Lux {
 		const glm::vec2 size = bounds[1] - bounds[0];
 		if (size.x <= 1.0f || size.y <= 1.0f)
 			return false;
-		const glm::vec2 uv = (glm::vec2(Input::GetMouseX(), Input::GetMouseY()) - bounds[0]) / size;
+		const glm::vec2 uv = (Viewport::MousePosition() - bounds[0]) / size;
 		if (uv.x < 0.0f || uv.y < 0.0f || uv.x >= 1.0f || uv.y >= 1.0f)
 			return false;
 		// What the ID buffer does not hold (sprites, icons, glass) keeps the CPU ray, taken now with this click's camera.
@@ -4105,7 +4388,7 @@ namespace Lux {
 		if (size.x <= 1.0f || size.y <= 1.0f)
 			return {};
 
-		const glm::vec2 uv = (glm::vec2(Input::GetMouseX(), Input::GetMouseY()) - viewportBounds[0]) / size;
+		const glm::vec2 uv = (Viewport::MousePosition() - viewportBounds[0]) / size;
 		if (uv.x < 0.0f || uv.y < 0.0f || uv.x > 1.0f || uv.y > 1.0f)
 			return {};
 		return CastPick(uv);
@@ -4331,6 +4614,7 @@ namespace Lux {
 			m_TilePalettePanel->DrawOverlay(*m_Renderer2D, m_ActiveScene->GetWorldSpaceTransformMatrix(m_TilePalettePanel->GetTarget()));
 
 		DrawTerrainBrush();
+		DrawEnvironmentBrush();
 
 		if (m_ShowTileGrid2D && viewportCamera.Is2DMode() && m_SceneState == SceneState::Edit)
 		{
@@ -4738,6 +5022,7 @@ namespace Lux {
 			drawIconForView(m_ActiveScene->GetAllEntitiesWith<TransformComponent, AreaLightComponent>(), EditorResources::PointLightIcon);
 			drawIconForView(m_ActiveScene->GetAllEntitiesWith<TransformComponent, ReflectionProbeComponent>(), EditorResources::SkyLightIcon);
 			drawIconForView(m_ActiveScene->GetAllEntitiesWith<TransformComponent, DecalComponent>(), EditorResources::SpriteIcon);
+			drawIconForView(m_ActiveScene->GetAllEntitiesWith<TransformComponent, VolumetricCloudComponent>(), EditorResources::SkyLightIcon);
 
 			// The boxes of selected probes and decals (their size; a decal also shows where it projects).
 			{
@@ -4765,6 +5050,31 @@ namespace Lux {
 					{
 						glm::vec3 scale;
 						drawBox(RigidTransform(transform, scale), entity.GetComponent<ReflectionProbeComponent>().Size, { 0.4f, 0.8f, 1.0f, 1.0f });
+					}
+					if (entity.HasComponent<VolumetricCloudComponent>())
+					{
+						// The bounds and three rings per ellipsoid.
+						const CloudShapeParams& shape = entity.GetComponent<VolumetricCloudComponent>().Shape;
+						drawBox(transform, glm::max(shape.Extents, glm::vec3(0.1f)) * 2.0f, { 0.8f, 0.85f, 1.0f, 1.0f });
+						constexpr uint32_t segments = 16;
+						for (const CloudEllipsoid& ellipsoid : GenerateCloudShape(shape))
+						{
+							for (int axis = 0; axis < 3; axis++)
+							{
+								glm::vec3 previous{};
+								for (uint32_t i = 0; i <= segments; i++)
+								{
+									const float angle = glm::two_pi<float>() * static_cast<float>(i) / static_cast<float>(segments);
+									glm::vec3 offset{ 0.0f };
+									offset[axis] = std::cos(angle);
+									offset[(axis + 1) % 3] = std::sin(angle);
+									const glm::vec3 point = glm::vec3(transform * glm::vec4(ellipsoid.Center + offset * ellipsoid.Radii, 1.0f));
+									if (i > 0)
+										m_Renderer2D->DrawLine(previous, point, { 0.55f, 0.65f, 0.9f, 0.6f });
+									previous = point;
+								}
+							}
+						}
 					}
 					if (entity.HasComponent<DecalComponent>())
 					{
@@ -5252,7 +5562,7 @@ namespace Lux {
 		const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking |
 			ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize |
 			ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs;
-		if (!m_EditorViewport->PrepareOverlay({0.0f, 0.0f}, {}, width))
+		if (!m_EditorViewport->PrepareOverlay({0.0f, 0.0f}, {m_ToolShelfWidth, 0.0f}, width))
 			return;
 		ImGui::SetNextWindowSize({width, 0.0f});
 		ImGui::SetNextWindowBgAlpha(0.48f);
@@ -6761,6 +7071,7 @@ namespace Lux {
 	void EditorLayer::NewScene()
 	{
 		m_EditorScene = CreateRef<Scene>();
+		m_EditorScene->EnsureCloudLayer();
 		m_ActiveScene = m_EditorScene;
 		m_PanelManager->SetSceneContext(m_ActiveScene);
 		m_EditorScenePath = std::filesystem::path();
@@ -6782,6 +7093,8 @@ namespace Lux {
 			m_RendererDebuggerPanel->SetContext(m_SceneRenderer);
 		if (m_ProfilerPanel)
 			m_ProfilerPanel->SetContext(m_SceneRenderer);
+		if (m_CloudDebugPanel)
+			m_CloudDebugPanel->SetContext(m_SceneRenderer);
 	}
 
 	void EditorLayer::OpenScene()
@@ -6825,6 +7138,7 @@ namespace Lux {
 	void EditorLayer::ApplyEditorScene(Ref<Scene> scene, const std::filesystem::path& path)
 	{
 		m_EditorScene = scene;
+		m_EditorScene->EnsureCloudLayer();
 		m_ActiveScene = m_EditorScene;
 		m_PanelManager->SetSceneContext(m_EditorScene);
 		m_EditorScenePath = path;
@@ -6843,6 +7157,8 @@ namespace Lux {
 			m_RendererDebuggerPanel->SetContext(m_SceneRenderer);
 		if (m_ProfilerPanel)
 			m_ProfilerPanel->SetContext(m_SceneRenderer);
+		if (m_CloudDebugPanel)
+			m_CloudDebugPanel->SetContext(m_SceneRenderer);
 
 		ResetUndoHistory();
 		m_EntityBookmarks.clear();   // bookmarks are per-scene UUIDs
@@ -7470,6 +7786,7 @@ namespace Lux {
 	void EditorLayer::AdoptEditorScene(const Ref<Scene>& scene)
 	{
 		m_EditorScene = scene;
+		m_EditorScene->EnsureCloudLayer();
 		m_ActiveScene = m_EditorScene;
 		m_PanelManager->SetSceneContext(m_EditorScene);
 
@@ -7487,10 +7804,113 @@ namespace Lux {
 			m_RendererDebuggerPanel->SetContext(m_SceneRenderer);
 		if (m_ProfilerPanel)
 			m_ProfilerPanel->SetContext(m_SceneRenderer);
+		if (m_CloudDebugPanel)
+			m_CloudDebugPanel->SetContext(m_SceneRenderer);
 
 		// Keep the settings baseline aligned with the (unchanged) renderer after a scene restore, so a
 		// scene undo/redo never looks like a settings change.
 		CaptureRendererSettingsBaseline();
+	}
+
+	void EditorLayer::UpdateCloudPanel()
+	{
+		if (!m_CloudDebugPanel)
+			return;
+
+		// F6 shows the cloud panel, in Play as well: the game gets its cursor back when it closes.
+		if (ImGui::IsKeyPressed(ImGuiKey_F6, false))
+		{
+			const uint32_t panel = Hash::GenerateFNVHash("CloudDebugPanel");
+			const auto* data = m_PanelManager->GetPanelData(panel);
+			const bool open = data && !data->IsOpen;
+			m_PanelManager->SetOpen(panel, open);
+			if (open)
+			{
+				ImGui::SetWindowFocus("Clouds");
+				m_CursorBeforeCloudPanel = Input::GetCursorMode();
+				Input::SetCursorMode(CursorMode::Normal);
+			}
+			else if (m_SceneState == SceneState::Play)
+				Input::SetCursorMode(m_CursorBeforeCloudPanel);
+		}
+
+		// The Game View has its own renderer: it takes the cloud settings edited here, and during Play it is the
+		// picture being looked at.
+		Ref<SceneRenderer> game = m_GameViewPanel ? m_GameViewPanel->GetRenderer() : nullptr;
+		if (game && m_SceneRenderer)
+			game->GetOptions().Clouds = m_SceneRenderer->GetOptions().Clouds;
+		m_CloudDebugPanel->SetViewRenderer(m_SceneState == SceneState::Play && m_GameViewPanel && m_GameViewPanel->IsShown() ? game : nullptr);
+
+		// Not after the game loaded another scene: its clouds do not belong in this one.
+		std::function<void()> keep;
+		if (m_SceneState == SceneState::Play && m_ActiveScene->Handle == m_EditorScene->Handle)
+			keep = [this] { KeepPlayClouds(); };
+		m_CloudDebugPanel->SetKeepHandler(std::move(keep));
+	}
+
+	// Makes `scene`'s entities with a Component match `kept`'s, by UUID.
+	template<typename Component>
+	static void KeepComponents(Scene& kept, Scene& scene)
+	{
+		std::vector<UUID> gone;
+		for (auto id : scene.GetAllEntitiesWith<Component>())
+		{
+			const UUID uuid = Entity{ id, &scene }.GetUUID();
+			Entity source = kept.TryGetEntityWithUUID(uuid);
+			if (!source || !source.HasComponent<Component>())
+				gone.push_back(uuid);
+		}
+		for (UUID uuid : gone)
+		{
+			Entity entity = scene.TryGetEntityWithUUID(uuid);
+			if (kept.TryGetEntityWithUUID(uuid))
+				entity.RemoveComponent<Component>();
+			else
+				scene.DestroyEntity(entity);
+		}
+
+		for (auto id : kept.GetAllEntitiesWith<Component>())
+		{
+			Entity source{ id, &kept };
+			Entity target = scene.TryGetEntityWithUUID(source.GetUUID());
+			if (!target)
+				target = scene.CreateEntityWithUUID(source.GetUUID(), source.Name());
+			target.Name() = source.Name();
+			target.GetComponent<TransformComponent>() = source.GetComponent<TransformComponent>();
+			target.AddOrReplaceComponent<Component>(source.GetComponent<Component>());
+		}
+	}
+
+	// Only the cloud entities are copied: copying a running scene would also copy its live physics and audio state.
+	void EditorLayer::KeepPlayClouds()
+	{
+		m_KeptClouds = Ref<Scene>::Create();
+		m_KeptClouds->Handle = m_ActiveScene->Handle;
+		KeepComponents<VolumetricCloudComponent>(*m_ActiveScene, *m_KeptClouds);
+		KeepComponents<CloudLayerComponent>(*m_ActiveScene, *m_KeptClouds);
+
+		// An entity that lost only its cloud must not look deleted when applied.
+		auto keepAlive = [this](auto&& ids)
+		{
+			for (auto id : ids)
+			{
+				const UUID uuid = Entity{ id, m_EditorScene.Raw() }.GetUUID();
+				if (m_ActiveScene->TryGetEntityWithUUID(uuid) && !m_KeptClouds->TryGetEntityWithUUID(uuid))
+					m_KeptClouds->CreateEntityWithUUID(uuid);
+			}
+		};
+		keepAlive(m_EditorScene->GetAllEntitiesWith<VolumetricCloudComponent>());
+		keepAlive(m_EditorScene->GetAllEntitiesWith<CloudLayerComponent>());
+	}
+
+	void EditorLayer::ApplyKeptClouds()
+	{
+		Ref<Scene> kept = std::exchange(m_KeptClouds, nullptr);
+		if (!kept || kept->Handle != m_EditorScene->Handle)
+			return;
+		KeepComponents<VolumetricCloudComponent>(*kept, *m_EditorScene);
+		KeepComponents<CloudLayerComponent>(*kept, *m_EditorScene);
+		EditorStack::Get().MarkSceneEdited("Keep Play Clouds");
 	}
 
 	void EditorLayer::BeginPlayUndoHistory()
@@ -7641,6 +8061,8 @@ namespace Lux {
 			m_RendererDebuggerPanel->SetContext(m_SceneRenderer);
 		if (m_ProfilerPanel)
 			m_ProfilerPanel->SetContext(m_SceneRenderer);
+		if (m_CloudDebugPanel)
+			m_CloudDebugPanel->SetContext(m_SceneRenderer);
 	}
 
 	std::filesystem::path EditorLayer::RecoveryPath(const std::filesystem::path& scenePath) const
@@ -8169,6 +8591,8 @@ namespace Lux {
 			m_RendererDebuggerPanel->SetContext(m_SceneRenderer);
 		if (m_ProfilerPanel)
 			m_ProfilerPanel->SetContext(m_SceneRenderer);
+		if (m_CloudDebugPanel)
+			m_CloudDebugPanel->SetContext(m_SceneRenderer);
 
 		// The game is played in the Game View: open it if it was closed and bring it to the front.
 		if (PanelData* gameViewData = m_PanelManager->GetPanelData(Hash::GenerateFNVHash(GAME_VIEW_PANEL_ID)))
@@ -8207,6 +8631,8 @@ namespace Lux {
 			m_RendererDebuggerPanel->SetContext(m_SceneRenderer);
 		if (m_ProfilerPanel)
 			m_ProfilerPanel->SetContext(m_SceneRenderer);
+		if (m_CloudDebugPanel)
+			m_CloudDebugPanel->SetContext(m_SceneRenderer);
 
 		BeginPlayUndoHistory();   // transient play-mode undo, over the runtime scene
 	}
@@ -8254,6 +8680,10 @@ namespace Lux {
 			m_RendererDebuggerPanel->SetContext(m_SceneRenderer);
 		if (m_ProfilerPanel)
 			m_ProfilerPanel->SetContext(m_SceneRenderer);
+		if (m_CloudDebugPanel)
+			m_CloudDebugPanel->SetContext(m_SceneRenderer);
+
+		ApplyKeptClouds(); // last: the edit history is the edited scene's again
 	}
 
 	void EditorLayer::OnScenePause()
@@ -8279,6 +8709,8 @@ namespace Lux {
 		if (selectedEntity)
 		{
 			Entity newEntity = m_EditorScene->DuplicateEntity(selectedEntity);
+			if (!newEntity)
+				return;
 			if (m_SceneHierarchyPanel)
 				m_SceneHierarchyPanel->SetSelectedEntity(newEntity);
 			EditorStack::Get().MarkSceneEdited("Duplicate Entity");

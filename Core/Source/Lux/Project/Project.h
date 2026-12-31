@@ -119,8 +119,17 @@ namespace Lux
 		// One Lux::QualityPreset per Lux::QualityCategory. A label only: the values below are what
 		// load. Custom (5), the default and what a project saved before the categories gets, means
 		// the values are the project's own.
-		static constexpr uint32_t QualityCategoryCount = 7;
-		std::array<uint32_t, QualityCategoryCount> QualityCategories = { 5, 5, 5, 5, 5, 5, 5 };
+		static constexpr uint32_t QualityCategoryCount = 8;
+		std::array<uint32_t, QualityCategoryCount> QualityCategories = { 5, 5, 5, 5, 5, 5, 5, 5 };
+		uint32_t CloudMaxSteps = 64;
+		uint32_t CloudOctaves = 4;
+		uint32_t CloudLightVolumeSize = 20;
+		uint32_t CloudPathTraceMaxScatters = 64;
+		float CloudDrawDistance = 60000.0f;   // metres
+		float CloudDetailDistance = 20000.0f; // metres
+		bool CloudSkyReflections = true;
+		bool CloudSkyLightShading = true;
+		bool CloudReconstruction = false;
 		bool EnableFrustumCulling = true;
 		bool EnableOcclusionCulling = true;
 		bool EnableGPUDrivenRendering = true;

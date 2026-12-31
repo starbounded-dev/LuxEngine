@@ -276,11 +276,8 @@ namespace Lux
 
 		// Writes through a temporary file, so an interrupted write never leaves a cache file that reads as
 		// valid, then removes this source's cache files from earlier versions of it.
-		static void WriteGeometryCache(const std::filesystem::path& path, const std::string& prefix, uint64_t key,
-			const std::vector<std::vector<SubmeshLOD>>& lods, const std::vector<Index>& renderIndices, size_t sourceTriangleCount)
+		static void WriteCacheFile(const std::filesystem::path& path, const std::string& prefix, const std::vector<uint8_t>& bytes)
 		{
-			const std::vector<uint8_t> bytes = EncodeGeometryCache(key, lods, renderIndices, sourceTriangleCount);
-
 			std::error_code error;
 			std::filesystem::create_directories(path.parent_path(), error);
 			// Per thread: two loader threads can build the same mesh at once.
@@ -305,9 +302,85 @@ namespace Lux
 			for (const auto& entry : std::filesystem::directory_iterator(path.parent_path(), error))
 			{
 				const std::string filename = entry.path().filename().string();
-				if (entry.path() != path && entry.path().extension() == ".lgeo" && filename.starts_with(prefix))
+				if (entry.path() != path && entry.path().extension() == path.extension() && filename.starts_with(prefix))
 					std::filesystem::remove(entry.path(), error);
 			}
+		}
+
+		static void WriteGeometryCache(const std::filesystem::path& path, const std::string& prefix, uint64_t key,
+			const std::vector<std::vector<SubmeshLOD>>& lods, const std::vector<Index>& renderIndices, size_t sourceTriangleCount)
+		{
+			WriteCacheFile(path, prefix, EncodeGeometryCache(key, lods, renderIndices, sourceTriangleCount));
+		}
+
+		// Lightmap-unwrap cache (<stem>-<path hash>-<key>.luv): xatlas takes seconds on a large mesh and every
+		// project open imports it again. Bump the version when UnwrapSubmeshForLightmap's output changes.
+		constexpr uint32_t k_UnwrapCacheVersion = 1;
+		using UnwrapCache = std::map<uint32_t, LightmapUnwrapResult>; // by first submesh of each geometry
+
+		static std::vector<uint8_t> EncodeUnwrapCache(uint64_t key, const UnwrapCache& cache)
+		{
+			std::vector<uint8_t> bytes;
+			auto put = [&](const void* data, size_t size)
+			{
+				const uint8_t* begin = static_cast<const uint8_t*>(data);
+				bytes.insert(bytes.end(), begin, begin + size);
+			};
+			put(&key, sizeof(key));
+			for (const auto& [submesh, result] : cache)
+			{
+				const uint32_t header[4] = { submesh, static_cast<uint32_t>(result.UV.size()), static_cast<uint32_t>(result.Indices.size()), result.ChartCount };
+				put(header, sizeof(header));
+				put(result.SourceVertex.data(), result.SourceVertex.size() * sizeof(uint32_t));
+				put(result.UV.data(), result.UV.size() * sizeof(glm::vec2));
+				put(result.Indices.data(), result.Indices.size() * sizeof(uint32_t));
+			}
+			return bytes;
+		}
+
+		// Empty when the bytes are for another key or do not fit these submeshes (truncated, index out of range).
+		static UnwrapCache DecodeUnwrapCache(const uint8_t* data, size_t size, uint64_t key, const std::vector<Submesh>& submeshes)
+		{
+			size_t offset = 0;
+			auto get = [&](void* out, size_t bytes)
+			{
+				if (bytes > size - offset)
+					return false;
+				std::memcpy(out, data + offset, bytes);
+				offset += bytes;
+				return true;
+			};
+
+			uint64_t storedKey = 0;
+			if (!data || !get(&storedKey, sizeof(storedKey)) || storedKey != key)
+				return {};
+
+			UnwrapCache cache;
+			while (offset < size)
+			{
+				uint32_t header[4];
+				if (!get(header, sizeof(header)) || header[0] >= submeshes.size() || header[1] > size / sizeof(glm::vec2)
+					|| header[2] != submeshes[header[0]].IndexCount)
+					return {};
+
+				LightmapUnwrapResult result;
+				result.SourceVertex.resize(header[1]);
+				result.UV.resize(header[1]);
+				result.Indices.resize(header[2]);
+				result.ChartCount = header[3];
+				if (!get(result.SourceVertex.data(), header[1] * sizeof(uint32_t)) || !get(result.UV.data(), header[1] * sizeof(glm::vec2))
+					|| !get(result.Indices.data(), header[2] * sizeof(uint32_t)))
+					return {};
+				for (const uint32_t source : result.SourceVertex)
+					if (source >= submeshes[header[0]].VertexCount)
+						return {};
+				for (const uint32_t index : result.Indices)
+					if (index >= header[1])
+						return {};
+				result.Success = true;
+				cache.emplace(header[0], std::move(result));
+			}
+			return cache;
 		}
 
 		// Split one submesh LOD range into meshlets (<= 64 vertices, <= 124
@@ -628,12 +701,36 @@ namespace Lux
 			const Submesh& submesh = m_Submeshes[i];
 			groups[{ submesh.BaseVertex, submesh.BaseIndex, submesh.VertexCount, submesh.IndexCount }].push_back(i);
 		}
+
+		std::filesystem::path cachePath;
+		std::string cachePrefix;
+		uint64_t cacheKey = 0;
+		UnwrapCache cached, unwrapped;
+		if (const std::filesystem::path cacheDirectory = GetGeometryCacheDirectory(); !cacheDirectory.empty() && !m_FilePath.empty())
+		{
+			// The geometry key plus what else decides the result: the authored UV1s and which submeshes are unwrapped.
+			WordHasher64 hasher;
+			const uint64_t inputs[] = { GetGeometryCacheKey(m_Vertices, m_Indices, m_Submeshes), k_UnwrapCacheVersion, onlyOverlapping ? 1u : 0u };
+			hasher.Add(inputs, sizeof(inputs));
+			hasher.Add(m_VertexAttributes.data(), m_VertexAttributes.size() * sizeof(VertexAttributes));
+			cacheKey = hasher.Get();
+			cachePath = GetGeometryCachePath(cacheDirectory, m_FilePath, cacheKey, cachePrefix);
+			cachePath.replace_extension(".luv");
+			if (FileSystem::Exists(cachePath))
+			{
+				ScopedBuffer data(FileSystem::ReadBytes(cachePath));
+				cached = DecodeUnwrapCache(data.As<uint8_t>(), data.Size(), cacheKey, m_Submeshes);
+			}
+		}
+
 		for (const auto& [range, members] : groups)
 		{
 			const Submesh submesh = m_Submeshes[members.front()];
-			if (submesh.VertexCount < 3 || submesh.IndexCount < 3 || (onlyOverlapping && !LightmapUVsOverlap(*this, submesh)))
+			const auto hit = cached.find(members.front());
+			const bool fromCache = hit != cached.end();
+			if (!fromCache && (submesh.VertexCount < 3 || submesh.IndexCount < 3 || (onlyOverlapping && !LightmapUVsOverlap(*this, submesh))))
 				continue;
-			const LightmapUnwrapResult result = UnwrapSubmeshForLightmap(*this, submesh);
+			const LightmapUnwrapResult result = fromCache ? std::move(hit->second) : UnwrapSubmeshForLightmap(*this, submesh);
 			if (!result.Success || result.Indices.size() != submesh.IndexCount)
 			{
 				LUX_CORE_ERROR_TAG("Renderer", "[Lightmap] could not unwrap submesh {} of '{}'; keeping its imported UVs", members.front(), m_FilePath);
@@ -668,9 +765,16 @@ namespace Lux
 				m_Submeshes[member].BaseVertex = newBase;
 				m_Submeshes[member].VertexCount = static_cast<uint32_t>(result.UV.size());
 			}
-			LUX_CORE_INFO_TAG("Renderer", "[Lightmap] unwrapped {}submesh {} of '{}': {} -> {} vertices, {} charts",
-				submesh.IsRigged ? "skinned " : "", members.front(), m_FilePath, submesh.VertexCount, result.UV.size(), result.ChartCount);
+			if (!fromCache)
+			{
+				LUX_CORE_INFO_TAG("Renderer", "[Lightmap] unwrapped {}submesh {} of '{}': {} -> {} vertices, {} charts",
+					submesh.IsRigged ? "skinned " : "", members.front(), m_FilePath, submesh.VertexCount, result.UV.size(), result.ChartCount);
+			}
+			unwrapped.emplace(members.front(), result);
 		}
+
+		if (cached.empty() && !unwrapped.empty() && !cachePath.empty())
+			WriteCacheFile(cachePath, cachePrefix, EncodeUnwrapCache(cacheKey, unwrapped));
 	}
 
 	void MeshSource::BuildRenderGeometry()

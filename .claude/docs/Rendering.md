@@ -269,10 +269,55 @@ culling (cull groups only) → PreDepth →
 HZB → mesh culling → cluster build →
 cluster light culling (each workgroup transforms the lights once per 64-light chunk into shared memory;
 the counters are read back a few frames late into `Statistics::ClusterPoint/SpotIndicesRequested` and
-`...LightsDropped`, warned once when the lists overflow and shown in the Renderer Debugger) → skybox → sky atmosphere → selected geometry → GBuffer → GTAO (+ denoise,
-temporal) → AO composite → deferred lighting → pre-convolution → SSR (+ temporal, composite) →
-volumetric clouds (+ temporal, composite) → atmospheric fog → transparent forward → particles → wireframe →
-jump flood → TAA → auto exposure → bloom → composite → SMAA → DOF.
+`...LightsDropped`, warned once when the lists overflow and shown in the Renderer Debugger) → skybox → selected geometry → GBuffer → GTAO (+ denoise) → AO composite → RT shadows → cloud shadows (only with clouds) →
+deferred lighting → area lights → RT caustics → RTGI → pre-convolution → SSR (+ composite) → volumetric
+clouds (only with a cloud) → transparent forward → particles → RT reflections → height fog → (path trace, replacing the image when on) → wireframe →
+jump flood → auto exposure → bloom → composite → SMAA → DOF. Aerial perspective exists only inside the cloud composite (below); the physical sky is a cubemap drawn by the skybox.
+
+**Volumetric clouds** (`Renderer/Clouds/`, `docs/VOLUMETRIC_CLOUDS_PLAN.md`): `SceneRenderer` owns a `CloudRenderer`
+only while the frame has a placed cloud or an enabled environment layer; with neither there is no pass and no memory.
+Placed clouds start as ellipsoids, blended, noise-warped and covered in billows as they are baked into a 64³-per-cloud shape atlas (`CloudShapeBake.glsl`, rebuilt only when
+the shape changes) and eroded by a tiling 64³ noise volume (`CloudDensity.glslh`). The environment layers are up to
+three procedural bands over a curved ground (`CloudLayer.glslh`), lit by a short march toward the sun and hazed into
+the sky by distance. The layers break up the tiling noise without changing the clouds' shape: two weather
+patterns for coverage, a gentle shift by the coarse one (the fine one distorts outlines), and a triangle grid
+whose corners read the shape noise at random shifts, seeded per layer. Two quality settings bound the work by horizontal
+distance from the camera: the draw distance fades clouds out, and past the detail distance the fine noise is replaced by
+its mean. The sun march takes three samples instead of five past the detail distance or 10.8 km.
+Near the camera the layers read their optical depth toward the sun and straight up from a light cache
+(`CloudLightCache.glsl`, a 192x192x72 RG16F volume wrapping every 24 km, eight rows refreshed per frame; all of it
+when the sun or the layers change); it holds lighting inputs only, never pixels of earlier frames. `VolumeMaterial.glslh` holds the medium. Passes: light volume (optical depth to the sun, per
+cloud), "Cloud Shadows" (ground mask read by deferred lighting, transparent surfaces look it up per
+pixel), third-resolution
+march (no temporal history unless "Rebuild over 4 Frames" is on, below), spatial denoise (wider on distant clouds), depth-aware composite. Octaves stand in for multiple scattering. Their factors, the sky light inside placed clouds (0.7) and layers (0.7 at a low sun to 1.2) and the layers' longer sun march at a low sun are fitted to the path tracer (`tests/rendering/run_cloud_compare.py`), so a placed cloud under perfectly uniform light does not disappear in raster. A placed cloud with
+Fluid Simulation on has its atlas slab replaced by `CloudFluidSim` (`CloudFluid.glsl`): a 64³ Navier-Stokes solve
+with buoyancy and condensation, a few steps per frame after an edit, then frozen. While the
+environment clouds are on, the composite also hazes opaque surfaces toward the sky by distance (45 km, thinning above 3 km altitude). Raster shades the sky light in the sky layers by the cloud overhead
+("Sky Light Shading"), reddens the sun on the clouds as it gets low and fades it out below the horizon (high layers last), gives thick clouds a slow 1 / depth tail
+of sunlight, lights the bases from the horizon as well as the ground, and adds a back-scattering lobe to the clouds' phase function
+(`CloudPhase`), which the path tracer does not. The light volume is R16F and the fluid state half floats.
+Set 1 bindings 240-258 are theirs.
+"Rebuild over 4 Frames" (`CloudReconstruction`, off by default) is the one temporal path: the march traces one
+corner of each 2x2 tile of a half-resolution image per frame and `CloudReconstruct.glsl` reprojects the rest from
+the last frame by cloud distance, clamped to this frame's neighbouring rays at a like scene depth. Wind is not
+reprojected. Bindings 266-270 are its.
+For reflections and bounce light ("Clouds in Reflections", on by default) the "Cloud Sky Map" pass runs the march
+shader over a 1024x512 latitude-longitude map from the camera, one eighth of the rows each frame, read with a cubic B-spline (`CloudSkyMap.glslh`, set 1 binding 262,
+black when there is nothing). Deferred lighting and the transparent pass swap the clear sky along the reflection for it on smooth surfaces
+(glass also sees it when its refracted ray leaves the screen);
+`RTReflections` and `RTGITrace` see it through `Environment()` (`LUX_CLOUD_SKY_MAP`, never the path tracer).
+SSR takes the same clouded sky out where a screen hit replaces it; ReSTIR GI and radiance cascades still see
+the clear sky.
+`Lux/Editor/CloudEditorUI.h` is the cloud panel, shared by the editor ("Clouds") and the F6 overlay in Play and in
+Debug/Release players (Dist has no ImGui). Its "Shaders" tab writes `CloudRenderSettings::Raw`, which
+`CloudRenderer::Update` lays over the packed buffers; never saved.
+The path tracer is the reference: with a cloud it switches to `PathTraceClouds.glsl` (`LUX_CLOUDS`, delta tracking in
+`PathTraceCloudTracking.glslh`, ratio-tracked shadows, its own scatter limit in `Medium.w`) and turns off Fast mode, Ray
+Reconstruction, ReSTIR DI, ray sorting and SER. Wind is frozen while path tracing unless the panel says otherwise.
+The sky layers are traced too, with the raster distance haze and range (`CloudHaze.glslh`), and a scene with no solid geometry still traces (an empty TLAS,
+`RayTracingScene::HasTLAS`). The first compile takes minutes; raster is shown meanwhile. Scenes with cutouts use `PathTraceCloudsCutout.glsl`,
+which compiles far longer, since cutout support is most of a kernel's compile.
+With sky layers the viewport uses a low scatter limit (`Clouds.PathTracePreview`, darker clouds); golden captures turn it off.
 
 **Upscaling runs outside the graph.** `SceneRenderer::ResolveToOutput` (`Upscale-EASU` + `Upscale-RCAS`, FSR 1) is called
 by the host *after* its 2D overlays, which draw into the render-size composite framebuffer, and before presenting.
@@ -1342,6 +1387,31 @@ otherwise; the graph's structure hash follows the node. Things that are easy to 
 - **Baking** (`ReflectionProbeBaker`, editor) renders six faces with its own `SceneRenderer`, one per
   frame, into an equirectangular `.hdr` that loads as an ordinary environment map (a panorama up to
   1024 wide gets a 256 cube). Bounce 1 runs with `ProbeCaptureFirstBounce`: no probes, no sky on surfaces.
+
+## Water
+
+`SceneRendererWater.cpp`, shaders `Water.glsl` and `WaterDepth.glsl`. After screen-space reflections and before
+clouds and fog: a compute pass marches each body's waves and shades them, a depth-only fullscreen pass writes the
+surface into the scene depth (so clouds, fog, transparents, particles and DOF sort against it), then
+`RTReflections` runs once in water-only mode while ray-traced reflections are on.
+
+- The wave spectrum is `Include/GLSL/WaterWaves.glslh`, compiled by both GLSL and C++ (`Renderer/Water/Water.h`).
+  Edit it with both in mind, and keep `SampleWater` in step with `WaterSurface` in `Water.glslh`.
+- `WaterData` is set 1 binding 329; the pass images are 330 to 336.
+- Tests: `tests/rendering/run_water_unit_tests.py`, scenes from `tests/rendering/make_water_project.py`.
+
+## Volumetric fog
+
+`SceneRendererFog.cpp`, shaders in `Shaders/Fog/`. Order per frame: sun map (terrain shadow, cloud
+transmittance and cover), terrain sky map (only when the terrain changes), material, scatter, integrate
+(160x88x64 froxels), half-resolution far march, then apply over the opaque scene and clouds. Rules:
+
+- `VolumetricFogData` (set 1, binding 300) is written every frame, all zero when off. Deferred lighting, SSR
+  and the forward passes read it, so zero must mean "no change" in every one of them.
+- `Include/GLSL/FogReflection.glslh` fogs the reflected sky. Deferred lighting and SSR must both use it, or a
+  screen-space hit subtracts something that was never added.
+- Anything the CPU writes outside an open command buffer needs a CPU-mapped buffer (`GPUOnly = false`):
+  `UpdateVolumetricFog` runs after the upload command buffer has closed.
 
 ## Optional GPU paths
 

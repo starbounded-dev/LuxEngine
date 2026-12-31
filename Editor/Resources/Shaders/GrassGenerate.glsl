@@ -11,19 +11,19 @@
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
-layout(std430, set = 1, binding = 241) writeonly buffer GrassBlades
+layout(std430, set = 1, binding = 401) writeonly buffer GrassBlades
 {
 	GrassBlade Data[];
 } b_Blades;
 
 // DrawIndexedIndirectCommand: five uints a tile, the second the instance count.
-layout(std430, set = 1, binding = 242) buffer GrassArguments
+layout(std430, set = 1, binding = 402) buffer GrassArguments
 {
 	uint Data[];
 } b_Arguments;
 
-layout(set = 1, binding = 243) uniform texture2D u_GrassHeights; // local metres, one texel a terrain sample
-layout(set = 1, binding = 244) uniform texture2D u_GrassMask;    // the terrain's paint weights; layer 0 grows grass
+layout(set = 1, binding = 403) uniform texture2D u_GrassHeights; // local metres, one texel a terrain sample
+layout(set = 1, binding = 404) uniform texture2D u_GrassMask;    // the terrain's paint weights; layer 0 grows grass
 
 layout(push_constant) uniform Tile
 {
