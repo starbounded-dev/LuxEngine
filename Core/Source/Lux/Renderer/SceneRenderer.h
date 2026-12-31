@@ -321,6 +321,7 @@ namespace Lux {
 		};
 
 		bool  ShowGrid = true;
+		bool  ShowGrassTiles = false; // debug view: blade grass coloured by its tile's level of detail
 		bool  ShowSelectedInWireframe = false;
 		bool  ShowPhysicsColliders = false;
 		enum class PhysicsColliderView

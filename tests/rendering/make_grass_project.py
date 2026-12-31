@@ -14,7 +14,7 @@ import struct
 
 from make_look_project import ROOT, SAMPLE, Scene, write_material
 
-RESOLUTION, SIZE, MAX_HEIGHT = 257, 256.0, 40.0
+RESOLUTION, SIZE, MAX_HEIGHT = 1025, 1024.0, 40.0  # wide enough to see the grass run out to 500 m
 
 
 def height(x, z):
@@ -145,6 +145,8 @@ def main():
 """))
     write_scene(scenes, "Grass_Flowers", 1.4, -0.2, types=("Flowers", "Dry"))
     write_scene(scenes, "Grass_Close", 1.4, -0.3)
+    for high, pitch in ((20, -0.6), (50, -0.7), (150, -0.8)):
+        write_scene(scenes, f"Grass_High{high}", high, pitch)
     write_scene(scenes, "Grass_Low", 0.7, -0.08)
     # Grass_Low moved a centimetre: the far field's difference between the two is its shimmer.
     write_scene(scenes, "Grass_Low_Shift", 0.7, -0.08, x=4.01)
@@ -153,6 +155,7 @@ def main():
     write_scene(scenes, "Grass_Calm", 1.4, -0.3, wind=0.0)
     # Higher up, for the far levels.
     write_scene(scenes, "Grass_Far", 7.0, -0.25)
+    write_scene(scenes, "Grass_Far_Shift", 7.0, -0.25, x=4.005)
     write_scene(scenes, "Grass_Tracks", 4.0, -0.55, x=1.0, extra=tracks)
     write_scene(scenes, "Grass_Roll", 4.0, -0.55, x=1.0, extra=ball)
     print(f"Wrote {output / 'LuxGrass.luxproj'}")

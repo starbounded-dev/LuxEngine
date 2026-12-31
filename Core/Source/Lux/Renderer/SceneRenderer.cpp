@@ -11640,7 +11640,8 @@ namespace Lux {
 		if (!HasGrass())
 			return;
 		BeginProfiledGPU("GrassGeneratePass");
-		m_Grass->Generate(m_CommandBuffer, m_SubmittedRenderScene->GetGrassFields().front(), m_SceneData.CameraFrustum, m_SceneData.CameraPosition);
+		m_Grass->Generate(m_CommandBuffer, m_SubmittedRenderScene->GetGrassFields().front(), m_SceneData.CameraFrustum, m_SceneData.CameraPosition,
+			m_ViewportHeight, m_Options.ShowGrassTiles);
 		EndProfiledGPU();
 	}
 
