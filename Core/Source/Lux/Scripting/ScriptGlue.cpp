@@ -49,6 +49,7 @@
 #include "box2d/b2_body.h"
 
 #include <format>
+#include <future>
 #include <sstream>
 
 #if !defined(LUX_PLATFORM_WINDOWS)
@@ -883,21 +884,37 @@ namespace Lux {
 	// Puts the generated world of `seed` on the entity, as a terrain that lives in memory only, so a saved
 	// .lterrain is never overwritten. The last map is kept: a world and its model generate it once.
 	// The seed's world as the entity's terrain recipe shapes it.
-	static const WorldMap& GeneratedWorld(uint64_t entityID, uint32_t seed)
+	// Generation takes about ten seconds, so it can start on its own thread while the game goes on. The one
+	// being made and the last one finished are kept.
+	static std::shared_future<WorldMap> RequestWorld(uint64_t entityID, uint32_t seed)
 	{
 		static uint32_t s_Seed = 0;
 		static std::string s_Text;
-		static WorldMap s_Map;
+		static std::shared_future<WorldMap> s_Map;
 		const AssetHandle handle = GetEntity(entityID).GetComponent<TerrainComponent>().Recipe;
 		const Ref<TerrainRecipe> recipe = handle ? AssetManager::GetAsset<TerrainRecipe>(handle) : nullptr;
 		const std::string text = recipe ? recipe->ToYAML() : std::string();
-		if (s_Map.Heights.empty() || s_Seed != seed || s_Text != text)
+		if (!s_Map.valid() || s_Seed != seed || s_Text != text)
 		{
-			s_Map = GenerateWorldMap(seed, 1281, 10000.0f, 30, recipe ? recipe->Compile(seed) : nullptr);
+			// shortcut: a second request while one is running waits for the first; cancel it if that shows.
+			s_Map = std::async(std::launch::async, [seed, shape = recipe ? recipe->Compile(seed) : nullptr]()
+				{
+					return GenerateWorldMap(seed, 1281, 10000.0f, 30, shape);
+				}).share();
 			s_Seed = seed;
 			s_Text = text;
 		}
 		return s_Map;
+	}
+
+	static const WorldMap& GeneratedWorld(uint64_t entityID, uint32_t seed)
+	{
+		return RequestWorld(entityID, seed).get();
+	}
+
+	static Coral::Bool32 TerrainComponent_Prepare(uint64_t entityID, uint32_t seed)
+	{
+		return RequestWorld(entityID, seed).wait_for(std::chrono::seconds(0)) == std::future_status::ready;
 	}
 
 	static Coral::Bool32 TerrainComponent_GetLake(uint64_t entityID, uint32_t seed, uint32_t index, glm::vec3* centre, glm::vec2* size)
@@ -1862,6 +1879,7 @@ namespace Lux {
 		LUX_ADD_ENTITY_CALL(TransformComponent_GetWorld);
 
 		LUX_ADD_ENTITY_CALL(TerrainComponent_Generate);
+		LUX_ADD_ENTITY_CALL(TerrainComponent_Prepare);
 		LUX_ADD_ENTITY_CALL(TerrainComponent_GetHeight);
 		LUX_ADD_ENTITY_CALL(TerrainComponent_SetLayer);
 		LUX_ADD_ENTITY_CALL(TerrainComponent_GetLake);

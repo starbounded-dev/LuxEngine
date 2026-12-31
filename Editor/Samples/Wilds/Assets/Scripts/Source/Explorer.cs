@@ -32,7 +32,8 @@ namespace Wilds
 		bool m_Menu;
 		string m_Typed = "";
 		int m_Previewed = -1;
-		int m_Creating; // frames left before the world is made, so the message is on screen first
+		bool m_Creating; // the world is being made in the background
+		float m_Waited;
 		bool m_Built;
 		SaveGame m_Save;
 		readonly List<float> m_Tracks = new(); // x, z, yaw, tyre
@@ -66,28 +67,38 @@ namespace Wilds
 			m_Menu = true;
 			m_Typed = Seed.ToString();
 			m_Previewed = -1;
-			m_Creating = 3; // show this seed's map straight away
+			m_Creating = true; // show this seed's map straight away
+			m_Waited = 0.0f;
 		}
 
 		// The create-world screen: type a seed, look at its map, then walk into it. The same number is the
 		// same world on any computer, so friends can share it.
 		void UpdateMenu(float ts)
 		{
-			for (int digit = 0; digit <= 9; digit++)
+			if (!m_Creating)
 			{
-				if (Input.IsKeyPressed((KeyCode)((int)KeyCode.D0 + digit)) && m_Typed.Length < 6)
-					m_Typed += digit;
+				for (int digit = 0; digit <= 9; digit++)
+				{
+					if (Input.IsKeyPressed((KeyCode)((int)KeyCode.D0 + digit)) && m_Typed.Length < 6)
+						m_Typed += digit;
+				}
+				if (Input.IsKeyPressed(KeyCode.Backspace) && m_Typed.Length > 0)
+					m_Typed = m_Typed[..^1];
+				if (Input.IsKeyPressed(KeyCode.R))
+					m_Typed = Random.Range(0, 1000000).ToString();
 			}
-			if (Input.IsKeyPressed(KeyCode.Backspace) && m_Typed.Length > 0)
-				m_Typed = m_Typed[..^1];
-			if (Input.IsKeyPressed(KeyCode.R))
-				m_Typed = Random.Range(0, 1000000).ToString();
 
 			int typed = int.TryParse(m_Typed, out int value) ? value : 0;
-			if (Input.IsKeyPressed(KeyCode.Enter) && m_Creating == 0)
-				m_Creating = 3;
-			if (m_Creating > 0 && --m_Creating == 0)
+			if (Input.IsKeyPressed(KeyCode.Enter) && !m_Creating)
 			{
+				m_Creating = true;
+				m_Waited = 0.0f;
+			}
+			if (m_Creating)
+				m_Waited += ts;
+			if (m_Creating && m_Ground.Prepare((uint)typed))
+			{
+				m_Creating = false;
 				if (typed != m_Previewed)
 				{
 					Seed = typed;
@@ -102,8 +113,8 @@ namespace Wilds
 				}
 			}
 
-			Say(m_Creating > 0 ? "Creating the world" : $"New world   Seed {m_Typed}_",
-				typed == m_Previewed ? "Enter: explore this world   0-9: another seed   R: random" : "Enter: show the map   0-9: type a seed   R: random");
+			Say(m_Creating ? $"Creating the world   {(int)m_Waited} s" : $"New world   Seed {m_Typed}_",
+				m_Creating ? "A new world takes about ten seconds" : typed == m_Previewed ? "Enter: explore this world   0-9: another seed   R: random" : "Enter: show the map   0-9: type a seed   R: random");
 			m_MapYaw += ts * 0.15f;
 			m_Marker.Translation = m_Model.Entity.Translation + new Vector3(0.0f, -1000.0f, 0.0f);
 			OrbitModel();

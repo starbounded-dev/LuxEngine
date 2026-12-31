@@ -57,7 +57,7 @@ namespace Lux
 	{
 		/// <summary>
 		/// Replaces this terrain with the world of <paramref name="seed"/>. The same seed gives the same world.
-		/// Takes several seconds. A terrain saved in the project is left as it is.
+		/// Takes several seconds unless <see cref="Prepare"/> said the world is ready. A terrain saved in the project is left as it is.
 		/// </summary>
 		/// <param name="seed">Which world.</param>
 		/// <param name="resolution">Height samples along one side, 64 n + 1, at most 2049.</param>
@@ -66,6 +66,12 @@ namespace Lux
 		/// <param name="terrace">Rounds heights to steps this tall, in metres; 0 leaves them smooth.</param>
 		public void Generate(uint seed, uint resolution = 2049, float size = 10000.0f, float heightScale = 1.0f, float terrace = 0.0f)
 			=> InternalCalls.TerrainComponent_Generate(Entity.ID, seed, resolution, size, heightScale, terrace);
+
+		/// <summary>
+		/// Starts making the seed's world in the background and says whether it is ready. Call it every frame
+		/// until it is, then <see cref="Generate"/>, so the game does not freeze meanwhile.
+		/// </summary>
+		public bool Prepare(uint seed) => InternalCalls.TerrainComponent_Prepare(Entity.ID, seed);
 
 		/// <summary>
 		/// Textures one of the four ground layers of a generated terrain: 0 grass, 1 rock, 2 lake, 3 snow. Paths are
