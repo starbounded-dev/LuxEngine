@@ -112,6 +112,8 @@ namespace Lux {
 
 		const std::array<TerrainLayer, LayerCount>& GetLayers() const { return m_Layers; }
 		void SetLayer(uint32_t index, const TerrainLayer& layer);
+		// Depth up close on layers that have a height (TerrainComponent::GroundDepth).
+		void SetGroundDepth(bool enabled) { m_LayersDirty |= enabled != m_GroundDepth; m_GroundDepth = enabled; }
 
 		// Trees, rocks and grass around `camera` (world), on a generated world. TerrainPlants.cpp.
 		void SyncPlants(RenderScene& renderScene, const glm::mat4& transform, const glm::vec3& camera, uint64_t owner, bool visible);
@@ -194,6 +196,8 @@ namespace Lux {
 		std::vector<uint16_t> m_Heights;
 		std::vector<uint32_t> m_Weights;
 		std::array<TerrainLayer, LayerCount> m_Layers;
+		std::array<AssetHandle, LayerCount> m_HeightAlbedo{}; // albedos loaded with a height in their alpha
+		bool m_GroundDepth = true;
 		bool m_Dirty = false;
 		uint64_t m_HeightRevision = 1;
 		uint64_t m_WeightRevision = 0;

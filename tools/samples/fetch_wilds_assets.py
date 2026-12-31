@@ -75,6 +75,8 @@ def surface(name, download_name, digest, normal, folder):
     with zipfile.ZipFile(path) as archive:
         for kind, suffix in (("Color", ""), ("NormalGL", "_n"))[: 2 if normal else 1]:
             (folder / f"{name}{suffix}.jpg").write_bytes(archive.read(f"{download_name}_{kind}.jpg"))
+        if name in ("ground", "cliff", "floor", "snow"):
+            (folder / f"{name}_h.jpg").write_bytes(archive.read(f"{download_name}_Displacement.jpg"))
     if name in GAINS:
         picture = Image.open(folder / f"{name}.jpg").convert("RGB")
         channels = [channel.point(lambda v, gain=gain: min(255, int(v * gain))) for channel, gain in zip(picture.split(), GAINS[name])]

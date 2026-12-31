@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include <stb_image.h>
 #include "Terrain.h"
 #include "FastNoise.h"
 
@@ -44,6 +45,47 @@ namespace Lux {
 			for (AssetHandle handle : owned)
 				RemoveMemoryAsset(handle);
 		});
+	}
+
+	namespace
+	{
+		// The colour picture with the height picture, stretched to the full range, as its alpha. 0 if either is missing.
+		AssetHandle LoadWithHeight(const std::filesystem::path& colourPath, const std::filesystem::path& heightPath)
+		{
+			int width = 0, height = 0, channels = 0, heightWidth = 0, heightHeight = 0;
+			if (!std::filesystem::exists(heightPath))
+				return 0;
+			stbi_uc* colour = stbi_load(colourPath.string().c_str(), &width, &height, &channels, 4);
+			stbi_uc* depth = stbi_load(heightPath.string().c_str(), &heightWidth, &heightHeight, &channels, 1);
+			AssetHandle handle = 0;
+			if (colour && depth && width == heightWidth && height == heightHeight)
+			{
+				const size_t count = (size_t)width * height;
+				const auto [low, high] = std::minmax_element(depth, depth + count);
+				const float scale = 255.0f / float(std::max(*high - *low, 1));
+				// Rows bottom first, as textures loaded from files are.
+				std::vector<uint8_t> pixels(count * 4);
+				for (int y = 0; y < height; y++)
+				{
+					const size_t from = (size_t)(height - 1 - y) * width;
+					std::memcpy(&pixels[(size_t)y * width * 4], colour + from * 4, (size_t)width * 4);
+					for (int x = 0; x < width; x++)
+						pixels[((size_t)y * width + x) * 4 + 3] = (uint8_t)((depth[from + x] - *low) * scale);
+				}
+				TextureSpecification spec;
+				spec.Format = ImageFormat::RGBA;
+				spec.Width = width;
+				spec.Height = height;
+				spec.DebugName = colourPath.filename().string();
+				Ref<Texture2D> texture = Texture2D::Create(spec, Buffer(pixels.data(), (uint64_t)pixels.size()));
+				texture->Handle = {};
+				AssetManager::AddMemoryOnlyAsset(texture);
+				handle = texture->Handle;
+			}
+			stbi_image_free(colour);
+			stbi_image_free(depth);
+			return handle;
+		}
 	}
 
 	void Terrain::ReleaseRenderData()
@@ -134,7 +176,14 @@ namespace Lux {
 					m_PlantAssets.push_back(texture->Handle);
 					return texture->Handle;
 				};
-				layer.Albedo = load(std::string(names[i]) + ".jpg");
+				// With a height picture (<name>_h.jpg) the albedo carries it in its alpha.
+				if (const AssetHandle deep = LoadWithHeight(folder / (std::string(names[i]) + ".jpg"), folder / (std::string(names[i]) + "_h.jpg")))
+				{
+					layer.Albedo = m_HeightAlbedo[i] = deep;
+					m_PlantAssets.push_back(deep);
+				}
+				else
+					layer.Albedo = load(std::string(names[i]) + ".jpg");
 				if (std::filesystem::exists(folder / (std::string(names[i]) + "_n.jpg")))
 					layer.Normal = load(std::string(names[i]) + "_n.jpg");
 				// The scan brings its own colour.
@@ -161,6 +210,7 @@ namespace Lux {
 			{
 				const TerrainLayer& layer = m_Layers[i];
 				surface.Albedo[i] = layer.Albedo;
+				surface.Relief[i] = m_GroundDepth && layer.Albedo && layer.Albedo == m_HeightAlbedo[i];
 				surface.Normal[i] = layer.Normal;
 				surface.Tint[i] = layer.Tint;
 				surface.Roughness[i] = std::clamp(layer.Roughness, 0.05f, 1.0f);

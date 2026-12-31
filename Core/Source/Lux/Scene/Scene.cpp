@@ -3834,6 +3834,7 @@ namespace Lux {
 				grassField = std::move(field);
 			}
 			terrain->SetFarGrass(farGrass);
+			terrain->SetGroundDepth(m_Registry.get<TerrainComponent>(e).GroundDepth);
 
 			const Entity entity{ e, const_cast<Scene*>(this) };
 			// Where the view is, so a new world builds around it first and plants stand near it.

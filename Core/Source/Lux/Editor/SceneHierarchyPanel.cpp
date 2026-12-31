@@ -1796,6 +1796,13 @@ namespace Lux {
 		}
 		ImGui::SetItemTooltip("Grass blades grow on the painted ground; each layer below picks its kind of grass.");
 
+		if (ImGui::Checkbox("Ground Depth", &component.GroundDepth))
+		{
+			ApplyToSelection<TerrainComponent>(m_Context, selectedEntities, [value = component.GroundDepth](TerrainComponent& target, Entity) { target.GroundDepth = value; });
+			EditorStack::Get().MarkEntitiesEdited(selectedEntities, "Ground Depth");
+		}
+		ImGui::SetItemTooltip("Stones and clods on a generated world's ground have depth within 25 m. Needs height pictures (World/<layer>_h.jpg).");
+
 		if (m_OpenTerrainToolCallback)
 		{
 			if (ImGui::Button("Sculpt##terrain_tool"))

@@ -3150,7 +3150,7 @@ Both are built nearest first under a per-frame time budget, and meshes left well
 surface shader projects rock from the sides on steep ground and adds noise colour variation. `TerrainComponent.Prepare` runs the generation on its own thread so a game does not freeze. Placement depends only on seed and position. Nothing generated is
 saved with a scene; games keep footprints and felled trees in a `SaveGame` and replay them. Physics adds cave
 passages and bridges to the height field (`GetSolidTriangles`). C# reaches it through `TerrainComponent.Generate`
-and the `TryGet*` queries.
+and the `TryGet*` queries. Near the camera the terrain shader does parallax occlusion on layers whose albedo alpha holds a height (`<layer>_h.jpg`, `TerrainComponent::GroundDepth`, flagged by roughness + 2 in the GPU material).
 
 ---
 

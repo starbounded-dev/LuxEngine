@@ -1107,6 +1107,7 @@ namespace Lux {
 					AssetReference::WriteValue(out, recipe);
 				}
 				out << Yaml::Key << "BladeGrass" << Yaml::Value << entity.GetComponent<TerrainComponent>().BladeGrass;
+				out << Yaml::Key << "GroundDepth" << Yaml::Value << entity.GetComponent<TerrainComponent>().GroundDepth;
 				for (size_t layer = 0; layer < 4; layer++)
 				{
 					out << Yaml::Key << ("GrassType" + std::to_string(layer + 1)) << Yaml::Value;
@@ -2215,6 +2216,7 @@ namespace Lux {
 					auto& component = deserializedEntity.AddComponent<TerrainComponent>();
 					component.Terrain = AssetReference::ReadValue(terrainNode["Terrain"]);
 					component.BladeGrass = terrainNode["BladeGrass"].as<bool>(false);
+					component.GroundDepth = terrainNode["GroundDepth"].as<bool>(true);
 					if (terrainNode["Recipe"])
 						component.Recipe = AssetReference::ReadValue(terrainNode["Recipe"]);
 					for (size_t layer = 0; layer < 4; layer++)

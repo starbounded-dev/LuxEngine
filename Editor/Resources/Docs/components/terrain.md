@@ -58,6 +58,10 @@ Far ground and far forest are drawn with coarser meshes, and ones left well behi
 
 A project can give generated worlds its own scanned pictures in `Assets/World`: ground, rock, forest floor, snow, road, bark, branches, leaves, grass and fern. Without them the plants and ground are painted by the engine. A runtime export carries the folder. For the **Wilds** sample, `python tools/samples/fetch_wilds_assets.py` downloads and prepares them (CC0, needs Pillow and numpy).
 
+## Ground Depth
+
+On a generated world, **Ground Depth** gives clods and hollows within 25 m real parallax and shading. It reads a height picture next to each scanned layer (`Assets/World/ground_h.jpg`, `cliff_h.jpg`, `floor_h.jpg`, `snow_h.jpg`); without one the layer stays flat. `tools/samples/fetch_wilds_assets.py` writes them. Turn it off in the Terrain component.
+
 ## Terrain recipes
 
 A recipe reshapes generated worlds with noise and math nodes, before erosion weathers the result. Create a **Terrain Recipe** in the Content Browser, double-click it to edit, and put it in the Terrain component's **Recipe** field. The editor and the game both use it.

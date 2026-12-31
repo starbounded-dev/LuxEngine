@@ -286,7 +286,7 @@ namespace Lux {
 				};
 				for (int i = 0; i < 4; i++)
 				{
-					data.GraphParameters[i] = glm::vec4(ToLinearColor(terrain->Tint[i]), terrain->Roughness[i]);
+					data.GraphParameters[i] = glm::vec4(ToLinearColor(terrain->Tint[i]), terrain->Roughness[i] + (terrain->Relief[i] ? 2.0f : 0.0f));
 					data.GraphParameters[4][i] = terrain->Tiling[i];
 					data.GraphParameters[5][i] = resolve(terrain->Albedo[i], TextureColorSpace::SRGB);
 					data.GraphParameters[6][i] = resolve(terrain->Normal[i], TextureColorSpace::Linear);
