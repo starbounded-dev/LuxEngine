@@ -1639,6 +1639,9 @@ namespace Lux {
 		void SelectedGeometryPass();
 		void GBufferPass();
 		bool HasGrass() const;
+		void DrawGrassShadows(uint32_t cascades);
+		bool GrassCastsShadows() const;
+		uint64_t m_GrassShadowKey = 0; // of the grass in the shadow map
 		void GrassGeneratePass();
 		void GrassPass();
 		void DeferredLightingPass();
@@ -2373,6 +2376,7 @@ namespace Lux {
 		static constexpr uint32_t k_RTContactShadow = 2u;
 		static constexpr uint32_t k_RTAmbientOcclusion = 4u;
 		static constexpr uint32_t k_RTGIReplacesAmbient = 8u;
+		static constexpr uint32_t k_GrassContactShadows = 16u; // in RendererData.RTShadows; DeferredLighting.glsl
 		Ref<ComputePass> m_RTShadowPass;
 		Ref<Image2D> m_RTShadowMask;
 		Ref<StorageImageClear> m_RTShadowMaskClear;

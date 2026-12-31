@@ -3135,11 +3135,15 @@ heights, RGBA8 layer weights and four layers. `TerrainComponent` holds its handl
 
 `Renderer/GrassRenderer` draws the first terrain that has Blade Grass on. `Scene` resolves each layer's
 `GrassType` asset (`Renderer/GrassType.h`, `Asset/GrassTypeSerializer`) into a `SceneGrassField` on the
-`RenderScene`; `GrassTypeData` is the GPU layout itself. Two graph passes: "Grass Generate" (compute, one
+`RenderScene`; `GrassTypeData` is the GPU layout itself. Two graph passes: "Grass Generate" (compute, ahead of the shadow maps, one
 indirect draw per tile: 8 m tiles near, 16 m from 20 m and 32 m from 40 m, each with the same
 blade lattice count) and "Grass" (into the loaded G-buffer images, with depth write, so the pass keeps its
-own framebuffer and must be resized with the G-buffer). Grass is not in the depth prepass, the HZB, shadow maps
-or ray tracing scenes. Bindings set 1, 400-404. See `docs/Editor/Grass.md`.
+own framebuffer and must be resized with the G-buffer). Grass is not in the depth prepass, the HZB
+or ray tracing scenes. Bindings set 1, 400-404.
+Shadows: `ShadowMapPass` draws the ground raised to grass height (`GrassShadow.glsl`) into cascades 0-1 wherever
+it has just rendered or restored them, so it is cached like static casters; `GrassRenderer::ShadowKey` changing
+(tile crossed, types, terrain heights or weights) invalidates those cascades. `DeferredLighting.glsl` adds a
+screen-space trace on grass and terrain, flagged by bit 16 of `RendererData.RTShadows`. See `docs/Editor/Grass.md`.
 
 **Wind** is one field for the engine: `Renderer/Wind.h` (CPU) and `Include/GLSL/Wind.glslh` (GPU) are the same
 noise and must change together. `Scene::UpdateWind` takes the first enabled `WindComponent`, drifts the gusts on

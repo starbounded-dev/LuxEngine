@@ -2280,6 +2280,7 @@ namespace Lux {
 					attachment.LoadOp = AttachmentLoadOp::Load;
 				grassSpec.DebugName = "Grass";
 				m_Grass = Ref<GrassRenderer>::Create(Framebuffer::Create(grassSpec), m_UBSCamera, m_UBSRendererData);
+				m_Grass->CreateShadowPasses({ m_ShadowMapDynamicPasses[0]->GetPipeline()->GetSpecification(), m_ShadowMapDynamicPasses[1]->GetPipeline()->GetSpecification() }, m_UBSShadow);
 			}
 
 			PipelineSpecification pipelineSpec;
@@ -4911,6 +4912,11 @@ namespace Lux {
 				{ { skinnedVertices, AccessKind::StorageWrite } });
 		}
 
+		const bool grassActive = m_Grass && (!executable || HasGrass());
+		if (grassActive)
+			addPass("Grass Generate", {}, {}, static_cast<RenderGraph::PassFlags>(static_cast<uint32_t>(RenderGraph::PassFlags::Compute)
+				| static_cast<uint32_t>(RenderGraph::PassFlags::UntrackedResources) | static_cast<uint32_t>(RenderGraph::PassFlags::NeverCull)), makeExecute(&SceneRenderer::GrassGeneratePass));
+
 		if (m_UseGPUCullGroups)
 		{
 			// The shadow cull writes the shadow passes' instances and indirect args.
@@ -5001,11 +5007,6 @@ namespace Lux {
 		if (particlesActive && m_ParticleSpotShadowPass
 			&& (!executable || (m_SpotShadowCount > 0 && HasMeshParticles())))
 			addPass("Particle Spot Shadows", spotShadowOutputs, spotShadowOutputs, RenderGraph::PassFlags::Graphics, makeExecute(&SceneRenderer::ParticleSpotShadowPass));
-
-		const bool grassActive = m_Grass && (!executable || HasGrass());
-		if (grassActive)
-			addPass("Grass Generate", preDepthOutputs, {}, static_cast<RenderGraph::PassFlags>(static_cast<uint32_t>(RenderGraph::PassFlags::Compute)
-				| static_cast<uint32_t>(RenderGraph::PassFlags::UntrackedResources) | static_cast<uint32_t>(RenderGraph::PassFlags::NeverCull)), makeExecute(&SceneRenderer::GrassGeneratePass));
 
 		// Scene color first so the image the G-buffer borrows for emission keeps its own name.
 		std::vector<RenderGraph::ResourceHandle> sceneColorOutputs = addFramebufferResources("SceneColor", m_SceneColorFramebuffer);
@@ -7081,6 +7082,8 @@ namespace Lux {
 				wind.Offset = glm::vec2(0.0f);
 				AdvanceWind(wind, wind.Time);
 			}
+			if (!renderScene->GetGrassFields().empty())
+				m_RendererDataUB.RTShadows |= k_GrassContactShadows;
 			m_RendererDataUB.Wind = { wind.Direction, wind.Speed, wind.Time };
 			m_RendererDataUB.WindGusts = { wind.Offset, 1.0f / wind.GustSize, wind.Gustiness };
 			Renderer::Submit([instance = Ref<SceneRenderer>(this), data = m_RendererDataUB]() mutable
@@ -9713,6 +9716,7 @@ namespace Lux {
 				Renderer::EndRenderPass(m_CommandBuffer);
 			}
 			m_DirectionalShadowMapCacheValid = true;
+			m_GrassShadowKey = 0;
 			m_StaticShadowValidCascades = ~0u;
 			m_StaticShadowCacheStaleCascades = 0;
 			m_ShadowMapStaticOnlyCascades = ~0u;
@@ -9724,6 +9728,14 @@ namespace Lux {
 		const bool particleCasters = ParticlesCastShadows();
 		if (particleCasters || std::exchange(m_ParticleShadowsDrawn, false))
 			m_DirectionalShadowMapNeedsRender = true;
+
+		// Blade grass stands still in the map: the cascades it is in are rebuilt only when it changes.
+		const uint64_t grassKey = GrassCastsShadows() ? m_Grass->ShadowKey() : 0;
+		if (grassKey != std::exchange(m_GrassShadowKey, grassKey))
+		{
+			InvalidateStaticShadowCascades((1u << GrassRenderer::ShadowCascades) - 1u);
+			m_DirectionalShadowMapNeedsRender = true;
+		}
 
 		if (m_DirectionalShadowMapCacheValid && !m_DirectionalShadowMapNeedsRender)
 			return;
@@ -9865,6 +9877,7 @@ namespace Lux {
 			BeginProfiledGPU("ShadowDrawCombined");
 			renderClearedCascades(m_ShadowMapPasses, activeCascades);
 			EndProfiledGPU();
+			DrawGrassShadows(activeCascades);
 			InvalidateStaticShadowCascades(activeCascades);
 			EndProfiledGPU();
 			m_DirectionalShadowMapCacheValid = true;
@@ -9872,6 +9885,7 @@ namespace Lux {
 			return;
 		}
 
+		const uint32_t rewritten = invalidCascades | (activeCascades & ~m_ShadowMapStaticOnlyCascades);
 		if (hasDynamicCasters)
 		{
 			// Those layers of the map hold exactly the static depth: keep it, then draw over it.
@@ -9895,6 +9909,7 @@ namespace Lux {
 		}
 		m_StaticShadowValidCascades |= activeCascades;
 		m_ShadowMapStaticOnlyCascades |= activeCascades;
+		DrawGrassShadows(rewritten);
 
 		if (hasDynamicCasters)
 		{
@@ -11590,6 +11605,27 @@ namespace Lux {
 		m_SpotShadowMapHoldsStaticOnly = false;
 		EndProfiledGPU();
 		m_ParticleSpotShadowsDrawn = true;
+	}
+
+	bool SceneRenderer::GrassCastsShadows() const
+	{
+		// Ray-traced sun shadows do not read the shadow map; grass then has its screen-space shadows alone.
+		const auto& dirLight = m_SceneData.SceneLightEnvironment.DirectionalLights[0];
+		return m_Grass && HasGrass() && dirLight.Intensity > 0.0f && dirLight.CastShadows && !(m_RendererDataUB.RTShadows & 1u);
+	}
+
+	void SceneRenderer::DrawGrassShadows(uint32_t cascades)
+	{
+		cascades &= (1u << std::min(GrassRenderer::ShadowCascades, SanitizeActiveShadowCascadeCount(m_Options.ActiveShadowCascadeCount))) - 1u;
+		if (!m_GrassShadowKey || !cascades)
+			return;
+		BeginProfiledGPU("GrassShadows");
+		for (uint32_t cascade = 0; cascade < GrassRenderer::ShadowCascades; cascade++)
+		{
+			if (cascades & (1u << cascade))
+				m_Grass->DrawShadows(m_CommandBuffer, cascade);
+		}
+		EndProfiledGPU();
 	}
 
 	bool SceneRenderer::HasGrass() const

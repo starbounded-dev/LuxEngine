@@ -105,6 +105,7 @@ namespace Lux {
 		void SetDirty(bool dirty) { m_Dirty = dirty; }
 		// Bumped when a height changes (collision and picking caches).
 		uint64_t GetHeightRevision() const { return m_HeightRevision; }
+		uint64_t GetWeightRevision() const { return m_WeightRevision; }
 
 		void Serialize(StreamWriter& stream) const;
 		// False, leaving the terrain unchanged, when the data is not a terrain this build can read.
@@ -137,6 +138,7 @@ namespace Lux {
 		std::array<TerrainLayer, LayerCount> m_Layers;
 		bool m_Dirty = false;
 		uint64_t m_HeightRevision = 1;
+		uint64_t m_WeightRevision = 0;
 
 		std::vector<AssetHandle> m_ChunkMeshes;       // static mesh per chunk, memory only
 		std::vector<AssetHandle> m_ChunkMeshSources;

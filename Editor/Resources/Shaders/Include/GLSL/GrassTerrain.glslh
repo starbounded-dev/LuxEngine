@@ -1,0 +1,25 @@
+// The terrain under blade grass: its heights, for the shaders that stand things on it. Include GrassCommon.glslh
+// and declare r_PointSampler first.
+#ifndef LUX_GRASS_TERRAIN_GLSLH
+#define LUX_GRASS_TERRAIN_GLSLH
+
+layout(set = 1, binding = 403) uniform texture2D u_GrassHeights; // local metres, one texel a terrain sample
+layout(set = 1, binding = 404) uniform texture2D u_GrassMask;    // the terrain's paint weights, one a layer
+
+// On the rendered and collided triangles: each quad splits along its (0,0)-(1,1) diagonal (Terrain::GetHeight).
+float TerrainHeight(vec2 grid)
+{
+	ivec2 cell = min(ivec2(grid), ivec2(int(u_Grass.Terrain.z) - 2));
+	vec2 f = grid - vec2(cell);
+	float h00 = texelFetch(sampler2D(u_GrassHeights, r_PointSampler), cell, 0).r;
+	float h11 = texelFetch(sampler2D(u_GrassHeights, r_PointSampler), cell + 1, 0).r;
+	if (f.y >= f.x)
+	{
+		float h01 = texelFetch(sampler2D(u_GrassHeights, r_PointSampler), cell + ivec2(0, 1), 0).r;
+		return h00 + (h11 - h01) * f.x + (h01 - h00) * f.y;
+	}
+	float h10 = texelFetch(sampler2D(u_GrassHeights, r_PointSampler), cell + ivec2(1, 0), 0).r;
+	return h00 + (h10 - h00) * f.x + (h11 - h10) * f.y;
+}
+
+#endif

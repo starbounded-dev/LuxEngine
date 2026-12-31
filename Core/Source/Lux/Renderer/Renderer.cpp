@@ -599,6 +599,7 @@ namespace Lux {
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/ParticleSimulate.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/GrassGenerate.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/Grass.glsl");
+		Renderer::GetShaderLibrary()->Load("Resources/Shaders/GrassShadow.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/ParticleMesh.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/ParticleRTInstances.glsl");
 		Renderer::GetShaderLibrary()->Load("Resources/Shaders/ParticleShadow.glsl");

@@ -53,9 +53,21 @@ A text file; there is no editor for it yet. Lengths in metres, angles in radians
 
 One difference from the talk: the compute pass counts blades straight into the draw arguments, with no second pass.
 
+## Shadows
+
+The sun's shadow map never holds the blades. As in the talk, it holds the ground raised to the grass's height,
+drawn with half its pixels missing, so it shades by about half: the ground and the foot of the grass darken and the
+tips stay lit. A short screen-space trace towards the sun (0.5 m, out to 25 m from the camera) adds the fine detail
+on grass and terrain. Both need the sun's **Cast Shadows**.
+
+The raised ground does not sway, so it is kept with the shadows of objects that do not move: it costs nothing while
+the view is still, and is drawn again only when a shadow cascade is. It reaches the first two cascades, within about
+24 m of the camera. With ray-traced sun shadows the shadow map is not read, and grass has the screen-space trace
+alone.
+
 ## Not there yet
 
-Painted colour, vein and gloss textures (they are computed from the grass type), a grass type editor, occlusion culling, shadows, pushing and tracks, flowers,
+Painted colour, vein and gloss textures (they are computed from the grass type), a grass type editor, occlusion culling, pushing and tracks, flowers,
 painting tools and C#. Only the first terrain with Blade Grass on is drawn. Screen-space ambient occlusion and
 reflections use a depth pyramid without the blades.
 

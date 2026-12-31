@@ -8,6 +8,7 @@
 #include <Buffers.glslh>
 #include <Samplers.glslh>
 #include <GrassCommon.glslh>
+#include <GrassTerrain.glslh>
 #include <Wind.glslh>
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -22,9 +23,6 @@ layout(std430, set = 1, binding = 402) buffer GrassArguments
 {
 	uint Data[];
 } b_Arguments;
-
-layout(set = 1, binding = 403) uniform texture2D u_GrassHeights; // local metres, one texel a terrain sample
-layout(set = 1, binding = 404) uniform texture2D u_GrassMask;    // the terrain's paint weights, one a layer
 
 layout(push_constant) uniform Tile
 {
@@ -43,22 +41,6 @@ vec3 Random(uvec3 v)
 	v.y += v.z * v.x;
 	v.z += v.x * v.y;
 	return vec3(v >> 8u) / 16777216.0;
-}
-
-// On the rendered and collided triangles: each quad splits along its (0,0)-(1,1) diagonal (Terrain::GetHeight).
-float TerrainHeight(vec2 grid)
-{
-	ivec2 cell = min(ivec2(grid), ivec2(int(u_Grass.Terrain.z) - 2));
-	vec2 f = grid - vec2(cell);
-	float h00 = texelFetch(sampler2D(u_GrassHeights, r_PointSampler), cell, 0).r;
-	float h11 = texelFetch(sampler2D(u_GrassHeights, r_PointSampler), cell + 1, 0).r;
-	if (f.y >= f.x)
-	{
-		float h01 = texelFetch(sampler2D(u_GrassHeights, r_PointSampler), cell + ivec2(0, 1), 0).r;
-		return h00 + (h11 - h01) * f.x + (h01 - h00) * f.y;
-	}
-	float h10 = texelFetch(sampler2D(u_GrassHeights, r_PointSampler), cell + ivec2(1, 0), 0).r;
-	return h00 + (h10 - h00) * f.x + (h11 - h10) * f.y;
 }
 
 // The nearest of the jittered points around a position, one in each cell of a grid over the whole terrain.

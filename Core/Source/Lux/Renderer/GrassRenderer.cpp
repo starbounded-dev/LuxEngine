@@ -4,6 +4,7 @@
 #include "lpch.h"
 #include "GrassRenderer.h"
 
+#include "Lux/Core/Hash.h"
 #include "Lux/Renderer/Renderer.h"
 
 namespace Lux {
@@ -114,10 +115,17 @@ namespace Lux {
 			m_HeightRevision = terrain->GetHeightRevision();
 		}
 
-		Renderer::Submit([pass = m_GeneratePass, heights = m_Heights, weights]() mutable
+		Renderer::Submit([pass = m_GeneratePass, shadows = m_ShadowPasses, heights = m_Heights, weights]() mutable
 			{
 				pass->SetInput("u_GrassHeights", heights);
 				pass->SetInput("u_GrassMask", weights);
+				for (Ref<RenderPass> shadow : shadows)
+				{
+					if (!shadow)
+						continue;
+					shadow->SetInput("u_GrassHeights", heights);
+					shadow->SetInput("u_GrassMask", weights);
+				}
 			});
 		return true;
 	}
@@ -125,12 +133,29 @@ namespace Lux {
 	void GrassRenderer::Generate(const Ref<RenderCommandBuffer>& commandBuffer, const SceneGrassField& field, const Frustum& frustum, const glm::vec3& cameraPosition)
 	{
 		m_TileCount = 0;
+		m_ShadowKey = 0;
 		const Ref<Terrain>& terrain = field.Terrain;
 		if (!terrain || !UpdateTerrain(terrain))
 			return;
 
-		// The tiles within reach of the camera that the frustum sees, nearest first.
 		const glm::vec3 local = glm::vec3(glm::inverse(field.Transform) * glm::vec4(cameraPosition, 1.0f));
+		// Uploaded even when no tile is in view: the shadows are still drawn then.
+		GrassParams params;
+		params.Model = field.Transform;
+		params.Terrain = { terrain->GetSize(), terrain->GetSpacing(), (float)terrain->GetResolution(), 0.0f };
+		params.CameraRange = { cameraPosition, Distance };
+		params.BladeShape = { c_SecondLevel, c_ThirdLevel, TileSize, (float)BladesPerSide };
+		params.Types = field.Types;
+		Renderer::Submit([commandBuffer = commandBuffer, set = m_Params, params]() mutable { set->RT_Get()->RT_SetData(commandBuffer, &params, sizeof(params)); });
+
+		m_ShadowTile = glm::ivec2(glm::floor(glm::vec2(local.x, local.z) / TileSize + 0.5f)) - (int32_t)ShadowTiles / 2;
+		GrassParams cast = params;
+		cast.CameraRange = glm::vec4(0.0f); // the camera moving inside a tile changes nothing
+		m_ShadowKey = Hash::GenerateFNVHash(std::string_view((const char*)&cast, sizeof(cast)));
+		for (uint64_t part : { (uint64_t)(uint32_t)m_ShadowTile.x, (uint64_t)(uint32_t)m_ShadowTile.y, terrain->GetHeightRevision(), terrain->GetWeightRevision() })
+			m_ShadowKey = (m_ShadowKey ^ part) * 0x100000001b3ull;
+
+		// The tiles within reach of the camera that the frustum sees, nearest first.
 		const float scale = std::max(glm::length(glm::vec3(field.Transform[0])), 1e-4f);
 		const float reach = Distance / scale;
 		const float half = 0.5f * terrain->GetSize();
@@ -203,14 +228,6 @@ namespace Lux {
 		if (m_TileCount == 0)
 			return;
 
-		GrassParams params;
-		params.Model = field.Transform;
-		params.Terrain = { terrain->GetSize(), spacing, (float)terrain->GetResolution(), 0.0f };
-		params.CameraRange = { cameraPosition, Distance };
-		params.BladeShape = { c_SecondLevel, c_ThirdLevel, TileSize, (float)BladesPerSide };
-		params.Types = field.Types;
-		Renderer::Submit([commandBuffer = commandBuffer, set = m_Params, params]() mutable { set->RT_Get()->RT_SetData(commandBuffer, &params, sizeof(params)); });
-
 		std::array<DrawIndexedIndirectCommand, MaxTiles> arguments{};
 		for (uint32_t slot = 0; slot < m_TileCount; slot++)
 		{
@@ -237,6 +254,65 @@ namespace Lux {
 		pipeline->BufferMemoryBarrier(commandBuffer, m_Arguments, PipelineStage::ComputeShader, ResourceAccessFlags::ShaderWrite,
 			PipelineStage::DrawIndirect, ResourceAccessFlags::IndirectCommandRead);
 		Renderer::EndComputePass(commandBuffer, m_GeneratePass);
+	}
+
+	void GrassRenderer::CreateShadowPasses(const std::array<PipelineSpecification, ShadowCascades>& targets, const Ref<UniformBufferSet>& shadowData)
+	{
+		constexpr uint32_t quads = 32;
+		std::vector<uint32_t> indices;
+		indices.reserve(quads * quads * 6);
+		for (uint32_t z = 0; z < quads; z++)
+		{
+			for (uint32_t x = 0; x < quads; x++)
+			{
+				const uint32_t v = z * (quads + 1) + x;
+				indices.insert(indices.end(), { v, v + quads + 1, v + 1, v + 1, v + quads + 1, v + quads + 2 });
+			}
+		}
+		m_ShadowIndices = IndexBuffer::Create(Buffer(indices.data(), indices.size() * sizeof(uint32_t)));
+
+		for (uint32_t cascade = 0; cascade < ShadowCascades; cascade++)
+		{
+			PipelineSpecification spec = targets[cascade];
+			spec.DebugName = "GrassShadow";
+			spec.Shader = Renderer::GetShaderLibrary()->Get("GrassShadow");
+			spec.Layout = {};
+			spec.BackfaceCulling = false;
+			RenderPassSpecification passSpec;
+			passSpec.DebugName = "GrassShadowPass";
+			passSpec.Pipeline = Pipeline::Create(spec);
+			Ref<RenderPass> pass = RenderPass::Create(passSpec);
+			pass->SetInput("ShadowData", shadowData);
+			pass->SetInput("GrassParams", m_Params);
+			pass->SetInput("u_GrassHeights", Renderer::GetWhiteTexture());
+			pass->SetInput("u_GrassMask", Renderer::GetWhiteTexture());
+			pass->SetInput("r_PointSampler", Renderer::GetPointSampler());
+			pass->SetInput("r_LinearSampler", Renderer::GetClampSampler());
+			LUX_CORE_VERIFY(pass->Validate());
+			pass->Bake();
+			m_ShadowPasses[cascade] = pass;
+		}
+	}
+
+	void GrassRenderer::DrawShadows(const Ref<RenderCommandBuffer>& commandBuffer, uint32_t cascade)
+	{
+		if (!m_ShadowPasses[cascade] || !m_ShadowKey)
+			return;
+
+		const glm::ivec4 patch(m_ShadowTile, (int32_t)cascade, (int32_t)ShadowTiles);
+		Renderer::BeginRenderPass(commandBuffer, m_ShadowPasses[cascade], /*explicitClear=*/false);
+		Renderer::Submit([commandBuffer = commandBuffer, vertices = m_Vertices, indices = m_ShadowIndices, patch]() mutable
+			{
+				Renderer::IndexedDraw draw;
+				draw.Vertices = vertices.Raw();
+				draw.Indices = indices.Raw();
+				draw.IndexCount = indices->GetCount();
+				draw.InstanceCount = ShadowTiles * ShadowTiles;
+				draw.Constants = &patch;
+				draw.ConstantsSize = sizeof(patch);
+				Renderer::RT_DrawIndexed(*commandBuffer, draw);
+			});
+		Renderer::EndRenderPass(commandBuffer);
 	}
 
 	void GrassRenderer::Draw(const Ref<RenderCommandBuffer>& commandBuffer)

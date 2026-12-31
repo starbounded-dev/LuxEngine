@@ -25,6 +25,8 @@ namespace Lux {
 		static constexpr float TileSize = 8.0f;
 		static constexpr uint32_t BladesPerSide = 128; // 6.25 cm apart
 		static constexpr uint32_t BladesPerTile = BladesPerSide * BladesPerSide;
+		static constexpr uint32_t ShadowCascades = 2; // beyond them blades are too small to matter
+		static constexpr uint32_t ShadowTiles = 6;    // 8 m tiles a side, around the camera
 		static constexpr uint32_t MaxTiles = 64;
 		static constexpr float Distance = 72.0f;
 
@@ -33,11 +35,21 @@ namespace Lux {
 
 		// Main thread, in frame order: picks the tiles and writes the blades.
 		void Generate(const Ref<RenderCommandBuffer>& commandBuffer, const SceneGrassField& field, const Frustum& frustum, const glm::vec3& cameraPosition);
+		// The ground raised to the grass's height into the first cascades of the sun's shadow map, after Generate.
+		// `targets` are the pipelines of the dynamic shadow passes, one a cascade.
+		void CreateShadowPasses(const std::array<PipelineSpecification, ShadowCascades>& targets, const Ref<UniformBufferSet>& shadowData);
+		// One cascade, over the map as it stands. The raised ground does not sway, so it is cached with the static
+		// shadows: draw it again only where a cascade was rewritten, and rewrite them when ShadowKey changes.
+		void DrawShadows(const Ref<RenderCommandBuffer>& commandBuffer, uint32_t cascade);
+		// Zero while there is nothing to cast.
+		uint64_t ShadowKey() const { return m_ShadowKey; }
 		void Draw(const Ref<RenderCommandBuffer>& commandBuffer);
 		// After the G-buffer whose images the draw borrows.
 		void Resize(uint32_t width, uint32_t height) { m_DrawPass->GetTargetFramebuffer()->Resize(width, height); }
 
 	private:
+		std::array<Ref<RenderPass>, ShadowCascades> m_ShadowPasses;
+		Ref<IndexBuffer> m_ShadowIndices;
 		bool UpdateTerrain(const Ref<Terrain>& terrain);
 
 		Ref<ComputePass> m_GeneratePass;
@@ -50,6 +62,8 @@ namespace Lux {
 		const Terrain* m_Terrain = nullptr;
 		uint64_t m_HeightRevision = 0;
 		uint32_t m_TileCount = 0;
+		glm::ivec2 m_ShadowTile{ 0 }; // the first of the tiles that cast
+		uint64_t m_ShadowKey = 0;
 	};
 
 }
