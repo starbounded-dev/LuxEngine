@@ -56,7 +56,7 @@ if (ground.Prepare(4217))
 
 The biggest lakes and rivers are dug for water: add a `WaterComponent` where `TryGetLake` says, and a river one through the points of `TryGetRiverPoint`. `TryGetRoadPoint`, `TryGetCave` and `GetHeight` find places to stand. `AddTrack` and `CutTree` change the world; keep those in a `SaveGame` and apply them again after generating. The **Wilds** sample does all of this.
 
-Rivers wander through valleys with flood plains and gravel banks. Lakes have shallow edges and low shores where the hills allow it. Some have islands or swampy shores, rivers leave sandbars where they enter them, and in places a river runs through a gorge. Some ranges are sharp, some old and rounded, some flat-topped. Snow is blown off the faces the wind hits and drifts behind ridges.
+Rivers wander through valleys with flood plains and gravel banks. Lakes have shallow edges and low shores where the hills allow it. Some have islands or swampy shores, rivers leave sandbars where they enter them, and in places a river runs through a gorge. Some ranges are sharp, some old and rounded, some flat-topped. Snow is blown off the faces the wind hits and drifts behind ridges. A few rock towers stand near the roads, landslides leave broken rock under the steepest faces, and foot trails lead from the roads to the lakes.
 
 Past the edge of a generated world, hills and far mountains are drawn so the land does not stop; they are scenery, with nothing to walk on. Roads stay well inside the edge.
 

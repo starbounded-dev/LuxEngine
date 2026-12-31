@@ -1171,6 +1171,11 @@ namespace Lux {
 			asphaltTexture = MakeTexture(asphalt, "Asphalt", m_FeatureAssets);
 		for (size_t i = 0; i < m_Roads.size(); i++)
 		{
+			if (m_RoadWidths[i] < 3.0f)
+			{
+				ribbon(m_Roads[i], m_RoadWidths[i], 0.15f, { 0.36f, 0.28f, 0.18f }, 0);
+				continue;
+			}
 			const bool highway = m_RoadWidths[i] > 10.0f;
 			// Gravel shoulders under the asphalt's edges, so the road does not end in a knife line on the grass.
 			if (highway)

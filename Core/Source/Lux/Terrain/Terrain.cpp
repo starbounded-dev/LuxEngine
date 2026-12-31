@@ -452,6 +452,8 @@ namespace Lux {
 						? glm::vec4(0.0f, 1.0f, 0.0f, 0.0f) : glm::vec4(0.0f, 0.0f, 1.0f, 0.0f);
 				else if (realWater)
 				{
+					if (!map.Rubble.empty() && map.Rubble[std::min<size_t>(nearest, map.Rubble.size() - 1)])
+						weights = glm::vec4(0.15f, 0.85f, 0.0f, 0.0f);
 					const float half = 0.5f * m_Size;
 					const float forest = ForestDensity(map.Seed, x * GetSpacing() - half, z * GetSpacing() - half, height, up) * weights.x;
 					weights.x -= forest;

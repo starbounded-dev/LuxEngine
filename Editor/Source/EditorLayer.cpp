@@ -1296,7 +1296,7 @@ namespace Lux {
 				transform.Translation = road[i] + glm::vec3(-0.5f * map.Size, 6.0f, -0.5f * map.Size);
 				transform.SetRotationEuler({ -0.06f, std::atan2(-along.x, -along.z), 0.0f });
 			}
-			// LUX_GOLDEN_WORLD_VIEW picks another standing point for comparing pictures: forest, lake, cave, river, high, aerial, cliff, summit or edge.
+			// LUX_GOLDEN_WORLD_VIEW picks another standing point for comparing pictures: forest, lake, cave, river, high, aerial, cliff, summit, landmark or edge.
 			const std::string view = FileSystem::GetEnvironmentVariable("LUX_GOLDEN_WORLD_VIEW");
 			const Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(ground.GetComponent<TerrainComponent>().Terrain);
 			auto look = [&](glm::vec3 from, const glm::vec3& at)
@@ -1366,6 +1366,11 @@ namespace Lux {
 					terrain->GetHeight(0.0f, 0.5f * map.Size - 120.0f, height);
 					look({ 0.0f, height + 60.0f, 0.5f * map.Size - 120.0f }, { 600.0f, height, 0.5f * map.Size + 900.0f });
 				}
+			}
+			else if (view == "landmark" && !map.Landmarks.empty())
+			{
+				const glm::vec3 top = map.Landmarks.front() - corner;
+				look(top + glm::vec3(170.0f, -30.0f, 90.0f), top - glm::vec3(0.0f, 40.0f, 0.0f));
 			}
 			else if (view == "lake" && !map.Lakes.empty())
 			{

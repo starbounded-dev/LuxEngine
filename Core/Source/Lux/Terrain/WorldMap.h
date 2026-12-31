@@ -74,6 +74,10 @@ namespace Lux {
 
 		std::vector<WorldRoad> Roads;
 		std::vector<uint8_t> RoadAt;      // 1 on and right beside a road
+		static constexpr float TrailWidth = 2.0f; // roads this narrow are foot trails: they follow the ground
+
+		std::vector<uint8_t> Rubble;      // 1 where a landslide left broken rock
+		std::vector<glm::vec3> Landmarks; // rock towers seen from far off, metres from the map's corner, y their tops
 
 		std::vector<WorldCave> Caves;
 

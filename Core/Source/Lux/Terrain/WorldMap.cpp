@@ -633,6 +633,116 @@ namespace Lux {
 				}
 			}
 		}
+		// Where rock stood too steep for too long it came down, leaving a tongue of broken blocks below.
+		void LaySlides(WorldMap& map, float spacing)
+		{
+			const int n = (int)map.Resolution;
+			map.Rubble.assign(map.Heights.size(), 0);
+			const FastNoise blocks = Layer(map.Seed, 20, 24.0f, 3, FastNoise::Billow);
+			std::vector<std::pair<float, int>> faces;
+			for (int z = 8; z < n - 8; z += 6)
+			{
+				for (int x = 8; x < n - 8; x += 6)
+				{
+					const int i = z * n + x;
+					const glm::vec2 rise(map.Heights[i + 2] - map.Heights[i - 2], map.Heights[i + 2 * n] - map.Heights[i - 2 * n]);
+					const float slope = glm::length(rise) / (4.0f * spacing);
+					if (slope > 1.0f && map.Heights[i] > 450.0f && map.Heights[i] < 1900.0f)
+						faces.push_back({ slope, i });
+				}
+			}
+			std::sort(faces.rbegin(), faces.rend());
+			std::vector<glm::vec2> slid;
+			for (const auto& [slope, face] : faces)
+			{
+				glm::vec2 at(float(face % n), float(face / n));
+				if (slid.size() >= 14)
+					break;
+				if (std::any_of(slid.begin(), slid.end(), [&](const glm::vec2& other) { return glm::distance(other, at) * spacing < 700.0f; }))
+					continue;
+				slid.push_back(at);
+				// Down the fall line, widening, until the ground is nearly level.
+				float wide = 2.0f;
+				for (int step = 0; step < 60; step++, wide = std::min(wide + 0.2f, 9.0f))
+				{
+					const int x = int(at.x), z = int(at.y);
+					if (x < 12 || z < 12 || x >= n - 12 || z >= n - 12)
+						break;
+					const int i = z * n + x;
+					const glm::vec2 fall(map.Heights[i - 2] - map.Heights[i + 2], map.Heights[i - 2 * n] - map.Heights[i + 2 * n]);
+					const float steep = glm::length(fall) / (4.0f * spacing);
+					if (steep < 0.12f || map.Water[i] > map.Heights[i])
+						break;
+					at += glm::normalize(fall);
+					if (steep > 0.85f)
+						continue; // still the face it fell from
+					const int reach = int(wide);
+					for (int dz = -reach; dz <= reach; dz++)
+					{
+						for (int dx = -reach; dx <= reach; dx++)
+						{
+							const size_t j = (size_t)(z + dz) * n + x + dx;
+							if (dx * dx + dz * dz > wide * wide || map.Rubble[j] || map.Water[j] > map.Heights[j])
+								continue;
+							map.Rubble[j] = 1;
+							const float lift = 2.0f + 5.0f * std::max(blocks.GetNoise((x + dx) * spacing, (z + dz) * spacing) + 0.5f, 0.0f);
+							map.Heights[j] += lift * (1.0f - std::sqrt(float(dx * dx + dz * dz)) / (wide + 1.0f));
+							map.Water[j] = map.Heights[j];
+						}
+					}
+				}
+			}
+		}
+
+		// A few rock towers on open ground, seen from far off and from the roads.
+		void RaiseLandmarks(WorldMap& map, float spacing)
+		{
+			const int n = (int)map.Resolution;
+			map.Landmarks.clear();
+			uint32_t random = map.Seed * 2654435761u + 1u;
+			auto next = [&]() { random ^= random << 13, random ^= random >> 17, random ^= random << 5; return float(random >> 8) / 16777216.0f; };
+			for (int tries = 0; tries < 4000 && map.Landmarks.size() < 4 && !map.Roads.empty(); tries++)
+			{
+				const WorldRoad& road = map.Roads[std::min(size_t(next() * map.Roads.size()), map.Roads.size() - 1)];
+				const glm::vec3 beside = road.Points[std::min(size_t(next() * road.Points.size()), road.Points.size() - 1)];
+				const float turn = next() * 6.2831853f, off = 160.0f + 250.0f * next();
+				const glm::vec2 at(beside.x + std::cos(turn) * off, beside.z + std::sin(turn) * off);
+				const int x = int(at.x / spacing), z = int(at.y / spacing);
+				if (x < n / 10 || z < n / 10 || x >= n - n / 10 || z >= n - n / 10)
+					continue;
+				const size_t i = (size_t)z * n + x;
+				bool free = map.Heights[i] < 900.0f && std::abs(map.Heights[i + 8] - map.Heights[i - 8]) < 12.0f && std::abs(map.Heights[i + 8 * n] - map.Heights[i - 8 * n]) < 12.0f;
+				for (int dz = -8; dz <= 8 && free; dz++)
+					for (int dx = -8; dx <= 8 && free; dx++)
+						free = !map.RoadAt[i + (ptrdiff_t)dz * n + dx] && map.Water[i + (ptrdiff_t)dz * n + dx] <= map.Heights[i + (ptrdiff_t)dz * n + dx];
+				for (const glm::vec3& other : map.Landmarks)
+					free &= glm::distance(glm::vec2(other.x, other.z), at) > 2000.0f;
+				if (!free)
+					continue;
+				const float tall = 55.0f + 45.0f * next(), foot = map.Heights[i];
+				float top = foot;
+				// A tower and two smaller ones against it, each on a skirt of fallen stone.
+				for (int tower = 0; tower < 3; tower++)
+				{
+					const glm::vec2 centre = at + (tower ? glm::vec2(std::cos(turn + tower * 2.3f), std::sin(turn + tower * 2.3f)) * 26.0f : glm::vec2(0.0f));
+					const float height = tall * (tower ? 0.35f + 0.3f * next() : 1.0f), radius = tower ? 12.0f : 18.0f;
+					for (int dz = -8; dz <= 8; dz++)
+					{
+						for (int dx = -8; dx <= 8; dx++)
+						{
+							const size_t j = i + (ptrdiff_t)dz * n + dx;
+							const float distance = glm::distance(glm::vec2(x + dx, z + dz) * spacing, centre);
+							const float shaft = 1.0f - SmoothStep(radius * 0.7f, radius * 1.15f, distance);
+							const float skirt = 0.16f * (1.0f - SmoothStep(radius, radius * 3.0f, distance));
+							map.Heights[j] = std::max(map.Heights[j], foot + height * std::max(shaft, skirt));
+							map.Water[j] = map.Heights[j];
+							top = std::max(top, map.Heights[j]);
+						}
+					}
+				}
+				map.Landmarks.push_back({ at.x, top, at.y });
+			}
+		}
 	}
 
 	WorldMap GenerateWorldMap(uint32_t seed, uint32_t resolution, float size, uint32_t erosionSteps,
@@ -909,7 +1019,9 @@ namespace Lux {
 		FindLakes(map, spacing);
 		BuildRivers(map, receiver, spacing);
 		ShapeShores(map, spacing);
+		LaySlides(map, spacing);
 		BuildWorldRoads(map);
+		RaiseLandmarks(map, spacing);
 		BuildWorldCaves(map);
 		return map;
 	}
@@ -978,6 +1090,13 @@ namespace Lux {
 			const float kind = Layer(tuning.MountainSeed ? tuning.MountainSeed : map.Seed, 15, 4200.0f, 1, FastNoise::FBM).GetNoise(at.x, at.y);
 			text += kind > 0.13f ? "\nPart of an old range, worn round." : kind < -0.13f ? "\nPart of a flat-topped range: a hard cap protects the rock under it."
 				: "\nPart of a sharp young range.";
+		}
+		if (!map.Rubble.empty() && map.Rubble[s])
+			text += "\nA landslide: the face above gave way and left its broken blocks here.";
+		for (const glm::vec3& tower : map.Landmarks)
+		{
+			if (glm::distance(glm::vec2(tower.x, tower.z), at) < 45.0f)
+				text += "\nA rock tower: a hard core left standing when the ground around it wore away.";
 		}
 		if (height > 2000.0f)
 			text += "\nHigh enough to hold snow, more of it on the side away from the wind.";

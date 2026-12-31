@@ -263,6 +263,8 @@ int main(int argc, char** argv)
 		float grade = 0.0f, kink = 0.0f;
 		for (const Lux::WorldRoad& road : map.Roads)
 		{
+			if (road.Width <= Lux::WorldMap::TrailWidth)
+				continue;
 			float last = 0.0f, slope = 0.0f;
 			size_t from = 0;
 			bool first = true;
@@ -279,6 +281,7 @@ int main(int argc, char** argv)
 			}
 		}
 		std::printf("seed %s: roads steepest %.0f %%, sharpest change %.1f %% per 20 m\n", argv[arg], grade * 100.0f, kink * 100.0f);
+		std::printf("seed %s: %zu trails, %zu rock towers\n", argv[arg], (size_t)std::count_if(map.Roads.begin(), map.Roads.end(), [](const Lux::WorldRoad& r) { return r.Width <= Lux::WorldMap::TrailWidth; }), map.Landmarks.size());
 		ok &= grade <= 0.15f && kink <= 0.12f;
 		Draw(map, std::string(argv[1]) + "/world-" + argv[arg] + ".png");
 		DrawView(map, std::string(argv[1]) + "/view-" + argv[arg] + ".png");

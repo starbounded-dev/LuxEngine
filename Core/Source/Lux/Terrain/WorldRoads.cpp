@@ -320,6 +320,58 @@ namespace Lux {
 		}
 		for (const WorldRoad& road : map.Roads)
 			Carve(map, road);
+
+		// Foot trails from the nearest road to the biggest lakes' shores: worn earth that follows the ground.
+		const float spacing = map.Size / float(map.Resolution - 1);
+		const size_t roads = map.Roads.size();
+		for (size_t lake = 0; lake < std::min<size_t>(map.Lakes.size(), 5); lake++)
+		{
+			const WorldLake& water = map.Lakes[lake];
+			const glm::vec2 middle(0.5f * (water.MinX + water.MaxX), 0.5f * (water.MinZ + water.MaxZ));
+			glm::vec2 from(0.0f);
+			float closest = 1.0e9f;
+			for (size_t r = 0; r < roads; r++)
+			{
+				for (const glm::vec3& p : map.Roads[r].Points)
+				{
+					if (const float length = glm::distance(glm::vec2(p.x, p.z), middle); length < closest)
+						closest = length, from = { p.x, p.z };
+				}
+			}
+			auto cell = [&](const glm::vec2& p) { return std::clamp(int(p.y / grid.Spacing), 1, grid.Side - 2) * grid.Side + std::clamp(int(p.x / grid.Spacing), 1, grid.Side - 2); };
+			if (closest > 3000.0f)
+				continue;
+			WorldRoad trail;
+			trail.Width = WorldMap::TrailWidth;
+			for (const int step : Route(grid, cell(from), cell(middle), used))
+			{
+				const glm::vec2 p = glm::vec2(step % grid.Side, step / grid.Side) * grid.Spacing;
+				if (grid.Wet(step))
+					break;
+				const size_t i = (size_t)(p.y / spacing + 0.5f) * map.Resolution + (size_t)(p.x / spacing + 0.5f);
+				// The trail starts where it leaves the road, not on top of it.
+				if (!std::isnan(laid[i]))
+				{
+					trail.Points.clear();
+					continue;
+				}
+				if (!trail.Points.empty())
+				{
+					const glm::vec3 last = trail.Points.back();
+					for (int k = 1; k < 8; k++)
+					{
+						const glm::vec2 at = glm::mix(glm::vec2(last.x, last.z), p, float(k) / 8.0f);
+						const size_t j = (size_t)(at.y / spacing + 0.5f) * map.Resolution + (size_t)(at.x / spacing + 0.5f);
+						trail.Points.push_back({ at.x, map.Heights[j], at.y });
+					}
+				}
+				trail.Points.push_back({ p.x, map.Heights[i], p.y });
+				used[step] = 1;
+				map.RoadAt[i] = 1;
+			}
+			if (trail.Points.size() > 16)
+				map.Roads.push_back(std::move(trail));
+		}
 	}
 
 }
