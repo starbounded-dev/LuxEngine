@@ -216,6 +216,21 @@ namespace Lux {
 						along = direction * length;
 						across = (level * std::cos(roll) + glm::cross(level, direction) * std::sin(roll)) * (length * P.LeafScaleX * 0.5f);
 					}
+					if (P.HangingStrands)
+					{
+						// Straight down whatever the twig does, the second card at right angles to the first. Far
+						// levels widen the strands rather than lengthen them, or the curtains would grow.
+						glm::vec3 radial(at.x - CrownCentre.x, at.y - CrownCentre.y, 0.0f);
+						radial = glm::dot(radial, radial) > 1.0e-6f ? glm::normalize(radial) : glm::vec3(1.0f, 0.0f, 0.0f);
+						const float vary = float(Hash((uint32_t)Mesh.LeafCount, 91u) >> 8) / 16777216.0f;
+						// Each limb hangs its own length, so the curtains part instead of ending in one hem.
+						const float limb = float(Hash((uint32_t)Mesh.StemCount[1], 93u) >> 8) / 16777216.0f;
+						const float hang = std::min(P.LeafScale * 3.2f * (0.3f + 1.1f * limb + 0.5f * vary), std::max(at.z - 1.3f, 0.3f)); // clear of the ground, so the trunk shows
+						const float half = P.LeafScale * P.LeafScaleX * 0.8f * std::min(1.0f / std::sqrt(Settings.Quality), 2.5f);
+						foot = at;
+						along = glm::normalize(glm::vec3(0.0f, 0.0f, -1.0f) + radial * (0.05f + 0.35f * vary)) * hang;
+						across = (plane % 2 ? radial : glm::vec3(-radial.y, radial.x, 0.0f)) * half;
+					}
 					const glm::vec3 corners[4] = { foot - across, foot + across, foot + along + across, foot + along - across };
 					const glm::vec2 uvs[4] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
 					// Both faces share their corners: the back is the same triangles wound the other way.
@@ -443,7 +458,7 @@ namespace Lux {
 		{
 			TreeParameters p;
 			p.Shape = 3; p.BaseSize = 0.05f; p.Scale = 15; p.ScaleV = 5; p.Levels = 3; p.Ratio = 0.03f; p.RatioPower = 2;
-			p.Lobes = 9; p.LobeDepth = 0.03f; p.Flare = 0.75f; p.BaseSplits = 2; p.Leaves = 80; p.LeafScale = 0.5f; p.LeafScaleX = 0.7f; p.LeafAtlas = 2;
+			p.Lobes = 9; p.LobeDepth = 0.03f; p.Flare = 0.75f; p.BaseSplits = 2; p.Leaves = 10; p.LeafScale = 0.5f; p.LeafScaleX = 0.7f; p.LeafAtlas = 2; p.HangingStrands = 1;
 			p.AttractionUp = -3; p.PruneRatio = 1; p.PruneWidth = 0.4f; p.PruneWidthPeak = 0.6f; p.PrunePowerLow = 0.001f; p.PrunePowerHigh = 0.5f;
 			p.Level = { { { 0, 0, 0, 0, 0, 0.8f, 0, 1, 0.1f, 3, 0, 8, 0, 20, 120 },
 				{ 20, 10, -120, 30, 25, 0.5f, 0.1f, 1, 0.2f, 30, 10, 16, 40, 80, 90 },

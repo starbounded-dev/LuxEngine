@@ -43,6 +43,7 @@ namespace Lux {
 		float LeafBend = 0.3f;   // how far leaves turn to the light, 0 to 1
 		int32_t FlatSprays = 0;  // 1: cards lie level and droop, as a conifer's sprays
 		float LeafStart = 0.0f;       // share of a leafy stem left bare, so crowns keep open insides
+		int32_t HangingStrands = 0;   // 1: each card is a long strand hanging straight down, as a weeping willow's
 		int32_t LeafAtlas = 1;        // the leaf picture holds LeafAtlas x LeafAtlas different sprigs
 		float AttractionUp = 0.0f;
 		float PruneRatio = 0.0f;

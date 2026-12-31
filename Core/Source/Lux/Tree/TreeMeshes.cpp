@@ -221,7 +221,7 @@ namespace Lux {
 		constexpr Foliage Foliages[(size_t)TreeSpecies::Count] = {
 			{ { 0.29f, 0.45f, 0.15f }, { 0.48f, 0.60f, 0.21f }, 0.15f, 0.95f, 10, 1.1f }, // aspen: small, round, yellow green
 			{ { 0.16f, 0.31f, 0.08f }, { 0.34f, 0.44f, 0.12f }, 0.20f, 0.55f, 9, 1.0f },  // tupelo: oval, deep glossy green
-			{ { 0.40f, 0.50f, 0.24f }, { 0.60f, 0.66f, 0.30f }, 0.24f, 0.17f, 14, 0.45f }, // willow: long, narrow, pale
+			{ { 0.30f, 0.39f, 0.23f }, { 0.47f, 0.54f, 0.31f }, 0.11f, 0.45f, 24, 0.75f }, // willow: long, narrow, grey green
 			{ { 0.17f, 0.24f, 0.08f }, { 0.32f, 0.37f, 0.13f }, 0.17f, 0.6f, 9, 1.0f },  // live oak: small, dark olive
 			{ { 0.11f, 0.23f, 0.15f }, { 0.22f, 0.37f, 0.20f }, 0.42f, 0.5f, 3, 0.8f } };  // spruce: blue green sprays of needles
 
@@ -276,9 +276,18 @@ namespace Lux {
 						}
 					}
 				};
-				// A willow's twigs hang side by side; the others fork.
-				const float fork = willow ? 0.14f : 0.3f;
-				const glm::vec2 twigs[3][2] = { { { 0.5f, 0.0f }, { 0.5f, 0.8f } }, { { 0.5f, 0.18f }, { 0.5f - fork, 0.7f } }, { { 0.5f, 0.36f }, { 0.5f + fork, 0.76f } } };
+				// A willow's strands hang side by side from the card's top edge (row 0), of different
+				// lengths, with sky between them; the other species' twigs fork.
+				glm::vec2 twigs[3][2] = { { { 0.5f, 0.0f }, { 0.5f, 0.8f } }, { { 0.5f, 0.18f }, { 0.2f, 0.7f } }, { { 0.5f, 0.36f }, { 0.8f, 0.76f } } };
+				if (willow)
+				{
+					for (int t = 0; t < 3; t++)
+					{
+						const float x = 0.2f + 0.3f * t + 0.1f * (Noise(59u, cell * 3 + t, 0) - 0.5f);
+						twigs[t][0] = { x, 0.0f };
+						twigs[t][1] = { x + 0.08f * (Noise(61u, cell * 3 + t, 0) - 0.5f), 0.62f + 0.3f * Noise(67u, cell * 3 + t, 0) };
+					}
+				}
 				for (int t = 0; t < 3; t++)
 				{
 					put(twigs[t][0], twigs[t][1], 0.01f, [](float, float, uint32_t& pixel) { pixel = Pack({ 0.18f, 0.14f, 0.08f }); });
