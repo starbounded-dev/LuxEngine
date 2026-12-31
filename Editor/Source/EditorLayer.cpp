@@ -1296,7 +1296,7 @@ namespace Lux {
 				transform.Translation = road[i] + glm::vec3(-0.5f * map.Size, 6.0f, -0.5f * map.Size);
 				transform.SetRotationEuler({ -0.06f, std::atan2(-along.x, -along.z), 0.0f });
 			}
-			// LUX_GOLDEN_WORLD_VIEW picks another standing point for comparing pictures: forest, lake, cave, river, high, aerial, summit or edge.
+			// LUX_GOLDEN_WORLD_VIEW picks another standing point for comparing pictures: forest, lake, cave, river, high, aerial, cliff, summit or edge.
 			const std::string view = FileSystem::GetEnvironmentVariable("LUX_GOLDEN_WORLD_VIEW");
 			const Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(ground.GetComponent<TerrainComponent>().Terrain);
 			auto look = [&](glm::vec3 from, const glm::vec3& at)
@@ -1325,6 +1325,29 @@ namespace Lux {
 				// From over the water, so no bank or tree is in the way on a bend.
 				const glm::vec3 from = glm::mix(river[i - 1], river[i], 0.5f) - corner;
 				look(from + glm::vec3(0.0f, 4.0f, 0.0f), river[i + 1] - corner);
+			}
+			else if (view == "cliff")
+			{
+				// The steepest face well inside the map, from 90 m out in front of it.
+				const float spacing = map.Size / float(map.Resolution - 1);
+				const size_t n = map.Resolution, margin = n / 6;
+				float best = 0.0f;
+				glm::vec3 face(0.0f), out(0.0f, 0.0f, 1.0f);
+				for (size_t z = margin; z < n - margin; z += 3)
+				{
+					for (size_t x = margin; x < n - margin; x += 3)
+					{
+						const size_t i = z * n + x;
+						const glm::vec2 fall(map.Heights[i - 4] - map.Heights[i + 4], map.Heights[i - 4 * n] - map.Heights[i + 4 * n]);
+						if (map.Heights[i] > 600.0f && map.Heights[i] < 1700.0f && glm::length(fall) > best)
+						{
+							best = glm::length(fall);
+							face = glm::vec3(x * spacing, map.Heights[i], z * spacing) - corner;
+							out = glm::normalize(glm::vec3(fall.x, 0.0f, fall.y));
+						}
+					}
+				}
+				look(face + out * 90.0f, face);
 			}
 			else if (view == "summit" || view == "edge")
 			{
