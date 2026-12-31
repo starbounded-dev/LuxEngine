@@ -5,6 +5,8 @@
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <GLFW/deps/stb_image_write.h>
+#define STB_IMAGE_IMPLEMENTATION
+#include <stb_image.h>
 
 #include <algorithm>
 #include <chrono>
@@ -241,6 +243,20 @@ int main(int argc, char** argv)
 		std::printf("wish %d: seed %u, %s on the full map\n", wish, seed, full ? "true" : "NOT true");
 		ok &= full;
 	}
+	// Ground made of measured ranges repeats exactly, and another seed is another world.
+	Lux::WorldTuning real;
+	real.RealLand = true;
+	const auto start = std::chrono::steady_clock::now();
+	const std::vector<float> first = Lux::QuiltRealLand(4217);
+	std::printf("real ground: %.1f s\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+	if (first.empty())
+		std::printf("no source files: run fetch_real_terrain.py\n");
+	else
+	{
+		ok &= first == Lux::QuiltRealLand(4217) && first != Lux::QuiltRealLand(11);
+		for (const float h : first)
+			ok &= std::isfinite(h) && h > -100.0f && h < 6000.0f;
+	}
 	// A coast has a sea, and it is the biggest water.
 	Lux::WorldTuning coast;
 	coast.Sea = true;
@@ -256,7 +272,16 @@ int main(int argc, char** argv)
 	for (int arg = 2; arg < argc; arg++)
 	{
 		const auto start = std::chrono::steady_clock::now();
-		const Lux::WorldMap map = Lux::GenerateWorldMap((uint32_t)std::strtoul(argv[arg], nullptr, 10));
+		Lux::WorldTuning shape;
+		shape.RealLand = std::getenv("LUX_REALLAND") != nullptr;
+		const Lux::WorldMap map = Lux::GenerateWorldMap((uint32_t)std::strtoul(argv[arg], nullptr, 10), 1281, 10000.0f, 30, {}, shape);
+		// The raw ground, for realism.py to measure.
+		if (FILE* file = std::fopen((std::string(argv[1]) + "/" + argv[arg] + ".r32").c_str(), "wb"))
+		{
+			std::fwrite(map.Heights.data(), sizeof(float), map.Heights.size(), file);
+			std::fclose(file);
+		}
+		std::printf("seed %s: %zu rivers, %zu lakes, %zu roads\n", argv[arg], map.Rivers.size(), map.Lakes.size(), map.Roads.size());
 		const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 		const auto [low, high] = std::minmax_element(map.Heights.begin(), map.Heights.end());
 		std::printf("seed %s: %.1f s, %.0f to %.0f m\n", argv[arg], seconds, *low, *high);

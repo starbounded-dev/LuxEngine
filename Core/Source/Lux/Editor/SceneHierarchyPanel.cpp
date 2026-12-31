@@ -1790,6 +1790,8 @@ namespace Lux {
 		keep("Keep low land", component.World.LandSeed, "Another seed changes everything but the hills and plains");
 		tuned |= ImGui::Checkbox("Sea", &component.World.Sea);
 		ImGui::SetItemTooltip("One side of the world is a coast with beaches");
+		tuned |= ImGui::Checkbox("Real mountains", &component.World.RealLand);
+		ImGui::SetItemTooltip("The ground is pieced together from measured mountain ranges. Age and the two keep options do not apply");
 		char heightMap[256] = {};
 		component.World.HeightMap.copy(heightMap, sizeof(heightMap) - 1);
 		if (ImGui::InputTextWithHint("Height map", "heights.png, under Assets", heightMap, sizeof(heightMap)))

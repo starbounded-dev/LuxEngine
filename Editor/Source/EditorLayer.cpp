@@ -1287,6 +1287,7 @@ namespace Lux {
 			if (!ground || !ground.HasComponent<TerrainComponent>() || !camera)
 				return false;
 			ground.GetComponent<TerrainComponent>().World.Sea = FileSystem::GetEnvironmentVariable("LUX_GOLDEN_WORLD_VIEW") == "sea";
+			ground.GetComponent<TerrainComponent>().World.RealLand = FileSystem::GetEnvironmentVariable("LUX_GOLDEN_REALLAND") == "1";
 			ground.GetComponent<TerrainComponent>().World.HeightMap = FileSystem::GetEnvironmentVariable("LUX_GOLDEN_HEIGHTMAP");
 			const WorldMap map = SceneHierarchyPanel::GenerateWorld(ground, seed);
 			if (!map.Roads.empty() && map.Roads.front().Points.size() > 8)

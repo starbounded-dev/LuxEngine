@@ -41,6 +41,7 @@ Under **Seed** you can also shape the world:
 - **Age**: young worlds have high sharp peaks and steep faces, old ones are worn down to gentle hills. Press **Generate World** to see the change.
 - **Keep mountains** / **Keep low land**: keep that part of the current world while another seed changes the rest.
 - **Sea**: one side of the world is a coast with beaches.
+- **Real mountains**: the ground is pieced together from measured US mountain ranges (USGS 3DEP, public domain), chosen and joined by the seed. **Age** and the two keep options do not apply. It needs the source files under `Resources/Terrain/Exemplars`, written by `python tests/worldgen/fetch_real_terrain.py`; without them the noise generator is used.
 - **Height map**: a 16-bit grey PNG under Assets gives the shape of the ground; **White is** sets how high white stands. Erosion, water and roads are still made on it.
 - **Find Seed**: looks for a seed with a lake under a mountain, a big lake, many lakes or a very high summit.
 - **Why is this here?**: tick it and click the ground to read what made that spot.

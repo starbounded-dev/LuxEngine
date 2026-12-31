@@ -129,3 +129,6 @@ tests/animation/assets/local/
 # Headless 2D checks (tests/2d)
 Editor/Checks2D.vcxproj*
 bin/2d-checks/
+
+# Measured ground the world generator builds from (tests/worldgen/fetch_real_terrain.py writes it)
+Editor/Resources/Terrain/Exemplars/

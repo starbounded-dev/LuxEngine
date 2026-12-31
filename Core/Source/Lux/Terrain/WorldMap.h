@@ -69,6 +69,7 @@ namespace Lux {
 		uint32_t MountainSeed = 0; // keeps the mountains of this seed while the rest follows the world's; 0: none
 		uint32_t LandSeed = 0;     // the same for the low land and its hills
 		bool Sea = false;          // one side of the world is a coast
+		bool RealLand = false;     // the ground is made of measured mountain ranges instead of noise (see WorldQuilt.cpp)
 		std::string HeightMap;     // a 16-bit grey picture, relative to the assets, that gives the ground's shape
 		float HeightMapTop = 3000.0f; // metres that its white stands for
 		bool operator==(const WorldTuning&) const = default;
@@ -110,6 +111,10 @@ namespace Lux {
 		static constexpr uint32_t MaxLakes = 24, MaxRivers = 3, MaxRiverPoints = 20;
 		static constexpr uint8_t RiverSample = 255;
 	};
+
+	// 1281 x 1281 heights in metres over 10 km, pieced together from real ground by the seed. Empty when the source
+	// files under Resources/Terrain/Exemplars are not there.
+	std::vector<float> QuiltRealLand(uint32_t seed);
 
 	// Lays roads between level places and shapes the ground under them. GenerateWorldMap calls it.
 	void BuildWorldRoads(WorldMap& map);

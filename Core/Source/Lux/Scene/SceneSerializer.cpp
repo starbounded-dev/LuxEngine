@@ -1127,6 +1127,7 @@ namespace Lux {
 					out << Yaml::Key << "WorldMountainSeed" << Yaml::Value << world.MountainSeed;
 					out << Yaml::Key << "WorldLandSeed" << Yaml::Value << world.LandSeed;
 					out << Yaml::Key << "WorldSea" << Yaml::Value << world.Sea;
+					out << Yaml::Key << "WorldRealLand" << Yaml::Value << world.RealLand;
 					out << Yaml::Key << "WorldHeightMap" << Yaml::Value << world.HeightMap;
 					out << Yaml::Key << "WorldHeightMapTop" << Yaml::Value << world.HeightMapTop;
 				}
@@ -2254,7 +2255,8 @@ namespace Lux {
 					component.World.MountainSeed = terrainNode["WorldMountainSeed"].as<uint32_t>(0);
 					component.World.LandSeed = terrainNode["WorldLandSeed"].as<uint32_t>(0);
 					component.World.Sea = terrainNode["WorldSea"].as<bool>(false);
-					component.World.HeightMap = terrainNode["WorldHeightMap"].as<std::string>(std::string());
+					component.World.RealLand = terrainNode["WorldRealLand"].as<bool>(false);
+				component.World.HeightMap = terrainNode["WorldHeightMap"].as<std::string>(std::string());
 					component.World.HeightMapTop = terrainNode["WorldHeightMapTop"].as<float>(3000.0f);
 					if (component.WorldSeed && !AssetManager::IsAssetHandleValid(component.Terrain))
 					{
