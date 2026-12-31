@@ -16,7 +16,7 @@ A C++20, Vulkan-only 3D game engine and editor for **Windows and Linux**. It sta
 | ✅ | **3D rendering** | PBR materials, sun and spot-light shadows, HDR sky, fog, bloom and other effects; supersampling, and upscaling with sharpening for slower PCs |
 | 🟡 | **Volumetric clouds** | Placeable clouds and sky-wide cloud layers, editable from the inspector and C#. The path tracer draws them too |
 | 🟡 | **Volumetric fog and weather** | Fog with sun shafts and lit by lamps, placed fog volumes, ground mist, rain fog, lightning, rainbows. See [Fog](docs/Editor/Fog.md) |
-| 🟡 | **Terrain and generated worlds** | Sculpted and painted terrain with collision; 10 km worlds from a seed with forests, lakes, roads and caves, shaped further by a node graph. Ground and forest meshes load nearest first; nothing is unloaded |
+| 🟡 | **Terrain and generated worlds** | Sculpted and painted terrain with collision; 10 km worlds from a seed with forests, lakes, roads and caves, shaped further by a node graph. Distant ground and forest are drawn coarser and load over a few seconds |
 | 🟡 | **Water** | Lakes, seas and rivers with waves, reflections, refraction, foam, caustics, an underwater view and floating bodies. See [Water](docs/Editor/Water.md) |
 | ✅ | **Reflection probes and decals** | Box probes baked in the editor, materials projected onto surfaces |
 | ✅ | **Lighting and ray tracing** | Global illumination, lightmaps, path tracer with optional DLSS Ray Reconstruction denoising and upscaling (NVIDIA). Ray tracing needs a GPU that supports it |

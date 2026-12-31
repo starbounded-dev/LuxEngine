@@ -156,6 +156,7 @@ namespace Lux {
 		glm::vec3 Tint[4] = {};  // sRGB
 		float Roughness[4] = {};
 		float Tiling[4] = {};    // texture repeats across the terrain
+		float Size = 1.0f;       // metres across
 	};
 
 	class MaterialAsset : public Asset

@@ -292,6 +292,7 @@ namespace Lux {
 					data.GraphParameters[6][i] = resolve(terrain->Normal[i], TextureColorSpace::Linear);
 				}
 				data.GraphParameters[7].x = resolve(terrain->Weights, TextureColorSpace::Linear);
+				data.GraphParameters[7].y = terrain->Size;
 			}
 
 			// A graph material: its function in the surface shaders, and its parameters' values.

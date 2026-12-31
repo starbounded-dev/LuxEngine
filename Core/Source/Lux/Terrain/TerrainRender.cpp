@@ -110,6 +110,7 @@ namespace Lux {
 		{
 			MaterialTerrainSurface surface;
 			surface.Weights = m_WeightTexture->Handle;
+			surface.Size = m_Size;
 			for (uint32_t i = 0; i < LayerCount; i++)
 			{
 				const TerrainLayer& layer = m_Layers[i];

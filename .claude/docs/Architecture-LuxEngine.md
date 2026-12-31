@@ -3109,9 +3109,12 @@ shape, optional `TerrainRecipe` (node graph asset, `.ltrecipe`, edited in the No
 `TerrainComponent::Recipe`), erosion, lakes, then roads and caves. `Terrain::ImportWorldMap` turns it into an ordinary
 terrain and keeps the roads, caves, lake rectangles and seed. From those it builds memory-only meshes (roads, cave
 rock, far-forest impostor tiles), which `Scene::SyncRenderSceneMirror` submits next to the chunks, and places
-near plants, far grass cards, footprints and tyre marks as instances around the view camera (`SyncPlants`).
-Chunks and far-forest tiles are built nearest first under a per-frame time budget (`UpdateRenderData`); nothing is
-unloaded. `TerrainComponent.Prepare` runs the generation on its own thread so a game does not freeze. Placement depends only on seed and position. Nothing generated is
+near plants, far grass cards, footprints and tyre marks as instances around the view camera (`SyncPlants`, placed
+on a `std::async` thread while moving; call `FinishPlanting` before changing what placement reads).
+`UpdateRenderData` draws the ground as a quadtree (64-quad meshes covering 1 to 8 chunks each way, with skirts)
+and the far forest as 250 m tiles near the camera and 1 km groups beyond, because draw calls were the CPU cost.
+Both are built nearest first under a per-frame time budget, and meshes left well behind are freed. The terrain
+surface shader projects rock from the sides on steep ground and adds noise colour variation. `TerrainComponent.Prepare` runs the generation on its own thread so a game does not freeze. Placement depends only on seed and position. Nothing generated is
 saved with a scene; games keep footprints and felled trees in a `SaveGame` and replay them. Physics adds cave
 passages and bridges to the height field (`GetSolidTriangles`). C# reaches it through `TerrainComponent.Generate`
 and the `TryGet*` queries.
