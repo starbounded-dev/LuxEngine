@@ -1337,14 +1337,14 @@ namespace Lux {
 				auto face = [&](uint32_t point)
 				{
 					uint32_t random = Hash(m_PlantSeed, 977u, point);
-					return outer[point] + glm::normalize(outer[point] - line[0]) * (3.0f + 3.0f * Next(random)) + into * (1.0f + 3.5f * Next(random));
+					return outer[point] + glm::normalize(outer[point] - line[0]) * (3.0f + 3.0f * Next(random)) + into * (3.0f + 5.0f * Next(random));
 				};
 				quad(inner[k], outer[k], outer[k + 1], inner[k + 1]);
 				quad(outer[k], face(k), face(k + 1), outer[k + 1]);
 				const size_t last = (rings - 1) * arch;
 				triangle(line.back(), inner[last + k], inner[last + k + 1]); // back wall
 			}
-			AddFeatureMesh(vertices, indices, rockTexture ? glm::vec3(0.75f) : glm::vec3(0.42f, 0.38f, 0.33f), rockTexture, false, rockNormal);
+			AddFeatureMesh(vertices, indices, rockTexture ? glm::vec3(0.64f, 0.7f, 0.68f) : glm::vec3(0.42f, 0.38f, 0.33f), rockTexture, false, rockNormal);
 		}
 	}
 
