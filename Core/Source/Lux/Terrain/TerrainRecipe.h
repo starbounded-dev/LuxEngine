@@ -80,4 +80,9 @@ namespace Lux {
 		bool FromYAML(const std::string& text);
 	};
 
+	// What reshapes a generated world before erosion: the height map of `tuning`, read from under `assets`, then
+	// the recipe (which may be null). Empty when there is neither.
+	std::function<float(float x, float z, float height)> CompileWorldShape(uint32_t seed, const TerrainRecipe* recipe, const struct WorldTuning& tuning,
+		const std::filesystem::path& assets);
+
 }

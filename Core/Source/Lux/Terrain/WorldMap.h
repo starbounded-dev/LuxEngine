@@ -56,7 +56,17 @@ namespace Lux {
 		float Age = 0.5f;          // 0: young, high sharp peaks and steep faces; 1: worn down to gentle hills
 		uint32_t MountainSeed = 0; // keeps the mountains of this seed while the rest follows the world's; 0: none
 		uint32_t LandSeed = 0;     // the same for the low land and its hills
+		bool Sea = false;          // one side of the world is a coast
+		std::string HeightMap;     // a 16-bit grey picture, relative to the assets, that gives the ground's shape
+		float HeightMapTop = 3000.0f; // metres that its white stands for
 		bool operator==(const WorldTuning&) const = default;
+	};
+
+	// Where a river drops over a step, in metres from the map's corner, y the water's surface.
+	struct WorldFall
+	{
+		glm::vec3 Top, Bottom;
+		float Width = 0.0f;
 	};
 
 	// The coarse map of a whole generated world. Row-major, Resolution samples per side.
@@ -77,6 +87,7 @@ namespace Lux {
 		static constexpr float TrailWidth = 2.0f; // roads this narrow are foot trails: they follow the ground
 
 		std::vector<uint8_t> Rubble;      // 1 where a landslide left broken rock
+		std::vector<WorldFall> Falls;
 		std::vector<glm::vec3> Landmarks; // rock towers seen from far off, metres from the map's corner, y their tops
 
 		std::vector<WorldCave> Caves;

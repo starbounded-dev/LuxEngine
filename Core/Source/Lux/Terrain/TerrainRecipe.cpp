@@ -5,6 +5,9 @@
 #include "TerrainRecipe.h"
 
 #include "Lux/Serialization/Yaml.h"
+#include "WorldMap.h"
+
+#include <stb_image.h>
 
 #include "FastNoise.h"
 
@@ -303,6 +306,35 @@ namespace Lux {
 			LUX_CORE_ERROR("Terrain recipe is not valid YAML: {}", e.what());
 			return false;
 		}
+	}
+
+	std::function<float(float, float, float)> CompileWorldShape(uint32_t seed, const TerrainRecipe* recipe, const WorldTuning& tuning,
+		const std::filesystem::path& assets)
+	{
+		auto nodes = recipe ? recipe->Compile(seed) : nullptr;
+		if (tuning.HeightMap.empty())
+			return nodes;
+		int width = 0, height = 0, channels = 0;
+		stbi_us* pixels = stbi_load_16((assets / tuning.HeightMap).string().c_str(), &width, &height, &channels, 1);
+		if (!pixels || width < 2 || height < 2)
+		{
+			stbi_image_free(pixels);
+			LUX_CORE_WARN_TAG("Terrain", "Cannot read the height map '{}'", tuning.HeightMap);
+			return nodes;
+		}
+		auto picture = std::make_shared<std::vector<uint16_t>>(pixels, pixels + (size_t)width * height);
+		stbi_image_free(pixels);
+		// The picture covers the whole 10 km world.
+		return [picture, width, height, top = tuning.HeightMapTop, nodes](float x, float z, float)
+		{
+			const float u = std::clamp((x / 10000.0f + 0.5f) * float(width - 1), 0.0f, float(width) - 1.001f);
+			const float v = std::clamp((z / 10000.0f + 0.5f) * float(height - 1), 0.0f, float(height) - 1.001f);
+			const size_t i = (size_t)v * width + (size_t)u;
+			const float a = u - std::floor(u), b = v - std::floor(v);
+			const float grey = glm::mix(glm::mix((float)(*picture)[i], (float)(*picture)[i + 1], a), glm::mix((float)(*picture)[i + width], (float)(*picture)[i + width + 1], a), b);
+			const float ground = grey / 65535.0f * top;
+			return nodes ? nodes(x, z, ground) : ground;
+		};
 	}
 
 }

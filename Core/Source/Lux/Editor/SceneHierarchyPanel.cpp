@@ -1686,7 +1686,7 @@ namespace Lux {
 	{
 		const AssetHandle handle = ground.GetComponent<TerrainComponent>().Recipe;
 		const Ref<TerrainRecipe> recipe = handle ? AssetManager::GetAsset<TerrainRecipe>(handle) : nullptr;
-		return recipe ? recipe->Compile(seed) : nullptr;
+		return CompileWorldShape(seed, recipe.Raw(), ground.GetComponent<TerrainComponent>().World, Project::GetActiveAssetDirectory());
 	}
 
 	static void ApplyWorld(Entity ground, const Ref<Terrain>& world, const WorldMap& map)
@@ -1775,6 +1775,19 @@ namespace Lux {
 		keep("Keep mountains", component.World.MountainSeed, "Another seed changes everything but the mountains");
 		ImGui::SameLine();
 		keep("Keep low land", component.World.LandSeed, "Another seed changes everything but the hills and plains");
+		tuned |= ImGui::Checkbox("Sea", &component.World.Sea);
+		ImGui::SetItemTooltip("One side of the world is a coast with beaches");
+		char heightMap[256] = {};
+		component.World.HeightMap.copy(heightMap, sizeof(heightMap) - 1);
+		if (ImGui::InputTextWithHint("Height map", "heights.png, under Assets", heightMap, sizeof(heightMap)))
+			component.World.HeightMap = heightMap;
+		ImGui::SetItemTooltip("A 16-bit grey PNG that gives the shape of the ground over the 10 km. Water, rock and roads are still made on it");
+		tuned |= ImGui::IsItemDeactivatedAfterEdit();
+		if (!component.World.HeightMap.empty())
+		{
+			ImGui::SliderFloat("White is", &component.World.HeightMapTop, 200.0f, 5000.0f, "%.0f m");
+			tuned |= ImGui::IsItemDeactivatedAfterEdit();
+		}
 		if (tuned)
 		{
 			ApplyToSelection<TerrainComponent>(m_Context, selectedEntities, [world = component.World](TerrainComponent& target, Entity) { target.World = world; });

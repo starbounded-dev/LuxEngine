@@ -1165,6 +1165,48 @@ namespace Lux {
 			AddFeatureMesh(vertices, indices, colour, texture, false);
 		};
 
+		// White water down each fall and boiling on a little past its foot: broken streaks, so the rock and the
+		// river show between them.
+		AssetHandle foam = 0;
+		if (!m_Falls.empty())
+		{
+			FoliageImage streaks{ 128, 256, {} };
+			for (uint32_t y = 0; y < streaks.Height; y++)
+			{
+				for (uint32_t x = 0; x < streaks.Width; x++)
+				{
+					const float strand = std::sin(x * 0.41f) + std::sin(x * 0.17f + 2.0f) + std::sin(x * 1.3f + std::sin(y * 0.09f + x) * 2.0f);
+					const float broken = std::sin(y * 0.11f + x * x * 0.37f) + std::sin(y * 0.29f + x * 5.1f) * 0.6f;
+					const float edge = std::abs(x / 63.5f - 1.0f);
+					const uint32_t white = 210u + ((x * 37u + y * 11u) & 31u);
+					const bool there = strand + broken + 1.1f > edge * edge * 3.0f;
+					streaks.Pixels.push_back((there ? 0xff000000u : 0u) | 0x00ff0000u | (white << 8) | white);
+				}
+			}
+			foam = MakeTexture(streaks, "Falling water", m_FeatureAssets);
+		}
+		for (size_t i = 0; i + 1 < m_Falls.size(); i += 2)
+		{
+			const glm::vec3 top(m_Falls[i]), foot(m_Falls[i + 1]);
+			const glm::vec3 way = glm::normalize(glm::vec3(foot.x - top.x, 0.0f, foot.z - top.z) + glm::vec3(1.0e-5f, 0.0f, 0.0f));
+			const glm::vec3 across = glm::normalize(glm::cross(way, glm::vec3(0.0f, 1.0f, 0.0f))) * (m_Falls[i].w * 0.46f);
+			const glm::vec3 spine[] = { top - way * 2.0f + glm::vec3(0.0f, 0.1f, 0.0f), top + glm::vec3(0.0f, 0.15f, 0.0f), foot + glm::vec3(0.0f, 0.35f, 0.0f), foot + way * 9.0f + glm::vec3(0.0f, 0.12f, 0.0f) };
+			std::vector<Vertex> vertices;
+			std::vector<Lux::Index> indices;
+			for (uint32_t k = 0; k < 4; k++)
+			{
+				for (const float side : { -1.0f, 0.0f, 1.0f })
+					vertices.push_back({ spine[k] + across * side * (k == 3 ? 0.6f : 1.0f), glm::normalize(glm::vec3(0.0f, 1.0f, 0.0f) + way), way, across, glm::vec2(0.5f + 0.5f * side, float(k) / 3.0f) });
+				for (uint32_t c = 0; k && c < 2; c++)
+				{
+					const uint32_t v = (uint32_t)vertices.size() - 6 + c;
+					indices.push_back({ v, v + 1, v + 4 });
+					indices.push_back({ v, v + 4, v + 3 });
+				}
+			}
+			AddFeatureMesh(vertices, indices, { 0.85f, 0.9f, 0.93f }, foam, true);
+		}
+
 		FoliageImage asphalt;
 		AssetHandle asphaltTexture = 0;
 		if (LoadPicture("asphalt.jpg", asphalt))

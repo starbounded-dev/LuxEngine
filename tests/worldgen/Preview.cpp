@@ -241,6 +241,16 @@ int main(int argc, char** argv)
 		std::printf("wish %d: seed %u, %s on the full map\n", wish, seed, full ? "true" : "NOT true");
 		ok &= full;
 	}
+	// A coast has a sea, and it is the biggest water.
+	Lux::WorldTuning coast;
+	coast.Sea = true;
+	for (const uint32_t seed : { 4217u, 11u, 1234u, 8u })
+	{
+		const Lux::WorldMap map = Lux::GenerateWorldMap(seed, 1281, 10000.0f, 30, {}, coast);
+		const float area = map.Lakes.empty() ? 0.0f : map.Lakes.front().Samples * std::pow(map.Size / float(map.Resolution - 1), 2.0f) / 1.0e6f;
+		std::printf("seed %u with a sea: %.1f square km of it, %zu falls\n", seed, area, map.Falls.size());
+		ok &= area > 4.0f;
+	}
 	std::printf("checks %s\n", ok ? "passed" : "FAILED");
 
 	for (int arg = 2; arg < argc; arg++)

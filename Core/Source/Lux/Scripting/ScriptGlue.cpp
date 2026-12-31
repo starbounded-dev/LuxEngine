@@ -899,7 +899,7 @@ namespace Lux {
 		if (!s_Map.valid() || s_Seed != seed || s_Text != text || s_Tuning != tuning)
 		{
 			// shortcut: a second request while one is running waits for the first; cancel it if that shows.
-			s_Map = std::async(std::launch::async, [seed, tuning, shape = recipe ? recipe->Compile(seed) : nullptr]()
+			s_Map = std::async(std::launch::async, [seed, tuning, shape = CompileWorldShape(seed, recipe.Raw(), tuning, Project::GetActiveAssetDirectory())]()
 				{
 					return GenerateWorldMap(seed, 1281, 10000.0f, 30, shape, tuning);
 				}).share();

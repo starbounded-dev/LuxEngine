@@ -40,6 +40,8 @@ A whole 10 km world from one number: mountains, lakes, rivers, forests, roads an
 Under **Seed** you can also shape the world:
 - **Age**: young worlds have high sharp peaks and steep faces, old ones are worn down to gentle hills. Press **Generate World** to see the change.
 - **Keep mountains** / **Keep low land**: keep that part of the current world while another seed changes the rest.
+- **Sea**: one side of the world is a coast with beaches.
+- **Height map**: a 16-bit grey PNG under Assets gives the shape of the ground; **White is** sets how high white stands. Erosion, water and roads are still made on it.
 - **Find Seed**: looks for a seed with a lake under a mountain, a big lake, many lakes or a very high summit.
 - **Why is this here?**: tick it and click the ground to read what made that spot.
 

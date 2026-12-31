@@ -323,7 +323,7 @@ namespace Lux {
 				std::reverse(path.begin(), path.end());
 
 				// A few evenly spaced points, smoothed over their neighbours in the path.
-				const uint32_t points = std::min<uint32_t>(WorldMap::MaxRiverPoints, (uint32_t)(length / 60.0f) + 2);
+				const uint32_t points = std::min<uint32_t>(WorldMap::MaxRiverPoints, (uint32_t)(length / 60.0f) + 2) - 2; // room for a waterfall's two
 				WorldRiver river;
 				for (uint32_t k = 0; k < points; k++)
 				{
@@ -356,6 +356,24 @@ namespace Lux {
 					for (glm::vec3& p : river.Points)
 						p.y = std::max(p.y, map.Water[end]);
 					river.Points.back() = { float(end % n) * spacing, map.Water[end], float(end / n) * spacing };
+				}
+				// Where the river falls fastest, the whole drop is gathered into one step: a waterfall.
+				size_t steepest = 0;
+				float drop = 0.0f;
+				for (size_t k = 1; k + 2 < river.Points.size(); k++)
+				{
+					if (river.Points[k].y - river.Points[k + 1].y > drop)
+						drop = river.Points[k].y - river.Points[k + 1].y, steepest = k;
+				}
+				if (drop > 4.0f)
+				{
+					const glm::vec3 a = river.Points[steepest], b = river.Points[steepest + 1];
+					glm::vec3 lip = glm::mix(a, b, 0.46f), foot = glm::mix(a, b, 0.54f);
+					lip.y = a.y, foot.y = b.y;
+					const float width = river.Widths[steepest];
+					river.Points.insert(river.Points.begin() + steepest + 1, { lip, foot });
+					river.Widths.insert(river.Widths.begin() + steepest + 1, { width, width });
+					map.Falls.push_back({ lip, foot, width });
 				}
 				map.Rivers.push_back(std::move(river));
 			}
@@ -743,6 +761,39 @@ namespace Lux {
 				map.Landmarks.push_back({ at.x, top, at.y });
 			}
 		}
+		// The sea along one side, its floor shelving away from a low shore. The map's rim is made the sea's level
+		// there, so that the flood fills up to it.
+		void LaySea(WorldMap& map, float spacing)
+		{
+			const int n = (int)map.Resolution, side = int(map.Seed % 4);
+			const FastNoise shore = Layer(map.Seed, 21, 1400.0f, 4, FastNoise::FBM);
+			auto cell = [&](int along, int in) { return size_t(side == 0 ? in * n + along : side == 1 ? (n - 1 - in) * n + along : side == 2 ? along * n + in : along * n + n - 1 - in); };
+			float level = 0.0f;
+			for (int along = 0; along < n; along++)
+				level += std::min(map.Heights[cell(along, int(900.0f / spacing))], 450.0f);
+			level = level / float(n) - 45.0f;
+			for (int in = 0; in < n; in++)
+			{
+				for (int along = 0; along < n; along++)
+				{
+					const size_t i = cell(along, in);
+					const float out = in * spacing + 650.0f * shore.GetNoise(along * spacing, 0.0f) + 250.0f * shore.GetNoise(in * spacing, along * spacing);
+					float& height = map.Heights[i];
+					// Higher ground takes longer to rise from the water, or every mountain ends in a wall at the sea.
+					height = glm::mix(level - 12.0f, height, SmoothStep(500.0f, 1500.0f + 1.8f * std::max(height - level, 0.0f), out));
+					if (std::abs(height - level) < 6.0f) // a beach
+						height = level + (height - level) * 0.35f;
+					if (in == 0 || ((along == 0 || along == n - 1) && out < 1000.0f))
+						height = level;
+				}
+			}
+			// The rest of the rim is at least that high, or the sea drains out over the lowest of it.
+			for (int along = 0; along < n; along++)
+			{
+				for (const size_t i : { size_t(along), size_t((n - 1) * n + along), size_t(along) * n, size_t(along) * n + n - 1 })
+					map.Heights[i] = std::max(map.Heights[i], level);
+			}
+		}
 	}
 
 	WorldMap GenerateWorldMap(uint32_t seed, uint32_t resolution, float size, uint32_t erosionSteps,
@@ -1005,6 +1056,8 @@ namespace Lux {
 					map.Heights[i] += (around - rough[i]) * (rough[i] < 1300.0f ? 0.8f : 0.3f);
 			}
 		}
+		if (tuning.Sea)
+			LaySea(map, spacing);
 		Flood(map, map.Water, receiver, order, seed);
 		Drain(map, receiver, order);
 		// The routing fill has small steps in it; lake surfaces must be level. `order` runs uphill, but
@@ -1076,6 +1129,11 @@ namespace Lux {
 			text += "\nA river bed: water from uphill cut its way here and runs on to a lake or the edge of the world.";
 		else if (map.LakeOf[s])
 			text += std::format("\nUnder Lake {}: a hollow the water could not drain out of, filled to {:.0f} m.", map.LakeOf[s], map.Water[s]);
+		for (const WorldFall& fall : map.Falls)
+		{
+			if (glm::distance(glm::vec2(fall.Top.x, fall.Top.z), at) < 30.0f)
+				text += std::format("\nA waterfall: the river drops {:.0f} m here, where it was steepest.", fall.Top.y - fall.Bottom.y);
+		}
 		if (map.RoadAt[s])
 			text += "\nOn a road: the route avoided climbs and water, and the ground was cut or filled to keep it gentle.";
 		const float drained = map.Drainage[s] * spacing * spacing / 1.0e6f;

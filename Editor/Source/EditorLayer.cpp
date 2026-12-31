@@ -1286,6 +1286,7 @@ namespace Lux {
 			Entity camera = m_ActiveScene->GetPrimaryCameraEntity();
 			if (!ground || !ground.HasComponent<TerrainComponent>() || !camera)
 				return false;
+			ground.GetComponent<TerrainComponent>().World.Sea = FileSystem::GetEnvironmentVariable("LUX_GOLDEN_WORLD_VIEW") == "sea";
 			const WorldMap map = SceneHierarchyPanel::GenerateWorld(ground, seed);
 			if (!map.Roads.empty() && map.Roads.front().Points.size() > 8)
 			{
@@ -1371,6 +1372,20 @@ namespace Lux {
 			{
 				const glm::vec3 top = map.Landmarks.front() - corner;
 				look(top + glm::vec3(170.0f, -30.0f, 90.0f), top - glm::vec3(0.0f, 40.0f, 0.0f));
+			}
+			else if (view == "sea" && !map.Lakes.empty())
+			{
+				// From over the water, looking back at the shore.
+				const WorldLake& sea = map.Lakes.front();
+				const glm::vec3 middle((sea.MinX + sea.MaxX) * 0.5f - corner.x, sea.Level, (sea.MinZ + sea.MaxZ) * 0.5f - corner.z);
+				const glm::vec3 inland = glm::normalize(glm::vec3(-middle.x, 0.0f, -middle.z));
+				look(middle - inland * 250.0f + glm::vec3(0.0f, 120.0f, 0.0f), middle + inland * 900.0f);
+			}
+			else if (view == "fall" && !map.Falls.empty())
+			{
+				const WorldFall& fall = map.Falls.front();
+				const glm::vec3 foot = fall.Bottom - corner, way = glm::normalize(glm::vec3(fall.Bottom.x - fall.Top.x, 0.0f, fall.Bottom.z - fall.Top.z));
+				look(foot + way * 26.0f + glm::vec3(0.0f, 6.0f, 0.0f), fall.Top - corner);
 			}
 			else if (view == "lake" && !map.Lakes.empty())
 			{

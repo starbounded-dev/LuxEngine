@@ -517,6 +517,13 @@ namespace Lux {
 			}
 		}
 
+		m_Falls.clear();
+		if (realWater)
+		{
+			const glm::vec3 shift(0.5f * m_Size, 0.0f, 0.5f * m_Size);
+			for (const WorldFall& fall : map.Falls)
+				m_Falls.insert(m_Falls.end(), { glm::vec4(fall.Top - shift, fall.Width), glm::vec4(fall.Bottom - shift, fall.Width) });
+		}
 		m_RoadAt = map.RoadAt;
 		m_RoadSide = map.Resolution;
 		m_Roads.clear();

@@ -137,6 +137,9 @@ namespace {
 		old.Age = 1.0f;
 		Check(world.Heights != GenerateWorldMap(7u, 257, 10000.0f, 4, {}, old).Heights, "age changes the world");
 		Check(!DescribeSpot(world, 0.0f, 0.0f).empty(), "a spot can be explained");
+		old = {};
+		old.HeightMap = "missing.png";
+		Check(!CompileWorldShape(7u, nullptr, old, "."), "a height map that cannot be read changes nothing");
 
 		TerrainRecipe recipe;
 		recipe.MakeDefault();

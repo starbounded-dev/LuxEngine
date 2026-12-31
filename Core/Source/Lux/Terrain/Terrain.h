@@ -228,6 +228,7 @@ namespace Lux {
 		uint32_t m_RoadSide = 0;
 		std::vector<std::vector<glm::vec3>> m_Roads; // local centre lines
 		std::vector<float> m_RoadWidths;
+		std::vector<glm::vec4> m_Falls; // two per waterfall: its top and foot, local, w the width
 		std::vector<std::vector<glm::vec3>> m_Caves; // local floor lines
 		std::vector<glm::vec4> m_CaveBounds;         // min x, min z, max x, max z of each
 		struct FarTile
