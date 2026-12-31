@@ -211,7 +211,8 @@ dies. `Application::Run` advances a heartbeat every iteration (it also re-instal
 still for `Watchdog::HangSeconds` (30) gets a quiet hang dump. A process that ends without
 `MarkCleanExit` gets a report: `CrashReports/<App>-<time>/` under the per-user folder with the dump,
 `report.txt` (exception code and module+offset, or the exit code; the engine log's last lines) and the
-session's logs, and one dialog offering to open it. Newest 10 kept. Fail-fast (`0xC0000409`) and stack
+session's logs, and one dialog offering to open it. The newest 10 per app are kept (the Linux watchdog still
+counts all apps together). Fail-fast (`0xC0000409`) and stack
 overflow exits leave a report without a dump. Skipped under a debugger and when `LUX_NO_WATCHDOG` is
 set (the golden runner sets it); `LUX_WATCHDOG_QUIET` suppresses the dialog. Aftermath still covers GPU
 crashes.
