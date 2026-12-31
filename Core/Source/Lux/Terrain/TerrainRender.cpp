@@ -307,6 +307,23 @@ namespace Lux {
 			}
 		}
 
+		// The ground at the border is finer than this first ring, so a skirt hangs from it to close the slivers between.
+		const uint32_t hem = (uint32_t)vertices.size();
+		for (int i = 0; i < around; i++)
+		{
+			Vertex low = vertices[i];
+			low.Position.y -= 12.0f;
+			vertices.push_back(low);
+		}
+		for (uint32_t i = 0; i < (uint32_t)around; i++)
+		{
+			const uint32_t next = (i + 1) % around;
+			indices.push_back({ i, hem + i, hem + next });
+			indices.push_back({ i, hem + next, next });
+			indices.push_back({ i, hem + next, hem + i });
+			indices.push_back({ i, next, hem + next });
+		}
+
 		auto source = Ref<MeshSource>::Create(vertices, indices, glm::mat4(1.0f), false);
 		source->GetMaterials().push_back(m_Material->Handle);
 		source->SetIgnoresGlobalDrawDistance();

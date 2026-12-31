@@ -373,7 +373,7 @@ namespace Lux {
 					const float x = float(i % n) * spacing, z = float(i / n) * spacing;
 					if (distance > half - 2.0f - 2.5f * std::sin(x / 8.0f + std::sin(z / 11.0f) * 2.0f) * std::sin(z / 17.0f))
 						map.Heights[i] = level + 0.15f;
-					map.Water[i] = level;
+					map.Water[i] = std::max(level, map.Heights[i]);
 					map.LakeOf[i] = WorldMap::RiverSample;
 				}
 				else if (!wet((uint32_t)i))
@@ -437,7 +437,10 @@ namespace Lux {
 				const float mountains = SmoothStep(-0.15f, 0.35f, range.GetNoise(px, pz));
 				const float peak = std::max(0.0f, ridge.GetNoise(px, pz) * 0.5f + 0.5f);
 				// The great peaks stay inside the world: one cut off by its edge looks like a sheer wall.
-				const float inland = SmoothStep(0.0f, 0.18f, std::min({ x, z, n - 1 - x, n - 1 - z }) / float(n - 1));
+				// The margin wavers by hundreds of metres, or ranges end in straight lines along the map's sides.
+				const float border = std::min({ x, z, n - 1 - x, n - 1 - z }) / float(n - 1);
+				const float waver = std::max(0.07f + 0.2f * hills.GetNoise(px * 0.45f + 7919.0f, pz * 0.45f), 0.0f);
+				const float inland = SmoothStep(0.0f, 0.18f, border - waver);
 				massif[(size_t)z * n + x] = mountains * peak * peak * peak * inland;
 				map.Heights[(size_t)z * n + x] = 300.0f + land.GetNoise(px, pz) * 260.0f + hills.GetNoise(px, pz) * (65.0f + 100.0f * mountains)
 					+ mountains * peak * peak * inland * 380.0f; // foothills, so peaks do not stand alone on a plain
@@ -472,6 +475,17 @@ namespace Lux {
 			}
 		};
 
+		// Ribs and gullies on the great mountains, for the erosion and the rock falls to work on.
+		const FastNoise crags = Layer(seed, 7, 650.0f, 4, FastNoise::RigidMulti);
+		for (uint32_t z = 0; z < n; z++)
+		{
+			for (uint32_t x = 0; x < n; x++)
+			{
+				const size_t i = (size_t)z * n + x;
+				map.Heights[i] += crags.GetNoise(x * spacing, z * spacing) * 170.0f * SmoothStep(900.0f, 2200.0f, map.Heights[i]);
+			}
+		}
+
 		// Stream-power erosion (Braun and Willett 2013, implicit): valleys cut where much water flows.
 		std::vector<uint32_t> receiver(map.Heights.size()), order;
 		for (uint32_t step = 0; step < erosionSteps; step++)
@@ -501,7 +515,8 @@ namespace Lux {
 				for (uint32_t x = 1; x + 1 < n; x++)
 				{
 					const size_t i = (size_t)z * n + x;
-					if (map.Drainage[i] < 40.0f)
+					// Soil, so not on the high peaks, which it would round into smooth cones.
+					if (map.Drainage[i] < 40.0f && map.Heights[i] < 1300.0f)
 						map.Heights[i] += ((map.Heights[i - 1] + map.Heights[i + 1] + map.Heights[i - n] + map.Heights[i + n]) * 0.25f - map.Heights[i]) * 0.3f;
 				}
 			}
@@ -561,7 +576,7 @@ namespace Lux {
 				const float around = (rough[i - 1] + rough[i + 1] + rough[i - n] + rough[i + n]
 					+ rough[i - n - 1] + rough[i - n + 1] + rough[i + n - 1] + rough[i + n + 1]) * 0.125f;
 				if (rough[i] > around)
-					map.Heights[i] += (around - rough[i]) * 0.8f;
+					map.Heights[i] += (around - rough[i]) * (rough[i] < 1300.0f ? 0.8f : 0.3f);
 			}
 		}
 		Flood(map, map.Water, receiver, order, seed);

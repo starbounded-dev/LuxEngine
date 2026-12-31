@@ -3142,7 +3142,8 @@ near plants, far grass cards, footprints and tyre marks as instances around the 
 on a `std::async` thread while moving; call `FinishPlanting` before changing what placement reads).
 Past the map's edge, `BuildSurrounds` draws 9 km of hills and far mountains from the edge's own heights,
 with the ground's material and no collision, plants or ray tracing. Roads are kept off a 700 m rim, and basins
-beyond the five drawn lakes are filled level.
+beyond the five drawn lakes are filled level. Lake beds get a shelf and low shores, rivers meander through a flood
+plain, a ramp is graded up to each cave mouth, and ground past the map takes grass and woods in the terrain shader.
 `UpdateRenderData` draws the ground as a quadtree (64-quad meshes covering 1 to 8 chunks each way, with skirts)
 and the far forest as 250 m tiles near the camera and 1 km groups beyond, because draw calls were the CPU cost.
 Both are built nearest first under a per-frame time budget, and meshes left well behind are freed. The terrain

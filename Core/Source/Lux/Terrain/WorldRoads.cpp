@@ -63,7 +63,8 @@ namespace Lux {
 						float cost = length * (1.0f + 90.0f * grade * grade + (grid.Wet(next) ? 25.0f : 0.0f));
 						// The low, level rim of the world would otherwise draw every long road round it.
 						const float inland = std::min({ x, z, side - 1 - x, side - 1 - z }) * grid.Spacing;
-						cost *= 1.0f + 12.0f * std::max(0.0f, 1.0f - inland / 700.0f);
+						const float rim = std::max(0.0f, 1.0f - inland / 800.0f);
+						cost *= 1.0f + 80.0f * rim * rim;
 						if (road[next])
 							cost *= 0.5f;
 						if (best[cell] + cost < best[next])

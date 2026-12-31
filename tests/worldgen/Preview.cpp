@@ -230,7 +230,7 @@ int main(int argc, char** argv)
 	// A lake is level: two wet neighbours share one surface height.
 	for (size_t i = 0; i + 1 < a.Heights.size(); i++)
 	{
-		if ((i + 1) % a.Resolution && a.Water[i] > a.Heights[i] && a.Water[i + 1] > a.Heights[i + 1])
+		if ((i + 1) % a.Resolution && a.Water[i] > a.Heights[i] && a.Water[i + 1] > a.Heights[i + 1] && a.LakeOf[i] != Lux::WorldMap::RiverSample && a.LakeOf[i + 1] != Lux::WorldMap::RiverSample) // a river runs downhill
 			ok &= a.Water[i] == a.Water[i + 1];
 	}
 	std::printf("checks %s\n", ok ? "passed" : "FAILED");

@@ -857,7 +857,11 @@ namespace Lux {
 				if (k % 3)
 					add(id, Bush, at, yaw, 0.7f + 1.2f * size, 0.0f);
 				else
-					add(id, Rock, at - glm::vec3(0.0f, 0.25f, 0.0f), yaw, 0.6f + 2.2f * size * size, 0.0f);
+					{
+					// Bedded in: the ground by a mouth is sloped, and a boulder set on top shows its underside.
+					const float scale = 0.6f + 2.2f * size * size;
+					add(id, Rock, at - glm::vec3(0.0f, 0.3f * scale + 0.2f, 0.0f), yaw, scale, 0.0f);
+				}
 			}
 		}
 		return plants;
@@ -1391,6 +1395,10 @@ namespace Lux {
 				part = &parts[i < 3 ? 1 : 2];
 				quad(centre[i] - edge(i) + lift, centre[i] + edge(i) + lift, centre[i + 1] + edge(i + 1) + lift, centre[i + 1] - edge(i + 1) + lift);
 			}
+			// The floor's front edge goes down into the ground, or a sliver of sky shows under it.
+			const glm::vec3 lip(0.0f, 0.05f, 0.0f), sunk(0.0f, -2.5f, 0.0f);
+			part = &parts[1];
+			quad(centre[0] - edge(0) + lip, centre[0] + edge(0) + lip, centre[0] + edge(0) + sunk, centre[0] - edge(0) + sunk);
 			rough = true;
 			for (uint32_t k = 0; k + 1 < arch; k++)
 			{

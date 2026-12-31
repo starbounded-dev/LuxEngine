@@ -459,19 +459,21 @@ namespace Lux {
 						}
 					}
 				}
-				// Bare rock over and in front of a cave: grass would grow through its mouth.
-				for (const WorldCave& cave : map.Caves)
-				{
-					for (size_t k = 0; k < cave.Points.size(); k += 2)
-					{
-						if (std::hypot(x * GetSpacing() - cave.Points[k].x, z * GetSpacing() - cave.Points[k].z) < WorldCave::HalfWidth + 3.0f)
-						{
-							weights = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
-							break;
-						}
-					}
-				}
 				m_Weights[Index(x, z)] = glm::packUnorm4x8(weights);
+			}
+		}
+		// Bare rock over and in front of a cave: grass would grow through its mouth.
+		for (const WorldCave& cave : map.Caves)
+		{
+			const float reach = WorldCave::HalfWidth + 3.0f, spacing = GetSpacing();
+			for (const glm::vec3& point : cave.Points)
+			{
+				const int32_t x0 = std::max((int32_t)((point.x - reach) / spacing), 0), x1 = std::min((int32_t)((point.x + reach) / spacing) + 1, (int32_t)m_Resolution - 1);
+				const int32_t z0 = std::max((int32_t)((point.z - reach) / spacing), 0), z1 = std::min((int32_t)((point.z + reach) / spacing) + 1, (int32_t)m_Resolution - 1);
+				for (int32_t z = z0; z <= z1; z++)
+					for (int32_t x = x0; x <= x1; x++)
+						if (std::hypot(x * spacing - point.x, z * spacing - point.z) < reach)
+							m_Weights[Index(x, z)] = glm::packUnorm4x8(glm::vec4(0.0f, 1.0f, 0.0f, 0.0f));
 			}
 		}
 		// Layer 2 is forest floor on the real world, so woods show from far away, and water on a model.

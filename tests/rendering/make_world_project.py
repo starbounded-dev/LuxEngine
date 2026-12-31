@@ -6,7 +6,8 @@
         --project bin/LuxWorldProject/LuxWorld.luxproj --scenes World --options GenerateWorld=4217
 
 --grass turns on blade grass with the Wilds sample's grass types, to judge the ground beside it.
-Views: road (default), forest, lake, river, cave, high (90 m up), aerial (500 m up).
+Views: road (default), forest, lake, river, cave, cavenear, high (90 m up), aerial (500 m up),
+summit (the highest peak) and edge (out past the border).
 The ground textures of tools/samples/fetch_wilds_assets.py are used when they have been fetched.
 """
 import re
