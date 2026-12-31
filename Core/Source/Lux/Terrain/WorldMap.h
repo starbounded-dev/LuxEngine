@@ -37,15 +37,16 @@ namespace Lux {
 	struct WorldRiver
 	{
 		std::vector<glm::vec3> Points;
-		static constexpr float Width = 18.0f;
+		std::vector<float> Widths;          // metres across at each point, never narrower downstream
+		static constexpr float Width = 18.0f; // the width of a river entity; its points scale it
 	};
 
 	// Is `at` within `beside` metres of the river piece from `a` to `b`, and less than `above` over its surface?
-	inline bool InRiverPiece(const glm::vec3& a, const glm::vec3& b, const glm::vec3& at, float beside, float above)
+	inline bool InRiverPiece(const glm::vec3& a, const glm::vec3& b, float half, const glm::vec3& at, float beside, float above)
 	{
 		const glm::vec2 from(a.x, a.z), along = glm::vec2(b.x, b.z) - from, p(at.x, at.z);
 		const float t = glm::clamp(glm::dot(p - from, along) / glm::max(glm::dot(along, along), 1.0e-4f), 0.0f, 1.0f);
-		return glm::length(p - from - along * t) < WorldRiver::Width * 0.5f + beside && at.y < glm::mix(a.y, b.y, t) + above;
+		return glm::length(p - from - along * t) < half + beside && at.y < glm::mix(a.y, b.y, t) + above;
 	}
 
 	// The coarse map of a whole generated world. Row-major, Resolution samples per side.
@@ -67,8 +68,9 @@ namespace Lux {
 		std::vector<WorldCave> Caves;
 
 		static constexpr uint32_t MaxCaves = 6;
-		// The renderer draws 8 water bodies of 64 straight pieces together: a lake is one, a river one per bend.
-		static constexpr uint32_t MaxLakes = 5, MaxRivers = 3, MaxRiverPoints = 20;
+		// The renderer draws 32 water bodies of 96 straight pieces together: a lake is one, a river one per bend.
+		static constexpr float MinLakeArea = 60000.0f; // square metres; smaller hollows are level, dry ground
+		static constexpr uint32_t MaxLakes = 24, MaxRivers = 3, MaxRiverPoints = 20;
 		static constexpr uint8_t RiverSample = 255;
 	};
 

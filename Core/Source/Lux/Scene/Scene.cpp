@@ -4054,12 +4054,15 @@ namespace Lux {
 				const float halfWidth = std::max(component.RiverWidth * 0.5f, 0.05f);
 				float distance = 0.0f;
 				std::optional<glm::vec3> previous;
+				float previousHalf = halfWidth;
 				for (const UUID child : entity.Children())
 				{
 					const Entity point = TryGetEntityWithUUID(child);
 					if (!point)
 						continue;
 					const glm::vec3 position = glm::vec3(GetWorldSpaceTransformMatrix(point)[3]);
+					// A point's X scale widens or narrows the river there.
+					const float half = std::max(halfWidth * point.GetComponent<TransformComponent>().Scale.x, 0.05f);
 					if (previous && water.Patches.size() < MaxWaterPatches)
 					{
 						const glm::vec3 delta = position - *previous;
@@ -4069,7 +4072,8 @@ namespace Lux {
 							GPUWaterPatch patch;
 							patch.Center = { (*previous + position) * 0.5f, index };
 							// The overlap closes the wedge a bend would leave open.
-							patch.Axis = { delta.x / length, delta.z / length, length * 0.5f + halfWidth * 0.3f, halfWidth };
+							const float wider = std::max(half, previousHalf); // the banks trim what is too wide
+							patch.Axis = { delta.x / length, delta.z / length, length * 0.5f + wider * 0.3f, wider };
 							float slope = delta.y / length;
 							// A river patch is told from a lake by a nonzero rise, so a level one rises imperceptibly.
 							if (slope == 0.0f)
@@ -4080,6 +4084,7 @@ namespace Lux {
 						}
 					}
 					previous = position;
+					previousHalf = half;
 				}
 			}
 			else if (water.Patches.size() < MaxWaterPatches)

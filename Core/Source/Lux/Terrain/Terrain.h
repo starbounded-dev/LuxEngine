@@ -214,6 +214,7 @@ namespace Lux {
 		uint32_t m_PlantSeed = 0;
 		std::vector<glm::vec3> m_LakeRects; // pairs: (min x, surface, min z), (max x, surface, max z), local
 		std::vector<glm::vec3> m_RiverPieces; // pairs: the two ends of a straight piece, y the surface, local
+		std::vector<float> m_RiverHalves;     // half the width of each piece
 		std::vector<AssetHandle> m_PlantMeshes, m_PlantAssets; // memory only
 		std::vector<uint8_t> m_RoadAt; // the world map's, m_RoadSide samples per side
 		uint32_t m_RoadSide = 0;

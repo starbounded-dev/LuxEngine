@@ -21,8 +21,8 @@ layout(std140, set = 1, binding = 329) uniform WaterData // mirrors SceneRendere
 {
 	uvec4 Count;    // patches, ripples, reflections left to ray tracing, light shafts
 	vec4 Settings;  // time, march steps, reflection steps, unused
-	GPUWaterBody Bodies[8];
-	GPUWaterPatch Patches[64];
+	GPUWaterBody Bodies[32];
+	GPUWaterPatch Patches[96];
 	vec4 Ripples[32]; // xz, start time, strength
 } u_Water;
 

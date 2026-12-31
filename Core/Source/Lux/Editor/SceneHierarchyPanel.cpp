@@ -1673,8 +1673,12 @@ namespace Lux {
 			component.WaveLength = 2.5f;
 			component.Clarity = 2.0f;
 			component.ShoreFoam = 0.1f;
-			for (const glm::vec3& point : map.Rivers[i].Points)
-				scene->CreateChildEntity(water, "Point").GetComponent<TransformComponent>().Translation = point - glm::vec3(map.Size * 0.5f, 0.0f, map.Size * 0.5f);
+			for (size_t k = 0; k < map.Rivers[i].Points.size(); k++)
+			{
+				TransformComponent& point = scene->CreateChildEntity(water, "Point").GetComponent<TransformComponent>();
+				point.Translation = map.Rivers[i].Points[k] - glm::vec3(map.Size * 0.5f, 0.0f, map.Size * 0.5f);
+				point.Scale.x = map.Rivers[i].Widths[k] / WorldRiver::Width;
+			}
 		}
 	}
 

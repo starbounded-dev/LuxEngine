@@ -220,6 +220,8 @@ namespace Lux {
 				found.emplace_back(lake, next);
 			}
 			std::stable_sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first.Samples > b.first.Samples; });
+			while (!found.empty() && found.back().first.Samples * spacing * spacing < WorldMap::MinLakeArea)
+				found.pop_back();
 			found.resize(std::min<size_t>(found.size(), WorldMap::MaxLakes));
 
 			std::vector<uint8_t> kept(next + 1, 0);
@@ -323,6 +325,9 @@ namespace Lux {
 					if (k)
 						level = std::min(level, river.Points.back().y - 0.05f);
 					river.Points.push_back({ sum.x, level, sum.y });
+					// Wider with the land that drains into it.
+					const float width = std::clamp(7.0f * std::pow(map.Drainage[path[at]] * spacing * spacing / 1.0e6f, 0.45f), 8.0f, 38.0f);
+					river.Widths.push_back(river.Widths.empty() ? width : std::max(width, river.Widths.back()));
 				}
 				const uint32_t end = receiver[mouth];
 				if (wet(end))
@@ -336,8 +341,9 @@ namespace Lux {
 			}
 
 			// The bed under each piece, and banks that hold the water.
-			const float half = WorldRiver::Width * 0.5f, reach = half + 110.0f;
-			std::vector<std::pair<float, float>> nearest(map.Heights.size(), { reach, 0.0f }); // distance, surface
+			constexpr float beyond = 110.0f, reach = 22.0f + beyond; // the widest river and its valley
+			struct Nearest { float Edge, Distance, Level, Half; };
+			std::vector<Nearest> nearest(map.Heights.size(), { beyond, 0.0f, 0.0f, 0.0f }); // by the distance to the water's edge
 			for (const WorldRiver& river : map.Rivers)
 			{
 				for (size_t k = 0; k + 1 < river.Points.size(); k++)
@@ -353,17 +359,18 @@ namespace Lux {
 							const glm::vec2 p = glm::vec2(float(x), float(z)) * spacing;
 							const float t = std::clamp(glm::dot(p - from, along) / std::max(glm::dot(along, along), 1.0e-4f), 0.0f, 1.0f);
 							const float distance = glm::length(p - from - along * t);
+							const float half = 0.5f * glm::mix(river.Widths[k], river.Widths[k + 1], t);
 							auto& best = nearest[(size_t)z * n + x];
-							if (distance < best.first)
-								best = { distance, glm::mix(a.y, b.y, t) };
+							if (distance - half < best.Edge)
+								best = { distance - half, distance, glm::mix(a.y, b.y, t), half };
 						}
 					}
 				}
 			}
 			for (size_t i = 0; i < nearest.size(); i++)
 			{
-				const auto [distance, level] = nearest[i];
-				if (distance >= reach || map.LakeOf[i])
+				const auto [edge, distance, level, half] = nearest[i];
+				if (edge >= beyond || map.LakeOf[i])
 					continue;
 				if (distance < half)
 				{
@@ -384,7 +391,7 @@ namespace Lux {
 					const float past = std::max(distance - half - plain, 0.0f);
 					// Fading out, so a high hillside at the end of the reach is not cut into a wall.
 					const float shaped = std::clamp(map.Heights[i], level + 0.4f, level + 1.0f + (distance - half) * 0.05f + 0.009f * past * past);
-					const float fade = std::clamp((distance - reach * 0.6f) / (reach * 0.4f), 0.0f, 1.0f);
+					const float fade = std::clamp((edge - beyond * 0.55f) / (beyond * 0.45f), 0.0f, 1.0f);
 					map.Heights[i] = std::max(shaped + (map.Heights[i] - shaped) * fade * fade, level + 0.4f);
 					map.Water[i] = map.Heights[i];
 				}
@@ -604,9 +611,14 @@ namespace Lux {
 		}
 		// Every world gets one summit of real mountain size; the seed picks how high, 2800 to 4200 m.
 		const float summit = 2800.0f + float((seed * 0x9E3779B9u) >> 20) / 4095.0f * 1400.0f;
+		// Spread the noise's sharp tops over a few hundred metres, or the highest is a needle: the crags and the water
+		// cut the detail back in.
+		const std::vector<float> spread = Blurred(massif, (int)n, std::max(1, int(260.0f / spacing)));
+		for (size_t i = 0; i < massif.size(); i++)
+			massif[i] = glm::mix(massif[i], spread[i], 0.75f);
 		const float tallest = *std::max_element(massif.begin(), massif.end());
 		for (size_t i = 0; i < massif.size(); i++)
-			map.Heights[i] += massif[i] / std::max(tallest, 0.001f) * summit;
+			map.Heights[i] += std::pow(massif[i] / std::max(tallest, 0.001f), 0.72f) * summit; // under 1: a mountain, not a needle
 
 		if (recipe)
 		{
@@ -700,7 +712,7 @@ namespace Lux {
 		for (uint32_t z = 0; z < n; z++)
 		{
 			for (uint32_t x = 0; x < n; x++)
-				talus[(size_t)z * n + x] = spacing * std::clamp(1.15f + 1.6f * hardness.GetNoise(x * spacing, z * spacing), 0.75f, 2.2f);
+					talus[(size_t)z * n + x] = spacing * std::clamp(1.15f + 1.6f * hardness.GetNoise(x * spacing, z * spacing), 0.75f, 2.2f);
 		}
 		const int step[8] = { -1, 1, -(int)n, (int)n, -(int)n - 1, -(int)n + 1, (int)n - 1, (int)n + 1 };
 		for (uint32_t pass = 0; pass < 60; pass++)
@@ -753,7 +765,9 @@ namespace Lux {
 				const auto above = std::upper_bound(ledges.begin(), ledges.end(), u);
 				const float bottom = *(above - 1), top = *above;
 				const float shaped = glm::mix(bottom, top, SmoothStep(0.3f, 0.7f, (u - bottom) / (top - bottom))) - lift;
-				map.Heights[i] = glm::mix(smooth[i], shaped, 0.7f * weight);
+				// A bed only a few samples up a steep face comes out as saw teeth: the shader's bands carry it there.
+				const float held = SmoothStep(3.0f, 6.0f, (top - bottom) / (slope * spacing));
+				map.Heights[i] = glm::mix(smooth[i], shaped, 0.7f * weight * held);
 			}
 		}
 		CarveGullies(map, spacing);

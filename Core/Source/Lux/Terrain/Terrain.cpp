@@ -365,7 +365,7 @@ namespace Lux {
 			{
 				for (size_t i = 0; i + 1 < river.Points.size(); i++)
 				{
-					if (InRiverPiece(river.Points[i], river.Points[i + 1], at, beside, above))
+					if (InRiverPiece(river.Points[i], river.Points[i + 1], 0.5f * std::max(river.Widths[i], river.Widths[i + 1]), at, beside, above))
 						return true;
 				}
 			}
@@ -433,7 +433,11 @@ namespace Lux {
 				const float dz = (sample(map.Heights, wx, std::min(wz + 1.0f, float(from - 1))) - sample(map.Heights, wx, std::max(wz - 1.0f, 0.0f))) / (2.0f * step);
 				const float up = 1.0f / std::sqrt(dx * dx + dz * dz + 1.0f);
 				const float rock = 1.0f - glm::smoothstep(0.62f, 0.78f, up);
-				const float snow = glm::smoothstep(1850.0f, 2250.0f, height) * glm::smoothstep(0.4f, 0.6f, up);
+				// Snow lies by the slope of the whole face, or every ledge across a cliff is a white stripe.
+				const float bx = (sample(map.Heights, std::min(wx + 6.0f, float(from - 1)), wz) - sample(map.Heights, std::max(wx - 6.0f, 0.0f), wz)) / (12.0f * step);
+				const float bz = (sample(map.Heights, wx, std::min(wz + 6.0f, float(from - 1))) - sample(map.Heights, wx, std::max(wz - 6.0f, 0.0f))) / (12.0f * step);
+				const float broadUp = 1.0f / std::sqrt(bx * bx + bz * bz + 1.0f);
+				const float snow = glm::smoothstep(1850.0f, 2250.0f, height) * glm::smoothstep(0.4f, 0.6f, broadUp);
 				glm::vec4 weights((1.0f - rock) * (1.0f - snow), rock * (1.0f - snow), 0.0f, snow);
 				const uint32_t nearest = (uint32_t)(wz + 0.5f) * from + (uint32_t)(wx + 0.5f);
 				if (sample(map.Water, wx, wz) - height > 0.5f)
@@ -493,11 +497,15 @@ namespace Lux {
 		}
 
 		m_RiverPieces.clear();
+		m_RiverHalves.clear();
 		for (const WorldRiver& river : map.Rivers)
 		{
 			const glm::vec3 shift(0.5f * m_Size, 0.0f, 0.5f * m_Size);
 			for (size_t i = 0; i + 1 < river.Points.size(); i++)
+			{
 				m_RiverPieces.insert(m_RiverPieces.end(), { river.Points[i] - shift, river.Points[i + 1] - shift });
+				m_RiverHalves.push_back(0.5f * std::max(river.Widths[i], river.Widths[i + 1]));
+			}
 		}
 
 		m_RoadAt = map.RoadAt;

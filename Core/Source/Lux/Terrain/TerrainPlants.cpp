@@ -885,7 +885,7 @@ namespace Lux {
 				return 0.0f;
 		// A few metres of bank stay clear, so no trunk stands in a river.
 		for (size_t i = 0; i + 1 < m_RiverPieces.size(); i += 2)
-			if (InRiverPiece(m_RiverPieces[i], m_RiverPieces[i + 1], at, 5.0f, 3.0f))
+			if (InRiverPiece(m_RiverPieces[i], m_RiverPieces[i + 1], m_RiverHalves[i / 2], at, 5.0f, 3.0f))
 				return 0.0f;
 		const float stand = glm::smoothstep(0.25f, 0.65f, Patches(m_PlantSeed + 91u, at.x, at.z, 38.0f));
 		// Open slopes are not lawns: stray trees, and knots of them in places.
@@ -1493,7 +1493,7 @@ namespace Lux {
 		}
 		for (size_t i = 0; i + 1 < m_RiverPieces.size(); i += 2)
 		{
-			if (InRiverPiece(m_RiverPieces[i], m_RiverPieces[i + 1], { x, height, z }, 1.0f, 0.3f))
+			if (InRiverPiece(m_RiverPieces[i], m_RiverPieces[i + 1], m_RiverHalves[i / 2], { x, height, z }, 1.0f, 0.3f))
 				return true;
 		}
 		return false;
