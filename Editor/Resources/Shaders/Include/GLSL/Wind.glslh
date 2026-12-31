@@ -29,4 +29,13 @@ float LuxWindSpeed(vec2 position)
 	return speed * max(0.0, 1.0 + u_RendererData.WindGusts.w * (2.0 * gust - 1.0));
 }
 
+// What a meadow is far away, over the grass's own colour: broad patches that are lusher or drier, and the gusts
+// sweeping across as lighter bands (bent grass shows more of the sky). The blades and the ground under them both use it.
+vec3 LuxMeadowTint(vec2 position)
+{
+	float patches = smoothstep(0.25, 0.75, LuxWindNoise(position / 23.0) * 0.6 + LuxWindNoise(position / 71.0 + vec2(5.0, 11.0)) * 0.4);
+	float gust = u_RendererData.Wind.z > 0.0 ? LuxWindSpeed(position) / u_RendererData.Wind.z - 1.0 : 0.0;
+	return mix(vec3(0.8, 0.85, 0.9), vec3(1.25, 1.16, 0.85), patches) * (1.0 + 0.35 * gust);
+}
+
 #endif

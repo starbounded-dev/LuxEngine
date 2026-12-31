@@ -155,7 +155,7 @@ def main():
     write_scene(scenes, "Grass_Calm", 1.4, -0.3, wind=0.0)
     # Higher up, for the far levels.
     write_scene(scenes, "Grass_Far", 7.0, -0.25)
-    write_scene(scenes, "Grass_Far_Shift", 7.0, -0.25, x=4.005)
+    write_scene(scenes, "Grass_Far_Shift", 7.0, -0.25, x=4.002)
     write_scene(scenes, "Grass_Tracks", 4.0, -0.55, x=1.0, extra=tracks)
     write_scene(scenes, "Grass_Roll", 4.0, -0.55, x=1.0, extra=ball)
     print(f"Wrote {output / 'LuxGrass.luxproj'}")
