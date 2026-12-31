@@ -1,0 +1,320 @@
+# The Windows release build on GitHub-hosted machines only, which code signing by SignPath Foundation
+# requires of every job before a signing request. main.yml keeps building everyday pushes.
+# The build and package steps mirror main.yml's Dist jobs: change them together.
+name: Release build (hosted)
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['release-*']
+  # Proves a change to this file still builds.
+  pull_request:
+    paths: ['.github/workflows/release.yml']
+
+env:
+  GITHUB_WORKSPACE: ${{ github.workspace }}
+  PREMAKE_GENERATOR: vs2022
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: 'Prepare: version'
+    runs-on: ubuntu-latest
+    outputs:
+      series: ${{ steps.version.outputs.series }}
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - name: Checkout Version.h
+        uses: actions/checkout@v6.0.2
+        with:
+          sparse-checkout: Core/Source/Lux/Core/Version.h
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Compute the version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          series="$(sed -n 's/^#define LUX_VERSION_SERIES "\([^"]*\)".*/\1/p' Core/Source/Lux/Core/Version.h)"
+          # Checked before it reaches a file name, a tag or a header.
+          if ! [[ "$series" =~ ^[0-9]{4}\.[0-9]+$ ]]; then
+            echo "::error::LUX_VERSION_SERIES in Version.h is not YYYY.N: '$series'"
+            exit 1
+          fi
+          version="${series}-${GITHUB_SHA::7}"
+          echo "series=$series" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          echo "Version: $version"
+
+  build:
+    name: 'Build: Windows (Dist)'
+    needs: version
+    runs-on: windows-2025
+    timeout-minutes: 240
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6.0.2
+        with:
+          submodules: recursive
+          lfs: true
+
+      - name: Bake the version string
+        shell: pwsh
+        env:
+          LUX_BUILD_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          $path = 'Core/Source/Lux/Core/BuildVersion.h'
+          $content = "#pragma once`n#define LUX_VERSION `"$env:LUX_BUILD_VERSION`"`n"
+          if (!(Test-Path $path) -or [IO.File]::ReadAllText((Join-Path $PWD $path)) -ne $content) {
+            [IO.File]::WriteAllText((Join-Path $PWD $path), $content, [Text.UTF8Encoding]::new($false))
+          }
+
+      - name: Setup Python
+        uses: actions/setup-python@v6.2.0
+        with:
+          python-version: '3.11'
+
+      - name: Install Vulkan SDK
+        uses: jakoch/install-vulkan-sdk-action@v1.4.0
+        with:
+          vulkan_version: 1.4.335.0
+          optional_components: com.lunarg.vulkan.vma, com.lunarg.vulkan.debug, com.lunarg.vulkan.glm
+          install_runtime: true
+          cache: true
+          stripdown: true
+
+          install_swiftshader: false
+          install_lavapipe: false
+
+      - name: Set up MSBuild
+        uses: microsoft/setup-msbuild@v3
+        with:
+          msbuild-architecture: 'x64'
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Setup
+        working-directory: ${{env.GITHUB_WORKSPACE}}
+        run: |
+          cd scripts
+          python Setup.py ${{ env.PREMAKE_GENERATOR }}
+
+      - name: Prepare logs
+        working-directory: ${{env.GITHUB_WORKSPACE}}
+        run: New-Item -ItemType Directory -Force logs
+
+      - name: Build
+        working-directory: ${{env.GITHUB_WORKSPACE}}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $config = 'Dist'
+          dotnet build Core/vendor/Coral/Coral.Managed/Coral.Managed.csproj -c Release -nologo "-flp:logfile=logs\Build-$config-Coral.Managed.log;verbosity=normal"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet build ScriptCore/ScriptCore.csproj -c $config -nologo "-flp:logfile=logs\Build-$config-ScriptCore.log;verbosity=normal"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $projects = @('Watchdog/Lux-Watchdog.vcxproj', 'Editor/Editor.vcxproj', 'Lux-Runtime/Lux-Runtime.vcxproj')
+          foreach ($project in $projects) {
+            $name = [IO.Path]::GetFileNameWithoutExtension($project)
+            MSBuild $project /m "/p:Configuration=$config" /p:Platform=x64 "/p:SolutionDir=$PWD\" /fl "/flp:logfile=logs\Build-$config-$name.log;verbosity=normal"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Build the sample games' scripts
+        working-directory: ${{env.GITHUB_WORKSPACE}}
+        run: |
+          foreach ($sample in 'CoinRun', 'PixelHop', 'SoundTour') { dotnet build "Editor/Samples/$sample/Assets/Scripts/$sample.csproj" -c Dist --nologo -v:q; if ($LASTEXITCODE -ne 0) { throw "$sample scripts did not build" } }
+
+      - name: Check the player size budget
+        working-directory: ${{env.GITHUB_WORKSPACE}}
+        run: python scripts/ci/check_size.py bin/Dist-windows-x86_64/Lux-Runtime 120
+
+      - name: 'Package: editor artifact'
+        working-directory: ${{env.GITHUB_WORKSPACE}}
+        run: |
+          $configuration = "Dist"
+          $editorOutput = Join-Path "bin" "$configuration-windows-x86_64\Editor"
+          $artifactRoot = Join-Path "artifacts" "Editor-$configuration"
+          $editorItems = @(
+            "Samples",
+            "Resources",
+            "DotNet"
+          )
+
+          # Editor state, not build input: both are regenerated on first run (ApplicationSettings
+          # falls back to defaults when App.lsettings is absent) and are gitignored, so they do
+          # not exist in a clean checkout. Copy them when present, never fail on them.
+          $optionalEditorItems = @(
+            "imgui.ini",
+            "App.lsettings"
+          )
+
+          if (!(Test-Path $editorOutput)) {
+            throw "Editor build output was not found: $editorOutput"
+          }
+
+          Remove-Item $artifactRoot -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force $artifactRoot | Out-Null
+
+          Copy-Item -Path (Join-Path $editorOutput "*") -Destination $artifactRoot -Recurse -Force
+
+          foreach ($item in $editorItems) {
+            $source = Join-Path "Editor" $item
+            if (!(Test-Path $source)) {
+              throw "Editor artifact input was not found: $source"
+            }
+
+            Copy-Item -Path $source -Destination $artifactRoot -Recurse -Force
+          }
+
+          foreach ($item in $optionalEditorItems) {
+            $source = Join-Path "Editor" $item
+            if (Test-Path $source) {
+              Copy-Item -Path $source -Destination $artifactRoot -Recurse -Force
+            } else {
+              Write-Host "Skipping optional editor state file (not present): $source"
+            }
+          }
+
+          # The native audio backend needs no legacy audio SDK files.
+          $retiredAudio = Get-ChildItem -LiteralPath $artifactRoot -Recurse -File |
+            Where-Object Name -Match '^(lib)?(fmod|vaudionative|asterwave).*\.dll$'
+          if ($retiredAudio) {
+            throw "Retired audio SDK libraries in the artifact: $($retiredAudio.FullName -join ', ')"
+          }
+
+          python scripts/ci/PrepareRelease.py $artifactRoot
+          if ($LASTEXITCODE -ne 0) { throw "PrepareRelease failed" }
+
+      - name: 'Package: check the editor runs'
+        shell: pwsh
+        env:
+          LUX_BUILD_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          # The Dist editor is a GUI-subsystem program: --version prints nowhere and a plain call is not
+          # waited for. Wait for it and take its exit code (a missing DLL fails it with 0xC0000135), and
+          # find the baked version string in the executable instead of reading the output.
+          $exe = "bin\Dist-windows-x86_64\Editor\Editor.exe"
+          $process = Start-Process -FilePath $exe -ArgumentList '--version' -Wait -PassThru
+          $code = $process.ExitCode
+          $reported = if ([Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes((Resolve-Path $exe))).Contains($env:LUX_BUILD_VERSION)) { $env:LUX_BUILD_VERSION } else { '' }
+          Write-Host "Editor exit code: $code; version string $(if ($reported) { 'found' } else { 'NOT found' }) in the executable"
+          if ($code -ne 0 -or "$reported" -notlike "*$env:LUX_BUILD_VERSION*") {
+            # 0xC0000135 = a DLL is missing; name it. Delay-loaded vulkan-1 and xinput1_4 may be absent.
+            $dir = "bin\Dist-windows-x86_64\Editor"
+            $dumpbin = Get-ChildItem "C:\BuildTools\VC\Tools\MSVC\*\bin\HostX64\x64\dumpbin.exe" | Select-Object -First 1
+            foreach ($pe in Get-ChildItem "$dir\*" -Include *.exe,*.dll -File) {
+              $deps = & $dumpbin.FullName /dependents $pe.FullName | Where-Object { $_ -match '^\s+\S+\.dll\s*$' } | ForEach-Object { $_.Trim() }
+              foreach ($d in $deps) {
+                if ($d -like 'api-ms-*' -or $d -like 'ext-ms-*' -or $d -in 'vulkan-1.dll','xinput1_4.dll') { continue }
+                $found = (Test-Path (Join-Path $dir $d)) -or (Test-Path (Join-Path $env:SystemRoot "System32\$d")) -or (Get-Command $d -ErrorAction SilentlyContinue)
+                if (-not $found) { Write-Host "MISSING: $d (needed by $($pe.Name))" }
+              }
+            }
+            throw "Editor.exe --version did not report $env:LUX_BUILD_VERSION (exit $code)"
+          }
+
+      - name: 'Package: stage the Dist player'
+        working-directory: ${{env.GITHUB_WORKSPACE}}
+        run: python scripts/ci/StageRuntime.py --platform windows --config Dist --dest artifacts/Runtime-Dist
+
+      - name: Upload the editor package
+        uses: actions/upload-artifact@v4
+        with:
+          name: editor-Dist
+          path: artifacts/Editor-Dist/
+          if-no-files-found: error
+
+      - name: Upload the Dist player
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-windows-Dist
+          path: artifacts/Runtime-Dist/
+          if-no-files-found: error
+
+  package:
+    name: 'Package: Windows zip'
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the editor package and the Dist player
+        uses: actions/download-artifact@v4
+        with:
+          pattern: '{editor-Dist,runtime-windows-Dist}'
+          path: parts
+
+      - name: Zip the release
+        shell: bash
+        env:
+          LUX_BUILD_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          name="LuxEngine-${LUX_BUILD_VERSION}-windows-x64"
+          mkdir -p "package/$name/Runtime" release
+          cp -a parts/editor-Dist/. "package/$name/"
+          cp -a parts/runtime-windows-Dist "package/$name/Runtime/Dist"
+          test -f "package/$name/Editor.exe"
+          test -f "package/$name/Runtime/Dist/Lux-Runtime.exe"
+          (cd package && zip -r -q -9 "../release/$name.zip" "$name")
+
+      - name: 'Package: upload release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: release/*.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  installer:
+    name: 'Package: Windows installer'
+    needs: [version, package]
+    runs-on: windows-2025
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/installer
+
+      - name: Download the release zip
+        uses: actions/download-artifact@v4
+        with:
+          name: release-windows
+          path: zip
+
+      - name: Build and check the installer
+        shell: pwsh
+        env:
+          LUX_BUILD_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Get-ChildItem zip/*.zip | Expand-Archive -DestinationPath unzipped
+          $source = (Get-ChildItem unzipped -Directory)[0].FullName
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DSourceDir=$source" "/DAppVersion=$env:LUX_BUILD_VERSION" "/O$PWD\setup" scripts\installer\LuxEngine.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+
+          # A silent install and uninstall: the files, the .luxproj association and a clean removal.
+          $setup = (Get-ChildItem setup/*.exe)[0].FullName
+          $dir = "$PWD\installed"
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', "/DIR=$dir" -Wait -PassThru
+          if ($p.ExitCode -ne 0 -or !(Test-Path "$dir\Editor.exe")) { throw "Install failed ($($p.ExitCode))" }
+          if (!(Test-Path 'HKCU:\Software\Classes\LuxEngine.Project\shell\open\command')) { throw "No .luxproj association" }
+          Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+          Start-Sleep 5 # the uninstaller finishes from a temporary copy of itself
+          if (Test-Path "$dir\Editor.exe") { throw "Uninstall left Editor.exe" }
+
+      - name: 'Package: upload installer'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-setup
+          path: setup/*.exe
+          if-no-files-found: error
+          compression-level: 0
