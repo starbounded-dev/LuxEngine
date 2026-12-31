@@ -124,7 +124,7 @@ def main():
     # One species a scene, near and at middle distance, at noon and with a low evening sun; and all of them far off.
     for light, (elevation, yaw) in {"noon": (60, -30), "gold": (9, -55)}.items():
         for i, height_m in enumerate([14, 24, 13, 9.4, 13]):
-            for place, distance in (("near", 0.6), ("mid", 2.2)):
+            for place, distance in (("near", 0.6), ("mid", 2.2), ("far", 7.0)):
                 away = max(height_m * distance, 7.0)
                 eye = 2.0 if place == "near" else height_m * 0.45
                 pitch = math.atan2(height_m * 0.55 - eye, away)

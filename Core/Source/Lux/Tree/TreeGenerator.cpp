@@ -241,8 +241,12 @@ namespace Lux {
 						foot -= glm::normalize(along) * std::max(length - P.LeafScale, 0.0f) * 0.5f;
 					// Far away a willow strand is thinner than a pixel and fails the alpha test, so a far card shows
 					// one strand of the picture stretched over its whole width.
-					const bool oneStrand = P.HangingStrands && P.LeafAtlas == 2 && Settings.Quality <= 0.2f;
-					const float u0 = oneStrand ? 0.13f : 0.0f, u1 = oneStrand ? 0.27f : 1.0f;
+					const bool oneStrand = P.HangingStrands && P.LeafAtlas == 2 && Settings.Quality <= 0.6f;
+					// The middle level keeps a little sky between leaves, the farthest ones none.
+					// A broad crown's far cards show the full middle of the picture, or the limbs outweigh the leaves.
+					const bool middle = P.FlatSprays == 2 && P.LeafAtlas == 2 && Settings.LeafPlanes <= 1;
+					const float u0 = oneStrand ? 0.13f : middle ? 0.22f : 0.0f, u1 = oneStrand ? (Settings.Quality > 0.2f ? 0.4f : 0.27f) : middle ? 0.78f : 1.0f;
+					const float v0 = middle ? 0.18f : 0.0f, v1 = middle ? 0.74f : 1.0f;
 					// A curved strand is cut into pieces near the camera, one is enough elsewhere.
 					const int32_t pieces = P.HangingStrands && Settings.Quality > 0.2f ? 3 : 1;
 					// Both faces share their corners: the back is the same triangles wound the other way.
@@ -251,7 +255,8 @@ namespace Lux {
 						const float t0 = float(piece) / pieces, t1 = float(piece + 1) / pieces;
 						const glm::vec3 from = foot + along * t0 + bow * std::sin(Pi * t0), to = foot + along * t1 + bow * std::sin(Pi * t1);
 						const glm::vec3 corners[4] = { from - across, from + across, to + across, to - across };
-						const glm::vec2 uvs[4] = { { u0, t0 }, { u1, t0 }, { u1, t1 }, { u0, t1 } };
+						const float low = glm::mix(v0, v1, t0), high = glm::mix(v0, v1, t1);
+						const glm::vec2 uvs[4] = { { u0, low }, { u1, low }, { u1, high }, { u0, high } };
 						const uint32_t first = (uint32_t)Mesh.Leaves.Vertices.size();
 						for (int i = 0; i < 4; i++)
 						{
