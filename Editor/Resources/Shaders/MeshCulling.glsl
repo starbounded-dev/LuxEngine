@@ -9,7 +9,8 @@
 //       w IndirectArgsBase (LOD l's args at + l; the early cull's at + LODCount + l)
 //   [1] x LOD count (low byte) | 0x100 when the early cull draws it, yzw floatBits of the
 //       DistanceMultiplier of LOD 1..3
-//   [2] x EarlyObjectIndexBase (the early cull writes LOD l's instances at + l * InstanceCount)
+//   [2] x EarlyObjectIndexBase (the early cull writes LOD l's instances at + l * InstanceCount),
+//       y floatBits of the global max draw distance (each instance's own is in ObjectData.w)
 layout(std430, set = 1, binding = 0) readonly buffer MeshCullDrawData
 {
 	uvec4 Draws[];
@@ -199,8 +200,12 @@ void main()
 	{
 		uint objectIndex = r_ObjectIndexes.Indices[objectIndexBase + instanceIndex];
 		vec4 boundsSphere = r_GPUSceneInstances.Instances[objectIndex].BoundsSphere;
+		vec3 cameraPosition = u_PushConstants.CameraPositionAndLODScale.xyz;
+		float ownDistance = uintBitsToFloat(r_GPUSceneInstances.Instances[objectIndex].ObjectData.w);
 
-		if (IsSphereVisible(boundsSphere) && (earlyPass || !IsSphereOccluded(boundsSphere)))
+		if (IsWithinDrawDistance(boundsSphere, cameraPosition, uintBitsToFloat(early.y))
+			&& IsWithinDrawDistance(boundsSphere, cameraPosition, ownDistance)
+			&& IsSphereVisible(boundsSphere) && (earlyPass || !IsSphereOccluded(boundsSphere)))
 		{
 			uint lod = SelectMeshLOD(boundsSphere, u_PushConstants.CameraPositionAndLODScale.xyz, u_PushConstants.CameraPositionAndLODScale.w,
 				u_PushConstants.LODEnabled != 0u, lodCount, lodData);

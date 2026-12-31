@@ -13,6 +13,7 @@
 #include "Lux/Renderer/RHI/RHIShader.h"
 #include "Lux/Renderer/RHI/RHIDevice.h"
 #include "Lux/Project/Project.h"
+#include "IndexWidth.h"
 #include "Lux/Asset/AssetManager.h"
 #include "Lux/Utilities/FileSystem.h"
 #include "Lux/Renderer/Lightmaps/LightmapUnwrap.h"
@@ -150,7 +151,7 @@ namespace Lux
 			float DistanceMultiplier = 0.0f;
 		};
 
-		static uint64_t GetGeometryCacheKey(const std::vector<Vertex>& vertices, const std::vector<Index>& indices, const std::vector<Submesh>& submeshes)
+		static uint64_t GetGeometryCacheKey(const std::vector<Vertex>& vertices, const std::vector<Index>& indices, const std::vector<Submesh>& submeshes, bool skinnedLODs)
 		{
 			WordHasher64 hasher;
 			hasher.Add(vertices.data(), vertices.size() * sizeof(Vertex));
@@ -164,6 +165,8 @@ namespace Lux
 				k_LODMinimumSaving, static_cast<float>(k_LODMinimumVertexCount), static_cast<float>(k_LODMinimumIndexCount),
 				k_LODDistanceMultipliers[0], k_LODDistanceMultipliers[1], k_LODDistanceMultipliers[2], static_cast<float>(MESHOPTIMIZER_VERSION) };
 			hasher.Add(settings, sizeof(settings));
+			if (skinnedLODs) // only then, so existing caches and packs keep their key
+				hasher.Add(&skinnedLODs, sizeof(skinnedLODs));
 			return hasher.Get();
 		}
 
@@ -547,7 +550,7 @@ namespace Lux
 		if (cacheDirectory.empty() || m_FilePath.empty() || m_Vertices.empty())
 			return {};
 
-		const uint64_t key = GetGeometryCacheKey(m_Vertices, m_Indices, m_Submeshes);
+		const uint64_t key = GetGeometryCacheKey(m_Vertices, m_Indices, m_Submeshes, s_SkinnedLODs);
 		std::string prefix;
 		const std::filesystem::path path = GetGeometryCachePath(cacheDirectory, m_FilePath, key, prefix);
 		if (!FileSystem::Exists(path))
@@ -710,7 +713,7 @@ namespace Lux
 		{
 			// The geometry key plus what else decides the result: the authored UV1s and which submeshes are unwrapped.
 			WordHasher64 hasher;
-			const uint64_t inputs[] = { GetGeometryCacheKey(m_Vertices, m_Indices, m_Submeshes), k_UnwrapCacheVersion, onlyOverlapping ? 1u : 0u };
+			const uint64_t inputs[] = { GetGeometryCacheKey(m_Vertices, m_Indices, m_Submeshes, false), k_UnwrapCacheVersion, onlyOverlapping ? 1u : 0u };
 			hasher.Add(inputs, sizeof(inputs));
 			hasher.Add(m_VertexAttributes.data(), m_VertexAttributes.size() * sizeof(VertexAttributes));
 			cacheKey = hasher.Get();
@@ -808,6 +811,7 @@ namespace Lux
 			}
 		}
 
+		const bool skinnedLODs = s_SkinnedLODs; // read once: the cache key and the levels must agree
 		// An imported mesh's LODs come from the geometry cache when it holds them for exactly this geometry.
 		std::filesystem::path cachePath;
 		std::string cachePrefix;
@@ -815,7 +819,7 @@ namespace Lux
 		if (const std::filesystem::path cacheDirectory = GetGeometryCacheDirectory(); !cacheDirectory.empty() && !m_FilePath.empty())
 		{
 			LUX_PROFILE_SCOPE("MeshSource::BuildRenderGeometry::CacheKey");
-			cacheKey = GetGeometryCacheKey(m_Vertices, m_Indices, m_Submeshes);
+			cacheKey = GetGeometryCacheKey(m_Vertices, m_Indices, m_Submeshes, skinnedLODs);
 			cachePath = GetGeometryCachePath(cacheDirectory, m_FilePath, cacheKey, cachePrefix);
 		}
 		const size_t sourceTriangleCount = renderIndices.size();
@@ -824,7 +828,7 @@ namespace Lux
 		bool bakedLODs = false;
 		if (!cachedLODs && !m_BakedLODs.empty())
 		{
-			bakedLODs = DecodeGeometryCache(m_BakedLODs.data(), m_BakedLODs.size(), GetGeometryCacheKey(m_Vertices, m_Indices, m_Submeshes),
+			bakedLODs = DecodeGeometryCache(m_BakedLODs.data(), m_BakedLODs.size(), GetGeometryCacheKey(m_Vertices, m_Indices, m_Submeshes, skinnedLODs),
 				m_Submeshes, m_SubmeshLODs, renderIndices);
 			if (!bakedLODs)
 				LUX_CORE_WARN_TAG("Mesh", "Baked LODs do not match their mesh; generating them");
@@ -849,7 +853,7 @@ namespace Lux
 				0.0f
 			});
 
-			if (submesh.IsRigged || submesh.VertexCount < k_LODMinimumVertexCount || submesh.IndexCount < k_LODMinimumIndexCount
+			if ((submesh.IsRigged && !skinnedLODs) || submesh.VertexCount < k_LODMinimumVertexCount || submesh.IndexCount < k_LODMinimumIndexCount
 				|| submesh.BaseVertex + submesh.VertexCount > m_Vertices.size() || (submesh.BaseIndex + submesh.IndexCount) / 3 > m_Indices.size())
 				continue;
 
@@ -944,7 +948,18 @@ namespace Lux
 				attributes.push_back(VertexAttributes::Default(vertex.Texcoord));
 		}
 		m_AttributeBuffer = VertexBuffer::Create(Buffer(attributes.data(), (uint32_t)(attributes.size() * sizeof(VertexAttributes))));
-		m_IndexBuffer = IndexBuffer::Create(Buffer(renderIndices.data(), (uint32_t)(renderIndices.size() * sizeof(Index))));
+		// Indices are relative to each submesh's BaseVertex, so most meshes fit 16 bits. Lossless; a project
+		// option. Ray tracing builds its own 32-bit buffer from the CPU indices.
+		std::vector<uint16_t> compactIndices;
+		if (s_CompactIndices && FitsIn16Bits(&renderIndices.data()->V1, renderIndices.size() * 3))
+		{
+			compactIndices.reserve(renderIndices.size() * 3);
+			for (const Index& triangle : renderIndices)
+				compactIndices.insert(compactIndices.end(), { (uint16_t)triangle.V1, (uint16_t)triangle.V2, (uint16_t)triangle.V3 });
+		}
+		m_IndexBuffer = !compactIndices.empty()
+			? IndexBuffer::Create16Bit(Buffer(compactIndices.data(), (uint32_t)(compactIndices.size() * sizeof(uint16_t))))
+			: IndexBuffer::Create(Buffer(renderIndices.data(), (uint32_t)(renderIndices.size() * sizeof(Index))));
 		if (s_CPUGeometryRetention == CPUGeometryRetention::Packed)
 			m_PackedCPUVertices = std::move(packedVertices);
 

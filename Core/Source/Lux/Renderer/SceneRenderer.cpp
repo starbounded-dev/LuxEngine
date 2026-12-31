@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "DrawDistance.h"
 #include "Lux/Renderer/RayTracing/PathTraceQuality.h"
 #include "Lux/Core/Hash.h"
 #include "SceneRenderer.h"
@@ -1326,6 +1327,9 @@ namespace Lux {
 		m_Options.EnableGPUDrivenRendering = settings.EnableGPUDrivenRendering;
 		m_Options.EnableMeshLODs = settings.EnableMeshLODs;
 		m_Options.MeshLODDistanceScale = std::clamp(settings.MeshLODDistanceScale, 0.25f, 4.0f);
+		m_Options.MaxDrawDistance = std::max(settings.MaxDrawDistance, 0.0f);
+		m_Options.CompactMeshIndices = settings.CompactMeshIndices;
+		m_Options.SkinnedMeshLODs = settings.SkinnedMeshLODs;
 		m_Options.EnableVariableRateShading = settings.EnableVariableRateShading;
 		m_Options.EnableMeshShaders = settings.EnableMeshShaders;
 		m_Options.EnableAsyncCompute = settings.EnableAsyncCompute;
@@ -1448,6 +1452,11 @@ namespace Lux {
 		settings.EnableGPUDrivenRendering = m_Options.EnableGPUDrivenRendering;
 		settings.EnableMeshLODs = m_Options.EnableMeshLODs;
 		settings.MeshLODDistanceScale = m_Options.MeshLODDistanceScale;
+		settings.MaxDrawDistance = m_Options.MaxDrawDistance;
+		settings.CompactMeshIndices = m_Options.CompactMeshIndices;
+		MeshSource::SetCompactIndices(m_Options.CompactMeshIndices);
+		settings.SkinnedMeshLODs = m_Options.SkinnedMeshLODs;
+		MeshSource::SetSkinnedLODs(m_Options.SkinnedMeshLODs);
 		settings.EnableVariableRateShading = m_Options.EnableVariableRateShading;
 		settings.EnableMeshShaders = m_Options.EnableMeshShaders;
 		settings.EnableAsyncCompute = m_Options.EnableAsyncCompute;
@@ -4024,6 +4033,25 @@ namespace Lux {
 	// Per-frame scene data setters (call between BeginScene and EndScene)
 	// ─────────────────────────────────────────────────────────────────────────
 
+	namespace {
+
+		// The lights within their draw distance of the camera, faded near it. Empty distances: all of them.
+		template<typename TLight>
+		std::vector<TLight> LightsInRange(const std::vector<TLight>& lights, const std::vector<float>& distances, const glm::vec3& camera, float TLight::* radius)
+		{
+			std::vector<TLight> result;
+			result.reserve(lights.size());
+			for (size_t i = 0; i < lights.size(); i++)
+			{
+				const float fade = i < distances.size() ? DrawDistanceFade(lights[i].Position, lights[i].*radius, camera, distances[i]) : 1.0f;
+				if (fade > 0.0f)
+					result.emplace_back(lights[i]).Intensity *= fade;
+			}
+			return result;
+		}
+
+	}
+
 	void SceneRenderer::SetLightEnvironment(const LightEnvironment& lightEnvironment)
 	{
 		if (!m_RayTracingLightsUsed)
@@ -6253,7 +6281,8 @@ namespace Lux {
 
 		// ── Point lights (uploaded below, once the shadow atlas assigns their tiles) ──
 		{
-			const auto& pointLights = m_SceneData.SceneLightEnvironment.PointLights;
+			const auto pointLights = LightsInRange(m_SceneData.SceneLightEnvironment.PointLights, m_SceneData.SceneLightEnvironment.PointLightDistances,
+				m_SceneData.CameraPosition, &PointLight::Radius);
 			m_PointLightsUB.Count = (uint32_t)glm::min((size_t)MaxPointLights, pointLights.size());
 			if (m_PointLightsUB.Count > 0)
 				std::memcpy(m_PointLightsUB.PointLights, pointLights.data(),
@@ -6263,7 +6292,8 @@ namespace Lux {
 		// ── Area lights: the nearest MaxAreaLights to the camera (uploaded below, once the shadow
 		// atlas assigns their tiles) ──
 		{
-			const auto& areaLights = m_SceneData.SceneLightEnvironment.AreaLights;
+			const auto areaLights = LightsInRange(m_SceneData.SceneLightEnvironment.AreaLights, m_SceneData.SceneLightEnvironment.AreaLightDistances,
+				m_SceneData.CameraPosition, &AreaLight::Range);
 			const uint32_t maxAreaLights = LightEnvironment::MaxAreaLights;
 			m_AreaLightCount = static_cast<uint32_t>(glm::min<size_t>(areaLights.size(), maxAreaLights));
 			if (areaLights.size() > maxAreaLights)
@@ -6293,7 +6323,8 @@ namespace Lux {
 
 		// ── Spot lights uniform buffer + shadow data ─────────────────────────-
 		{
-			const auto& spotLights = m_SceneData.SceneLightEnvironment.SpotLights;
+			const auto spotLights = LightsInRange(m_SceneData.SceneLightEnvironment.SpotLights, m_SceneData.SceneLightEnvironment.SpotLightDistances,
+				m_SceneData.CameraPosition, &SpotLight::Range);
 			m_SpotLightsUB.Count = (uint32_t)glm::min((size_t)256, spotLights.size());
 			m_SpotShadowCount = 0;
 
@@ -7085,6 +7116,7 @@ namespace Lux {
 		if (!m_CullGroupsFrozen)
 		{
 			ClearCullGroups();
+			m_ShadowCastersHaveDrawDistance = false;
 			m_CullGroupsValid = m_UseGPUCullGroups;
 		}
 		m_CullGroupsScene = renderScene.Raw();
@@ -7152,6 +7184,11 @@ namespace Lux {
 			return true;
 
 		return m_SceneData.CameraFrustum.IsSphereVisible(bounds);
+	}
+
+	float SceneRenderer::GetMaxDrawDistance(const MeshSource& meshSource) const
+	{
+		return meshSource.IgnoresGlobalDrawDistance() ? 0.0f : m_Options.MaxDrawDistance;
 	}
 
 	uint32_t SceneRenderer::SelectStaticMeshLOD(const MeshSource& meshSource, uint32_t submeshIndex, const BoundingSphere& bounds) const
@@ -7968,6 +8005,7 @@ namespace Lux {
 				}
 				if (castsShadows && staticCaster)
 				{
+					m_ShadowCastersHaveDrawDistance |= gpuSceneInstance->ObjectData.w != 0;
 					if (renderProxy->PrimitiveID >= m_ShadowCullGroupPrimitives.size())
 						m_ShadowCullGroupPrimitives.resize((size_t)renderProxy->PrimitiveID + 1, 0);
 					m_ShadowCullGroupPrimitives[renderProxy->PrimitiveID] = 1;
@@ -7975,6 +8013,16 @@ namespace Lux {
 			}
 			if (gpuCullGroup && castsShadows && !staticCaster && renderProxy)
 				m_NextStaticCasterFrame = glm::min(m_NextStaticCasterFrame, renderProxy->LastMovedFrame + StaticShadowCasterStableFrames);
+
+			// Past its draw distance nothing is drawn, shadows included. (The GPU culls its own groups.) Ray
+			// tracing, path tracing and lightmap bakes are not cut.
+			if (!gpuCullGroup)
+			{
+				const float ownDistance = gpuSceneInstance ? std::bit_cast<float>(gpuSceneInstance->ObjectData.w) : 0.0f;
+				if (!IsWithinDrawDistance(boundsSphere.Center, boundsSphere.Radius, m_SceneData.CameraPosition, GetMaxDrawDistance(*meshSource))
+					|| !IsWithinDrawDistance(boundsSphere.Center, boundsSphere.Radius, m_SceneData.CameraPosition, ownDistance))
+					return;
+			}
 
 			// A GPU-culled skinned draw goes to every target here; SkinnedCulling.glsl decides which draw.
 			const bool gpuSkinned = skinnedSubmesh && m_UseGPUSkinnedCulling;
@@ -8735,6 +8783,7 @@ namespace Lux {
 				for (uint32_t lodIndex = 1; lodIndex < group.LODCount; lodIndex++)
 					cullDraw.LODDistanceMultipliers[lodIndex - 1] = group.MeshSource->GetSubmeshLOD(group.SubmeshIndex, lodIndex).DistanceMultiplier;
 				cullDraw.EarlyObjectIndexBase = group.EarlyObjectIndexBase;
+				cullDraw.MaxDrawDistance = GetMaxDrawDistance(*group.MeshSource);
 
 				const uint32_t argsSets = group.Transparent ? 1u : 2u;
 				const uint32_t batchSize = IndirectBatchSize(group.LODCount, group.Transparent);
@@ -8864,6 +8913,7 @@ namespace Lux {
 				cullDraw.LODCountAndFlags = group.LODCount;
 				for (uint32_t lodIndex = 1; lodIndex < group.LODCount; lodIndex++)
 					cullDraw.LODDistanceMultipliers[lodIndex - 1] = group.MeshSource->GetSubmeshLOD(group.SubmeshIndex, lodIndex).DistanceMultiplier;
+				cullDraw.MaxDrawDistance = GetMaxDrawDistance(*group.MeshSource);
 				const uint32_t record = groupKey.StaticShadowCaster ? --staticBegin : m_DynamicShadowCullDrawCount++;
 				meshCullDrawData[m_ShadowCullRecordBase + record] = cullDraw;
 			}
@@ -8907,6 +8957,13 @@ namespace Lux {
 			m_ShadowCullCameraState = cameraState;
 			m_ShadowCullCameraStateValid = true;
 		}
+		// A draw distance adds and removes casters as the camera moves: the cached maps follow in steps.
+		constexpr float shadowDrawDistanceStep = 2.0f;
+		if (m_UseGPUCullGroups && (m_Options.MaxDrawDistance > 0.0f || m_ShadowCastersHaveDrawDistance)
+			&& glm::distance(m_SceneData.CameraPosition, m_ShadowDrawDistancePosition) > shadowDrawDistanceStep)
+			groupStaticShadowCastersChanged = true;
+		if (groupStaticShadowCastersChanged)
+			m_ShadowDrawDistancePosition = m_SceneData.CameraPosition;
 		// The spot atlas has no margin to leave: its casters' LODs follow the camera in steps.
 		constexpr float spotShadowLODDistance = 2.0f;
 		const bool spotShadowLODsStale = m_UseGPUCullGroups && m_SpotShadowCount > 0
@@ -10641,6 +10698,7 @@ namespace Lux {
 		const float viewportHeight = (float)glm::max(m_OutputViewportHeight, 1u);
 		state.TinyCasterPixelsPerRadian = viewportHeight * 0.5f / glm::max(std::tan(fovRadians * 0.5f), 0.001f);
 		state.LODDistanceScale = m_Options.MeshLODDistanceScale;
+		state.MaxDrawDistance = m_Options.MaxDrawDistance;
 		state.LODEnabled = m_Options.EnableMeshLODs;
 		state.ShadowCullingEnabled = m_Options.EnableShadowCulling;
 		return state;
@@ -10776,6 +10834,8 @@ namespace Lux {
 			PooledMesh mesh{ source, source->GetVertexBuffer(), source->GetAttributeBuffer(), source->GetIndexBuffer() };
 			if (!mesh.Vertices || !mesh.Attributes || !mesh.Indices || !mesh.Vertices->GetBuffer() || !mesh.Attributes->GetBuffer() || !mesh.Indices->GetBuffer())
 				return;
+			if (mesh.Indices->Is16Bit())
+				return; // the merged-draw pool is 32-bit; these keep their own draws
 			if (std::any_of(meshes.begin(), meshes.end(), [&](const PooledMesh& other) { return other.Source == source; }))
 				return;
 			const auto pooled = m_GeometryPool.find(source.Raw());

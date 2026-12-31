@@ -13,7 +13,7 @@ A C++20, Vulkan-only 3D game engine and editor for **Windows and Linux**. It sta
 | | Feature | In short |
 |---|---|---|
 | ✅ | **Editor** | Docking editor with gizmos, undo, autosave with crash recovery, rebindable shortcuts, a notice when a newer release exists, profiler with Tracy captures that stay light at high frame rates, content browser with safe rename and delete, and built-in code editor |
-| ✅ | **3D rendering** | PBR materials, sun and spot-light shadows, HDR sky, fog, bloom and other effects; supersampling, and upscaling with sharpening for slower PCs |
+| ✅ | **3D rendering** | PBR materials, sun and spot-light shadows, HDR sky, fog, bloom and other effects; automatic mesh LODs; draw distances for meshes, lights, decals and particles; supersampling, and upscaling with sharpening for slower PCs; distant skeletal animations can update less often |
 | 🟡 | **Volumetric clouds** | Placeable clouds and sky-wide cloud layers, editable from the inspector and C#. The path tracer draws them too |
 | 🟡 | **Volumetric fog and weather** | Fog with sun shafts and lit by lamps, placed fog volumes, ground mist, rain fog, lightning, rainbows. See [Fog](docs/Editor/Fog.md) |
 | 🟡 | **Terrain and generated worlds** | Sculpted and painted terrain with collision; 10 km worlds from a seed with forests, lakes, rivers, roads and caves, shaped further by a node graph. Distant ground and forest are drawn coarser and load over a few seconds |

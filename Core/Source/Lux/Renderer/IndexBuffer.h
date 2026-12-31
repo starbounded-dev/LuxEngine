@@ -19,11 +19,13 @@ namespace Lux {
 	public:
 		static Ref<IndexBuffer> Create(const Buffer buffer) { return Ref<IndexBuffer>::Create(buffer); }
 		static Ref<IndexBuffer> Create(uint64_t size) { return Ref<IndexBuffer>::Create(size); }
+		static Ref<IndexBuffer> Create16Bit(const Buffer buffer) { Ref<IndexBuffer> result = Create(buffer); result->m_Is16Bit = true; return result; }
 
 		void SetData(void* buffer, uint64_t size, uint64_t offset = 0);
 
 		uint64_t GetSize() const { return m_Size; }
-		uint32_t GetCount() const { return (uint32_t)(m_Size / sizeof(uint32_t)); }
+		uint32_t GetCount() const { return (uint32_t)(m_Size / (m_Is16Bit ? sizeof(uint16_t) : sizeof(uint32_t))); }
+		bool Is16Bit() const { return m_Is16Bit; }
 
 		nri::Buffer* GetRHIBuffer() const { return m_Buffer.Get(); }
 		const NRIBuffer& GetBuffer() const { return m_Buffer; }
@@ -37,6 +39,7 @@ namespace Lux {
 		Ref<RenderCommandBuffer> m_CommandList;
 
 		uint64_t m_Size = 0;
+		bool m_Is16Bit = false;
 	};
 
 }

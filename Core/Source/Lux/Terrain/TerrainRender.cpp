@@ -350,6 +350,7 @@ namespace Lux {
 		auto meshSource = Ref<MeshSource>::Create(vertices, indices, glm::mat4(1.0f), full);
 		meshSource->GetMaterials().push_back(m_Material->Handle);
 		meshSource->ScaleLODDistances(0.125f); // LOD 1 from about 3 chunk radii instead of 24
+		meshSource->SetIgnoresGlobalDrawDistance();
 		AssetManager::AddMemoryOnlyAsset(meshSource);
 		auto staticMesh = Ref<StaticMesh>::Create(meshSource->Handle, false);
 		AssetManager::AddMemoryOnlyAsset(staticMesh);
