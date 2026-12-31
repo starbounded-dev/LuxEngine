@@ -36,6 +36,21 @@ their own mip chain that keeps the share of pixels passing the alpha test.
 Near a switch distance the two levels are dithered into each other ("LOD Crossfade" in the renderer settings, for
 every GPU-culled mesh).
 
+## Swaying shadows: not done
+
+Shadows are cast from the resting mesh. Redrawing every tree's shadow each frame added 14 ms to a 266-tree wood
+(4070 Ti, 720p), so only trees near the camera could sway. That needs:
+
+- a per-tree option (off by default) and a GPUScene instance flag for it;
+- `LuxSway` in the directional and spot shadow shaders (plain, masked, meshlet) and `RendererData` bound to each
+  of their passes;
+- the near flagged trees classed as moving shadow casters in `SceneRenderer`, from a camera position snapped to
+  a grid of a few metres;
+- the kept GPU cull groups rebuilt when that class changes (they are not revisited when only the camera moves),
+  and the static shadow cache redrawn with them.
+
+The last two touch the shadow cache that the grass shadows also use.
+
 ## Testing
 
 ```
