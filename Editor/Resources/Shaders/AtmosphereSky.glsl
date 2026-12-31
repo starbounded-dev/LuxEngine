@@ -16,6 +16,7 @@ layout(push_constant) uniform Uniforms
 {
 	vec3 SunDirection; // towards the sun
 	float Turbidity;
+	float Airglow; // artistic night floor must never be scaled by the sun in lux
 } u_Uniforms;
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
@@ -70,7 +71,7 @@ void main()
 
 	// Starlight and airglow: without them the sky is pure black once the sun is well down.
 	float night = 1.0 - smoothstep(-0.2, 0.05, sunDirection.y);
-	radiance += night * mix(vec3(0.012, 0.020, 0.040), vec3(0.004, 0.006, 0.011), abs(mu));
+	radiance += u_Uniforms.Airglow * night * mix(vec3(0.012, 0.020, 0.040), vec3(0.004, 0.006, 0.011), abs(mu));
 
 	ivec3 texel = ivec3(gl_GlobalInvocationID);
 	imageStore(o_Source, texel, vec4(radiance, 1.0));

@@ -751,7 +751,8 @@ the prefab's own entities carry no `PrefabComponent`) and keeps children's prefa
   (`MarkEntitiesEdited`).
 
 Who honours them, at both levels: the lights (`CollectLightEnvironment`, so no lighting and no
-shadow tile), the sky light (`CollectEnvironment` falls back to the default environment), static
+shadow tile), the sky light (`CollectEnvironment` consumes the same primary light snapshot and
+falls back to the default environment), static
 meshes (`RenderScene` proxy `Visible`), sprites / circles / text (all three 2D paths), audio sources
 (never started; switching one off during Play releases its event, and switching it back on
 re-creates it with PlayOnAwake), audio listeners, zones and portals (`AudioZoneInput::Enabled`),

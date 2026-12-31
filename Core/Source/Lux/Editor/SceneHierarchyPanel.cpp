@@ -6861,6 +6861,14 @@ namespace Lux {
 						});
 					}
 
+					if (firstComponent.SunFollowsLight && ImGuiEx::Property("Atmospheric Sunlight", firstComponent.AtmosphericSunlight, "Use the directional light's intensity above the atmosphere. Haze and sun elevation colour and attenuate sunlight. Sky intensity scales the scattered light. Inactive under a moon."))
+					{
+						ApplyToSelection<SkyLightComponent>(m_Context, selectedEntities, [&firstComponent](SkyLightComponent& component, Entity)
+						{
+							component.AtmosphericSunlight = firstComponent.AtmosphericSunlight;
+						});
+					}
+
 					if (!firstComponent.SunFollowsLight)
 					{
 						glm::vec2 angles = glm::degrees(glm::vec2(firstComponent.TurbidityAzimuthInclination.y, firstComponent.TurbidityAzimuthInclination.z));

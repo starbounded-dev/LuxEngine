@@ -144,6 +144,14 @@ go to `docs/Editor/`. `python3 tools/check_readme.py` verifies versions, license
 
 ---
 
+## Daylight rendering
+
+The opt-in atmospheric sun uses the scene's light packet, including probe and player views.
+Keep `Sunlight.h`, `Atmosphere.glslh` and the directional angular diameter consistent. See
+`docs/Editor/Surface-lighting.md` and run `python tests/rendering/run_surface_shading.py` after
+changing the integration, GGX or tangent frames. Validate directional filters with
+`python tests/rendering/run_shadow_shader.py`.
+
 ## Architecture Doc Maintenance
 
 When implementation work changes an interface, adds an integration point, or modifies a dependency

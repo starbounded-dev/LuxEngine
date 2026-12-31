@@ -105,7 +105,8 @@ vec3 CalculateDirLights(vec3 F0, vec3 worldPosition)
 		vec3 Li = u_Scene.DirectionalLights.Direction;
 		vec3 Lradiance = u_Scene.DirectionalLights.Radiance * u_Scene.DirectionalLights.Multiplier;
 		Lradiance *= DirectionalFogTransmittance(worldPosition, Li);
-		result += LuxEvaluateDirectBRDF(F0, m_Params.Albedo, m_Params.Metalness, m_Params.Roughness, m_Params.Normal, m_Params.View, Li) * Lradiance;
+		result += LuxEvaluateDirectBRDF(F0, m_Params.Albedo, m_Params.Metalness, m_Params.Roughness,
+			m_Params.Normal, m_Params.View, Li, u_RendererData.SunSlopeSquared) * Lradiance;
 	}
 	return result;
 }

@@ -244,6 +244,8 @@ namespace Lux {
 		std::vector<PointLight> PointLights;
 		std::vector<SpotLight>  SpotLights;
 		std::vector<AreaLight>  AreaLights; // every area light; the renderer keeps the nearest MaxAreaLights
+		bool HasDirectionalLight = false;
+		bool AtmosphericSunlight = false; // the primary light, sky and shadows share a physical sun
 		float Stars = 0.0f;    // SkyLightComponent's night sky
 		float MoonSize = 0.0f; // degrees across
 		glm::vec4 Bolt{ 0.0f };       // the lightning bolt on screen: xyz its top, w its length
@@ -1930,7 +1932,7 @@ namespace Lux {
 			uint32_t  ShadowFilterSampleCount = 24;
 			float     Time = 0.0f; // seconds, for material graphs
 			uint32_t  RTShadows = 0;
-			uint32_t  ShadowKernelPadding2 = 0;
+			float     SunSlopeSquared = 0.0f;
 			glm::vec4 ShadowCascadeTexelSize{ 0.01f };
 			glm::vec4 ShadowCascadeDepthRange{ 100.0f };
 			// xy = filter tap i, zw = blocker-search tap i; each a Vogel disk over its own count.

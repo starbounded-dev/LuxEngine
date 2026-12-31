@@ -54,15 +54,14 @@ layout(set = 1, binding = 253) uniform texture2D u_CloudShadowMask; // CloudShad
 
 layout(set = 3, binding = 5) uniform texture2D u_BRDFLUTTexture;
 
-// Directional shadow normal-offset bias, in shadow-map texels along the surface normal.
-const float DIR_SHADOW_NORMAL_BIAS_TEXELS = 1.5;
-const float DIR_SHADOW_MIN_NORMAL_BIAS = 0.2;
-
 bool ReconstructPositionFromDepth(float deviceDepth, out vec3 worldPosition, out vec3 viewPosition)
 {
 	vec4 world = u_Camera.InverseViewProjectionMatrix * vec4(v_ClipPosition, deviceDepth, 1.0);
 	if (abs(world.w) <= 0.000001)
+	{
+		worldPosition = viewPosition = vec3(0.0);
 		return false;
+	}
 
 	worldPosition = world.xyz / world.w;
 	viewPosition = (u_Camera.ViewMatrix * vec4(worldPosition, 1.0)).xyz;
@@ -90,97 +89,24 @@ vec3 IBL(vec3 F0, vec3 Lr, float ao)
 		ao);
 }
 
-// `normal` is the side of the surface the receiver bias offsets toward: the shading normal for
-// reflected light, the back face for transmitted light.
 float CloudShadow()
 {
 	return texture(sampler2D(u_CloudShadowMask, r_PointSampler), v_TexCoord).r;
 }
 
-vec3 CalculateDirectionalShadow(vec3 worldPosition, vec3 viewPosition, vec3 normal)
+vec3 CalculateDirectionalShadow(vec3 worldPosition, vec3 viewPosition, vec3 receiverNormal, bool frontFace)
 {
 	if (u_Scene.DirectionalLights.Multiplier <= 0.0)
 		return vec3(0.0);
 
 	// Ray-traced shadows: the mask was traced for the shading normal (the translucency path passes its flipped one and keeps the cascades).
-	const bool frontFace = dot(normal, m_Params.Normal) > 0.999;
 	if ((u_RendererData.RTShadows & 1u) != 0u && frontFace)
 	{
 		vec3 rayTraced = texture(sampler2D(u_RTShadowMask, r_PointSampler), v_TexCoord).rgb;
 		return vec3(1.0) - clamp(vec3(u_Scene.DirectionalLights.ShadowAmount) - rayTraced, vec3(0.0), vec3(1.0));
 	}
 
-	uint cascadeIndex = 0;
-	for (uint i = 0; i < 3; i++)
-	{
-		if (viewPosition.z < u_RendererData.CascadeSplits[i])
-			cascadeIndex = i + 1;
-	}
-
-	float shadowDistance = u_RendererData.MaxShadowDistance;
-	float transitionDistance = max(u_RendererData.ShadowFade, 0.001);
-	float distanceToCamera = length(viewPosition);
-	ShadowFade = distanceToCamera - (shadowDistance - transitionDistance);
-	ShadowFade = clamp(1.0 - (ShadowFade / transitionDistance), 0.0, 1.0);
-
-	// Normal-offset receiver bias [Valient 2007], sized to each cascade's world-space texel so it
-	// hides the depth steps between caster facets without over-biasing the near cascades. It grows at
-	// grazing angles but keeps a floor head-on, where faceted meshes still differ from their smooth normal.
-	float shadowMapResolution = float(textureSize(sampler2DArray(u_ShadowMapTexture, r_LinearSampler), 0).x);
-	float NdotL = max(dot(normal, u_Scene.DirectionalLights.Direction), 0.0);
-	float normalBiasTexels = DIR_SHADOW_NORMAL_BIAS_TEXELS * max(1.0 - NdotL, DIR_SHADOW_MIN_NORMAL_BIAS);
-
-	vec4 shadowCoordsClip[4];
-	for (int i = 0; i < 4; i++)
-	{
-		mat4 lightMatrix = u_DirShadow.DirLightMatrices[i];
-		float texelWorldSize = 2.0 / max(length(vec3(lightMatrix[0][0], lightMatrix[1][0], lightMatrix[2][0])) * shadowMapResolution, 1e-6);
-		vec3 biasedPosition = worldPosition + normal * (texelWorldSize * normalBiasTexels);
-		shadowCoordsClip[i] = lightMatrix * vec4(biasedPosition, 1.0);
-	}
-
-	vec3 shadowCoords[4];
-	shadowCoords[0] = shadowCoordsClip[0].xyz / shadowCoordsClip[0].w;
-	shadowCoords[1] = shadowCoordsClip[1].xyz / shadowCoordsClip[1].w;
-	shadowCoords[2] = shadowCoordsClip[2].xyz / shadowCoordsClip[2].w;
-	shadowCoords[3] = shadowCoordsClip[3].xyz / shadowCoordsClip[3].w;
-
-	float shadowScale;
-	if (u_RendererData.CascadeFading)
-	{
-		float cascadeTransitionFade = u_RendererData.CascadeTransitionFade;
-		float c0 = smoothstep(u_RendererData.CascadeSplits[0] + cascadeTransitionFade * 0.5, u_RendererData.CascadeSplits[0] - cascadeTransitionFade * 0.5, viewPosition.z);
-		float c1 = smoothstep(u_RendererData.CascadeSplits[1] + cascadeTransitionFade * 0.5, u_RendererData.CascadeSplits[1] - cascadeTransitionFade * 0.5, viewPosition.z);
-		float c2 = smoothstep(u_RendererData.CascadeSplits[2] + cascadeTransitionFade * 0.5, u_RendererData.CascadeSplits[2] - cascadeTransitionFade * 0.5, viewPosition.z);
-
-		if (c0 > 0.0 && c0 < 1.0)
-		{
-			float s0 = u_RendererData.SoftShadows ? PCSS_DirectionalLight(u_ShadowMapTexture, 0, shadowCoords[0], u_RendererData.LightSize) : HardShadows_DirectionalLight(u_ShadowMapTexture, 0, shadowCoords[0]);
-			float s1 = u_RendererData.SoftShadows ? PCSS_DirectionalLight(u_ShadowMapTexture, 1, shadowCoords[1], u_RendererData.LightSize) : HardShadows_DirectionalLight(u_ShadowMapTexture, 1, shadowCoords[1]);
-			shadowScale = mix(s0, s1, c0);
-		}
-		else if (c1 > 0.0 && c1 < 1.0)
-		{
-			float s1 = u_RendererData.SoftShadows ? PCSS_DirectionalLight(u_ShadowMapTexture, 1, shadowCoords[1], u_RendererData.LightSize) : HardShadows_DirectionalLight(u_ShadowMapTexture, 1, shadowCoords[1]);
-			float s2 = u_RendererData.SoftShadows ? PCSS_DirectionalLight(u_ShadowMapTexture, 2, shadowCoords[2], u_RendererData.LightSize) : HardShadows_DirectionalLight(u_ShadowMapTexture, 2, shadowCoords[2]);
-			shadowScale = mix(s1, s2, c1);
-		}
-		else if (c2 > 0.0 && c2 < 1.0)
-		{
-			float s2 = u_RendererData.SoftShadows ? PCSS_DirectionalLight(u_ShadowMapTexture, 2, shadowCoords[2], u_RendererData.LightSize) : HardShadows_DirectionalLight(u_ShadowMapTexture, 2, shadowCoords[2]);
-			float s3 = u_RendererData.SoftShadows ? PCSS_DirectionalLight(u_ShadowMapTexture, 3, shadowCoords[3], u_RendererData.LightSize) : HardShadows_DirectionalLight(u_ShadowMapTexture, 3, shadowCoords[3]);
-			shadowScale = mix(s2, s3, c2);
-		}
-		else
-		{
-			shadowScale = u_RendererData.SoftShadows ? PCSS_DirectionalLight(u_ShadowMapTexture, cascadeIndex, shadowCoords[cascadeIndex], u_RendererData.LightSize) : HardShadows_DirectionalLight(u_ShadowMapTexture, cascadeIndex, shadowCoords[cascadeIndex]);
-		}
-	}
-	else
-	{
-		shadowScale = u_RendererData.SoftShadows ? PCSS_DirectionalLight(u_ShadowMapTexture, cascadeIndex, shadowCoords[cascadeIndex], u_RendererData.LightSize) : HardShadows_DirectionalLight(u_ShadowMapTexture, cascadeIndex, shadowCoords[cascadeIndex]);
-	}
-
+	float shadowScale = DirectionalShadowVisibility(u_ShadowMapTexture, worldPosition, viewPosition, receiverNormal);
 	if ((u_RendererData.RTShadows & 2u) != 0u && frontFace)
 		shadowScale = min(shadowScale, texture(sampler2D(u_RTShadowMask, r_PointSampler), v_TexCoord).r);
 	return vec3(1.0 - clamp(u_Scene.DirectionalLights.ShadowAmount - shadowScale, 0.0, 1.0));
@@ -189,7 +115,7 @@ vec3 CalculateDirectionalShadow(vec3 worldPosition, vec3 viewPosition, vec3 norm
 // The directional light through a translucent surface. Its shadow is offset toward the light's side,
 // the back face: the shading-normal offset points away from the light, so the surface would shadow
 // itself.
-vec3 CalculateDirLightTransmission(vec3 worldPosition, vec3 viewPosition)
+vec3 CalculateDirLightTransmission(vec3 worldPosition, vec3 viewPosition, vec3 receiverNormal)
 {
 	if (u_Scene.DirectionalLights.Multiplier == 0.0)
 		return vec3(0.0);
@@ -200,7 +126,7 @@ vec3 CalculateDirLightTransmission(vec3 worldPosition, vec3 viewPosition)
 
 	vec3 Lradiance = u_Scene.DirectionalLights.Radiance * u_Scene.DirectionalLights.Multiplier;
 	return LuxDiffuseTransmissionLobe(m_Params.Normal, Li) * Lradiance *
-		DirectionalFogTransmittance(worldPosition, Li) * CloudShadow() * CalculateDirectionalShadow(worldPosition, viewPosition, -m_Params.Normal);
+		DirectionalFogTransmittance(worldPosition, Li) * CloudShadow() * CalculateDirectionalShadow(worldPosition, viewPosition, receiverNormal, false);
 }
 
 vec3 DebugGradient(float value)
@@ -225,21 +151,20 @@ vec3 DebugGradient(float value)
 void main()
 {
 	float depth = texture(sampler2D(u_DepthTexture, r_PointSampler), v_TexCoord).r;
-	if (depth <= 0.000001)
-	{
-		discard;
-	}
-
 	vec3 worldPosition;
 	vec3 viewPosition;
-	if (!ReconstructPositionFromDepth(depth, worldPosition, viewPosition))
-	{
+	bool valid = ReconstructPositionFromDepth(depth, worldPosition, viewPosition);
+	// Take derivatives before any lanes are discarded. Shadow taps then use this
+	// geometric plane, never the perturbations of a normal map.
+	vec3 dx = dFdxFine(worldPosition);
+	vec3 dy = dFdyFine(worldPosition);
+	if (!valid || depth <= 0.000001)
 		discard;
-	}
 
 	LuxGBufferData gbuffer = DecodeGBuffer(u_GBufferBaseColor, u_GBufferNormal, u_GBufferMetalRoughAO, u_GBufferMaterialObjectID, v_TexCoord);
 	vec3 worldNormal = normalize(mat3(u_Camera.InverseViewMatrix) * gbuffer.ViewNormal);
 
+	vec3 receiverNormal = LuxShadowPlaneNormal(dx, dy, worldNormal);
 	m_Params.Albedo = gbuffer.BaseColor;
 	m_Params.Roughness = max(gbuffer.Roughness, 0.05);
 	m_Params.Metalness = clamp(gbuffer.Metalness, 0.0, 1.0);
@@ -284,9 +209,9 @@ void main()
 	// (faces turned away from it, or no sun).
 	vec3 directLighting = CalculateDirLights(F0, worldPosition);
 	if (any(greaterThan(directLighting, vec3(0.0))))
-		directLighting *= CloudShadow() * CalculateDirectionalShadow(worldPosition, viewPosition, m_Params.Normal);
+		directLighting *= CloudShadow() * CalculateDirectionalShadow(worldPosition, viewPosition, receiverNormal, true);
 	if (diffuseTransmission > 0.0)
-		directLighting += CalculateDirLightTransmission(worldPosition, viewPosition);
+		directLighting += CalculateDirLightTransmission(worldPosition, viewPosition, receiverNormal);
 	directLighting += CalculatePointLightsShadowed(F0, worldPosition, u_SpotShadowTexture);
 	directLighting += CalculateSpotLightsShadowed(F0, worldPosition, u_SpotShadowTexture);
 
@@ -307,7 +232,7 @@ void main()
 		const float roughness = max(m_Params.Roughness, 0.045);
 		const vec3 clearSky = LuxSampleSpecularEnvironment(u_EnvRadianceTex, Lr, roughness, u_Scene.EnvironmentMapRotation) * u_Scene.EnvironmentMapIntensity;
 		const vec2 brdf = SampleLinearLOD(u_BRDFLUTTexture, vec2(m_Params.NdotV, roughness), 0.0).rg;
-		iblLighting += cloudWeight * LuxSpecularIBLReflectance(F0, roughness, m_Params.NdotV, brdf)
+		iblLighting += cloudWeight * LuxSpecularIBLReflectance(F0, brdf)
 			* LuxSpecularOcclusion(m_Params.NdotV, ambientOcclusion, roughness) * (cloud.rgb - clearSky * (1.0 - cloud.a));
 	}
 	// Fog in the sky's reflection: swap the sky along Lr, clouds included, for the same sky seen through the fog.
@@ -317,7 +242,7 @@ void main()
 		vec3 sky = LuxSampleSpecularEnvironment(u_EnvRadianceTex, Lr, roughness, u_Scene.EnvironmentMapRotation) * u_Scene.EnvironmentMapIntensity;
 		sky = mix(sky, sky * cloud.a + cloud.rgb, cloudWeight);
 		const vec2 brdf = SampleLinearLOD(u_BRDFLUTTexture, vec2(m_Params.NdotV, roughness), 0.0).rg;
-		iblLighting += LuxSpecularIBLReflectance(F0, roughness, m_Params.NdotV, brdf)
+		iblLighting += LuxSpecularIBLReflectance(F0, brdf)
 			* LuxSpecularOcclusion(m_Params.NdotV, ambientOcclusion, roughness)
 			* (FogReflectedSky(sky, worldPosition, Lr, roughness, u_EnvRadianceTex, r_LinearSampler) - sky);
 	}
@@ -337,5 +262,5 @@ void main()
 	if (u_RendererData.ShowLightComplexity)
 		color = (color * 0.2) + DebugGradient(float(GetPointLightCount() + GetSpotLightCount()));
 
-	o_Color = vec4(color, 1.0);
+	o_Color = vec4(LuxPreservedSaturationClamp(color, 65504.0), 1.0);
 }

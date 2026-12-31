@@ -289,7 +289,7 @@ def write_project(project, keep=None, runtime_config="dist", simulation_thread=F
                 "    PointLightComponent:\n      Intensity: 2\n      Radius: 6\n      CastShadows: false\n"
                 "    SpotLightComponent:\n      Intensity: 3\n      Range: 8\n      Angle: 40\n"
                 "    AreaLightComponent:\n      Intensity: 4\n      Width: 2\n      Height: 1\n      Range: 5\n"
-                "    SkyLightComponent:\n      Intensity: 1\n      Rotation: 10\n"
+                "    SkyLightComponent:\n      Intensity: 1\n      Rotation: 10\n      DynamicSky: true\n      AtmosphericSunlight: true\n"
                 "    MusicDirectorComponent:\n      PlayOnAwake: false\n      InitialState: Calm\n      Intensity: 0.25\n")
     e.append(entity(next(ids), "ComponentRig", (0, 1, -80), body=rig_body, script="ComponentCheck"))
     mesh_body = f"    StaticMeshComponent:\n      AssetID: {MESH_HANDLE}\n"

@@ -6940,6 +6940,10 @@ namespace Lux {
 			const float directionalShadowDistance = ResolveShadowDistance(dirLight.ShadowDistance, m_Options.MaxShadowDistance);
 			m_RendererDataUB.SoftShadows = m_Options.SoftShadows && dirLight.SoftShadows;
 			m_RendererDataUB.LightSize = dirLight.LightSize;
+			// At normal incidence the half-vector sweeps half the solar radius.
+			const float sunSlope = m_SceneData.SceneLightEnvironment.AtmosphericSunlight
+				? std::tan(glm::radians(std::clamp(dirLight.LightSize, 0.0f, 30.0f) * 0.25f)) : 0.0f;
+			m_RendererDataUB.SunSlopeSquared = sunSlope * sunSlope;
 			m_RendererDataUB.MaxShadowDistance = directionalShadowDistance;
 			m_RendererDataUB.ShadowFade = m_Options.ShadowFade;
 			m_RendererDataUB.CascadeFading = true;
@@ -11054,11 +11058,13 @@ namespace Lux {
 			intensity = m_FrameEnvironment.EnvironmentIntensity, rotation = m_FrameEnvironment.EnvironmentRotation,
 			sky = m_FrameEnvironment.Environment->Sky,
 			stars = m_SceneData.SceneLightEnvironment.Stars, moonSize = m_SceneData.SceneLightEnvironment.MoonSize,
-			moonDirection = m_SceneData.SceneLightEnvironment.DirectionalLights[0].Direction]() mutable
+			sun = m_SceneData.SceneLightEnvironment.DirectionalLights[0]]() mutable
 		{
 			// A blurred sky has no sharp sun in it, and under a moon the light is the moon's.
 			material->Set("u_Uniforms.SunDiscRadiance", sky && lod <= 0.0f && moonSize <= 0.0f ? Environment::ClearSky::DiscRadiance : 0.0f);
-			material->Set("u_Uniforms.MoonDirection", moonDirection);
+			const float radius = sky && sky->AtmosphericSunlight ? std::clamp(sun.LightSize, 0.0f, 30.0f) * 0.5f : 0.35f;
+			material->Set("u_Uniforms.SunRadius", glm::radians(radius));
+			material->Set("u_Uniforms.MoonDirection", sun.Direction);
 			material->Set("u_Uniforms.MoonSize", glm::radians(moonSize));
 			material->Set("u_Uniforms.Stars", stars);
 			material->Set("u_Uniforms.SunDirection", sky ? sky->SunDirection : glm::vec3(0.0f, 1.0f, 0.0f));

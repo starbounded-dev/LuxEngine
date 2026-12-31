@@ -1081,7 +1081,7 @@ namespace Lux {
 				if (match("Ambient Occlusion Rays"))
 					ImGuiEx::Property("Ambient Occlusion Rays", options.RTAmbientOcclusionRays, 1u, 16u, "Rays per pixel for ambient occlusion. More is smoother and slower.");
 				if (match("Shadow Light Radius"))
-					ImGuiEx::Property("Shadow Light Radius", options.RTShadowAngularRadiusDegrees, 0.05f, 0.0f, 30.0f, "Angular size of the sun in degrees. Larger values give softer shadows.");
+					ImGuiEx::Property("Shadow Light Radius", options.RTShadowAngularRadiusDegrees, 0.05f, 0.0f, 30.0f, "Angular radius in degrees. Atmospheric Sunlight uses half the directional light's Sun Size instead.");
 				if (match("Shadow Rays"))
 					ImGuiEx::Property("Shadow Rays", options.RTShadowRays, 1u, 64u, "Rays per pixel for sun shadows. More is smoother and slower.");
 				toggle("Compact BLASes", options.RTCompactBLAS, "Reduce memory used by per-mesh ray tracing structures at an extra build cost.");

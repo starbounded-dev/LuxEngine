@@ -63,6 +63,13 @@ shader.** Reusing a slot with a differently-named buffer silently corrupts anoth
 
 ---
 
+## Sun and material checks
+
+For daylight or material changes, see `docs/Editor/Surface-lighting.md`. Run
+`python tests/rendering/run_surface_shading.py` and `python tests/rendering/run_shadow_shader.py`
+before rebuilding the engine shader pack. The former checks the CPU sunlight calculation against
+the sky shader math and exercises the actual reflection lookup table.
+
 ## Engineering Posture
 
 Write code that belongs in a serious long-term engine, not a demo.

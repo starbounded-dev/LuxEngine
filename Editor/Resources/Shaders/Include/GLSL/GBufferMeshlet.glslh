@@ -45,15 +45,15 @@ void main()
 		vec4 worldPosition = transform * vec4(MeshletPosition(vertexIndex), 1.0);
 		gl_MeshVerticesEXT[i].gl_Position = u_Camera.ViewProjectionMatrix * worldPosition;
 
-		const mat3 tbn = MeshletTangentFrame(vertexIndex);
+		const mat3 worldFrame = LuxWorldTangentFrame(mat3(transform), MeshletTangentFrame(vertexIndex));
 		OutputObjectIndex[i] = i_Payload.ObjectIndex;
 		Output[i].WorldPosition = worldPosition.xyz;
-		Output[i].Normal = mat3(transform) * tbn[2];
+		Output[i].Normal = worldFrame[2];
 		Output[i].TexCoord = MeshletTexCoord(vertexIndex);
 		OutputVertexColor[i] = unpackUnorm4x8(r_AttributeData.Data[vertexIndex * 2u]);
 		const vec2 uv1 = unpackHalf2x16(r_AttributeData.Data[vertexIndex * 2u + 1u]);
 		OutputTexCoord1[i] = vec2(uv1.x, 1.0 - uv1.y);
-		Output[i].WorldNormals = mat3(transform) * tbn;
+		Output[i].WorldNormals = worldFrame;
 		Output[i].CameraView = mat3(u_Camera.ViewMatrix);
 		Output[i].ViewPosition = vec3(u_Camera.ViewMatrix * vec4(worldPosition.xyz, 1.0));
 	}
