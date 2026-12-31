@@ -61,6 +61,9 @@ namespace Lux {
 						const float length = grid.Spacing * (dx && dz ? 1.41421356f : 1.0f);
 						const float grade = std::abs(grid.Height(next) - grid.Height(cell)) / length;
 						float cost = length * (1.0f + 90.0f * grade * grade + (grid.Wet(next) ? 25.0f : 0.0f));
+						// The low, level rim of the world would otherwise draw every long road round it.
+						const float inland = std::min({ x, z, side - 1 - x, side - 1 - z }) * grid.Spacing;
+						cost *= 1.0f + 12.0f * std::max(0.0f, 1.0f - inland / 700.0f);
 						if (road[next])
 							cost *= 0.5f;
 						if (best[cell] + cost < best[next])
@@ -83,9 +86,10 @@ namespace Lux {
 		std::vector<int> Places(const Grid& grid)
 		{
 			std::vector<std::pair<float, int>> spots;
-			for (int z = 16; z < grid.Side - 16; z += 8)
+			const int margin = (int)(900.0f / grid.Spacing);
+			for (int z = margin; z < grid.Side - margin; z += 8)
 			{
-				for (int x = 16; x < grid.Side - 16; x += 8)
+				for (int x = margin; x < grid.Side - margin; x += 8)
 				{
 					const int cell = z * grid.Side + x;
 					float rough = 0.0f;

@@ -3139,6 +3139,9 @@ terrain and keeps the roads, caves, lake rectangles, river pieces and seed. From
 rock, far-forest impostor tiles), which `Scene::SyncRenderSceneMirror` submits next to the chunks, and places
 near plants, far grass cards, footprints and tyre marks as instances around the view camera (`SyncPlants`, placed
 on a `std::async` thread while moving; call `FinishPlanting` before changing what placement reads).
+Past the map's edge, `BuildSurrounds` draws 9 km of hills and far mountains from the edge's own heights,
+with the ground's material and no collision, plants or ray tracing. Roads are kept off a 700 m rim, and basins
+beyond the five drawn lakes are filled level.
 `UpdateRenderData` draws the ground as a quadtree (64-quad meshes covering 1 to 8 chunks each way, with skirts)
 and the far forest as 250 m tiles near the camera and 1 km groups beyond, because draw calls were the CPU cost.
 Both are built nearest first under a per-frame time budget, and meshes left well behind are freed. The terrain

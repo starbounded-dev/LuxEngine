@@ -445,17 +445,17 @@ namespace Lux {
 					const float forest = ForestDensity(map.Seed, x * GetSpacing() - half, z * GetSpacing() - half, height, up) * weights.x;
 					weights.x -= forest;
 					weights.z += forest;
-					// Mud along the river banks and lake shores.
+					// Stony mud along the river banks and lake shores.
 					const glm::vec3 bank(x * GetSpacing(), height, z * GetSpacing());
 					if (NearRiver(map, bank, 6.0f, 1.6f))
-						weights = glm::vec4(0.0f, 0.25f, 0.75f, 0.0f);
+						weights = glm::vec4(0.0f, 0.65f, 0.35f, 0.0f);
 					const glm::vec2 at(x * GetSpacing(), z * GetSpacing());
 					for (const WorldLake& lake : map.Lakes)
 					{
 						if (at.x > lake.MinX - 30.0f && at.x < lake.MaxX + 30.0f && at.y > lake.MinZ - 30.0f && at.y < lake.MaxZ + 30.0f)
 						{
-							const float mud = 1.0f - glm::smoothstep(lake.Level + 0.7f, lake.Level + 2.5f, height);
-							weights = glm::mix(weights, glm::vec4(0.0f, 0.25f, 0.75f, 0.0f), mud);
+							const float mud = 1.0f - glm::smoothstep(lake.Level + 0.5f, lake.Level + 1.8f, height);
+							weights = glm::mix(weights, glm::vec4(0.0f, 0.7f, 0.3f, 0.0f), mud);
 						}
 					}
 				}

@@ -127,6 +127,11 @@ namespace {
 	{
 		const WorldMap world = GenerateWorldMap(7u, 257, 10000.0f, 4);
 		Check(world.Heights == GenerateWorldMap(7u, 257, 10000.0f, 4).Heights, "a seed always makes the same world");
+		bool inland = !world.Roads.empty();
+		for (const WorldRoad& road : world.Roads)
+			for (const glm::vec3& p : road.Points)
+				inland &= std::min({ p.x, p.z, world.Size - p.x, world.Size - p.z }) > 250.0f;
+		Check(inland, "roads keep off the world's edge");
 
 		TerrainRecipe recipe;
 		recipe.MakeDefault();

@@ -176,7 +176,12 @@ namespace Lux {
 			}
 			map.LakeOf.resize(label.size());
 			for (size_t i = 0; i < label.size(); i++)
+			{
 				map.LakeOf[i] = kept[label[i]];
+				// The renderer draws only the largest lakes: the other basins become level, dry ground.
+				if (label[i] && !kept[label[i]])
+					map.Heights[i] = map.Water[i];
+			}
 		}
 
 		void Drain(WorldMap& map, const std::vector<uint32_t>& receiver, const std::vector<uint32_t>& order)

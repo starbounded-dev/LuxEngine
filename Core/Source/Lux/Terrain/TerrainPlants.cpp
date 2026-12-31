@@ -403,7 +403,8 @@ namespace Lux {
 			s_Noise.SetFractalOctaves(4);
 			s_Noise.SetFrequency(1.0f / 420.0f);
 		}
-		const float patch = glm::smoothstep(-0.08f, 0.14f, s_Noise.GetNoise(x, z));
+		// The second, finer reading ravels the edge of each wood.
+		const float patch = glm::smoothstep(-0.03f, 0.09f, s_Noise.GetNoise(x, z) + 0.16f * s_Noise.GetNoise(x * 8.0f, z * 8.0f));
 		return patch * glm::smoothstep(0.72f, 0.85f, up) * (1.0f - glm::smoothstep(1400.0f, 1750.0f, height));
 	}
 
@@ -797,10 +798,24 @@ namespace Lux {
 		});
 		place({ 17.0f, 260.0f }, 2, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
 		{
-			if (Next(random) > 0.12f + (1.0f - up) * 0.9f)
+			// Fallen stone gathers at the foot of steep ground; elsewhere a boulder is a rare find, and none clings to a cliff.
+			float east = at.y, south = at.y;
+			GetHeight(at.x + 2.0f, at.z, east);
+			GetHeight(at.x, at.z + 2.0f, south);
+			const glm::vec2 climb(east - at.y, south - at.y);
+			float above = at.y;
+			if (glm::dot(climb, climb) > 1.0e-4f)
+			{
+				const glm::vec2 uphill = glm::normalize(climb) * 24.0f;
+				GetHeight(at.x + uphill.x, at.z + uphill.y, above);
+			}
+			const float foot = glm::smoothstep(10.0f, 24.0f, above - at.y);
+			if (up < 0.68f || Next(random) > 0.06f + 0.7f * foot)
 				return;
 			const float size = Next(random);
-			add(id, Rock, at - glm::vec3(0.0f, 0.1f, 0.0f), 6.2831853f * Next(random), 0.3f + size * size * size * 3.5f, 0.0f);
+			const float scale = 0.3f + size * size * size * (1.5f + 2.0f * foot);
+			// Bedded in, deeper on a slope, so no edge of it hangs in the air.
+			add(id, Rock, at - glm::vec3(0.0f, scale * (0.15f + 0.8f * (1.0f - up)), 0.0f), 6.2831853f * Next(random), scale, 0.0f);
 		});
 		place({ 0.95f, 40.0f }, 3, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
 		{
@@ -1135,6 +1150,9 @@ namespace Lux {
 		for (size_t i = 0; i < m_Roads.size(); i++)
 		{
 			const bool highway = m_RoadWidths[i] > 10.0f;
+			// Gravel shoulders under the asphalt's edges, so the road does not end in a knife line on the grass.
+			if (highway)
+				ribbon(m_Roads[i], m_RoadWidths[i] + 3.0f, 0.38f, asphaltTexture ? glm::vec3(0.95f, 0.8f, 0.6f) : glm::vec3(0.30f, 0.27f, 0.22f), asphaltTexture);
 			// Asphalt carries the highway's colour; the tracks stay plain earth.
 			ribbon(m_Roads[i], m_RoadWidths[i], 0.45f, highway ? glm::vec3(asphaltTexture ? 0.75f : 0.16f) : glm::vec3(0.45f, 0.34f, 0.22f), highway ? asphaltTexture : AssetHandle(0));
 			if (highway)
@@ -1457,6 +1475,9 @@ namespace Lux {
 			if (tile.Feature != SIZE_MAX)
 				forest[tile.Feature] = 1;
 		}
+		// The land past the map is too far for ray tracing as well.
+		if (m_SurroundsFeature < forest.size())
+			forest[m_SurroundsFeature] = 1;
 		return forest;
 	}
 

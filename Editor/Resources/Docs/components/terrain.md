@@ -50,6 +50,8 @@ if (ground.Prepare(4217))
 
 The biggest lakes and rivers are dug for water: add a `WaterComponent` where `TryGetLake` says, and a river one through the points of `TryGetRiverPoint`. `TryGetRoadPoint`, `TryGetCave` and `GetHeight` find places to stand. `AddTrack` and `CutTree` change the world; keep those in a `SaveGame` and apply them again after generating. The **Wilds** sample does all of this.
 
+Past the edge of a generated world, hills and far mountains are drawn so the land does not stop; they are scenery, with nothing to walk on. Roads stay well inside the edge.
+
 Far ground and far forest are drawn with coarser meshes, and ones left well behind are freed. Rock on steep ground is textured from the sides so it does not stretch, and broad colour patches and cliff bands break up the ground.
 
 A project can give generated worlds its own scanned pictures in `Assets/World`: ground, rock, forest floor, snow, road, bark, branches, leaves, grass and fern. Without them the plants and ground are painted by the engine. A runtime export carries the folder. For the **Wilds** sample, `python tools/samples/fetch_wilds_assets.py` downloads and prepares them (CC0, needs Pillow and numpy).

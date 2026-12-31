@@ -3,6 +3,7 @@
 
 #include "lpch.h"
 #include "Terrain.h"
+#include "FastNoise.h"
 
 #include "Lux/Asset/AssetManager.h"
 #include "Lux/Core/Application.h"
@@ -137,7 +138,8 @@ namespace Lux {
 				if (std::filesystem::exists(folder / (std::string(names[i]) + "_n.jpg")))
 					layer.Normal = load(std::string(names[i]) + "_n.jpg");
 				// The scan brings its own colour.
-				layer.Tint = i == 0 ? glm::vec3(0.75f, 0.9f, 0.6f) : glm::vec3(0.9f);
+				// The forest floor scan is bare brown litter; tinted towards moss so woods do not read as dirt from above.
+				layer.Tint = i == 0 ? glm::vec3(0.75f, 0.9f, 0.6f) : i == 2 ? glm::vec3(0.68f, 0.98f, 0.62f) : glm::vec3(0.9f);
 				layer.TileSize = i == 1 ? 12.0f : 4.0f;
 			}
 		}
@@ -177,6 +179,7 @@ namespace Lux {
 			if (m_PlantMeshes.empty())
 				BuildPlantMeshes();
 			BuildFarForest();
+			BuildSurrounds();
 			LUX_CORE_INFO_TAG("Terrain", "Roads and caves built in {:.1f} s", timer.ElapsedMillis() * 0.001f);
 		}
 
@@ -216,6 +219,103 @@ namespace Lux {
 			// creating it; its quadtree already coarsens the distance.
 			BuildNode((uint32_t)piece, !m_Sculpting && !m_HasPlants);
 		}
+	}
+
+	// Land past the edge of a generated world, so that it does not end in a wall over an empty sky: it starts at
+	// the edge's own heights and rises into hills and far mountains. Only drawn; nothing walks or grows there.
+	void Terrain::BuildSurrounds()
+	{
+		constexpr float offsets[] = { 0.0f, 40.0f, 110.0f, 220.0f, 380.0f, 600.0f, 900.0f, 1300.0f, 1800.0f, 2400.0f, 3100.0f, 3900.0f, 4800.0f, 5900.0f, 7200.0f, 9000.0f };
+		constexpr int rings = (int)std::size(offsets);
+		const int32_t last = (int32_t)m_Resolution - 1, step = 4;
+		const int side = last / step, around = side * 4;
+		const float half = 0.5f * m_Size, spacing = GetSpacing();
+
+		FastNoise ridge(97), hill(131);
+		ridge.SetNoiseType(FastNoise::PerlinFractal);
+		ridge.SetFractalType(FastNoise::RigidMulti);
+		ridge.SetFractalOctaves(5);
+		ridge.SetFrequency(1.0f / 3500.0f);
+		hill.SetNoiseType(FastNoise::PerlinFractal);
+		hill.SetFractalOctaves(4);
+		hill.SetFrequency(1.0f / 800.0f);
+
+		// Once round the border, counter-clockwise seen from above.
+		std::vector<glm::ivec2> border(around);
+		std::vector<float> edge(around), smooth(around);
+		for (int i = 0; i < around; i++)
+		{
+			const int k = (i % side) * step;
+			border[i] = i < side ? glm::ivec2(0, k) : i < 2 * side ? glm::ivec2(k, last) : i < 3 * side ? glm::ivec2(last, last - k) : glm::ivec2(last - k, 0);
+			edge[i] = GetSampleHeight(border[i].x, border[i].y);
+		}
+		// Farther out the edge's small ups and downs would draw long stripes, so they are evened out.
+		for (int i = 0; i < around; i++)
+		{
+			float sum = 0.0f;
+			for (int k = -24; k <= 24; k++)
+				sum += edge[(i + k + around) % around];
+			smooth[i] = sum / 49.0f;
+		}
+
+		std::vector<Vertex> vertices((size_t)rings * around);
+		for (int r = 0; r < rings; r++)
+		{
+			const float away = offsets[r], grow = (half + away) / half;
+			for (int i = 0; i < around; i++)
+			{
+				const glm::vec2 at = (glm::vec2(border[i]) * spacing - half) * grow;
+				const float soft = glm::smoothstep(0.0f, 900.0f, away);
+				const float height = glm::mix(edge[i], smooth[i], soft)
+					+ soft * hill.GetNoise(at.x, at.y) * 120.0f
+					+ glm::smoothstep(500.0f, 4500.0f, away) * glm::max(ridge.GetNoise(at.x, at.y) * 0.5f + 0.6f, 0.0f) * 800.0f;
+				Vertex& vertex = vertices[(size_t)r * around + i];
+				vertex.Position = { at.x, height, at.y };
+				vertex.Texcoord = (at + half) / m_Size;
+			}
+		}
+		for (int r = 0; r < rings; r++)
+		{
+			for (int i = 0; i < around; i++)
+			{
+				auto position = [&](int ring, int k) { return vertices[(size_t)glm::clamp(ring, 0, rings - 1) * around + (k + around) % around].Position; };
+				const glm::vec3 round = position(r, i + 1) - position(r, i - 1), out = position(r + 1, i) - position(r - 1, i);
+				glm::vec3 normal = glm::normalize(glm::cross(out, round) + glm::vec3(0.0f, 1.0e-4f, 0.0f));
+				if (normal.y < 0.0f)
+					normal = -normal;
+				Vertex& vertex = vertices[(size_t)r * around + i];
+				vertex.Normal = normal;
+				vertex.Tangent = glm::normalize(glm::vec3(1.0f, 0.0f, 0.0f) - normal * normal.x);
+				vertex.Binormal = glm::normalize(glm::vec3(0.0f, 0.0f, 1.0f) - normal * normal.z);
+			}
+		}
+		std::vector<Lux::Index> indices;
+		auto triangle = [&](uint32_t a, uint32_t b, uint32_t c)
+		{
+			// Upwards, whichever side of the map this is.
+			const glm::vec3 normal = glm::cross(vertices[b].Position - vertices[a].Position, vertices[c].Position - vertices[a].Position);
+			indices.push_back(normal.y >= 0.0f ? Lux::Index{ a, b, c } : Lux::Index{ a, c, b });
+		};
+		for (int r = 0; r + 1 < rings; r++)
+		{
+			for (int i = 0; i < around; i++)
+			{
+				const int next = (i + 1) % around;
+				const uint32_t inner = (uint32_t)(r * around), outer = (uint32_t)((r + 1) * around);
+				triangle(inner + i, outer + i, outer + next);
+				triangle(inner + i, outer + next, inner + next);
+			}
+		}
+
+		auto source = Ref<MeshSource>::Create(vertices, indices, glm::mat4(1.0f), false);
+		source->GetMaterials().push_back(m_Material->Handle);
+		source->SetIgnoresGlobalDrawDistance();
+		AssetManager::AddMemoryOnlyAsset(source);
+		auto mesh = Ref<StaticMesh>::Create(source->Handle, false);
+		AssetManager::AddMemoryOnlyAsset(mesh);
+		m_SurroundsFeature = m_FeatureMeshes.size();
+		m_FeatureMeshes.push_back(mesh->Handle);
+		m_FeatureAssets.insert(m_FeatureAssets.end(), { source->Handle, mesh->Handle });
 	}
 
 	// Walks the quadtree from its coarsest nodes: a node near the viewer is replaced by its four children once

@@ -1296,7 +1296,7 @@ namespace Lux {
 				transform.Translation = road[i] + glm::vec3(-0.5f * map.Size, 6.0f, -0.5f * map.Size);
 				transform.SetRotationEuler({ -0.06f, std::atan2(-along.x, -along.z), 0.0f });
 			}
-			// LUX_GOLDEN_WORLD_VIEW picks another standing point for comparing pictures: forest, lake, cave or river.
+			// LUX_GOLDEN_WORLD_VIEW picks another standing point for comparing pictures: forest, lake, cave, river, high or aerial.
 			const std::string view = FileSystem::GetEnvironmentVariable("LUX_GOLDEN_WORLD_VIEW");
 			const Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(ground.GetComponent<TerrainComponent>().Terrain);
 			auto look = [&](glm::vec3 from, const glm::vec3& at)
@@ -1340,6 +1340,14 @@ namespace Lux {
 						break;
 				}
 				look({ shore.x - 22.0f, lake.Level + 3.5f, shore.z }, { shore.x + 8.0f, lake.Level, shore.z + 60.0f });
+			}
+			else if ((view == "high" || view == "aerial") && !map.Roads.empty() && map.Roads.front().Points.size() > 8)
+			{
+				const std::vector<glm::vec3>& road = map.Roads.front().Points;
+				const size_t i = road.size() * 35 / 100;
+				const glm::vec3 along = glm::normalize(road[i + 4] - road[i]), at = road[i] - corner;
+				const float back = view == "high" ? 160.0f : 800.0f, up = view == "high" ? 90.0f : 500.0f;
+				look(at - along * back + glm::vec3(0.0f, up, 0.0f), at + along * back * 0.3f);
 			}
 			else if ((view == "cave" || view == "cavenear") && !map.Caves.empty() && map.Caves.front().Points.size() > 1)
 			{

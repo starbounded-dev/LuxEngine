@@ -161,6 +161,7 @@ namespace Lux {
 		void BuildRoadMeshes();
 		void BuildCaveMeshes();
 		void BuildFarForest();
+		void BuildSurrounds();
 		void BuildFarTile(int32_t tile);
 		void AppendFarTrees(int32_t tx, int32_t tz, std::vector<Vertex>& vertices, std::vector<Lux::Index>& indices) const;
 		// Which far-forest meshes are wanted around `viewer` (local), and which are shown. Frees distant ones.
@@ -228,6 +229,7 @@ namespace Lux {
 		};
 		// The 250 m tiles, row by row, then the 1 km groups of them that stand for the distance.
 		std::vector<FarTile> m_FarTiles;
+		size_t m_SurroundsFeature = SIZE_MAX; // the land drawn past the map, in m_FeatureMeshes
 		std::unordered_set<size_t> m_HiddenFeatures;
 		std::unordered_set<uint64_t> m_CutTrees; // tree cells
 		std::vector<PlantInstance> m_Tracks; // footprints and tyre marks
