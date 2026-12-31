@@ -66,6 +66,14 @@ env:
 permissions:
   contents: read
 
+# A new push to a work branch cancels that branch's unfinished run: the single Windows runner takes
+# one job at a time, so outdated commits would hold back current ones. Every other run gets a group of
+# its own (the run id). Sharing one with cancel-in-progress off is not enough to keep dev and master
+# runs, because GitHub still drops all but the newest waiting run in a group.
+concurrency:
+  group: build-${{ github.event_name == 'push' && github.ref != 'refs/heads/dev' && github.ref != 'refs/heads/master' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   linux-vulkan-probe:
     name: 'Diagnose: Linux Vulkan probe'
