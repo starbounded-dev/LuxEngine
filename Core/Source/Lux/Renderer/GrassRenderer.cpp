@@ -130,6 +130,7 @@ namespace Lux {
 		const float half = 0.5f * terrain->GetSize();
 		const float spacing = terrain->GetSpacing();
 
+		constexpr float margin = 0.5f; // clumps pull blades out of their tile (GrassGenerate.glsl)
 		std::vector<std::pair<float, glm::ivec4>> tiles;
 		const glm::ivec2 first = glm::ivec2(glm::floor((glm::max(glm::vec2(local.x, local.z) - reach, glm::vec2(-half))) / TileSize));
 		const glm::ivec2 last = glm::ivec2(glm::floor((glm::min(glm::vec2(local.x, local.z) + reach, glm::vec2(half))) / TileSize));
@@ -144,9 +145,9 @@ namespace Lux {
 					continue;
 
 				float low = std::numeric_limits<float>::max(), high = std::numeric_limits<float>::lowest();
-				for (int32_t j = (int32_t)((min.y + half) / spacing); j <= (int32_t)std::ceil((min.y + TileSize + half) / spacing); j++)
+				for (int32_t j = (int32_t)((min.y - margin + half) / spacing); j <= (int32_t)std::ceil((min.y + TileSize + margin + half) / spacing); j++)
 				{
-					for (int32_t i = (int32_t)((min.x + half) / spacing); i <= (int32_t)std::ceil((min.x + TileSize + half) / spacing); i++)
+					for (int32_t i = (int32_t)((min.x - margin + half) / spacing); i <= (int32_t)std::ceil((min.x + TileSize + margin + half) / spacing); i++)
 					{
 						const float height = terrain->GetSampleHeight(i, j);
 						low = std::min(low, height);
@@ -159,8 +160,8 @@ namespace Lux {
 				box.Max = glm::vec3(std::numeric_limits<float>::lowest());
 				for (int corner = 0; corner < 8; corner++)
 				{
-					const glm::vec3 point = glm::vec3(field.Transform * glm::vec4(min.x + ((corner & 1) ? TileSize : 0.0f),
-						(corner & 2) ? high + 1.0f : low, min.y + ((corner & 4) ? TileSize : 0.0f), 1.0f));
+					const glm::vec3 point = glm::vec3(field.Transform * glm::vec4((corner & 1) ? min.x + TileSize + margin : min.x - margin,
+						(corner & 2) ? high + 1.3f : low, (corner & 4) ? min.y + TileSize + margin : min.y - margin, 1.0f));
 					box.Min = glm::min(box.Min, point);
 					box.Max = glm::max(box.Max, point);
 				}

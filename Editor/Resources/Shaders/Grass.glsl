@@ -14,7 +14,9 @@ layout(std430, set = 1, binding = 241) readonly buffer GrassBlades
 
 layout(location = 0) out vec3 v_ViewNormal;
 layout(location = 1) out vec3 v_ViewPosition;
-layout(location = 2) out vec2 v_Along; // x 0..1 from root to tip, y the blade's colour variation
+layout(location = 2) out vec2 v_Along; // x 0..1 from root to tip, y the colour variation
+layout(location = 3) out vec3 v_ViewClumpNormal;
+layout(location = 4) out float v_Far; // 0 near, 1 where single blades are too small to shade on their own
 
 void main()
 {
@@ -52,7 +54,11 @@ void main()
 
 	v_ViewNormal = mat3(u_Camera.ViewMatrix) * normalize(normal + across * side * 0.45);
 	v_ViewPosition = view.xyz;
-	v_Along = vec2(t, blade.ClumpHeight.z);
+	// Far blades take their clump's normal and colour: their own would sparkle.
+	v_Far = smoothstep(3.0, 16.0, length(view.xyz));
+	vec3 clumpFacing = vec3(blade.ClumpHeight.x, 0.0, blade.ClumpHeight.y);
+	v_ViewClumpNormal = mat3(u_Camera.ViewMatrix) * (up * sin(tilt) - clumpFacing * cos(tilt));
+	v_Along = vec2(t, mix(blade.ClumpHeight.z, blade.PositionHash.w, 0.35 * (1.0 - v_Far)));
 	gl_Position = u_Camera.ProjectionMatrix * view;
 }
 
@@ -63,6 +69,8 @@ void main()
 layout(location = 0) in vec3 v_ViewNormal;
 layout(location = 1) in vec3 v_ViewPosition;
 layout(location = 2) in vec2 v_Along;
+layout(location = 3) in vec3 v_ViewClumpNormal;
+layout(location = 4) in float v_Far;
 
 layout(location = 0) out vec4 o_GBufferBaseColor;
 layout(location = 1) out vec4 o_GBufferViewNormal;
@@ -76,6 +84,8 @@ void main()
 	// Two sided: light the face the camera sees.
 	if (dot(normal, v_ViewPosition) > 0.0)
 		normal = -normal;
+	// The clump normal is not flipped: it stays above the ground.
+	normal = normalize(mix(normal, normalize(v_ViewClumpNormal), v_Far));
 
 	float t = v_Along.x;
 	LuxGBufferData gbuffer;
@@ -84,9 +94,10 @@ void main()
 	gbuffer.ViewNormal = normal;
 	gbuffer.DiffuseTransmission = 0.0;
 	gbuffer.Metalness = 0.0;
-	gbuffer.Roughness = 0.45;
-	gbuffer.AmbientOcclusion = mix(0.3, 1.0, t);
-	gbuffer.Specular = 0.5;
+	gbuffer.Roughness = mix(0.55, 0.85, v_Far);
+	gbuffer.AmbientOcclusion = mix(mix(0.3, 1.0, t), 0.7, v_Far);
+	// Nothing shadows the blades yet: the root, which the field would cover, reflects least.
+	gbuffer.Specular = mix(0.3 * t * t, 0.03, v_Far);
 	gbuffer.MaterialID = 0xffffffffu;
 	gbuffer.ObjectID = 0u;
 	gbuffer.Baked = false;
