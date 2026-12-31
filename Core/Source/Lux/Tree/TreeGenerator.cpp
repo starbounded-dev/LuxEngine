@@ -226,13 +226,17 @@ namespace Lux {
 						// Each limb hangs its own length, so the curtains part instead of ending in one hem.
 						const float limb = float(Hash((uint32_t)Mesh.StemCount[1], 93u) >> 8) / 16777216.0f;
 						const float hang = std::min(P.LeafScale * 3.2f * (0.3f + 1.1f * limb + 0.5f * vary), std::max(at.z - 1.3f, 0.3f)); // clear of the ground, so the trunk shows
-						const float half = P.LeafScale * P.LeafScaleX * 0.8f * std::min(1.0f / std::sqrt(Settings.Quality), 2.5f);
+						const float half = P.LeafScale * P.LeafScaleX * 0.8f * std::min(1.0f / std::sqrt(Settings.Quality), 6.0f);
 						foot = at;
 						along = glm::normalize(glm::vec3(0.0f, 0.0f, -1.0f) + radial * (0.05f + 0.35f * vary)) * hang;
 						across = (plane % 2 ? radial : glm::vec3(-radial.y, radial.x, 0.0f)) * half;
 					}
 					const glm::vec3 corners[4] = { foot - across, foot + across, foot + along + across, foot + along - across };
-					const glm::vec2 uvs[4] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
+					// Far away a willow strand is thinner than a pixel and fails the alpha test, so a far card shows
+					// one strand of the picture stretched over its whole width.
+					const bool oneStrand = P.HangingStrands && P.LeafAtlas == 2 && Settings.Quality <= 0.2f;
+					const float u0 = oneStrand ? 0.13f : 0.0f, u1 = oneStrand ? 0.27f : 1.0f;
+					const glm::vec2 uvs[4] = { { u0, 0 }, { u1, 0 }, { u1, 1 }, { u0, 1 } };
 					// Both faces share their corners: the back is the same triangles wound the other way.
 					{
 						const uint32_t first = (uint32_t)Mesh.Leaves.Vertices.size();
@@ -302,6 +306,10 @@ namespace Lux {
 				else
 					count = Level(n + 1).Branches * (1.0f - 0.5f * stem.Offset / std::max(stem.ParentLength, 1.0e-4f));
 				count *= stem.Share;
+				// Far levels ask a twig for less than one leaf, which would round to none on every twig: give
+				// that many twigs one leaf each instead.
+				if (leafy && count > 0.0f && count < 1.0f && Settings.Quality < 1.0f)
+					count = float(Hash(stem.Seed, 95u) >> 8) / 16777216.0f < count ? 1.0f : 0.0f;
 
 				const int32_t sides = Sides(n);
 				const bool drawn = n <= Settings.MaxStemLevel;
