@@ -24,6 +24,7 @@ namespace Lux {
 	class StreamReader;
 	class StreamWriter;
 	struct WorldMap;
+	struct WorldTuning;
 	class RenderScene;
 
 	// One painted ground layer. Without an albedo map the tint is the colour.
@@ -114,6 +115,10 @@ namespace Lux {
 
 		const std::array<TerrainLayer, LayerCount>& GetLayers() const { return m_Layers; }
 		void SetLayer(uint32_t index, const TerrainLayer& layer);
+		// The world this terrain was built from, when BuildGeneratedTerrain made it.
+		const WorldMap* GetSourceWorld() const { return m_SourceWorld.get(); }
+		void SetSourceWorld(std::shared_ptr<const WorldMap> world) { m_SourceWorld = std::move(world); }
+
 		// Depth up close on layers that have a height (TerrainComponent::GroundDepth).
 		void SetGroundDepth(bool enabled) { m_LayersDirty |= enabled != m_GroundDepth; m_GroundDepth = enabled; }
 
@@ -200,6 +205,7 @@ namespace Lux {
 		std::array<TerrainLayer, LayerCount> m_Layers;
 		std::array<AssetHandle, LayerCount> m_HeightAlbedo{}; // albedos loaded with a height in their alpha
 		bool m_GroundDepth = true;
+		std::shared_ptr<const WorldMap> m_SourceWorld;
 		bool m_Dirty = false;
 		uint64_t m_HeightRevision = 1;
 		uint64_t m_WeightRevision = 0;
@@ -271,6 +277,6 @@ namespace Lux {
 
 	// The 10 km world of `seed` as the editor shows it, `shape` being a recipe's. Takes about 15 s and
 	// touches no scene, so it can run on any thread.
-	std::pair<Ref<Terrain>, std::shared_ptr<const WorldMap>> BuildGeneratedTerrain(uint32_t seed, const std::function<float(float, float, float)>& shape);
+	std::pair<Ref<Terrain>, std::shared_ptr<const WorldMap>> BuildGeneratedTerrain(uint32_t seed, const std::function<float(float, float, float)>& shape, const WorldTuning& tuning);
 
 }

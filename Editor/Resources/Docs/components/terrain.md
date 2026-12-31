@@ -37,6 +37,12 @@ A whole 10 km world from one number: mountains, lakes, rivers, forests, roads an
 
 **In the editor:** leave the **Terrain** field empty, set a **Seed** under **Generated World** and press **Generate World**. It takes about 20 seconds, and you can keep working meanwhile. Saving the scene keeps the seed and the recipe, and opening it builds the world again, which takes about 15 seconds. Sculpting and painting on a generated world are not kept.
 
+Under **Seed** you can also shape the world:
+- **Age**: young worlds have high sharp peaks and steep faces, old ones are worn down to gentle hills. Press **Generate World** to see the change.
+- **Keep mountains** / **Keep low land**: keep that part of the current world while another seed changes the rest.
+- **Find Seed**: looks for a seed with a lake under a mountain, a big lake, many lakes or a very high summit.
+- **Why is this here?**: tick it and click the ground to read what made that spot.
+
 **In a game:**
 
 ```csharp

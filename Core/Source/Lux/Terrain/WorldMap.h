@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <string>
 #include <vector>
 
 namespace Lux {
@@ -49,6 +50,15 @@ namespace Lux {
 		return glm::length(p - from - along * t) < half + beside && at.y < glm::mix(a.y, b.y, t) + above;
 	}
 
+	// What can be changed about a world besides its seed.
+	struct WorldTuning
+	{
+		float Age = 0.5f;          // 0: young, high sharp peaks and steep faces; 1: worn down to gentle hills
+		uint32_t MountainSeed = 0; // keeps the mountains of this seed while the rest follows the world's; 0: none
+		uint32_t LandSeed = 0;     // the same for the low land and its hills
+		bool operator==(const WorldTuning&) const = default;
+	};
+
 	// The coarse map of a whole generated world. Row-major, Resolution samples per side.
 	struct WorldMap
 	{
@@ -83,6 +93,16 @@ namespace Lux {
 	// `recipe`, from TerrainRecipe::Compile, reshapes the ground before erosion.
 	// The same arguments give the same map on the same build. Resolution is at least 3.
 	WorldMap GenerateWorldMap(uint32_t seed, uint32_t resolution = 1281, float size = 10000.0f, uint32_t erosionSteps = 30,
-		const std::function<float(float x, float z, float height)>& recipe = {});
+		const std::function<float(float x, float z, float height)>& recipe = {}, const WorldTuning& tuning = {});
+
+	// What to look for in a seed.
+	enum class WorldWish { LakeUnderMountain = 0, BigLake, ManyLakes, HighSummit };
+	bool GrantsWish(const WorldMap& map, WorldWish wish);
+	// The first of up to 40 seeds from `from` whose world grants the wish, from rough maps of each (about a
+	// second apiece); 0 when none does.
+	uint32_t FindWorldSeed(uint32_t from, WorldWish wish, const WorldTuning& tuning = {});
+
+	// Why the ground at `x`, `z` (metres from the map's centre) looks as it does, in plain sentences.
+	std::string DescribeSpot(const WorldMap& map, float x, float z, const WorldTuning& tuning = {});
 
 }

@@ -7,6 +7,7 @@
 #include "FastNoise.h"
 
 #include <algorithm>
+#include <format>
 #include <cmath>
 #include <functional>
 #include <queue>
@@ -635,7 +636,7 @@ namespace Lux {
 	}
 
 	WorldMap GenerateWorldMap(uint32_t seed, uint32_t resolution, float size, uint32_t erosionSteps,
-		const std::function<float(float, float, float)>& recipe)
+		const std::function<float(float, float, float)>& recipe, const WorldTuning& tuning)
 	{
 		WorldMap map;
 		map.Resolution = std::max(resolution, 3u);
@@ -645,19 +646,22 @@ namespace Lux {
 		const float spacing = size / float(n - 1);
 		map.Heights.resize((size_t)n * n);
 
-		const FastNoise warp = Layer(seed, 1, 2500.0f, 3, FastNoise::FBM);
-		const FastNoise land = Layer(seed, 2, 5000.0f, 5, FastNoise::FBM);
-		const FastNoise range = Layer(seed, 3, 6000.0f, 3, FastNoise::FBM);
-		const FastNoise ridge = Layer(seed, 4, 4500.0f, 6, FastNoise::RigidMulti);
-		const FastNoise hills = Layer(seed, 5, 700.0f, 5, FastNoise::FBM);
+		const uint32_t high = tuning.MountainSeed ? tuning.MountainSeed : seed, low = tuning.LandSeed ? tuning.LandSeed : seed;
+		const float age = std::clamp(tuning.Age, 0.0f, 1.0f);
+		const FastNoise warp = Layer(high, 1, 2500.0f, 3, FastNoise::FBM);
+		const FastNoise land = Layer(low, 2, 5000.0f, 5, FastNoise::FBM);
+		const FastNoise range = Layer(high, 3, 6000.0f, 3, FastNoise::FBM);
+		const FastNoise ridge = Layer(high, 4, 4500.0f, 6, FastNoise::RigidMulti);
+		const FastNoise hills = Layer(low, 5, 700.0f, 5, FastNoise::FBM);
+		const FastNoise edges = Layer(high, 5, 700.0f, 5, FastNoise::FBM);
 		// The open land is not the same everywhere: regions a few kilometres across each have their own shape, and
 		// what is between them stays gently rolling.
-		const FastNoise regionA = Layer(seed, 9, 3200.0f, 2, FastNoise::FBM);
-		const FastNoise regionB = Layer(seed, 10, 3200.0f, 2, FastNoise::FBM);
-		const FastNoise hummock = Layer(seed, 11, 320.0f, 3, FastNoise::Billow);
-		const FastNoise broken = Layer(seed, 12, 700.0f, 4, FastNoise::RigidMulti);
-		const FastNoise bench = Layer(seed, 13, 1100.0f, 3, FastNoise::FBM);
-		FastNoise knoll = Layer(seed, 14, 420.0f, 1, FastNoise::FBM);
+		const FastNoise regionA = Layer(low, 9, 3200.0f, 2, FastNoise::FBM);
+		const FastNoise regionB = Layer(low, 10, 3200.0f, 2, FastNoise::FBM);
+		const FastNoise hummock = Layer(low, 11, 320.0f, 3, FastNoise::Billow);
+		const FastNoise broken = Layer(low, 12, 700.0f, 4, FastNoise::RigidMulti);
+		const FastNoise bench = Layer(low, 13, 1100.0f, 3, FastNoise::FBM);
+		FastNoise knoll = Layer(low, 14, 420.0f, 1, FastNoise::FBM);
 		knoll.SetNoiseType(FastNoise::Cellular);
 		knoll.SetCellularReturnType(FastNoise::Distance);
 		std::vector<float> massif(map.Heights.size()), regional(map.Heights.size());
@@ -672,7 +676,7 @@ namespace Lux {
 				// The great peaks stay inside the world: one cut off by its edge looks like a sheer wall.
 				// The margin wavers by hundreds of metres, or ranges end in straight lines along the map's sides.
 				const float border = std::min({ x, z, n - 1 - x, n - 1 - z }) / float(n - 1);
-				const float waver = std::max(0.07f + 0.2f * hills.GetNoise(px * 0.45f + 7919.0f, pz * 0.45f), 0.0f);
+				const float waver = std::max(0.07f + 0.2f * edges.GetNoise(px * 0.45f + 7919.0f, pz * 0.45f), 0.0f);
 				const float inland = SmoothStep(0.0f, 0.18f, border - waver);
 				massif[(size_t)z * n + x] = mountains * peak * peak * peak * inland;
 				map.Heights[(size_t)z * n + x] = 300.0f + land.GetNoise(px, pz) * 260.0f + hills.GetNoise(px, pz) * (65.0f + 100.0f * mountains)
@@ -695,19 +699,19 @@ namespace Lux {
 			}
 		}
 		// Every world gets one summit of real mountain size; the seed picks how high, 2800 to 4200 m.
-		const float summit = 2800.0f + float((seed * 0x9E3779B9u) >> 20) / 4095.0f * 1400.0f;
+		const float summit = 2800.0f + float((high * 0x9E3779B9u) >> 20) / 4095.0f * 1400.0f;
 		// Spread the noise's sharp tops over a few hundred metres, or the highest is a needle: the crags and the water
 		// cut the detail back in.
 		const std::vector<float> spread = Blurred(massif, (int)n, std::max(1, int(260.0f / spacing)));
 		for (size_t i = 0; i < massif.size(); i++)
-			massif[i] = glm::mix(massif[i], spread[i], 0.75f);
+			massif[i] = glm::mix(massif[i], spread[i], glm::mix(0.6f, 0.9f, age));
 		const float tallest = *std::max_element(massif.begin(), massif.end());
 		std::vector<float> rise(massif.size());
 		for (size_t i = 0; i < massif.size(); i++)
-			rise[i] = std::pow(massif[i] / std::max(tallest, 0.001f), 0.72f) * summit; // under 1: a mountain, not a needle
+			rise[i] = std::pow(massif[i] / std::max(tallest, 0.001f), 0.72f) * summit * glm::mix(1.15f, 0.85f, age); // under 1: a mountain, not a needle
 		// Not every range is the same: some are old and rounded, some are flat-topped mesas, the rest sharp.
 		// The one with the summit stays sharp.
-		const FastNoise kind = Layer(seed, 15, 4200.0f, 1, FastNoise::FBM);
+		const FastNoise kind = Layer(high, 15, 4200.0f, 1, FastNoise::FBM);
 		const std::vector<float> worn = Blurred(rise, (int)n, std::max(1, int(450.0f / spacing)));
 		const size_t top = std::max_element(rise.begin(), rise.end()) - rise.begin();
 		for (uint32_t z = 0; z < n; z++)
@@ -748,7 +752,7 @@ namespace Lux {
 		};
 
 		// Ribs and gullies on the great mountains, for the erosion and the rock falls to work on.
-		const FastNoise crags = Layer(seed, 7, 650.0f, 4, FastNoise::RigidMulti);
+		const FastNoise crags = Layer(high, 7, 650.0f, 4, FastNoise::RigidMulti);
 		for (uint32_t z = 0; z < n; z++)
 		{
 			for (uint32_t x = 0; x < n; x++)
@@ -778,7 +782,7 @@ namespace Lux {
 				if (r == i || map.Heights[i] <= map.Heights[r])
 					continue;
 				const bool diagonal = i % n != r % n && i / n != r / n;
-				const float cut = 0.008f * std::sqrt(map.Drainage[i]) * (diagonal ? 0.7071f : 1.0f);
+				const float cut = glm::mix(0.006f, 0.01f, age) * std::sqrt(map.Drainage[i]) * (diagonal ? 0.7071f : 1.0f);
 				map.Heights[i] = (map.Heights[i] + cut * map.Heights[r]) / (1.0f + cut);
 			}
 			lowerEdge();
@@ -797,7 +801,7 @@ namespace Lux {
 					const size_t i = (size_t)z * n + x;
 					// Soil, so not on the high peaks, which it would round into smooth cones.
 					if (map.Drainage[i] < 40.0f && map.Heights[i] < 1300.0f)
-						map.Heights[i] += ((map.Heights[i - 1] + map.Heights[i + 1] + map.Heights[i - n] + map.Heights[i + n]) * 0.25f - map.Heights[i]) * 0.3f;
+						map.Heights[i] += ((map.Heights[i - 1] + map.Heights[i + 1] + map.Heights[i - n] + map.Heights[i + n]) * 0.25f - map.Heights[i]) * glm::mix(0.15f, 0.45f, age);
 				}
 			}
 			// Loose slopes slide: nothing but rock stays steeper than about 52 degrees.
@@ -816,7 +820,7 @@ namespace Lux {
 		for (uint32_t z = 0; z < n; z++)
 		{
 			for (uint32_t x = 0; x < n; x++)
-					talus[(size_t)z * n + x] = spacing * std::clamp(1.15f + 1.6f * hardness.GetNoise(x * spacing, z * spacing), 0.75f, 2.2f);
+					talus[(size_t)z * n + x] = spacing * glm::mix(1.25f, 0.75f, age) * std::clamp(1.15f + 1.6f * hardness.GetNoise(x * spacing, z * spacing), 0.75f, 2.2f);
 		}
 		const int step[8] = { -1, 1, -(int)n, (int)n, -(int)n - 1, -(int)n + 1, (int)n - 1, (int)n + 1 };
 		for (uint32_t pass = 0; pass < 60; pass++)
@@ -908,6 +912,87 @@ namespace Lux {
 		BuildWorldRoads(map);
 		BuildWorldCaves(map);
 		return map;
+	}
+
+	bool GrantsWish(const WorldMap& map, WorldWish wish)
+	{
+		const float spacing = map.Size / float(map.Resolution - 1);
+		const int n = (int)map.Resolution;
+		auto area = [&](const WorldLake& lake) { return float(lake.Samples) * spacing * spacing; };
+		switch (wish)
+		{
+			case WorldWish::BigLake: return !map.Lakes.empty() && area(map.Lakes.front()) > 500000.0f;
+			case WorldWish::ManyLakes: return map.Lakes.size() >= (map.Resolution < 1000 ? 18u : 14u); // rough maps count more
+			case WorldWish::HighSummit: return *std::max_element(map.Heights.begin(), map.Heights.end()) > 3600.0f;
+			case WorldWish::LakeUnderMountain: break;
+		}
+		for (const WorldLake& lake : map.Lakes)
+		{
+			if (area(lake) < 120000.0f)
+				continue;
+			const float x = 0.5f * (lake.MinX + lake.MaxX), z = 0.5f * (lake.MinZ + lake.MaxZ);
+			const int reach = int(1500.0f / spacing), cx = int(x / spacing), cz = int(z / spacing);
+			for (int j = std::max(cz - reach, 0); j <= std::min(cz + reach, n - 1); j++)
+				for (int i = std::max(cx - reach, 0); i <= std::min(cx + reach, n - 1); i++)
+					if (map.Heights[(size_t)j * n + i] > lake.Level + 1200.0f)
+						return true;
+		}
+		return false;
+	}
+
+	uint32_t FindWorldSeed(uint32_t from, WorldWish wish, const WorldTuning& tuning)
+	{
+		for (uint32_t seed = std::max(from, 1u); seed < std::max(from, 1u) + 40; seed++)
+		{
+			if (GrantsWish(GenerateWorldMap(seed, 321, 10000.0f, 30, {}, tuning), wish))
+				return seed;
+		}
+		return 0;
+	}
+
+	std::string DescribeSpot(const WorldMap& map, float x, float z, const WorldTuning& tuning)
+	{
+		const int n = (int)map.Resolution;
+		const float spacing = map.Size / float(n - 1);
+		const glm::vec2 at = glm::vec2(x, z) + map.Size * 0.5f;
+		const int i = std::clamp(int(at.x / spacing + 0.5f), 1, n - 2), j = std::clamp(int(at.y / spacing + 0.5f), 1, n - 2);
+		const size_t s = (size_t)j * n + i;
+		const float height = map.Heights[s];
+		const float slope = std::hypot(map.Heights[s + 1] - map.Heights[s - 1], map.Heights[s + n] - map.Heights[s - n]) / (2.0f * spacing);
+		std::string text = std::format("{:.0f} m up, sloping {:.0f} degrees.", height, glm::degrees(std::atan(slope)));
+		if (map.LakeOf[s] == WorldMap::RiverSample)
+			text += "\nA river bed: water from uphill cut its way here and runs on to a lake or the edge of the world.";
+		else if (map.LakeOf[s])
+			text += std::format("\nUnder Lake {}: a hollow the water could not drain out of, filled to {:.0f} m.", map.LakeOf[s], map.Water[s]);
+		if (map.RoadAt[s])
+			text += "\nOn a road: the route avoided climbs and water, and the ground was cut or filled to keep it gentle.";
+		const float drained = map.Drainage[s] * spacing * spacing / 1.0e6f;
+		if (!map.LakeOf[s] && drained > 0.3f)
+			text += std::format("\nIn a valley that gathers the rain of {:.1f} square km, which is what wore it down.", drained);
+		if (slope > 1.0f)
+			text += "\nToo steep for soil, so it stands as bare rock. Loose stone slid off it and piled up below.";
+		else if (!map.LakeOf[s] && slope > 0.55f && height > 450.0f)
+			text += "\nA steep hillside, where beds of harder rock stand out as ledges and rain cuts gullies.";
+		if (height > 700.0f)
+		{
+			const float kind = Layer(tuning.MountainSeed ? tuning.MountainSeed : map.Seed, 15, 4200.0f, 1, FastNoise::FBM).GetNoise(at.x, at.y);
+			text += kind > 0.13f ? "\nPart of an old range, worn round." : kind < -0.13f ? "\nPart of a flat-topped range: a hard cap protects the rock under it."
+				: "\nPart of a sharp young range.";
+		}
+		if (height > 2000.0f)
+			text += "\nHigh enough to hold snow, more of it on the side away from the wind.";
+		if (!map.LakeOf[s])
+		{
+			for (const WorldLake& lake : map.Lakes)
+			{
+				if (at.x > lake.MinX - 100.0f && at.x < lake.MaxX + 100.0f && at.y > lake.MinZ - 100.0f && at.y < lake.MaxZ + 100.0f && std::abs(height - lake.Level) < 3.0f)
+				{
+					text += "\nLow ground beside a lake: shore mud, sandbar or swamp.";
+					break;
+				}
+			}
+		}
+		return text;
 	}
 
 }

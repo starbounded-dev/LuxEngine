@@ -1701,9 +1701,15 @@ namespace Lux {
 
 	WorldMap SceneHierarchyPanel::GenerateWorld(Entity ground, uint32_t seed)
 	{
-		const auto [world, map] = BuildGeneratedTerrain(seed, WorldShape(ground, seed));
+		const auto [world, map] = BuildGeneratedTerrain(seed, WorldShape(ground, seed), ground.GetComponent<TerrainComponent>().World);
 		ApplyWorld(ground, world, *map);
 		return *map;
+	}
+
+	void SceneHierarchyPanel::ExplainTerrainSpot(const Ref<Terrain>& terrain, const glm::vec3& at, const WorldTuning& tuning)
+	{
+		if (terrain && terrain->GetSourceWorld())
+			m_Explanation = DescribeSpot(*terrain->GetSourceWorld(), at.x, at.z, tuning);
 	}
 
 	void SceneHierarchyPanel::FinishWorld()
@@ -1744,6 +1750,7 @@ namespace Lux {
 		ImGui::SeparatorText("Generated World");
 		static int s_Seed = 4217;
 		AssetHandle recipeHandle = component.Recipe;
+		const bool terrain_source = terrain && terrain->GetSourceWorld();
 		ImGuiEx::BeginPropertyGrid();
 		ImGuiEx::Property("Seed", s_Seed, 0, 0, "The same seed gives the same world", false);
 		if (ImGuiEx::PropertyAssetReference<TerrainRecipe>("Recipe", recipeHandle, "Optional nodes that reshape the ground (.ltrecipe), in the editor and in the game"))
@@ -1753,6 +1760,53 @@ namespace Lux {
 			EditorStack::Get().MarkEntitiesEdited(selectedEntities, "Terrain Recipe");
 		}
 		ImGuiEx::EndPropertyGrid();
+
+		bool tuned = false;
+		ImGui::SliderFloat("Age", &component.World.Age, 0.0f, 1.0f, "%.2f");
+		ImGui::SetItemTooltip("Young worlds have high sharp peaks and steep faces; old ones are worn down to gentle hills");
+		tuned |= ImGui::IsItemDeactivatedAfterEdit();
+		auto keep = [&](const char* label, uint32_t& kept, const char* what)
+		{
+			bool on = kept != 0;
+			if (ImGui::Checkbox(label, &on))
+				kept = on ? (component.WorldSeed ? component.WorldSeed : (uint32_t)s_Seed) : 0, tuned = true;
+			ImGui::SetItemTooltip("%s", what);
+		};
+		keep("Keep mountains", component.World.MountainSeed, "Another seed changes everything but the mountains");
+		ImGui::SameLine();
+		keep("Keep low land", component.World.LandSeed, "Another seed changes everything but the hills and plains");
+		if (tuned)
+		{
+			ApplyToSelection<TerrainComponent>(m_Context, selectedEntities, [world = component.World](TerrainComponent& target, Entity) { target.World = world; });
+			EditorStack::Get().MarkEntitiesEdited(selectedEntities, "World Tuning");
+		}
+
+		static int s_Wish = 0;
+		static std::future<uint32_t> s_Search;
+		static bool s_NoneFound = false;
+		ImGui::Combo("##Wish", &s_Wish, "A lake under a mountain\0A big lake\0Many lakes\0A very high summit\0");
+		ImGui::SameLine();
+		ImGui::BeginDisabled(s_Search.valid());
+		if (ImGui::Button(s_Search.valid() ? "Searching..." : "Find Seed"))
+			s_Search = std::async(std::launch::async, FindWorldSeed, (uint32_t)s_Seed + 1, (WorldWish)s_Wish, component.World), s_NoneFound = false;
+		ImGui::EndDisabled();
+		ImGui::SetItemTooltip("Tries up to 40 seeds after this one on rough maps, about a second each. Generate the world to see it in full");
+		if (s_Search.valid() && s_Search.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+		{
+			const uint32_t found = s_Search.get();
+			s_NoneFound = found == 0;
+			s_Seed = found ? (int)found : s_Seed;
+		}
+		if (s_NoneFound)
+			ImGui::TextDisabled("None of the 40 seeds had it. Press again from a higher seed.");
+
+		if (terrain_source)
+		{
+			ImGui::Checkbox("Why is this here?", &m_ExplainTerrain);
+			ImGui::SetItemTooltip("Then click the ground in the viewport");
+			if (m_ExplainTerrain && !m_Explanation.empty())
+				ImGui::TextWrapped("%s", m_Explanation.c_str());
+		}
 		// A preview must never take the place of a saved terrain.
 		const bool saved = handle && !AssetManager::IsMemoryAsset(handle);
 		const bool generating = m_WorldJob.valid();
@@ -1766,7 +1820,7 @@ namespace Lux {
 			const Entity ground = m_Context->GetEntityWithUUID(selectedEntities.front());
 			m_WorldTargets = selectedEntities;
 			m_WorldScene = m_Context;
-			m_WorldJob = std::async(std::launch::async, BuildGeneratedTerrain, (uint32_t)s_Seed, WorldShape(ground, (uint32_t)s_Seed));
+			m_WorldJob = std::async(std::launch::async, BuildGeneratedTerrain, (uint32_t)s_Seed, WorldShape(ground, (uint32_t)s_Seed), component.World);
 		}
 
 		ImGui::SeparatorText("Heightmap");

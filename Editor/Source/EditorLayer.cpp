@@ -4108,7 +4108,8 @@ namespace Lux {
 		Entity selected = m_SceneHierarchyPanel ? m_SceneHierarchyPanel->GetSelectedEntity() : Entity{};
 		Ref<Terrain> terrain;
 		AssetHandle handle = 0;
-		if (m_SceneState == SceneState::Edit && (m_ActiveTool == EditorTool::Sculpt || m_ActiveTool == EditorTool::PaintTerrain)
+		const bool explaining = m_SceneHierarchyPanel && m_SceneHierarchyPanel->IsExplainingTerrain();
+		if (m_SceneState == SceneState::Edit && (explaining || m_ActiveTool == EditorTool::Sculpt || m_ActiveTool == EditorTool::PaintTerrain)
 			&& selected && selected.HasComponent<TerrainComponent>())
 		{
 			handle = selected.GetComponent<TerrainComponent>().Terrain;
@@ -4150,6 +4151,13 @@ namespace Lux {
 		if (!terrain->Raycast(origin, direction, distance))
 			return true;
 		const glm::vec3 hit = origin + direction * distance;
+
+		if (explaining)
+		{
+			if (pressed)
+				m_SceneHierarchyPanel->ExplainTerrainSpot(terrain, hit, selected.GetComponent<TerrainComponent>().World);
+			return true;
+		}
 
 		m_TerrainBrushVisible = true;
 		m_TerrainBrushCenter = hit;

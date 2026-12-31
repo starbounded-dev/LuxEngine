@@ -133,6 +133,11 @@ namespace {
 				inland &= std::min({ p.x, p.z, world.Size - p.x, world.Size - p.z }) > 250.0f;
 		Check(inland, "roads keep off the world's edge");
 
+		WorldTuning old;
+		old.Age = 1.0f;
+		Check(world.Heights != GenerateWorldMap(7u, 257, 10000.0f, 4, {}, old).Heights, "age changes the world");
+		Check(!DescribeSpot(world, 0.0f, 0.0f).empty(), "a spot can be explained");
+
 		TerrainRecipe recipe;
 		recipe.MakeDefault();
 		Check(world.Heights == GenerateWorldMap(7u, 257, 10000.0f, 4, recipe.Compile(7u)).Heights, "the default recipe changes nothing");

@@ -233,6 +233,14 @@ int main(int argc, char** argv)
 		if ((i + 1) % a.Resolution && a.Water[i] > a.Heights[i] && a.Water[i + 1] > a.Heights[i + 1] && a.LakeOf[i] != Lux::WorldMap::RiverSample && a.LakeOf[i + 1] != Lux::WorldMap::RiverSample) // a river runs downhill
 			ok &= a.Water[i] == a.Water[i + 1];
 	}
+	// A seed found on rough maps grants its wish on the full one too.
+	for (int wish = 0; wish < 4; wish++)
+	{
+		const uint32_t seed = Lux::FindWorldSeed(100, (Lux::WorldWish)wish);
+		const bool full = seed && Lux::GrantsWish(Lux::GenerateWorldMap(seed), (Lux::WorldWish)wish);
+		std::printf("wish %d: seed %u, %s on the full map\n", wish, seed, full ? "true" : "NOT true");
+		ok &= full;
+	}
 	std::printf("checks %s\n", ok ? "passed" : "FAILED");
 
 	for (int arg = 2; arg < argc; arg++)

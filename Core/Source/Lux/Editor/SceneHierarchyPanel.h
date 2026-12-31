@@ -28,6 +28,9 @@ namespace Lux {
 		void SetContext(const Ref<Scene>& scene);
 		// The inspector's Generate World button: a previewed world, with water on its lakes, on a terrain entity.
 		static struct WorldMap GenerateWorld(Entity ground, uint32_t seed);
+		// "Why is this here?" is ticked: a click on the ground asks about that spot.
+		bool IsExplainingTerrain() const { return m_ExplainTerrain; }
+		void ExplainTerrainSpot(const Ref<class Terrain>& terrain, const glm::vec3& at, const struct WorldTuning& tuning);
 		virtual void SetSceneContext(const Ref<Scene>& context) override { SetContext(context); }
 		Ref<Scene> GetSceneContext() const { return m_Context; }
 
@@ -124,6 +127,8 @@ namespace Lux {
 		std::future<std::pair<Ref<Terrain>, std::shared_ptr<const WorldMap>>> m_WorldJob;
 		std::vector<UUID> m_WorldTargets;
 		Ref<Scene> m_WorldScene;
+		bool m_ExplainTerrain = false;
+		std::string m_Explanation;
 		void FinishWorld();
 	};
 

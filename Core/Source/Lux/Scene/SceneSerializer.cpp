@@ -1111,6 +1111,12 @@ namespace Lux {
 				}
 				if (const uint32_t seed = entity.GetComponent<TerrainComponent>().WorldSeed)
 					out << Yaml::Key << "WorldSeed" << Yaml::Value << seed;
+				if (const WorldTuning& world = entity.GetComponent<TerrainComponent>().World; world != WorldTuning{})
+				{
+					out << Yaml::Key << "WorldAge" << Yaml::Value << world.Age;
+					out << Yaml::Key << "WorldMountainSeed" << Yaml::Value << world.MountainSeed;
+					out << Yaml::Key << "WorldLandSeed" << Yaml::Value << world.LandSeed;
+				}
 				out << Yaml::Key << "BladeGrass" << Yaml::Value << entity.GetComponent<TerrainComponent>().BladeGrass;
 				out << Yaml::Key << "GroundDepth" << Yaml::Value << entity.GetComponent<TerrainComponent>().GroundDepth;
 				for (size_t layer = 0; layer < 4; layer++)
@@ -2231,10 +2237,13 @@ namespace Lux {
 					}
 					// A generated world is not a file: it is made again from its seed. Its water is saved as entities.
 					component.WorldSeed = terrainNode["WorldSeed"].as<uint32_t>(0);
+					component.World.Age = terrainNode["WorldAge"].as<float>(0.5f);
+					component.World.MountainSeed = terrainNode["WorldMountainSeed"].as<uint32_t>(0);
+					component.World.LandSeed = terrainNode["WorldLandSeed"].as<uint32_t>(0);
 					if (component.WorldSeed && !AssetManager::IsAssetHandleValid(component.Terrain))
 					{
 						const Ref<TerrainRecipe> recipe = component.Recipe ? AssetManager::GetAsset<TerrainRecipe>(component.Recipe) : nullptr;
-						component.Terrain = AssetManager::AddMemoryOnlyAsset(BuildGeneratedTerrain(component.WorldSeed, recipe ? recipe->Compile(component.WorldSeed) : nullptr).first);
+						component.Terrain = AssetManager::AddMemoryOnlyAsset(BuildGeneratedTerrain(component.WorldSeed, recipe ? recipe->Compile(component.WorldSeed) : nullptr, component.World).first);
 					}
 				}
 

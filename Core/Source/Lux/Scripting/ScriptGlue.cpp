@@ -890,19 +890,22 @@ namespace Lux {
 	{
 		static uint32_t s_Seed = 0;
 		static std::string s_Text;
+		static WorldTuning s_Tuning;
 		static std::shared_future<WorldMap> s_Map;
+		const WorldTuning tuning = GetEntity(entityID).GetComponent<TerrainComponent>().World;
 		const AssetHandle handle = GetEntity(entityID).GetComponent<TerrainComponent>().Recipe;
 		const Ref<TerrainRecipe> recipe = handle ? AssetManager::GetAsset<TerrainRecipe>(handle) : nullptr;
 		const std::string text = recipe ? recipe->ToYAML() : std::string();
-		if (!s_Map.valid() || s_Seed != seed || s_Text != text)
+		if (!s_Map.valid() || s_Seed != seed || s_Text != text || s_Tuning != tuning)
 		{
 			// shortcut: a second request while one is running waits for the first; cancel it if that shows.
-			s_Map = std::async(std::launch::async, [seed, shape = recipe ? recipe->Compile(seed) : nullptr]()
+			s_Map = std::async(std::launch::async, [seed, tuning, shape = recipe ? recipe->Compile(seed) : nullptr]()
 				{
-					return GenerateWorldMap(seed, 1281, 10000.0f, 30, shape);
+					return GenerateWorldMap(seed, 1281, 10000.0f, 30, shape, tuning);
 				}).share();
 			s_Seed = seed;
 			s_Text = text;
+			s_Tuning = tuning;
 		}
 		return s_Map;
 	}
