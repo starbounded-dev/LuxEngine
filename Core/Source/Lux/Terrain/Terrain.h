@@ -273,7 +273,10 @@ namespace Lux {
 			uint32_t Level, X, Z;
 			AssetHandle Mesh = 0, Source = 0; // memory only
 			uint8_t Dirty = 1; // 1: build it. 2: built during a stroke, without LODs and meshlets.
+			bool Detailed = false; // its steep ground is cut finer and given the rock's depth
 		};
+		std::vector<uint8_t> m_RockHeight;       // the cliff scan's height picture, square; empty without one
+		int m_RockSide = 0;
 		std::vector<Node> m_Nodes;               // level 0 first
 		std::vector<uint32_t> m_LevelStart;      // where each level begins in m_Nodes
 		std::vector<AssetHandle> m_ChunkMeshes;  // drawn this frame, one per node

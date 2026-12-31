@@ -233,6 +233,29 @@ namespace Lux {
 			LUX_CORE_INFO_TAG("Terrain", "Roads and caves built in {:.1f} s", timer.ElapsedMillis() * 0.001f);
 		}
 
+		if (m_HasPlants && m_Nodes.empty())
+		{
+			int width = 0, height = 0, channels = 0;
+			const std::string file = (Project::GetActiveAssetDirectory() / "World" / "cliff_h.jpg").string();
+			stbi_uc* pixels = stbi_load(file.c_str(), &width, &height, &channels, 1);
+			// Averaged down to about what the cut mesh can hold (vertices 0.8 m apart), or each one would take a single
+			// texel and the face would be noise; then stretched back over the whole range.
+			m_RockSide = pixels && width == height && width >= 64 ? 64 : 0;
+			std::vector<float> averaged((size_t)m_RockSide * m_RockSide, 0.0f);
+			const int block = m_RockSide ? width / m_RockSide : 0;
+			for (int y = 0; y < m_RockSide * block; y++)
+				for (int x = 0; x < m_RockSide * block; x++)
+					averaged[(size_t)(y / block) * m_RockSide + x / block] += pixels[(size_t)y * width + x];
+			stbi_image_free(pixels);
+			m_RockHeight.clear();
+			if (m_RockSide)
+			{
+				const auto [low, high] = std::minmax_element(averaged.begin(), averaged.end());
+				for (const float value : averaged)
+					m_RockHeight.push_back((uint8_t)(255.0f * (value - *low) / std::max(*high - *low, 1.0f)));
+			}
+		}
+
 		if (m_Nodes.empty())
 		{
 			const uint32_t chunks = GetChunksPerSide();
@@ -412,6 +435,12 @@ namespace Lux {
 		{
 			const uint32_t node = index(level, x, z);
 			const float away = distance(level, x, z);
+			// Rock depth comes on within 90 m and goes past 160, so walking along the edge does not rebuild each step.
+			if (level == 0 && m_HasPlants && !m_RockHeight.empty() && (m_Nodes[node].Detailed ? away > 160.0f : away < 90.0f))
+			{
+				m_Nodes[node].Detailed = !m_Nodes[node].Detailed;
+				m_Nodes[node].Dirty = 1;
+			}
 			if (level > 0 && away < splitWithin(level))
 			{
 				bool ready = true;
@@ -456,6 +485,11 @@ namespace Lux {
 		}
 	}
 
+	namespace
+	{
+		constexpr uint32_t RockCuts = 6; // pieces along a 4.9 m quad: a vertex every 0.8 m
+	}
+
 	void Terrain::BuildNode(uint32_t index, bool full)
 	{
 		constexpr uint32_t side = ChunkQuads + 1;
@@ -483,6 +517,80 @@ namespace Lux {
 
 		std::vector<Lux::Index> indices;
 		indices.reserve(ChunkQuads * ChunkQuads * 2);
+
+		// Rock up close: steep quads are cut finer and pushed in and out by the cliff scan's own height, projected
+		// from the side (triplanar displacement mapping: Weiss, Bayer and Westermann, Eurographics 2020). The push
+		// fades to nothing on gentle ground and at the node's border, so no gap can open beside an uncut quad.
+		const bool detail = node.Detailed && node.Level == 0 && !m_RockHeight.empty();
+		auto steepness = [&](int32_t x, int32_t z)
+		{
+			const int32_t i = x - int32_t(node.X * ChunkQuads), j = z - int32_t(node.Z * ChunkQuads);
+			if (i <= 0 || j <= 0 || i >= (int32_t)ChunkQuads || j >= (int32_t)ChunkQuads)
+				return 0.0f;
+			return glm::smoothstep(0.68f, 0.52f, GetSampleNormal(x, z).y);
+		};
+		auto rock = [&](float u, float v)
+		{
+			const auto texel = [&](int a, int b) { return (float)m_RockHeight[(size_t)((b % m_RockSide + m_RockSide) % m_RockSide) * m_RockSide + (a % m_RockSide + m_RockSide) % m_RockSide] / 255.0f; };
+			const float x = u * m_RockSide, y = v * m_RockSide;
+			const int a = (int)std::floor(x), b = (int)std::floor(y);
+			return glm::mix(glm::mix(texel(a, b), texel(a + 1, b), x - a), glm::mix(texel(a, b + 1), texel(a + 1, b + 1), x - a), y - b);
+		};
+		// The ground at a point between samples (in samples), as the two triangles of its quad have it, plus the rock.
+		auto surface = [&](float x, float z)
+		{
+			const int32_t i = (int32_t)std::floor(x), j = (int32_t)std::floor(z);
+			const float a = x - i, b = z - j;
+			auto at = [&](auto&& value)
+			{
+				return a > b ? value(i, j) * (1.0f - a) + value(i + 1, j) * (a - b) + value(i + 1, j + 1) * b
+					: value(i, j) * (1.0f - b) + value(i, j + 1) * (b - a) + value(i + 1, j + 1) * a;
+			};
+			glm::vec3 position(x * spacing - half, at([&](int32_t p, int32_t q) { return GetSampleHeight(p, q); }), z * spacing - half);
+			const float weight = at(steepness);
+			if (weight > 0.0f)
+			{
+				const glm::vec3 normal = glm::normalize(at([&](int32_t p, int32_t q) { return GetSampleNormal(p, q); }));
+				const float fromX = normal.x * normal.x / std::max(normal.x * normal.x + normal.z * normal.z, 1e-4f);
+				// The scan once over 28 m for ledges and blocks, and again at the size it is painted (12 m).
+				auto side = [&](float across) { return 0.7f * rock(across / 28.0f, position.y / 28.0f) + 0.3f * rock(across / 12.0f, position.y / 12.0f); };
+				position += normal * (glm::mix(side(position.x), side(position.z), fromX) - 0.5f) * 6.0f * weight;
+			}
+			return position;
+		};
+		auto cut = [&](int32_t x, int32_t z)
+		{
+			return steepness(x, z) > 0.0f || steepness(x + 1, z) > 0.0f || steepness(x, z + 1) > 0.0f || steepness(x + 1, z + 1) > 0.0f;
+		};
+		auto refine = [&](int32_t x, int32_t z)
+		{
+			const uint32_t first = (uint32_t)vertices.size();
+			constexpr float part = 1.0f / RockCuts;
+			for (uint32_t j = 0; j <= RockCuts; j++)
+			{
+				for (uint32_t i = 0; i <= RockCuts; i++)
+				{
+					const float u = x + i * part, v = z + j * part;
+					Vertex vertex;
+					vertex.Position = surface(u, v);
+					vertex.Normal = glm::normalize(glm::cross(surface(u, v + part) - surface(u, v - part), surface(u + part, v) - surface(u - part, v)));
+					vertex.Tangent = glm::normalize(glm::vec3(1.0f, 0.0f, 0.0f) - vertex.Normal * vertex.Normal.x);
+					vertex.Binormal = glm::normalize(glm::vec3(0.0f, 0.0f, 1.0f) - vertex.Normal * vertex.Normal.z);
+					vertex.Texcoord = { u * uvScale, v * uvScale };
+					vertices.push_back(vertex);
+				}
+			}
+			for (uint32_t j = 0; j < RockCuts; j++)
+			{
+				for (uint32_t i = 0; i < RockCuts; i++)
+				{
+					const uint32_t a = first + j * (RockCuts + 1) + i, b = a + 1, c = a + RockCuts + 1, d = c + 1;
+					indices.push_back({ a, c, d });
+					indices.push_back({ a, d, b });
+				}
+			}
+		};
+
 		for (uint32_t j = 0; j < ChunkQuads; j++)
 		{
 			for (uint32_t i = 0; i < ChunkQuads; i++)
@@ -491,6 +599,13 @@ namespace Lux {
 				const uint32_t v10 = v00 + 1;
 				const uint32_t v01 = v00 + side;
 				const uint32_t v11 = v01 + 1;
+				const int32_t x = int32_t(node.X * ChunkQuads + i), z = int32_t(node.Z * ChunkQuads + j);
+				if (detail && cut(x, z) && !IsHole(vertices[v00].Position.x, vertices[v00].Position.z) && !IsHole(vertices[v10].Position.x, vertices[v10].Position.z)
+					&& !IsHole(vertices[v01].Position.x, vertices[v01].Position.z) && !IsHole(vertices[v11].Position.x, vertices[v11].Position.z))
+				{
+					refine(x, z);
+					continue;
+				}
 				// A triangle that climbs from a cave's floor to the hill above it is left out.
 				auto open = [&](uint32_t v) { return IsHole(vertices[v].Position.x, vertices[v].Position.z); };
 				if (!open(v00) && !open(v01) && !open(v11))
