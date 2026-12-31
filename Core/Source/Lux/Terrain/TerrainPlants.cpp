@@ -30,7 +30,7 @@ namespace Lux {
 
 	namespace {
 
-		enum PlantMesh : uint32_t { Trunk = 0, Crown0, Crown1, Crown2, Snag, FallenLog, Rock, Grass, BirchTrunk, BirchCrown, Bush, Fern, GrassCard, FootMark, TyreMark, Weed, Branches, PlantMeshCount };
+		enum PlantMesh : uint32_t { Trunk = 0, Crown0, Crown1, Crown2, Snag, FallenLog, Rock, Grass, BirchTrunk, BirchCrown, Bush, Fern, GrassCard, FootMark, TyreMark, Weed, Branches, Pebble, PlantMeshCount };
 
 		uint32_t Hash(uint32_t a, uint32_t b, uint32_t c)
 		{
@@ -217,7 +217,7 @@ namespace Lux {
 				out.Stick({ -1.0f, 0.3f, 0 }, { -0.4f, 1.3f, 0.9f }, 0.1f, 0.03f, 4);
 				out.Stick({ -4.0f, 0.25f, 0 }, { -4.5f, 0.9f, -0.5f }, 0.16f, 0.03f, 4);
 				break;
-			case Rock:
+			case Rock: case Pebble:
 			{
 				// A knocked-about octahedron, split once.
 				const glm::vec3 p[6] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
@@ -532,7 +532,7 @@ namespace Lux {
 		const std::array<glm::vec3, PlantMeshCount> colours = { {
 			{ 0.23f, 0.15f, 0.09f }, { 0.62f, 0.68f, 0.6f }, { 0.74f, 0.72f, 0.54f }, { 0.55f, 0.65f, 0.66f },
 			{ 0.42f, 0.38f, 0.33f }, { 0.30f, 0.22f, 0.14f }, { 0.36f, 0.35f, 0.33f }, { 0.24f, 0.38f, 0.10f },
-			{ 0.72f, 0.70f, 0.64f }, { 1.0f, 1.0f, 0.9f }, { 0.55f, 0.65f, 0.55f }, { 0.20f, 0.42f, 0.11f }, { 1.0f, 1.0f, 1.0f }, { 0.05f, 0.04f, 0.03f }, { 0.05f, 0.04f, 0.03f }, { 0.20f, 0.40f, 0.10f }, { 0.16f, 0.11f, 0.07f } } };
+			{ 0.72f, 0.70f, 0.64f }, { 1.0f, 1.0f, 0.9f }, { 0.55f, 0.65f, 0.55f }, { 0.20f, 0.42f, 0.11f }, { 1.0f, 1.0f, 1.0f }, { 0.05f, 0.04f, 0.03f }, { 0.05f, 0.04f, 0.03f }, { 0.20f, 0.40f, 0.10f }, { 0.16f, 0.11f, 0.07f }, { 0.36f, 0.33f, 0.29f } } };
 		// Each picture is the project's scanned one when it has it, else painted here.
 		FoliageImage branch, spray, tuft, bark, stone;
 		const bool scannedBranch = LoadPicture("spruce.png", branch), scannedSpray = LoadPicture("leaves.png", spray);
@@ -596,8 +596,8 @@ namespace Lux {
 				texture = birchTexture, cutout = false, colour = glm::vec3(0.75f);
 			else if (wooden && hasBark)
 				texture = barkTexture, cutout = false, colour = i == Snag ? glm::vec3(1.0f, 0.95f, 0.9f) : glm::vec3(0.8f);
-			else if (i == Rock && hasStone)
-				texture = stoneTexture, cutout = false, colour = glm::vec3(0.8f);
+			else if ((i == Rock || i == Pebble) && hasStone)
+				texture = stoneTexture, cutout = false, colour = i == Pebble ? glm::vec3(1.5f, 1.55f, 1.65f) : glm::vec3(0.8f); // small stones read as soil when dark
 			else if ((i == Grass || i == GrassCard) && hasTuft)
 				texture = tuftTexture, colour = glm::vec3(1.0f);
 			if (wooden && !scan)
@@ -831,6 +831,16 @@ namespace Lux {
 				const float size = Next(random);
 				add(id, Rock, at - glm::vec3(0.0f, 0.05f, 0.0f), 6.2831853f * Next(random), 0.1f + 0.4f * size * size, 0.0f);
 			}
+		});
+		// Loose stones underfoot, so the ground near the eye is not a flat picture: thick in gravelly patches and on
+		// slopes, a few everywhere else.
+		place({ 0.55f, 22.0f }, 14, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
+		{
+			const float gravel = glm::smoothstep(0.55f, 0.8f, Patches(m_PlantSeed + 131u, at.x, at.z, 6.0f));
+			if (up < 0.6f || Next(random) > 0.04f + 0.4f * gravel + 0.5f * (1.0f - up))
+				return;
+			const float size = Next(random), scale = 0.025f + 0.11f * size * size * size;
+			add(id, Pebble, at - glm::vec3(0.0f, scale * 0.15f, 0.0f), 6.2831853f * Next(random), scale, 0.0f);
 		});
 		place({ 4.0f, 220.0f }, 13, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
 		{
