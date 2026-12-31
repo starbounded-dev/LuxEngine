@@ -452,7 +452,7 @@ def build_scripts(project, work):
 def check_log(text):
     passed = {line.split("PLAYTEST PASS ", 1)[1].strip() for line in text.splitlines() if "PLAYTEST PASS " in line}
     failures = [line.split("PLAYTEST FAIL ", 1)[1].strip() for line in text.splitlines() if "PLAYTEST FAIL " in line]
-    exceptions = [line.strip() for line in text.splitlines() if "Exception" in line and ("Scripting" in line or "at PlayTest." in line)]
+    exceptions = [line.strip() for line in text.splitlines() if ("Exception" in line and ("Scripting" in line or "at PlayTest." in line)) or "Failed to find field" in line]
     missing = [name for name in CHECKS if name not in passed]
     return passed, failures, exceptions, missing
 
@@ -566,7 +566,7 @@ def main():
         if not played:
             problems.append("the player never reported PLAYTEST END" if args.export else "the editor never played the scene (no [PlayTest] playing/done lines)")
         problems += [f"FAIL {f}" for f in failures]
-        problems += [f"exception: {x}" for x in exceptions[:5]]
+        problems += [f"script error: {x}" for x in exceptions[:5]]
         problems += [f"no result from {name}" for name in missing]
         if args.export and not any("Migrated PlayTest.csproj from net9.0 to net10.0" in p.read_text(encoding="utf-8", errors="replace")
                                    for p in (root / "user/logs").glob("LUX_*.log")):
