@@ -587,8 +587,8 @@ namespace Lux
 			serializer.WriteRaw(settings.MaxDrawDistance);
 			serializer.WriteRaw(settings.CompactMeshIndices);
 			serializer.WriteRaw(settings.SkinnedMeshLODs);
-			serializer.WriteRaw(settings.LODCrossFade);
 			serializer.WriteRaw(ProjectSceneRendererSettings::SanitizeMSAASamples(settings.MSAASamples));
+			serializer.WriteRaw(settings.LODCrossFade);
 		}
 
 		void ReadSceneRendererRuntimeSettings(FileStreamReader& stream, ProjectSceneRendererSettings& settings, uint32_t version)
@@ -793,14 +793,14 @@ namespace Lux
 				stream.ReadRaw(settings.CompactMeshIndices);
 				stream.ReadRaw(settings.SkinnedMeshLODs);
 			}
-			if (version >= 47)
-				stream.ReadRaw(settings.LODCrossFade);
 			settings.MSAASamples = 1;
 			if (version >= 48)
 			{
 				stream.ReadRaw(settings.MSAASamples);
 				settings.MSAASamples = ProjectSceneRendererSettings::SanitizeMSAASamples(settings.MSAASamples);
 			}
+			if (version >= 49)
+				stream.ReadRaw(settings.LODCrossFade);
 
 			if (version >= 7)
 				settings.SSRResolutionScale = SSRResolutionScaleFromQuality(settings.SSRQuality);

@@ -98,6 +98,7 @@ def main():
     for folder in (scenes, assets / "Terrain"):
         folder.mkdir(parents=True, exist_ok=True)
     write_terrain(assets / "Terrain/Field.lterrain")
+    shutil.copytree(ROOT / "Editor/Samples/GrassGround", assets / "Terrain/Ground", dirs_exist_ok=True)
     shutil.copytree(SAMPLE / "Assets/Meshes/Source/Default", assets / "Meshes/Source/Default", dirs_exist_ok=True)
     project = (SAMPLE / "LuxSample.luxproj").read_text(encoding="utf-8")
     project = re.sub(r"(?m)^  Name: .*$", "  Name: LuxTree", project)
