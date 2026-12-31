@@ -1,0 +1,12 @@
+GrassType:
+  Height: 0.2
+  HeightRandomness: 0.4
+  Width: 0.035
+  Bend: [0.2, 0.6]
+  ClumpPull: 0.4
+  RootColor: [0.012, 0.025, 0.006]
+  TipColor: [0.08, 0.15, 0.028]
+  ClumpColor: [0.12, 0.09, 0.03]
+  Translucency: 0.4
+  Mesh: Meshes/Source/Plants/Ferns.gltf
+  MeshDensity: 0.5

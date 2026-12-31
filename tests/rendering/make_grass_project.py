@@ -137,6 +137,10 @@ def main():
     shutil.copytree(ROOT / "Editor/Samples/GrassPlants", assets / "Meshes/Source/Plants", dirs_exist_ok=True)
     (assets / "Grass/Flowers.lgrass").write_text("GrassType:\n  Height: 0.35\n  MeshDensity: 1.5\n  Mesh: Meshes/Source/Plants/Wildflowers.gltf\n",
                                                   encoding="utf-8", newline="\n")
+    for kind in ("MeadowMix", "ForestFloor"):
+        shutil.copy(ROOT / f"Editor/Samples/GrassPlants/{kind}.lgrass", assets / f"Grass/{kind}.lgrass")
+    write_scene(scenes, "Grass_Meadow", 1.4, -0.3, types=("MeadowMix", "Dry"))
+    write_scene(scenes, "Grass_Forest", 1.4, -0.3, types=("ForestFloor", "Dry"))
     # The flower clump alone and large, through the engine's ordinary mesh path.
     write_scene(scenes, "Grass_Plant", 1.4, -0.6, grass=False, extra=lambda scene: scene.add(
         "Plant", (4.0, height(4.0, 10.6) + 0.1, 10.6), scale=(3.0, 3.0, 3.0), body="""    StaticMeshComponent:
