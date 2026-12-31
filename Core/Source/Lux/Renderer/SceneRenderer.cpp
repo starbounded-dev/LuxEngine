@@ -5969,6 +5969,8 @@ namespace Lux {
 			m_CompositingFramebuffer->Resize(m_ViewportWidth, m_ViewportHeight);
 			if (m_ParticleMeshPass)
 				m_ParticleMeshPass->GetTargetFramebuffer()->Resize(m_ViewportWidth, m_ViewportHeight);
+			if (m_Grass)
+				m_Grass->Resize(m_ViewportWidth, m_ViewportHeight);
 			if (m_OverlayParticlePass)
 				m_OverlayParticlePass->GetTargetFramebuffer()->Resize(m_ViewportWidth, m_ViewportHeight);
 			m_CompositePass->GetTargetFramebuffer()->Resize(m_ViewportWidth, m_ViewportHeight);

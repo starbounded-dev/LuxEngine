@@ -34,6 +34,8 @@ namespace Lux {
 		// Main thread, in frame order: picks the tiles and writes the blades.
 		void Generate(const Ref<RenderCommandBuffer>& commandBuffer, const SceneGrassField& field, const Frustum& frustum, const glm::vec3& cameraPosition);
 		void Draw(const Ref<RenderCommandBuffer>& commandBuffer);
+		// After the G-buffer whose images the draw borrows.
+		void Resize(uint32_t width, uint32_t height) { m_DrawPass->GetTargetFramebuffer()->Resize(width, height); }
 
 	private:
 		bool UpdateTerrain(const Ref<Terrain>& terrain);
