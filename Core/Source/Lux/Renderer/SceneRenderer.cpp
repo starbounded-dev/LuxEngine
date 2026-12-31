@@ -12717,15 +12717,21 @@ namespace Lux {
 	{
 		m_CloudsDrawn = false;
 		m_CloudSkyReady = false;
-		if (m_DeferredLightingPass)
-			m_DeferredLightingPass->SetInput("u_CloudSkyMap", Renderer::GetBlackTexture()); // until CloudSkyMapPass
-		if (m_GeometryPassTransparent)
-			m_GeometryPassTransparent->SetInput("u_CloudSkyMap", Renderer::GetBlackTexture());
-		if (m_SSRPass)
-			m_SSRPass->SetInput("u_CloudSkyMap", Renderer::GetBlackTexture());
-		// White until CloudShadowsPass writes this frame's mask.
-		if (m_DeferredLightingPass)
-			m_DeferredLightingPass->SetInput("u_CloudShadowMask", Renderer::GetWhiteTexture());
+		// Placeholders until CloudSkyMapPass and CloudShadowsPass bind this frame's images. Both sides are submitted:
+		// the render thread reads pass inputs while the main thread records the next frame, so a placeholder set
+		// directly here can be what an in-flight frame binds (sunlight flickering under clouds).
+		Renderer::Submit([deferred = m_DeferredLightingPass, transparent = m_GeometryPassTransparent, ssr = m_SSRPass]() mutable
+		{
+			if (deferred)
+			{
+				deferred->SetInput("u_CloudSkyMap", Renderer::GetBlackTexture());
+				deferred->SetInput("u_CloudShadowMask", Renderer::GetWhiteTexture());
+			}
+			if (transparent)
+				transparent->SetInput("u_CloudSkyMap", Renderer::GetBlackTexture());
+			if (ssr)
+				ssr->SetInput("u_CloudSkyMap", Renderer::GetBlackTexture());
+		});
 		if (!HasClouds())
 		{
 			BindTransparentCloudShadows(nullptr);
@@ -12822,10 +12828,11 @@ namespace Lux {
 		// Until the pipeline has compiled the mask holds nothing, so deferred lighting keeps the white one.
 		if (m_CloudShadowPass->GetPipeline()->IsNRIPipelinePending())
 			return;
-		m_DeferredLightingPass->SetInput("u_CloudShadowMask", m_CloudShadowImage);
 		GetOrCreatePassProfile("CloudShadows").GPUActive = true;
-		Renderer::Submit([cb = m_CommandBuffer, pass = m_CloudShadowPass, width, height]() mutable
+		Renderer::Submit([cb = m_CommandBuffer, pass = m_CloudShadowPass, width, height,
+			deferred = m_DeferredLightingPass, mask = m_CloudShadowImage]() mutable
 		{
+			deferred->SetInput("u_CloudShadowMask", mask); // on the render thread, after UpdateClouds' placeholder
 			Renderer::RT_BeginGPUPerfMarker(cb, "CloudShadows");
 			pass->Prepare();
 			Renderer::RT_DispatchCompute(*cb, *pass, glm::uvec3((width + 7u) / 8u, (height + 7u) / 8u, 1u), Buffer());
@@ -12897,11 +12904,14 @@ namespace Lux {
 			return;
 
 		m_CloudSkyReady = true;
-		m_DeferredLightingPass->SetInput("u_CloudSkyMap", m_CloudSkyImage);
-		if (m_GeometryPassTransparent)
-			m_GeometryPassTransparent->SetInput("u_CloudSkyMap", m_CloudSkyImage);
-		if (m_SSRPass)
-			m_SSRPass->SetInput("u_CloudSkyMap", m_CloudSkyImage);
+		Renderer::Submit([deferred = m_DeferredLightingPass, transparent = m_GeometryPassTransparent, ssr = m_SSRPass, sky = m_CloudSkyImage]() mutable
+		{
+			deferred->SetInput("u_CloudSkyMap", sky);
+			if (transparent)
+				transparent->SetInput("u_CloudSkyMap", sky);
+			if (ssr)
+				ssr->SetInput("u_CloudSkyMap", sky);
+		});
 		// The first frame fills the whole map.
 		const uint32_t firstRow = m_CloudSkyAge == 0u ? 0u : (m_CloudSkyAge % refreshFrames) * bandRows;
 		const uint32_t rows = m_CloudSkyAge == 0u ? height : bandRows;
