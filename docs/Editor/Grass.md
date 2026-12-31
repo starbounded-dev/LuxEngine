@@ -25,6 +25,9 @@ which calms near blades; it costs the whole frame (6.1 to 8.7 ms in the test fie
 
 **Show Grass Tiles** (Scene Renderer, debug views) colours the blades by their tile's level.
 
+A meadow is not one flat colour: broad patches, tens of metres across, are lusher or drier, and with a Wind
+component the gusts show as lighter bands sweeping over it, on the blades and on the ground beyond them.
+
 ## Wind
 
 Add a **Wind** component to any entity (Add Component, **Wind**). Without one the air is still.

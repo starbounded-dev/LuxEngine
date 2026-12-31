@@ -1,4 +1,5 @@
 #include <Buffers.glslh>
+#include <Wind.glslh>
 #include <MaterialScene.glslh>
 #include <Samplers.glslh>
 #include <MaterialSurface.glslh>
@@ -342,6 +343,7 @@ void main()
 			terrainRoughness += tint.a * weights[layer];
 			grassed += dot(grass, grass) > 0.0 ? weights[layer] : 0.0;
 		}
+		terrainColor *= mix(vec3(1.0), LuxMeadowTint(Input.WorldPosition.xz), grassed);
 		baseColor = terrainColor;
 		// Lit like the far blades (Grass.glsl), or the ground where they stop is brighter and greyer than they are.
 		roughness = mix(max(terrainRoughness, 0.05), 0.85, grassed);

@@ -5,6 +5,7 @@
 #version 450 core
 #pragma stage : vert
 #include <Buffers.glslh>
+#include <Wind.glslh>
 #include <GrassCommon.glslh>
 
 layout(std430, set = 1, binding = 401) readonly buffer GrassBlades
@@ -22,6 +23,7 @@ layout(location = 6) out flat uint v_Kind;
 layout(location = 7) out flat float v_Blade; // 0..1, this blade's own
 layout(location = 8) out flat vec4 v_Tile;
 layout(location = 9) out flat vec3 v_ViewUp;
+layout(location = 10) out flat vec3 v_Meadow;
 
 void main()
 {
@@ -92,6 +94,7 @@ void main()
 	v_ViewClumpNormal = mat3(u_Camera.ViewMatrix) * (up * sin(tilt) - clumpFacing * cos(tilt));
 	v_Along = vec2(t, mix(blade.ClumpHeight.z, blade.PositionHash.w, 0.35 * (1.0 - v_Far)));
 	v_Blade = blade.PositionHash.w;
+	v_Meadow = LuxMeadowTint(blade.PositionHash.xz);
 	v_ViewUp = mat3(u_Camera.ViewMatrix) * up;
 	// The tile view: a colour a level, every other tile darker.
 	v_Tile = vec4(0.0);
@@ -118,6 +121,7 @@ layout(location = 6) in flat uint v_Kind;
 layout(location = 7) in flat float v_Blade;
 layout(location = 8) in flat vec4 v_Tile;
 layout(location = 9) in flat vec3 v_ViewUp;
+layout(location = 10) in flat vec3 v_Meadow;
 
 layout(location = 0) out vec4 o_GBufferBaseColor;
 layout(location = 1) out vec4 o_GBufferViewNormal;
@@ -148,7 +152,6 @@ void main()
 	float pick = fract(v_Blade * 61.7);
 	float dry = (pick > 0.88 ? 0.85 : smoothstep(0.75, 1.0, t) * step(0.55, pick)) * (1.0 - v_Far);
 	gbuffer.BaseColor = mix(gbuffer.BaseColor, dot(gbuffer.BaseColor, vec3(0.2126, 0.7152, 0.0722)) * vec3(1.7, 1.25, 0.55), dry);
-	gbuffer.BaseColor = mix(gbuffer.BaseColor, v_Tile.rgb, v_Tile.a);
 	gbuffer.Opacity = 1.0;
 	gbuffer.ViewNormal = normal;
 	// Thin toward the tip: the sun shows through.
@@ -158,6 +161,8 @@ void main()
 	vec3 field = 0.58 * mix(type.RootColor.rgb, mix(type.TipColor.rgb, type.ClumpColor.rgb, 0.25), 0.5);
 	float distant = smoothstep(5.0, 70.0, length(v_ViewPosition));
 	gbuffer.BaseColor = mix(gbuffer.BaseColor, field * mix(0.85, 1.35, t), 0.8 * distant);
+	gbuffer.BaseColor *= v_Meadow;
+	gbuffer.BaseColor = mix(gbuffer.BaseColor, v_Tile.rgb, v_Tile.a);
 	// And it is lit as that ground is, or blades facing away from the sun are black specks on it.
 	gbuffer.ViewNormal = normalize(mix(gbuffer.ViewNormal, v_ViewUp, distant));
 	gbuffer.DiffuseTransmission *= 1.0 - distant;
