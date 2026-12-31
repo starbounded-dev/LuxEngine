@@ -20,23 +20,27 @@ namespace Lux {
 
 	// Blade grass on a terrain (Grass.glsl): a compute pass writes the visible blades of the tiles around the
 	// camera, then one indirect draw per tile renders them into the G-buffer.
-	// shortcut: one terrain a frame and one level of detail; further tiles and levels come with the distance stage.
+	// Tiles are 5 m near the camera and twice as wide at each further level, every one with the same number of blades
+	// (every 2nd, 4th... blade of one lattice). shortcut: one terrain a frame.
 	class GrassRenderer : public RefCounted
 	{
 	public:
-		static constexpr float TileSize = 8.0f;
-		static constexpr uint32_t BladesPerSide = 128; // 6.25 cm apart
+		static constexpr float TileSize = 5.0f;
+		static constexpr uint32_t BladesPerSide = 80;  // 6.25 cm apart
 		static constexpr uint32_t BladesPerTile = BladesPerSide * BladesPerSide;
 		static constexpr uint32_t ShadowCascades = 2; // beyond them blades are too small to matter
-		static constexpr uint32_t ShadowTiles = 6;    // 8 m tiles a side, around the camera
-		static constexpr uint32_t MaxTiles = 64;
-		static constexpr float Distance = 72.0f;
+		static constexpr uint32_t ShadowTiles = 10;   // 5 m tiles a side, around the camera
+		static constexpr uint32_t MaxTiles = 192;
+		static constexpr int32_t Levels = 7;          // tiles of 5, 10, 20 ... 320 m
+		static constexpr float LevelRange = 20.0f;    // the first level's blades reach this far; each next one twice as far
+		static constexpr float Distance = 500.0f;
 
 		// `gbuffer`: the G-buffer's images, loaded and depth written.
 		GrassRenderer(const Ref<Framebuffer>& gbuffer, const Ref<UniformBufferSet>& camera, const Ref<UniformBufferSet>& rendererData);
 
 		// Main thread, in frame order: picks the tiles and writes the blades.
-		void Generate(const Ref<RenderCommandBuffer>& commandBuffer, const SceneGrassField& field, const Frustum& frustum, const glm::vec3& cameraPosition);
+		void Generate(const Ref<RenderCommandBuffer>& commandBuffer, const SceneGrassField& field, const Frustum& frustum, const glm::vec3& cameraPosition,
+			uint32_t viewportHeight, bool showTiles);
 		// The ground raised to the grass's height into the first cascades of the sun's shadow map, after Generate.
 		// `map` and `cache` are the pipelines that render the shadow map and its static cache, one a cascade.
 		void CreateShadowPasses(const std::array<PipelineSpecification, ShadowCascades>& map, const std::array<PipelineSpecification, ShadowCascades>& cache,

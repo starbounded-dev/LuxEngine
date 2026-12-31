@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """Writes a plain map for judging the world generator: sun, sky, clouds, an empty terrain and a camera.
 
-    python tests/rendering/make_world_project.py
+    python tests/rendering/make_world_project.py [--grass]
     LUX_GOLDEN_WORLD_VIEW=aerial python tests/rendering/golden_run.py --label world \\
         --project bin/LuxWorldProject/LuxWorld.luxproj --scenes World --options GenerateWorld=4217
 
+--grass turns on blade grass with the Wilds sample's grass types, to judge the ground beside it.
 Views: road (default), forest, lake, river, cave, high (90 m up), aerial (500 m up).
 The ground textures of tools/samples/fetch_wilds_assets.py are used when they have been fetched.
 """
 import re
 import shutil
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -44,7 +46,12 @@ def main():
     head, post = sample.split("PostProcess:", 1)
     light = [block for block in re.split(r"(?m)^(?=  - Entity:)", head)
              if re.search(r"Tag: (Sun|Sky|Clouds)\n", block)]
-    ground = entity(1, "Ground", "    TerrainComponent:\n      Terrain: 0\n")
+    grass = ""
+    if "--grass" in sys.argv:
+        grass = "      BladeGrass: true\n      GrassType1: Grass/Meadow.lgrass\n      GrassType3: Grass/Forest.lgrass\n"
+        for folder in ("Grass", "Meshes/Source/GrassPlants"):
+            shutil.copytree(SAMPLE / "Assets" / folder, assets / folder, dirs_exist_ok=True)
+    ground = entity(1, "Ground", "    TerrainComponent:\n      Terrain: 0\n" + grass)
     camera = entity(2, "Camera", """    CameraComponent:
       Camera:
         ProjectionType: 0

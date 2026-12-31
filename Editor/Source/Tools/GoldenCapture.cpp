@@ -92,6 +92,7 @@ namespace Lux {
 
 		constexpr BoolOption k_BoolOptions[] = {
 			{ "Grid", &SceneRendererOptions::ShowGrid },
+			{ "GrassTiles", &SceneRendererOptions::ShowGrassTiles },
 			{ "SSR", &SceneRendererOptions::EnableSSR },
 			{ "GTAO", &SceneRendererOptions::EnableGTAO },
 			{ "SMAA", &SceneRendererOptions::EnableSMAA },

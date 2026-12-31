@@ -435,6 +435,7 @@ namespace Lux {
 				if (m_DebugViewsRuntimeSuspended)
 					ImGui::BeginDisabled();
 				debugViewsChanged |= toggle("Show Grid", options.ShowGrid);
+				debugViewsChanged |= toggle("Show Grass Tiles", options.ShowGrassTiles);
 				debugViewsChanged |= toggle("Show Selected Wireframe", options.ShowSelectedInWireframe);
 				debugViewsChanged |= toggle("Show Shadow Cascades", options.ShowShadowCascades);
 				debugViewsChanged |= toggle("Show Cascade Frustums", options.ShowCascadeFrustums);

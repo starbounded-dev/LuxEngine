@@ -20,6 +20,8 @@ layout(location = 4) out float v_Far; // 0 near, 1 where single blades are too s
 layout(location = 5) out float v_Side; // -1..1 across the width
 layout(location = 6) out flat uint v_Kind;
 layout(location = 7) out flat float v_Blade; // 0..1, this blade's own
+layout(location = 8) out flat vec4 v_Tile;
+layout(location = 9) out flat vec3 v_ViewUp;
 
 void main()
 {
@@ -27,10 +29,15 @@ void main()
 
 	// Pairs of vertices up the blade, then the tip: seven pairs near the camera, three further away.
 	v_Kind = uint(blade.FacingWindType.w) % 4u;
-	int pairs = blade.FacingWindType.w >= 4.0 ? 3 : 7;
+	uint level = uint(blade.FacingWindType.w) / 4u;
+	int pairs = level > 0u ? 3 : 7;
 	int row = gl_VertexIndex / 2;
+	float along = float(row) / float(pairs);
+	// Near the end of the first level the 15 vertices slide onto the 7 of the next, so nothing pops.
+	if (level == 0u)
+		along = mix(along, round(along * 3.0) / 3.0, smoothstep(0.7, 1.0, distance(blade.PositionHash.xyz, u_Grass.CameraRange.xyz) / u_Grass.BladeShape.x));
 	// The bias moves vertices to where the blade bends most: the tip above 1, the root below.
-	float t = pow(float(row) / float(pairs), u_Grass.Types[v_Kind].Shape.z);
+	float t = pow(along, u_Grass.Types[v_Kind].Shape.z);
 	v_Side = 0.0;
 	float side = gl_VertexIndex == 2 * pairs ? 0.0 : ((gl_VertexIndex & 1) == 0 ? -1.0 : 1.0);
 
@@ -63,6 +70,10 @@ void main()
 	vec3 normal = normalize(cross(across, derivative));
 
 	float halfWidth = 0.5 * blade.Shape.x * (1.0 - t * t);
+	// Never thinner than about a pixel and a half: a hair that slips between pixel centres flashes as it moves.
+	float away3d = distance(blade.PositionHash.xyz, u_Grass.CameraRange.xyz);
+	float pixel = 2.0 * away3d / (abs(u_Camera.ProjectionMatrix[1][1]) * u_Grass.View.x);
+	halfWidth = max(halfWidth, 0.75 * pixel * (1.0 - t * t * t * t));
 	vec3 world = blade.PositionHash.xyz + point + across * side * halfWidth;
 
 	v_Side = side;
@@ -81,6 +92,14 @@ void main()
 	v_ViewClumpNormal = mat3(u_Camera.ViewMatrix) * (up * sin(tilt) - clumpFacing * cos(tilt));
 	v_Along = vec2(t, mix(blade.ClumpHeight.z, blade.PositionHash.w, 0.35 * (1.0 - v_Far)));
 	v_Blade = blade.PositionHash.w;
+	v_ViewUp = mat3(u_Camera.ViewMatrix) * up;
+	// The tile view: a colour a level, every other tile darker.
+	v_Tile = vec4(0.0);
+	if (u_Grass.View.y > 0.0)
+	{
+		const vec3 levels[7] = vec3[](vec3(0.02, 0.05, 0.6), vec3(0.0, 0.35, 0.4), vec3(0.02, 0.55, 0.08), vec3(0.45, 0.45, 0.0), vec3(0.6, 0.2, 0.0), vec3(0.6, 0.01, 0.01), vec3(0.25, 0.0, 0.6));
+		v_Tile = vec4(levels[min(level, 6u)] * ((gl_InstanceIndex / int(u_Grass.BladeShape.w * u_Grass.BladeShape.w)) % 2 == 0 ? 1.0 : 0.55), 1.0);
+	}
 	gl_Position = u_Camera.ProjectionMatrix * view;
 }
 
@@ -97,6 +116,8 @@ layout(location = 4) in float v_Far;
 layout(location = 5) in float v_Side;
 layout(location = 6) in flat uint v_Kind;
 layout(location = 7) in flat float v_Blade;
+layout(location = 8) in flat vec4 v_Tile;
+layout(location = 9) in flat vec3 v_ViewUp;
 
 layout(location = 0) out vec4 o_GBufferBaseColor;
 layout(location = 1) out vec4 o_GBufferViewNormal;
@@ -127,10 +148,19 @@ void main()
 	float pick = fract(v_Blade * 61.7);
 	float dry = (pick > 0.88 ? 0.85 : smoothstep(0.75, 1.0, t) * step(0.55, pick)) * (1.0 - v_Far);
 	gbuffer.BaseColor = mix(gbuffer.BaseColor, dot(gbuffer.BaseColor, vec3(0.2126, 0.7152, 0.0722)) * vec3(1.7, 1.25, 0.55), dry);
+	gbuffer.BaseColor = mix(gbuffer.BaseColor, v_Tile.rgb, v_Tile.a);
 	gbuffer.Opacity = 1.0;
 	gbuffer.ViewNormal = normal;
 	// Thin toward the tip: the sun shows through.
 	gbuffer.DiffuseTransmission = type.TipColor.a * smoothstep(0.0, 0.6, t);
+	// Far away a blade is a pixel or two: in its own root and tip colours it would flicker as it moves. It goes toward
+	// the colour of the ground beneath it (Scene.cpp's far grass colour), which keeps the field calm.
+	vec3 field = 0.58 * mix(type.RootColor.rgb, mix(type.TipColor.rgb, type.ClumpColor.rgb, 0.25), 0.5);
+	float distant = smoothstep(20.0, 150.0, length(v_ViewPosition));
+	gbuffer.BaseColor = mix(gbuffer.BaseColor, field * mix(0.85, 1.35, t), 0.8 * distant);
+	// And it is lit as that ground is, or blades facing away from the sun are black specks on it.
+	gbuffer.ViewNormal = normalize(mix(gbuffer.ViewNormal, v_ViewUp, distant));
+	gbuffer.DiffuseTransmission *= 1.0 - distant;
 	gbuffer.Metalness = 0.0;
 	// Glossier along the middle of the blade than at its edges.
 	gbuffer.Roughness = mix(type.RootColor.a + 0.15 * v_Side * v_Side, 0.85, v_Far);

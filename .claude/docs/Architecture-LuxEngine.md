@@ -3157,8 +3157,8 @@ and the `TryGet*` queries.
 `Renderer/GrassRenderer` draws the first terrain that has Blade Grass on. `Scene` resolves each layer's
 `GrassType` asset (`Renderer/GrassType.h`, `Asset/GrassTypeSerializer`) into a `SceneGrassField` on the
 `RenderScene`; `GrassTypeData` is the GPU layout itself. Two graph passes: "Grass Generate" (compute, ahead of the shadow maps, one
-indirect draw per tile: 8 m tiles near, 16 m from 20 m and 32 m from 40 m, each with the same
-blade lattice count) and "Grass" (into the loaded G-buffer images, with depth write, so the pass keeps its
+indirect draw per tile, a quadtree from 5 m tiles near to 320 m, split while nearer than twice
+its size, each with the same blade count, out to 500 m) and "Grass" (into the loaded G-buffer images, with depth write, so the pass keeps its
 own framebuffer and must be resized with the G-buffer). Grass is not in the depth prepass, the HZB
 or ray tracing scenes. Bindings set 1, 400-407.
 Shadows: `ShadowMapPass` draws the ground raised to grass height (`GrassShadow.glsl`) into cascades 0-1 wherever
@@ -3171,7 +3171,7 @@ Pushing: `Scene::StampGrass` (in the render sync) stamps characters, non-static 
 spring-back from each stamp's time.
 A type's mesh (flowers, plumes) is placed by `GrassProps.glsl` (bindings 406, 407) and drawn by `GrassProp.glsl`
 into the G-buffer after the blades, with a `Material` per submesh for its albedo, and by `GrassPropShadow.glsl`
-into the sun's cascades (instances within 24 m are kept whatever the view, for this). Tiles wholly behind a hill
+into the sun's cascades (instances within 24 m are kept whatever the view, for this). Tiles up to 20 m wide wholly behind a hill
 are skipped on the CPU (`Renderer/GrassOcclusion.h`). `GrassTracks::Texel` and `GrassTerrain.glslh` must match. See `docs/Editor/Grass.md`.
 
 **Wind** is one field for the engine: `Renderer/Wind.h` (CPU) and `Include/GLSL/Wind.glslh` (GPU) are the same

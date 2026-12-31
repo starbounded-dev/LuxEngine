@@ -12,12 +12,18 @@ An early version of the method in Sucker Punch's talk "Procedural Grass in Ghost
 
 ## Distance
 
-Blades reach 72 m, getting shorter from 40 m on. From 20 m and again from 40 m a tile is twice as wide with the same number of blades; the ones
-that will be dropped shrink first and the rest widen, and the blades that stay do not move. Beyond the blades the
-ground takes each grass type's colour.
+Grass reaches 500 m. Near the camera the tiles are 5 m wide with blades of 15 vertices; from 20 m, 40 m, 80 m and
+so on they are twice as wide with the same number of blades, of 7 vertices. The blades a wider tile does not have
+shrink away before it begins, the rest widen, and none of them moves. Far blades take the colour and lighting of the
+ground beneath them and are never thinner than about a pixel and a half, so the field stays calm in motion.
 
-The bare ground out there is mottled in tufts and patches so it does not read as flat paint. Up close, about one
-blade in eight is straw coloured and many are dry at the tip; both take their brightness from the type's colours.
+The ground under blade grass takes the grass's colour at every distance (darker near the camera), so nothing brown
+shows between blades or from high above. Patches and dry blades break it up.
+
+**Smoother edges.** Lux has no MSAA. In **Scene Renderer**, set **Render Scale** to Custom, 1.5, to render larger and scale down,
+which calms near blades; it costs the whole frame (6.1 to 8.7 ms in the test field at 1080p on an RTX 4070 Ti).
+
+**Show Grass Tiles** (Scene Renderer, debug views) colours the blades by their tile's level.
 
 ## Wind
 
@@ -59,7 +65,7 @@ folder (`Meshes/Source`): textures elsewhere are loaded upside down for a model'
 
 | Step | Where |
 |---|---|
-| Pick the 8 m tiles around the camera that the view sees, upload terrain heights | `Core/Source/Lux/Renderer/GrassRenderer.cpp` |
+| Pick the tiles (5 m to 320 m) around the camera that the view sees, upload terrain heights | `Core/Source/Lux/Renderer/GrassRenderer.cpp` |
 | One compute thread per possible blade (6.25 cm apart): kind from the painted weights, clump, distance and view culling, height from the terrain, 16 floats per blade | `Editor/Resources/Shaders/GrassGenerate.glsl` |
 | One indirect draw per tile into the G-buffer: a cubic Bezier blade of 15 vertices, rounded normals, edge-on widening; far blades take their clump's normal and lose their highlight, so they do not sparkle | `Editor/Resources/Shaders/Grass.glsl` |
 
@@ -95,7 +101,7 @@ Grass grows where its terrain layer is painted, so the terrain's **Paint** brush
 
 ## Not there yet
 
-Painted colour, vein and gloss textures (they are computed from the grass type), per-blade occlusion culling (only whole tiles behind a hill are skipped),
+Painted colour, vein and gloss textures (they are computed from the grass type), per-blade occlusion culling (only whole tiles up to 20 m wide behind a hill are skipped),
 Only the first terrain with Blade Grass on is drawn. Screen-space ambient occlusion and
 reflections use a depth pyramid without the blades.
 
