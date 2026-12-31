@@ -85,14 +85,18 @@ namespace Lux {
 			}
 
 			// A textured, two sided rectangle from `from` to `to`, `half` to each side, with one soft normal.
-			void Card(const glm::vec3& from, const glm::vec3& to, const glm::vec3& half, const glm::vec3& normal)
+			// `inner`, if given, is the normal at `from`: turned from the sky, a branch is shaded towards its trunk.
+			void Card(const glm::vec3& from, const glm::vec3& to, const glm::vec3& half, const glm::vec3& normal, const glm::vec3* inner = nullptr)
 			{
 				const glm::vec3 tangent = glm::normalize(to - from);
 				const uint32_t first = (uint32_t)Vertices.size();
 				const glm::vec3 corners[4] = { from - half, to - half, to + half, from + half };
 				const glm::vec2 uvs[4] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
 				for (int i = 0; i < 4; i++)
-					Vertices.push_back({ corners[i], normal, tangent, glm::cross(normal, tangent), uvs[i] });
+				{
+					const glm::vec3 n = inner && (i == 0 || i == 3) ? *inner : normal;
+					Vertices.push_back({ corners[i], n, tangent, glm::cross(n, tangent), uvs[i] });
+				}
 				Indices.push_back({ first, first + 1, first + 2 });
 				Indices.push_back({ first, first + 2, first + 3 });
 				Indices.push_back({ first, first + 2, first + 1 });
@@ -189,8 +193,10 @@ namespace Lux {
 						const float roll = (Next(random) - 0.5f) * 1.9f;
 						const glm::vec3 half = (side * std::cos(roll) + glm::vec3(0.0f, std::sin(roll), 0.0f)) * (length * 0.5f);
 						const glm::vec3 from(0.0f, y + Next(random) * 0.3f, 0.0f);
-						out.Card(from, from + out_ * length - glm::vec3(0.0f, length * (0.45f - 0.35f * t), 0.0f), half,
-							glm::normalize(out_ * 0.7f + glm::vec3(0.0f, 1.0f, 0.0f)));
+						// Low branches and the roots of all of them get less of the sky.
+						const glm::vec3 outer = glm::normalize(out_ * 0.7f + glm::vec3(0.0f, 0.5f + 0.8f * t, 0.0f));
+						const glm::vec3 deep = glm::normalize(out_ * 0.3f - glm::vec3(0.0f, 0.9f - t, 0.0f) + glm::vec3(0.0f, 0.2f, 0.0f));
+						out.Card(from, from + out_ * length - glm::vec3(0.0f, length * (0.45f - 0.35f * t), 0.0f), half, outer, &deep);
 					}
 				}
 				for (const glm::vec3 half : { glm::vec3(0.75f, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, 0.75f) })

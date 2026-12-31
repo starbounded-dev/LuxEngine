@@ -112,7 +112,7 @@ def spruce_branch():
     reach = np.percentile(positions.mean(1)[:, 0], 99.5)
 
     # A small orthographic renderer, at twice the size for smooth edges.
-    width, rows = 1024, 512
+    width, rows = 2048, 1024
     x = positions[:, :, 0] / reach * width
     y = (0.5 - positions[:, :, 2] / (reach * 0.62)) * rows
     z = positions[:, :, 1]
@@ -144,7 +144,7 @@ def spruce_branch():
         depth[y0:y1, x0:x1][win] = over[win]
         rgb[y0:y1, x0:x1][win] = colour[v, u][win]
         covered[y0:y1, x0:x1][win] = True
-    image = np.dstack([rgb * covered[..., None], covered]).reshape(256, 2, 512, 2, 4).mean((1, 3))
+    image = np.dstack([rgb * covered[..., None], covered]).reshape(512, 2, 1024, 2, 4).mean((1, 3))
     image[..., :3] /= np.maximum(image[..., 3:], 1e-3)
     return bough(cutout(image[..., :3], image[..., 3:]))
 
@@ -153,17 +153,17 @@ def bough(branch):
     """A full spruce bough, stem at the left: the branch's outer twigs laid over one another, widest near the
     trunk. One scanned branch alone covers a third of a card and leaves the trunk bare."""
     twig = crop(branch, 0.35, 0.0, 1.0, 1.0)
-    out = Image.new("RGBA", (512, 256), branch.getpixel((0, 0))[:3] + (0,))
+    out = Image.new("RGBA", (1024, 512), branch.getpixel((0, 0))[:3] + (0,))
     choice = random.Random(5)
     for k in range(20):
         t = k / 20
         side = 1 if k % 2 else -1
-        length = int(200 * (1 - 0.55 * t) * choice.uniform(0.85, 1.15))
+        length = int(400 * (1 - 0.55 * t) * choice.uniform(0.85, 1.15))
         piece = twig.resize((length, max(length * twig.height // twig.width, 1)), Image.BICUBIC)
         angle = side * choice.uniform(20, 55) * (1 - t)
         piece = piece.rotate(angle, expand=True, resample=Image.BICUBIC)
         # Where the piece's stem end lands on the bough's axis.
-        x, y = int(10 + t * 340), 128
+        x, y = int(20 + t * 680), 256
         dx = int(np.cos(np.radians(angle)) * length / 2)
         dy = int(-np.sin(np.radians(angle)) * length / 2)
         shade = choice.uniform(0.7, 1.05) * (0.75 + 0.25 * t)  # darker deep inside the crown
@@ -174,9 +174,9 @@ def bough(branch):
         layer = Image.new("RGBA", out.size, (0, 0, 0, 0))
         layer.paste(piece, at)
         out.alpha_composite(layer)
-    tip = twig.resize((170, 170 * twig.height // twig.width), Image.BICUBIC)
+    tip = twig.resize((340, 340 * twig.height // twig.width), Image.BICUBIC)
     layer = Image.new("RGBA", out.size, (0, 0, 0, 0))
-    layer.paste(tip, (512 - tip.width, 128 - tip.height // 2))
+    layer.paste(tip, (1024 - tip.width, 256 - tip.height // 2))
     out.alpha_composite(layer)
     pixels = np.asarray(out, np.float32) / 255
     return cutout(pixels[..., :3].copy(), pixels[..., 3:])
