@@ -1,4 +1,4 @@
-# A full release, prepared as a draft when release.yaml names the current version (docs/RELEASING.md).
+# A full release: started by hand with a version, it prepares a draft (docs/RELEASING.md).
 # The Windows release build runs on GitHub-hosted machines only, which code signing by SignPath Foundation
 # requires of every job before a signing request. main.yml keeps building everyday pushes.
 # The build and package steps mirror main.yml's Dist jobs: change them together.
@@ -6,9 +6,11 @@ name: Full release
 
 on:
   workflow_dispatch:
-  push:
-    branches: [dev]
-    paths: ['release.yaml']
+    inputs:
+      version:
+        description: 'Version to release, such as 2026.1 (run on dev). Leave empty for a test build.'
+        type: string
+        required: false
   # Proves a change to this file still builds.
   pull_request:
     paths: ['.github/workflows/release.yml']
@@ -28,11 +30,12 @@ jobs:
       series: ${{ steps.version.outputs.series }}
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
-      build: ${{ steps.version.outputs.build }}
+      linux_run: ${{ steps.version.outputs.linux_run }}
       publish: ${{ steps.version.outputs.publish }}
     permissions:
       # Draft releases are listed only to a token that can write.
       contents: write
+      actions: read
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -40,15 +43,15 @@ jobs:
       - name: Checkout Version.h
         uses: actions/checkout@v6.0.2
         with:
-          sparse-checkout: |
-            Core/Source/Lux/Core/Version.h
-            release.yaml
+          sparse-checkout: Core/Source/Lux/Core/Version.h
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
       - name: Compute the version
         id: version
         shell: bash
+        env:
+          REQUESTED: ${{ inputs.version }}
         run: |
           set -euo pipefail
           series="$(sed -n 's/^#define LUX_VERSION_SERIES "\([^"]*\)".*/\1/p' Core/Source/Lux/Core/Version.h)"
@@ -57,38 +60,39 @@ jobs:
             echo "::error::LUX_VERSION_SERIES in Version.h is not YYYY.N: '$series'"
             exit 1
           fi
-          switch="$(sed -n 's/^release:[[:space:]]*"\{0,1\}\([^"[:space:]]*\)"\{0,1\}[[:space:]]*$/\1/p' release.yaml)"
           version="${series}-${GITHUB_SHA::7}"
           publish=false
-          # A manual run or a pull request always builds; a push builds only for a new full release.
-          build=true
-          [ "$GITHUB_EVENT_NAME" = push ] && build=false
-          if [ "$switch" != no ] && [ "$GITHUB_REF" = refs/heads/dev ]; then
-            if [ "$switch" != "$series" ]; then
-              echo "::error::release.yaml says '$switch' but Version.h says '$series'"
+          linux_run=
+          if [ -n "$REQUESTED" ]; then
+            if [ "$GITHUB_REF" != refs/heads/dev ]; then
+              echo "::error::Run a release from dev, or leave the version empty for a test build."
+              exit 1
+            fi
+            if [ "$REQUESTED" != "$series" ]; then
+              echo "::error::You typed '$REQUESTED' but Version.h says '$series'"
               exit 1
             fi
             if gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name' | grep -qxF "v$series"; then
-              echo "v$series already has a release or a draft."
-            else
-              version="$series"
-              publish=true
-              build=true
+              echo "::error::v$series already has a release or a draft. Delete the draft to redo it."
+              exit 1
             fi
+            # The newest dev build, not this commit's: a documentation commit has none.
+            linux_run="$(gh run list --workflow main.yml --branch dev --event push --limit 1 --json databaseId --jq '.[0].databaseId')"
+            version="$series"
+            publish=true
           fi
           {
             echo "series=$series"
             echo "version=$version"
             echo "tag=v$version"
-            echo "build=$build"
             echo "publish=$publish"
+            echo "linux_run=$linux_run"
           } >> "$GITHUB_OUTPUT"
-          echo "Version: $version, build: $build, draft release: $publish"
+          echo "Version: $version, draft release: $publish"
 
   build:
     name: 'Build: Windows (Dist)'
     needs: version
-    if: needs.version.outputs.build == 'true'
     runs-on: windows-2025
     timeout-minutes: 240
     steps:
@@ -383,7 +387,7 @@ jobs:
             --title "LuxEngine ${TAG#v}" --generate-notes \
             --notes "Not signed yet. [Code signing policy](https://github.com/$GH_REPO/blob/dev/CODE_SIGNING_POLICY.md)"
 
-  # The Linux zip comes from main.yml's build of the same push, which takes its own time.
+  # The Linux zip comes from main.yml's build of dev, which may still be running.
   linux:
     name: 'Ship: add the Linux zip'
     needs: [version, draft]
@@ -400,19 +404,17 @@ jobs:
         shell: bash
         env:
           TAG: ${{ needs.version.outputs.tag }}
+          RUN: ${{ needs.version.outputs.linux_run }}
         run: |
           set -uo pipefail
           while true; do
-            run="$(gh run list --workflow main.yml --commit "$GITHUB_SHA" --event push --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
-            if [ -n "$run" ]; then
-              if gh run download "$run" --name release-linux --dir linux; then
-                gh release upload "$TAG" linux/*.zip --clobber
-                exit
-              fi
-              if [ "$(gh run view "$run" --json status --jq .status)" = completed ]; then
-                echo "::error::That build finished without a Linux zip; the draft has the Windows files only."
-                exit 1
-              fi
+            if gh run download "$RUN" --name release-linux --dir linux; then
+              gh release upload "$TAG" linux/*.zip --clobber
+              exit
+            fi
+            if [ "$(gh run view "$RUN" --json status --jq .status)" = completed ]; then
+              echo "::error::That build finished without a Linux zip; the draft has the Windows files only."
+              exit 1
             fi
             sleep 300
           done
