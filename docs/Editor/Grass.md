@@ -12,7 +12,7 @@ An early version of the method in Sucker Punch's talk "Procedural Grass in Ghost
 
 ## Distance
 
-Blades reach 72 m. From 20 m and again from 40 m a tile is twice as wide with the same number of blades; the ones
+Blades reach 72 m, getting shorter from 40 m on. From 20 m and again from 40 m a tile is twice as wide with the same number of blades; the ones
 that will be dropped shrink first and the rest widen, and the blades that stay do not move. Beyond the blades the
 ground takes each grass type's colour.
 

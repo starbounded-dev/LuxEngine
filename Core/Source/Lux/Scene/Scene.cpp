@@ -3827,7 +3827,7 @@ namespace Lux {
 					const GrassTypeData& type = field.Types[layer];
 					if (type.Surface.w > 0.0f)
 						// Darker than the blades' own colour: a field shades itself.
-						farGrass[layer] = 0.7f * glm::mix(glm::vec3(type.RootColor), glm::mix(glm::vec3(type.TipColor), glm::vec3(type.ClumpColor), 0.25f), 0.5f);
+						farGrass[layer] = 0.58f * glm::mix(glm::vec3(type.RootColor), glm::mix(glm::vec3(type.TipColor), glm::vec3(type.ClumpColor), 0.25f), 0.5f);
 				}
 				grassField = std::move(field);
 			}

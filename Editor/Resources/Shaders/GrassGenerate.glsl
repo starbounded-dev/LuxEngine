@@ -122,7 +122,7 @@ void main()
 
 	// Paint also sets how tall: a faded edge of paint grows short grass.
 	float height = type.Size.x * (1.0 + type.Size.y * (2.0 * random.z - 1.0)) * (1.0 + type.Shape.x * (2.0 * clump.x - 1.0))
-		* min(grown, 1.0) * keep * (1.0 - smoothstep(0.8 * range, range, distanceToCamera));
+		* min(grown, 1.0) * keep * (1.0 - smoothstep(0.55 * range, range, distanceToCamera));
 	if (height < 0.02)
 		return;
 
