@@ -29,7 +29,7 @@ guide is the in-editor manual page (`Editor/Resources/Docs/components/tree.md`).
 ## Levels of detail
 
 `MeshSource` has a constructor taking authored levels, because mesh simplification strips leaf cards. A level is
-chosen by distance in bounding-sphere radii (3, 9, 22). Meshlets are built for every level; with "Mesh Shaders" on,
+chosen by distance in bounding-sphere radii (3.5, 9, 22). Meshlets are built for every level; with "Mesh Shaders" on,
 forests of thin leaf cards draw slower than on the vertex path, which is the default. Leaf textures carry
 their own mip chain that keeps the share of pixels passing the alpha test.
 

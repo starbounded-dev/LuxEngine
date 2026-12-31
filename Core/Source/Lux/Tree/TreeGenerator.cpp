@@ -194,7 +194,7 @@ namespace Lux {
 						frame = glm::mat3(glm::rotate(glm::mat4(1.0f), std::acos(glm::clamp(turned.z, -1.0f, 1.0f)) * P.LeafBend, glm::normalize(axis))) * frame;
 				}
 				// One card a leaf (far levels) covers less than two fanned ones, so it is larger.
-				const float length = P.LeafScale / std::sqrt(Settings.Quality) * (Settings.LeafPlanes > 1 ? 1.0f : 1.35f);
+				const float length = P.LeafScale / std::sqrt(Settings.Quality) * (Settings.LeafPlanes > 1 ? 1.0f : 1.15f);
 				// Cards fanned about the stalk, each starting further along it, so they neither lie flat nor
 				// meet in a cross. Each corner is lit half by where it sits in its limb's mass of leaves and
 				// half by the way its card faces: every mass gets a lit and a shaded side.

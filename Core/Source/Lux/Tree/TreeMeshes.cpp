@@ -419,7 +419,7 @@ namespace Lux {
 
 		// Each level keeps the tree's shape: fewer, larger leaves and coarser, fewer tubes.
 		constexpr struct Detail { float Quality; int32_t Stems; float Sides; int32_t Planes; float Radii; } Levels[] = {
-			{ 1.0f, 3, 1.0f, 2, 0.0f }, { 0.35f, 2, 0.6f, 1, 3.0f }, { 0.1f, 1, 0.4f, 1, 9.0f }, { 0.025f, 1, 0.3f, 1, 22.0f } };
+			{ 1.0f, 3, 1.0f, 2, 0.0f }, { 0.55f, 2, 0.6f, 1, 3.5f }, { 0.1f, 1, 0.4f, 1, 9.0f }, { 0.025f, 1, 0.3f, 1, 22.0f } };
 
 		struct Built
 		{
