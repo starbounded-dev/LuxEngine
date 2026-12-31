@@ -1213,34 +1213,9 @@ namespace Lux {
 			const AssetHandle stone = LoadPicture("cliff.jpg", rock) ? MakeTexture(rock, "Arch rock", m_FeatureAssets) : AssetHandle(0);
 			for (size_t a = 0; a < m_Arches.size(); a++)
 			{
-				// A rough tube bent into a half circle, its feet sunk into the ground.
-				constexpr uint32_t along = 24, around = 12;
-				const float turn = float(a) * 2.4f + float(m_PlantSeed % 7);
-				const glm::vec3 side(std::cos(turn), 0.0f, std::sin(turn)), depth(-side.z, 0.0f, side.x), up(0.0f, 1.0f, 0.0f);
 				std::vector<Vertex> vertices;
 				std::vector<Lux::Index> indices;
-				for (uint32_t i = 0; i <= along; i++)
-				{
-					const float angle = -0.15f + 3.4415927f * float(i) / float(along);
-					const glm::vec3 out = side * std::cos(angle) + up * std::sin(angle), centre = m_Arches[a] + side * (std::cos(angle) * 16.0f) + up * (std::sin(angle) * 14.0f);
-					// Thick at the feet, thin over the crown.
-					const float thick = 4.6f - 2.2f * std::max(std::sin(angle), 0.0f);
-					for (uint32_t k = 0; k <= around; k++)
-					{
-						const float spin = 6.2831853f * float(k % around) / float(around);
-						uint32_t random = Hash(m_PlantSeed + (uint32_t)a, i, k % around);
-						const float lump = 0.75f + 0.5f * Next(random);
-						const glm::vec3 normal = out * std::cos(spin) + depth * std::sin(spin);
-						vertices.push_back({ centre + normal * (thick * lump), normal, glm::normalize(glm::cross(normal, depth) + glm::vec3(1.0e-4f, 0.0f, 0.0f)), depth,
-							glm::vec2(float(i) * 2.0f, float(k) * 1.5f) * 0.12f });
-					}
-					for (uint32_t k = 0; i && k < around; k++)
-					{
-						const uint32_t v = (uint32_t)vertices.size() - 2 * (around + 1) + k;
-						indices.push_back({ v, v + 1, v + around + 2 });
-						indices.push_back({ v, v + around + 2, v + around + 1 });
-					}
-				}
+				ShapeArch(a, vertices, indices);
 				AddFeatureMesh(vertices, indices, stone ? glm::vec3(0.8f, 0.74f, 0.66f) : glm::vec3(0.3f, 0.27f, 0.23f), stone, false);
 			}
 		}
@@ -1382,6 +1357,36 @@ namespace Lux {
 		return false;
 	}
 
+	void Terrain::ShapeArch(size_t a, std::vector<Vertex>& vertices, std::vector<Lux::Index>& indices) const
+	{
+		// A rough tube bent into a half circle, its feet sunk into the ground.
+		constexpr uint32_t along = 24, around = 12;
+		const float turn = float(a) * 2.4f + float(m_PlantSeed % 7);
+		const glm::vec3 side(std::cos(turn), 0.0f, std::sin(turn)), depth(-side.z, 0.0f, side.x), up(0.0f, 1.0f, 0.0f);
+										for (uint32_t i = 0; i <= along; i++)
+		{
+			const float angle = -0.15f + 3.4415927f * float(i) / float(along);
+			const glm::vec3 out = side * std::cos(angle) + up * std::sin(angle), centre = m_Arches[a] + side * (std::cos(angle) * 16.0f) + up * (std::sin(angle) * 14.0f);
+			// Thick at the feet, thin over the crown.
+			const float thick = 4.6f - 2.2f * std::max(std::sin(angle), 0.0f);
+			for (uint32_t k = 0; k <= around; k++)
+			{
+				const float spin = 6.2831853f * float(k % around) / float(around);
+				uint32_t random = Hash(m_PlantSeed + (uint32_t)a, i, k % around);
+				const float lump = 0.75f + 0.5f * Next(random);
+				const glm::vec3 normal = out * std::cos(spin) + depth * std::sin(spin);
+				vertices.push_back({ centre + normal * (thick * lump), normal, glm::normalize(glm::cross(normal, depth) + glm::vec3(1.0e-4f, 0.0f, 0.0f)), depth,
+					glm::vec2(float(i) * 2.0f, float(k) * 1.5f) * 0.12f });
+			}
+			for (uint32_t k = 0; i && k < around; k++)
+			{
+				const uint32_t v = (uint32_t)vertices.size() - 2 * (around + 1) + k;
+				indices.push_back({ v, v + 1, v + around + 2 });
+				indices.push_back({ v, v + around + 2, v + around + 1 });
+			}
+		}
+	}
+
 	std::vector<glm::vec3> Terrain::GetSolidTriangles() const
 	{
 		std::vector<glm::vec3> corners;
@@ -1418,6 +1423,14 @@ namespace Lux {
 				const glm::vec3 side = across(line[i + 1] - line[i], m_RoadWidths[road] * 0.5f), lift(0.0f, 0.45f, 0.0f);
 				quad(line[i] - side + lift, line[i] + side + lift, line[i + 1] + side + lift, line[i + 1] - side + lift);
 			}
+		}
+		for (size_t a = 0; a < m_Arches.size(); a++)
+		{
+			std::vector<Vertex> vertices;
+			std::vector<Lux::Index> indices;
+			ShapeArch(a, vertices, indices);
+			for (const Lux::Index& face : indices)
+				corners.insert(corners.end(), { vertices[face.V1].Position, vertices[face.V2].Position, vertices[face.V3].Position });
 		}
 		return corners;
 	}

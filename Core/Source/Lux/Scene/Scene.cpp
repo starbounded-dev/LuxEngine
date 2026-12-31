@@ -873,8 +873,27 @@ namespace Lux {
 		AudioListener::Apply(listeners);
 	}
 
+	void Scene::FinishGeneratedWorlds(bool wait)
+	{
+		for (auto entity : m_Registry.view<TerrainComponent>())
+		{
+			TerrainComponent& component = m_Registry.get<TerrainComponent>(entity);
+			if (!component.PendingWorld.valid() || (!wait && component.PendingWorld.wait_for(std::chrono::seconds(0)) != std::future_status::ready))
+				continue;
+			const Ref<Asset> world = component.PendingWorld.get();
+			component.PendingWorld = {};
+			component.PendingWorldEdits.clear();
+			// Unless something else was put there meanwhile. A copy of the scene shares the same terrain.
+			if (AssetManager::IsAssetHandleValid(component.Terrain))
+				continue;
+			component.Terrain = AssetManager::IsAssetHandleValid(world->Handle) ? world->Handle : AssetManager::AddMemoryOnlyAsset(world);
+		}
+	}
+
 	void Scene::OnRuntimeStart()
 	{
+		// Physics and scripts need the ground.
+		FinishGeneratedWorlds(true);
 		m_Dialogue.Clear();
 		m_Music.Clear();
 		m_MusicOwner = 0;
@@ -1162,6 +1181,7 @@ namespace Lux {
 
 	void Scene::OnSimulationStart()
 	{
+		FinishGeneratedWorlds(true);
 		OnPhysics2DStart();
 		OnPhysics3DStart();
 	}
@@ -5467,6 +5487,7 @@ namespace Lux {
 
 	void Scene::OnRenderEditor(Ref<SceneRenderer> renderer, const EditorCamera& camera, const std::function<bool(Entity)>& isSelected)
 	{
+		FinishGeneratedWorlds(false);
 		m_PlantViewPosition = camera.GetPosition();
 		m_EditorViewPosition = camera.GetPosition(); // Simulate: rain follows the editor camera
 		AdvanceAnimators(m_Registry, 0.0f, false, true, true);
@@ -5482,6 +5503,7 @@ namespace Lux {
 
 	void Scene::OnRenderRuntime(Ref<SceneRenderer> renderer)
 	{
+		FinishGeneratedWorlds(false);
 		// In edit mode the Game View keeps the Scene View's plants: growing them again for each view every frame is slow.
 		if (m_IsRunning)
 			m_PlantViewPosition.reset();

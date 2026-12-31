@@ -224,6 +224,7 @@ namespace {
 		Ref<Scene> opened = Ref<Scene>::Create();
 		Check(SceneSerializer(scene).Serialize(out / "Assets" / "W.luxscene") && SceneSerializer(opened).Deserialize(out / "Assets" / "W.luxscene"), "a scene with a generated world saves and opens");
 		const Entity ground = opened->TryGetEntityWithTag("Ground");
+		opened->FinishGeneratedWorlds(true);
 		Ref<Terrain> world = ground ? AssetManager::GetAsset<Terrain>(ground.GetComponent<TerrainComponent>().Terrain) : nullptr;
 		Check(world && world->GetResolution() == 2049, "opening it builds the world from its seed");
 		if (!world)
@@ -245,9 +246,14 @@ namespace {
 		AssetManager::RemoveAsset(edited->TryGetEntityWithTag("Ground").GetComponent<TerrainComponent>().Terrain);
 		edited = Ref<Scene>::Create();
 		SceneSerializer(edited).Deserialize(out / "Assets" / "E.luxscene");
+		edited->FinishGeneratedWorlds(true);
 		Ref<Terrain> again = AssetManager::GetAsset<Terrain>(edited->TryGetEntityWithTag("Ground").GetComponent<TerrainComponent>().Terrain);
 		Check(raised > before + 1.0f && again && std::abs(Height(*again, 100.0f, 100.0f) - raised) < 0.5f, "sculpting on a generated world is kept");
 		Check(!again->EncodeEdits().empty(), "and is still known as an edit");
+		float above = 0.0f;
+		for (const glm::vec3& corner : again->GetSolidTriangles())
+			above = std::max(above, corner.y - Height(*again, corner.x, corner.z));
+		Check(above > 8.0f, "a generated world's arches can be stood on");
 		auto [other, map] = BuildGeneratedTerrain(8u, {}, {});
 		const float plain = Height(*other, 100.0f, 100.0f);
 		other->ApplyEdits(again->EncodeEdits());

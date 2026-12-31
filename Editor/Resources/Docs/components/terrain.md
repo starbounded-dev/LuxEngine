@@ -35,7 +35,7 @@ The sculpted terrain is saved in its `.lterrain` file when you save the scene. I
 
 A whole 10 km world from one number: mountains, lakes, rivers, forests, roads and caves. The same seed gives the same world.
 
-**In the editor:** leave the **Terrain** field empty, set a **Seed** under **Generated World** and press **Generate World**. It takes about 20 seconds, and you can keep working meanwhile. Saving the scene keeps the seed and the recipe, and opening it builds the world again, which takes about 15 seconds. Sculpting and painting on a generated world are saved with the scene, and stay in the same places when you generate another seed.
+**In the editor:** leave the **Terrain** field empty, set a **Seed** under **Generated World** and press **Generate World**. It takes about 20 seconds, and you can keep working meanwhile. Saving the scene keeps the seed and the recipe, and opening it builds the world again in the background: the ground appears after about 15 seconds, and Play waits for it. Sculpting and painting on a generated world are saved with the scene, and stay in the same places when you generate another seed.
 
 Under **Seed** you can also shape the world:
 - **Age**: young worlds have high sharp peaks and steep faces, old ones are worn down to gentle hills. Press **Generate World** to see the change.
@@ -58,7 +58,7 @@ if (ground.Prepare(4217))
 
 The biggest lakes and rivers are dug for water: add a `WaterComponent` where `TryGetLake` says, and a river one through the points of `TryGetRiverPoint`. `TryGetRoadPoint`, `TryGetCave` and `GetHeight` find places to stand. `AddTrack` and `CutTree` change the world; keep those in a `SaveGame` and apply them again after generating. The **Wilds** sample does all of this.
 
-Rivers wander through valleys with flood plains and gravel banks. Lakes have shallow edges and low shores where the hills allow it. Some have islands or swampy shores, rivers leave sandbars where they enter them, and in places a river runs through a gorge. Some ranges are sharp, some old and rounded, some flat-topped. Snow is blown off the faces the wind hits and drifts behind ridges. A few rock towers stand near the roads, landslides leave broken rock under the steepest faces, and foot trails lead from the roads to the lakes. The longer caves open into a chamber where a stream pools. Ground beside water is wet and dark, and wide rivers run muddy. Some towers have a natural arch beside them, and roads cross water on bridges (the bridges and arches are only seen, they have no collision yet).
+Rivers wander through valleys with flood plains and gravel banks. Lakes have shallow edges and low shores where the hills allow it. Some have islands or swampy shores, rivers leave sandbars where they enter them, and in places a river runs through a gorge. Some ranges are sharp, some old and rounded, some flat-topped. Snow is blown off the faces the wind hits and drifts behind ridges. A few rock towers stand near the roads, landslides leave broken rock under the steepest faces, and foot trails lead from the roads to the lakes. The longer caves open into a chamber where a stream pools. Ground beside water is wet and dark, and wide rivers run muddy. Some towers have a natural arch beside them, and roads cross water on bridges (you can walk on both; bridge rails have no collision).
 
 Past the edge of a generated world, hills and far mountains are drawn so the land does not stop; they are scenery, with nothing to walk on. Roads stay well inside the edge.
 

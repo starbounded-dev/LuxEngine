@@ -197,6 +197,7 @@ namespace Lux {
 		// Surfaces that are not the height field but can be stood on: cave floors and walls, and roads where they
 		// ride above the ground, as bridges. Three corners a triangle, local coordinates.
 		std::vector<glm::vec3> GetSolidTriangles() const;
+
 	private:
 		void MarkRect(const TerrainRect& rect, bool heights, bool weights);
 		void BuildNode(uint32_t node, bool full);
@@ -238,6 +239,9 @@ namespace Lux {
 		std::vector<float> m_RoadWidths;
 		std::vector<glm::vec3> m_Arches; // rock arches: the middle of each at ground level, local
 		std::vector<glm::vec4> m_Falls; // two per waterfall: its top and foot, local, w the width
+		// The mesh of rock arch `index`, drawn and stood on alike.
+		void ShapeArch(size_t index, std::vector<struct Vertex>& vertices, std::vector<struct Index>& indices) const;
+
 		std::vector<std::vector<glm::vec3>> m_Caves; // local floor lines
 		std::vector<glm::vec4> m_CaveBounds;         // min x, min z, max x, max z of each
 		struct FarTile

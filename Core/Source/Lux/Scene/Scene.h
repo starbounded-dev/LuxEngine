@@ -282,6 +282,8 @@ namespace Lux {
 		// (undo/redo); anywhere else it leaves dangling relationship handles.
 		void DestroyEntityForRestore(Entity entity);
 
+		// Puts on their entities the generated worlds that were still being built; `wait` blocks until all are.
+		void FinishGeneratedWorlds(bool wait);
 		void OnRuntimeStart();
 		bool PlayFootstep(UUID entity, float speed, float weight = 75.0f, float probeDistance = 1.2f);
 		void OnRuntimeStop();

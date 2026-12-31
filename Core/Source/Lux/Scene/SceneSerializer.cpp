@@ -1111,7 +1111,9 @@ namespace Lux {
 				}
 				if (const uint32_t seed = entity.GetComponent<TerrainComponent>().WorldSeed)
 					out << Yaml::Key << "WorldSeed" << Yaml::Value << seed;
-				if (const AssetHandle handle = entity.GetComponent<TerrainComponent>().Terrain; handle && AssetManager::IsAssetHandleValid(handle) && AssetManager::IsMemoryAsset(handle))
+				if (entity.GetComponent<TerrainComponent>().PendingWorld.valid() && !entity.GetComponent<TerrainComponent>().PendingWorldEdits.empty())
+					out << Yaml::Key << "WorldEdits" << Yaml::Value << entity.GetComponent<TerrainComponent>().PendingWorldEdits;
+				else if (const AssetHandle handle = entity.GetComponent<TerrainComponent>().Terrain; handle && AssetManager::IsAssetHandleValid(handle) && AssetManager::IsMemoryAsset(handle))
 				{
 					if (const Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(handle))
 					{
@@ -2257,9 +2259,17 @@ namespace Lux {
 					if (component.WorldSeed && !AssetManager::IsAssetHandleValid(component.Terrain))
 					{
 						const Ref<TerrainRecipe> recipe = component.Recipe ? AssetManager::GetAsset<TerrainRecipe>(component.Recipe) : nullptr;
-						component.Terrain = AssetManager::AddMemoryOnlyAsset(BuildGeneratedTerrain(component.WorldSeed, CompileWorldShape(component.WorldSeed, recipe.Raw(), component.World, Project::GetActiveAssetDirectory()), component.World).first);
-						if (const auto edits = terrainNode["WorldEdits"])
-							AssetManager::GetAsset<Terrain>(component.Terrain)->ApplyEdits(edits.as<std::string>(std::string()));
+						// About 15 s, so in the background: the scene opens at once and the ground follows.
+						const auto edits = terrainNode["WorldEdits"];
+						component.PendingWorldEdits = edits ? edits.as<std::string>(std::string()) : std::string();
+						component.PendingWorld = std::async(std::launch::async,
+							[seed = component.WorldSeed, tuning = component.World, saved = component.PendingWorldEdits,
+							 shape = CompileWorldShape(component.WorldSeed, recipe.Raw(), component.World, Project::GetActiveAssetDirectory())]()
+							{
+								Ref<Terrain> world = BuildGeneratedTerrain(seed, shape, tuning).first;
+								world->ApplyEdits(saved);
+								return Ref<Asset>(world.As<Asset>());
+							}).share();
 					}
 				}
 

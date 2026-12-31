@@ -1753,6 +1753,12 @@ namespace Lux {
 
 		Ref<Terrain> terrain = handle && AssetManager::GetAssetType(handle) == AssetType::Terrain ? AssetManager::GetAsset<Terrain>(handle) : nullptr;
 
+		if (component.PendingWorld.valid())
+		{
+			ImGui::TextDisabled("Building the saved world...");
+			return;
+		}
+
 		// The same worlds a game makes with TerrainComponent.Generate, shown in the editor.
 		ImGui::SeparatorText("Generated World");
 		static int s_Seed = 4217;
