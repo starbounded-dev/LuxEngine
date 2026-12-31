@@ -8,6 +8,7 @@ The light and reflections from the sky, the environment the scene sits in.
 
 | Name | Type | Access | Description |
 |---|---|---|---|
+| `AtmosphericSunlight` | `bool` | get, set | Whether the dynamic sky's atmosphere dims and colours the sunlight of the directional light. |
 | `Blur` | `float` | get, set | How blurred the sky behind the scene is. |
 | `DynamicSky` | `bool` | get, set | Whether the sky is made by the engine instead of coming from an environment map. |
 | `Intensity` | `float` | get, set | How bright the sky light is. Negative values become 0. |

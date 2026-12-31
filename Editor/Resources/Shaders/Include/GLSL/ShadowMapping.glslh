@@ -14,6 +14,8 @@ layout(set = 3, binding = 8) uniform sampler r_ShadowSampler;
 // PCSS
 /////////////////////////////////////////////
 
+#extension GL_EXT_texture_shadow_lod : require
+
 const uint LUX_SHADOW_FILTER_TUNED_PCF = 0u;
 const uint LUX_SHADOW_FILTER_PCSS = 1u;
 const uint LUX_SHADOW_FILTER_HYBRID = 2u;
@@ -85,7 +87,8 @@ float SampleDirectionalShadow(texture2DArray shadowMap, uint cascade, Directiona
 {
 	vec2 uv = receiver.UV + offset / receiver.Resolution;
 	float refDepth = LuxShadowComparisonDepth(receiver.Depth, receiver.Gradient, offset);
-	return textureGrad(sampler2DArrayShadow(shadowMap, r_ShadowSampler), vec4(uv, float(cascade), refDepth), vec2(0.0), vec2(0.0));
+	// The map has one level. textureGrad with zero gradients samples the same, but several times slower.
+	return textureLod(sampler2DArrayShadow(shadowMap, r_ShadowSampler), vec4(uv, float(cascade), refDepth), 0.0);
 }
 
 // The sun is a disc, its diameter in degrees (DirectionalLightComponent::LightSize, 0.53 for the real
