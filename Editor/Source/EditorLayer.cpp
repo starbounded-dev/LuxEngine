@@ -1435,6 +1435,15 @@ namespace Lux {
 				const float back = view == "high" ? 160.0f : 800.0f, up = view == "high" ? 90.0f : 500.0f;
 				look(at - along * back + glm::vec3(0.0f, up, 0.0f), at + along * back * 0.3f);
 			}
+			else if (view == "chamber" && !map.Caves.empty() && map.Caves.front().Points.size() >= 24)
+			{
+				const std::vector<glm::vec3>& cave = map.Caves.front().Points;
+				const size_t at = cave.size() * 2 / 3;
+				auto& transform = camera.GetComponent<TransformComponent>();
+				const glm::vec3 from = cave[at - 7] - corner + glm::vec3(0.0f, 2.5f, 0.0f), way = glm::normalize(cave[at] - cave[at - 7]);
+				transform.Translation = from;
+				transform.SetRotationEuler({ 0.0f, std::atan2(-way.x, -way.z), 0.0f });
+			}
 			else if ((view == "cave" || view == "cavenear") && !map.Caves.empty() && map.Caves.front().Points.size() > 1)
 			{
 				const std::vector<glm::vec3>& cave = map.Caves.front().Points;

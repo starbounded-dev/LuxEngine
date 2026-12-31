@@ -1328,23 +1328,27 @@ namespace Lux {
 		m_FeatureAssets.insert(m_FeatureAssets.end(), { material[0], source->Handle, mesh->Handle });
 	}
 
-	bool Terrain::GetCaveFloor(float x, float z, float& outFloor, float margin) const
+	bool Terrain::GetCaveFloor(float x, float z, float& outFloor, float margin, float* roof) const
 	{
 		for (size_t cave = 0; cave < m_Caves.size(); cave++)
 		{
 			const std::vector<glm::vec3>& line = m_Caves[cave];
 			const glm::vec4& bounds = m_CaveBounds[cave];
-			const float reach = WorldCave::HalfWidth + margin;
+			const float reach = WorldCave::HalfWidth * 2.6f + margin;
 			if (x < bounds.x - reach || z < bounds.y - reach || x > bounds.z + reach || z > bounds.w + reach)
 				continue;
 			// Nothing lies behind the mouth.
 			if (line.size() < 2 || (x - line[0].x) * (line[1].x - line[0].x) + (z - line[0].z) * (line[1].z - line[0].z) < 0.0f)
 				continue;
-			for (const glm::vec3& point : line)
+			for (size_t i = 0; i < line.size(); i++)
 			{
-				if (std::hypot(x - point.x, z - point.z) < WorldCave::HalfWidth + margin)
+				const glm::vec3& point = line[i];
+				const float wide = WorldCave::WideAt(i, line.size());
+				if (std::hypot(x - point.x, z - point.z) < WorldCave::HalfWidth * wide + margin)
 				{
 					outFloor = point.y;
+					if (roof)
+						*roof = WorldCave::Height * WorldCave::HighAt(wide);
 					return true;
 				}
 			}
@@ -1357,10 +1361,10 @@ namespace Lux {
 	// above the roof stays whole.
 	bool Terrain::IsHole(float x, float z) const
 	{
-		float floor = 0.0f, ground = 0.0f;
-		if (!GetCaveFloor(x, z, floor) || !GetHeight(x, z, ground) || ground <= floor + 1.0f)
+		float floor = 0.0f, ground = 0.0f, high = WorldCave::Height;
+		if (!GetCaveFloor(x, z, floor, 0.0f, &high) || !GetHeight(x, z, ground) || ground <= floor + 1.0f)
 			return false;
-		const float roof = floor + WorldCave::Height + 1.0f;
+		const float roof = floor + high + 1.0f;
 		if (ground < roof)
 			return true;
 		const float step = GetSpacing();
@@ -1393,7 +1397,8 @@ namespace Lux {
 		{
 			for (size_t i = 0; i + 1 < line.size(); i++)
 			{
-				const glm::vec3 side = across(line[i + 1] - line[i], WorldCave::HalfWidth), up(0.0f, WorldCave::Height, 0.0f);
+				const float wide = WorldCave::WideAt(i, line.size()), next = WorldCave::WideAt(i + 1, line.size());
+				const glm::vec3 side = across(line[i + 1] - line[i], WorldCave::HalfWidth * std::min(wide, next)), up(0.0f, WorldCave::Height * WorldCave::HighAt(std::min(wide, next)), 0.0f);
 				quad(line[i] - side, line[i] + side, line[i + 1] + side, line[i + 1] - side);                     // floor
 				quad(line[i] - side, line[i + 1] - side, line[i + 1] - side + up, line[i] - side + up);           // walls
 				quad(line[i] + side, line[i] + side + up, line[i + 1] + side + up, line[i + 1] + side);
@@ -1448,12 +1453,13 @@ namespace Lux {
 				const glm::vec3 across = glm::normalize(glm::cross(along, glm::vec3(0.0f, 1.0f, 0.0f)));
 				// Wider and lumpier at the mouth.
 				const float flare = 1.0f + 0.35f * std::max(1.0f - float(i) / 4.0f, 0.0f);
+				const float wide = WorldCave::WideAt(i, line.size());
 				for (uint32_t k = 0; k < arch; k++)
 				{
 					const float angle = 3.14159265f * float(k) / float(arch - 1);
 					uint32_t random = Hash(m_PlantSeed, (uint32_t)(i + 1), k);
 					const float rough = 0.8f + 0.4f * Next(random);
-					const glm::vec3 out = across * (std::cos(angle) * WorldCave::HalfWidth * flare) + glm::vec3(0.0f, std::sin(angle) * WorldCave::Height * flare, 0.0f);
+					const glm::vec3 out = across * (std::cos(angle) * WorldCave::HalfWidth * flare * wide) + glm::vec3(0.0f, std::sin(angle) * WorldCave::Height * flare * WorldCave::HighAt(wide), 0.0f);
 					inner.push_back(line[i] + out * rough);
 					outer.push_back(line[i] + out * rough + glm::normalize(out) * (shell * (0.7f + 0.6f * Next(random))));
 				}
@@ -1530,7 +1536,8 @@ namespace Lux {
 			auto edge = [&](size_t i)
 			{
 				const glm::vec3 along = glm::normalize(centre[std::min(i + 1, centre.size() - 1)] - centre[i ? i - 1 : 0]);
-				return glm::normalize(glm::cross(along, glm::vec3(0.0f, 1.0f, 0.0f))) * (WorldCave::HalfWidth + 1.5f);
+				// `centre` has one point more than the line, in front of the mouth.
+				return glm::normalize(glm::cross(along, glm::vec3(0.0f, 1.0f, 0.0f))) * (WorldCave::HalfWidth * (1.2f * WorldCave::WideAt(i ? i - 1 : 0, line.size()) - 0.2f) + 1.5f); // walls bulge up to 1.2 of it
 			};
 			rough = false;
 			for (size_t i = 0; i + 1 < centre.size(); i++)
@@ -1539,6 +1546,32 @@ namespace Lux {
 				part = &parts[i < 3 ? 1 : 2];
 				quad(centre[i] - edge(i) + lift, centre[i] + edge(i) + lift, centre[i + 1] + edge(i + 1) + lift, centre[i + 1] - edge(i + 1) + lift);
 			}
+			// A stream comes out of the back wall of a long cave and sinks into a pool in the chamber.
+			if (line.size() >= 24)
+			{
+				const size_t chamber = line.size() * 2 / 3;
+				std::vector<Vertex> water;
+				std::vector<Lux::Index> order;
+				for (size_t i = chamber; i < line.size(); i++)
+				{
+					const glm::vec3 along = glm::normalize(line[std::min(i + 1, line.size() - 1)] - line[i - 1]);
+					const glm::vec3 across = glm::normalize(glm::cross(along, glm::vec3(0.0f, 1.0f, 0.0f)));
+					const float half = i < chamber + 3 ? 4.5f - float(i - chamber) : 1.1f;
+					const glm::vec3 at = line[i] + across * (1.8f * std::sin(float(i) * 0.7f)) + glm::vec3(0.0f, 0.12f, 0.0f);
+					for (const float side : { -1.0f, 1.0f })
+						water.push_back({ at + across * (side * half), { 0.0f, 1.0f, 0.0f }, along, across, glm::vec2(side, float(i)) });
+					if (i > chamber)
+					{
+						const uint32_t v = (uint32_t)water.size() - 4;
+						order.push_back({ v, v + 1, v + 3 });
+						order.push_back({ v, v + 3, v + 2 });
+					}
+				}
+				AddFeatureMesh(water, order, { 0.01f, 0.035f, 0.04f }, 0, false);
+				if (Ref<MaterialAsset> wet = AssetManager::GetAsset<MaterialAsset>(m_FeatureAssets[m_FeatureAssets.size() - 3]))
+					wet->SetRoughness(0.06f);
+			}
+
 			// The floor's front edge goes down into the ground, or a sliver of sky shows under it.
 			const glm::vec3 lip(0.0f, 0.05f, 0.0f), sunk(0.0f, -2.5f, 0.0f);
 			part = &parts[1];

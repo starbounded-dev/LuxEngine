@@ -68,7 +68,7 @@ namespace Lux {
 			const float floor = height(spot.Mouth) - 0.5f;
 			const glm::vec2 side(-spot.Into.y, spot.Into.x);
 			const float phase = std::fmod(spot.Mouth.x + spot.Mouth.y, 6.2831853f);
-			for (float along = 0.0f; along <= 90.0f; along += 3.0f)
+			for (float along = 0.0f; along <= 150.0f; along += 3.0f)
 			{
 				const glm::vec2 p = spot.Mouth + spot.Into * along + side * (std::sin(along * 0.06f + phase) - std::sin(phase)) * 9.0f * std::min(along / 30.0f, 1.0f);
 				if (along > 30.0f && height(p) < floor + 14.0f)
@@ -86,9 +86,16 @@ namespace Lux {
 				for (int x = std::max(cx - span, 0); x <= std::min(cx + span, int(map.Resolution) - 1); x++)
 				{
 					const glm::vec2 p = glm::vec2(float(x), float(z)) * spacing;
-					float beside = 1.0e9f;
-					for (const glm::vec3& point : cave.Points)
-						beside = std::min(beside, glm::distance(p, glm::vec2(point.x, point.z)));
+					// Nearer by the chamber's extra width, which needs as much more hill around and over it.
+					float beside = 1.0e9f, roof = WorldCave::Height;
+					for (size_t k = 0; k < cave.Points.size(); k++)
+					{
+						const float wide = WorldCave::WideAt(k, cave.Points.size());
+						const float distance = glm::distance(p, glm::vec2(cave.Points[k].x, cave.Points[k].z)) - WorldCave::HalfWidth * (wide - 1.0f);
+						beside = std::min(beside, distance);
+						if (distance < 14.0f)
+							roof = std::max(roof, WorldCave::Height * WorldCave::HighAt(wide));
+					}
 					const float along = glm::dot(p - spot.Mouth, spot.Into);
 					// Over the passage the hill starts a few metres in and steeply, so it closes above the roof at once;
 					// beside the mouth it reaches forward.
@@ -97,7 +104,7 @@ namespace Lux {
 					const size_t i = (size_t)z * map.Resolution + x;
 					if (rise <= 0.0f || map.Water[i] > map.Heights[i] || map.RoadAt[i])
 						continue;
-					const float raised = glm::mix(map.Heights[i], std::max(map.Heights[i], floor + WorldCave::Height + 11.0f), rise);
+					const float raised = glm::mix(map.Heights[i], std::max(map.Heights[i], floor + roof + 11.0f), rise);
 					map.Heights[i] = map.Water[i] = raised;
 				}
 			}

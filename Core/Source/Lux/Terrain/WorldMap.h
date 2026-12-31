@@ -31,6 +31,17 @@ namespace Lux {
 	{
 		std::vector<glm::vec3> Points;
 		static constexpr float HalfWidth = 5.0f, Height = 7.0f;
+
+		// How many times wider the passage is at point `i` of `count`: a long cave opens into a chamber two
+		// thirds of the way in. The roof rises by HighAt of it.
+		static float WideAt(size_t i, size_t count)
+		{
+			if (count < 24)
+				return 1.0f;
+			const float away = glm::abs(float(i) - float(count * 2 / 3)) / 7.0f;
+			return away < 1.0f ? 1.0f + 1.6f * (1.0f - away * away) : 1.0f;
+		}
+		static float HighAt(float wide) { return 1.0f + 0.6f * (wide - 1.0f); }
 	};
 
 	// A river in a shallow bed it cut, from high up down to a lake or the edge. Its points are in metres

@@ -292,6 +292,10 @@ int main(int argc, char** argv)
 		}
 		std::printf("seed %s: roads steepest %.0f %%, sharpest change %.1f %% per 20 m\n", argv[arg], grade * 100.0f, kink * 100.0f);
 		std::printf("seed %s: %zu trails, %zu rock towers\n", argv[arg], (size_t)std::count_if(map.Roads.begin(), map.Roads.end(), [](const Lux::WorldRoad& r) { return r.Width <= Lux::WorldMap::TrailWidth; }), map.Landmarks.size());
+		size_t chambers = 0;
+		for (const Lux::WorldCave& cave : map.Caves)
+			chambers += cave.Points.size() >= 24;
+		std::printf("seed %s: %zu caves, %zu with a chamber\n", argv[arg], map.Caves.size(), chambers);
 		ok &= grade <= 0.15f && kink <= 0.12f;
 		Draw(map, std::string(argv[1]) + "/world-" + argv[arg] + ".png");
 		DrawView(map, std::string(argv[1]) + "/view-" + argv[arg] + ".png");

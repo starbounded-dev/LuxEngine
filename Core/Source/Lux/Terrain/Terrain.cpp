@@ -483,9 +483,11 @@ namespace Lux {
 		// Bare rock over and in front of a cave: grass would grow through its mouth.
 		for (const WorldCave& cave : map.Caves)
 		{
-			const float reach = WorldCave::HalfWidth + 3.0f, spacing = GetSpacing();
-			for (const glm::vec3& point : cave.Points)
+			const float spacing = GetSpacing();
+			for (size_t k = 0; k < cave.Points.size(); k++)
 			{
+				const glm::vec3& point = cave.Points[k];
+				const float reach = WorldCave::HalfWidth * WorldCave::WideAt(k, cave.Points.size()) + 3.0f;
 				const int32_t x0 = std::max((int32_t)((point.x - reach) / spacing), 0), x1 = std::min((int32_t)((point.x + reach) / spacing) + 1, (int32_t)m_Resolution - 1);
 				const int32_t z0 = std::max((int32_t)((point.z - reach) / spacing), 0), z1 = std::min((int32_t)((point.z + reach) / spacing) + 1, (int32_t)m_Resolution - 1);
 				for (int32_t z = z0; z <= z1; z++)
@@ -575,18 +577,22 @@ namespace Lux {
 			// mouth. Higher ground stays, to roof it.
 			std::vector<glm::vec3> cut = line;
 			cut.push_back(line[0] - glm::normalize(line[1] - line[0]) * 4.0f);
-			const float half = 0.5f * m_Size, reach = WorldCave::HalfWidth + 1.0f;
-			for (const glm::vec3& point : cut)
+			const float half = 0.5f * m_Size;
+			for (size_t k = 0; k < cut.size(); k++)
 			{
+				const glm::vec3& point = cut[k];
+				const float wide = k < line.size() ? WorldCave::WideAt(k, line.size()) : 1.0f;
+				const float reach = WorldCave::HalfWidth * wide + 1.0f, high = WorldCave::Height * WorldCave::HighAt(wide);
+				const int32_t around = (int32_t)(reach / GetSpacing()) + 1;
 				const int32_t cx = (int32_t)((point.x + half) / GetSpacing()), cz = (int32_t)((point.z + half) / GetSpacing());
-				for (int32_t z = cz - 2; z <= cz + 3; z++)
+				for (int32_t z = cz - around; z <= cz + around + 1; z++)
 				{
-					for (int32_t x = cx - 2; x <= cx + 3; x++)
+					for (int32_t x = cx - around; x <= cx + around + 1; x++)
 					{
 						const float height = GetSampleHeight(x, z);
 						if (std::hypot(x * GetSpacing() - half - point.x, z * GetSpacing() - half - point.z) < reach
 							&& x >= 0 && z >= 0 && x < (int32_t)m_Resolution && z < (int32_t)m_Resolution
-							&& height > point.y - 0.1f && height < point.y + WorldCave::Height + 1.0f)
+							&& height > point.y - 0.1f && height < point.y + high + 1.0f)
 							m_Heights[Index(x, z)] = EncodeHeight(point.y - 0.1f, m_MaxHeight);
 					}
 				}

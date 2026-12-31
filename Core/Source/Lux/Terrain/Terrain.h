@@ -191,7 +191,7 @@ namespace Lux {
 		bool IsRoad(float x, float z) const;
 		// The floor of the cave passage under or over this point.
 	public:
-		bool GetCaveFloor(float x, float z, float& outFloor, float margin = 0.0f) const;
+		bool GetCaveFloor(float x, float z, float& outFloor, float margin = 0.0f, float* roof = nullptr) const;
 		// Is the ground here inside a cave passage, so it must be left open?
 		bool IsHole(float x, float z) const;
 		// Surfaces that are not the height field but can be stood on: cave floors and walls, and roads where they
