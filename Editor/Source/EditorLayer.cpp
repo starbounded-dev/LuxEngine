@@ -1296,7 +1296,7 @@ namespace Lux {
 				transform.Translation = road[i] + glm::vec3(-0.5f * map.Size, 6.0f, -0.5f * map.Size);
 				transform.SetRotationEuler({ -0.06f, std::atan2(-along.x, -along.z), 0.0f });
 			}
-			// LUX_GOLDEN_WORLD_VIEW picks another standing point for comparing pictures: forest, lake, cave, river, high or aerial.
+			// LUX_GOLDEN_WORLD_VIEW picks another standing point for comparing pictures: forest, lake, cave, river, high, aerial, summit or edge.
 			const std::string view = FileSystem::GetEnvironmentVariable("LUX_GOLDEN_WORLD_VIEW");
 			const Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(ground.GetComponent<TerrainComponent>().Terrain);
 			auto look = [&](glm::vec3 from, const glm::vec3& at)
@@ -1325,6 +1325,24 @@ namespace Lux {
 				// From over the water, so no bank or tree is in the way on a bend.
 				const glm::vec3 from = glm::mix(river[i - 1], river[i], 0.5f) - corner;
 				look(from + glm::vec3(0.0f, 4.0f, 0.0f), river[i + 1] - corner);
+			}
+			else if (view == "summit" || view == "edge")
+			{
+				// summit: the highest peak from 2.5 km off. edge: from 60 m up at the map's border, looking out past it.
+				const size_t top = std::max_element(map.Heights.begin(), map.Heights.end()) - map.Heights.begin();
+				const float spacing = map.Size / float(map.Resolution - 1);
+				const glm::vec3 peak = glm::vec3((top % map.Resolution) * spacing, map.Heights[top], (top / map.Resolution) * spacing) - corner;
+				if (view == "summit")
+				{
+					const glm::vec3 away = glm::normalize(glm::vec3(-peak.x, 0.0f, -peak.z) + glm::vec3(1.0f, 0.0f, 0.0f));
+					look(peak + away * 2500.0f - glm::vec3(0.0f, 300.0f, 0.0f), peak - glm::vec3(0.0f, 500.0f, 0.0f));
+				}
+				else
+				{
+					float height = 0.0f;
+					terrain->GetHeight(0.0f, 0.5f * map.Size - 120.0f, height);
+					look({ 0.0f, height + 60.0f, 0.5f * map.Size - 120.0f }, { 600.0f, height, 0.5f * map.Size + 900.0f });
+				}
 			}
 			else if (view == "lake" && !map.Lakes.empty())
 			{

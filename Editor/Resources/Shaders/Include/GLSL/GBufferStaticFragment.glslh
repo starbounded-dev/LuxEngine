@@ -308,6 +308,13 @@ void main()
 		const float steep = 1.0 - smoothstep(0.6, 0.8, slope.y);
 		const float fromX = slope.x * slope.x / max(slope.x * slope.x + slope.z * slope.z, 1e-4);
 		const float rockRepeat = gpuMaterial.GraphParameters[4][1] / max(gpuMaterial.UVOffset.z, 1.0);
+		// Past the map's edge the weight map only repeats its border in long stripes: grass and woods there instead.
+		const float outside = max(max(-Input.TexCoord.x, Input.TexCoord.x - 1.0), max(-Input.TexCoord.y, Input.TexCoord.y - 1.0));
+		if (outside > 0.0)
+		{
+			const float woods = smoothstep(-0.05, 0.15, LuxGradientNoise(position / 420.0) + 0.2 * LuxGradientNoise(position / 90.0));
+			weights = mix(weights, vec4(1.0 - woods, 0.0, woods, 0.0), smoothstep(0.0, 0.01, outside));
+		}
 		// Ground with blade grass takes the grass's colour at every distance, so nothing brown shows between blades or
 		// from above; near the camera it is darker, as the foot of a field is.
 		float farGrass = smoothstep(10.0, 60.0, length(Input.ViewPosition));
@@ -405,14 +412,15 @@ void main()
 			vec3 crag = vec3(0.0);
 			for (int octave = 0; octave < 2; octave++)
 			{
-				const float size = octave == 0 ? 47.0 : 11.0;
+				const float size = octave == 0 ? 60.0 : 17.0;
 				// Stretched downhill, the way water cuts rock.
-				const vec3 at = position / vec3(size, size * 2.5, size);
+				const vec3 at = position / vec3(size, size * 6.0, size);
 				const float here = abs(LuxGradientNoise(at));
 				const vec3 slopeOf = vec3(abs(LuxGradientNoise(at + vec3(0.1, 0.0, 0.0))), abs(LuxGradientNoise(at + vec3(0.0, 0.1, 0.0))),
 					abs(LuxGradientNoise(at + vec3(0.0, 0.0, 0.1)))) - here;
-				crag += slopeOf * (octave == 0 ? 8.0 : 5.0);
-				terrainColor *= 1.0 - 0.3 * bare * (1.0 - smoothstep(0.0, 0.25, here));
+				crag += slopeOf * (octave == 0 ? 4.0 : 2.5);
+				// Only faint: a strong line along each crease reads as reptile scales from far away.
+				terrainColor *= 1.0 - 0.08 * bare * (1.0 - smoothstep(0.0, 0.25, here));
 			}
 			worldNormal = normalize(worldNormal - (crag - slope * dot(crag, slope)) * bare);
 			baseColor = terrainColor;

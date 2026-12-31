@@ -139,7 +139,7 @@ namespace Lux {
 					layer.Normal = load(std::string(names[i]) + "_n.jpg");
 				// The scan brings its own colour.
 				// The forest floor scan is bare brown litter; tinted towards moss so woods do not read as dirt from above.
-				layer.Tint = i == 0 ? glm::vec3(0.75f, 0.9f, 0.6f) : i == 2 ? glm::vec3(0.68f, 0.98f, 0.62f) : glm::vec3(0.9f);
+				layer.Tint = i == 0 ? glm::vec3(0.75f, 0.9f, 0.6f) : i == 2 ? glm::vec3(0.68f, 0.98f, 0.62f) : i == 1 ? glm::vec3(0.8f, 0.85f, 0.92f) : glm::vec3(0.9f);
 				layer.TileSize = i == 1 ? 12.0f : 4.0f;
 			}
 		}
@@ -234,8 +234,8 @@ namespace Lux {
 		FastNoise ridge(97), hill(131);
 		ridge.SetNoiseType(FastNoise::PerlinFractal);
 		ridge.SetFractalType(FastNoise::RigidMulti);
-		ridge.SetFractalOctaves(5);
-		ridge.SetFrequency(1.0f / 3500.0f);
+		ridge.SetFractalOctaves(3); // finer ones are smaller than the rings are apart, and read as rubble
+		ridge.SetFrequency(1.0f / 4500.0f);
 		hill.SetNoiseType(FastNoise::PerlinFractal);
 		hill.SetFractalOctaves(4);
 		hill.SetFrequency(1.0f / 800.0f);
@@ -267,8 +267,8 @@ namespace Lux {
 				const glm::vec2 at = (glm::vec2(border[i]) * spacing - half) * grow;
 				const float soft = glm::smoothstep(0.0f, 900.0f, away);
 				const float height = glm::mix(edge[i], smooth[i], soft)
-					+ soft * hill.GetNoise(at.x, at.y) * 120.0f
-					+ glm::smoothstep(500.0f, 4500.0f, away) * glm::max(ridge.GetNoise(at.x, at.y) * 0.5f + 0.6f, 0.0f) * 800.0f;
+					+ soft * hill.GetNoise(at.x, at.y) * 70.0f
+					+ glm::smoothstep(500.0f, 4500.0f, away) * glm::max(ridge.GetNoise(at.x, at.y) * 0.5f + 0.6f, 0.0f) * 550.0f;
 				Vertex& vertex = vertices[(size_t)r * around + i];
 				vertex.Position = { at.x, height, at.y };
 				vertex.Texcoord = (at + half) / m_Size;
