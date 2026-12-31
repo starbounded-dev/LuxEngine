@@ -1322,9 +1322,9 @@ namespace Lux {
 			{
 				const std::vector<glm::vec3>& river = map.Rivers.front().Points;
 				const size_t i = river.size() / 2;
-				const glm::vec3 along = glm::normalize(river[i + 1] - river[i]), aside(-along.z, 0.0f, along.x);
-				const glm::vec3 from = river[i] - corner + aside * 16.0f - along * 14.0f;
-				look(from + glm::vec3(0.0f, 5.0f, 0.0f), river[i] - corner + along * 30.0f);
+				// From over the water, so no bank or tree is in the way on a bend.
+				const glm::vec3 from = glm::mix(river[i - 1], river[i], 0.5f) - corner;
+				look(from + glm::vec3(0.0f, 4.0f, 0.0f), river[i + 1] - corner);
 			}
 			else if (view == "lake" && !map.Lakes.empty())
 			{

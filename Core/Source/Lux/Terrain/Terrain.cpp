@@ -459,6 +459,18 @@ namespace Lux {
 						}
 					}
 				}
+				// Bare rock over and in front of a cave: grass would grow through its mouth.
+				for (const WorldCave& cave : map.Caves)
+				{
+					for (size_t k = 0; k < cave.Points.size(); k += 2)
+					{
+						if (std::hypot(x * GetSpacing() - cave.Points[k].x, z * GetSpacing() - cave.Points[k].z) < WorldCave::HalfWidth + 3.0f)
+						{
+							weights = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
+							break;
+						}
+					}
+				}
 				m_Weights[Index(x, z)] = glm::packUnorm4x8(weights);
 			}
 		}

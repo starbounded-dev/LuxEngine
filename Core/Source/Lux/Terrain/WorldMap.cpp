@@ -311,6 +311,14 @@ namespace Lux {
 					for (int j = at - reach; j <= at + reach; j++)
 						sum += glm::vec2(float(path[j] % n), float(path[j] / n)) * spacing;
 					sum /= float(2 * reach + 1);
+					// Rivers on gentle ground wander; both ends stay where they are.
+					if (k && k + 1 < points)
+					{
+						const int ahead = std::min(at + 3, (int)path.size() - 1), behind = std::max(at - 3, 0);
+						const glm::vec2 way = glm::vec2(float(path[ahead] % n) - float(path[behind] % n), float(path[ahead] / n) - float(path[behind] / n));
+						if (glm::dot(way, way) > 0.0f)
+							sum += glm::normalize(glm::vec2(-way.y, way.x)) * 22.0f * std::sin(length * float(k) / float(points - 1) / 58.0f + float(mouth));
+					}
 					float level = map.Heights[path[at]] - 1.0f;
 					if (k)
 						level = std::min(level, river.Points.back().y - 0.05f);
@@ -361,6 +369,10 @@ namespace Lux {
 				{
 					const float across = distance / half;
 					map.Heights[i] = level - 0.6f - 1.8f * (1.0f - across * across);
+					// Gravel tongues break the waterline, or a river has the straight edges of a canal.
+					const float x = float(i % n) * spacing, z = float(i / n) * spacing;
+					if (distance > half - 2.0f - 2.5f * std::sin(x / 8.0f + std::sin(z / 11.0f) * 2.0f) * std::sin(z / 17.0f))
+						map.Heights[i] = level + 0.15f;
 					map.Water[i] = level;
 					map.LakeOf[i] = WorldMap::RiverSample;
 				}

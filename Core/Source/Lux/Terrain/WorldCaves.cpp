@@ -117,6 +117,22 @@ namespace Lux {
 					}
 				}
 			}
+			// A ramp up to the mouth, so it is not left on a ledge above a ditch: no higher than the floor in
+			// front, and no steeper than one in four on the way down.
+			for (int z = std::max(cz - span, 0); z <= std::min(cz + span, int(map.Resolution) - 1); z++)
+			{
+				for (int x = std::max(cx - span, 0); x <= std::min(cx + span, int(map.Resolution) - 1); x++)
+				{
+					const glm::vec2 p = glm::vec2(float(x), float(z)) * spacing;
+					const float along = glm::dot(p - spot.Mouth, spot.Into), aside = std::abs(glm::dot(p - spot.Mouth, side));
+					const size_t i = (size_t)z * map.Resolution + x;
+					if (along > 0.5f * spacing || along < -36.0f || map.Water[i] > map.Heights[i] || map.RoadAt[i])
+						continue;
+					const float weight = 1.0f - glm::smoothstep(WorldCave::HalfWidth + 2.0f, WorldCave::HalfWidth + 14.0f, aside);
+					const float ramp = std::clamp(map.Heights[i], floor + std::min(along, 0.0f) * 0.25f, floor);
+					map.Heights[i] = map.Water[i] = glm::mix(map.Heights[i], ramp, weight);
+				}
+			}
 			map.Caves.push_back(std::move(cave));
 		}
 	}

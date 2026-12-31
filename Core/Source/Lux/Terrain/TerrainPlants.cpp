@@ -865,6 +865,14 @@ namespace Lux {
 
 	float Terrain::TreeChance(const glm::vec3& at, float up) const
 	{
+		// Nor in front of a cave, which would be lost behind it.
+		for (const std::vector<glm::vec3>& line : m_Caves)
+			if (!line.empty() && glm::length(glm::vec2(at.x - line[0].x, at.z - line[0].z)) < 30.0f)
+				return 0.0f;
+		// A few metres of bank stay clear, so no trunk stands in a river.
+		for (size_t i = 0; i + 1 < m_RiverPieces.size(); i += 2)
+			if (InRiverPiece(m_RiverPieces[i], m_RiverPieces[i + 1], at, 5.0f, 3.0f))
+				return 0.0f;
 		const float stand = glm::smoothstep(0.25f, 0.65f, Patches(m_PlantSeed + 91u, at.x, at.z, 38.0f));
 		// Open slopes are not lawns: stray trees, and knots of them in places.
 		const float knot = glm::smoothstep(0.68f, 0.85f, Patches(m_PlantSeed + 103u, at.x, at.z, 55.0f));
@@ -1211,7 +1219,12 @@ namespace Lux {
 		for (const glm::vec2 offset : { glm::vec2(step, 0), glm::vec2(-step, 0), glm::vec2(0, step), glm::vec2(0, -step), glm::vec2(step, step), glm::vec2(-step, -step) })
 		{
 			float beside = 0.0f, besideFloor = 0.0f;
-			if (GetCaveFloor(x + offset.x, z + offset.y, besideFloor) && GetHeight(x + offset.x, z + offset.y, beside) && beside < roof)
+			// The ground just outside a mouth counts too, or the face above it stays closed when the grid
+			// puts its foot a little in front of the passage.
+			bool inside = GetCaveFloor(x + offset.x, z + offset.y, besideFloor);
+			for (const std::vector<glm::vec3>& line : m_Caves)
+				inside |= !line.empty() && glm::length(glm::vec2(x + offset.x - line[0].x, z + offset.y - line[0].z)) < 0.6f * WorldCave::HalfWidth;
+			if (inside && GetHeight(x + offset.x, z + offset.y, beside) && beside < roof)
 				return true;
 		}
 		return false;
@@ -1386,8 +1399,17 @@ namespace Lux {
 				auto face = [&](uint32_t point)
 				{
 					uint32_t random = Hash(m_PlantSeed, 977u, point);
-					glm::vec3 p = outer[point] + glm::normalize(outer[point] - line[0]) * (0.5f + 1.5f * Next(random)) + into * (2.0f + 4.0f * Next(random));
-						p.y = std::min(p.y, line[0].y + WorldCave::Height + 6.0f); // no peak standing out of the hill
+					// Squared off: the ground is cut away in a rectangle, and a round face would leave its corners open.
+					const glm::vec3 side = glm::normalize(glm::cross(into, glm::vec3(0.0f, 1.0f, 0.0f)));
+					const glm::vec3 out = outer[point] - line[0];
+					const float lateral = glm::dot(out, side), up = std::max(out.y, 0.0f);
+					const float grow = std::min((11.0f + 2.0f * Next(random)) / std::max(std::abs(lateral), 0.01f),
+						(WorldCave::Height + 10.5f + Next(random)) / std::max(up, 0.01f));
+					glm::vec3 p = line[0] + side * (lateral * grow) + glm::vec3(0.0f, up * grow, 0.0f) + into * (4.5f + 2.0f * Next(random));
+					// Not standing far out of the hill where the hill is lower than the frame.
+					float ground = p.y;
+					GetHeight(p.x + into.x * 4.0f, p.z + into.z * 4.0f, ground);
+					p.y = std::min(p.y, std::max(ground + 0.5f + 2.0f * Next(random), line[0].y + WorldCave::Height + 2.0f));
 						return p;
 				};
 				part = &parts[0];
