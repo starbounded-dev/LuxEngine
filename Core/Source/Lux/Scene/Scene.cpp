@@ -39,6 +39,7 @@
 #include "Lux/Core/InputActions.h"
 #include "Lux/Renderer/SpriteSheet.h"
 #include "Lux/Terrain/Terrain.h"
+#include "Lux/Tree/TreeMeshes.h"
 #include "Lux/Localization/Localization.h"
 #include "Lux/Scene/Tilemap.h"
 #include "Lux/Renderer/RenderScene.h"
@@ -1863,7 +1864,7 @@ namespace Lux {
 			NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 			RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 			MeshComponent, MeshTagComponent, PrefabComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, WindComponent, GrassPusherComponent, LightningComponent, VolumetricCloudComponent,
+			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, WindComponent, GrassPusherComponent, TreeComponent, LightningComponent, VolumetricCloudComponent,
 			AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent,
 			FolderComponent>;
 
@@ -1954,7 +1955,7 @@ namespace Lux {
 		NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 		RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 		MeshComponent, MeshTagComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, WindComponent, GrassPusherComponent, LightningComponent, VolumetricCloudComponent,
+		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, WindComponent, GrassPusherComponent, TreeComponent, LightningComponent, VolumetricCloudComponent,
 		AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent, FolderComponent>;
 
 	Entity Scene::ClonePrefabEntity(Entity source, UUID uuid)
@@ -2150,7 +2151,7 @@ namespace Lux {
 			NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 			RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 			MeshComponent, MeshTagComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, WindComponent, GrassPusherComponent, LightningComponent, VolumetricCloudComponent,
+			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, WindComponent, GrassPusherComponent, TreeComponent, LightningComponent, VolumetricCloudComponent,
 			AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent, FolderComponent>;
 
 		ReconcileComponents(PrefabSyncComponents{}, destination, source);
@@ -3791,6 +3792,20 @@ namespace Lux {
 
 		syncItems.clear();
 		skinPalettes.clear();
+
+		// Trees are static meshes grown on demand.
+		for (auto e : m_Registry.view<const TransformComponent, const TreeComponent, const IDComponent>(entt::exclude<StaticMeshComponent>))
+		{
+			const auto& tree = m_Registry.get<TreeComponent>(e);
+			const TreeMeshDesc desc{ GetTreePreset(tree.Species), tree.Species, tree.Seed, tree.Quality, tree.BarkMaterial, tree.LeafMaterial };
+			StaticMeshSyncInputs inputs;
+			inputs.StaticMeshHandle = TreeMeshes::Get(desc);
+			inputs.WorldTransform = GetWorldSpaceTransformMatrix(Entity{ e, const_cast<Scene*>(this) });
+			inputs.Visible = tree.Visible && !IsInactive(e);
+			inputs.Selected = isSelected ? isSelected(Entity{ e, const_cast<Scene*>(this) }) : false;
+			inputs.Sways = true;
+			renderScene->SyncStaticMesh(m_Registry.get<IDComponent>(e).ID, inputs);
+		}
 
 		// Terrain chunks are static meshes without entities of their own.
 		std::vector<SceneGrassField> grassFields;
@@ -6047,6 +6062,11 @@ namespace Lux {
 
 	template<>
 	void Scene::OnComponentAdded<WindComponent>(Entity entity, WindComponent& component)
+	{
+	}
+
+	template<>
+	void Scene::OnComponentAdded<TreeComponent>(Entity entity, TreeComponent& component)
 	{
 	}
 

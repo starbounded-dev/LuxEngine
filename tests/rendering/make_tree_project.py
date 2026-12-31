@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Write a test project for procedural trees: each species side by side, one close up and a wood seen far off.
+
+    python tests/rendering/make_tree_project.py
+    python tests/rendering/golden_run.py --label trees --project bin/LuxTreeProject/LuxTree.luxproj \\
+        --scenes Tree_Species,Tree_Close,Tree_Wood,Tree_Far
+"""
+import math
+import random
+import re
+import shutil
+
+from make_grass_project import height, write_terrain
+from make_look_project import ROOT, SAMPLE, Scene
+
+SPECIES = ["QuakingAspen", "BlackTupelo", "WeepingWillow", "CaliforniaOak", "Spruce"]
+
+
+def tree(scene, species, seed, x, z, scale=1.0):
+    scene.add(f"{SPECIES[species]} {seed}", (x, height(x, z) - 0.15, z), (0, (seed * 2.399) % (2 * math.pi), 0), (scale, scale, scale), f"""    TreeComponent:
+      Species: {species}
+      Seed: {seed}
+      Quality: 1
+      Visible: true
+""")
+
+
+def write_scene(scenes, name, camera, pitch, place, sun=125):
+    scene = Scene(name)
+    scene.sun(34, sun)
+    scene.sky()
+    scene.add("Terrain", body="""    TerrainComponent:
+      Terrain: Terrain/Field.lterrain
+      BladeGrass: true
+""")
+    scene.add("Wind", body="""    WindComponent:
+      Direction: 35
+      Speed: 6
+""")
+    place(scene)
+    scene.camera((camera[0], camera[1] + height(camera[0], min(camera[2], 127.0)), camera[2]), (pitch, 0, 0))
+    scene.write(scenes)
+
+
+def species_row(scene):
+    for i in range(len(SPECIES)):
+        tree(scene, i, 3 + i, (i - 2) * 13.0, 0.0)
+
+
+def one(species, seed=7):
+    return lambda scene: tree(scene, species, seed, 0.0, 0.0)
+
+
+def wood(scene):
+    """A mixed wood of different seeds, mostly spruce and aspen."""
+    rng = random.Random(1)
+    for row in range(14):
+        for column in range(-9, 10):
+            species = rng.choices(range(5), weights=[30, 8, 3, 9, 50])[0]
+            # A few seeds each: trees of one seed share their mesh.
+            tree(scene, species, rng.randrange(1, 5), column * 8.0 + rng.uniform(-3, 3), -row * 8.0 + rng.uniform(-3, 3),
+                 rng.uniform(0.7, 1.15))
+
+
+def main():
+    output = ROOT / "bin/LuxTreeProject"
+    assets = output / "Assets"
+    scenes = assets / "Scenes"
+    for folder in (scenes, assets / "Terrain"):
+        folder.mkdir(parents=True, exist_ok=True)
+    write_terrain(assets / "Terrain/Field.lterrain")
+    shutil.copytree(SAMPLE / "Assets/Meshes/Source/Default", assets / "Meshes/Source/Default", dirs_exist_ok=True)
+    project = (SAMPLE / "LuxSample.luxproj").read_text(encoding="utf-8")
+    project = re.sub(r"(?m)^  Name: .*$", "  Name: LuxTree", project)
+    project = re.sub(r"(?m)^  StartScene: .*$", "  StartScene: Scenes/Tree_Species.luxscene", project)
+    project = re.sub(r"(?m)^  ScriptModulePath: .*\n", "", project)
+    project = re.sub(r"(DOF:\n\s+Enabled: )true", r"\1false", project)
+    (output / "LuxTree.luxproj").write_text(project, encoding="utf-8", newline="\n")
+
+    write_scene(scenes, "Tree_Species", (0, 8, 40), 0.02, species_row)
+    write_scene(scenes, "Tree_Close", (0, 4.5, 11), 0.12, one(0))
+    write_scene(scenes, "Tree_Bark", (0, 1.7, 1.8), 0.05, one(0))
+    write_scene(scenes, "Tree_Oak", (0, 5, 17), 0.02, one(3))
+    write_scene(scenes, "Tree_Oak_Front", (0, 5, 17), 0.02, one(3), sun=-30)
+    write_scene(scenes, "Tree_Leaves", (0, 3.5, 7.5), 0.1, one(3), sun=-30)
+    write_scene(scenes, "Tree_Willow", (0, 7, 24), 0.02, one(2))
+    write_scene(scenes, "Tree_Spruce", (0, 6, 20), 0.04, one(4))
+    write_scene(scenes, "Tree_Wood", (0, 9, 30), -0.08, wood)
+    write_scene(scenes, "Tree_Far", (0, 45, 230), -0.17, wood)
+    print(f"Wrote {output / 'LuxTree.luxproj'}")
+
+
+if __name__ == "__main__":
+    main()

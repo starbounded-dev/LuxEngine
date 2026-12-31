@@ -5,6 +5,7 @@
 #pragma stage : vert
 
 #include <Buffers.glslh>
+#include <Sway.glslh>
 
 // Vertex buffer
 layout(location = 0) in vec3 a_Position;
@@ -27,7 +28,7 @@ void main()
 {
 	uint objectIndex = u_PushConstants.ObjectIndexBase + gl_InstanceIndex;
 	mat4 transform = GetInstanceTransform(objectIndex);
-	vec4 worldPosition = transform * vec4(a_Position, 1.0);
+	vec4 worldPosition = LuxSway(objectIndex, transform[3].xyz, transform * vec4(a_Position, 1.0));
 
 	gl_Position = u_Camera.ViewProjectionMatrix * worldPosition;
 }

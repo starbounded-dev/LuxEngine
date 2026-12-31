@@ -1924,6 +1924,8 @@ namespace Lux {
 			rpSpec.Pipeline = m_PreDepthPipeline;
 
 			m_PreDepthPass = RenderPass::Create(rpSpec);
+			// The wind sway (Sway.glslh) reads the wind from it.
+			m_PreDepthPass->SetInput("RendererData", m_UBSRendererData);
 			m_PreDepthPass->SetInput("Camera", m_UBSCamera);
 			m_PreDepthPass->SetInput("GPUSceneInstances", m_SBSGPUSceneInstances);
 			m_PreDepthPass->SetInput("ObjectIndexes", m_SBSObjectIndexes);
@@ -2963,6 +2965,8 @@ namespace Lux {
 			rpSpec.DebugName = "SelectedGeometryPass";
 			rpSpec.Pipeline = Pipeline::Create(pipelineSpec);
 			m_SelectedGeometryPass = RenderPass::Create(rpSpec);
+			// The wind sway (Sway.glslh) reads the wind from it.
+			m_SelectedGeometryPass->SetInput("RendererData", m_UBSRendererData);
 			m_SelectedGeometryPass->SetInput("Camera", m_UBSCamera);
 			m_SelectedGeometryPass->SetInput("GPUSceneInstances", m_SBSGPUSceneInstances);
 			m_SelectedGeometryPass->SetInput("ObjectIndexes", m_SBSVisibleObjectIndexes);

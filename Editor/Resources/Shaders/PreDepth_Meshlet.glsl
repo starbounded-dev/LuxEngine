@@ -22,6 +22,7 @@
 
 #include <Buffers.glslh>
 #include <MeshletVertex.glslh>
+#include <Sway.glslh>
 
 // The GBuffer pass depth-tests with Equal against this pass's output, so the
 // position math must match the vertex-pipeline shaders bit-for-bit: same
@@ -51,7 +52,7 @@ void main()
 	for (uint i = gl_LocalInvocationIndex; i < vertexCount; i += 64u)
 	{
 		const uint vertexIndex = r_MeshletVertices.Data[meshlet.Counts.x + i];
-		vec4 worldPosition = transform * vec4(MeshletPosition(vertexIndex), 1.0);
+		vec4 worldPosition = LuxSway(i_Payload.ObjectIndex, transform[3].xyz, transform * vec4(MeshletPosition(vertexIndex), 1.0));
 		gl_MeshVerticesEXT[i].gl_Position = u_Camera.ViewProjectionMatrix * worldPosition;
 
 		// The UVs GBuffer_Static samples, or the two passes discard different texels.

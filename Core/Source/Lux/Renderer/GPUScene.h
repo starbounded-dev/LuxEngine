@@ -59,7 +59,8 @@ namespace Lux {
 	{
 		None = 0,
 		Visible = BIT(0),
-		Selected = BIT(1)
+		Selected = BIT(1),
+		Sways = BIT(2) // Sway.glslh
 	};
 
 	inline constexpr GPUSceneInstanceFlags operator|(GPUSceneInstanceFlags lhs, GPUSceneInstanceFlags rhs)

@@ -948,6 +948,22 @@ namespace Lux {
 				out << Yaml::EndMap;
 			}
 
+			if (entity.HasComponent<TreeComponent>())
+			{
+				const auto& tree = entity.GetComponent<TreeComponent>();
+				out << Yaml::Key << "TreeComponent";
+				out << Yaml::BeginMap;
+				out << Yaml::Key << "Species" << Yaml::Value << static_cast<int32_t>(tree.Species);
+				out << Yaml::Key << "Seed" << Yaml::Value << tree.Seed;
+				out << Yaml::Key << "Quality" << Yaml::Value << tree.Quality;
+				out << Yaml::Key << "BarkMaterial" << Yaml::Value;
+				AssetReference::WriteValue(out, tree.BarkMaterial);
+				out << Yaml::Key << "LeafMaterial" << Yaml::Value;
+				AssetReference::WriteValue(out, tree.LeafMaterial);
+				out << Yaml::Key << "Visible" << Yaml::Value << tree.Visible;
+				out << Yaml::EndMap;
+			}
+
 			if (entity.HasComponent<GrassPusherComponent>())
 			{
 				const auto& pusher = entity.GetComponent<GrassPusherComponent>();
@@ -2099,6 +2115,19 @@ namespace Lux {
 					component.Speed = glm::clamp(node["Speed"].as<float>(component.Speed), 0.0f, 60.0f);
 					component.GustSize = glm::clamp(node["GustSize"].as<float>(component.GustSize), 1.0f, 500.0f);
 					component.Gustiness = glm::clamp(node["Gustiness"].as<float>(component.Gustiness), 0.0f, 1.0f);
+				}
+
+				if (const auto node = entity["TreeComponent"])
+				{
+					auto& component = deserializedEntity.AddComponent<TreeComponent>();
+					component.Species = static_cast<TreeSpecies>(glm::clamp(node["Species"].as<int32_t>(0), 0, static_cast<int32_t>(TreeSpecies::Count) - 1));
+					component.Seed = node["Seed"].as<uint32_t>(component.Seed);
+					component.Quality = glm::clamp(node["Quality"].as<float>(component.Quality), 0.05f, 2.0f);
+					if (const auto bark = node["BarkMaterial"])
+						component.BarkMaterial = AssetReference::ReadValue(bark);
+					if (const auto leaf = node["LeafMaterial"])
+						component.LeafMaterial = AssetReference::ReadValue(leaf);
+					component.Visible = node["Visible"].as<bool>(component.Visible);
 				}
 
 				if (const auto node = entity["GrassPusherComponent"])

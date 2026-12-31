@@ -3,6 +3,7 @@
 // depth-tests with Equal against it).
 #include <Buffers.glslh>
 #include <MeshletVertex.glslh>
+#include <Sway.glslh>
 
 // VertexAttributes (Mesh.h): RGBA8 colour, then UV1 as two halves.
 layout(std430, set = 0, binding = 4) readonly buffer MeshAttributeData
@@ -42,7 +43,7 @@ void main()
 	for (uint i = gl_LocalInvocationIndex; i < vertexCount; i += 64u)
 	{
 		const uint vertexIndex = r_MeshletVertices.Data[meshlet.Counts.x + i];
-		vec4 worldPosition = transform * vec4(MeshletPosition(vertexIndex), 1.0);
+		vec4 worldPosition = LuxSway(i_Payload.ObjectIndex, transform[3].xyz, transform * vec4(MeshletPosition(vertexIndex), 1.0));
 		gl_MeshVerticesEXT[i].gl_Position = u_Camera.ViewProjectionMatrix * worldPosition;
 
 		const mat3 tbn = MeshletTangentFrame(vertexIndex);

@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2025-2026 starbounded-dev
+
+// Headless checks of the tree generator (Core/Source/Lux/Tree). Run with run_tree_checks.py.
+#include "Lux/Tree/TreeGenerator.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+
+using namespace Lux;
+
+bool g_ApplicationRunning = false; // the engine expects the app to define it
+
+static int s_Failed = 0;
+
+static void Check(bool ok, const char* what)
+{
+	if (!ok)
+	{
+		std::printf("FAILED: %s\n", what);
+		s_Failed++;
+	}
+}
+
+static bool Same(const TreeGeometry& a, const TreeGeometry& b)
+{
+	return a.Indices == b.Indices && a.Vertices.size() == b.Vertices.size()
+		&& std::memcmp(a.Vertices.data(), b.Vertices.data(), a.Vertices.size() * sizeof(TreeVertex)) == 0;
+}
+
+static bool Sound(const TreeGeometry& geometry)
+{
+	for (const TreeVertex& v : geometry.Vertices)
+	{
+		for (const glm::vec3& value : { v.Position, v.Normal, v.Tangent })
+		{
+			if (!std::isfinite(value.x) || !std::isfinite(value.y) || !std::isfinite(value.z))
+				return false;
+		}
+	}
+	for (uint32_t index : geometry.Indices)
+	{
+		if (index >= geometry.Vertices.size())
+			return false;
+	}
+	return geometry.Indices.size() % 3 == 0;
+}
+
+int main()
+{
+	for (int s = 0; s < (int)TreeSpecies::Count; s++)
+	{
+		const TreeSpecies species = (TreeSpecies)s;
+		const TreeParameters parameters = GetTreePreset(species);
+		for (uint32_t seed = 1; seed <= 8; seed++)
+		{
+			const TreeMesh tree = GenerateTree(parameters, seed);
+			Check(Sound(tree.Bark) && Sound(tree.Leaves), "finite vertices and valid indices");
+			Check(tree.LeafCount > 500, "a tree has leaves");
+			Check(tree.Height > parameters.Scale * 0.2f && tree.Height < (parameters.Scale + parameters.ScaleV) * 1.6f, "height near the species' scale");
+			if (seed == 1)
+			{
+				std::printf("%-16s %5.1f m  %6zu bark tris  %6zu leaf tris  %6u leaves  stems %u %u %u %u\n", TreeSpeciesName(species), tree.Height,
+					tree.Bark.Indices.size() / 3, tree.Leaves.Indices.size() / 3, tree.LeafCount, tree.StemCount[0], tree.StemCount[1], tree.StemCount[2], tree.StemCount[3]);
+			}
+		}
+
+		const TreeMesh a = GenerateTree(parameters, 5), b = GenerateTree(parameters, 5), c = GenerateTree(parameters, 6);
+		Check(Same(a.Bark, b.Bark) && Same(a.Leaves, b.Leaves), "one seed, one tree");
+		Check(!Same(a.Bark, c.Bark), "another seed, another tree");
+
+		// Coarser settings keep the shape: the same stems, fewer leaves and triangles.
+		TreeBuildSettings coarse;
+		coarse.Quality = 0.1f;
+		coarse.MaxStemLevel = 1;
+		const TreeMesh far = GenerateTree(parameters, 5, coarse);
+		Check(far.StemCount == a.StemCount, "quality does not reshape the tree");
+		Check(far.LeafCount < a.LeafCount / 4 && far.Bark.Indices.size() < a.Bark.Indices.size(), "coarser is cheaper");
+	}
+
+	// The paper's split counts: (SegSplits + 1) ^ (CurveRes - 1) stems from one.
+	TreeParameters split = GetTreePreset(TreeSpecies::QuakingAspen);
+	split.Levels = 1;
+	split.Leaves = 0;
+	split.Level[0].SegSplits = 1;
+	split.Level[0].CurveRes = 3;
+	Check(GenerateTree(split, 1).StemCount[0] == 4, "1 split per segment over 3 segments makes 4 stems");
+	split.Level[0].SegSplits = 2;
+	split.Level[0].CurveRes = 5;
+	Check(GenerateTree(split, 1).StemCount[0] == 81, "2 splits per segment over 5 segments make 81 stems");
+
+	// Attraction lifts, its negative droops.
+	TreeParameters lift = GetTreePreset(TreeSpecies::QuakingAspen);
+	lift.AttractionUp = 3;
+	TreeParameters droop = lift;
+	droop.AttractionUp = -3;
+	auto meanHeight = [](const TreeMesh& tree)
+	{
+		double sum = 0.0;
+		for (const TreeVertex& v : tree.Leaves.Vertices)
+			sum += v.Position.y;
+		return sum / tree.Leaves.Vertices.size();
+	};
+	Check(meanHeight(GenerateTree(lift, 2)) > meanHeight(GenerateTree(droop, 2)), "AttractionUp turns branches upwards");
+
+	// The envelope of 4.6 rises from 0 at the foot to 1 at its peak and closes at the top.
+	const TreeParameters willow = GetTreePreset(TreeSpecies::WeepingWillow);
+	Check(TreeShapeRatio(willow, 8, -0.1f) == 0.0f && TreeShapeRatio(willow, 8, 1.1f) == 0.0f, "nothing outside the envelope");
+	Check(std::abs(TreeShapeRatio(willow, 8, 1.0f - willow.PruneWidthPeak) - 1.0f) < 0.01f, "the envelope is widest at its peak");
+
+	std::printf(s_Failed ? "%d checks FAILED\n" : "All tree checks passed\n", s_Failed);
+	return s_Failed ? 1 : 0;
+}

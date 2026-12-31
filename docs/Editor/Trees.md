@@ -1,0 +1,41 @@
+# Trees
+
+Procedural trees after Weber and Penn, *Creation and Rendering of Realistic Trees* (SIGGRAPH 1995). The user
+guide is the in-editor manual page (`Editor/Resources/Docs/components/tree.md`).
+
+## Parts
+
+| Where | What |
+|---|---|
+| `Core/Source/Lux/Tree/TreeGenerator` | The paper's model: curved stems, splits, children, pruning envelope, vertical attraction, leaf orientation. No engine types beyond glm |
+| `Core/Source/Lux/Tree/TreeMeshes` | Builds the `StaticMesh`: bark and leaf submeshes, four levels of detail, materials, a cache |
+| `TreeComponent` | Species, seed, quality, two materials. `Scene::SyncRenderScene` submits it as a static mesh |
+| `Editor/Resources/Trees` | ambientCG bark and leaves (CC0, `CREDITS.md`), rebuilt by `tools/samples/fetch_tree_textures.py` |
+
+## How it differs from the paper
+
+- Y up on output; the paper is Z up.
+- The willow and black tupelo stop at three stem levels and the oak has fewer twigs, for real time. Each
+  "leaf" is a card holding a forked twig of many small leaves (the spruce: sprays of needles), four variants
+  painted from one photographed leaf in the species' colour (`TreeMeshes.cpp`, `Foliages`).
+- A stem that forks shares its children and leaves between the halves at every fork.
+- Levels of detail are whole regenerated meshes (fewer, larger leaves and fewer tubes) with the same shape, not
+  the paper's section 5 masses of lines and points.
+- Not done: helical stems (negative CurveV), fanned leaves (negative Leaves, palms).
+- Wind sway is not section 4.7's stem deflection: the vertex shaders (`Sway.glslh`) lean the whole tree and
+  flutter its tips with the scene's wind. Shadows, ray tracing and motion vectors use the resting mesh.
+- The spruce is ours; the other four are the paper's appendix.
+
+## Levels of detail
+
+`MeshSource` has a constructor taking authored levels, because mesh simplification strips leaf cards. A level is
+chosen by distance in bounding-sphere radii (5, 14, 40). Meshlets are built for every level. Leaf textures carry
+their own mip chain that keeps the share of pixels passing the alpha test.
+
+## Testing
+
+```
+python tests/tree/run_tree_checks.py Release
+python tests/rendering/make_tree_project.py
+python tests/rendering/golden_run.py --label trees --project bin/LuxTreeProject/LuxTree.luxproj --scenes Tree_Species,Tree_Close,Tree_Wood
+```

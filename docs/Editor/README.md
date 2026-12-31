@@ -24,6 +24,7 @@ actual code (files are cited as `path:line` so a reader can jump straight to the
 | [Keybindings & Menus](Keybindings.md) | Every shortcut and menu entry, and where they are wired |
 | [Undo / Redo](Undo-Redo.md) | The snapshot-based undo system, its coverage, and the phased plan to complete it |
 | [Grass](Grass.md) | Blade grass on terrains: what it does, how it is built, what is missing |
+| [Trees](Trees.md) | Procedural trees: the generator, the meshes, what differs from the paper |
 | [Animation](Animation.md) | Rigged models, clips, the animation graph, blend spaces, layers and footstep events |
 | [Audio](Audio.md) | The Audio Debugger, Project Settings → Audio, the five audio components, and the acoustics viewport overlay |
 | [Fog](Fog.md) | Volumetric fog, fog volumes, weather and lightning |

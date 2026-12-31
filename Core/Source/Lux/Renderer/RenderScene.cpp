@@ -69,6 +69,8 @@ namespace Lux {
 				flags |= GPUSceneInstanceFlags::Visible;
 			if (proxy.Selected)
 				flags |= GPUSceneInstanceFlags::Selected;
+			if (proxy.Sways)
+				flags |= GPUSceneInstanceFlags::Sways;
 
 			return flags;
 		}
@@ -250,6 +252,7 @@ namespace Lux {
 				&& record->ComponentMaterialTable == componentMaterialTable
 				&& record->Visible == inputs.Visible
 				&& record->Selected == inputs.Selected
+				&& record->Sways == inputs.Sways
 				&& record->MaxDrawDistance == inputs.MaxDrawDistance
 				&& record->SkinPaletteHash == inputs.SkinPaletteHash
 				&& MatrixEquals(record->WorldTransform, inputs.WorldTransform))
@@ -362,6 +365,9 @@ namespace Lux {
 			dirtyFlags |= RenderProxyDirtyFlags::Transform;
 		proxy.Visible = inputs.Visible;
 		proxy.Selected = inputs.Selected;
+		if (!created && proxy.Sways != inputs.Sways)
+			dirtyFlags |= RenderProxyDirtyFlags::Selection; // the instance flags are rewritten
+		proxy.Sways = inputs.Sways;
 		proxy.MaxDrawDistance = inputs.MaxDrawDistance;
 
 		const bool gpuInstanceTopologyDirty = created
@@ -412,6 +418,7 @@ namespace Lux {
 		record.WorldTransform = inputs.WorldTransform;
 		record.Visible = inputs.Visible;
 		record.Selected = inputs.Selected;
+		record.Sways = inputs.Sways;
 		record.MaxDrawDistance = inputs.MaxDrawDistance;
 		record.SkinPaletteHash = skinHash;
 		record.Dirty = dirtyFlags != RenderProxyDirtyFlags::None;

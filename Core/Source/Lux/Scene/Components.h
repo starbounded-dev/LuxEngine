@@ -22,6 +22,7 @@
 #include "Lux/Renderer/Clouds/CloudTypes.h"
 #include "Lux/Renderer/MaterialAsset.h"
 #include "Lux/Renderer/Texture.h"
+#include "Lux/Tree/TreeGenerator.h"
 #include "Lux/UI/UILayout.h"
 #include "Lux/Renderer/UI/Font.h"
 
@@ -1198,6 +1199,17 @@ namespace Lux {
 		bool LeavesTracks = false;
 	};
 
+	// A tree grown from a seed (Tree/TreeGenerator.h): the same species and seed give the same tree.
+	struct TreeComponent
+	{
+		TreeSpecies Species = TreeSpecies::QuakingAspen;
+		uint32_t Seed = 1;
+		float Quality = 1.0f;          // below 1: fewer, larger leaves
+		AssetHandle BarkMaterial = 0;  // 0: painted bark
+		AssetHandle LeafMaterial = 0;  // 0: painted leaves
+		bool Visible = true;
+	};
+
 	struct WaterComponent
 	{
 		bool Enabled = true;
@@ -1318,7 +1330,7 @@ namespace Lux {
 		SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent,
 		TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 		MeshComponent, MeshTagComponent, PrefabComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, WindComponent, GrassPusherComponent, LightningComponent, VolumetricCloudComponent, CloudLayerComponent,
+		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, WindComponent, GrassPusherComponent, TreeComponent, LightningComponent, VolumetricCloudComponent, CloudLayerComponent,
 		AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent,
 		FolderComponent>;
 

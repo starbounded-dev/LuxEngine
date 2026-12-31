@@ -3156,6 +3156,13 @@ noise and must change together. `Scene::UpdateWind` takes the first enabled `Win
 the water's clock and hands a `WindState` to the `RenderScene`; `SubmitRenderScene` puts it in `RendererData`.
 A mesh that ever sways must move identically in the depth prepass, G-buffer and shadow passes.
 
+### 2.19 Procedural trees
+
+`Tree/TreeGenerator` grows a tree from `TreeParameters` and a seed (Weber and Penn); every stem is seeded by its
+path, so quality settings never change its shape. `Tree/TreeMeshes::Get` turns it into a memory `StaticMesh`
+(bark and leaf submeshes, four authored levels) cached by the whole description, and `Scene::SyncRenderScene`
+submits each `TreeComponent` with it. Textures come from `Editor/Resources/Trees`. See `docs/Editor/Trees.md`.
+
 ## Part 3: Cross-Cutting Concerns
 
 ### Smart pointers
