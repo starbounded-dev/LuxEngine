@@ -44,6 +44,8 @@ The biggest lakes are dug for water: add a `WaterComponent` where `TryGetLake` s
 
 Far ground and far forest are drawn with coarser meshes, and ones left well behind are freed. Rock on steep ground is textured from the sides so it does not stretch, and broad colour patches and cliff bands break up the ground.
 
+A project can give generated worlds its own scanned pictures in `Assets/World`: ground, rock, forest floor, snow, road, bark, branches, leaves, grass and fern. Without them the plants and ground are painted by the engine. A runtime export carries the folder. For the **Wilds** sample, `python tools/samples/fetch_wilds_assets.py` downloads and prepares them (CC0, needs Pillow and numpy).
+
 ## Terrain recipes
 
 A recipe reshapes generated worlds with noise and math nodes, before erosion weathers the result. Create a **Terrain Recipe** in the Content Browser, double-click it to edit, and put it in the Terrain component's **Recipe** field. The editor and the game both use it.

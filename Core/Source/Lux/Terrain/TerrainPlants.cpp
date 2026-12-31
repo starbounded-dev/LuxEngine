@@ -41,6 +41,16 @@ namespace Lux {
 			return float(state >> 8) / 16777216.0f;
 		}
 
+		// Smooth random patches `metres` across, 0 to 1: what gathers plants into clumps and leaves clearings.
+		float Patches(uint32_t seed, float x, float z, float metres)
+		{
+			const float u = x / metres, v = z / metres;
+			const int32_t i = (int32_t)std::floor(u), j = (int32_t)std::floor(v);
+			const float a = glm::smoothstep(0.0f, 1.0f, u - (float)i), b = glm::smoothstep(0.0f, 1.0f, v - (float)j);
+			auto at = [&](int32_t di, int32_t dj) { return float(Hash(seed, uint32_t(i + di), uint32_t(j + dj)) >> 8) / 16777216.0f; };
+			return glm::mix(glm::mix(at(0, 0), at(1, 0), a), glm::mix(at(0, 1), at(1, 1), a), b);
+		}
+
 		struct Builder
 		{
 			std::vector<Vertex> Vertices;
@@ -153,7 +163,7 @@ namespace Lux {
 				break;
 			case Crown0: case Crown1: case Crown2: // whorls of drooping branches, then a leading shoot
 			{
-				const int whorls = 15 + int(mesh - Crown0) * 2;
+				const int whorls = 21 + int(mesh - Crown0) * 3;
 				const float width = mesh == Crown1 ? 2.1f : mesh == Crown2 ? 2.5f : 2.9f;
 				for (int w = 0; w < whorls; w++)
 				{
@@ -608,12 +618,12 @@ namespace Lux {
 		// The forest's undergrowth, and bushes out in the open too.
 		place({ 2.3f, 60.0f }, 4, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
 		{
-			if (up > 0.75f && at.y < 1600.0f && Next(random) < ForestDensity(m_PlantSeed, at.x, at.z, at.y, up) * 0.6f)
+			if (up > 0.75f && at.y < 1600.0f && Next(random) < ForestDensity(m_PlantSeed, at.x, at.z, at.y, up) * 2.0f * glm::smoothstep(0.45f, 0.75f, Patches(m_PlantSeed + 17u, at.x, at.z, 9.0f)))
 				add(id, Fern, at, 6.2831853f * Next(random), 0.6f + 0.9f * Next(random), 0.0f);
 		});
 		place({ 7.0f, 140.0f }, 5, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
 		{
-			if (up > 0.75f && at.y < 1500.0f && Next(random) < 0.18f)
+			if (up > 0.75f && at.y < 1500.0f && Next(random) < 0.6f * glm::smoothstep(0.5f, 0.8f, Patches(m_PlantSeed + 29u, at.x, at.z, 24.0f)))
 				add(id, Bush, at, 6.2831853f * Next(random), 0.5f + 1.1f * Next(random), 0.0f);
 		});
 		// Sparser, larger tufts carry the grass further out than the near ones.
@@ -637,15 +647,17 @@ namespace Lux {
 		});
 		place({ 0.95f, 40.0f }, 3, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
 		{
-			if (up > 0.8f && at.y < 1900.0f && Next(random) < 0.75f)
-				add(id, Grass, at - glm::vec3(0.0f, 0.06f, 0.0f), 6.2831853f * Next(random), 0.5f + 1.1f * Next(random) * Next(random), 0.0f);
+			const float thick = Patches(m_PlantSeed + 43u, at.x, at.z, 11.0f) * 0.7f + Patches(m_PlantSeed + 57u, at.x, at.z, 3.0f) * 0.3f;
+			if (up > 0.8f && at.y < 1900.0f && Next(random) < glm::smoothstep(0.25f, 0.65f, thick))
+				add(id, Grass, at - glm::vec3(0.0f, 0.06f, 0.0f), 6.2831853f * Next(random), 0.35f + thick * (0.6f + 1.0f * Next(random)), 0.0f);
 		});
 		return plants;
 	}
 
 	float Terrain::TreeChance(const glm::vec3& at, float up) const
 	{
-		return ForestDensity(m_PlantSeed, at.x, at.z, at.y, up) * 0.85f + 0.012f * (up > 0.85f && at.y < 1500.0f);
+		const float stand = glm::smoothstep(0.25f, 0.65f, Patches(m_PlantSeed + 91u, at.x, at.z, 38.0f));
+		return ForestDensity(m_PlantSeed, at.x, at.z, at.y, up) * (0.15f + 1.0f * stand) + 0.012f * (up > 0.85f && at.y < 1500.0f);
 	}
 
 	// Stand-ins for every tree of the world, so woods reach the horizon: two crossed cards each, sized to
