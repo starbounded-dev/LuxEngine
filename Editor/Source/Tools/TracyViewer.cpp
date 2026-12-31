@@ -13,6 +13,7 @@
 
 #include <cstdlib>
 #include <fstream>
+#include <thread>
 
 #ifdef LUX_PLATFORM_WINDOWS
 #include <windows.h>
@@ -22,7 +23,6 @@
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
-#include <thread>
 extern char** environ;
 #endif
 
@@ -178,15 +178,29 @@ namespace Lux::TracyViewer {
 				executable.parent_path().c_str(), &startup, &process))
 			return "Could not start Tracy (error " + std::to_string(GetLastError()) + ").";
 		CloseHandle(process.hThread);
-		CloseHandle(process.hProcess);
+		LUX_CONSOLE_LOG_INFO("Open Tracy: started {}", executable.string());
+		// A Tracy that quits at once shows nothing, so say it.
+		std::thread([handle = process.hProcess]
+		{
+			DWORD code = 0;
+			if (WaitForSingleObject(handle, 5000) == WAIT_OBJECT_0 && GetExitCodeProcess(handle, &code) && code != 0)
+				LUX_CONSOLE_LOG_ERROR("Open Tracy: Tracy closed right after starting (exit code {}).", code);
+			CloseHandle(handle);
+		}).detach();
 #else
 		std::string program = executable.string(), flag = "-a", address = "127.0.0.1";
 		char* arguments[] = { program.data(), flag.data(), address.data(), nullptr };
 		pid_t child = 0;
 		if (posix_spawn(&child, program.c_str(), nullptr, nullptr, arguments, environ) != 0)
 			return "Could not start Tracy.";
+		LUX_CONSOLE_LOG_INFO("Open Tracy: started {}", program);
 		// Collect it when it closes, so it does not linger as a zombie.
-		std::thread([child] { int status = 0; waitpid(child, &status, 0); }).detach();
+		std::thread([child]
+		{
+			int status = 0;
+			if (waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) != 0)
+				LUX_CONSOLE_LOG_ERROR("Open Tracy: Tracy closed with exit code {}.", WEXITSTATUS(status));
+		}).detach();
 #endif
 		return {};
 	}
