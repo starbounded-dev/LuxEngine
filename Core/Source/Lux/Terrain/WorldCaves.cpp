@@ -101,6 +101,22 @@ namespace Lux {
 					map.Heights[i] = map.Water[i] = raised;
 				}
 			}
+			// Soften the creases where the built-up hill meets the old ground, leaving the way in and its cliff alone.
+			for (int pass = 0; pass < 4; pass++)
+			{
+				const std::vector<float> before = map.Heights;
+				for (int z = std::max(cz - span, 1); z <= std::min(cz + span, int(map.Resolution) - 2); z++)
+				{
+					for (int x = std::max(cx - span, 1); x <= std::min(cx + span, int(map.Resolution) - 2); x++)
+					{
+						const glm::vec2 p = glm::vec2(float(x), float(z)) * spacing;
+						const size_t i = (size_t)z * map.Resolution + x, n = map.Resolution;
+						if (std::abs(glm::dot(p - spot.Mouth, side)) < WorldCave::HalfWidth + 8.0f || glm::distance(p, spot.Mouth) > 55.0f || map.Water[i] > before[i] || map.RoadAt[i])
+							continue;
+						map.Heights[i] = map.Water[i] = glm::mix(before[i], (before[i - 1] + before[i + 1] + before[i - n] + before[i + n]) * 0.25f, 0.8f);
+					}
+				}
+			}
 			map.Caves.push_back(std::move(cave));
 		}
 	}
