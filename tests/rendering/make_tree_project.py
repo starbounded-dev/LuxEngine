@@ -27,7 +27,7 @@ def tree(scene, species, seed, x, z, scale=1.0, age=0.5, condition=0):
 """)
 
 
-def write_scene(scenes, name, camera, pitch, place, sun=125, elevation=34):
+def write_scene(scenes, name, camera, pitch, place, sun=125, elevation=34, sweep=False):
     scene = Scene(name)
     scene.sun(elevation, sun)
     scene.sky()
@@ -35,12 +35,13 @@ def write_scene(scenes, name, camera, pitch, place, sun=125, elevation=34):
       Terrain: Terrain/Field.lterrain
       BladeGrass: true
 """)
-    scene.add("Wind", body="""    WindComponent:
+    scene.add("Wind", body=f"""    WindComponent:
       Direction: 35
-      Speed: 6
+      Speed: {0 if sweep else 6}
 """)
     place(scene)
-    scene.camera((camera[0], camera[1] + height(camera[0], min(camera[2], 127.0)), camera[2]), (pitch, 0, 0))
+    eye = camera[1] if sweep else camera[1] + height(camera[0], min(camera[2], 127.0))
+    scene.camera((camera[0], eye, camera[2]), (pitch, 0, 0))
     scene.write(scenes)
 
 
@@ -116,6 +117,9 @@ def main():
     (output / "LuxTree.luxproj").write_text(project, encoding="utf-8", newline="\n")
 
     write_scene(scenes, "Tree_Species", (0, 8, 40), 0.02, species_row)
+    # Fixed eye height and still air isolate distance from changes in terrain and wind.
+    for distance in (25, 40, 55, 75, 100, 130, 170):
+        write_scene(scenes, f"Range{distance}", (0, 7.73065, distance), 0, species_row, sweep=True)
     write_scene(scenes, "Tree_Close", (0, 4.5, 11), 0.12, one(0))
     write_scene(scenes, "Tree_Bark", (0, 1.7, 1.8), 0.05, one(0))
     write_scene(scenes, "Tree_Oak", (0, 5, 17), 0.02, one(3))

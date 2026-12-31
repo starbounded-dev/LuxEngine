@@ -33,9 +33,9 @@ chosen by distance in bounding-sphere radii (5, 14, 34). Meshlets are built for 
 forests of thin leaf cards draw slower than on the vertex path, which is the default. Leaf textures carry
 their own mip chain that keeps the share of pixels passing the alpha test.
 
-Trees switch directly at each threshold regardless of LOD Crossfade. Cutout mips stop at eight texels per
-atlas cell so that the coarsest sample still has a silhouette. Projected card area is a proxy for coverage.
-The headless checks compare triangle areas and cannot catch a texture sampling problem.
+Trees switch directly at each threshold regardless of LOD Crossfade. The leaf atlas stores its sRGB mip chain
+directly. Each sprig keeps its own coverage after bilinear filtering. The smallest level retains 32 texels per
+cell axis so thin willow strands remain distinct. Check rendered coverage as well as triangle area.
 
 ## Wind and neighbours
 
@@ -81,5 +81,7 @@ parallel and keeps different shapes up to 768 MB, a count that varies with speci
 ```
 python tests/tree/run_tree_checks.py Release
 python tests/rendering/make_tree_project.py
+python tests/rendering/golden_run.py --label willow --project bin/LuxTreeProject/LuxTree.luxproj --frame 30 --perf-frames 0 --scenes Range25,Range40,Range55,Range75,Range100,Range130,Range170
+python tests/rendering/check_willow_coverage.py bin/golden/willow
 python tests/rendering/golden_run.py --label trees --project bin/LuxTreeProject/LuxTree.luxproj --scenes Tree_Species,Tree_Close,Tree_Wood
 ```

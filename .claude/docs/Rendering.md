@@ -1557,7 +1557,11 @@ texture used both as colour and as data takes two slots. Data maps (normal, meta
 occlusion, height) stay `Linear`. Only RGBA8 sources get a copy: float and block-compressed textures
 are bound as they are.
 
-**A Cutout albedo binds a coverage-preserving copy.** When a row resolves Masked, its albedo slot
+**Cutout albedo coverage.** An sRGB texture with multiple stored levels binds directly.
+Tree sprigs supply such a chain, with coverage measured per atlas cell after bilinear filtering.
+Converting these atlases from RGBA would discard the authored levels and regenerate them from mip zero.
+
+For ordinary RGBA textures the renderer builds a coverage-preserving copy. When a row resolves Masked, its albedo slot
 carries `GPUTextureSlot::AlphaCoverageCutoff`, the cutoff in 1/255 steps
 (`GetAlphaCoverageCutoffKey`). `resolveMaterialTexture` then binds
 `MaterialAsset::GetAlphaCoverageTexture` instead of the sRGB copy. That variant's mips come from

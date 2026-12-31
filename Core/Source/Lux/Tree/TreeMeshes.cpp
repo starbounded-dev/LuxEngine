@@ -11,6 +11,7 @@
 #include "Lux/Renderer/Texture.h"
 
 #include <stb_image.h>
+#include <glm/gtc/color_space.hpp>
 
 #include <unordered_map>
 #include <unordered_set>
@@ -407,50 +408,90 @@ namespace Lux {
 
 		constexpr float AlphaCut = 0.4f;
 
-		// Smaller copies of a cutout after its pixels, each keeping the share of the picture that passes the
-		// alpha test. Averaged alone, thin and lobed leaves vanish from a few metres away.
-		uint32_t AppendCoveredMips(std::vector<uint32_t>& pixels, uint32_t width, uint32_t height)
+		// The four cells have different masks. Match each one's coverage after bilinear sampling:
+		// a thin strand with texel centres just at the cutoff vanishes between those centres.
+		float CoverageScale(const std::vector<uint32_t>& level, uint32_t size, uint32_t origin, float wanted)
 		{
-			auto covered = [](const std::vector<uint32_t>& level, float scale)
+			const uint32_t cell = size / 2;
+			std::array<uint32_t, 256> histogram{};
+			auto alpha = [&](uint32_t x, uint32_t y)
 			{
-				size_t count = 0;
-				for (uint32_t pixel : level)
-					count += std::round(float(pixel >> 24) * scale) >= std::ceil(AlphaCut * 255.0f);
-				return float(count) / level.size();
+				return static_cast<float>(level[origin + std::min(y, cell - 1) * size + std::min(x, cell - 1)] >> 24);
 			};
-			std::vector<uint32_t> level = pixels;
-			const float wanted = covered(level, 1.0f);
-			uint32_t mips = 1;
-			// Keep at least 8x8 samples per atlas cell. The 1x1 tail would turn every cutout into a square or erase it.
-			while (width > 16 || height > 16)
+			for (uint32_t y = 0; y < cell; y++)
 			{
-				const uint32_t w = std::max(width / 2, 1u), h = std::max(height / 2, 1u);
-				std::vector<uint32_t> half((size_t)w * h);
-				for (uint32_t y = 0; y < h; y++)
+				for (uint32_t x = 0; x < cell; x++)
 				{
-					for (uint32_t x = 0; x < w; x++)
+					const float a = alpha(x, y), b = alpha(x + 1, y);
+					const float c = alpha(x, y + 1), d = alpha(x + 1, y + 1);
+					for (float u : { 0.25f, 0.75f })
+					{
+						const float top = glm::mix(a, b, u), bottom = glm::mix(c, d, u);
+						for (float v : { 0.25f, 0.75f })
+							histogram[static_cast<uint32_t>(std::round(glm::mix(top, bottom, v)))]++;
+					}
+				}
+			}
+			uint32_t covered = 0;
+			for (uint32_t bin = 255; bin > 0; bin--)
+			{
+				covered += histogram[bin];
+				if (covered >= wanted * cell * cell * 4)
+					return (AlphaCut * 255.0f + 0.5f) / bin;
+			}
+			return 1.0f;
+		}
+
+		uint32_t AppendCoveredMips(std::vector<uint32_t>& pixels, uint32_t size)
+		{
+			std::array<float, 4> wanted{};
+			for (uint32_t y = 0; y < size; y++)
+				for (uint32_t x = 0; x < size; x++)
+					if ((pixels[y * size + x] >> 24) >= AlphaCut * 255.0f)
+						wanted[(y / (size / 2)) * 2 + x / (size / 2)]++;
+			for (float& coverage : wanted)
+				coverage /= static_cast<float>(size * size / 4);
+
+			std::vector<uint32_t> level = pixels;
+			uint32_t mips = 1;
+			// Beyond this point a willow strand is narrower than a texel. Keep its mask for
+			// smaller footprints instead of averaging the entire sprig into one opacity.
+			while (size > 64)
+			{
+				const uint32_t half = size / 2;
+				std::vector<uint32_t> next(half * half);
+				for (uint32_t y = 0; y < half; y++)
+				{
+					for (uint32_t x = 0; x < half; x++)
 					{
 						glm::vec4 sum(0.0f);
 						for (uint32_t k = 0; k < 4; k++)
-							sum += glm::unpackUnorm4x8(level[(size_t)std::min(y * 2 + k / 2, height - 1) * width + std::min(x * 2 + k % 2, width - 1)]);
-						half[(size_t)y * w + x] = glm::packUnorm4x8(sum * 0.25f);
+						{
+							const glm::vec4 sample = glm::unpackUnorm4x8(level[(2 * y + k / 2) * size + 2 * x + k % 2]);
+							sum += glm::vec4(glm::convertSRGBToLinear(glm::vec3(sample)), sample.a);
+						}
+						next[y * half + x] = glm::packUnorm4x8(glm::vec4(glm::convertLinearToSRGB(glm::vec3(sum) * 0.25f), sum.a * 0.25f));
 					}
 				}
-				level = std::move(half);
-				width = w;
-				height = h;
-
-				// The averaged alpha feeds the next level; only the stored copy is scaled.
-				float low = 0.5f, high = 8.0f;
-				for (int step = 0; step < 12; step++)
+				level = std::move(next);
+				size = half;
+				const uint32_t cell = size / 2;
+				const size_t offset = pixels.size();
+				pixels.resize(offset + level.size());
+				for (uint32_t i = 0; i < 4; i++)
 				{
-					const float middle = 0.5f * (low + high);
-					(covered(level, middle) < wanted ? low : high) = middle;
-				}
-				for (uint32_t pixel : level)
-				{
-					const uint32_t alpha = std::min(static_cast<uint32_t>(std::round(float(pixel >> 24) * high)), 255u);
-					pixels.push_back((pixel & 0x00FFFFFFu) | (alpha << 24));
+					const uint32_t origin = (i / 2 * size + i % 2) * cell;
+					const float scale = CoverageScale(level, size, origin, wanted[i]);
+					for (uint32_t y = 0; y < cell; y++)
+					{
+						for (uint32_t x = 0; x < cell; x++)
+						{
+							const uint32_t index = origin + y * size + x;
+							const uint32_t pixel = level[index];
+							const uint32_t alpha = static_cast<uint32_t>(std::min(255.0f, std::round((pixel >> 24) * scale)));
+							pixels[offset + index] = (pixel & 0x00FFFFFFu) | (alpha << 24);
+						}
+					}
 				}
 				mips++;
 			}
@@ -470,7 +511,10 @@ namespace Lux {
 			std::vector<uint32_t> pixels = image.Pixels;
 			if (cutout)
 			{
-				specification.StoredMips = AppendCoveredMips(pixels, image.Width, image.Height);
+				// Upload directly as sRGB. An RGBA albedo would be converted from mip zero alone.
+				LUX_CORE_VERIFY(image.Width == image.Height);
+				specification.Format = ImageFormat::SRGBA;
+				specification.StoredMips = AppendCoveredMips(pixels, image.Width);
 				specification.GenerateMips = false;
 			}
 			Ref<Texture2D> texture = Texture2D::Create(specification, Buffer(pixels.data(), (uint64_t)pixels.size() * sizeof(uint32_t)));
