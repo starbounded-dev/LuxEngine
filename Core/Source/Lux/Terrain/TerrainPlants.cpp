@@ -720,7 +720,7 @@ namespace Lux {
 		});
 		place({ 7.0f, 140.0f }, 5, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
 		{
-			if (up > 0.75f && at.y < 1500.0f && Next(random) < 0.6f * glm::smoothstep(0.5f, 0.8f, Patches(m_PlantSeed + 29u, at.x, at.z, 24.0f)))
+			if (up > 0.65f && at.y < 1700.0f && Next(random) < 0.6f * glm::smoothstep(0.5f, 0.8f, Patches(m_PlantSeed + 29u, at.x, at.z, 24.0f)))
 				add(id, Bush, at, 6.2831853f * Next(random), 0.5f + 1.1f * Next(random), 0.0f);
 		});
 		// Sparser, larger tufts carry the grass further out than the near ones.
@@ -771,7 +771,10 @@ namespace Lux {
 	float Terrain::TreeChance(const glm::vec3& at, float up) const
 	{
 		const float stand = glm::smoothstep(0.25f, 0.65f, Patches(m_PlantSeed + 91u, at.x, at.z, 38.0f));
-		return ForestDensity(m_PlantSeed, at.x, at.z, at.y, up) * (0.15f + 1.0f * stand) + 0.012f * (up > 0.85f && at.y < 1500.0f);
+		// Open slopes are not lawns: stray trees, and knots of them in places.
+		const float knot = glm::smoothstep(0.68f, 0.85f, Patches(m_PlantSeed + 103u, at.x, at.z, 55.0f));
+		const float stray = up > 0.7f && at.y < 1600.0f ? 0.012f + 0.3f * knot : 0.0f;
+		return ForestDensity(m_PlantSeed, at.x, at.z, at.y, up) * (0.15f + 1.0f * stand) + stray;
 	}
 
 	// Stand-ins for every tree of the world, so woods reach the horizon: two crossed cards each, sized to
