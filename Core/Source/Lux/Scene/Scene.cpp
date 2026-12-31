@@ -3688,6 +3688,7 @@ namespace Lux {
 		skinPalettes.clear();
 
 		// Terrain chunks are static meshes without entities of their own.
+		std::vector<SceneGrassField> grassFields;
 		for (auto e : m_Registry.view<const TransformComponent, const TerrainComponent, const IDComponent>())
 		{
 			const AssetHandle handle = m_Registry.get<TerrainComponent>(e).Terrain;
@@ -3704,6 +3705,8 @@ namespace Lux {
 			inputs.WorldTransform = GetWorldSpaceTransformMatrix(entity);
 			inputs.Visible = !IsInactive(e);
 			const UUID id = m_Registry.get<IDComponent>(e).ID;
+			if (inputs.Visible && m_Registry.get<TerrainComponent>(e).BladeGrass)
+				grassFields.push_back({ terrain, inputs.WorldTransform });
 			const std::vector<AssetHandle>& chunks = terrain->GetChunkMeshes();
 			for (size_t chunk = 0; chunk < chunks.size(); chunk++)
 			{
@@ -3713,6 +3716,7 @@ namespace Lux {
 				renderScene->SyncStaticMesh(chunkID, inputs);
 			}
 		}
+		renderScene->SetGrassFields(std::move(grassFields));
 		SyncProbesAndDecals(*renderScene);
 
 		renderScene->EndSync();

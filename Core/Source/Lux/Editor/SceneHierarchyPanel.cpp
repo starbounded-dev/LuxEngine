@@ -1555,6 +1555,13 @@ namespace Lux {
 
 		ImGui::TextDisabled("%.0f m, %u x %u samples, %.0f m tall", terrain->GetSize(), terrain->GetResolution(), terrain->GetResolution(), terrain->GetMaxHeight());
 
+		if (ImGui::Checkbox("Blade Grass", &component.BladeGrass))
+		{
+			ApplyToSelection<TerrainComponent>(m_Context, selectedEntities, [value = component.BladeGrass](TerrainComponent& target, Entity) { target.BladeGrass = value; });
+			EditorStack::Get().MarkEntitiesEdited(selectedEntities, "Blade Grass");
+		}
+		ImGui::SetItemTooltip("Grass blades grow where the first ground layer is painted.");
+
 		ImGui::SeparatorText("Sculpt and Paint");
 		ImGui::Checkbox("Brush", &m_TerrainTool.Active);
 		ImGui::SetItemTooltip("Left drag in the Scene View. Shift swaps Raise and Lower.");

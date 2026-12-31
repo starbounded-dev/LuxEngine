@@ -119,6 +119,8 @@ namespace Lux {
 		void ReleaseRenderData();
 		const std::vector<AssetHandle>& GetChunkMeshes() const { return m_ChunkMeshes; }
 		const Ref<MaterialTable>& GetMaterialTable() const { return m_MaterialTable; }
+		// The paint weights as a texture, one byte per layer.
+		const Ref<Texture2D>& GetWeightTexture() const { return m_WeightTexture; }
 
 	private:
 		size_t Index(int32_t x, int32_t z) const;

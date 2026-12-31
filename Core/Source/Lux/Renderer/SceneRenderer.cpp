@@ -2213,6 +2213,18 @@ namespace Lux {
 				m_ParticleMeshMaterial = Material::Create(meshParticleSpec.Shader, "ParticleMeshes");
 			}
 
+			// Blade grass: the same loaded images and depth write as the mesh particles.
+			{
+				FramebufferSpecification grassSpec = gbufferSpec;
+				for (uint32_t i = 0; i < 4; i++)
+					grassSpec.ExistingImages[i] = m_GeometryPassFramebuffer->GetImage(i);
+				grassSpec.ClearColorOnLoad = false;
+				for (auto& attachment : grassSpec.Attachments.Attachments)
+					attachment.LoadOp = AttachmentLoadOp::Load;
+				grassSpec.DebugName = "Grass";
+				m_Grass = Ref<GrassRenderer>::Create(Framebuffer::Create(grassSpec), m_UBSCamera);
+			}
+
 			PipelineSpecification pipelineSpec;
 			pipelineSpec.DebugName = "GBuffer-Static";
 			const auto shaders = Renderer::GetShaderLibrary();
@@ -4894,6 +4906,11 @@ namespace Lux {
 			&& (!executable || (m_SpotShadowCount > 0 && HasMeshParticles())))
 			addPass("Particle Spot Shadows", spotShadowOutputs, spotShadowOutputs, RenderGraph::PassFlags::Graphics, makeExecute(&SceneRenderer::ParticleSpotShadowPass));
 
+		const bool grassActive = m_Grass && (!executable || HasGrass());
+		if (grassActive)
+			addPass("Grass Generate", preDepthOutputs, {}, static_cast<RenderGraph::PassFlags>(static_cast<uint32_t>(RenderGraph::PassFlags::Compute)
+				| static_cast<uint32_t>(RenderGraph::PassFlags::UntrackedResources) | static_cast<uint32_t>(RenderGraph::PassFlags::NeverCull)), makeExecute(&SceneRenderer::GrassGeneratePass));
+
 		// Scene color first so the image the G-buffer borrows for emission keeps its own name.
 		std::vector<RenderGraph::ResourceHandle> sceneColorOutputs = addFramebufferResources("SceneColor", m_SceneColorFramebuffer);
 		std::vector<RenderGraph::ResourceHandle> gbufferOutputs = addFramebufferResources("GBuffer", m_GeometryPassFramebuffer);
@@ -4939,6 +4956,15 @@ namespace Lux {
 				appendResources(meshReads, preDepthOutputs);
 				addPass("Particle Meshes", meshReads, meshWrites, RenderGraph::PassFlags::Graphics, makeExecute(&SceneRenderer::ParticleMeshPass));
 			}
+		}
+
+		if (grassActive)
+		{
+			std::vector<RenderGraph::ResourceHandle> grassWrites = gbufferOutputs;
+			appendResources(grassWrites, sceneColorOutputs);
+			std::vector<RenderGraph::ResourceHandle> grassReads = grassWrites;
+			appendResources(grassReads, preDepthOutputs);
+			addPass("Grass", grassReads, grassWrites, RenderGraph::PassFlags::Graphics, makeExecute(&SceneRenderer::GrassPass));
 		}
 
 		// GTAO runs on GBuffer depth/normals, before deferred lighting: the AO composite resolves it to a
@@ -11371,6 +11397,31 @@ namespace Lux {
 		m_SpotShadowMapHoldsStaticOnly = false;
 		EndProfiledGPU();
 		m_ParticleSpotShadowsDrawn = true;
+	}
+
+	bool SceneRenderer::HasGrass() const
+	{
+		return m_SubmittedRenderScene && !m_SubmittedRenderScene->GetGrassFields().empty();
+	}
+
+	void SceneRenderer::GrassGeneratePass()
+	{
+		ScopedCPUProfile cpuProfile(*this, "GrassGeneratePass");
+		if (!HasGrass())
+			return;
+		BeginProfiledGPU("GrassGeneratePass");
+		m_Grass->Generate(m_CommandBuffer, m_SubmittedRenderScene->GetGrassFields().front(), m_SceneData.CameraFrustum, m_SceneData.CameraPosition);
+		EndProfiledGPU();
+	}
+
+	void SceneRenderer::GrassPass()
+	{
+		ScopedCPUProfile cpuProfile(*this, "GrassPass");
+		if (!HasGrass())
+			return;
+		BeginProfiledGPU("GrassPass");
+		m_Grass->Draw(m_CommandBuffer);
+		EndProfiledGPU();
 	}
 
 	void SceneRenderer::ParticleMeshPass()

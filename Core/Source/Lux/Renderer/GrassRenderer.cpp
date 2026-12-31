@@ -1,0 +1,227 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2025-2026 starbounded-dev
+
+#include "lpch.h"
+#include "GrassRenderer.h"
+
+#include "Lux/Renderer/Renderer.h"
+
+namespace Lux {
+
+	namespace {
+
+		// GrassCommon.glslh's GrassParams.
+		struct GrassParams
+		{
+			glm::mat4 Model;
+			glm::vec4 Terrain;
+			glm::vec4 CameraRange;
+			glm::vec4 BladeShape;
+		};
+
+		constexpr uint32_t c_BladeBytes = 16 * sizeof(float);
+		constexpr uint32_t c_BladeIndices = 39; // 15 vertices, 13 triangles
+		constexpr float c_BladeHeight = 0.55f;
+		constexpr float c_BladeWidth = 0.028f;
+
+	}
+
+	GrassRenderer::GrassRenderer(const Ref<Framebuffer>& gbuffer, const Ref<UniformBufferSet>& camera)
+	{
+		m_Params = UniformBufferSet::Create(sizeof(GrassParams));
+
+		StorageBufferSpecification bufferSpec;
+		bufferSpec.DebugName = "GrassBlades";
+		m_Blades = StorageBuffer::Create(MaxTiles * BladesPerTile * c_BladeBytes, bufferSpec);
+		bufferSpec.DebugName = "GrassArguments";
+		bufferSpec.DrawIndirect = true;
+		m_Arguments = StorageBuffer::Create(MaxTiles * sizeof(DrawIndexedIndirectCommand), bufferSpec);
+
+		// Pairs of vertices up the blade, a triangle at the tip.
+		std::vector<uint32_t> indices;
+		for (uint32_t row = 0; row < 6; row++)
+		{
+			const uint32_t v = row * 2;
+			indices.insert(indices.end(), { v, v + 1, v + 2, v + 1, v + 3, v + 2 });
+		}
+		indices.insert(indices.end(), { 12, 13, 14 });
+		LUX_CORE_ASSERT(indices.size() == c_BladeIndices);
+		m_Indices = IndexBuffer::Create(Buffer(indices.data(), indices.size() * sizeof(uint32_t)));
+		const std::array<float, 15> vertices{};
+		m_Vertices = VertexBuffer::Create(Buffer(vertices.data(), sizeof(vertices)));
+
+		ComputePassSpecification generateSpec;
+		generateSpec.DebugName = "GrassGenerate";
+		generateSpec.Pipeline = PipelineCompute::Create(Renderer::GetShaderLibrary()->Get("GrassGenerate"));
+		m_GeneratePass = ComputePass::Create(generateSpec);
+		m_GeneratePass->SetInput("Camera", camera);
+		m_GeneratePass->SetInput("GrassParams", m_Params);
+		m_GeneratePass->SetInput("GrassBlades", m_Blades);
+		m_GeneratePass->SetInput("GrassArguments", m_Arguments);
+		m_GeneratePass->SetInput("u_GrassHeights", Renderer::GetWhiteTexture());
+		m_GeneratePass->SetInput("u_GrassMask", Renderer::GetWhiteTexture());
+		m_GeneratePass->SetInput("r_PointSampler", Renderer::GetPointSampler());
+		m_GeneratePass->SetInput("r_LinearSampler", Renderer::GetClampSampler());
+		LUX_CORE_VERIFY(m_GeneratePass->Validate());
+		m_GeneratePass->Bake();
+
+		PipelineSpecification pipelineSpec;
+		pipelineSpec.DebugName = "Grass";
+		pipelineSpec.Shader = Renderer::GetShaderLibrary()->Get("Grass");
+		pipelineSpec.TargetFramebuffer = gbuffer;
+		pipelineSpec.BackfaceCulling = false;
+		pipelineSpec.DepthOperator = DepthCompareOperator::GreaterOrEqual;
+		pipelineSpec.DepthWrite = true;
+		RenderPassSpecification passSpec;
+		passSpec.DebugName = "GrassPass";
+		passSpec.Pipeline = Pipeline::Create(pipelineSpec);
+		m_DrawPass = RenderPass::Create(passSpec);
+		m_DrawPass->SetInput("Camera", camera);
+		m_DrawPass->SetInput("GrassBlades", m_Blades);
+		LUX_CORE_VERIFY(m_DrawPass->Validate());
+		m_DrawPass->Bake();
+	}
+
+	bool GrassRenderer::UpdateTerrain(const Ref<Terrain>& terrain)
+	{
+		const Ref<Texture2D> weights = terrain->GetWeightTexture();
+		if (!weights)
+			return false;
+
+		if (terrain.Raw() != m_Terrain || terrain->GetHeightRevision() != m_HeightRevision)
+		{
+			const uint32_t resolution = terrain->GetResolution();
+			std::vector<float> heights((size_t)resolution * resolution);
+			for (uint32_t z = 0; z < resolution; z++)
+				for (uint32_t x = 0; x < resolution; x++)
+					heights[(size_t)z * resolution + x] = terrain->GetSampleHeight((int32_t)x, (int32_t)z);
+
+			TextureSpecification spec;
+			spec.Format = ImageFormat::RED32F;
+			spec.Width = resolution;
+			spec.Height = resolution;
+			spec.SamplerWrap = TextureWrap::Clamp;
+			spec.GenerateMips = false;
+			spec.DebugName = "Grass heights";
+			m_Heights = Texture2D::Create(spec, Buffer(heights.data(), heights.size() * sizeof(float)));
+			m_Terrain = terrain.Raw();
+			m_HeightRevision = terrain->GetHeightRevision();
+		}
+
+		Renderer::Submit([pass = m_GeneratePass, heights = m_Heights, weights]() mutable
+			{
+				pass->SetInput("u_GrassHeights", heights);
+				pass->SetInput("u_GrassMask", weights);
+			});
+		return true;
+	}
+
+	void GrassRenderer::Generate(const Ref<RenderCommandBuffer>& commandBuffer, const SceneGrassField& field, const Frustum& frustum, const glm::vec3& cameraPosition)
+	{
+		m_TileCount = 0;
+		const Ref<Terrain>& terrain = field.Terrain;
+		if (!terrain || !UpdateTerrain(terrain))
+			return;
+
+		// The tiles within reach of the camera that the frustum sees, nearest first.
+		const glm::vec3 local = glm::vec3(glm::inverse(field.Transform) * glm::vec4(cameraPosition, 1.0f));
+		const float scale = std::max(glm::length(glm::vec3(field.Transform[0])), 1e-4f);
+		const float reach = Distance / scale;
+		const float half = 0.5f * terrain->GetSize();
+		const float spacing = terrain->GetSpacing();
+
+		std::vector<std::pair<float, glm::ivec4>> tiles;
+		const glm::ivec2 first = glm::ivec2(glm::floor((glm::max(glm::vec2(local.x, local.z) - reach, glm::vec2(-half))) / TileSize));
+		const glm::ivec2 last = glm::ivec2(glm::floor((glm::min(glm::vec2(local.x, local.z) + reach, glm::vec2(half))) / TileSize));
+		for (int32_t z = first.y; z <= last.y; z++)
+		{
+			for (int32_t x = first.x; x <= last.x; x++)
+			{
+				const glm::vec2 min = glm::vec2(x, z) * TileSize;
+				const glm::vec2 nearest = glm::clamp(glm::vec2(local.x, local.z), min, min + TileSize);
+				const float distance = glm::distance(nearest, glm::vec2(local.x, local.z));
+				if (distance > reach)
+					continue;
+
+				float low = std::numeric_limits<float>::max(), high = std::numeric_limits<float>::lowest();
+				for (int32_t j = (int32_t)((min.y + half) / spacing); j <= (int32_t)std::ceil((min.y + TileSize + half) / spacing); j++)
+				{
+					for (int32_t i = (int32_t)((min.x + half) / spacing); i <= (int32_t)std::ceil((min.x + TileSize + half) / spacing); i++)
+					{
+						const float height = terrain->GetSampleHeight(i, j);
+						low = std::min(low, height);
+						high = std::max(high, height);
+					}
+				}
+
+				AABB box;
+				box.Min = glm::vec3(std::numeric_limits<float>::max());
+				box.Max = glm::vec3(std::numeric_limits<float>::lowest());
+				for (int corner = 0; corner < 8; corner++)
+				{
+					const glm::vec3 point = glm::vec3(field.Transform * glm::vec4(min.x + ((corner & 1) ? TileSize : 0.0f),
+						(corner & 2) ? high + 1.0f : low, min.y + ((corner & 4) ? TileSize : 0.0f), 1.0f));
+					box.Min = glm::min(box.Min, point);
+					box.Max = glm::max(box.Max, point);
+				}
+				if (frustum.IsBoxVisible(box))
+					tiles.push_back({ distance, glm::ivec4(x, z, 0, 0) });
+			}
+		}
+		std::ranges::sort(tiles, {}, [](const auto& tile) { return tile.first; });
+		m_TileCount = (uint32_t)std::min<size_t>(tiles.size(), MaxTiles);
+		if (m_TileCount == 0)
+			return;
+
+		GrassParams params;
+		params.Model = field.Transform;
+		params.Terrain = { terrain->GetSize(), spacing, (float)terrain->GetResolution(), 0.0f };
+		params.CameraRange = { cameraPosition, Distance };
+		params.BladeShape = { c_BladeHeight, c_BladeWidth, TileSize, (float)BladesPerSide };
+		Renderer::Submit([commandBuffer = commandBuffer, set = m_Params, params]() mutable { set->RT_Get()->RT_SetData(commandBuffer, &params, sizeof(params)); });
+
+		std::array<DrawIndexedIndirectCommand, MaxTiles> arguments{};
+		for (uint32_t slot = 0; slot < m_TileCount; slot++)
+		{
+			arguments[slot].IndexCount = c_BladeIndices;
+			arguments[slot].FirstInstance = slot * BladesPerTile;
+		}
+		m_Arguments->SetData(commandBuffer, arguments.data(), m_TileCount * sizeof(DrawIndexedIndirectCommand));
+
+		Ref<PipelineCompute> pipeline = m_GeneratePass->GetPipeline();
+		Renderer::BeginComputePass(commandBuffer, m_GeneratePass);
+		// Last frame's draws may still be reading the blades.
+		pipeline->BufferMemoryBarrier(commandBuffer, m_Blades, PipelineStage::VertexShader, ResourceAccessFlags::ShaderRead,
+			PipelineStage::ComputeShader, ResourceAccessFlags::ShaderWrite);
+		for (uint32_t slot = 0; slot < m_TileCount; slot++)
+		{
+			glm::ivec4 cell = tiles[slot].second;
+			cell.z = (int32_t)slot;
+			Renderer::DispatchCompute(commandBuffer, m_GeneratePass, nullptr, { BladesPerSide / 8, BladesPerSide / 8, 1 }, Buffer(&cell, sizeof(cell)));
+		}
+		pipeline->BufferMemoryBarrier(commandBuffer, m_Blades, PipelineStage::ComputeShader, ResourceAccessFlags::ShaderWrite,
+			PipelineStage::VertexShader, ResourceAccessFlags::ShaderRead);
+		pipeline->BufferMemoryBarrier(commandBuffer, m_Arguments, PipelineStage::ComputeShader, ResourceAccessFlags::ShaderWrite,
+			PipelineStage::DrawIndirect, ResourceAccessFlags::IndirectCommandRead);
+		Renderer::EndComputePass(commandBuffer, m_GeneratePass);
+	}
+
+	void GrassRenderer::Draw(const Ref<RenderCommandBuffer>& commandBuffer)
+	{
+		if (m_TileCount == 0)
+			return;
+
+		Renderer::BeginRenderPass(commandBuffer, m_DrawPass);
+		Renderer::Submit([commandBuffer = commandBuffer, vertices = m_Vertices, indices = m_Indices, arguments = m_Arguments, tiles = m_TileCount]() mutable
+			{
+				Renderer::IndexedDraw draw;
+				draw.Vertices = vertices.Raw();
+				draw.Indices = indices.Raw();
+				draw.IndirectArguments = arguments.Raw();
+				draw.IndirectCount = tiles;
+				Renderer::RT_DrawIndexed(*commandBuffer, draw);
+			});
+		Renderer::EndRenderPass(commandBuffer);
+	}
+
+}

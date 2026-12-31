@@ -19,6 +19,10 @@ Select the terrain, turn on **Brush** in the Inspector and drag with the left mo
 
 A terrain has four ground layers: grass, rock, dirt and snow colours to start with. Each has an **Albedo** and **Normal** texture, a **Tint** that multiplies the albedo, **Roughness**, and **Tile Size** (how many metres one repeat of the texture covers).
 
+## Blade grass
+
+Tick **Blade Grass** in the Inspector to grow grass blades wherever the first ground layer is painted. Paint another layer to clear a path. It is an early version: blades of one kind, without wind, reaching 25 m from the camera, and they cast no shadows yet.
+
 ## Saving, physics and export
 
 The sculpted terrain is saved in its `.lterrain` file when you save the scene. In Play and in exported games it is a static collider. Exporting includes the terrain and its textures.

@@ -1,0 +1,21 @@
+// Shared by GrassGenerate.glsl (writes the blades) and Grass.glsl (draws them). Matches GrassRenderer.cpp.
+#ifndef LUX_GRASS_COMMON_GLSLH
+#define LUX_GRASS_COMMON_GLSLH
+
+struct GrassBlade
+{
+	vec4 PositionHash;    // xyz world root, w per-blade hash 0..1
+	vec4 FacingWindType;  // xy facing in the world's XZ, z wind strength, w grass type
+	vec4 ClumpHeight;     // xy clump facing, z clump colour, w height
+	vec4 Shape;           // x width, y tilt, z bend, w side curve
+};
+
+layout(std140, set = 1, binding = 240) uniform GrassParams
+{
+	mat4 Model;          // terrain local to world
+	vec4 Terrain;        // x size, y sample spacing, z samples per side, w unused
+	vec4 CameraRange;    // xyz camera position, w grass distance
+	vec4 BladeShape;     // x height, y width, z tile size, w blades per tile side
+} u_Grass;
+
+#endif

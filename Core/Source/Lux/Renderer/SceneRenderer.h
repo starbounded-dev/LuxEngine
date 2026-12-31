@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "Lux/Renderer/GrassRenderer.h"
 #include "Lux/Renderer/SceneProbes.h"
 #include "Lux/Core/Base.h"
 #include "Lux/Renderer/Camera.h"
@@ -1610,6 +1611,9 @@ namespace Lux {
 		void SkyboxPass();
 		void SelectedGeometryPass();
 		void GBufferPass();
+		bool HasGrass() const;
+		void GrassGeneratePass();
+		void GrassPass();
 		void DeferredLightingPass();
 		void JoinAsyncClusters();
 		bool m_AsyncClustersPending = false;
@@ -2513,6 +2517,7 @@ namespace Lux {
 
 		// ── Geometry pass ─────────────────────────────────────────────────────
 		Ref<Framebuffer> m_GeometryPassFramebuffer;     // GBuffer attachments
+		Ref<GrassRenderer> m_Grass;
 		Ref<Framebuffer> m_SceneColorFramebuffer;       // HDR scene color shared by deferred/forward lighting
 		Ref<Pipeline>    m_GeometryPipeline;            // opaque GBuffer
 		Ref<Pipeline>    m_GeometryTwoSidedPipeline;    // opaque GBuffer without culling (MeshKey::TwoSided)

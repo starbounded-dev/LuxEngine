@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "Lux/Renderer/SceneGrass.h"
 #include "Lux/Renderer/SceneProbes.h"
 #include "Lux/Asset/Asset.h"
 #include "Lux/Core/Math/Sphere.h"
@@ -124,6 +125,8 @@ namespace Lux {
 		// their material rows until the next call replaces them.
 		void SetReflectionProbes(std::vector<SceneReflectionProbe> probes) { m_ReflectionProbes = std::move(probes); }
 		void SetDecals(std::vector<SceneDecal> decals);
+		void SetGrassFields(std::vector<SceneGrassField> fields) { m_GrassFields = std::move(fields); }
+		const std::vector<SceneGrassField>& GetGrassFields() const { return m_GrassFields; }
 		const std::vector<SceneReflectionProbe>& GetReflectionProbes() const { return m_ReflectionProbes; }
 		// In draw order.
 		const std::vector<SceneDecal>& GetDecals() const { return m_Decals; }
@@ -184,6 +187,7 @@ namespace Lux {
 		std::vector<RenderMaterialID> m_MaterialReleaseScratch;
 		std::vector<SceneReflectionProbe> m_ReflectionProbes;
 		std::vector<SceneDecal> m_Decals;
+		std::vector<SceneGrassField> m_GrassFields;
 
 		// This frame's and last frame's records, in sync order. Last frame's proxies were all synced,
 		// so EndSync kept them and the Proxy pointers are valid.

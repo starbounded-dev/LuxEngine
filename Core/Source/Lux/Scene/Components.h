@@ -274,6 +274,7 @@ namespace Lux {
 	struct TerrainComponent
 	{
 		AssetHandle Terrain = 0;
+		bool BladeGrass = false; // blades grow where the first ground layer is painted
 
 		TerrainComponent() = default;
 		TerrainComponent(const TerrainComponent&) = default;
