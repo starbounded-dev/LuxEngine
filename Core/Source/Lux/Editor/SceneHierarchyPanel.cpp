@@ -1563,9 +1563,12 @@ namespace Lux {
 				(lake.MinZ + lake.MaxZ - map.Size) * 0.5f);
 			WaterComponent& component = water.AddComponent<WaterComponent>();
 			component.Size = { lake.MaxX - lake.MinX + 16.0f, lake.MaxZ - lake.MinZ + 16.0f };
-			component.WaveHeight = 0.25f;
-			component.WaveLength = 12.0f;
-			component.Clarity = 6.0f;
+			// A still mountain lake: dark, with small waves.
+			component.Colour = { 0.012f, 0.045f, 0.038f };
+			component.WaveHeight = 0.06f;
+			component.WaveLength = 5.0f;
+			component.Clarity = 3.0f;
+			component.ShoreFoam = 0.03f;
 		}
 	}
 

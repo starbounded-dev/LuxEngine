@@ -426,6 +426,16 @@ namespace Lux {
 					const float forest = ForestDensity(map.Seed, x * GetSpacing() - half, z * GetSpacing() - half, height, up) * weights.x;
 					weights.x -= forest;
 					weights.z += forest;
+					// Mud along the lake shores.
+					const glm::vec2 at(x * GetSpacing(), z * GetSpacing());
+					for (const WorldLake& lake : map.Lakes)
+					{
+						if (at.x > lake.MinX - 30.0f && at.x < lake.MaxX + 30.0f && at.y > lake.MinZ - 30.0f && at.y < lake.MaxZ + 30.0f)
+						{
+							const float mud = 1.0f - glm::smoothstep(lake.Level + 0.7f, lake.Level + 2.5f, height);
+							weights = glm::mix(weights, glm::vec4(0.0f, 0.25f, 0.75f, 0.0f), mud);
+						}
+					}
 				}
 				m_Weights[Index(x, z)] = glm::packUnorm4x8(weights);
 			}

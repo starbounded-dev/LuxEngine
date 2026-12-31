@@ -222,9 +222,11 @@ namespace Wilds
 					continue;
 				m_Lakes[i].Translation = centre;
 				water.Size = size;
-				water.WaveHeight = 0.25f;
-				water.WaveLength = 12.0f;
-				water.Clarity = 6.0f;
+				// A still mountain lake: dark, with small waves.
+				water.Colour = new Vector3(0.012f, 0.045f, 0.038f);
+				water.WaveHeight = 0.06f;
+				water.WaveLength = 5.0f;
+				water.Clarity = 3.0f;
 			}
 		}
 

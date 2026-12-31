@@ -746,6 +746,12 @@ namespace Lux {
 			if (up > 0.85f && at.y < 1600.0f && Next(random) < 0.6f * ForestDensity(m_PlantSeed, at.x, at.z, at.y, up))
 				add(id, Branches, at, 6.2831853f * Next(random), 0.7f + 0.8f * Next(random), 0.0f);
 		});
+		// Reeds: tall tufts in stands just above the water line.
+		place({ 1.1f, 70.0f }, 10, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
+		{
+			if (up > 0.7f && IsUnderWater(at.x, at.z, at.y - 1.3f) && Next(random) < glm::smoothstep(0.45f, 0.7f, Patches(m_PlantSeed + 83u, at.x, at.z, 7.0f)))
+				add(id, Grass, at - glm::vec3(0.0f, 0.1f, 0.0f), 6.2831853f * Next(random), 1.6f + 1.4f * Next(random), 0.0f);
+		});
 		place({ 17.0f, 260.0f }, 2, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
 		{
 			if (Next(random) > 0.12f + (1.0f - up) * 0.9f)
