@@ -564,6 +564,16 @@ namespace Lux {
 	std::vector<AssetHandle> TreeMeshes::Get(const std::vector<TreeMeshDesc>& descs)
 	{
 		s_Calls++;
+		// Another project's asset manager took its meshes with it: forget them, or their bytes stay counted
+		// and a tree could be handed one that no longer exists.
+		std::erase_if(s_Meshes, [](const auto& entry)
+		{
+			if (AssetManager::IsAssetHandleValid(entry.second.Mesh))
+				return false;
+			s_Bytes -= entry.second.Bytes;
+			s_ToldBudget = false;
+			return true;
+		});
 		std::vector<AssetHandle> handles(descs.size(), 0);
 		std::vector<uint64_t> keys(descs.size()), kinds(descs.size());
 		std::vector<size_t> missing;
@@ -572,8 +582,8 @@ namespace Lux {
 		{
 			const TreeMeshDesc& desc = descs[i];
 			keys[i] = desc.Hash();
-			kinds[i] = (((uint64_t)desc.Look << 8 | (uint64_t)(desc.Age * 4.0f) << 1 | (desc.Parameters.Fallen ? 1u : 0u)) << 1 | (desc.Parameters.Leaves <= 0.0f ? 1u : 0u)) ^ (uint64_t)desc.BarkMaterial ^ ((uint64_t)desc.LeafMaterial << 1);
-			if (auto found = s_Meshes.find(keys[i]); found != s_Meshes.end() && AssetManager::IsAssetHandleValid(found->second.Mesh))
+			kinds[i] = (((uint64_t)desc.Look << 8 | (uint64_t)(glm::clamp(desc.Age, 0.0f, 1.0f) * 4.0f) << 1 | (desc.Parameters.Fallen ? 1u : 0u)) << 1 | (desc.Parameters.Leaves <= 0.0f ? 1u : 0u)) ^ (uint64_t)desc.BarkMaterial ^ ((uint64_t)desc.LeafMaterial << 1);
+			if (auto found = s_Meshes.find(keys[i]); found != s_Meshes.end())
 			{
 				found->second.LastUsed = s_Calls;
 				handles[i] = found->second.Mesh;
@@ -666,15 +676,5 @@ namespace Lux {
 		return handles;
 	}
 
-	void TreeMeshes::Clear()
-	{
-		s_Meshes.clear();
-		s_Bytes = 0;
-		s_ToldBudget = false;
-		s_Bark = {};
-		s_DeadBark = {};
-		s_Leaf = {};
-		s_LeafPicture = {};
-	}
 
 }

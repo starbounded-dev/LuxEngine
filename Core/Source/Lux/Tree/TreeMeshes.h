@@ -31,9 +31,6 @@ namespace Lux {
 		// its own shape while they fit in MemoryBudget; past it, a tree borrows a shape already grown of
 		// its kind, and the log says so once. Main thread.
 		std::vector<AssetHandle> Get(const std::vector<TreeMeshDesc>& descs);
-		// Forget every built mesh (the asset manager they belong to is going away).
-		void Clear();
-
 	}
 
 }
