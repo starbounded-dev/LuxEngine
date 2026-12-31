@@ -78,6 +78,8 @@ namespace Lux {
 					Vertices.push_back({ corners[i], normal, tangent, glm::cross(normal, tangent), uvs[i] });
 				Indices.push_back({ first, first + 1, first + 2 });
 				Indices.push_back({ first, first + 2, first + 3 });
+				Indices.push_back({ first, first + 2, first + 1 });
+				Indices.push_back({ first, first + 3, first + 2 });
 			}
 
 			// Cards of leaves facing every way inside an ellipsoid, lit as one soft mass.
@@ -302,7 +304,11 @@ namespace Lux {
 				MaterialSurfaceParameters surface = material->GetSurfaceParameters();
 				surface.AlphaMode = MaterialAlphaMode::Cutout;
 				surface.AlphaThreshold = 0.4f;
-				surface.TwoSided = true;
+				// Leaves let light through and barely shine. Each card has a face for each side instead of
+				// TwoSided, which would turn the soft normal downward on the far side and black it out.
+				surface.Specular = 0.15f;
+				surface.DiffuseTransmission = 0.35f;
+				surface.DiffuseTransmissionColor = { 0.6f, 0.8f, 0.35f };
 				material->SetSurfaceParameters(surface);
 				material->SetAlbedoMap(texture);
 			}
@@ -325,6 +331,8 @@ namespace Lux {
 					out.Vertices.push_back({ corners[i], up, tangent, glm::cross(up, tangent), uvs[i] });
 				out.Indices.push_back({ first, first + 1, first + 2 });
 				out.Indices.push_back({ first, first + 2, first + 3 });
+				out.Indices.push_back({ first, first + 2, first + 1 });
+				out.Indices.push_back({ first, first + 3, first + 2 });
 			}
 			return out;
 		}
@@ -591,6 +599,8 @@ namespace Lux {
 						vertices.push_back({ corners[i], glm::normalize(up_ + side * (i == 1 || i == 2 ? 0.6f : -0.6f)), side, up_, uvs[i] });
 					indices.push_back({ first, first + 1, first + 2 });
 					indices.push_back({ first, first + 2, first + 3 });
+					indices.push_back({ first, first + 2, first + 1 });
+					indices.push_back({ first, first + 3, first + 2 });
 				}
 			}
 		}
