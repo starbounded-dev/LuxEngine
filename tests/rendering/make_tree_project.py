@@ -27,9 +27,9 @@ def tree(scene, species, seed, x, z, scale=1.0, age=0.5, condition=0):
 """)
 
 
-def write_scene(scenes, name, camera, pitch, place, sun=125):
+def write_scene(scenes, name, camera, pitch, place, sun=125, elevation=34):
     scene = Scene(name)
-    scene.sun(34, sun)
+    scene.sun(elevation, sun)
     scene.sky()
     scene.add("Terrain", body="""    TerrainComponent:
       Terrain: Terrain/Field.lterrain
@@ -120,6 +120,15 @@ def main():
     write_scene(scenes, "Tree_Forest", (0, 22, 128), -0.14, forest)
     write_scene(scenes, "Tree_Ages", (0, 8, 34), -0.05, ages, sun=-30)
     write_scene(scenes, "Tree_Mixed", (0, 16, 34), -0.2, mixed)
+    # One species a scene, near and at middle distance, at noon and with a low evening sun; and all of them far off.
+    for light, (elevation, yaw) in {"noon": (60, -30), "gold": (9, -55)}.items():
+        for i, height_m in enumerate([14, 24, 13, 9.4, 13]):
+            for place, distance in (("near", 0.6), ("mid", 2.2)):
+                away = max(height_m * distance, 7.0)
+                eye = 2.0 if place == "near" else height_m * 0.45
+                pitch = math.atan2(height_m * 0.55 - eye, away)
+                write_scene(scenes, f"Look_{SPECIES[i]}_{place}_{light}", (0, eye, away), pitch, one(i), sun=yaw, elevation=elevation)
+        write_scene(scenes, f"Look_All_far_{light}", (0, 14, 115), -0.07, species_row, sun=yaw, elevation=elevation)
     print(f"Wrote {output / 'LuxTree.luxproj'}")
 
 

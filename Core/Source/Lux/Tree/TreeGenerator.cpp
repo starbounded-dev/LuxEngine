@@ -431,11 +431,11 @@ namespace Lux {
 		{
 			TreeParameters p;
 			p.Shape = 7; p.BaseSize = 0.4f; p.Scale = 13; p.ScaleV = 3; p.Levels = 3; p.Ratio = 0.015f; p.RatioPower = 1.2f;
-			p.Lobes = 5; p.LobeDepth = 0.07f; p.Flare = 0.6f; p.Leaves = 10; p.LeafStart = 0.3f; p.LeafScale = 0.32f; p.LeafScaleX = 0.9f; p.LeafAtlas = 2;
+			p.Lobes = 5; p.LobeDepth = 0.07f; p.Flare = 0.6f; p.Leaves = 7; p.LeafStart = 0.35f; p.LeafScale = 0.32f; p.LeafScaleX = 0.9f; p.LeafAtlas = 2;
 			p.AttractionUp = 0.5f;
 			//           down  V    rot  V  n   len  V   tap split ang  V  res curve back V
 			p.Level = { { { 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 3, 0, 0, 20 },
-				{ 60, -50, 140, 0, 50, 0.33f, 0.07f, 1, 0, 0, 0, 5, -40, 0, 50 },
+				{ 60, -50, 140, 0, 50, 0.29f, 0.09f, 1, 0, 0, 0, 5, -40, 0, 50 },
 				{ 45, 10, 140, 0, 30, 0.6f, 0, 1, 0, 0, 0, 3, -40, 0, 75 },
 				{ 45, 10, 77, 0, 10, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 } } };
 			return p;
@@ -488,11 +488,11 @@ namespace Lux {
 			TreeParameters p;
 			// One straight trunk, many short level branches drooping low and lifting high, twigs in a flat plane.
 			p.Shape = 0; p.BaseSize = 0.12f; p.Scale = 14; p.ScaleV = 4; p.Levels = 3; p.Ratio = 0.018f; p.RatioPower = 1.1f;
-			p.Flare = 0.6f; p.Leaves = 24; p.LeafScale = 0.42f; p.LeafScaleX = 0.85f; p.LeafBend = 0.0f; p.LeafAtlas = 2;
+			p.Flare = 0.6f; p.Leaves = 24; p.LeafScale = 0.42f; p.LeafScaleX = 0.6f; p.LeafBend = 0.0f; p.LeafAtlas = 2;
 			p.FlatSprays = 1;
 			p.AttractionUp = 0.3f;
 			p.Level = { { { 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 8, 0, 0, 8 },
-				{ 82, -38, 140, 8, 90, 0.28f, 0.04f, 1, 0, 0, 0, 6, -18, 30, 20 },
+				{ 82, -38, 140, 8, 64, 0.28f, 0.04f, 1, 0, 0, 0, 6, -18, 30, 20 },
 				{ 55, 8, -110, 10, 12, 0.35f, 0.08f, 1, 0, 0, 0, 3, 10, 0, 25 },
 				{ 45, 10, -130, 15, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 } } };
 			return p;
