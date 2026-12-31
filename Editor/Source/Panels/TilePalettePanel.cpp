@@ -40,6 +40,7 @@ namespace Lux
 		{
 			EndStroke();
 			m_Target = next;
+			m_Tile = 0; // the palette, which clamps it, may not be on screen; 0 is in every tile set
 			m_Layer = 0;
 			// The click that selected the tilemap must not paint on it: a stroke needs a fresh press.
 			m_WasDown = true;
@@ -63,7 +64,6 @@ namespace Lux
 
 	void TilePalettePanel::OnImGuiRender(bool& isOpen)
 	{
-		m_PanelOpen = isOpen;
 		if (!isOpen)
 		{
 			EndStroke();
@@ -73,7 +73,6 @@ namespace Lux
 		ImGuiEx::SetNextPanelSize(280.0f, 460.0f);
 		if (!ImGui::Begin("Tile Palette", &isOpen))
 		{
-			m_PanelOpen = false;
 			ImGui::End();
 			return;
 		}
@@ -98,7 +97,8 @@ namespace Lux
 		m_Tile = std::clamp(m_Tile, 0, std::max(frameCount - 1, 0));
 		m_Layer = std::clamp(m_Layer, 0, std::max(static_cast<int32_t>(tilemap->Layers.size()) - 1, 0));
 
-		ImGui::Checkbox("Paint in Scene View##tile_paint", &m_PaintInScene);
+		if (!m_ToolActive)
+			ImGui::TextDisabled("Pick the Tiles tool in the Scene View to paint.");
 
 		static const char* toolNames[] = { "Paint", "Erase", "Rectangle", "Fill", "Pick" };
 		for (int32_t i = 0; i < 5; i++)

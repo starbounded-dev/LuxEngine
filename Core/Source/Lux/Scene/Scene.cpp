@@ -1540,7 +1540,15 @@ namespace Lux {
 				const std::span<const Particles::Collider> all = *m_ParticleColliders;
 				colliders = component.Settings.Mode == Particles::RenderMode::Sprite2D ? all.subspan(m_ParticleColliders3D) : all.first(m_ParticleColliders3D);
 			}
-			Particles::Step(*state, component.Settings, GetWorldSpaceTransformMatrix(entity), static_cast<float>(ts), gpu, colliders);
+			glm::mat4 transform = GetWorldSpaceTransformMatrix(entity);
+			if (component.FollowCamera)
+			{
+				if (m_EditorViewPosition && !m_IsRunning)
+					transform[3] += glm::vec4(*m_EditorViewPosition, 0.0f);
+				else if (const Entity camera = GetPrimaryCameraEntity())
+					transform[3] += glm::vec4(glm::vec3(GetWorldSpaceTransformMatrix(camera)[3]), 0.0f);
+			}
+			Particles::Step(*state, component.Settings, transform, static_cast<float>(ts), gpu, colliders);
 		}
 
 		// A system that lost its component or its entity leaves nothing behind.
@@ -1716,6 +1724,7 @@ namespace Lux {
 	void Scene::OnUpdateEditor(Timestep ts, EditorCamera& camera)
 	{
 		AdvanceAnimators(m_Registry, ts, false, false);
+		m_EditorViewPosition = camera.GetPosition();
 		UpdateParticles(ts, true);
 		// Render 2D
 		RenderScene(camera);
@@ -5249,6 +5258,7 @@ namespace Lux {
 	void Scene::OnRenderEditor(Ref<SceneRenderer> renderer, const EditorCamera& camera, const std::function<bool(Entity)>& isSelected)
 	{
 		m_PlantViewPosition = camera.GetPosition();
+		m_EditorViewPosition = camera.GetPosition(); // Simulate: rain follows the editor camera
 		AdvanceAnimators(m_Registry, 0.0f, false, true, true);
 		Render3D(camera, renderer, isSelected);
 	}

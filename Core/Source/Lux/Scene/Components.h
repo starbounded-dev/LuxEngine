@@ -674,6 +674,7 @@ namespace Lux {
 		uint32_t Seed = 1;           // the same seed gives the same particles
 		bool PlayOnAwake = true;     // false: nothing is released until a script plays it
 		bool PreviewInEditor = false; // steps the system in the editor, outside Play
+		bool FollowCamera = false;    // the position is an offset from the camera (rain, snow, dust)
 		uint32_t SortingLayer = 0;   // 2D: the project's sorting layer
 		int32_t OrderInLayer = 0;
 

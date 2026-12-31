@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace Lux::Watchdog {
 
@@ -20,8 +21,16 @@ namespace Lux::Watchdog {
 	constexpr uint32_t HangSeconds = 30;
 	// How long a crashing process waits for its dump before it terminates anyway.
 	constexpr uint32_t DumpWaitMilliseconds = 60000;
-	// Report folders kept; older ones are deleted when a new one is written.
+	// Report folders kept per app; older ones are deleted when a new one is written.
 	constexpr uint32_t ReportsKept = 10;
+
+	// A report folder is "<app>-YYYY-MM-DD_HH-MM-SS". All apps share the report directory, so pruning
+	// must only count its own.
+	template<typename C>
+	bool IsReportOf(std::basic_string_view<C> folder, std::basic_string_view<C> app)
+	{
+		return folder.size() == app.size() + 20 && folder.starts_with(app) && folder[app.size()] == C('-');
+	}
 
 	enum State : int32_t
 	{

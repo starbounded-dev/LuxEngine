@@ -52,6 +52,7 @@ namespace Lux
 	class RendererDebuggerPanel;
 	class ProfilerPanel;
 	class CloudDebugPanel;
+	class EnvironmentPanel;
 	class HelpPanel;
 	class AudioDebugPanel;
 	class ParticleEditorPanel;
@@ -111,6 +112,11 @@ namespace Lux
 		void UI_PanelRail(ImVec2 position, ImVec2 size);
 		void UI_SceneToolbar();
 		void UI_GameToolbar();
+		enum class EditorTool { Select, Move, Rotate, Scale, Sculpt, PaintTerrain, Grass, River, Mist, Tiles, Collider2D };
+		void SetTool(EditorTool tool);
+		void UI_ToolShelf();
+		void DrawToolOptions();
+		void ScaleBrush(float factor);
 		void UI_ViewportSettings();
 		void UI_ViewportOrientationGizmo();
 		void UI_StatusBar(float height);
@@ -133,6 +139,8 @@ namespace Lux
 		bool UpdateTerrainSculpting(float deltaTime);
 		void EndTerrainStroke();
 		void DrawTerrainBrush();
+		bool UpdateEnvironmentPainting();
+		void DrawEnvironmentBrush();
 		struct TerrainStroke
 		{
 			AssetHandle Terrain = 0;
@@ -141,12 +149,18 @@ namespace Lux
 			float FlattenHeight = 0.0f;
 		};
 		std::optional<TerrainStroke> m_TerrainStroke;
+		EditorTool m_ActiveTool = EditorTool::Select; // the one tool the Scene View's mouse belongs to
+		TerrainBrush m_TerrainBrush;
+		float m_ToolShelfWidth = 0.0f; // screen pixels the shelf covers, so other overlays make room
 		bool m_TerrainMouseWasDown = false;
 		bool m_TerrainBrushVisible = false;
 		glm::vec3 m_TerrainBrushCenter{ 0.0f };
 		float m_TerrainBrushRadius = 0.0f;
 		glm::mat4 m_TerrainBrushWorld{ 1.0f };
 		AssetHandle m_TerrainBrushTerrain = 0;
+		Ref<EnvironmentPanel> m_EnvironmentPanel;
+		bool m_PaintMouseWasDown = false, m_PaintStroking = false;
+		std::optional<glm::vec3> m_PaintPoint; // under the mouse while the environment brush is on
 		// View and (unreversed) projection of the camera the viewport is rendering through.
 		void GetViewportCameraMatrices(glm::mat4& outView, glm::mat4& outProjection);
 		bool RayIntersectsEntity(Entity entity, const glm::vec3& rayOrigin, const glm::vec3& rayDirection, float& outDistance) const;

@@ -22,6 +22,8 @@ Sound, Content Browser) are fixed.
 | **Ctrl+1–9** | Switch workspace in View → Workspaces menu order |
 | **Ctrl+Shift+1–9** | Store a camera bookmark while hovering Scene View |
 | **1–9** | Recall a camera bookmark while hovering Scene View |
-| **Q W E R** | Gizmo: none, move, rotate, scale |
+| **Q W E R** | Tool: select, move, rotate, scale |
+| **T Y G V M L C** | Tool: sculpt, paint terrain, grass and meshes, river, mist, tiles, 2D collider |
+| **[ ]** | Brush smaller, larger |
 
 The camera controls are in [Scene View and Camera](viewport). The command palette lists every command with its shortcut, so it is the quickest way to find one.

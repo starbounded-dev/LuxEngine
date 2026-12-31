@@ -20,10 +20,14 @@ These are the defaults of the rebindable actions in `Editor/Source/EditorShortcu
 | `Ctrl+Shift+Z` / `Ctrl+Y` | Redo (Edit mode) | same text-field guard |
 | `Ctrl+R` | Reload C# script assembly | also re-synchronises script storage |
 | `Ctrl+Shift+R` | Reload all shaders | `Renderer::ReloadShaders(true)` |
-| `Q` | Gizmo: none | ignored while a gizmo is being dragged (`ImGuizmo::IsUsing()`) |
-| `W` | Gizmo: translate | |
-| `E` | Gizmo: rotate | |
-| `R` | Gizmo: scale | (only when not reloading — `R` alone) |
+| `Q` | Tool: select | ignored while a gizmo is being dragged (`ImGuizmo::IsUsing()`) |
+| `W` | Tool: move | |
+| `E` | Tool: rotate | |
+| `R` | Tool: scale | (only when not reloading — `R` alone) |
+| `T` / `Y` | Tool: sculpt / paint terrain | |
+| `G` / `V` / `M` | Tool: grass and meshes / river / mist | |
+| `L` / `C` | Tool: tiles / 2D collider | |
+| `[` / `]` | Brush smaller / larger | |
 
 **Gizmo snapping:** hold `Ctrl` while dragging a gizmo to snap to `m_TranslationSnapValue` (0.5) /
 `m_RotationSnapValue` (45°) — gated by `m_UseGizmoSnap` (`EditorLayer.cpp:773`).

@@ -176,6 +176,10 @@ namespace Lux::ImGuiEx {
 		}
 	}
 
+	// Roomier rows with outlined fields, for inspector-style content. Always paired.
+	void PushInspectorStyle();
+	void PopInspectorStyle();
+
 	static bool PropertyGridHeader(const std::string& name, bool openByDefault = true)
 	{
 		ImGuiTreeNodeFlags treeNodeFlags = ImGuiTreeNodeFlags_Framed
@@ -188,6 +192,9 @@ namespace Lux::ImGuiEx {
 
 		bool open = false;
 		ImGuiEx::ScopedStyle headerBorder(ImGuiStyleVar_FrameBorderSize, 0.0f);
+		ImGuiEx::ScopedStyle headerHeight(ImGuiStyleVar_FramePadding,
+										  ImVec2(ImGui::GetStyle().FramePadding.x, std::floor(ImGui::GetFontSize() * 0.38f)));
+		ImGuiEx::ScopedColour band(ImGuiCol_Header, Colors::Theme::button);
 
 		//UI::PushID();
 		ImGui::PushID(name.c_str());

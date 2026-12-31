@@ -628,6 +628,7 @@ namespace Lux {
 		float m_UINavHeld[8] = { -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, -1.0f };
 
 		PostProcessSettings m_PostProcessSettings;
+		std::optional<glm::vec3> m_EditorViewPosition; // set while the editor camera is the view
 		ScenePathTracingSettings m_PathTracingSettings;
 		SceneRayTracedGISettings m_RayTracedGISettings;
 		SceneRayTracingSettings m_RayTracingSettings;

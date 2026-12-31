@@ -346,7 +346,7 @@ namespace Lux {
 		}
 
 		const auto& errors = MaterialGraphRegistry::GetErrors(material->Handle);
-		if (!errors.empty() && ImGui::CollapsingHeader("Compile errors", ImGuiTreeNodeFlags_DefaultOpen))
+		if (!errors.empty() && ImGuiEx::BoundedCollapsingHeader("Compile errors", ImGuiTreeNodeFlags_DefaultOpen))
 		{
 			if (ImGui::BeginChild("graph_errors",
 								  {0.0f, std::max(ImGui::GetFrameHeight(),

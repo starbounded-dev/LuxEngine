@@ -1046,6 +1046,8 @@ namespace Lux {
 					out << Yaml::Key << "PlayOnAwake" << Yaml::Value << false;
 				if (particles.PreviewInEditor)
 					out << Yaml::Key << "PreviewInEditor" << Yaml::Value << true;
+				if (particles.FollowCamera)
+					out << Yaml::Key << "FollowCamera" << Yaml::Value << true;
 				if (particles.SortingLayer != 0)
 					out << Yaml::Key << "SortingLayer" << Yaml::Value << particles.SortingLayer;
 				if (particles.OrderInLayer != 0)
@@ -2131,6 +2133,7 @@ namespace Lux {
 					component.Seed = particlesNode["Seed"].as<uint32_t>(1);
 					component.PlayOnAwake = particlesNode["PlayOnAwake"].as<bool>(true);
 					component.PreviewInEditor = particlesNode["PreviewInEditor"].as<bool>(false);
+					component.FollowCamera = particlesNode["FollowCamera"].as<bool>(false);
 					component.SortingLayer = particlesNode["SortingLayer"].as<uint32_t>(0);
 					component.OrderInLayer = particlesNode["OrderInLayer"].as<int32_t>(0);
 					ReadParticleSettings(particlesNode, component.Settings);

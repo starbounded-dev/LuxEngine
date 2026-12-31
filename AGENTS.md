@@ -107,6 +107,20 @@ The full, tiered rule list these expand into is `.claude/skills/send-pr/SKILL.md
 
 ---
 
+## Code Review Rules
+
+- Flag a `(set, binding)` that reuses a slot held by a differently named buffer in any shader, a
+  pipeline or descriptor layout created per frame, and a GPU resource freed without
+  `Renderer::SubmitResourceFree`.
+- Flag NRI/Vulkan calls outside `Renderer::Submit`, ImGui off the main thread, and ECS or
+  asset-registry mutation off the main thread. Code must be right with and without a render thread.
+- Flag an engine change that leaves a `.claude/docs/` statement or a skill out of date without updating
+  it in the same PR.
+- Flag saved data that stops loading (a renamed key, a missing default) and any new install a game
+  maker would need. The full list is `.claude/skills/send-pr/SKILL.md § The rule list`.
+
+---
+
 ## Skill Maintenance
 
 The complete skill bodies live under `.claude/skills/`. The Codex adapters under `.agents/skills/`

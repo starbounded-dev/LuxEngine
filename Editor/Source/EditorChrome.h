@@ -16,6 +16,8 @@ namespace Lux::EditorChrome
 	// Unscaled heights; multiply by the style's _MainScale.
 	inline constexpr float StatusBarHeight = 22.0f;
 	inline constexpr float ToolButtonSize = 26.0f;
+	inline constexpr float ShelfButtonSize = 36.0f;
+	inline constexpr float ShelfRounding = 8.0f; // the shelf, its settings and the axis widget
 	inline constexpr float ToolbarHeight = 34.0f;
 	inline constexpr float RailWidth = 42.0f;
 
@@ -28,10 +30,18 @@ namespace Lux::EditorChrome
 		Scale,
 		Snap,
 		Settings,
-		Maximize
+		Maximize,
+		Sculpt,
+		Paint,
+		Grass,
+		River,
+		Mist,
+		Tiles,
+		Collider,
+		Weather
 	};
-	// A square ToolButtonSize button, filled with the accent while active.
-	bool IconButton(const char* id, Icon icon, bool active, const char* tooltip);
+	// A square button, filled with the accent while active.
+	bool IconButton(const char* id, Icon icon, bool active, const char* tooltip, float size = ToolButtonSize);
 	// A ToolButtonSize tall button with a short word on it.
 	bool TextButton(const char* label, bool active, const char* tooltip);
 	// A TextButton with a caret, for a button that opens a menu, and the width it takes.
@@ -52,11 +62,18 @@ namespace Lux::EditorChrome
 	// Items of `top` that would run into `bottom` are left out.
 	int Rail(ImVec2 position, ImVec2 size, std::span<const RailItem> top, std::span<const RailItem> bottom);
 
-	// Width of the tools, without window padding.
-	float ToolStripWidth();
-	// Select, move, rotate, scale and snapping, on one row of the current window. gizmoType is an
-	// ImGuizmo::OPERATION, or -1 to select. Returns true when snapping was toggled.
-	bool ToolStrip(int& gizmoType, bool& snap, const std::string& snapHelp);
+	struct ShelfItem
+	{
+		const char* ID = "";
+		Icon Shape = Icon::Select;
+		std::string Tooltip;
+		bool Active = false;
+		bool Enabled = true;
+		bool Divider = false; // a gap above the item
+	};
+	// The editing tools, one column of square buttons in the current window, wrapping into more columns
+	// past maxHeight so none is left out. Returns the clicked item or -1.
+	int ToolShelf(std::span<const ShelfItem> items, float maxHeight);
 
 	struct Status
 	{

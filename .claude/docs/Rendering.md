@@ -554,7 +554,7 @@ array (NRI has no storage cube view, as D3D12 has none), and Vulkan requires the
 match the view type. The face is the array layer, so `imageStore(img, ivec3(x, y, face), ...)` is
 unchanged; `imageSize` returns an `ivec3`, so take `.xy`. Sampled cubes stay `textureCube`.
 A compute pass that writes a cube face maps each invocation to its texel **centre**,
-`(gl_GlobalInvocationID.xy + 0.5) / size` (`GetCubeMapTexCoord`, `PreethamSky.glsl`). The corner
+`(gl_GlobalInvocationID.xy + 0.5) / size` (`GetCubeMapTexCoord`, `EnvironmentMapping.glslh`). The corner
 is half a texel off, which on the small mips rough surfaces read aims a 1x1 face at a cube corner.
 
 **Lookup tables are read at an explicit mip 0 and created without mips.** The BRDF LUT is indexed
@@ -972,8 +972,8 @@ crash or corruption on some driver even if it renders correctly on yours.
   `ResourceAccessFlags::IndirectCommandRead` (`ResourceState::IndirectArgument`), not a shader-read
   state; the barrier is an `RT_TransitionBufferState` on the command buffer's tracker.
 - GPU-written storage (including mesh-culling visible indices, indirect arguments and
-  `ObjectIndexes`, which the early mesh cull writes) must use `GPUOnly = true`. CPU-visible buffers have no tracked state (the tracker's `DescribeBuffer` gives
-  them no resting state), so no barrier can protect them; CPU initialization
+  `ObjectIndexes`, which the early mesh cull writes) must use `GPUOnly = true`. CPU-visible buffers have no tracked state (their `TrackedBuffer` is marked
+  `Untracked`, with no resting state), so no barrier can protect them; CPU initialization
   of GPU storage goes through `UploadContext::WriteBuffer` in the upload batch, or
   `RenderCommandBuffer::RT_WriteBuffer` in a command buffer.
 - **Main-view cull groups (GPU LOD).** With GPU-driven rendering on and the mesh-shader prepass not
@@ -1025,7 +1025,7 @@ crash or corruption on some driver even if it renders correctly on yours.
 - **Skinned meshes are skinned once, then drawn like static ones.** An entity with a `SkeletonComponent`
   on a mesh that carries skin data (`MeshSource::HasSkin`) becomes a skinned proxy (`StaticMeshRenderProxy::
   IsSkinned`, its palette in `SkinPalette`, hashed in `SkinPaletteHash`). When its rigged submeshes are
-  submitted (`SubmitStaticMeshInternal`), `GetSkinnedVertexBase` registers the proxy once per frame, and a
+  submitted (`SubmitStaticMeshInternal`), `GetSkinnedMeshIndex` registers the proxy once per frame, and a
   "Skinning" graph pass (declared first, so before every pass that draws) runs `Skinning.glsl`, one
   dispatch per proxy, over the mesh's `GetSkinSourceBuffer` / `GetSkinInfluenceBuffer` (storage copies
   built with the render geometry, 60 bytes per vertex) and the frame's palettes (`m_SBSSkinPalette`),
@@ -1765,27 +1765,40 @@ GPU runs. With every ray-traced option off the frame is bit-identical to before 
 ### Baked lightmaps (opt-in, editor bake)
 
 `SceneRenderer::StartLightmapBake` (UI: Scene Renderer > Path Tracing > Bake Lightmaps; golden option `BakeLightmaps=N`) bakes
-*indirect* diffuse for every drawn static submesh into one atlas, `Lightmaps/LightmapBake.cpp`:
+*indirect* diffuse for every drawn static submesh into one atlas, `Lightmaps/LightmapBake.cpp`.
+The panel's **Bake Quality** picks samples and texel density (Preview 64 / 8 per metre, Medium 128 / 16,
+High 512 / 24, Very High 1024 / 32):
 
 - Each (entity, submesh) gets a rectangle sized from its world area (16 texels/m by default); the CPU rasterises the mesh's
   UV1 (UV0 when the mesh has no second UV set, because the attribute stream defaults UV1 to UV0) to find a world position and
-  normal per texel. Overlapping UVs are reported during the bake. The editor's source mesh importer can
+  normal per texel. A submesh whose UVs overlap heavily is reported and left out of the bake, so it keeps live lighting. The editor's source mesh importer can
   apply a deterministic xatlas unwrap before generating render geometry. **Generate Lightmap UVs**
   stores the choice in the asset registry. Chart copies preserve the source attributes and bone weights,
   and export carries the generated UV1 stream. Golden captures opt in before opening the project with `AutoUnwrap=1`.
 - `PathTraceBake.glsl` adds one cosine-weighted path per texel per frame (shared kernel `Include/GLSL/PathTraceCommon.glslh`),
-  storing the mean incident radiance in a tracked GPU buffer. The dispatch spans both atlas axes to fit the Vulkan workgroup
+  storing the mean incident radiance in a tracked GPU buffer, and marks texels buried inside geometry
+  (rays hitting back faces) so they can be filled from their neighbours. The dispatch spans both atlas axes to fit the Vulkan workgroup
   limit at large atlas sizes. After the final sample, a graphics-queue copy publishes its completion value and a transfer-to-host
   barrier makes the data visible to the CPU. The editor polls completion before denoising and dilating the gutters. It saves
   `<project assets>/Lightmaps/<scene name>.lxlm` (`LightmapData`). Editor export copies
   those sidecars into the exported assets, where the runtime resolves them by scene name.
-- Use: `GBuffer_Static.glsl` adds `albedo * (1 - metalness) * lightmap` to the emissive target. Inputs are two storage
+- Use: `GBuffer_Static.glsl` adds `albedo * (1 - metalness) * lightmap` to the emissive target. The atlas is sampled
+  bicubically inside the instance's rectangle, and its fourth channel holds a mean light direction so normal maps
+  still shade (`LightmapData::EncodeDirection`). A lightmapped surface takes no image-based ambient diffuse and no
+  probe GI: the flag travels in the top bit of the object ID, which picking masks. Inputs are two storage
   buffers bound to the G-buffer pass at set 2, bindings 71 (`LightmapRects`: `[0]` atlas size, `[1 + GPU-scene instance ID]`
   rect) and 72 (`LightmapAtlas`: RGBA16F as `uvec2`). The renderer loads the sidecar on startup and scene attachment.
   The shared upload batch stages the atlas before the first use, and the previous allocation retires with its GPU frames.
   The G-buffer command buffer stages changed rectangles and zeroes unused slots. The shader bounds-checks both buffers.
 - `tests/rendering/run_path_trace_check.py` bakes the Cornell box and asserts that the lightmapped raster frame is closer to
   the path tracer than the unlit one (MAE 0.136 -> 0.113).
+
+### Fast Path Tracing (opt-in)
+
+`SceneRendererOptions::PathTracerFast` traces one pixel in each 4x4 block per frame and reconstructs the
+rest from geometry and earlier frames, then filters the noise in `PathTraceResolve.glsl`.
+`PathTracerFasterFilter` (off by default, saved with the scene) has the first filter pass read 12 pixels
+instead of 24. Baked lighting is reused only where the live lighting agrees; full path tracing never uses it.
 
 ### Realtime GI probe volume (opt-in, RT-only)
 
@@ -1835,7 +1848,7 @@ Each item has its own `SceneRendererOptions` switch and its own check in `tests/
 - **Reservoirs, history and path states live in GPU-only images / storage buffers**, ping-ponged by frame parity (two `ComputePass` instances per kernel); never host-visible buffers.
 - **Next-event estimation through glass does not double count.** A shadow ray from inside a path stops at refractive glass (IOR > 1.001) when the light is one a BSDF-sampled path also collects on a hit (mesh emitters, and analytic area lights with MIS) and that path has enough bounces left to cross the same surfaces and reach it (`g_NEERefractiveBudget`, set by `TraceBounces` around `DirectLight` / `MediumDirectLight` and by ReSTIR DI). Delta lights, a last bounce, and passes outside a path keep the straight tinted transmission, because no other path carries that light.
 - **`TracePath` is `TraceBounces` over a `PathState`**, so a path can be suspended and resumed (the wavefront experiment). Per-path random state travels with the path: a resumed path equals an uninterrupted one.
-- **Acceleration-structure tuning** (`RayTracingScene::Tuning`, set per pass from the options): skinned instances key their BLAS by entity and track the pose hash apart. A new pose updates the BLAS in place with `ALLOW_UPDATE`. Static BLASes use `ALLOW_COMPACTION`. The renderer reads their compacted sizes after `k_CompactionDelay` updates, copies and swaps the BLASes, then rebuilds the TLAS. The TLAS is `ALLOW_UPDATE` and can refit for transform or cutout flag changes and updated BLAS bounds. Material edits that keep the instance descriptor unchanged update only the shader instance buffer.
+- **Acceleration-structure tuning** (`RayTracingScene::Tuning`, set per pass from the options): skinned instances key their BLAS by entity and track the pose hash apart. A new pose updates the BLAS in place with `ALLOW_UPDATE`. Static BLASes use `ALLOW_COMPACTION`. The renderer reads their compacted sizes once `FramesInFlight` updates have passed, copies and swaps the BLASes, then rebuilds the TLAS. The TLAS is `ALLOW_UPDATE` and can refit for transform or cutout flag changes and updated BLAS bounds. Material edits that keep the instance descriptor unchanged update only the shader instance buffer.
 
 ### Ray-traced GI (opt-in, RT-only)
 

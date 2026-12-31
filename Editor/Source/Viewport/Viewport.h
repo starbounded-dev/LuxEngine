@@ -260,6 +260,9 @@ namespace Lux
 			}
 			return visible;
 		}
+		// The mouse in the space the bounds are in (the desktop, with multi-viewports). Input::GetMouseX is relative
+		// to the main window, so it misses by the window's position unless that window sits at the desktop origin.
+		static glm::vec2 MousePosition() { const ImVec2 mouse = ImGui::GetMousePos(); return { mouse.x, mouse.y }; }
 		// Screen-space rect of the rendered image inside the panel. Equal to the panel rect unless
 		// the render aspect differs, in which case the image is centred and letterboxed. Anything
 		// mapping screen position to scene position - mouse picking, ImGuizmo - must use this, or

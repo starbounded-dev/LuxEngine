@@ -231,14 +231,15 @@ namespace {
 		}
 
 	private:
-		// Keep the newest ReportsKept folders; names sort by time.
+		// Keep this app's newest ReportsKept folders; names sort by time.
 		void Prune(const fs::path& root)
 		{
 			std::vector<fs::path> folders;
 			std::error_code error;
 			for (const auto& entry : fs::directory_iterator(root, error))
 			{
-				if (entry.is_directory(error))
+				const std::wstring name = entry.path().filename().wstring();
+				if (entry.is_directory(error) && Watchdog::IsReportOf<wchar_t>(name, m_Watched.AppName))
 					folders.push_back(entry.path());
 			}
 			std::sort(folders.begin(), folders.end());

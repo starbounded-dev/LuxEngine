@@ -4,7 +4,7 @@ A landscape you sculpt and paint in the Scene View. Create one from **Terrain** 
 
 ## Sculpt and paint
 
-Select the terrain, turn on **Brush** in the Inspector and drag with the left mouse button. While the brush is on, clicking does not select other objects.
+Pick **Sculpt Terrain** (T) or **Paint Terrain** (Y) on the Scene View's tool shelf, or press **Sculpt** / **Paint** in the terrain's Properties, then drag with the left mouse button. The mode, radius and strength sit beside the shelf; `[` `]` size the brush. A scene with one terrain selects it for you. While a terrain is selected with a brush, clicking does not select other objects.
 
 | Mode | Does |
 |---|---|

@@ -233,7 +233,7 @@ namespace Lux
 				}
 				size_t shortcut = 0;
 				for (const char* id : {"default.layout", "default.shading", "default.audio",
-									   "default.scripting", "default.debugging"})
+									   "default.scripting", "default.debugging", "default.focus", "default.assets"})
 				{
 					Require(manager.RequestShortcut(++shortcut), "A default workspace shortcut was missing");
 					Frame(manager, panels);
@@ -242,7 +242,7 @@ namespace Lux
 					Frame(manager, panels);
 					Require(manager.m_Active == id, "Workspace shortcut order differed from the menu");
 				}
-				Require(!manager.RequestShortcut(6),
+				Require(!manager.RequestShortcut(8),
 						"An empty shortcut selected a nonexistent personal layout");
 				manager.RequestShortcut(1);
 				Frame(manager, panels);
@@ -369,19 +369,19 @@ namespace Lux
 				Require(document->DirtyDocument == 42 &&
 						panels.GetPanel<WorkspaceTestPanel>("Beam").Raw() == document.Raw(),
 						"Workspace shortcut discarded an unsaved document");
-				Require(manager.RequestShortcut(6),
+				Require(manager.RequestShortcut(8),
 						"Personal layout did not follow defaults in shortcut order");
 				Frame(manager, panels);
 				Frame(manager, panels);
 				Require(manager.m_Active == personal, "Personal layout shortcut selected the wrong record");
 				const size_t savedCount = manager.m_Layouts.size();
-				for (size_t slot = 7; slot <= 10; ++slot)
+				for (size_t slot = 9; slot <= 10; ++slot)
 				{
 					Layout extra = *manager.Find(personal);
 					extra.ID = "personal.shortcut." + std::to_string(slot);
 					manager.m_Layouts.push_back(std::move(extra));
 				}
-				for (size_t slot = 7; slot <= 9; ++slot)
+				for (size_t slot = 9; slot <= 9; ++slot)
 				{
 					Require(manager.RequestShortcut(slot), "A personal shortcut through Ctrl+9 was missing");
 					Require(manager.m_Request->ID == "personal.shortcut." + std::to_string(slot),
@@ -452,7 +452,7 @@ namespace Lux
 				Frame(manager, panels);
 				Require(manager.m_Active == "default.layout" && manager.Find(personal)->Deleted,
 						"Delete left no reachable workspace");
-				Require(!manager.RequestShortcut(6), "Deleted layouts still occupied a workspace shortcut");
+				Require(!manager.RequestShortcut(8), "Deleted layouts still occupied a workspace shortcut");
 				manager.m_Request = Request{Action::Restore, personal, {}};
 				Frame(manager, panels);
 				manager.BeginPlay();
@@ -467,8 +467,8 @@ namespace Lux
 				EditorWorkspaceManager manager(directory);
 				Require(manager.m_Loaded && !manager.m_ReadOnly && manager.m_Active == personal,
 						"Restart did not load the active personal layout");
-				Require(manager.Find("default.layout")->Ini.empty(),
-						"Temporary factory edits were persisted");
+				Require(!manager.Find("default.layout")->Ini.empty(),
+						"A preset forgot the changes made in it");
 				manager.Initialize(panels, true);
 				manager.SetEnabled(true);
 				Frame(manager, panels);
@@ -578,7 +578,7 @@ namespace Lux
 				manager.Initialize(panels, true);
 				manager.SetEnabled(true);
 				Frame(manager, panels);
-				Require(manager.m_MigrationComplete && manager.m_Layouts.size() == 7,
+				Require(manager.m_MigrationComplete && manager.m_Layouts.size() == 9,
 						"Legacy layouts were not imported completely");
 				manager.Shutdown();
 			}
@@ -587,7 +587,7 @@ namespace Lux
 				manager.Initialize(panels, true);
 				manager.SetEnabled(true);
 				Frame(manager, panels);
-				Require(manager.m_Layouts.size() == 7, "Restart duplicated migrated layouts");
+				Require(manager.m_Layouts.size() == 9, "Restart duplicated migrated layouts");
 				manager.Shutdown();
 			}
 			Require(WorkspaceStore::Read(legacy / "imgui.ini") == legacyIni,
@@ -603,7 +603,7 @@ namespace Lux
 				manager.Initialize(panels, true);
 				manager.SetEnabled(true);
 				Frame(manager, panels);
-				Require(!manager.m_MigrationComplete && manager.m_Layouts.size() == 6,
+				Require(!manager.m_MigrationComplete && manager.m_Layouts.size() == 8,
 						"A damaged legacy layout blocked valid imports or was marked complete");
 				manager.Shutdown();
 			}

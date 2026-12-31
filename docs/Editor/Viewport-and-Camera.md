@@ -146,15 +146,21 @@ cursor:
 
 ## Terrain brush
 
-With **Brush** on in a terrain's Inspector, `EditorLayer::UpdateTerrainSculpting` takes the Scene View's left
+With the Sculpt or Paint Terrain tool (`EditorLayer::SetTool`), `EditorLayer::UpdateTerrainSculpting` takes the Scene View's left
 button: it casts the pick ray against the heightfield, applies `Terrain::ApplyBrush` while held and pushes one
 undo step per drag. Selection and the gizmo step aside. Edit state only.
+
+## The tool shelf
+
+`EditorLayer::UI_ToolShelf` draws `EditorChrome::ToolShelf` over the image's left edge, with the chosen tool's
+settings beside it. `m_ActiveTool` is the only owner of the Scene View's mouse: `SetTool` drives the gizmo and every
+brush from it, so add a tool there and in the shelf table.
 
 ## The toolbar row
 
 `Viewport::SetToolbar` draws a row across the top of the window; the image and every bound start under it,
-and the row does not count as hovering the viewport. `UI_SceneToolbar` fills it: the tools
-(`EditorChrome::ToolStrip`) on the left, the transport in the middle, and on the right the view, shading,
+and the row does not count as hovering the viewport. `UI_SceneToolbar` fills it: gizmo snapping
+on the left, the transport in the middle, and on the right the view, shading,
 collider and render-mode menus, the settings (`UI_ViewportSettings`) and the button that hides the
 panels. What does not fit is left out, menus first. The Game View's row (`UI_GameToolbar`) has the transport alone.
 

@@ -42,7 +42,9 @@ namespace Lux
 									   {"shading", "Shading"},
 									   {"audio", "Audio"},
 									   {"scripting", "Scripting"},
-									   {"debugging", "Debugging"}})
+									   {"debugging", "Debugging"},
+									   {"focus", "Scene Focus"},
+									   {"assets", "Assets"}})
 			m_Layouts.push_back(
 				{"default." + std::string(id), name, "default." + std::string(id), {}, {}, {}, true});
 		try
@@ -111,7 +113,33 @@ namespace Lux
 				throw std::runtime_error("Invalid or duplicate workspace identity.");
 			if (Layout* factory = Find(id); factory && factory->Factory)
 			{
-				loaded.push_back(*factory);
+				// The changes made in a preset. Anything unreadable falls back to the default arrangement.
+				// shortcut: a visited preset is stored whole, so new defaults reach it only through Restore Default.
+				Layout changed = *factory;
+				try
+				{
+					changed.Ini = node["Ini"].as<std::string>("");
+					changed.Panels = node["Panels"].as<std::string>("");
+					if (changed.Ini.size() <= 1024 * 1024 && changed.Ini.find('\0') == std::string::npos &&
+						WorkspaceDocking::ValidateIni(changed.Ini) && !changed.Panels.empty() &&
+						Yaml::Load(changed.Panels)["Panels"].IsSequence())
+					{
+						for (const auto& ratio : node["Ratios"])
+						{
+							const float fraction = ratio["Ratio"].as<float>();
+							if (changed.Ratios.size() < 1024 && std::isfinite(fraction) && fraction > 0.0f && fraction < 1.0f)
+								changed.Ratios.push_back({ratio["Node"].as<uint32_t>(), ratio["First"].as<uint32_t>(),
+														  ratio["Second"].as<uint32_t>(), fraction});
+						}
+					}
+					else
+						changed = *factory;
+				}
+				catch (const std::exception&)
+				{
+					changed = *factory;
+				}
+				loaded.push_back(std::move(changed));
 				continue;
 			}
 			Layout layout;
@@ -471,6 +499,9 @@ namespace Lux
 					request.Type == Action::UndoReset)
 				{
 					Apply(*Find(target));
+					// Where F11 goes back to, however Scene Focus was entered.
+					if (target == "default.focus" && m_Active != target)
+						m_BeforeFocus = m_Active;
 					m_Active = target;
 				}
 				Save();
@@ -501,6 +532,24 @@ namespace Lux
 		// one does not stretch them.
 		const float font = ImGui::GetFontSize();
 		const auto share = [](float wanted, float whole, float most) { return whole > 0.0f ? std::min(wanted / whole, most) : most; };
+		// Scene Focus: the scene takes the window but for one column of what there is to change in it.
+		if (id == "default.focus")
+		{
+			const auto column = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, share(font * 22.0f, size.x, 0.28f), nullptr, &center);
+			ImGuiID top = column;
+			const auto settings = ImGui::DockBuilderSplitNode(top, ImGuiDir_Down, 0.65f, nullptr, &top);
+			for (const auto& [panelID, panel] : m_Panels->GetPanels(PanelCategory::View))
+			{
+				const std::string_view name = panel.Name;
+				const bool inColumn = name == "Properties" || name == "Environment" || name == "Content Browser";
+				ImGui::DockBuilderDockWindow(panel.GetWindowName(), name == "Scene Hierarchy" ? top : inColumn || name == "Clouds" ? settings : center);
+				m_Panels->SetOpen(panelID, inColumn || name == "Scene Hierarchy" || name == "Scene View");
+			}
+			ImGui::DockBuilderFinish(root);
+			ImGui::SetWindowFocus("Scene View");
+			m_Docking.Reset();
+			return;
+		}
 		// Both sides the same width.
 		const float side = font * 20.0f;
 		const float leftWidth = share(side, size.x, 0.2f);
@@ -513,6 +562,7 @@ namespace Lux
 		ImGuiID hierarchy = left;
 		const auto properties = ImGui::DockBuilderSplitNode(hierarchy, ImGuiDir_Down, 0.55f, nullptr, &hierarchy);
 		const char* dominant = id == "default.shading"	   ? "Node Canvas"
+							   : id == "default.assets"	   ? "Content Browser"
 							   : id == "default.audio"	   ? "Sound Editor"
 							   : id == "default.scripting" ? "Beam"
 														   : "Scene View";
@@ -524,7 +574,7 @@ namespace Lux
 						name == "Log" || name == dominant;
 			if (name == "Scene Hierarchy")
 				home = hierarchy;
-			if (name == "Properties")
+			if (name == "Properties" || name == "Environment" || name == "Clouds")
 				home = properties;
 			// Closed at first, so the Scene View reaches the window's edge until one of them opens.
 			if (name == "Scene Renderer" || name == "Light Settings" || name == "History" || name == "Tile Palette")
@@ -535,7 +585,7 @@ namespace Lux
 				home = center;
 			if (name == dominant || name == "Scene View" || name == "Game View")
 				home = center;
-			if (id == "default.shading" && name == "Scene View")
+			if ((id == "default.shading" || id == "default.assets") && name == "Scene View")
 			{
 				open = true;
 				home = right;
@@ -722,6 +772,14 @@ namespace Lux
 				out << Yaml::Key << "PreservedPanels" << Yaml::Value << layout.PreservedPanels;
 				out << Yaml::Key << "LegacyPath" << Yaml::Value << layout.LegacyPath;
 				out << Yaml::Key << "Deleted" << Yaml::Value << layout.Deleted;
+			}
+			else if (!layout.Ini.empty())
+			{
+				out << Yaml::Key << "Ini" << Yaml::Value << layout.Ini;
+				out << Yaml::Key << "Panels" << Yaml::Value << layout.Panels;
+			}
+			if (!layout.Factory || !layout.Ini.empty())
+			{
 				out << Yaml::Key << "Ratios" << Yaml::Value << Yaml::BeginSeq;
 				for (const auto& split : layout.Ratios)
 				{
@@ -785,6 +843,13 @@ namespace Lux
 	void EditorWorkspaceManager::DrawPopups()
 	{
 		DrawNamePopup();
+	}
+
+	void EditorWorkspaceManager::ToggleSceneFocus()
+	{
+		if (!m_Enabled)
+			return;
+		m_Request = Request{Action::Switch, IsSceneFocus() ? m_BeforeFocus : "default.focus", {}};
 	}
 
 	bool EditorWorkspaceManager::RequestShortcut(size_t slot)
@@ -896,7 +961,7 @@ namespace Lux
 		auto category = [](std::string_view name) -> std::string_view
 		{
 			if (name == "Scene View" || name == "Game View" || name == "Scene Hierarchy" ||
-				name == "Properties")
+				name == "Properties" || name == "Environment" || name == "Clouds")
 				return "Scene";
 			if (name == "Content Browser" || name == "Node Canvas" || name == "Node Canvas 2" || name == "Sound Editor" ||
 				name == "Sound Bank Editor" || name == "Audio Mixer" || name == "Asset Manager")

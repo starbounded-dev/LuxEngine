@@ -663,7 +663,14 @@ namespace Lux {
 		if (label.empty())
 			label = m_Project->GetConfig().AssetDirectory.string();
 
-		const bool opened = ImGui::TreeNodeEx(reinterpret_cast<const void*>(static_cast<uint64_t>(directory->Handle)), flags, "%s", label.c_str());
+		bool opened = false;
+		{
+			// The same row height as the Scene Hierarchy.
+			ImGuiEx::ScopedStyle roomy(ImGuiStyleVar_FramePadding,
+									   ImVec2(ImGui::GetStyle().FramePadding.x, std::floor(ImGui::GetFontSize() * 0.25f)));
+			opened = ImGui::TreeNodeEx(reinterpret_cast<const void*>(static_cast<uint64_t>(directory->Handle)),
+									   flags | ImGuiTreeNodeFlags_FramePadding, "%s", label.c_str());
+		}
 		if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
 			ChangeDirectory(directory);
 

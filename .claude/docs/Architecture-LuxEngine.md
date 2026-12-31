@@ -211,7 +211,8 @@ dies. `Application::Run` advances a heartbeat every iteration (it also re-instal
 still for `Watchdog::HangSeconds` (30) gets a quiet hang dump. A process that ends without
 `MarkCleanExit` gets a report: `CrashReports/<App>-<time>/` under the per-user folder with the dump,
 `report.txt` (exception code and module+offset, or the exit code; the engine log's last lines) and the
-session's logs, and one dialog offering to open it. Newest 10 kept. Fail-fast (`0xC0000409`) and stack
+session's logs, and one dialog offering to open it. The newest 10 per app are kept (the Linux watchdog still
+counts all apps together). Fail-fast (`0xC0000409`) and stack
 overflow exits leave a report without a dump. Skipped under a debugger and when `LUX_NO_WATCHDOG` is
 set (the golden runner sets it); `LUX_WATCHDOG_QUIET` suppresses the dialog. Aftermath still covers GPU
 crashes.
@@ -431,6 +432,9 @@ Structurally:
 - Volumetric fog (`PostProcessSettings::VolumetricFog`, off by default) replaces the height fog pass. `Scene` sends
   `FogVolumeComponent`s and the first terrain through `RenderScene`; `LightningComponent` flashes are added to the
   light environment. See Rendering.md and `docs/Editor/Fog.md`.
+- `Editor/EnvironmentTools` (namespace `EnvironmentTools`) is the one place that sets up sky, weather, water, grass
+  and brush strokes on a `Scene`; the Environment panel and the hierarchy's create menu call it, callers record undo.
+  A `ParticleSystemComponent` with `FollowCamera` is offset by the view: the primary camera while running, else the editor's.
 - Water (`WaterComponent`): `Scene::GatherWater` turns components into `WaterBodies` (`Renderer/Water/Water.h`), used
   by the renderer, by buoyancy in `Scene::StepPhysics` and by C# height queries. See `docs/Editor/Water.md`.
 - The renderer's fog settings supply the same homogeneous medium to raster direct lighting and
@@ -670,16 +674,21 @@ shared between renderers. The environment layers are a `CloudLayerComponent` on 
 `RemoveComponent<T>`. Templates live in `EntityTemplates.h`, included at the bottom of `Scene.h`.
 
 **Components** (`Components.h`): `IDComponent`, `TagComponent`, `TransformComponent`,
-`RelationshipComponent`; rendering (`MeshComponent`, `StaticMeshComponent`, `SubmeshComponent`,
-`MeshTagComponent`, `SpriteRendererComponent`, `CircleRendererComponent`, `TextComponent`,
-`CameraComponent`); lighting (`DirectionalLightComponent`, `PointLightComponent`,
-`SpotLightComponent`, `AreaLightComponent`, `SkyLightComponent`,
-`VolumetricCloudComponent`); physics 3D (`RigidBodyComponent`, `JointComponent`, `CharacterControllerComponent`,
+`RelationshipComponent`, `FolderComponent` (an organizational hierarchy node, kept out of the
+transform and render paths), `PrefabComponent`; rendering (`MeshComponent`, `StaticMeshComponent`,
+`SubmeshComponent`, `MeshTagComponent`, `SkeletonComponent`, `SpriteRendererComponent`,
+`CircleRendererComponent`, `SpriteAnimatorComponent`, `TilemapComponent`, `TerrainComponent`,
+`ParticleSystemComponent`, `TextComponent`, `CameraComponent`); lighting
+(`DirectionalLightComponent`, `PointLightComponent`, `SpotLightComponent`, `AreaLightComponent`,
+`SkyLightComponent`, `ReflectionProbeComponent`, `DecalComponent`); environment (`FogVolumeComponent`, `WaterComponent`, `LightningComponent`, `VolumetricCloudComponent`, `CloudLayerComponent`); game UI (`UICanvasComponent`,
+`UIElementComponent`, `UIImageComponent`, `UIWidgetComponent`, `UITextComponent`); physics 3D
+(`RigidBodyComponent`, `JointComponent`, `CharacterControllerComponent`,
 `Box`/`Sphere`/`Capsule`/`Mesh`/`CompoundColliderComponent`); physics 2D (`RigidBody2DComponent`,
-`BoxCollider2DComponent`, `CircleCollider2DComponent`); scripting (`ScriptComponent`,
-`NativeScriptComponent`); audio (`AudioSourceComponent`, `AudioListenerComponent`);
-`FolderComponent` (a purely organizational hierarchy grouping node — non-empty marker, kept out of
-the transform/render paths); and `PrefabComponent`.
+`Box`/`Circle`/`Polygon`/`Capsule`/`Edge` `Collider2DComponent`, `Joint2DComponent`); scripting
+(`ScriptComponent`, `NativeScriptComponent`); audio (`AudioSourceComponent`,
+`AudioListenerComponent`, `AudioZoneComponent`, `AudioPortalComponent`, `AudioSurfaceComponent`,
+`MusicDirectorComponent`). Sky and fog are not components: they live in the scene's
+`PostProcessSettings`.
 
 **Prefab instances:** an instantiated (or freshly created) prefab hierarchy carries a
 `PrefabComponent{PrefabID, EntityID}` on every entity, linking each to its source entity inside the
@@ -1367,16 +1376,16 @@ Split between engine-owned framework (`Core/Source/Lux/Editor/`) and the editor 
   the Sound Editor lets non-text undo/redo reach the shared history. Asset open requests queue window
   focus for the next `Begin`, including a request to re-open an already loaded document.
 - `EditorWorkspaceManager` (`Editor/Source/Workspace/`) is `EditorLayer`-owned (`Scope`), main-thread
-  only. View → Workspaces exposes protected Layout/Shading/Audio/Scripting/Debugging defaults
-  and autosaved personal layouts. There is no workspace strip. Ctrl+1–9 switches in menu order
+  only. View → Workspaces exposes the Layout/Shading/Audio/Scripting/Debugging/Scene Focus/Assets
+  presets (also the far-left rail, through `Activate`) and autosaved personal layouts. There is no workspace strip. Ctrl+1–9 switches in menu order
   (defaults, then non-deleted personal records); EditorLayer dispatches these before panel input,
   suppresses repeats and respects export/modal/camera capture. Camera bookmark storage uses
   Ctrl+Shift+1–9. Copy/rename/delete/reset/recovery stay in the menu; DrawPopups runs each frame
   in the dock host so naming dialogs survive menu closure. Layout rows use stable record IDs and
   bounded literal labels, with full names/shortcuts on hover; the active-name caption is bounded too.
   Panel search exposes empty-result feedback and Clear search without changing panel visibility.
-  Default edits are session-only;
-  Save as Personal Layout copies the arrangement. Stable IDs survive rename. Switches capture the outgoing layout, then
+  Preset edits persist in `Workspaces.yaml`
+  (Restore Default clears them); Save as Personal Layout copies the arrangement. Stable IDs survive rename. Switches capture the outgoing layout, then
   restore docking, managed window settings and panel visibility together through
   `ImGuiLayer::SetBeforeFrameCallback` before `NewFrame`, deferring active edits, drags and modal
   decisions. Panels/documents remain alive; workspace changes do not mutate scene or asset data.
@@ -1928,6 +1937,22 @@ connected-slot mask and invokes `Lux.Input.DispatchGamepadConnection`, raising t
 `Input.GamepadConnected` / `GamepadDisconnected`. `ScriptGlue::ResetInput` (alongside
 `AudioScriptBindings::Reset`) re-primes the mask so pads present at Play start raise nothing, and clears
 the managed handlers; `ShutdownInput` drops the type before assembly unload.
+
+**Smaller editor and asset services** (each file's header comment is the detail):
+
+| File | What it owns |
+|---|---|
+| `Editor/Source/SceneRecovery.h` | autosave: a recovery copy under the project's `Cache/Autosave`; the scene file is only written by an explicit save |
+| `Editor/Source/EditorShortcuts.h` | the one table of rebindable shortcuts that feeds key handling, menu labels and the command palette |
+| `Editor/Source/UpdateNotice.h` | whether a GitHub release is newer than this editor (standard library only, tested alone) |
+| `Editor/Source/Tools/TracyViewer.h` | finds, installs (pinned SHA-256) and opens the Tracy profiler window |
+| `Editor/Source/Tools/TextureLibrary.h` | optional CC0 texture download from Poly Haven and ambientCG into `Assets/Textures/Library/` |
+| `Core/Source/Lux/Asset/TextureImporter.h`, `TextureCompression.h` | import settings, CPU mip chains and BC7/BC5 encoding |
+| `Core/Source/Lux/Renderer/Lightmaps/LightmapUnwrap.h` | xatlas lightmap UVs for a submesh |
+| `Core/Source/Lux/Renderer/SceneProbes.h` | reflection probes and decals as the renderer takes them, built on the main thread (`Scene::SyncProbesAndDecals`) |
+| `Core/Source/Lux/Core/PlayerSettings.h` | what a player of an exported game chose in its options menu (C# `Lux.GameSettings`) |
+
+---
 
 ### 2.10 Audio
 

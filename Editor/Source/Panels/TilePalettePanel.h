@@ -16,7 +16,7 @@ namespace Lux
 
 	// Paints the selected entity's tilemap: pick a tile from its tile set here, then paint, erase, fill a rectangle
 	// or flood fill in the Scene View (or pick a tile up from the map). Each stroke is one undo step. The Scene
-	// View routes the mouse here while IsPainting(); selection and the gizmo step aside. Main thread only.
+	// View routes the mouse here while IsPainting() (the Tiles tool); selection and the gizmo step aside. Main thread only.
 	class TilePalettePanel : public EditorPanel
 	{
 	public:
@@ -30,8 +30,9 @@ namespace Lux
 		void SetTarget(Entity entity);
 		Entity GetTarget() const { return m_Target; }
 
-		// Whether the Scene View should paint: the panel is open, "Paint in Scene View" is on and there is a tilemap.
-		bool IsPainting() const { return m_PanelOpen && m_PaintInScene && m_Target; }
+		// Whether the Scene View should paint: the Tiles tool is chosen and there is a tilemap.
+		void SetPainting(bool painting) { m_ToolActive = painting; }
+		bool IsPainting() const { return m_ToolActive && m_Target; }
 
 		// The mouse over the Scene View. `cell` is the cell under it (valid when `onPlane`), `visible` the cells in view
 		// (the limit of a flood fill of empty space). `down` is the left button; the panel finds the press and release.
@@ -46,8 +47,7 @@ namespace Lux
 
 		Ref<Scene> m_Scene;
 		Entity m_Target;
-		bool m_PanelOpen = false;
-		bool m_PaintInScene = true;
+		bool m_ToolActive = false;
 		Tool m_Tool = Tool::Paint;
 		int32_t m_Tile = 0;       // the frame painted
 		int32_t m_Layer = 0;      // the layer painted

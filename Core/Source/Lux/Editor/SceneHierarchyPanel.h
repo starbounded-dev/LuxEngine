@@ -54,13 +54,8 @@ namespace Lux {
 		void SetOpenPrefabCallback(std::function<void(AssetHandle)> callback) { m_OpenPrefabCallback = std::move(callback); }
 		// Invoked by the Tilemap's Open Tile Palette button.
 		void SetOpenTilePaletteCallback(std::function<void()> callback) { m_OpenTilePaletteCallback = std::move(callback); }
-		// The terrain brush chosen in the Inspector; the Scene View sculpts with it while Active.
-		struct TerrainTool
-		{
-			bool Active = false;
-			TerrainBrush Brush;
-		};
-		TerrainTool& GetTerrainTool() { return m_TerrainTool; }
+		// Invoked by the Terrain's Sculpt and Paint buttons: the editor takes up that tool.
+		void SetOpenTerrainToolCallback(std::function<void(bool paint)> callback) { m_OpenTerrainToolCallback = std::move(callback); }
 		using UndoPushFn = std::function<void(const std::string&, std::function<void()>, std::function<void()>)>;
 		void SetUndoCallback(UndoPushFn callback) { m_PushUndo = std::move(callback); }
 
@@ -109,7 +104,7 @@ namespace Lux {
 		std::function<void(AssetHandle)> m_OpenPrefabCallback;
 		std::function<void()> m_OpenTilePaletteCallback;
 		void DrawTerrainInspector(struct TerrainComponent& component, const std::vector<UUID>& selectedEntities);
-		TerrainTool m_TerrainTool;
+		std::function<void(bool)> m_OpenTerrainToolCallback;
 		UndoPushFn m_PushUndo;
 		// The layers before the layer edit in progress, and the terrain they belong to.
 		std::optional<std::pair<AssetHandle, std::array<TerrainLayer, Terrain::LayerCount>>> m_TerrainLayersBefore;

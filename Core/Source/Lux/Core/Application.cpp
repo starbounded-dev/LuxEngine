@@ -111,7 +111,10 @@ namespace Lux {
 
 		// Init renderer and execute command queue to compile all shaders
 		StartupSplash::Report(0.1f, "Loading shaders");
+		// Usually under a second on a warm cache but seen at 13 s: logged so a slow start says whether this was it.
+		const auto rendererStart = std::chrono::steady_clock::now();
 		Renderer::Init();
+		LUX_CORE_INFO_TAG("Renderer", "Initialized in {:.1f} s", std::chrono::duration<double>(std::chrono::steady_clock::now() - rendererStart).count());
 		PhysicsSystem::Init();
 		// Render one frame (TODO: maybe make a func called Pump or something)
 		m_RenderThread.Pump();

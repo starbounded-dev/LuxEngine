@@ -47,7 +47,7 @@ starts.
 - Verification is concrete: a build of the touched projects, the headless harness or tests where
   they exist, a golden-image or profiler comparison for renderer or performance work. Claims of
   "done" cite what was run.
-- The editor is launched only with the user's explicit OK for that step.
+- Editor and game windows follow `CLAUDE.md § Working rules`.
 - Performance work measures before it changes anything (`/profile`).
 
 ### V. Docs Stay True
@@ -83,4 +83,4 @@ principle, MINOR for adding one, PATCH for wording) and update the date below. `
 and `/speckit-plan` treat a principle violation as a blocker unless the plan justifies it in its
 Complexity Tracking section.
 
-**Version**: 1.0.1 | **Ratified**: 2026-11-01 | **Last Amended**: 2026-11-02
+**Version**: 1.0.2 | **Ratified**: 2026-11-01 | **Last Amended**: 2026-12-30

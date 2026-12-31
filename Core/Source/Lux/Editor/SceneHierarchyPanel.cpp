@@ -8,6 +8,7 @@
 #include "Lux/ImGui/AudioWidgets.h"
 
 #include "SceneHierarchyPanel.h"
+#include "EnvironmentTools.h"
 #include "Lux/Scene/NativeScripts.h"
 #include "ParticleWidgets.h"
 
@@ -347,7 +348,7 @@ namespace Lux {
 				const float font = ImGui::GetFontSize();
 				Eye = right - font * 1.6f;
 				Components = Eye - font * 5.6f;
-				ShowComponents = right - left >= font * 15.0f;
+				ShowComponents = right - left >= font * 18.0f; // narrower, the names get the room
 			}
 		};
 
@@ -639,7 +640,7 @@ namespace Lux {
 			ImGuiEx::ScopedID id(label.c_str());
 			const float available = ImGui::GetContentRegionAvail().x;
 			const float spacing = ImGui::GetStyle().ItemSpacing.x * 0.5f;
-			const float buttonWidth = ImGui::GetFontSize() * 0.8f;
+			const float buttonWidth = ImGui::GetFontSize() * 1.15f;
 			// Room for "-180.00", so the label only leaves the row in a very thin panel.
 			const float minimumAxis = buttonWidth + ImGui::GetFontSize() * 2.8f;
 			const float labelColumn = ImGui::GetFontSize() * 4.4f;
@@ -667,7 +668,8 @@ namespace Lux {
 					ImGui::SameLine(0.0f, spacing);
 				ImGui::BeginGroup();
 				{
-					ImGuiEx::ScopedColour axisLetter(ImGuiCol_Text, colors[axis]);
+					ImGuiEx::ScopedColourStack chip(ImGuiCol_Text, Colors::Theme::titlebar, ImGuiCol_Button, colors[axis],
+													ImGuiCol_ButtonHovered, colors[axis], ImGuiCol_ButtonActive, Colors::Theme::textBrighter);
 					ImGuiEx::ScopedStyle letter(ImGuiStyleVar_FramePadding, ImVec2(0.0f, ImGui::GetStyle().FramePadding.y));
 					if (ImGui::Button(axes[axis], {buttonWidth, 0.0f}))
 					{
@@ -711,26 +713,32 @@ namespace Lux {
 
 			ImGui::PushID((void*)typeid(TComponent).hash_code());
 
-			(void)icon; // texture section icons dropped for the flat concept look
-
-			// Collapsible section: a clipped label + chevron drawn over an empty-label node, on a bar that
-			// sets one component apart from the next.
+			// Collapsible section: an edge-to-edge band that sets one component apart from the next.
+			const float lineHeight = std::floor(ImGui::GetFontSize() * 2.0f);
 			{
-				const ImVec2 min = ImGui::GetCursorScreenPos();
-				ImGui::GetWindowDrawList()->AddRectFilled(min, {min.x + ImGui::GetContentRegionAvail().x, min.y + ImGui::GetFrameHeight()},
-														  Colors::Theme::groupHeader, ImGui::GetStyle().FrameRounding);
+				const ImGuiWindow* window = ImGui::GetCurrentWindow();
+				const float top = ImGui::GetCursorScreenPos().y;
+				ImDrawList* drawList = ImGui::GetWindowDrawList();
+				drawList->PushClipRect(window->InnerRect.Min, window->InnerRect.Max, false);
+				drawList->AddRectFilled({window->InnerRect.Min.x, top}, {window->InnerRect.Max.x, top + lineHeight},
+										Colors::Theme::button);
+				drawList->PopClipRect();
 			}
-			ImGui::PushStyleColor(ImGuiCol_Header, IM_COL32(255, 255, 255, 10));
+			ImGui::PushStyleColor(ImGuiCol_Header, IM_COL32_BLACK_TRANS);
 			ImGui::PushStyleColor(ImGuiCol_HeaderHovered, IM_COL32(255, 255, 255, 16));
 			ImGui::PushStyleColor(ImGuiCol_HeaderActive, IM_COL32(255, 255, 255, 22));
 			const ImGuiTreeNodeFlags sectionFlags = ImGuiTreeNodeFlags_SpanAvailWidth
 				| ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_FramePadding;
-			const bool open = ImGui::TreeNodeEx("##section", sectionFlags, "");
+			bool open = false;
+			{
+				ImGuiEx::ScopedStyle tall(ImGuiStyleVar_FramePadding,
+										  ImVec2(ImGui::GetStyle().FramePadding.x, (lineHeight - ImGui::GetFontSize()) * 0.5f));
+				open = ImGui::TreeNodeEx("##section", sectionFlags, "");
+			}
 			ImGui::PopStyleColor(3);
 
 			const ImRect sectionRect = ImGuiEx::GetItemRect();
 			const ImVec2 afterHeader = ImGui::GetCursorScreenPos();
-			const float lineHeight = ImGui::GetFrameHeight();
 			const float settingsX = sectionRect.Max.x - lineHeight;
 			const float labelRight = settingsX -
 									 (ComponentDocTopic<TComponent>::Topic.empty() ? 0.0f : lineHeight) -
@@ -753,7 +761,7 @@ namespace Lux {
 					});
 
 					ImGui::SameLine();
-					ImGui::SetCursorScreenPos(ImVec2(labelX, secRect.Min.y));
+					ImGui::SetCursorScreenPos(ImVec2(labelX, secRect.Min.y + (lineHeight - ImGui::GetFrameHeight()) * 0.5f));
 					{
 						ImGuiEx::ScopedItemFlags mixedFlag(ImGuiItemFlags_MixedValue, mixed);
 						if (ImGui::Checkbox("##ComponentEnabled", &enabled))
@@ -769,6 +777,16 @@ namespace Lux {
 						ImGui::SetTooltip("%s", enabled ? "Enabled - untick to switch this component off" : "Disabled - tick to switch this component on");
 
 					labelX = ImGui::GetItemRectMax().x + g.Style.ItemInnerSpacing.x;
+				}
+
+				if (icon)
+				{
+					const float size = g.FontSize;
+					const float iconY = secRect.Min.y + (secRect.GetHeight() - size) * 0.5f;
+					ImGui::GetWindowDrawList()->AddImage(ImGuiEx::GetTextureID(icon), {labelX, iconY},
+														 {labelX + size, iconY + size}, {0, 0}, {1, 1},
+														 enabled ? Colors::Theme::textBrighter : Colors::Theme::textDarker);
+					labelX += size + g.Style.ItemInnerSpacing.x * 1.5f;
 				}
 
 				ImGuiEx::Fonts::PushFont("BoldTitle");
@@ -842,7 +860,11 @@ namespace Lux {
 			if (open)
 			{
 				ImGui::Unindent(); // rows use the panel's full width
+				ImGuiEx::PushInspectorStyle();
+				ImGui::Spacing();
 				drawUI(firstComponent, entityIDs, entityIDs.size() > 1);
+				ImGui::Spacing();
+				ImGuiEx::PopInspectorStyle();
 				ImGui::Indent();
 				ImGui::TreePop();
 			}
@@ -1266,6 +1288,29 @@ namespace Lux {
 		{
 			Entity folder = createEntity("Folder");
 			folder.AddComponent<FolderComponent>();
+		}
+
+		if (ImGui::BeginMenu("Create Environment"))
+		{
+			const auto apply = [&](const char* name, auto&& tool)
+			{
+				if (!ImGui::MenuItem(name))
+					return;
+				if (Entity entity = tool())
+					SetSelectedEntity(entity);
+				EditorStack::Get().MarkSceneEdited("Create Environment");
+			};
+			Scene& scene = *m_Context;
+			const EnvironmentTools::View view;
+			apply("Clouds", [&] { return EnvironmentTools::Clouds(scene); });
+			apply("Fog", [&] { EnvironmentTools::Fog(scene); return Entity{}; });
+			apply("Mist", [&] { return EnvironmentTools::MistVolume(scene, view); });
+			apply("Water", [&] { return EnvironmentTools::Water(scene, view); });
+			apply("Rain", [&] { return EnvironmentTools::Rain(scene); });
+			apply("Lightning", [&] { return EnvironmentTools::Lightning(scene, view); });
+			apply("Moon", [&] { EnvironmentTools::Moon(scene, 2.2f); return EnvironmentTools::Sky(scene); });
+			apply("Stars", [&] { EnvironmentTools::Stars(scene, 1.2f); return EnvironmentTools::Sky(scene); });
+			ImGui::EndMenu();
 		}
 
 		if (ImGui::BeginMenu("Create Effects"))
@@ -1698,22 +1743,14 @@ namespace Lux {
 
 		ImGui::TextDisabled("%.0f m, %u x %u samples, %.0f m tall", terrain->GetSize(), terrain->GetResolution(), terrain->GetResolution(), terrain->GetMaxHeight());
 
-		ImGui::SeparatorText("Sculpt and Paint");
-		ImGui::Checkbox("Brush", &m_TerrainTool.Active);
-		ImGui::SetItemTooltip("Left drag in the Scene View. Shift swaps Raise and Lower.");
-		TerrainBrush& brush = m_TerrainTool.Brush;
-		const char* modes[] = { "Raise", "Lower", "Smooth", "Flatten", "Paint" };
-		int mode = (int)brush.Mode;
-		if (ImGui::Combo("Mode", &mode, modes, 5))
-			brush.Mode = (TerrainBrushMode)mode;
-		ImGui::SliderFloat("Radius", &brush.Radius, 1.0f, 100.0f, "%.0f m");
-		ImGui::SliderFloat("Strength", &brush.Strength, 0.05f, 1.0f, "%.2f");
-		if (brush.Mode == TerrainBrushMode::Paint)
+		if (m_OpenTerrainToolCallback)
 		{
-			int layer = (int)brush.Layer;
-			const char* layers[] = { "Layer 1", "Layer 2", "Layer 3", "Layer 4" };
-			if (ImGui::Combo("Paint With", &layer, layers, 4))
-				brush.Layer = (uint32_t)layer;
+			if (ImGui::Button("Sculpt##terrain_tool"))
+				m_OpenTerrainToolCallback(false);
+			ImGui::SameLine();
+			if (ImGui::Button("Paint##terrain_tool"))
+				m_OpenTerrainToolCallback(true);
+			ImGui::SetItemTooltip("The brushes are on the Scene View's tool shelf.");
 		}
 
 		ImGui::SeparatorText("Layers");
@@ -1832,7 +1869,12 @@ namespace Lux {
 
 		// Empty label: the type icon and name are drawn manually below so the icon keeps its own
 		// category tint and the name turns accent when selected.
-		const bool opened = ImGui::TreeNodeEx(nodeID, flags, "");
+		bool opened = false;
+		{
+			ImGuiEx::ScopedStyle roomy(ImGuiStyleVar_FramePadding,
+									   ImVec2(ImGui::GetStyle().FramePadding.x, std::floor(ImGui::GetFontSize() * 0.25f)));
+			opened = ImGui::TreeNodeEx(nodeID, flags | ImGuiTreeNodeFlags_FramePadding, "");
+		}
 		ImGui::PopStyleColor(3);
 
 		const auto drawChildren = [&]
@@ -5273,6 +5315,7 @@ namespace Lux {
 				changed |= ImGuiEx::Property("Seed", first.Seed, 0u, 0xFFFFFFFFu, "The same seed gives the same particles every time.");
 				changed |= ImGuiEx::Property("Play On Awake", first.PlayOnAwake, "Off: nothing is released until a script plays it.");
 				changed |= ImGuiEx::Property("Preview In Editor", first.PreviewInEditor, "Plays the system in the editor, outside Play.");
+				changed |= ImGuiEx::Property("Follow Camera", first.FollowCamera, "The position is an offset from the camera, so rain or snow stays around the player.");
 				if (s.Mode == RenderMode::Sprite2D)
 					DrawSortingProperties(m_Context, first, selectedEntities);
 				ImGuiEx::EndPropertyGrid();

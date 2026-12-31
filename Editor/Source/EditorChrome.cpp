@@ -9,19 +9,15 @@
 #include "Lux/ImGui/ImGuiFonts.h"
 
 #include <imgui/imgui_internal.h>
-#include <ImGuizmo.h>
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 
 namespace Lux::EditorChrome
 {
 	namespace
 	{
-		constexpr int k_ToolCount = 5;
-		constexpr float k_ToolSpacing = 2.0f;
-		constexpr float k_SnapGap = 10.0f;
-
 		// The fill behind a button; returns the color its content takes.
 		ImU32 ButtonBack(bool active)
 		{
@@ -29,7 +25,7 @@ namespace Lux::EditorChrome
 			if (active || hovered)
 				ImGui::GetWindowDrawList()->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
 														  active ? Colors::Theme::accent : IM_COL32(255, 255, 255, 20),
-														  6.0f * ImGui::GetStyle()._MainScale);
+														  4.0f * ImGui::GetStyle()._MainScale);
 			return active ? Colors::Theme::titlebar : hovered ? Colors::Theme::textBrighter : Colors::Theme::text;
 		}
 
@@ -92,17 +88,63 @@ namespace Lux::EditorChrome
 						draw->AddPolyline(corner, 3, color, 0, line);
 					}
 				break;
+			case Icon::Sculpt: // two hills
+			{
+				const ImVec2 hills[] = {p(-9.0f, 6.5f), p(-3.0f, -5.5f), p(1.5f, 2.0f), p(4.0f, -1.5f), p(9.0f, 6.5f)};
+				draw->AddPolyline(hills, 5, color, ImDrawFlags_Closed, line);
+				break;
+			}
+			case Icon::Paint: // a brush: handle, then the tip
+				draw->AddLine(p(8.0f, -8.0f), p(0.0f, 0.0f), color, line);
+				draw->PathLineTo(p(-1.5f, -1.5f));
+				draw->PathLineTo(p(1.5f, 1.5f));
+				draw->PathBezierCubicCurveTo(p(0.0f, 7.0f), p(-4.0f, 8.5f), p(-8.5f, 8.0f));
+				draw->PathBezierCubicCurveTo(p(-6.0f, 5.0f), p(-7.0f, 0.0f), p(-1.5f, -1.5f));
+				draw->PathStroke(color, ImDrawFlags_Closed, line);
+				break;
+			case Icon::Grass: // three blades
+				for (const float x : {-7.0f, 0.0f, 7.0f})
+					draw->AddBezierQuadratic(p(x * 0.3f, 8.0f), p(x * 0.3f, -1.0f), p(x, x == 0.0f ? -8.0f : -4.0f), color, line);
+				break;
+			case Icon::River:
+				for (const float x : {-4.0f, 4.0f})
+					draw->AddBezierCubic(p(x, -8.5f), p(x + 6.0f, -3.0f), p(x - 6.0f, 3.0f), p(x, 8.5f), color, line);
+				break;
+			case Icon::Mist:
+				draw->AddLine(p(-7.0f, -5.0f), p(5.0f, -5.0f), color, line);
+				draw->AddLine(p(-4.0f, 0.0f), p(8.0f, 0.0f), color, line);
+				draw->AddLine(p(-8.0f, 5.0f), p(3.0f, 5.0f), color, line);
+				break;
+			case Icon::Tiles:
+				for (const float x : {-8.0f, 1.0f})
+					for (const float y : {-8.0f, 1.0f})
+						draw->AddRect(p(x, y), p(x + 7.0f, y + 7.0f), color, 1.5f * u, 0, line);
+				break;
+			case Icon::Collider: // a shape with its corner handles
+				draw->AddRect(p(-6.0f, -6.0f), p(6.0f, 6.0f), color, 0.0f, 0, line);
+				for (const float x : {-6.0f, 6.0f})
+					for (const float y : {-6.0f, 6.0f})
+						draw->AddRectFilled(p(x - 2.2f, y - 2.2f), p(x + 2.2f, y + 2.2f), color, 1.0f * u);
+				break;
+			case Icon::Weather: // a sun
+				draw->AddCircle(c, 3.8f * u, color, 0, line);
+				for (int i = 0; i < 8; i++)
+				{
+					const float a = IM_PI * 0.25f * i, x = std::cos(a), y = std::sin(a);
+					draw->AddLine(p(x * 6.3f, y * 6.3f), p(x * 8.8f, y * 8.8f), color, line);
+				}
+				break;
 			}
 		}
 	} // namespace
 
-	bool IconButton(const char* id, Icon icon, bool active, const char* tooltip)
+	bool IconButton(const char* id, Icon icon, bool active, const char* tooltip, float size)
 	{
 		const float scale = ImGui::GetStyle()._MainScale;
-		const bool pressed = ImGui::InvisibleButton(id, {ToolButtonSize * scale, ToolButtonSize * scale});
+		const bool pressed = ImGui::InvisibleButton(id, {size * scale, size * scale});
 		const ImU32 color = ButtonBack(active);
 		const ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
-		DrawIcon(ImGui::GetWindowDrawList(), icon, {(min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f}, scale, color);
+		DrawIcon(ImGui::GetWindowDrawList(), icon, {(min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f}, scale * size / ToolButtonSize, color);
 		ImGui::SetItemTooltip("%s", tooltip);
 		return pressed;
 	}
@@ -213,41 +255,28 @@ namespace Lux::EditorChrome
 		return clicked;
 	}
 
-	float ToolStripWidth()
-	{
-		return (ToolButtonSize * k_ToolCount + k_ToolSpacing * (k_ToolCount - 2) + k_SnapGap) *
-			   ImGui::GetStyle()._MainScale;
-	}
-
-	bool ToolStrip(int& gizmoType, bool& snap, const std::string& snapHelp)
+	int ToolShelf(std::span<const ShelfItem> items, float maxHeight)
 	{
 		const float scale = ImGui::GetStyle()._MainScale;
-		struct Tool
+		const float button = ShelfButtonSize * scale, spacing = 4.0f * scale, gap = 8.0f * scale; // 12 px between groups
+		const ImVec2 start = ImGui::GetCursorScreenPos();
+		ImVec2 position = start;
+		int clicked = -1;
+		for (size_t i = 0; i < items.size(); i++)
 		{
-			const char* ID;
-			Icon Shape;
-			const char* Tooltip;
-			int Type;
-		};
-		const Tool tools[] = {{"##tool_select", Icon::Select, "Select (Q)", -1},
-							  {"##tool_move", Icon::Move, "Move (W)", ImGuizmo::TRANSLATE},
-							  {"##tool_rotate", Icon::Rotate, "Rotate (E)", ImGuizmo::ROTATE},
-							  {"##tool_scale", Icon::Scale, "Scale (R)", ImGuizmo::SCALE}};
-		for (const Tool& tool : tools)
-		{
-			if (IconButton(tool.ID, tool.Shape, gizmoType == tool.Type, tool.Tooltip))
-				gizmoType = tool.Type;
-			ImGui::SameLine(0.0f, (tool.Type == ImGuizmo::SCALE ? k_SnapGap : k_ToolSpacing) * scale);
+			const ShelfItem& item = items[i];
+			if (item.Divider && position.y > start.y)
+				position.y += gap;
+			if (position.y > start.y && position.y + button > start.y + maxHeight)
+				position = {position.x + button + spacing, start.y};
+			ImGui::SetCursorScreenPos(position);
+			ImGui::BeginDisabled(!item.Enabled);
+			if (IconButton(item.ID, item.Shape, item.Active, item.Tooltip.c_str(), ShelfButtonSize))
+				clicked = static_cast<int>(i);
+			ImGui::EndDisabled();
+			position.y += button + spacing;
 		}
-		// A divider between the tools and the switch beside them.
-		const ImVec2 cursor = ImGui::GetCursorScreenPos();
-		const float x = cursor.x - k_SnapGap * scale * 0.5f;
-		ImGui::GetWindowDrawList()->AddLine({x, cursor.y + 6.0f * scale}, {x, cursor.y + (ToolButtonSize - 6.0f) * scale},
-											IM_COL32(255, 255, 255, 30));
-		const bool toggled = IconButton("##tool_snap", Icon::Snap, snap, snapHelp.c_str());
-		if (toggled)
-			snap = !snap;
-		return toggled;
+		return clicked;
 	}
 
 	StatusAction StatusBar(ImVec2 position, ImVec2 size, const Status& status)

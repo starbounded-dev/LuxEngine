@@ -1012,7 +1012,7 @@ namespace Lux
 
 	void AnimationGraphDocument::DrawPreview(SkeletonComponent& component)
 	{
-		if (!ImGui::CollapsingHeader("Preview Selected Skeleton"))
+		if (!ImGuiEx::BoundedCollapsingHeader("Preview Selected Skeleton"))
 			return;
 
 		const auto graph = Source.As<AnimationGraph>();
