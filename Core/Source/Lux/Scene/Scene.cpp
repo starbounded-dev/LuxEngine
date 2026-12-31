@@ -1590,7 +1590,7 @@ namespace Lux {
 	bool Scene::IsParticleSystemNear(const ParticleSystemComponent& component, const glm::vec3& position) const
 	{
 		// Loops only: a one-shot's GPU simulation runs only while it is submitted, so skipping it would lose it.
-		return !component.Settings.Looping || !m_HasViewPosition || IsWithinDrawDistance(position, 0.0f, m_ViewPosition, component.MaxDrawDistance);
+		return component.FollowCamera || !component.Settings.Looping || !m_HasViewPosition || IsWithinDrawDistance(position, 0.0f, m_ViewPosition, component.MaxDrawDistance);
 	}
 
 	void Scene::GatherParticleColliders()

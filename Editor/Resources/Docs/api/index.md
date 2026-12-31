@@ -60,6 +60,7 @@ Everything a script can use from the `Lux` namespace, generated from the scripti
 - [UITextComponent](UITextComponent) — Text inside an element.
 - [UIWidgetComponent](UIWidgetComponent) — Behaviour of an element: a button, toggle, slider, progress bar, text input or scroll list.
 - [VolumetricCloudComponent](VolumetricCloudComponent) — A cloud placed in the world.
+- [WaterComponent](WaterComponent) — A lake, sea or river.
 
 ## Input
 
@@ -157,5 +158,6 @@ Everything a script can use from the `Lux` namespace, generated from the scripti
 - [WaitForSecondsRealtime](WaitForSecondsRealtime) — Waits for a number of seconds of real time, whatever [`Time.TimeScale`](Time) is.
 - [WaitUntil](WaitUntil) — Waits until a condition becomes true.
 - [WaitWhile](WaitWhile) — Waits while a condition is true.
+- [WaterShape](WaterShape) — The outline of a body of water.
 - [YieldInstruction](YieldInstruction) — Something a coroutine can `yield return` to wait: [`WaitForSeconds`](WaitForSeconds), [`WaitForSecondsRealtime`](WaitForSecondsRealtime), [`WaitUntil`](WaitUntil), [`WaitWhile`](WaitWhile), [`WaitForFixedUpdate`](WaitForFixedUpdate), or another [`Coroutine`](Coroutine).
 
