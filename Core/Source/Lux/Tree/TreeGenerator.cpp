@@ -541,6 +541,54 @@ namespace Lux {
 		return species < TreeSpecies::Count ? names[(size_t)species] : "Unknown";
 	}
 
+	TreeParameters GetTreeParameters(TreeSpecies species, float age, TreeCondition condition)
+	{
+		TreeParameters p = GetTreePreset(species);
+		age = glm::clamp(age, 0.0f, 1.0f);
+		if (age < 0.5f) // young: smaller, thinner, fewer limbs
+		{
+			const float young = 1.0f - age * 2.0f;
+			p.Scale *= 1.0f - 0.65f * young;
+			p.ScaleV *= 1.0f - 0.65f * young;
+			p.Ratio *= 1.0f - 0.2f * young;
+			p.Level[1].Branches = (int32_t)std::lround(p.Level[1].Branches * (1.0f - 0.45f * young));
+			if (young > 0.5f)
+				p.BaseSplits = 0;
+		}
+		else // old: taller, a much thicker and flared trunk, crooked limbs, a thinner crown
+		{
+			const float old = age * 2.0f - 1.0f;
+			p.Scale *= 1.0f + 0.2f * old;
+			p.Ratio *= 1.0f + 0.8f * old;
+			p.Flare *= 1.0f + old;
+			p.Leaves *= 1.0f - 0.3f * old;
+			for (TreeLevel& level : p.Level)
+				level.CurveV *= 1.0f + 1.2f * old;
+		}
+		if (condition != TreeCondition::Living)
+		{
+			p.Leaves = 0.0f;
+			p.Scale *= 0.85f; // the top is broken off
+			p.Level[1].CurveV += 60.0f;
+			p.Level[1].Branches = (int32_t)std::lround(p.Level[1].Branches * 0.6f);
+			p.Level[2].Branches = (int32_t)std::lround(p.Level[2].Branches * 0.25f);
+		}
+		if (condition == TreeCondition::Fallen)
+		{
+			p.Fallen = 1;
+			p.BaseSplits = 0;
+			// A short thick log: it shows in grass, and a long straight one would not follow the ground.
+			p.Scale *= 0.6f;
+			p.ScaleV *= 0.6f;
+			p.Ratio *= 1.8f;
+			p.Level[1].Length *= 0.25f; // stubs
+			p.Level[1].Branches = (int32_t)std::lround(p.Level[1].Branches * 0.3f);
+			p.Level[2].Branches = 0;
+			p.Level[0].Taper = 0.3f; // a log broken off, not a point
+		}
+		return p;
+	}
+
 	TreeMesh GenerateTree(const TreeParameters& parameters, uint32_t seed, const TreeBuildSettings& settings)
 	{
 		TreeMesh mesh;
@@ -557,6 +605,18 @@ namespace Lux {
 		trunk.Radius = trunk.Length * parameters.Ratio * (parameters.Scale0 + parameters.Scale0V * random.Signed());
 		grower.CrownCentre = { 0.0f, 0.0f, grower.Scale * (parameters.BaseSize + (1.0f - parameters.BaseSize) * 0.4f) };
 		grower.Grow(trunk);
+
+		if (parameters.Fallen)
+		{
+			// Up becomes +x, and the trunk rests on the ground, sunk a little.
+			auto lay = [](const glm::vec3& v) { return glm::vec3(v.y, -v.x, v.z); };
+			for (TreeVertex& vertex : mesh.Bark.Vertices)
+			{
+				vertex.Position = lay(vertex.Position) + glm::vec3(0.0f, trunk.Radius * 1.1f, 0.0f);
+				vertex.Normal = lay(vertex.Normal);
+				vertex.Tangent = lay(vertex.Tangent);
+			}
+		}
 
 		for (const TreeGeometry* geometry : { &mesh.Bark, &mesh.Leaves })
 		{

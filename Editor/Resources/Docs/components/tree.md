@@ -10,6 +10,8 @@ one. The entity's position, rotation and scale place it.
 |---|---|
 | Species | Quaking Aspen, Black Tupelo, Weeping Willow, California Oak or Spruce |
 | Seed | Which tree of the species |
+| Age | 0 a sapling, 0.5 grown, 1 old: taller, thicker and more crooked |
+| Condition | Living, Dead (bare standing wood) or Fallen (a log on the ground) |
 | Quality | Below 1, fewer and larger leaves: cheaper, for background trees |
 | Bark Material, Leaf Material | Your own materials. Empty uses the engine's. A leaf material should be a cutout |
 | Visible | Hides the tree |

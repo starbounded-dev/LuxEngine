@@ -44,7 +44,8 @@ namespace Lux {
 		int32_t FlatSprays = 0;  // 1: cards lie level and droop, as a conifer's sprays
 		float LeafStart = 0.0f;       // share of a leafy stem left bare, so crowns keep open insides
 		int32_t HangingStrands = 0;   // 1: each card is a long strand hanging straight down, as a weeping willow's
-		int32_t LeafAtlas = 1;        // the leaf picture holds LeafAtlas x LeafAtlas different sprigs
+		int32_t LeafAtlas = 1;
+		int32_t Fallen = 0;          // 1: the grown tree is laid on its side        // the leaf picture holds LeafAtlas x LeafAtlas different sprigs
 		float AttractionUp = 0.0f;
 		float PruneRatio = 0.0f;
 		float PruneWidth = 0.5f, PruneWidthPeak = 0.5f, PrunePowerLow = 0.5f, PrunePowerHigh = 0.5f;
@@ -55,6 +56,12 @@ namespace Lux {
 
 	// The first four are the paper's appendix. The spruce is ours.
 	TreeParameters GetTreePreset(TreeSpecies species);
+
+	// Dead: no leaves, few crooked limbs. Fallen: a dead trunk with stubs, lying on the ground.
+	enum class TreeCondition : uint8_t { Living, Dead, Fallen, Count };
+
+	// The preset at an age (0 a sapling, 0.5 the preset's grown tree, 1 old and gnarled) and in a condition.
+	TreeParameters GetTreeParameters(TreeSpecies species, float age, TreeCondition condition);
 	const char* TreeSpeciesName(TreeSpecies species);
 
 	struct TreeVertex

@@ -387,14 +387,16 @@ namespace Lux {
 			return texture->Handle;
 		}
 
-		AssetHandle BarkMaterial(TreeSpecies look)
+		AssetHandle BarkMaterial(TreeSpecies look, bool dead)
 		{
 			Image colour, normal;
 			if (!LoadPicture(look, "_bark.jpg", colour) || !LoadPicture(look, "_normal.jpg", normal))
 				PaintBark(look, colour, normal);
 			auto material = Ref<MaterialAsset>::Create(false);
 			// These two pictures are paler than a live oak's or a spruce's dark bark.
-			material->SetAlbedoColor(glm::vec3(look == TreeSpecies::CaliforniaOak || look == TreeSpecies::Spruce ? 0.55f : 1.0f));
+			const float shade = look == TreeSpecies::CaliforniaOak || look == TreeSpecies::Spruce ? 0.55f : 1.0f;
+			// Dead wood weathers to a pale warm grey.
+			material->SetAlbedoColor(dead ? glm::vec3(0.95f, 0.88f, 0.76f) * (0.5f + 0.5f * shade) : glm::vec3(shade));
 			material->SetRoughness(0.92f);
 			material->SetMetalness(0.0f);
 			material->SetAlbedoMap(MakeTexture(colour, "Tree bark", TextureWrap::Repeat, false));
@@ -436,17 +438,19 @@ namespace Lux {
 		};
 
 		std::unordered_map<uint64_t, Built> s_Meshes;
-		std::array<AssetHandle, (size_t)TreeSpecies::Count> s_Bark{}, s_Leaf{};
+		std::array<AssetHandle, (size_t)TreeSpecies::Count> s_Bark{}, s_DeadBark{}, s_Leaf{};
 
 		Built Build(const TreeMeshDesc& desc)
 		{
 			const size_t look = std::min((size_t)desc.Look, (size_t)TreeSpecies::Count - 1);
 			AssetHandle materials[2] = { desc.BarkMaterial, desc.LeafMaterial };
+			const bool leafless = desc.Parameters.Leaves <= 0.0f;
 			if (!materials[0] || !AssetManager::IsAssetHandleValid(materials[0]))
 			{
-				if (!s_Bark[look] || !AssetManager::IsAssetHandleValid(s_Bark[look]))
-					s_Bark[look] = BarkMaterial((TreeSpecies)look);
-				materials[0] = s_Bark[look];
+				AssetHandle& bark = (leafless ? s_DeadBark : s_Bark)[look];
+				if (!bark || !AssetManager::IsAssetHandleValid(bark))
+					bark = BarkMaterial((TreeSpecies)look, leafless);
+				materials[0] = bark;
 			}
 			if (!materials[1] || !AssetManager::IsAssetHandleValid(materials[1]))
 			{
@@ -462,8 +466,10 @@ namespace Lux {
 
 			std::vector<Vertex> vertices;
 			std::vector<Index> indices;
-			std::vector<Submesh> submeshes(2);
-			std::vector<std::vector<SubmeshLOD>> lods(2);
+			// A dead tree is bark alone: no empty leaf submesh.
+			const uint32_t partCount = leafless ? 1 : 2;
+			std::vector<Submesh> submeshes(partCount);
+			std::vector<std::vector<SubmeshLOD>> lods(partCount);
 			for (const Detail& detail : Levels)
 			{
 				TreeBuildSettings settings;
@@ -473,7 +479,7 @@ namespace Lux {
 				settings.LeafPlanes = detail.Planes;
 				const TreeMesh tree = GenerateTree(parameters, desc.Seed, settings);
 				const TreeGeometry* parts[2] = { &tree.Bark, &tree.Leaves };
-				for (uint32_t part = 0; part < 2; part++)
+				for (uint32_t part = 0; part < partCount; part++)
 				{
 					SubmeshLOD lod;
 					lod.BaseVertex = (uint32_t)vertices.size();
@@ -489,7 +495,7 @@ namespace Lux {
 				}
 			}
 
-			for (uint32_t part = 0; part < 2; part++)
+			for (uint32_t part = 0; part < partCount; part++)
 			{
 				Submesh& submesh = submeshes[part];
 				submesh.BaseVertex = lods[part][0].BaseVertex;
@@ -508,7 +514,9 @@ namespace Lux {
 			}
 
 			auto source = Ref<MeshSource>::Create(vertices, indices, submeshes, lods);
-			source->GetMaterials() = { materials[0], materials[1] };
+			source->GetMaterials() = { materials[0] };
+			if (!leafless)
+				source->GetMaterials().push_back(materials[1]);
 			AssetManager::AddMemoryOnlyAsset(source);
 			auto mesh = Ref<StaticMesh>::Create(source->Handle, false);
 			AssetManager::AddMemoryOnlyAsset(mesh);
@@ -531,6 +539,7 @@ namespace Lux {
 	{
 		s_Meshes.clear();
 		s_Bark = {};
+		s_DeadBark = {};
 		s_Leaf = {};
 	}
 

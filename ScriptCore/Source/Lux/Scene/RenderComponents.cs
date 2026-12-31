@@ -365,6 +365,12 @@ namespace Lux
 		QuakingAspen, BlackTupelo, WeepingWillow, CaliforniaOak, Spruce
 	}
 
+	/// <summary>Whether a <see cref="TreeComponent"/> stands in leaf, stands dead, or lies fallen.</summary>
+	public enum TreeCondition
+	{
+		Living, Dead, Fallen
+	}
+
 	/// <summary>A tree grown from a seed at the entity. The same species and seed give the same tree.</summary>
 	public sealed partial class TreeComponent : Component
 	{
@@ -374,6 +380,10 @@ namespace Lux
 		public int Seed { get => Properties.Int(Entity.ID, Property.TreeSeed); set => Properties.Set(Entity.ID, Property.TreeSeed, (float)value); }
 		/// <summary>Below 1: fewer, larger leaves.</summary>
 		public float Quality { get => Properties.Float(Entity.ID, Property.TreeQuality); set => Properties.Set(Entity.ID, Property.TreeQuality, value); }
+		/// <summary>0 a sapling, 0.5 grown, 1 old.</summary>
+		public float Age { get => Properties.Float(Entity.ID, Property.TreeAge); set => Properties.Set(Entity.ID, Property.TreeAge, value); }
+		/// <summary>Living, dead standing, or fallen.</summary>
+		public TreeCondition Condition { get => (TreeCondition)Properties.Int(Entity.ID, Property.TreeCondition); set => Properties.Set(Entity.ID, Property.TreeCondition, (float)value); }
 		/// <summary>Whether the tree is drawn.</summary>
 		public bool Visible { get => Properties.Bool(Entity.ID, Property.TreeVisible); set => Properties.Set(Entity.ID, Property.TreeVisible, value); }
 	}

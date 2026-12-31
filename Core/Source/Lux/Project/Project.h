@@ -134,6 +134,7 @@ namespace Lux
 		bool EnableOcclusionCulling = true;
 		bool EnableGPUDrivenRendering = true;
 		bool EnableMeshLODs = true;
+		bool LODCrossFade = true;
 		float MeshLODDistanceScale = 1.0f;
 		float MaxDrawDistance = 0.0f; // 0 = unlimited
 		bool SkinnedMeshLODs = false;

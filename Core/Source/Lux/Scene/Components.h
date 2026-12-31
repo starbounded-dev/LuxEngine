@@ -1205,6 +1205,8 @@ namespace Lux {
 		TreeSpecies Species = TreeSpecies::QuakingAspen;
 		uint32_t Seed = 1;
 		float Quality = 1.0f;          // below 1: fewer, larger leaves
+		float Age = 0.5f;              // 0 sapling, 0.5 grown, 1 old
+		TreeCondition Condition = TreeCondition::Living;
 		AssetHandle BarkMaterial = 0;  // 0: painted bark
 		AssetHandle LeafMaterial = 0;  // 0: painted leaves
 		bool Visible = true;

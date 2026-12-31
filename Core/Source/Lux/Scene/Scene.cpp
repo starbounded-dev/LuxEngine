@@ -3797,13 +3797,13 @@ namespace Lux {
 		for (auto e : m_Registry.view<const TransformComponent, const TreeComponent, const IDComponent>(entt::exclude<StaticMeshComponent>))
 		{
 			const auto& tree = m_Registry.get<TreeComponent>(e);
-			const TreeMeshDesc desc{ GetTreePreset(tree.Species), tree.Species, tree.Seed, tree.Quality, tree.BarkMaterial, tree.LeafMaterial };
+			const TreeMeshDesc desc{ GetTreeParameters(tree.Species, tree.Age, tree.Condition), tree.Species, tree.Seed, tree.Quality, tree.BarkMaterial, tree.LeafMaterial };
 			StaticMeshSyncInputs inputs;
 			inputs.StaticMeshHandle = TreeMeshes::Get(desc);
 			inputs.WorldTransform = GetWorldSpaceTransformMatrix(Entity{ e, const_cast<Scene*>(this) });
 			inputs.Visible = tree.Visible && !IsInactive(e);
 			inputs.Selected = isSelected ? isSelected(Entity{ e, const_cast<Scene*>(this) }) : false;
-			inputs.Sways = true;
+			inputs.Sways = tree.Condition == TreeCondition::Living; // dead wood is stiff
 			renderScene->SyncStaticMesh(m_Registry.get<IDComponent>(e).ID, inputs);
 		}
 

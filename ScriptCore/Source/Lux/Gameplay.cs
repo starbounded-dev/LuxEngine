@@ -38,7 +38,7 @@ namespace Lux
 		WaterShape, WaterSize, WaterRiverWidth, WaterFlowSpeed, WaterColour, WaterClarity, WaterWaveHeight, WaterWaveLength, WaterWaveSpeed, WaterWindDirection, WaterRoughness, WaterShoreFoam, WaterCrestFoam, WaterCaustics, WaterBuoyancy, WaterDensity, WaterDrag,
 		WindEnabled, WindDirection, WindSpeed, WindGustSize, WindGustiness,
 		GrassPusherRadius, GrassPusherStrength, GrassPusherLeavesTracks,
-			TreeSpecies, TreeSeed, TreeQuality, TreeVisible,
+			TreeSpecies, TreeSeed, TreeQuality, TreeVisible, TreeAge, TreeCondition,
 		CloudLayerFirst = 1000
 	}
 

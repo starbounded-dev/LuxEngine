@@ -468,7 +468,7 @@ namespace Lux {
 				projectSettingsChanged |= toggle("GPU Driven Indirect", options.EnableGPUDrivenRendering);
 				projectSettingsChanged |= toggle("Mesh LODs", options.EnableMeshLODs);
 				if (options.EnableMeshLODs)
-					toggle("LOD Crossfade", options.LODCrossFade, "Dithers from one level to the next just before the switch distance, instead of popping. Not saved with the project.");
+					projectSettingsChanged |= toggle("LOD Crossfade", options.LODCrossFade, "Dithers from one level to the next just before the switch distance, instead of popping.");
 				if (options.EnableMeshLODs && match("LOD Distance Scale"))
 				{
 					if (ImGuiEx::Property("LOD Distance Scale", options.MeshLODDistanceScale, 0.05f, 0.25f, 4.0f))

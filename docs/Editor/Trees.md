@@ -51,6 +51,12 @@ Shadows are cast from the resting mesh. Redrawing every tree's shadow each frame
 
 The last two touch the shadow cache that the grass shadows also use.
 
+## Age and dead wood
+
+`GetTreeParameters(species, age, condition)` changes the preset before the tree is grown, so each combination is its
+own mesh. Dead and fallen trees have no leaves and do not sway. In a wood, give each entity its own rotation, and
+use several seeds per species: trees of one seed share a mesh, so every seed costs memory.
+
 ## Testing
 
 ```

@@ -109,6 +109,20 @@ int main()
 	Check(TreeShapeRatio(willow, 8, -0.1f) == 0.0f && TreeShapeRatio(willow, 8, 1.1f) == 0.0f, "nothing outside the envelope");
 	Check(std::abs(TreeShapeRatio(willow, 8, 1.0f - willow.PruneWidthPeak) - 1.0f) < 0.01f, "the envelope is widest at its peak");
 
+	for (int s = 0; s < (int)TreeSpecies::Count; s++)
+	{
+		const TreeSpecies species = (TreeSpecies)s;
+		const TreeMesh grown = GenerateTree(GetTreeParameters(species, 0.5f, TreeCondition::Living), 3);
+		const TreeMesh young = GenerateTree(GetTreeParameters(species, 0.0f, TreeCondition::Living), 3);
+		const TreeMesh old = GenerateTree(GetTreeParameters(species, 1.0f, TreeCondition::Living), 3);
+		const TreeMesh dead = GenerateTree(GetTreeParameters(species, 0.5f, TreeCondition::Dead), 3);
+		const TreeMesh fallen = GenerateTree(GetTreeParameters(species, 0.5f, TreeCondition::Fallen), 3);
+		Check(young.Height < grown.Height * 0.7f && old.Height > grown.Height * 0.75f /* an old willow sags */, "age changes the size");
+		Check(young.LeafCount > 50 && Sound(young.Leaves) && Sound(old.Bark), "a sapling and an old tree grow");
+		Check(dead.LeafCount == 0 && !dead.Bark.Indices.empty() && Sound(dead.Bark), "a dead tree is bare wood");
+		Check(fallen.LeafCount == 0 && Sound(fallen.Bark) && fallen.Height < grown.Height * 0.4f, "a fallen tree lies down");
+	}
+
 	std::printf(s_Failed ? "%d checks FAILED\n" : "All tree checks passed\n", s_Failed);
 	return s_Failed ? 1 : 0;
 }

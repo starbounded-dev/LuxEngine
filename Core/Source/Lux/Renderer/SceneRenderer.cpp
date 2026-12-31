@@ -1326,6 +1326,7 @@ namespace Lux {
 		m_Options.OcclusionBoundsScale = std::clamp(settings.OcclusionBoundsScale, 1.0f, 2.0f);
 		m_Options.EnableGPUDrivenRendering = settings.EnableGPUDrivenRendering;
 		m_Options.EnableMeshLODs = settings.EnableMeshLODs;
+		m_Options.LODCrossFade = settings.LODCrossFade;
 		m_Options.MeshLODDistanceScale = std::clamp(settings.MeshLODDistanceScale, 0.25f, 4.0f);
 		m_Options.MaxDrawDistance = std::max(settings.MaxDrawDistance, 0.0f);
 		m_Options.CompactMeshIndices = settings.CompactMeshIndices;
@@ -1451,6 +1452,7 @@ namespace Lux {
 		settings.OcclusionBoundsScale = m_Options.OcclusionBoundsScale;
 		settings.EnableGPUDrivenRendering = m_Options.EnableGPUDrivenRendering;
 		settings.EnableMeshLODs = m_Options.EnableMeshLODs;
+		settings.LODCrossFade = m_Options.LODCrossFade;
 		settings.MeshLODDistanceScale = m_Options.MeshLODDistanceScale;
 		settings.MaxDrawDistance = m_Options.MaxDrawDistance;
 		settings.CompactMeshIndices = m_Options.CompactMeshIndices;

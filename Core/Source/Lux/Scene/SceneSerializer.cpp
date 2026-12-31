@@ -956,6 +956,8 @@ namespace Lux {
 				out << Yaml::Key << "Species" << Yaml::Value << static_cast<int32_t>(tree.Species);
 				out << Yaml::Key << "Seed" << Yaml::Value << tree.Seed;
 				out << Yaml::Key << "Quality" << Yaml::Value << tree.Quality;
+				out << Yaml::Key << "Age" << Yaml::Value << tree.Age;
+				out << Yaml::Key << "Condition" << Yaml::Value << static_cast<int32_t>(tree.Condition);
 				out << Yaml::Key << "BarkMaterial" << Yaml::Value;
 				AssetReference::WriteValue(out, tree.BarkMaterial);
 				out << Yaml::Key << "LeafMaterial" << Yaml::Value;
@@ -2123,6 +2125,8 @@ namespace Lux {
 					component.Species = static_cast<TreeSpecies>(glm::clamp(node["Species"].as<int32_t>(0), 0, static_cast<int32_t>(TreeSpecies::Count) - 1));
 					component.Seed = node["Seed"].as<uint32_t>(component.Seed);
 					component.Quality = glm::clamp(node["Quality"].as<float>(component.Quality), 0.05f, 2.0f);
+					component.Age = glm::clamp(node["Age"].as<float>(component.Age), 0.0f, 1.0f);
+					component.Condition = static_cast<TreeCondition>(glm::clamp(node["Condition"].as<int32_t>(0), 0, static_cast<int32_t>(TreeCondition::Count) - 1));
 					if (const auto bark = node["BarkMaterial"])
 						component.BarkMaterial = AssetReference::ReadValue(bark);
 					if (const auto leaf = node["LeafMaterial"])

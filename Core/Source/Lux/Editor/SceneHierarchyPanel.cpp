@@ -6766,6 +6766,11 @@ namespace Lux {
 					apply(&TreeComponent::Seed);
 				if (ImGuiEx::Property("Quality", first.Quality, 0.01f, 0.05f, 2.0f, "Below 1: fewer, larger leaves"))
 					apply(&TreeComponent::Quality);
+				if (ImGuiEx::Property("Age", first.Age, 0.01f, 0.0f, 1.0f, "0 a sapling, 0.5 grown, 1 old and gnarled"))
+					apply(&TreeComponent::Age);
+				const char* conditions[] = { "Living", "Dead", "Fallen" };
+				if (ImGuiEx::PropertyDropdown("Condition", conditions, static_cast<int32_t>(TreeCondition::Count), first.Condition))
+					apply(&TreeComponent::Condition);
 				if (ImGuiEx::PropertyAssetReference<MaterialAsset>("Bark Material", first.BarkMaterial, "Empty: painted bark"))
 					apply(&TreeComponent::BarkMaterial);
 				if (ImGuiEx::PropertyAssetReference<MaterialAsset>("Leaf Material", first.LeafMaterial, "Empty: painted leaves. Use a cutout material for your own."))

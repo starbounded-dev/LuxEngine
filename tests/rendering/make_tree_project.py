@@ -16,11 +16,13 @@ from make_look_project import ROOT, SAMPLE, Scene
 SPECIES = ["QuakingAspen", "BlackTupelo", "WeepingWillow", "CaliforniaOak", "Spruce"]
 
 
-def tree(scene, species, seed, x, z, scale=1.0):
-    scene.add(f"{SPECIES[species]} {seed}", (x, height(x, z) - 0.15, z), (0, (seed * 2.399) % (2 * math.pi), 0), (scale, scale, scale), f"""    TreeComponent:
+def tree(scene, species, seed, x, z, scale=1.0, age=0.5, condition=0):
+    scene.add(f"{SPECIES[species]} {seed}", (x, height(x, z) - 0.15, z), (0, (seed * 2.399 + x) % (2 * math.pi), 0), (scale, scale, scale), f"""    TreeComponent:
       Species: {species}
       Seed: {seed}
       Quality: 1
+      Age: {age}
+      Condition: {condition}
       Visible: true
 """)
 
@@ -72,6 +74,23 @@ def forest(scene):
                  rng.uniform(0.6, 1.0))
 
 
+def ages(scene):
+    """A sapling, a grown tree, an old one, a dead one and a fallen one, of one species."""
+    for i, (age, condition) in enumerate([(0.0, 0), (0.5, 0), (1.0, 0), (0.6, 1), (0.6, 2)]):
+        tree(scene, 3, 5, (i - 2) * 11.0, 0.0, age=age, condition=condition)
+
+
+def mixed(scene):
+    """A wood with every age and some dead wood, several seeds each."""
+    rng = random.Random(4)
+    for row in range(9):
+        for column in range(-7, 8):
+            species = rng.choices(range(5), weights=[30, 8, 3, 9, 50])[0]
+            condition = rng.choices(range(3), weights=[88, 7, 5])[0]
+            tree(scene, species, rng.randrange(1, 7), column * 8.0 + rng.uniform(-3, 3), -row * 8.0 + rng.uniform(-3, 3),
+                 rng.uniform(0.8, 1.15), age=rng.choice([0.0, 0.25, 0.5, 0.5, 0.5, 1.0]), condition=condition)
+
+
 def main():
     output = ROOT / "bin/LuxTreeProject"
     assets = output / "Assets"
@@ -99,6 +118,8 @@ def main():
     write_scene(scenes, "Tree_Far", (0, 45, 230), -0.17, wood)
     write_scene(scenes, "Tree_None", (0, 9, 30), -0.08, lambda scene: None) # Tree_Wood without its trees
     write_scene(scenes, "Tree_Forest", (0, 22, 128), -0.14, forest)
+    write_scene(scenes, "Tree_Ages", (0, 8, 34), -0.05, ages, sun=-30)
+    write_scene(scenes, "Tree_Mixed", (0, 16, 34), -0.2, mixed)
     print(f"Wrote {output / 'LuxTree.luxproj'}")
 
 
