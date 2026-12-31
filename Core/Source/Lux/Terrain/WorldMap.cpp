@@ -411,6 +411,137 @@ namespace Lux {
 
 	}
 
+	namespace
+	{
+		std::vector<float> Blurred(std::vector<float> values, int n, int radius)
+		{
+			std::vector<float> out(values.size());
+			for (int pass = 0; pass < 2; pass++)
+			{
+				const int step = pass == 0 ? 1 : n;
+				for (int z = 0; z < n; z++)
+				{
+					for (int x = 0; x < n; x++)
+					{
+						const int i = z * n + x, at = pass == 0 ? x : z;
+						float sum = 0.0f;
+						for (int k = -radius; k <= radius; k++)
+							sum += values[i + (std::clamp(at + k, 0, n - 1) - at) * step];
+						out[i] = sum / float(2 * radius + 1);
+					}
+				}
+				values.swap(out);
+			}
+			return values;
+		}
+
+		// Gullies running down the fall line, with ridges between them. Stripes aligned to the slope are laid from
+		// jittered cells and blended; the finer pass follows the slopes the coarse one made, so it branches into it.
+		void CarveGullies(WorldMap& map, float spacing)
+		{
+			const int n = (int)map.Resolution;
+			for (const auto [cell, blur] : { std::pair{ 420.0f, 12 }, std::pair{ 170.0f, 5 }, std::pair{ 70.0f, 2 } })
+			{
+				const std::vector<float> smooth = Blurred(map.Heights, n, blur);
+				for (int z = 1; z + 1 < n; z++)
+				{
+					for (int x = 1; x + 1 < n; x++)
+					{
+						const int i = z * n + x;
+						const glm::vec2 fall = glm::vec2(smooth[i + 1] - smooth[i - 1], smooth[i + n] - smooth[i - n]) / (2.0f * spacing);
+						const float slope = glm::length(fall);
+						const float weight = SmoothStep(0.3f, 0.75f, slope) * SmoothStep(400.0f, 700.0f, smooth[i]);
+						if (weight <= 0.0f)
+							continue;
+						const glm::vec2 across = glm::vec2(-fall.y, fall.x) / slope;
+						const glm::vec2 point = glm::vec2(x, z) * spacing / cell;
+						const glm::ivec2 base = glm::floor(point);
+						float sum = 0.0f, total = 0.0f;
+						for (int oz = -1; oz <= 2; oz++)
+						{
+							for (int ox = -1; ox <= 2; ox++)
+							{
+								uint32_t hash = (uint32_t)(base.x + ox) * 73856093u ^ (uint32_t)(base.y + oz) * 19349663u ^ map.Seed * 83492791u ^ (uint32_t)blur;
+								hash = (hash ^ (hash >> 13)) * 0x5BD1E995u;
+								const glm::vec2 jitter((hash & 1023u) / 1024.0f, ((hash >> 10) & 1023u) / 1024.0f);
+								const glm::vec2 from = point - (glm::vec2(base + glm::ivec2(ox, oz)) + jitter);
+								const float closeness = std::max(0.0f, 1.0f - glm::dot(from, from) / 2.25f), share = closeness * closeness * closeness;
+								sum += share * std::cos(glm::dot(from, across) * 6.2831853f);
+								total += share;
+							}
+						}
+						if (total <= 0.0f)
+							continue;
+						const float wave = std::clamp(sum / total * 1.6f, -1.0f, 1.0f);
+						// Sharp crests and rounded floors.
+						map.Heights[i] += (1.0f - 2.0f * std::sqrt(0.5f - 0.5f * wave)) * cell * 0.11f * weight;
+					}
+				}
+			}
+		}
+
+		// Where a stream leaves steep ground for flat it drops what it carries, in a low cone spreading downhill.
+		void LayFans(WorldMap& map, const std::vector<uint32_t>& receiver, const std::vector<uint32_t>& order, float spacing)
+		{
+			const int n = (int)map.Resolution;
+			constexpr int reach = 10;
+			std::vector<int> donor(map.Heights.size(), -1);
+			for (uint32_t i : order)
+			{
+				const uint32_t r = receiver[i];
+				if (r != i && (donor[r] < 0 || map.Drainage[i] > map.Drainage[donor[r]]))
+					donor[r] = (int)i;
+			}
+			std::vector<std::pair<float, uint32_t>> apexes;
+			for (uint32_t i : order)
+			{
+				if (map.Drainage[i] < 250.0f)
+					continue;
+				int up = (int)i;
+				uint32_t down = i;
+				for (int k = 0; k < reach && donor[up] >= 0; k++)
+					up = donor[up];
+				for (int k = 0; k < reach; k++)
+					down = receiver[down];
+				const float run = reach * spacing;
+				if ((map.Heights[up] - map.Heights[i]) / run > 0.28f && (map.Heights[i] - map.Heights[down]) / run < 0.14f)
+					apexes.push_back({ map.Drainage[i], i });
+			}
+			std::sort(apexes.rbegin(), apexes.rend());
+			std::vector<glm::vec2> laid;
+			for (const auto& [drainage, i] : apexes)
+			{
+				const glm::vec2 apex(float(i % n), float(i / n));
+				uint32_t down = i;
+				for (int k = 0; k < reach; k++)
+					down = receiver[down];
+				const glm::vec2 toward = glm::vec2(float(down % n), float(down / n)) - apex;
+				if (laid.size() >= 80 || glm::length(toward) < 1.0f
+					|| std::any_of(laid.begin(), laid.end(), [&](const glm::vec2& other) { return glm::distance(other, apex) * spacing < 500.0f; }))
+					continue;
+				laid.push_back(apex);
+				const float radius = std::clamp(std::sqrt(drainage) * 12.0f, 180.0f, 450.0f);
+				const int cells = int(radius / spacing) + 1;
+				const float top = map.Heights[i] + 8.0f;
+				for (int z = std::max(1, int(apex.y) - cells); z <= std::min(n - 2, int(apex.y) + cells); z++)
+				{
+					for (int x = std::max(1, int(apex.x) - cells); x <= std::min(n - 2, int(apex.x) + cells); x++)
+					{
+						const glm::vec2 out = glm::vec2(x, z) - apex;
+						const float length = glm::length(out), distance = length * spacing;
+						if (distance >= radius || length < 0.5f)
+							continue;
+						const float facing = SmoothStep(0.2f, 0.75f, glm::dot(out / length, glm::normalize(toward)));
+						float& height = map.Heights[z * n + x];
+						const float rise = std::min(top - distance * 0.11f - height, 22.0f);
+						if (rise > 0.0f)
+							height += rise * facing * (1.0f - SmoothStep(0.7f, 1.0f, distance / radius));
+					}
+				}
+			}
+		}
+	}
+
 	WorldMap GenerateWorldMap(uint32_t seed, uint32_t resolution, float size, uint32_t erosionSteps,
 		const std::function<float(float, float, float)>& recipe)
 	{
@@ -592,6 +723,9 @@ namespace Lux {
 				map.Heights[i] = glm::mix(smooth[i], shaped, 0.7f * weight);
 			}
 		}
+		CarveGullies(map, spacing);
+		if (erosionSteps > 0)
+			LayFans(map, receiver, order, spacing);
 		lowerEdge();
 		// Shave the teeth that grid-aligned valleys leave along high ridges.
 		const std::vector<float> rough = map.Heights;
