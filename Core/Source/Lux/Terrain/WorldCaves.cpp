@@ -75,6 +75,32 @@ namespace Lux {
 					break;
 				cave.Points.push_back({ p.x, floor, p.y });
 			}
+			// The hill is built up around the passage and beside its mouth, so the rock comes out of a slope and
+			// does not stand on one.
+			const int reach = int(40.0f / spacing) + 1;
+			const int cx = int(spot.Mouth.x / spacing), cz = int(spot.Mouth.y / spacing);
+			const int deep = int(cave.Points.size()) * 3;
+			const int span = reach + int(float(deep) / spacing);
+			for (int z = std::max(cz - span, 0); z <= std::min(cz + span, int(map.Resolution) - 1); z++)
+			{
+				for (int x = std::max(cx - span, 0); x <= std::min(cx + span, int(map.Resolution) - 1); x++)
+				{
+					const glm::vec2 p = glm::vec2(float(x), float(z)) * spacing;
+					float beside = 1.0e9f;
+					for (const glm::vec3& point : cave.Points)
+						beside = std::min(beside, glm::distance(p, glm::vec2(point.x, point.z)));
+					const float along = glm::dot(p - spot.Mouth, spot.Into);
+					// Over the passage the hill starts a few metres in and steeply, so it closes above the roof at once;
+					// beside the mouth it reaches forward.
+					const bool over = std::abs(glm::dot(p - spot.Mouth, side)) < WorldCave::HalfWidth + 3.0f;
+					const float rise = (over ? glm::smoothstep(1.0f, 6.0f, along) : glm::smoothstep(-10.0f, 4.0f, along)) * (1.0f - glm::smoothstep(10.0f, 36.0f, beside));
+					const size_t i = (size_t)z * map.Resolution + x;
+					if (rise <= 0.0f || map.Water[i] > map.Heights[i] || map.RoadAt[i])
+						continue;
+					const float raised = glm::mix(map.Heights[i], std::max(map.Heights[i], floor + WorldCave::Height + 11.0f), rise);
+					map.Heights[i] = map.Water[i] = raised;
+				}
+			}
 			map.Caves.push_back(std::move(cave));
 		}
 	}

@@ -817,7 +817,8 @@ namespace Lux {
 				const float side = (k % 2 ? 1.0f : -1.0f) * (WorldCave::HalfWidth + 0.5f + 11.0f * Next(random));
 				glm::vec3 at = mouth + across * side + into * (-5.0f + 9.0f * Next(random));
 				const float size = Next(random), yaw = 6.2831853f * Next(random);
-				if (!GetHeight(at.x, at.z, at.y) || IsHole(at.x, at.z))
+				// Only at the foot: on the steep hill above they would hang in the air.
+				if (!GetHeight(at.x, at.z, at.y) || at.y > mouth.y + 3.5f || IsHole(at.x, at.z))
 					continue;
 				const uint64_t id = (uint64_t(11) << 56) | (uint64_t(cave) << 28) | k;
 				if (k % 3)
@@ -1337,10 +1338,19 @@ namespace Lux {
 				auto face = [&](uint32_t point)
 				{
 					uint32_t random = Hash(m_PlantSeed, 977u, point);
-					return outer[point] + glm::normalize(outer[point] - line[0]) * (3.0f + 3.0f * Next(random)) + into * (3.0f + 5.0f * Next(random));
+					glm::vec3 p = outer[point] + glm::normalize(outer[point] - line[0]) * (0.5f + 1.5f * Next(random)) + into * (2.0f + 4.0f * Next(random));
+						p.y = std::min(p.y, line[0].y + WorldCave::Height + 6.0f); // no peak standing out of the hill
+						return p;
 				};
 				quad(inner[k], outer[k], outer[k + 1], inner[k + 1]);
 				quad(outer[k], face(k), face(k + 1), outer[k + 1]);
+				// Above the opening the rock climbs back to the top of the hill, where the ground was cut away.
+				auto crest = [&](uint32_t point)
+				{
+					const glm::vec3 p = face(point) + into * 14.0f;
+					return glm::vec3(p.x, std::max(p.y, line[0].y + WorldCave::Height + 11.0f), p.z);
+				};
+				quad(face(k), crest(k), crest(k + 1), face(k + 1));
 				const size_t last = (rings - 1) * arch;
 				triangle(line.back(), inner[last + k], inner[last + k + 1]); // back wall
 			}
