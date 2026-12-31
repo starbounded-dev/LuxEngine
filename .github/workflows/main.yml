@@ -241,6 +241,8 @@ jobs:
     name: 'Test: Windows (${{ matrix.configuration }})'
     if: ${{ !inputs.linux_vulkan_probe && (!inputs.linux_audio_check || inputs.linux_audio_check == 'off') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
     runs-on: ${{ fromJSON(github.event_name != 'pull_request' && '["self-hosted", "Windows", "X64", "luxengine", "windows-build"]' || '["windows-2025"]') }}
+    # Normally 1-4 minutes. Without a limit, a stalled job holds the only runner for 6 hours.
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -268,6 +270,8 @@ jobs:
     if: ${{ !inputs.linux_audio_check || inputs.linux_audio_check == 'off' }}
     # Pull requests stay on disposable hosted runners, including same-repository PRs.
     runs-on: ${{ fromJSON(github.event_name != 'pull_request' && '["self-hosted", "Windows", "X64", "luxengine", "windows-build"]' || '["windows-2025"]') }}
+    # Normally 7-15 minutes with warm objects; the margin is for cold builds.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -340,6 +344,8 @@ jobs:
       # Coral.Managed, ScriptCore and game scripts target net10.0,
       # so the .NET 10 SDK is required for the dotnet builds run by Setup.py.
       - name: Set up .NET 10
+        # Takes seconds; its download has stalled for 49 minutes before.
+        timeout-minutes: 10
         uses: actions/setup-dotnet@v4
         env:
           # Self-hosted accounts are unprivileged: install into the runner's own tool cache (kept
