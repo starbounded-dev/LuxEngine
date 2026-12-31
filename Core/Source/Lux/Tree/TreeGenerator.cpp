@@ -193,7 +193,8 @@ namespace Lux {
 					if (glm::dot(axis, axis) > 1.0e-8f)
 						frame = glm::mat3(glm::rotate(glm::mat4(1.0f), std::acos(glm::clamp(turned.z, -1.0f, 1.0f)) * P.LeafBend, glm::normalize(axis))) * frame;
 				}
-				const float length = P.LeafScale / std::sqrt(Settings.Quality);
+				// One card a leaf (far levels) covers less than two fanned ones, so it is larger.
+				const float length = P.LeafScale / std::sqrt(Settings.Quality) * (Settings.LeafPlanes > 1 ? 1.0f : 1.35f);
 				// Cards fanned about the stalk, each starting further along it, so they neither lie flat nor
 				// meet in a cross. Each corner is lit half by where it sits in its limb's mass of leaves and
 				// half by the way its card faces: every mass gets a lit and a shaded side.
@@ -217,10 +218,8 @@ namespace Lux {
 					}
 					const glm::vec3 corners[4] = { foot - across, foot + across, foot + along + across, foot + along - across };
 					const glm::vec2 uvs[4] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
-					for (const bool back : { false, true })
+					// Both faces share their corners: the back is the same triangles wound the other way.
 					{
-						if (back && !Settings.TwoSidedLeaves)
-							break;
 						const uint32_t first = (uint32_t)Mesh.Leaves.Vertices.size();
 						for (int i = 0; i < 4; i++)
 						{
@@ -231,10 +230,9 @@ namespace Lux {
 							const glm::vec3 normal = glm::normalize(outward + face * 0.8f + glm::vec3(0.0f, 0.0f, 0.35f));
 							Mesh.Leaves.Vertices.push_back({ ToYUp(corners[i]), ToYUp(normal), ToYUp(glm::normalize(across)), (uvs[i] + cellAt) / float(atlas) });
 						}
-						if (back)
+						Mesh.Leaves.Indices.insert(Mesh.Leaves.Indices.end(), { first, first + 1, first + 2, first, first + 2, first + 3 });
+						if (Settings.TwoSidedLeaves)
 							Mesh.Leaves.Indices.insert(Mesh.Leaves.Indices.end(), { first, first + 2, first + 1, first, first + 3, first + 2 });
-						else
-							Mesh.Leaves.Indices.insert(Mesh.Leaves.Indices.end(), { first, first + 1, first + 2, first, first + 2, first + 3 });
 					}
 				}
 				Mesh.LeafCount++;

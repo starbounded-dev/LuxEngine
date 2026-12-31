@@ -62,6 +62,16 @@ def wood(scene):
                  rng.uniform(0.7, 1.15))
 
 
+def forest(scene):
+    """A few thousand trees to time: 56 x 56, a few seeds of each species."""
+    rng = random.Random(2)
+    for row in range(56):
+        for column in range(-28, 28):
+            species = rng.choices(range(5), weights=[30, 8, 3, 9, 50])[0]
+            tree(scene, species, rng.randrange(1, 5), column * 4.4 + rng.uniform(-1.5, 1.5), 122 - row * 4.4 + rng.uniform(-1.5, 1.5),
+                 rng.uniform(0.6, 1.0))
+
+
 def main():
     output = ROOT / "bin/LuxTreeProject"
     assets = output / "Assets"
@@ -88,6 +98,7 @@ def main():
     write_scene(scenes, "Tree_Wood", (0, 9, 30), -0.08, wood)
     write_scene(scenes, "Tree_Far", (0, 45, 230), -0.17, wood)
     write_scene(scenes, "Tree_None", (0, 9, 30), -0.08, lambda scene: None) # Tree_Wood without its trees
+    write_scene(scenes, "Tree_Forest", (0, 22, 128), -0.14, forest)
     print(f"Wrote {output / 'LuxTree.luxproj'}")
 
 

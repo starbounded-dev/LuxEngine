@@ -911,6 +911,7 @@ namespace Lux
 		m_MeshletVertexBuffer.Reset();
 		m_MeshletTriangleBuffer.Reset();
 		m_MeshletSets.clear();
+		// Authored levels too: the mesh shader path draws nothing without meshlets.
 		if (s_BuildMeshlets && (m_DeriveGeometry || !m_AuthoredLODs.empty()))
 		{
 			std::vector<MeshletDesc> meshlets;
