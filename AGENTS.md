@@ -63,6 +63,13 @@ shader.** Reusing a slot with a differently-named buffer silently corrupts anoth
 
 ---
 
+## Sun and material checks
+
+For daylight or material changes, see `docs/Editor/Surface-lighting.md`. Run
+`python tests/rendering/run_surface_shading.py` and `python tests/rendering/run_shadow_shader.py`
+before rebuilding the engine shader pack. The former checks the CPU sunlight calculation against
+the sky shader math and exercises the actual reflection lookup table.
+
 ## Engineering Posture
 
 Write code that belongs in a serious long-term engine, not a demo.
@@ -127,3 +134,7 @@ The complete skill bodies live under `.claude/skills/`. The Codex adapters under
 provide native discovery and translation **without duplicating the workflows** — they point at the
 shared body so the two cannot drift. When adding, renaming, or removing a skill under
 `.claude/skills/`, update the matching adapter in the same change.
+
+### Visibility MSAA checks
+
+Keep the main and multisampled depth draws in sync. See .claude/docs/Rendering.md and run the guarded Debug Play test with --msaa 2 and --msaa 4 after coverage changes. Old projects default to single sampling.

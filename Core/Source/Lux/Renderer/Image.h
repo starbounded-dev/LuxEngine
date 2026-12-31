@@ -398,7 +398,7 @@ namespace Lux {
 			return width * height * GetImageFormatBPP(format);
 		}
 
-		inline uint64_t GetImageMemorySize(ImageFormat format, uint32_t width, uint32_t height, uint32_t mips, uint32_t layers)
+		inline uint64_t GetImageMemorySize(ImageFormat format, uint32_t width, uint32_t height, uint32_t mips, uint32_t layers, uint32_t samples = 1)
 		{
 			uint64_t size = 0;
 			const uint32_t mipCount = glm::max(1u, mips);
@@ -408,7 +408,7 @@ namespace Lux {
 				const uint32_t mipHeight = glm::max(1u, height >> mip);
 				size += GetImageMemorySize(format, mipWidth, mipHeight);
 			}
-			return size * glm::max(1u, layers);
+			return size * glm::max(1u, layers) * glm::max(1u, samples);
 		}
 
 		inline uint32_t GetImageMemoryRowPitch(ImageFormat format, uint32_t width)

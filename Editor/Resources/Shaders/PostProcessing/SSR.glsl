@@ -405,7 +405,7 @@ void main()
 	const vec3 F0 = mix(LuxDielectricF0(metalRoughAO.w), baseColor.rgb, clamp(metalRoughAO.x, 0.0, 1.0));
 	const float NdotV = clamp(dot(normalVS, -toPositionVS), 0.0, 1.0);
 	const vec2 brdf = textureLod(sampler2D(u_BRDFLUTTexture, r_LinearSampler), vec2(NdotV, roughness), 0.0).rg;
-	const vec3 reflectance = LuxSpecularIBLReflectance(F0, roughness, NdotV, brdf);
+	const vec3 reflectance = LuxSpecularIBLReflectance(F0, brdf);
 
 	const float ao = clamp(max(metalRoughAO.z, 0.0) * textureLod(sampler2D(u_AmbientOcclusion, r_PointSampler), uv, 0.0).r, 0.0, 1.0);
 	const vec3 reflectionWorld = mat3(u_Camera.InverseViewMatrix) * reflectVS;

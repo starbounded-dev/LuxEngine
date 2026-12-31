@@ -20,6 +20,12 @@ A Sky Light starts with **Dynamic Sky** on: a physical clear sky with a sun disc
 
 **Intensity** can be a plain multiplier (**Unitless**) or a physical unit: **Lux** for the sun, **Lumens** or **Candela** for point, spot and area lights. Physical units make lights from real-world references look right next to each other.
 
+## Atmospheric Sunlight
+
+Enable **Atmospheric Sunlight** under **Dynamic Sky** with **Sun Follows Light** on. The first Directional Light supplies sunlight above the atmosphere. A low sun warms and dims automatically. Start with white radiance, **Sun Size (degrees)** at 0.53, **Turbidity** at 2 and Sky Light **Intensity** at 1. For unitless lighting, 16.76 on the sun gives the reference sky brightness. For lux, set the camera exposure accordingly.
+
+The sky intensity scales scattered lighting. Use a neutral light to avoid tinting sunset twice. The link turns off with a manual sky direction, an environment map or a moon. Existing scenes keep independent lighting. C# can set `SkyLightComponent.AtmosphericSunlight`.
+
 ## Shadows
 
 - **Cast Shadows** turns a light's shadows on. Directional lights cast shadows by default; spot, area and point lights cost more, so turn them on where they matter.

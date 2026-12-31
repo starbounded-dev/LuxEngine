@@ -78,7 +78,7 @@ BEGIN
             VALUE "FileDescription", "Lux Runtime"
             VALUE "FileVersion", "2026.1.0.0"
             VALUE "LegalCopyright", "Lux Engine"
-            VALUE "ProductName", "Lux Runtime"
+            VALUE "ProductName", "LuxEngine"
             VALUE "ProductVersion", "2026.1.0.0"
         END
     END

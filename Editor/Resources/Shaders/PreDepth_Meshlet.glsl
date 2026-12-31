@@ -59,10 +59,10 @@ void main()
 		OutputTexCoord[i] = MeshletTexCoord(vertexIndex);
 		OutputObjectIndex[i] = i_Payload.ObjectIndex;
 		OutputViewPosition[i] = vec3(u_Camera.ViewMatrix * worldPosition);
-		const mat3 tbn = MeshletTangentFrame(vertexIndex);
+		const mat3 worldFrame = LuxWorldTangentFrame(mat3(transform), MeshletTangentFrame(vertexIndex));
 		OutputWorldPosition[i] = worldPosition.xyz;
-		OutputNormal[i] = mat3(transform) * tbn[2];
-		OutputWorldNormals[i] = mat3(transform) * tbn;
+		OutputNormal[i] = worldFrame[2];
+		OutputWorldNormals[i] = worldFrame;
 	}
 
 	MeshletEmitTriangles(meshlet);

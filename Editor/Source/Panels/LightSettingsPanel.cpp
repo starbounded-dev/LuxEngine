@@ -236,6 +236,8 @@ namespace Lux {
 				{
 					ImGuiEx::Property("Turbidity", light.TurbidityAzimuthInclination.x, 0.01f, 1.0f, 20.0f, "Haze: 1 is perfectly clean air, 2 a clear day, 10 thick haze");
 					ImGuiEx::Property("Sun Follows Light", light.SunFollowsLight, "The sky's sun sits where the scene's first directional light comes from");
+					if (light.SunFollowsLight)
+						ImGuiEx::Property("Atmospheric Sunlight", light.AtmosphericSunlight, "Use the directional light's intensity above the atmosphere. Haze and sun elevation colour and attenuate sunlight. Sky intensity scales the scattered light. Inactive under a moon.");
 					if (!light.SunFollowsLight)
 					{
 						glm::vec2 angles = glm::degrees(glm::vec2(light.TurbidityAzimuthInclination.y, light.TurbidityAzimuthInclination.z));

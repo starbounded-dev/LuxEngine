@@ -1022,6 +1022,7 @@ namespace Lux {
 				out << Yaml::Key << "DynamicSky" << Yaml::Value << skyLight.DynamicSky;
 				out << Yaml::Key << "Stars" << Yaml::Value << skyLight.Stars;
 				out << Yaml::Key << "MoonSize" << Yaml::Value << skyLight.MoonSize;
+				out << Yaml::Key << "AtmosphericSunlight" << Yaml::Value << skyLight.AtmosphericSunlight;
 				if (skyLight.DynamicSky)
 				{
 					out << Yaml::Key << "SunFollowsLight" << Yaml::Value << skyLight.SunFollowsLight;
@@ -2179,6 +2180,7 @@ namespace Lux {
 					component.Lod = skyLight["Lod"].as<float>(0.0f);
 					component.Rotation = skyLight["Rotation"].as<float>(0.0f);
 					component.DynamicSky = skyLight["DynamicSky"].as<bool>(false);
+					component.AtmosphericSunlight = skyLight["AtmosphericSunlight"].as<bool>(false);
 					component.SunFollowsLight = skyLight["SunFollowsLight"].as<bool>(true);
 					component.Stars = skyLight["Stars"].as<float>(0.0f);
 					component.MoonSize = skyLight["MoonSize"].as<float>(0.0f);

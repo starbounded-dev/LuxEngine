@@ -38,9 +38,9 @@ void main()
 	OutputTexCoord = vec2(a_TexCoord.x, 1.0 - a_TexCoord.y);
 	OutputObjectIndex = objectIndex;
 	OutputWorldPosition = (transform * vec4(a_Position, 1.0)).xyz;
-	const mat3 tbn = QTangent_ToTBN(a_QTangent);
-	OutputNormal = mat3(transform) * tbn[2];
-	OutputWorldNormals = mat3(transform) * tbn;
+	const mat3 worldFrame = LuxWorldTangentFrame(mat3(transform), QTangent_ToTBN(a_QTangent));
+	OutputNormal = worldFrame[2];
+	OutputWorldNormals = worldFrame;
 	gl_Position = u_DirShadow.DirLightMatrices[u_PushConstants.Cascade] * transform * vec4(a_Position, 1.0);
 }
 

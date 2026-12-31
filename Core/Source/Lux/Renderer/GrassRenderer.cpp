@@ -6,6 +6,7 @@
 
 #include "Lux/Asset/AssetManager.h"
 #include "Lux/Core/Hash.h"
+#include "Lux/Renderer/GrassOcclusion.h"
 #include "Lux/Renderer/MaterialAsset.h"
 #include "Lux/Renderer/Renderer.h"
 
@@ -21,15 +22,15 @@ namespace Lux {
 			glm::vec4 CameraRange;
 			glm::vec4 BladeShape;
 			glm::vec4 Trails;
+			glm::vec4 View;
 			std::array<GrassTypeData, 4> Types;
 		};
 		static_assert(sizeof(GrassTypeData) == 8 * sizeof(glm::vec4));
 
+		constexpr float TrailTileSize = 64 * 0.125f; // a tile of GrassTracks
 		constexpr uint32_t c_BladeBytes = 16 * sizeof(float);
 		constexpr uint32_t c_BladeIndices = 39; // 15 vertices, 13 triangles
 		constexpr uint32_t c_FarBladeIndices = 15; // 7 vertices, 5 triangles, after the near ones
-		// Where tiles of 16 m and of 32 m begin, each with a quarter of the blades of the level before.
-		constexpr float c_SecondLevel = 20.0f, c_ThirdLevel = 40.0f;
 	}
 
 	GrassRenderer::GrassRenderer(const Ref<Framebuffer>& gbuffer, const Ref<UniformBufferSet>& camera, const Ref<UniformBufferSet>& rendererData)
@@ -92,6 +93,8 @@ namespace Lux {
 		passSpec.DebugName = "GrassPass";
 		passSpec.Pipeline = Pipeline::Create(pipelineSpec);
 		m_DrawPass = RenderPass::Create(passSpec);
+		m_Camera = camera;
+		m_RendererData = rendererData;
 		m_DrawPass->SetInput("Camera", camera);
 		m_DrawPass->SetInput("RendererData", rendererData);
 		m_DrawPass->SetInput("GrassParams", m_Params);
@@ -177,18 +180,23 @@ namespace Lux {
 					handle = source->GetMaterials()[submesh.MaterialIndex];
 				Ref<MaterialAsset> look = handle ? AssetManager::GetAsset<MaterialAsset>(handle) : nullptr;
 
-				Ref<Material>& material = m_PropMaterials[(uint64_t)mesh->Handle * 31 + submesh.MaterialIndex];
+				auto& [material, shadow] = m_PropMaterials[(uint64_t)mesh->Handle * 31 + submesh.MaterialIndex];
 				if (!material)
+				{
 					material = Material::Create(Renderer::GetShaderLibrary()->Get("GrassProp"), "GrassProp");
-				Ref<Texture2D> albedo = look ? look->GetAlbedoMap() : nullptr;
+					shadow = Material::Create(Renderer::GetShaderLibrary()->Get("GrassPropShadow"), "GrassPropShadow");
+				}
+				const AssetHandle map = look ? look->GetAlbedoMapHandle() : AssetHandle(0); // the material samples through the bindless table, which this pass does not use
+				Ref<Texture2D> albedo = map ? AssetManager::GetAsset<Texture2D>(map) : nullptr;
 				material->Set("u_PropAlbedo", albedo ? albedo : Renderer::GetWhiteTexture());
+				shadow->Set("u_PropAlbedo", albedo ? albedo : Renderer::GetWhiteTexture());
 
 				const uint32_t slot = type * c_PropParts + parts++;
 				arguments[slot].IndexCount = submesh.IndexCount;
 				arguments[slot].FirstIndex = submesh.BaseIndex;
 				arguments[slot].VertexOffset = (int32_t)submesh.BaseVertex;
 				arguments[slot].FirstInstance = type * c_PropsPerType;
-				m_PropDraws.push_back({ source->GetVertexBuffer(), source->GetIndexBuffer(), material, submesh.Transform,
+				m_PropDraws.push_back({ source->GetVertexBuffer(), source->GetIndexBuffer(), material, shadow, submesh.Transform,
 					glm::vec4(look ? look->GetAlbedoColor() : glm::vec3(0.8f), 1.0f), slot });
 			}
 			if (!parts)
@@ -263,7 +271,8 @@ namespace Lux {
 		return true;
 	}
 
-	void GrassRenderer::Generate(const Ref<RenderCommandBuffer>& commandBuffer, const SceneGrassField& field, const Frustum& frustum, const glm::vec3& cameraPosition)
+	void GrassRenderer::Generate(const Ref<RenderCommandBuffer>& commandBuffer, const SceneGrassField& field, const Frustum& frustum, const glm::vec3& cameraPosition,
+		uint32_t viewportHeight, bool showTiles)
 	{
 		m_TileCount = 0;
 		m_ShadowKey = 0;
@@ -278,9 +287,10 @@ namespace Lux {
 		params.Model = field.Transform;
 		params.Terrain = { terrain->GetSize(), terrain->GetSpacing(), (float)terrain->GetResolution(), 0.0f };
 		params.CameraRange = { cameraPosition, Distance };
-		params.BladeShape = { c_SecondLevel, c_ThirdLevel, TileSize, (float)BladesPerSide };
+		params.BladeShape = { LevelRange, (float)(Levels - 1), TileSize, (float)BladesPerSide };
+		params.View = { (float)viewportHeight, showTiles ? 1.0f : 0.0f, 0.0f, 0.0f };
 		params.Types = field.Types;
-		const glm::ivec2 trails = glm::ivec2(glm::floor(glm::vec2(local.x, local.z) / TileSize)) - GrassTracks::WindowTiles / 2;
+		const glm::ivec2 trails = glm::ivec2(glm::floor(glm::vec2(local.x, local.z) / TrailTileSize)) - GrassTracks::WindowTiles / 2;
 		params.Trails = { (float)trails.x, (float)trails.y, field.Time, field.Tracks ? 1.0f : 0.0f };
 		UpdateTrails(commandBuffer, field.Tracks.Raw(), trails);
 		// The shadow follows new tracks twice a second, not every frame something drives.
@@ -296,6 +306,8 @@ namespace Lux {
 		cast.CameraRange = glm::vec4(0.0f); // the camera moving inside a tile changes nothing
 		cast.Trails = glm::vec4(0.0f);      // nor does time passing
 		m_ShadowKey = Hash::GenerateFNVHash(std::string_view((const char*)&cast, sizeof(cast)));
+		for (const Ref<StaticMesh>& mesh : field.Meshes)
+			m_ShadowKey = (m_ShadowKey ^ (mesh ? (uint64_t)mesh->Handle : 0)) * 0x100000001b3ull;
 		for (uint64_t part : { (uint64_t)(uint32_t)m_ShadowTile.x, (uint64_t)(uint32_t)m_ShadowTile.y, terrain->GetHeightRevision(), terrain->GetWeightRevision(), m_TrackRevision })
 			m_ShadowKey = (m_ShadowKey ^ part) * 0x100000001b3ull;
 
@@ -316,9 +328,9 @@ namespace Lux {
 		}
 		if (tallest <= 0.0f)
 			return;
-		const float margin = pull + tallest;
+		const float margin = pull + tallest + 2.0f; // 2 m: how far a far level's blade is placed from its lattice point
 		std::vector<std::pair<float, glm::ivec4>> tiles;
-		// A quadtree around the camera: 32 m tiles, split where a finer level reaches.
+		// A quadtree around the camera: the widest tiles, split where a finer level reaches (nearer than twice their size).
 		auto visit = [&](auto&& self, glm::ivec2 cell, int32_t stride) -> void
 			{
 				const float tileSize = TileSize * stride;
@@ -327,7 +339,7 @@ namespace Lux {
 				const float distance = glm::distance(nearest, glm::vec2(local.x, local.z));
 				if (distance > reach || min.x >= half || min.y >= half || min.x + tileSize <= -half || min.y + tileSize <= -half)
 					return;
-				if (stride > 1 && distance < (stride == 4 ? c_ThirdLevel : c_SecondLevel) / scale)
+				if (stride > 1 && distance < 2.0f * tileSize / scale)
 				{
 					for (int child = 0; child < 4; child++)
 						self(self, cell + glm::ivec2(child & 1, child >> 1) * (stride / 2), stride / 2);
@@ -335,9 +347,12 @@ namespace Lux {
 				}
 
 				float low = std::numeric_limits<float>::max(), high = std::numeric_limits<float>::lowest();
-				for (int32_t j = (int32_t)((min.y - margin + half) / spacing); j <= (int32_t)std::ceil((min.y + tileSize + margin + half) / spacing); j++)
+				// Wide tiles look at every few samples: their box only has to hold the ground roughly.
+				const int32_t skip = std::max(stride / 4, 1);
+				const int32_t lastSample = (int32_t)terrain->GetResolution() - 1;
+				for (int32_t j = std::max((int32_t)((min.y - margin + half) / spacing), 0); j <= std::min((int32_t)std::ceil((min.y + tileSize + margin + half) / spacing), lastSample); j += skip)
 				{
-					for (int32_t i = (int32_t)((min.x - margin + half) / spacing); i <= (int32_t)std::ceil((min.x + tileSize + margin + half) / spacing); i++)
+					for (int32_t i = std::max((int32_t)((min.x - margin + half) / spacing), 0); i <= std::min((int32_t)std::ceil((min.x + tileSize + margin + half) / spacing), lastSample); i += skip)
 					{
 						const float height = terrain->GetSampleHeight(i, j);
 						low = std::min(low, height);
@@ -355,15 +370,32 @@ namespace Lux {
 					box.Min = glm::min(box.Min, point);
 					box.Max = glm::max(box.Max, point);
 				}
-				if (frustum.IsBoxVisible(box))
+				if (!frustum.IsBoxVisible(box))
+					return;
+				// Hidden when the ground covers every point across its top, 4 m apart.
+				const int32_t points = 2 * stride;
+				const float step = (tileSize + 2.0f * margin) / points;
+				bool seen = stride > 4; // shortcut: hills only hide tiles up to 20 m wide; wider ones cost more to test than to draw
+				for (int32_t j = 0; j <= points && !seen; j++)
+				{
+					for (int32_t i = 0; i <= points && !seen; i++)
+					{
+						const glm::vec2 at = min - margin + glm::vec2(i, j) * step;
+						float ground = high;
+						terrain->GetHeight(at.x, at.y, ground);
+						seen = !TerrainHides(*terrain, local, { at.x, ground + tallest, at.y });
+					}
+				}
+				if (seen)
 					tiles.push_back({ distance, glm::ivec4(cell, 0, stride) });
 			};
-		const glm::ivec2 first = glm::ivec2(glm::floor((glm::vec2(local.x, local.z) - reach) / (4.0f * TileSize)));
-		const glm::ivec2 last = glm::ivec2(glm::floor((glm::vec2(local.x, local.z) + reach) / (4.0f * TileSize)));
+		constexpr int32_t Widest = 1 << (Levels - 1);
+		const glm::ivec2 first = glm::ivec2(glm::floor((glm::vec2(local.x, local.z) - reach) / (Widest * TileSize)));
+		const glm::ivec2 last = glm::ivec2(glm::floor((glm::vec2(local.x, local.z) + reach) / (Widest * TileSize)));
 		for (int32_t z = first.y; z <= last.y; z++)
 		{
 			for (int32_t x = first.x; x <= last.x; x++)
-				visit(visit, glm::ivec2(x, z) * 4, 4);
+				visit(visit, glm::ivec2(x, z) * Widest, Widest);
 		}
 		std::ranges::sort(tiles, {}, [](const auto& tile) { return tile.first; });
 		if (tiles.size() > MaxTiles)
@@ -465,6 +497,23 @@ namespace Lux {
 			LUX_CORE_VERIFY(pass->Validate());
 			pass->Bake();
 			m_ShadowPasses[index] = pass;
+
+			spec.DebugName = "GrassPropShadow";
+			spec.Shader = Renderer::GetShaderLibrary()->Get("GrassPropShadow");
+			spec.Layout = {
+				{ ShaderDataType::Float3, "a_Position" },
+				{ ShaderDataType::Short4N, "a_QTangent" },
+				{ ShaderDataType::Float2, "a_TexCoord" }
+			};
+			passSpec.DebugName = "GrassPropShadowPass";
+			passSpec.Pipeline = Pipeline::Create(spec);
+			pass = RenderPass::Create(passSpec);
+			pass->SetInput("ShadowData", shadowData);
+			pass->SetInput("GrassPropInstances", m_Props);
+			pass->SetInput("r_LinearSampler", Renderer::GetClampSampler());
+			LUX_CORE_VERIFY(pass->Validate());
+			pass->Bake();
+			m_PropShadowPasses[index] = pass;
 		}
 	}
 
@@ -488,35 +537,25 @@ namespace Lux {
 				Renderer::RT_DrawIndexed(*commandBuffer, draw);
 			});
 		Renderer::EndRenderPass(commandBuffer);
-	}
-
-	void GrassRenderer::Draw(const Ref<RenderCommandBuffer>& commandBuffer)
-	{
-		if (m_TileCount == 0)
-			return;
-
-		Renderer::BeginRenderPass(commandBuffer, m_DrawPass);
-		Renderer::Submit([commandBuffer = commandBuffer, vertices = m_Vertices, indices = m_Indices, arguments = m_Arguments, tiles = m_TileCount]() mutable
-			{
-				Renderer::IndexedDraw draw;
-				draw.Vertices = vertices.Raw();
-				draw.Indices = indices.Raw();
-				draw.IndirectArguments = arguments.Raw();
-				draw.IndirectCount = tiles;
-				Renderer::RT_DrawIndexed(*commandBuffer, draw);
-			});
-		Renderer::EndRenderPass(commandBuffer);
 
 		if (m_PropDraws.empty())
 			return;
-		Renderer::BeginRenderPass(commandBuffer, m_PropPass);
-		Renderer::Submit([commandBuffer = commandBuffer, pass = m_PropPass, arguments = m_PropArguments, draws = m_PropDraws]() mutable
+		const Ref<RenderPass>& props = m_PropShadowPasses[cascade + (cache ? ShadowCascades : 0)];
+		Renderer::BeginRenderPass(commandBuffer, props, /*explicitClear=*/false);
+		SubmitProps(commandBuffer, props, (int32_t)cascade);
+		Renderer::EndRenderPass(commandBuffer);
+	}
+
+	void GrassRenderer::SubmitProps(const Ref<RenderCommandBuffer>& commandBuffer, const Ref<RenderPass>& pass, int32_t cascade)
+	{
+		Renderer::Submit([commandBuffer = commandBuffer, pass = pass, cascade, arguments = m_PropArguments, draws = m_PropDraws]() mutable
 			{
 				for (PropDraw& prop : draws)
 				{
-					struct { glm::mat4 Local; glm::vec4 Color; } constants{ prop.Local, prop.Color };
+					struct { glm::mat4 Local; glm::vec4 Color; } constants{ prop.Local, cascade < 0 ? prop.Color : glm::vec4((float)cascade) };
 					Renderer::IndexedDraw draw;
-					draw.MaterialSet = Renderer::RT_GetMaterialDescriptorSet(pass->GetPipeline()->GetShader(), prop.Material.Raw());
+					draw.MaterialSet = Renderer::RT_GetMaterialDescriptorSet(pass->GetPipeline()->GetShader(),
+						(cascade < 0 ? prop.Material : prop.ShadowMaterial).Raw());
 					draw.Vertices = prop.Vertices.Raw();
 					draw.Indices = prop.Indices.Raw();
 					draw.Constants = &constants;
@@ -527,6 +566,86 @@ namespace Lux {
 					Renderer::RT_DrawIndexed(*commandBuffer, draw);
 				}
 			});
+	}
+
+	void GrassRenderer::DrawBlades(const Ref<RenderCommandBuffer>& commandBuffer, const Ref<RenderPass>& pass)
+	{
+		Renderer::BeginRenderPass(commandBuffer, pass);
+		Renderer::Submit([commandBuffer = commandBuffer, vertices = m_Vertices, indices = m_Indices, arguments = m_Arguments, tiles = m_TileCount]() mutable
+			{
+				Renderer::IndexedDraw draw;
+				draw.Vertices = vertices.Raw();
+				draw.Indices = indices.Raw();
+				draw.IndirectArguments = arguments.Raw();
+				draw.IndirectCount = tiles;
+				Renderer::RT_DrawIndexed(*commandBuffer, draw);
+			});
+		Renderer::EndRenderPass(commandBuffer);
+	}
+
+	void GrassRenderer::Draw(const Ref<RenderCommandBuffer>& commandBuffer)
+	{
+		if (m_TileCount == 0)
+			return;
+
+		DrawBlades(commandBuffer, m_DrawPass);
+		if (m_PropDraws.empty())
+			return;
+		Renderer::BeginRenderPass(commandBuffer, m_PropPass);
+		SubmitProps(commandBuffer, m_PropPass, -1);
+		Renderer::EndRenderPass(commandBuffer);
+	}
+
+	void GrassRenderer::DrawVisibility(const Ref<RenderCommandBuffer>& commandBuffer, const Ref<Framebuffer>& visibility)
+	{
+		if (m_TileCount == 0)
+			return;
+
+		const FramebufferSpecification& source = visibility->GetSpecification();
+		const Ref<Image2D> depth = visibility->GetDepthImage();
+		const std::tuple key{ (const void*)depth.Raw(), source.Width, source.Height, source.Samples };
+		if (key != m_VisibilityKey)
+		{
+			m_VisibilityKey = key;
+			FramebufferSpecification target = source;
+			target.ExistingImages[0] = depth;
+			target.ClearDepthOnLoad = false;
+			for (auto& attachment : target.Attachments.Attachments)
+				attachment.LoadOp = AttachmentLoadOp::Load;
+			target.DebugName = "GrassVisibility";
+			const Ref<Framebuffer> framebuffer = Framebuffer::Create(target);
+
+			const auto create = [&](const Ref<RenderPass>& like, const char* name)
+				{
+					PipelineSpecification spec = like->GetPipeline()->GetSpecification();
+					spec.DebugName = name;
+					spec.TargetFramebuffer = framebuffer;
+					RenderPassSpecification passSpec;
+					passSpec.DebugName = name;
+					passSpec.Pipeline = Pipeline::Create(spec);
+					Ref<RenderPass> pass = RenderPass::Create(passSpec);
+					pass->SetInput("Camera", m_Camera);
+					pass->SetInput("RendererData", m_RendererData);
+					pass->SetInput("GrassParams", m_Params);
+					return pass;
+				};
+			m_VisibilityPass = create(m_DrawPass, "GrassVisibility");
+			m_VisibilityPass->SetInput("GrassBlades", m_Blades);
+			m_PropVisibilityPass = create(m_PropPass, "GrassPropVisibility");
+			m_PropVisibilityPass->SetInput("GrassPropInstances", m_Props);
+			m_PropVisibilityPass->SetInput("r_LinearSampler", Renderer::GetClampSampler());
+			for (Ref<RenderPass> pass : { m_VisibilityPass, m_PropVisibilityPass })
+			{
+				LUX_CORE_VERIFY(pass->Validate());
+				pass->Bake();
+			}
+		}
+
+		DrawBlades(commandBuffer, m_VisibilityPass);
+		if (m_PropDraws.empty())
+			return;
+		Renderer::BeginRenderPass(commandBuffer, m_PropVisibilityPass);
+		SubmitProps(commandBuffer, m_PropVisibilityPass, -1);
 		Renderer::EndRenderPass(commandBuffer);
 	}
 

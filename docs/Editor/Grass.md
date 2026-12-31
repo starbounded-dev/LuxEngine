@@ -12,9 +12,26 @@ An early version of the method in Sucker Punch's talk "Procedural Grass in Ghost
 
 ## Distance
 
-Blades reach 72 m. From 20 m and again from 40 m a tile is twice as wide with the same number of blades; the ones
-that will be dropped shrink first and the rest widen, and the blades that stay do not move. Beyond the blades the
-ground takes each grass type's colour.
+Grass reaches 500 m. Near the camera the tiles are 5 m wide with blades of 15 vertices; from 20 m, 40 m, 80 m and
+so on they are twice as wide with the same number of blades, of 7 vertices. The blades a wider tile does not have
+shrink away before it begins, the rest widen, and none of them moves. Far blades take the colour and lighting of the
+ground beneath them and are never thinner than about a pixel and a half, so the field stays calm in motion.
+
+The ground under blade grass takes the grass's colour at every distance (darker near the camera), so nothing brown
+shows between blades or from high above. Patches and dry blades break it up.
+
+**Smoother edges.** Set **MSAA** to 4x in **Scene Renderer** and keep **SMAA** on. On a test meadow at 1080p
+(RTX 4070 Ti), 4x cut the pixels that jump from frame to frame to a half or less, for about 0.9 ms. MSAA is off
+by default.
+
+**Show Grass Tiles** (Scene Renderer, debug views) colours the blades by their tile's level.
+
+A meadow is not one flat colour: broad patches, tens of metres across, are lusher or drier, and with a Wind
+component the gusts show as lighter bands sweeping over it, on the blades and on the ground beyond them.
+
+**Ready-made plants.** `Editor/Samples/GrassPlants` has two grass types to copy into a project as
+`Assets/Meshes/Source/Plants`: `MeadowMix.lgrass` (short grass with sorrel and a broad-leaved weed) and
+`ForestFloor.lgrass` (ferns). See its `CREDITS.md`.
 
 ## Wind
 
@@ -48,13 +65,15 @@ file as you go; there is no undo for them. Lengths in metres, angles in radians,
 A `Mesh` is a static mesh or an imported model (its path under Assets), modelled upright with its foot at the
 origin. It is placed by compute wherever the layer is painted, out to 40 m, turned and sized at random, sways in
 the wind and lies down where something pushes. Its materials give it colour and albedo texture (with alpha cut-out);
-other material settings are not used. It casts no shadow. Up to 4 submeshes and 8192 instances a layer.
+other material settings are not used. Keep an imported model and its textures under the project's mesh source
+folder (`Meshes/Source`): textures elsewhere are loaded upside down for a model's UVs. Within about
+24 m it casts a shadow, at rest (the shadow does not sway). Up to 4 submeshes and 8192 instances a layer.
 
 ## How it works
 
 | Step | Where |
 |---|---|
-| Pick the 8 m tiles around the camera that the view sees, upload terrain heights | `Core/Source/Lux/Renderer/GrassRenderer.cpp` |
+| Pick the tiles (5 m to 320 m) around the camera that the view sees, upload terrain heights | `Core/Source/Lux/Renderer/GrassRenderer.cpp` |
 | One compute thread per possible blade (6.25 cm apart): kind from the painted weights, clump, distance and view culling, height from the terrain, 16 floats per blade | `Editor/Resources/Shaders/GrassGenerate.glsl` |
 | One indirect draw per tile into the G-buffer: a cubic Bezier blade of 15 vertices, rounded normals, edge-on widening; far blades take their clump's normal and lose their highlight, so they do not sparkle | `Editor/Resources/Shaders/Grass.glsl` |
 
@@ -90,7 +109,7 @@ Grass grows where its terrain layer is painted, so the terrain's **Paint** brush
 
 ## Not there yet
 
-Painted colour, vein and gloss textures (they are computed from the grass type), occlusion culling,
+Painted colour, vein and gloss textures (they are computed from the grass type), per-blade occlusion culling (only whole tiles up to 20 m wide behind a hill are skipped),
 Only the first terrain with Blade Grass on is drawn. Screen-space ambient occlusion and
 reflections use a depth pyramid without the blades.
 

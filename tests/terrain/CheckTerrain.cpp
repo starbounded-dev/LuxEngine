@@ -8,6 +8,7 @@
 //
 // Built and run by tests/terrain/run_terrain_checks.py.
 
+#include "Lux/Renderer/GrassOcclusion.h"
 #include "Lux/Renderer/GrassTracks.h"
 #include "Lux/Renderer/Wind.h"
 #include "Lux/Asset/GrassTypeSerializer.h"
@@ -245,6 +246,19 @@ int main(int argc, char** argv)
 		grown &= grassView.begin() != grassView.end() && grassView.get<TerrainComponent>(*grassView.begin()).GrassTypes[1] == grass;
 		Check(grown, "the terrain's grass types load back");
 		Check(grown && grassy->GetAssetList().contains(grass), "a scene ships its grass types");
+
+		// Grass behind a hill is not drawn.
+		{
+			Ref<Terrain> hill = Ref<Terrain>::Create(65, 64.0f, 20.0f);
+			TerrainBrush brush;
+			brush.Radius = 8.0f;
+			brush.Strength = 10.0f;
+			Check(!TerrainHides(*hill, { -20.0f, 2.0f, 0.0f }, { 20.0f, 1.0f, 0.0f }), "flat ground hides nothing");
+			for (int i = 0; i < 120; i++)
+				hill->ApplyBrush(brush, 0.0f, 0.0f, 1.0f / 30.0f);
+			Check(TerrainHides(*hill, { -20.0f, 2.0f, 0.0f }, { 20.0f, 1.0f, 0.0f }), "a hill hides the grass behind it");
+			Check(!TerrainHides(*hill, { -20.0f, 100.0f, 0.0f }, { 20.0f, 1.0f, 0.0f }), "not from high above");
+		}
 
 		// Grass tracks: a swept capsule, what stays apart from what springs back, on both sides of a tile's edge.
 		{

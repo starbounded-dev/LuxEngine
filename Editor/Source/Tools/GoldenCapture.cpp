@@ -92,6 +92,7 @@ namespace Lux {
 
 		constexpr BoolOption k_BoolOptions[] = {
 			{ "Grid", &SceneRendererOptions::ShowGrid },
+			{ "GrassTiles", &SceneRendererOptions::ShowGrassTiles },
 			{ "SSR", &SceneRendererOptions::EnableSSR },
 			{ "GTAO", &SceneRendererOptions::EnableGTAO },
 			{ "SMAA", &SceneRendererOptions::EnableSMAA },
@@ -152,7 +153,7 @@ namespace Lux {
 			{ "PTHeat", &SceneRendererOptions::PathTracerSampleHeatmap },
 		};
 
-		constexpr std::string_view k_SpecialOptions[] = { "Bloom", "DOF", "RenderScale", "Sharpness", "Colliders", "PCSS", "MoveEntities", "MoveStop", "MoveHalfway", "Quality", "Select", "Attach", "PathTracerSamples", "PathTracerBounces", "PathTracerQuality", "PTReconstructionMode", "PTReconstructionSamples", "BakeLightmaps", "BakeProbes", "DiffPeak", "PTAdaptive", "PTFireflyClamp", "PTStepAtFrame", "PTRawHDR", "RTGIHistory", "RTGIFullResolutionAtFrame", "PrimaryCamera", "CameraSway", "CameraOrbit", "CameraVisit", "CameraWalk", "TextureStreamingBudget", "PosePulse", "PTFog", "PTCloudScatters", "PTCloudPreview", "PTFurnaceL", "PTDebug", "GIProbeSpacing", "RTReflRays", "RCLevels", "RCSpacing", "RCRange", "WindowCycle", "AutoUnwrap", "AutoUnwrapAsset", "TexLibFetch", "TexLibCached", "GTAOOff", "ReloadShader", "FreezeAfter", "Pick", "SculptTerrain", "CloudView", "WindTime" };
+		constexpr std::string_view k_SpecialOptions[] = { "Bloom", "DOF", "RenderScale", "Sharpness", "Colliders", "PCSS", "MoveEntities", "MoveStop", "MoveHalfway", "Quality", "Select", "Attach", "PathTracerSamples", "PathTracerBounces", "PathTracerQuality", "PTReconstructionMode", "PTReconstructionSamples", "BakeLightmaps", "BakeProbes", "DiffPeak", "PTAdaptive", "PTFireflyClamp", "PTStepAtFrame", "PTRawHDR", "RTGIHistory", "RTGIFullResolutionAtFrame", "PrimaryCamera", "CameraSway", "CameraOrbit", "CameraVisit", "CameraWalk", "TextureStreamingBudget", "PosePulse", "PTFog", "PTCloudScatters", "PTCloudPreview", "PTFurnaceL", "PTDebug", "GIProbeSpacing", "RTReflRays", "RCLevels", "RCSpacing", "RCRange", "WindowCycle", "AutoUnwrap", "AutoUnwrapAsset", "TexLibFetch", "TexLibCached", "GTAOOff", "ReloadShader", "FreezeAfter", "Pick", "SculptTerrain", "CloudView", "WindTime", "MSAA" };
 
 		bool IsKnownOption(std::string_view name)
 		{
@@ -339,6 +340,8 @@ namespace Lux {
 		}
 		if (const auto it = m_Options.find("RTReflRays"); it != m_Options.end())
 			std::from_chars(it->second.data(), it->second.data() + it->second.size(), options.RTReflectionRays);
+		if (const auto it = m_Options.find("MSAA"); it != m_Options.end())
+			std::from_chars(it->second.data(), it->second.data() + it->second.size(), options.MSAASamples);
 		if (const auto it = m_Options.find("RCLevels"); it != m_Options.end())
 			std::from_chars(it->second.data(), it->second.data() + it->second.size(), options.RTGIRadianceCascadeLevels);
 		if (const auto it = m_Options.find("RCSpacing"); it != m_Options.end())

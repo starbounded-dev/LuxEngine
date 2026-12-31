@@ -36,6 +36,7 @@ namespace Lux
 		SkyCloudsWeatherScale, SkyCloudsSeed, SkyCloudsShadowDensity,
 		CloudFluid, CloudFluidGrowth, CloudFluidTurbulence,
 		WaterShape, WaterSize, WaterRiverWidth, WaterFlowSpeed, WaterColour, WaterClarity, WaterWaveHeight, WaterWaveLength, WaterWaveSpeed, WaterWindDirection, WaterRoughness, WaterShoreFoam, WaterCrestFoam, WaterCaustics, WaterBuoyancy, WaterDensity, WaterDrag,
+		SkyAtmosphericSunlight,
 		WindEnabled, WindDirection, WindSpeed, WindGustSize, WindGustiness,
 		GrassPusherRadius, GrassPusherStrength, GrassPusherLeavesTracks,
 			TreeSpecies, TreeSeed, TreeQuality, TreeVisible, TreeAge, TreeCondition,
@@ -509,6 +510,7 @@ namespace Lux
 		/// <summary>Whether the sky is made by the engine instead of coming from an environment map.</summary>
 		public bool DynamicSky { get => Properties.Bool(Entity.ID, Property.SkyDynamic); set => Properties.Set(Entity.ID, Property.SkyDynamic, value); }
 		/// <summary>Whether the dynamic sky's sun follows the scene's directional light.</summary>
+		public bool AtmosphericSunlight { get => Properties.Bool(Entity.ID, Property.SkyAtmosphericSunlight); set => Properties.Set(Entity.ID, Property.SkyAtmosphericSunlight, value); }
 		public bool SunFollowsLight { get => Properties.Bool(Entity.ID, Property.SkyFollowsSun); set => Properties.Set(Entity.ID, Property.SkyFollowsSun, value); }
 		/// <summary>The dynamic sky: turbidity (haze), then the sun's azimuth and inclination when it does not follow a light.</summary>
 		public Vector3 SkyParameters { get => Properties.Vec3(Entity.ID, Property.SkyParameters); set => Properties.Set(Entity.ID, Property.SkyParameters, value); }

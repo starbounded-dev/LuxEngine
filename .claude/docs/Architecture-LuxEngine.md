@@ -751,7 +751,8 @@ the prefab's own entities carry no `PrefabComponent`) and keeps children's prefa
   (`MarkEntitiesEdited`).
 
 Who honours them, at both levels: the lights (`CollectLightEnvironment`, so no lighting and no
-shadow tile), the sky light (`CollectEnvironment` falls back to the default environment), static
+shadow tile), the sky light (`CollectEnvironment` consumes the same primary light snapshot and
+falls back to the default environment), static
 meshes (`RenderScene` proxy `Visible`), sprites / circles / text (all three 2D paths), audio sources
 (never started; switching one off during Play releases its event, and switching it back on
 re-creates it with PlayOnAwake), audio listeners, zones and portals (`AudioZoneInput::Enabled`),
@@ -3136,10 +3137,10 @@ heights, RGBA8 layer weights and four layers. `TerrainComponent` holds its handl
 `Renderer/GrassRenderer` draws the first terrain that has Blade Grass on. `Scene` resolves each layer's
 `GrassType` asset (`Renderer/GrassType.h`, `Asset/GrassTypeSerializer`) into a `SceneGrassField` on the
 `RenderScene`; `GrassTypeData` is the GPU layout itself. Two graph passes: "Grass Generate" (compute, ahead of the shadow maps, one
-indirect draw per tile: 8 m tiles near, 16 m from 20 m and 32 m from 40 m, each with the same
-blade lattice count) and "Grass" (into the loaded G-buffer images, with depth write, so the pass keeps its
+indirect draw per tile, a quadtree from 5 m tiles near to 320 m, split while nearer than twice
+its size, each with the same blade count, out to 500 m) and "Grass" (into the loaded G-buffer images, with depth write, so the pass keeps its
 own framebuffer and must be resized with the G-buffer). Grass is not in the depth prepass, the HZB
-or ray tracing scenes. Bindings set 1, 400-404.
+or ray tracing scenes. Bindings set 1, 400-407.
 Shadows: `ShadowMapPass` draws the ground raised to grass height (`GrassShadow.glsl`) into cascades 0-1 wherever
 it has just rendered or restored them, so it is cached like static casters; `GrassRenderer::ShadowKey` changing
 (tile crossed, types, terrain heights or weights) invalidates those cascades. `DeferredLighting.glsl` adds a
@@ -3149,7 +3150,9 @@ Pushing: `Scene::StampGrass` (in the render sync) stamps characters, non-static 
 16x16-tile window of it in a storage buffer (set 1, 405), uploading only new or changed tiles; the shaders compute
 spring-back from each stamp's time.
 A type's mesh (flowers, plumes) is placed by `GrassProps.glsl` (bindings 406, 407) and drawn by `GrassProp.glsl`
-into the G-buffer after the blades, with a `Material` per submesh for its albedo. `GrassTracks::Texel` and `GrassTerrain.glslh` must match. See `docs/Editor/Grass.md`.
+into the G-buffer after the blades, with a `Material` per submesh for its albedo, and by `GrassPropShadow.glsl`
+into the sun's cascades (instances within 24 m are kept whatever the view, for this). Tiles up to 20 m wide wholly behind a hill
+are skipped on the CPU (`Renderer/GrassOcclusion.h`). `GrassTracks::Texel` and `GrassTerrain.glslh` must match. See `docs/Editor/Grass.md`.
 
 **Wind** is one field for the engine: `Renderer/Wind.h` (CPU) and `Include/GLSL/Wind.glslh` (GPU) are the same
 noise and must change together. `Scene::UpdateWind` takes the first enabled `WindComponent`, drifts the gusts on
@@ -3360,3 +3363,7 @@ fix it rather than working around it — a stale architecture doc is worse than 
 trusted.
 
 Keep it structural. Function-by-function detail belongs in the header.
+
+### Visibility MSAA project setting
+
+Project.SceneRenderer.Rendering.MSAASamples stores 1 (off), 2 or 4. Runtime project format 48 appends a uint32 after SkinnedMeshLODs in the renderer block. Earlier versions consume no extra bytes and use 1. RHIDevice resolves supported D32 counts without changing the saved request.

@@ -43,6 +43,8 @@ These keep the normal picture and replace one part of it with rays: **Ray-Traced
 
 **Realtime GI** places light probes around the scene and updates them while you work.
 
+With **Atmospheric Sunlight** active, full ray-traced sun shadows use half the Directional Light's **Sun Size (degrees)** as the angular radius. Otherwise **Shadow Light Radius** controls their softness. Contact-only rays still follow the centre of the sun.
+
 ## Baked lighting (lightmaps)
 
 1. Place the objects that never move. The bake covers the static meshes of the scene.

@@ -13,7 +13,7 @@ A C++20, Vulkan-only 3D game engine and editor for **Windows and Linux**. It sta
 | | Feature | In short |
 |---|---|---|
 | ✅ | **Editor** | Docking editor with gizmos, undo, autosave with crash recovery, rebindable shortcuts, a notice when a newer release exists, profiler with Tracy captures that stay light at high frame rates, content browser with safe rename and delete, and built-in code editor |
-| ✅ | **3D rendering** | PBR materials, sun and spot-light shadows, HDR sky, fog, bloom and other effects; automatic mesh LODs; draw distances for meshes, lights, decals and particles; supersampling, and upscaling with sharpening for slower PCs; distant skeletal animations can update less often |
+| ✅ | **3D rendering** | PBR materials, [atmospheric sunlight](docs/Editor/Surface-lighting.md), soft sun and spot-light shadows, HDR sky, fog and bloom; automatic mesh LODs; draw distances for meshes, lights, decals and particles; [2× or 4× visibility MSAA](docs/Editor/Surface-lighting.md#visibility-msaa), supersampling and upscaling with sharpening for slower PCs; distant skeletal animations can update less often |
 | 🟡 | **Volumetric clouds** | Placeable clouds and sky-wide cloud layers, editable from the inspector and C#. The path tracer draws them too |
 | 🟡 | **Volumetric fog and weather** | Fog with sun shafts and lit by lamps, placed fog volumes, ground mist, rain fog, lightning, rainbows. See [Fog](docs/Editor/Fog.md) |
 | 🟡 | **Water** | Lakes, seas and rivers with waves, reflections, refraction, foam, caustics, an underwater view and floating bodies. See [Water](docs/Editor/Water.md) |
@@ -62,7 +62,7 @@ Vulkan is the only graphics backend. You need a driver that supports Vulkan 1.3 
 
 ## Download
 
-Every push to `dev` publishes an alpha build for Windows and Linux on the [Releases page](https://github.com/starbounded-dev/LuxEngine/releases). Each zip holds the editor, its resources, the .NET runtime host and the sample project. Windows also has `LuxEngine-Setup-<version>.exe`, a per-user installer with a Start menu entry, an uninstaller and `.luxproj` double-click; it is not signed yet, so SmartScreen warns. Building your own C# scripts needs the .NET 10 SDK.
+Every push to `dev` publishes an alpha build for Windows and Linux on the [Releases page](https://github.com/starbounded-dev/LuxEngine/releases). Each zip holds the editor, its resources, the .NET runtime host and the sample games. Windows also has `LuxEngine-Setup-<version>.exe`, a per-user installer with a Start menu entry, an uninstaller and `.luxproj` double-click; it is not signed yet, so SmartScreen warns (see the [code signing policy](#code-signing-policy)). Building your own C# scripts needs the .NET 10 SDK.
 
 **Versions**
 
@@ -295,6 +295,12 @@ See the [project board](https://github.com/orgs/starbounded-dev/projects/3) and 
 
 ***
 
+## Code signing policy
+
+Releases are not signed yet. The team, the signing rules and what is planned are in the [code signing policy](CODE_SIGNING_POLICY.md). What the editor sends over the network is in the [privacy policy](PRIVACY.md).
+
+***
+
 ## License
 
-LuxEngine is licensed under the **[Apache License 2.0](LICENSE)**. Third-party components and the Hazel lineage are credited in [NOTICE](NOTICE). The license covers LuxEngine's own code: if you distribute builds, meeting NVIDIA's terms for the bundled Aftermath libraries is up to you.
+LuxEngine is licensed under the **[Apache License 2.0](LICENSE)**. Third-party components and the Hazel lineage are credited in [NOTICE](NOTICE). The license covers LuxEngine's own code: if you distribute builds, meeting NVIDIA's terms for the Aftermath libraries in this repository is up to you. Release packages do not include them.

@@ -43,12 +43,12 @@ void main()
 
 	OutputObjectIndex = objectIndex;
 	Output.WorldPosition = worldPosition.xyz;
-	const mat3 tbn = QTangent_ToTBN(a_QTangent); // columns: tangent, binormal, normal
-	Output.Normal = mat3(transform) * tbn[2];
+	const mat3 worldFrame = LuxWorldTangentFrame(mat3(transform), QTangent_ToTBN(a_QTangent)); // columns: tangent, binormal, normal
+	Output.Normal = worldFrame[2];
 	Output.TexCoord = vec2(a_TexCoord.x, 1.0 - a_TexCoord.y);
 	OutputVertexColor = a_Color;
 	OutputTexCoord1 = vec2(a_TexCoord1.x, 1.0 - a_TexCoord1.y);
-	Output.WorldNormals = mat3(transform) * tbn;
+	Output.WorldNormals = worldFrame;
 	Output.CameraView = mat3(u_Camera.ViewMatrix);
 	Output.ViewPosition = vec3(u_Camera.ViewMatrix * vec4(Output.WorldPosition, 1.0));
 

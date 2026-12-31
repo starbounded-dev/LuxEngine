@@ -48,9 +48,9 @@ void main()
 	OutputObjectIndex = objectIndex;
 	OutputViewPosition = vec3(u_Camera.ViewMatrix * worldPosition);
 	OutputWorldPosition = worldPosition.xyz;
-	const mat3 tbn = QTangent_ToTBN(a_QTangent);
-	OutputNormal = mat3(transform) * tbn[2];
-	OutputWorldNormals = mat3(transform) * tbn;
+	const mat3 worldFrame = LuxWorldTangentFrame(mat3(transform), QTangent_ToTBN(a_QTangent));
+	OutputNormal = worldFrame[2];
+	OutputWorldNormals = worldFrame;
 
     gl_Position = u_Camera.ViewProjectionMatrix * worldPosition;
 }
