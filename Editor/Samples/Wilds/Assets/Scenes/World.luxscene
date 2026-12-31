@@ -35,11 +35,11 @@ Entities:
       Scale: [1, 1, 1]
     SkyLightComponent:
       EnvironmentMap: 0
-      Intensity: 1.8
+      Intensity: 2.3
       Lod: 0
       DynamicSky: true
       TurbidityAzimuthInclination: [2.5, 0, 0.4]
-  - Entity: 5400000000000000008
+  - Entity: 5400000000000000020
     TagComponent:
       Tag: Clouds
     Parent: 0
@@ -51,6 +51,7 @@ Entities:
       Scale: [1, 1, 1]
     CloudLayerComponent:
       Enabled: true
+      ShadowDensityScale: 0.35
   - Entity: 5400000000000000006
     TagComponent:
       Tag: Ground

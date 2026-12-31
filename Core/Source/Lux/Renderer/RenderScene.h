@@ -52,6 +52,7 @@ namespace Lux {
 		bool Visible = true;
 		bool Selected = false;
 		float MaxDrawDistance = 0.0f;
+		bool RayTraced = true;
 
 		RenderProxyDirtyFlags DirtyFlags = RenderProxyDirtyFlags::None;
 		uint32_t LastDirtyFrame = 0;
@@ -71,6 +72,7 @@ namespace Lux {
 		bool Visible = true;
 		bool Selected = false;
 		float MaxDrawDistance = 0.0f; // StaticMeshComponent::MaxDrawDistance
+		bool RayTraced = true;        // false: left out of ray tracing (terrain far away, grass)
 		// The entity's skin palette (null or empty: unskinned), and a hash that changes whenever it does.
 		// Only read while the sync call runs.
 		const std::vector<glm::mat4>* SkinPalette = nullptr;
@@ -164,6 +166,7 @@ namespace Lux {
 			bool Visible = true;
 			bool Selected = false;
 			float MaxDrawDistance = 0.0f;
+			bool RayTraced = true;
 			uint64_t SkinPaletteHash = 0;
 			bool Dirty = false; // changed that frame, so the next frame must refresh it (settle frame)
 		};

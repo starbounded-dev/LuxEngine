@@ -251,6 +251,7 @@ namespace Lux {
 				&& record->Visible == inputs.Visible
 				&& record->Selected == inputs.Selected
 				&& record->MaxDrawDistance == inputs.MaxDrawDistance
+				&& record->RayTraced == inputs.RayTraced
 				&& record->SkinPaletteHash == inputs.SkinPaletteHash
 				&& MatrixEquals(record->WorldTransform, inputs.WorldTransform))
 			{
@@ -363,6 +364,9 @@ namespace Lux {
 		proxy.Visible = inputs.Visible;
 		proxy.Selected = inputs.Selected;
 		proxy.MaxDrawDistance = inputs.MaxDrawDistance;
+		if (!created && proxy.RayTraced != inputs.RayTraced)
+			dirtyFlags |= RenderProxyDirtyFlags::Visibility; // the ray-tracing scene gathers again
+		proxy.RayTraced = inputs.RayTraced;
 
 		const bool gpuInstanceTopologyDirty = created
 			|| HasDirtyFlag(dirtyFlags, RenderProxyDirtyFlags::Mesh)
@@ -413,6 +417,7 @@ namespace Lux {
 		record.Visible = inputs.Visible;
 		record.Selected = inputs.Selected;
 		record.MaxDrawDistance = inputs.MaxDrawDistance;
+		record.RayTraced = inputs.RayTraced;
 		record.SkinPaletteHash = skinHash;
 		record.Dirty = dirtyFlags != RenderProxyDirtyFlags::None;
 

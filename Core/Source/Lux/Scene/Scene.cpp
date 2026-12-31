@@ -3809,7 +3809,8 @@ namespace Lux {
 				if (const Entity camera = const_cast<Scene*>(this)->GetPrimaryCameraEntity())
 					viewer = glm::vec3(GetWorldSpaceTransformMatrix(camera)[3]);
 			}
-			terrain->UpdateRenderData(viewer ? glm::vec3(glm::inverse(GetWorldSpaceTransformMatrix(entity)) * glm::vec4(*viewer, 1.0f)) : glm::vec3(0.0f));
+			const glm::vec3 localViewer = viewer ? glm::vec3(glm::inverse(GetWorldSpaceTransformMatrix(entity)) * glm::vec4(*viewer, 1.0f)) : glm::vec3(0.0f);
+			terrain->UpdateRenderData(localViewer);
 
 			StaticMeshSyncInputs inputs;
 			inputs.ComponentMaterialTable = &terrain->GetMaterialTable();
@@ -3824,14 +3825,17 @@ namespace Lux {
 					continue; // not built yet
 				m_TerrainChunkOwners[chunkID] = id;
 				inputs.StaticMeshHandle = chunks[chunk];
+				inputs.RayTraced = !viewer || terrain->IsChunkRayTraced(chunk, localViewer);
 				renderScene->SyncStaticMesh(chunkID, inputs);
 			}
 			// Roads draw with their own materials, not the ground's.
 			inputs.ComponentMaterialTable = nullptr;
+			const std::vector<uint8_t> farForest = terrain->GetFarForestFeatures();
 			for (size_t road = 0; road < terrain->GetFeatureMeshes().size(); road++)
 			{
 				inputs.StaticMeshHandle = terrain->GetFeatureMeshes()[road];
 				inputs.Visible = !IsInactive(e) && !terrain->IsFeatureHidden(road);
+				inputs.RayTraced = !farForest[road];
 				renderScene->SyncStaticMesh((uint64_t)id ^ (0xA24BAED4963EE407ull * (road + 1)), inputs);
 			}
 			inputs.Visible = !IsInactive(e);

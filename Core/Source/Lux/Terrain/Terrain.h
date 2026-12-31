@@ -139,6 +139,9 @@ namespace Lux {
 		// One entry per quadtree node, 0 when that node is not drawn.
 		const std::vector<AssetHandle>& GetChunkMeshes() const { return m_ChunkMeshes; }
 		const std::vector<AssetHandle>& GetFeatureMeshes() const { return m_FeatureMeshes; }
+		// Ray tracing only holds the ground near the viewer (local), and none of the far forest: they would fill video memory.
+		bool IsChunkRayTraced(size_t chunk, const glm::vec3& viewer) const;
+		std::vector<uint8_t> GetFarForestFeatures() const; // one per feature mesh, 1: far forest
 		// A far-forest tile that real trees stand in for right now.
 		bool IsFeatureHidden(size_t index) const { return m_HiddenFeatures.contains(index); }
 		// Marks left on a generated world (local coordinates): a footprint or a piece of tyre track.

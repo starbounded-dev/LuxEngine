@@ -22,6 +22,7 @@
 
 #include <cstring>
 #include <fstream>
+#include <unordered_map>
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -446,7 +447,7 @@ namespace Lux {
 				// TwoSided, which would turn the soft normal downward on the far side and black it out.
 				surface.Specular = 0.0f;
 				surface.DiffuseTransmission = 0.35f;
-				surface.DiffuseTransmissionColor = { 0.6f, 0.8f, 0.35f };
+				surface.DiffuseTransmissionColor = { 0.45f, 0.55f, 0.28f };
 				material->SetSurfaceParameters(surface);
 				material->SetAlbedoMap(texture);
 			}
@@ -528,7 +529,7 @@ namespace Lux {
 	void Terrain::BuildPlantMeshes()
 	{
 		const std::array<glm::vec3, PlantMeshCount> colours = { {
-			{ 0.23f, 0.15f, 0.09f }, { 0.85f, 0.95f, 0.85f }, { 1.0f, 1.0f, 0.8f }, { 0.75f, 0.9f, 0.95f },
+			{ 0.23f, 0.15f, 0.09f }, { 0.62f, 0.68f, 0.6f }, { 0.74f, 0.72f, 0.54f }, { 0.55f, 0.65f, 0.66f },
 			{ 0.42f, 0.38f, 0.33f }, { 0.30f, 0.22f, 0.14f }, { 0.36f, 0.35f, 0.33f }, { 0.24f, 0.38f, 0.10f },
 			{ 0.72f, 0.70f, 0.64f }, { 1.0f, 1.0f, 0.9f }, { 0.55f, 0.65f, 0.55f }, { 0.20f, 0.42f, 0.11f }, { 1.0f, 1.0f, 1.0f }, { 0.05f, 0.04f, 0.03f }, { 0.05f, 0.04f, 0.03f }, { 0.20f, 0.40f, 0.10f }, { 0.16f, 0.11f, 0.07f } } };
 		// Each picture is the project's scanned one when it has it, else painted here.
@@ -557,6 +558,7 @@ namespace Lux {
 			FoliageImage image;
 			return LoadPicture(name.c_str(), image) ? MakeTexture(image, name.c_str(), m_PlantAssets) : AssetHandle(0);
 		};
+		const AssetHandle branchNormal = scannedBranch ? loadTexture("spruce_n.png") : AssetHandle(0);
 		const AssetHandle barkNormal = hasBark ? loadTexture("bark_n.jpg") : AssetHandle(0);
 		// The meshes that can be scanned models: file name and how many triangles to keep.
 		struct Scanned { uint32_t Mesh; const char* Name; uint32_t Triangles; bool Leaves; };
@@ -586,7 +588,7 @@ namespace Lux {
 				colour = glm::vec3(1.0f);
 			}
 			else if (i == Crown0 || i == Crown1 || i == Crown2)
-				texture = branchTexture;
+				texture = branchTexture, normal = branchNormal;
 			else if (i == BirchCrown || i == Bush)
 				texture = sprayTexture;
 			else if (i == BirchTrunk)
@@ -1229,11 +1231,16 @@ namespace Lux {
 		FoliageImage rock, relief;
 		const AssetHandle rockTexture = LoadPicture("cliff.jpg", rock) ? MakeTexture(rock, "Cave rock", m_FeatureAssets) : AssetHandle(0);
 		const AssetHandle rockNormal = rockTexture && LoadPicture("cliff_n.jpg", relief) ? MakeTexture(relief, "Cave rock relief", m_FeatureAssets) : AssetHandle(0);
-		// Lumps of a metre or so, from the position alone, so that neighbouring pieces stay joined.
+		// Lumps of a metre or so and ledges and cracks smaller than that, from the position alone, so that
+		// neighbouring pieces stay joined.
 		auto lumpy = [&](const glm::vec3& p)
 		{
-			return p + glm::vec3(Patches(m_PlantSeed + 3u, p.z + p.y, p.y - p.z, 1.7f), Patches(m_PlantSeed + 5u, p.x, p.z, 1.3f),
-				Patches(m_PlantSeed + 7u, p.x + p.y, p.y - p.x, 1.7f)) * 1.3f - 0.65f;
+			auto noise = [&](uint32_t layer, float size)
+			{
+				return glm::vec3(Patches(m_PlantSeed + layer, p.z + p.y, p.y - p.z, size), Patches(m_PlantSeed + layer + 1u, p.x, p.z, size),
+					Patches(m_PlantSeed + layer + 2u, p.x + p.y, p.y - p.x, size)) - 0.5f;
+			};
+			return p + noise(3u, 2.6f) * 1.5f + noise(13u, 0.8f) * 0.45f;
 		};
 		for (const std::vector<glm::vec3>& line : m_Caves)
 		{
@@ -1280,21 +1287,22 @@ namespace Lux {
 					indices.push_back({ first, first + 1, first + 2 });
 				}
 			};
-			// Each face is split in nine and roughened; the floor is left level, to walk on.
+			// Each face is split up and roughened; the floor is left level, to walk on.
+			constexpr int cuts = 4;
 			bool rough = true;
 			auto triangle = [&](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c)
 			{
 				auto at = [&](int i, int j)
 				{
-					const glm::vec3 p = a + (b - a) * (float(i) / 3.0f) + (c - a) * (float(j) / 3.0f);
+					const glm::vec3 p = a + (b - a) * (float(i) / float(cuts)) + (c - a) * (float(j) / float(cuts));
 					return rough ? lumpy(p) : p;
 				};
-				for (int i = 0; i < 3; i++)
+				for (int i = 0; i < cuts; i++)
 				{
-					for (int j = 0; i + j < 3; j++)
+					for (int j = 0; i + j < cuts; j++)
 					{
 						flat(at(i, j), at(i + 1, j), at(i, j + 1));
-						if (i + j < 2)
+						if (i + j < cuts - 1)
 							flat(at(i + 1, j), at(i + 1, j + 1), at(i, j + 1));
 					}
 				}
@@ -1354,6 +1362,33 @@ namespace Lux {
 				const size_t last = (rings - 1) * arch;
 				triangle(line.back(), inner[last + k], inner[last + k + 1]); // back wall
 			}
+			// Rounded where faces nearly agree, so it breaks into ledges and not into triangles.
+			std::unordered_map<uint64_t, glm::vec3> round;
+			auto place = [](const glm::vec3& p)
+			{
+				const glm::uvec3 q = glm::uvec3(glm::ivec3(glm::floor(p * 8.0f)) + 0x100000) & 0x1FFFFFu;
+				return (uint64_t(q.x) << 42) | (uint64_t(q.y) << 21) | uint64_t(q.z);
+			};
+			// Every face was added front then back; the fronts alone give the shared normal.
+			for (size_t i = 0; i < vertices.size(); i++)
+			{
+				if (i % 6 < 3)
+					round[place(vertices[i].Position)] += vertices[i].Normal;
+			}
+			for (size_t i = 0; i < vertices.size(); i++)
+			{
+				glm::vec3 shared = round[place(vertices[i].Position)] * (i % 6 < 3 ? 1.0f : -1.0f);
+				if (glm::dot(shared, shared) < 1.0e-6f)
+					continue;
+				shared = glm::normalize(shared);
+				if (glm::dot(shared, vertices[i].Normal) > 0.5f)
+				{
+					Vertex& vertex = vertices[i];
+					vertex.Normal = shared;
+					vertex.Tangent = glm::normalize(vertex.Tangent - shared * glm::dot(vertex.Tangent, shared));
+					vertex.Binormal = glm::normalize(vertex.Binormal - shared * glm::dot(vertex.Binormal, shared));
+				}
+			}
 			AddFeatureMesh(vertices, indices, rockTexture ? glm::vec3(0.64f, 0.7f, 0.68f) : glm::vec3(0.42f, 0.38f, 0.33f), rockTexture, false, rockNormal);
 		}
 	}
@@ -1372,6 +1407,25 @@ namespace Lux {
 				return true;
 		}
 		return false;
+	}
+
+	bool Terrain::IsChunkRayTraced(size_t chunk, const glm::vec3& viewer) const
+	{
+		const Node& node = m_Nodes[chunk];
+		const float size = float(ChunkQuads << node.Level) * GetSpacing();
+		const glm::vec2 low = glm::vec2(node.X, node.Z) * size - 0.5f * m_Size, at(viewer.x, viewer.z);
+		return glm::distance(at, glm::clamp(at, low, low + size)) < 300.0f;
+	}
+
+	std::vector<uint8_t> Terrain::GetFarForestFeatures() const
+	{
+		std::vector<uint8_t> forest(m_FeatureMeshes.size(), 0);
+		for (const FarTile& tile : m_FarTiles)
+		{
+			if (tile.Feature != SIZE_MAX)
+				forest[tile.Feature] = 1;
+		}
+		return forest;
 	}
 
 	void Terrain::FinishPlanting()
@@ -1406,8 +1460,10 @@ namespace Lux {
 		{
 			inputs.StaticMeshHandle = m_PlantMeshes[plant.Mesh];
 			inputs.WorldTransform = transform * plant.Transform;
+			inputs.RayTraced = plant.Mesh != Grass && plant.Mesh != GrassCard && plant.Mesh != Fern && plant.Mesh != Weed;
 			renderScene.SyncStaticMesh(owner ^ (0xD1B54A32D192ED03ull * (plant.ID + 1)), inputs);
 		}
+		inputs.RayTraced = false; // footprints and tyre marks lie on the ground
 		for (const PlantInstance& mark : m_Tracks)
 		{
 			inputs.StaticMeshHandle = m_PlantMeshes[mark.Mesh];

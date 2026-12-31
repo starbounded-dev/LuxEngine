@@ -16,7 +16,7 @@ import urllib.request
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[2]
 CACHE = ROOT / "bin/wilds-assets"
@@ -154,6 +154,7 @@ def bough(branch):
     trunk. One scanned branch alone covers a third of a card and leaves the trunk bare."""
     twig = crop(branch, 0.35, 0.0, 1.0, 1.0)
     out = Image.new("RGBA", (1024, 512), branch.getpixel((0, 0))[:3] + (0,))
+    height = np.zeros((512, 1024), np.float32)  # how the twigs lie over one another, for the normal map
     choice = random.Random(5)
     for k in range(20):
         t = k / 20
@@ -174,12 +175,23 @@ def bough(branch):
         layer = Image.new("RGBA", out.size, (0, 0, 0, 0))
         layer.paste(piece, at)
         out.alpha_composite(layer)
+        # Each twig is a low ridge on top of the ones before, tipped to one side.
+        cover = np.asarray(layer.getchannel("A").filter(ImageFilter.GaussianBlur(5)), np.float32) / 255
+        tilt = choice.uniform(-0.05, 0.05) * (np.arange(512, dtype=np.float32)[:, None] - y - dy)
+        height = np.where(cover > 0.15, 6 + 14 * cover + tilt, height)
     tip = twig.resize((340, 340 * twig.height // twig.width), Image.BICUBIC)
     layer = Image.new("RGBA", out.size, (0, 0, 0, 0))
     layer.paste(tip, (1024 - tip.width, 256 - tip.height // 2))
     out.alpha_composite(layer)
     pixels = np.asarray(out, np.float32) / 255
-    return cutout(pixels[..., :3].copy(), pixels[..., 3:])
+    # Fine needles: the picture's own light and dark.
+    height += pixels[..., :3].mean(2) * 14
+    height = np.asarray(Image.fromarray((height * 6).clip(0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.2)), np.float32) / 6
+    down, across = np.gradient(height)
+    normal = np.dstack([-across * 0.6, down * 0.6, np.ones_like(height)])
+    normal /= np.linalg.norm(normal, axis=2, keepdims=True)
+    relief = Image.fromarray(((normal * 0.5 + 0.5) * 255).astype(np.uint8), "RGB")
+    return cutout(pixels[..., :3].copy(), pixels[..., 3:]), relief
 
 
 def scanned(asset, colour="Diffuse", alpha="Alpha"):
@@ -269,7 +281,8 @@ def main():
             entry = files[kind]["2k"]["jpg"]
             (folder / f"{name}{suffix}.jpg").write_bytes(download(entry, f"{asset}{suffix}_2k.jpg").read_bytes())
         print(name, flush=True)
-    spruce_branch().save(folder / "spruce.png")
+    for image, name in zip(spruce_branch(), ("spruce.png", "spruce_n.png")):
+        image.save(folder / name)
     leaf_spray().save(folder / "leaves.png")
     crop(scanned("grass_medium_01"), 0.19, 0.758, 0.49, 0.892).save(folder / "grass.png")
     bark = files_of("pine_bark")

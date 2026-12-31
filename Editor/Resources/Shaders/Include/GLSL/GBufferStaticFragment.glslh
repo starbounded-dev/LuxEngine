@@ -352,6 +352,17 @@ void main()
 		roughness = max(terrainRoughness, 0.05);
 		metalness = 0.0;
 		worldNormal = LuxApplyNormalMap(vertexNormal, Input.WorldNormals, terrainNormal, 1.0);
+		// Hummocks a few metres across on open ground, which its smooth mesh and blurred textures lack. They
+		// only change the light.
+		const float soft = weights.x * (1.0 - steep);
+		if (soft > 0.05)
+		{
+			const vec3 at = position / vec3(3.7);
+			const float here = LuxGradientNoise(at);
+			const vec3 slopeOf = vec3(LuxGradientNoise(at + vec3(0.1, 0.0, 0.0)), LuxGradientNoise(at + vec3(0.0, 0.1, 0.0)),
+				LuxGradientNoise(at + vec3(0.0, 0.0, 0.1))) - here;
+			worldNormal = normalize(worldNormal - (slopeOf - vertexNormal * dot(slopeOf, vertexNormal)) * 2.5 * soft);
+		}
 		// Crags and gullies too small for the ground's mesh, on bare rock: the normal leans down the slope of
 		// two ridged noises. They only change the light, not the outline.
 		const float bare = max(weights.y, steep);
