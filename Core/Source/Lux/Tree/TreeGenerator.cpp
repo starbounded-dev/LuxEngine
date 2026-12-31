@@ -61,6 +61,7 @@ namespace Lux {
 			TreeMesh& Mesh;
 			float Scale = 1.0f;                // scale_tree
 			uint32_t Seed = 0;                 // the tree's, for choices made leaf by leaf
+			float Top = 0.0f;                  // of the highest stem, the same at every level
 			std::array<float, 4> SplitError{}; // 4.2: fractions of a split, carried like dithering
 			glm::vec3 CrownCentre{ 0.0f };
 			glm::vec3 MassCentre{ 0.0f }; // of the leaves on the limb now growing
@@ -308,6 +309,7 @@ namespace Lux {
 				if (Mesh.StemCount[n] >= MaxStems || stem.Length <= 0.001f)
 					return;
 				Mesh.StemCount[n]++;
+				Top = std::max(Top, stem.Position.z);
 
 				// What grows on this stem: stems of the next level, or leaves on the last.
 				const bool leafy = n + 1 >= std::min(P.Levels, 4);
@@ -635,11 +637,19 @@ namespace Lux {
 	{
 		Random random{ Hash(seed, 0xD1FFu) };
 		auto times = [&](auto& value, float low, float high) { value = std::remove_reference_t<decltype(value)>(value * (low + (high - low) * random.Next())); };
+		const float usual = p.Scale, trunk = p.BaseSize;
 		times(p.Scale, 0.8f, 1.28f);       // height
 		times(p.Ratio, 0.8f, 1.25f);        // girth
 		times(p.BaseSize, 0.65f, 1.4f);     // where the crown starts
 		p.BaseSize = std::min(p.BaseSize, 0.6f);
 		times(p.Leaves, 0.95f, 1.3f);
+		if (p.FlatSprays == 2)
+		{
+			// A small broad crown keeps its trunk and takes smaller leaves, or it reads as a bush.
+			p.BaseSize = std::max(p.BaseSize, trunk);
+			p.ScaleV *= 0.3f; // the height already varies above; both together grew shrubs
+			p.LeafScale *= std::min(p.Scale / usual, 1.0f);
+		}
 		times(p.LeafScale, 0.88f, 1.12f);
 		times(p.PruneWidth, 0.95f, 1.2f);   // how wide the crown's envelope is; narrower cuts twigs bare
 		p.AttractionUp += std::min(std::abs(p.AttractionUp) * 0.2f + 0.1f, 0.25f) * random.Signed();
@@ -673,6 +683,15 @@ namespace Lux {
 		trunk.Radius = trunk.Length * parameters.Ratio * (parameters.Scale0 + parameters.Scale0V * random.Signed());
 		grower.CrownCentre = { 0.0f, 0.0f, grower.Scale * (parameters.BaseSize + (1.0f - parameters.BaseSize) * 0.4f) };
 		grower.Grow(trunk);
+
+		// A far level's large cards would make the tree grow as the camera leaves: none reaches above the
+		// stems by more than a near leaf does.
+		if (clamped.Quality < 0.5f)
+		{
+			const float top = grower.Top + parameters.LeafScale * 2.0f;
+			for (TreeVertex& vertex : mesh.Leaves.Vertices)
+				vertex.Position.y = std::min(vertex.Position.y, top);
+		}
 
 		if (parameters.Fallen)
 		{

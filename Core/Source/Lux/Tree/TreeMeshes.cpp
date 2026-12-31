@@ -223,7 +223,7 @@ namespace Lux {
 		constexpr Foliage Foliages[(size_t)TreeSpecies::Count] = {
 			{ { 0.29f, 0.45f, 0.15f }, { 0.48f, 0.60f, 0.21f }, 0.15f, 0.95f, 10, 1.1f }, // aspen: small, round, yellow green
 			{ { 0.16f, 0.31f, 0.08f }, { 0.34f, 0.44f, 0.12f }, 0.20f, 0.55f, 9, 1.0f },  // tupelo: oval, deep glossy green
-			{ { 0.30f, 0.39f, 0.23f }, { 0.47f, 0.54f, 0.31f }, 0.065f, 0.5f, 44, 0.75f }, // willow: long, narrow, grey green
+			{ { 0.22f, 0.32f, 0.15f }, { 0.40f, 0.50f, 0.23f }, 0.065f, 0.5f, 44, 0.75f }, // willow: long, narrow, grey green
 			{ { 0.21f, 0.29f, 0.11f }, { 0.40f, 0.45f, 0.17f }, 0.17f, 0.6f, 9, 1.0f },  // live oak: small, dark olive
 			{ { 0.18f, 0.28f, 0.13f }, { 0.36f, 0.46f, 0.20f }, 0.42f, 0.5f, 3, 0.8f } };  // spruce: olive green sprays of needles
 
@@ -301,7 +301,7 @@ namespace Lux {
 						const glm::vec2 foot = twigs[t][0] + along * (tip ? 1.0f : 0.12f + 0.88f * k / foliage.Leaves);
 						const float angle = std::atan2(along.x, along.y) + (tip ? 0.0f : (k % 2 ? 1.0f : -1.0f) * foliage.Spread * (0.5f + 0.9f * Noise(41u, n, 0)));
 						const float length = foliage.Length * (0.75f + 0.4f * Noise(43u, n, 0));
-						const glm::vec3 tint = glm::mix(foliage.Colour, foliage.Young, Noise(53u, n, 0)) * (0.75f + 0.5f * Noise(47u, n, 0));
+						const glm::vec3 tint = glm::mix(foliage.Colour, foliage.Young, Noise(53u, n, 0)) * (willow ? 0.55f + 0.85f * Noise(47u, n, 0) : 0.75f + 0.5f * Noise(47u, n, 0));
 						put(foot, foot + glm::vec2(std::sin(angle), std::cos(angle)) * length, length * foliage.Width, [&](float u, float v, uint32_t& pixel)
 						{
 							const uint32_t sample = leaf.Pixels[(size_t)(v * LeafSize) * LeafSize + (size_t)(u * LeafSize)];
