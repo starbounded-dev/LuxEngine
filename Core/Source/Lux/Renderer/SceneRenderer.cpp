@@ -2280,7 +2280,8 @@ namespace Lux {
 					attachment.LoadOp = AttachmentLoadOp::Load;
 				grassSpec.DebugName = "Grass";
 				m_Grass = Ref<GrassRenderer>::Create(Framebuffer::Create(grassSpec), m_UBSCamera, m_UBSRendererData);
-				m_Grass->CreateShadowPasses({ m_ShadowMapDynamicPasses[0]->GetPipeline()->GetSpecification(), m_ShadowMapDynamicPasses[1]->GetPipeline()->GetSpecification() }, m_UBSShadow);
+				m_Grass->CreateShadowPasses({ m_ShadowMapPasses[0]->GetPipeline()->GetSpecification(), m_ShadowMapPasses[1]->GetPipeline()->GetSpecification() },
+					{ m_ShadowMapStaticCachePasses[0]->GetPipeline()->GetSpecification(), m_ShadowMapStaticCachePasses[1]->GetPipeline()->GetSpecification() }, m_UBSShadow);
 			}
 
 			PipelineSpecification pipelineSpec;
@@ -9877,7 +9878,7 @@ namespace Lux {
 			BeginProfiledGPU("ShadowDrawCombined");
 			renderClearedCascades(m_ShadowMapPasses, activeCascades);
 			EndProfiledGPU();
-			DrawGrassShadows(activeCascades);
+			DrawGrassShadows(activeCascades, false);
 			InvalidateStaticShadowCascades(activeCascades);
 			EndProfiledGPU();
 			m_DirectionalShadowMapCacheValid = true;
@@ -9885,13 +9886,13 @@ namespace Lux {
 			return;
 		}
 
-		const uint32_t rewritten = invalidCascades | (activeCascades & ~m_ShadowMapStaticOnlyCascades);
 		if (hasDynamicCasters)
 		{
 			// Those layers of the map hold exactly the static depth: keep it, then draw over it.
 			if (const uint32_t stale = activeCascades & m_StaticShadowValidCascades & m_StaticShadowCacheStaleCascades)
 				Renderer::CopyImage(m_CommandBuffer, m_ShadowMapImage, m_ShadowMapStaticCacheImage, stale);
 			renderClearedCascades(m_ShadowMapStaticCachePasses, invalidCascades);
+			DrawGrassShadows(invalidCascades, true); // the restore below carries it into the map
 			m_StaticShadowCacheStaleCascades &= ~activeCascades;
 			if (const uint32_t restore = activeCascades & ~m_ShadowMapStaticOnlyCascades)
 			{
@@ -9905,11 +9906,11 @@ namespace Lux {
 			if (const uint32_t restore = activeCascades & m_StaticShadowValidCascades & ~m_ShadowMapStaticOnlyCascades)
 				Renderer::CopyImage(m_CommandBuffer, m_ShadowMapStaticCacheImage, m_ShadowMapImage, restore);
 			renderClearedCascades(m_ShadowMapPasses, invalidCascades);
+			DrawGrassShadows(invalidCascades, false);
 			m_StaticShadowCacheStaleCascades |= invalidCascades;
 		}
 		m_StaticShadowValidCascades |= activeCascades;
 		m_ShadowMapStaticOnlyCascades |= activeCascades;
-		DrawGrassShadows(rewritten);
 
 		if (hasDynamicCasters)
 		{
@@ -11614,7 +11615,7 @@ namespace Lux {
 		return m_Grass && HasGrass() && dirLight.Intensity > 0.0f && dirLight.CastShadows && !(m_RendererDataUB.RTShadows & 1u);
 	}
 
-	void SceneRenderer::DrawGrassShadows(uint32_t cascades)
+	void SceneRenderer::DrawGrassShadows(uint32_t cascades, bool cache)
 	{
 		cascades &= (1u << std::min(GrassRenderer::ShadowCascades, SanitizeActiveShadowCascadeCount(m_Options.ActiveShadowCascadeCount))) - 1u;
 		if (!m_GrassShadowKey || !cascades)
@@ -11623,7 +11624,7 @@ namespace Lux {
 		for (uint32_t cascade = 0; cascade < GrassRenderer::ShadowCascades; cascade++)
 		{
 			if (cascades & (1u << cascade))
-				m_Grass->DrawShadows(m_CommandBuffer, cascade);
+				m_Grass->DrawShadows(m_CommandBuffer, cascade, cache);
 		}
 		EndProfiledGPU();
 	}

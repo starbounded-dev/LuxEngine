@@ -256,7 +256,8 @@ namespace Lux {
 		Renderer::EndComputePass(commandBuffer, m_GeneratePass);
 	}
 
-	void GrassRenderer::CreateShadowPasses(const std::array<PipelineSpecification, ShadowCascades>& targets, const Ref<UniformBufferSet>& shadowData)
+	void GrassRenderer::CreateShadowPasses(const std::array<PipelineSpecification, ShadowCascades>& map,
+		const std::array<PipelineSpecification, ShadowCascades>& cache, const Ref<UniformBufferSet>& shadowData)
 	{
 		constexpr uint32_t quads = 32;
 		std::vector<uint32_t> indices;
@@ -271,9 +272,13 @@ namespace Lux {
 		}
 		m_ShadowIndices = IndexBuffer::Create(Buffer(indices.data(), indices.size() * sizeof(uint32_t)));
 
-		for (uint32_t cascade = 0; cascade < ShadowCascades; cascade++)
+		for (uint32_t index = 0; index < ShadowCascades * 2; index++)
 		{
-			PipelineSpecification spec = targets[cascade];
+			const uint32_t cascade = index % ShadowCascades;
+			PipelineSpecification spec = index < ShadowCascades ? map[cascade] : cache[cascade];
+			FramebufferSpecification target = spec.TargetFramebuffer->GetSpecification();
+			target.ClearDepthOnLoad = false; // drawn over the casters already there
+			spec.TargetFramebuffer = Framebuffer::Create(target);
 			spec.DebugName = "GrassShadow";
 			spec.Shader = Renderer::GetShaderLibrary()->Get("GrassShadow");
 			spec.Layout = {};
@@ -290,17 +295,18 @@ namespace Lux {
 			pass->SetInput("r_LinearSampler", Renderer::GetClampSampler());
 			LUX_CORE_VERIFY(pass->Validate());
 			pass->Bake();
-			m_ShadowPasses[cascade] = pass;
+			m_ShadowPasses[index] = pass;
 		}
 	}
 
-	void GrassRenderer::DrawShadows(const Ref<RenderCommandBuffer>& commandBuffer, uint32_t cascade)
+	void GrassRenderer::DrawShadows(const Ref<RenderCommandBuffer>& commandBuffer, uint32_t cascade, bool cache)
 	{
-		if (!m_ShadowPasses[cascade] || !m_ShadowKey)
+		const Ref<RenderPass>& pass = m_ShadowPasses[cascade + (cache ? ShadowCascades : 0)];
+		if (!pass || !m_ShadowKey)
 			return;
 
 		const glm::ivec4 patch(m_ShadowTile, (int32_t)cascade, (int32_t)ShadowTiles);
-		Renderer::BeginRenderPass(commandBuffer, m_ShadowPasses[cascade], /*explicitClear=*/false);
+		Renderer::BeginRenderPass(commandBuffer, pass, /*explicitClear=*/false);
 		Renderer::Submit([commandBuffer = commandBuffer, vertices = m_Vertices, indices = m_ShadowIndices, patch]() mutable
 			{
 				Renderer::IndexedDraw draw;
