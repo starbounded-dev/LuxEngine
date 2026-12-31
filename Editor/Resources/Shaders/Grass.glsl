@@ -73,7 +73,7 @@ void main()
 	// Never thinner than about a pixel and a half: a hair that slips between pixel centres flashes as it moves.
 	float away3d = distance(blade.PositionHash.xyz, u_Grass.CameraRange.xyz);
 	float pixel = 2.0 * away3d / (abs(u_Camera.ProjectionMatrix[1][1]) * u_Grass.View.x);
-	halfWidth = max(halfWidth, 0.75 * pixel * (1.0 - t * t * t * t));
+	halfWidth = max(halfWidth, 1.1 * pixel * (1.0 - t * t * t * t));
 	vec3 world = blade.PositionHash.xyz + point + across * side * halfWidth;
 
 	v_Side = side;
@@ -156,7 +156,7 @@ void main()
 	// Far away a blade is a pixel or two: in its own root and tip colours it would flicker as it moves. It goes toward
 	// the colour of the ground beneath it (Scene.cpp's far grass colour), which keeps the field calm.
 	vec3 field = 0.58 * mix(type.RootColor.rgb, mix(type.TipColor.rgb, type.ClumpColor.rgb, 0.25), 0.5);
-	float distant = smoothstep(20.0, 150.0, length(v_ViewPosition));
+	float distant = smoothstep(5.0, 70.0, length(v_ViewPosition));
 	gbuffer.BaseColor = mix(gbuffer.BaseColor, field * mix(0.85, 1.35, t), 0.8 * distant);
 	// And it is lit as that ground is, or blades facing away from the sun are black specks on it.
 	gbuffer.ViewNormal = normalize(mix(gbuffer.ViewNormal, v_ViewUp, distant));

@@ -20,7 +20,7 @@ ground beneath them and are never thinner than about a pixel and a half, so the 
 The ground under blade grass takes the grass's colour at every distance (darker near the camera), so nothing brown
 shows between blades or from high above. Patches and dry blades break it up.
 
-**Smoother edges.** Lux has no MSAA. In **Scene Renderer**, set **Render Scale** to Custom, 1.5, to render larger and scale down,
+**Smoother edges.** Keep **SMAA** on (Scene Renderer). Lux has no MSAA. In **Scene Renderer**, set **Render Scale** to Custom, 1.5, to render larger and scale down,
 which calms near blades; it costs the whole frame (6.1 to 8.7 ms in the test field at 1080p on an RTX 4070 Ti).
 
 **Show Grass Tiles** (Scene Renderer, debug views) colours the blades by their tile's level.
