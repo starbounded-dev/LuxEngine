@@ -57,7 +57,7 @@ layout(push_constant) uniform PushConstants
 	uint NumDepthMips;
 	float DepthBias;
 	float BoundsScale;
-	uint LODEnabled;
+	uint LODEnabled; // 2: and crossfaded (LODFade.glslh)
 	uint EarlyPass; // 1: the early cull (frustum and LOD only) for the depth prepass
 	vec4 CameraPositionAndLODScale; // xyz camera position, w MeshLODDistanceScale
 } u_PushConstants;
@@ -209,8 +209,23 @@ void main()
 		{
 			uint lod = SelectMeshLOD(boundsSphere, u_PushConstants.CameraPositionAndLODScale.xyz, u_PushConstants.CameraPositionAndLODScale.w,
 				u_PushConstants.LODEnabled != 0u, lodCount, lodData);
+			// In the last tenth before a switch distance both levels draw, on opposite pixels. Each level has its
+			// own range of instanceCount slots, so an instance in two of them still fits.
+			uint fade = 0u;
+			if (u_PushConstants.LODEnabled == 2u && lod + 1u < lodCount)
+			{
+				float switchAt = uintBitsToFloat(lodData[lod + 1u]);
+				float progress = (MeshLODMetric(boundsSphere, cameraPosition, u_PushConstants.CameraPositionAndLODScale.w) - switchAt * 0.9) / max(switchAt * 0.1, 1e-4);
+				if (progress > 0.0)
+					fade = clamp(uint(progress * 127.0), 1u, 126u);
+			}
 			uint visibleOffset = atomicAdd(b_IndirectDrawCommands.Data[indirectArgsBase + lod * 5u + 1u], 1u);
-			o_VisibleObjectIndexes.Indices[visibleObjectIndexBase + lod * instanceCount + visibleOffset] = objectIndex;
+			o_VisibleObjectIndexes.Indices[visibleObjectIndexBase + lod * instanceCount + visibleOffset] = objectIndex | (fade << 24);
+			if (fade != 0u)
+			{
+				uint nextOffset = atomicAdd(b_IndirectDrawCommands.Data[indirectArgsBase + (lod + 1u) * 5u + 1u], 1u);
+				o_VisibleObjectIndexes.Indices[visibleObjectIndexBase + (lod + 1u) * instanceCount + nextOffset] = objectIndex | ((fade | 128u) << 24);
+			}
 		}
 	}
 }

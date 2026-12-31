@@ -10618,7 +10618,7 @@ namespace Lux {
 		pushConstants.NumDepthMips = hzbOcclusionReady ? hzbMipCount : 0u;
 		pushConstants.DepthBias = m_Options.OcclusionDepthBias;
 		pushConstants.BoundsScale = m_Options.OcclusionBoundsScale;
-		pushConstants.LODEnabled = m_Options.EnableMeshLODs ? 1u : 0u;
+		pushConstants.LODEnabled = !m_Options.EnableMeshLODs ? 0u : m_Options.LODCrossFade ? 2u : 1u;
 		pushConstants.CameraPositionAndLODScale = glm::vec4(m_SceneData.CameraPosition, m_Options.MeshLODDistanceScale);
 
 		BeginProfiledGPU("MeshCullingPass");
@@ -10742,7 +10742,7 @@ namespace Lux {
 		pushConstants.HZBUVFactorAndViewportSize = { 1.0f, 1.0f, (float)glm::max(1u, m_ViewportWidth), (float)glm::max(1u, m_ViewportHeight) };
 		pushConstants.DrawCount = m_MeshCullDrawCount;
 		pushConstants.FrustumCullingEnabled = m_Options.EnableFrustumCulling ? 1u : 0u;
-		pushConstants.LODEnabled = m_Options.EnableMeshLODs ? 1u : 0u;
+		pushConstants.LODEnabled = !m_Options.EnableMeshLODs ? 0u : m_Options.LODCrossFade ? 2u : 1u;
 		pushConstants.CameraPositionAndLODScale = glm::vec4(m_SceneData.CameraPosition, m_Options.MeshLODDistanceScale);
 
 		BeginProfiledGPU("EarlyMeshCullingPass");

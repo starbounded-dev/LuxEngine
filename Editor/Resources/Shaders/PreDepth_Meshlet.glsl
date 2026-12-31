@@ -80,6 +80,7 @@ void main()
 #include <MaterialScene.glslh>
 #include <Samplers.glslh>
 #include <MaterialCutout.glslh>
+#include <LODFade.glslh>
 
 layout(location = 0) in vec2 InputTexCoord;
 layout(location = 1) flat in uint InputObjectIndex;
@@ -107,6 +108,8 @@ float GetMaterialMipBias()
 // is behind the transparent parts of the texture.
 void main()
 {
+	LuxDiscardLODFade(GetInstanceLODFade(InputObjectIndex));
+
 	GPUMaterial gpuMaterial = GetGPUMaterialForObject(InputObjectIndex);
 	if (GetGPUMaterialAlphaMode(gpuMaterial, GPU_MATERIAL_ALPHA_OPAQUE) != GPU_MATERIAL_ALPHA_MASKED)
 		return;

@@ -431,6 +431,7 @@ namespace Lux {
 		float OcclusionBoundsScale = 1.15f;
 		bool  EnableGPUDrivenRendering = true;
 		bool  EnableMeshLODs = true;
+		bool  LODCrossFade = true; // dither between levels near a switch distance (GPU-culled meshes)
 		float WindTime = -1.0f; // golden captures: freeze the wind at this second; below 0 the scene's clock
 		float MeshLODDistanceScale = 1.0f;
 		bool SkinnedMeshLODs = false; // LODs for rigged meshes too; applies to meshes loaded after

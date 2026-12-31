@@ -33,6 +33,9 @@ chosen by distance in bounding-sphere radii (3.5, 9, 22). Meshlets are built for
 forests of thin leaf cards draw slower than on the vertex path, which is the default. Leaf textures carry
 their own mip chain that keeps the share of pixels passing the alpha test.
 
+Near a switch distance the two levels are dithered into each other ("LOD Crossfade" in the renderer settings, for
+every GPU-culled mesh).
+
 ## Testing
 
 ```

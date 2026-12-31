@@ -247,9 +247,15 @@ mat4 BuildTransformFromRows(vec4 row0, vec4 row1, vec4 row2)
 	);
 }
 
+// The top byte of an object index is MeshCulling's level-of-detail fade (LODFade.glslh).
 uint GetGPUSceneInstanceIndex(uint objectIndex)
 {
-	return r_ObjectIndexes.Indices[objectIndex];
+	return r_ObjectIndexes.Indices[objectIndex] & 0x00FFFFFFu;
+}
+
+uint GetInstanceLODFade(uint objectIndex)
+{
+	return r_ObjectIndexes.Indices[objectIndex] >> 24;
 }
 
 mat4 GetInstanceTransform(uint objectIndex)

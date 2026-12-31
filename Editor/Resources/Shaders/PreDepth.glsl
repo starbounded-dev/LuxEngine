@@ -1,5 +1,5 @@
 // Pre-depth shader: depth only. Cutout draws take PreDepth_Masked instead, which alpha-tests; this one
-// reads no material and never discards, so the hardware can test and write depth before shading.
+// reads no material and discards only while a mesh fades between levels of detail.
 
 #version 450 core
 #pragma stage : vert
@@ -24,10 +24,13 @@ layout(push_constant) uniform PushConstants
 // We need to have the same exact calculations to produce the gl_Position value (eg. matrix multiplications).
 precise invariant gl_Position;
 
+layout(location = 0) flat out uint OutputObjectIndex;
+
 void main()
 {
 	uint objectIndex = u_PushConstants.ObjectIndexBase + gl_InstanceIndex;
 	mat4 transform = GetInstanceTransform(objectIndex);
+	OutputObjectIndex = objectIndex;
 	vec4 worldPosition = LuxSway(objectIndex, transform[3].xyz, transform * vec4(a_Position, 1.0));
 
 	gl_Position = u_Camera.ViewProjectionMatrix * worldPosition;
@@ -36,6 +39,12 @@ void main()
 #version 450 core
 #pragma stage : frag
 
+#include <Buffers.glslh>
+#include <LODFade.glslh>
+
+layout(location = 0) flat in uint InputObjectIndex;
+
 void main()
 {
+	LuxDiscardLODFade(GetInstanceLODFade(InputObjectIndex));
 }

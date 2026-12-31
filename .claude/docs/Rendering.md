@@ -1207,6 +1207,14 @@ exists — a capture with zero GPU zones means the context failed to create, not
 
 ---
 
+## Object indexes carry a level-of-detail fade
+
+The top byte of an entry in `ObjectIndexes` / the visible list is `MeshCulling`'s crossfade between two
+levels of detail (`LODFade.glslh`; `SceneRendererOptions::LODCrossFade`, on by default). Read an instance
+through `GetGPUSceneInstanceIndex` (`Buffers.glslh`), which strips it; never index `GPUSceneInstances` with
+the raw entry. A shader that writes depth in the prepass must call `LuxDiscardLODFade`, or both levels
+overlap; the G-buffer needs nothing, its depth-equal test follows. Shadows and CPU-submitted draws do not fade.
+
 ## Present mode, and why frame rate is not a render-cost question
 
 Measured on Windows/DWM, RTX 4070 Ti, 60 Hz display, windowed editor:
