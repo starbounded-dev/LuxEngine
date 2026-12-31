@@ -53,6 +53,14 @@ def one(species, seed=7):
     return lambda scene: tree(scene, species, seed, 0.0, 0.0)
 
 
+def meadow(scene):
+    """Side-lit oak clear of the path, then broken groups across the next two LOD distances."""
+    tree(scene, 3, 7, -16.0, 0.0)
+    for seed, x, z in [(2, -58, -39), (11, -45, -55), (4, 14, -44), (18, 21, -52),
+                       (12, 34, -65), (6, -33, -96), (9, -11, -110), (15, 52, -112)]:
+        tree(scene, 3, seed, x, z)
+
+
 def wood(scene):
     """A mixed wood of different seeds, mostly spruce and aspen."""
     rng = random.Random(1)
@@ -113,6 +121,8 @@ def main():
     write_scene(scenes, "Tree_Oak", (0, 5, 17), 0.02, one(3))
     write_scene(scenes, "Tree_Oak_Front", (0, 5, 17), 0.02, one(3), sun=-30)
     write_scene(scenes, "Tree_Leaves", (0, 3.5, 7.5), 0.1, one(3), sun=-30)
+    write_scene(scenes, "Tree_Meadow", (-16, 1.6, 14), 0.19, meadow, sun=-65, elevation=29)
+    write_scene(scenes, "Tree_Meadow_Far", (-16, 10, 54), -0.12, meadow, sun=-65, elevation=29)
     write_scene(scenes, "Tree_Willow", (0, 7, 24), 0.02, one(2))
     write_scene(scenes, "Tree_Spruce", (0, 6, 20), 0.04, one(4))
     write_scene(scenes, "Tree_Wood", (0, 9, 30), -0.08, wood)

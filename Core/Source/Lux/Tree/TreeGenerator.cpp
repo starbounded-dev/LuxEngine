@@ -65,6 +65,10 @@ namespace Lux {
 			std::array<float, 4> SplitError{}; // 4.2: fractions of a split, carried like dithering
 			glm::vec3 CrownCentre{ 0.0f };
 			glm::vec3 MassCentre{ 0.0f }; // of the leaves on the limb now growing
+			glm::vec3 CrownMin{ 0.0f }, CrownMax{ 0.0f }; // leaf bounds, set after a first pass (interior thinning)
+			glm::vec3 CrownHalf{ 0.0f }; // half extents of those bounds, for the depth test
+			float CrownRadius = 0.0f;
+			bool Thinning = false; // second pass: drop interior leaves stochastically
 
 			const TreeLevel& Level(int32_t n) const { return P.Level[std::min(n, 3)]; }
 
@@ -178,11 +182,110 @@ namespace Lux {
 				}
 			}
 
+			void LeafQuad(uint32_t a, uint32_t b, uint32_t c, uint32_t d)
+			{
+				Mesh.Leaves.Indices.insert(Mesh.Leaves.Indices.end(), { a, b, c, a, c, d });
+				if (Settings.TwoSidedLeaves)
+					Mesh.Leaves.Indices.insert(Mesh.Leaves.Indices.end(), { a, c, b, a, d, c });
+			}
+
+			glm::vec2 LeafUV(glm::vec2 uv) const
+			{
+				// The mesh shaders flip V. Our atlas rows start at the stalk, so convert from
+				// picture coordinates here. An artist's material keeps normal mesh coordinates.
+				if (P.LeafAtlas > 1)
+					uv.y = 1.0f - uv.y;
+				return uv;
+			}
+
+			// A close leaf bends along its midrib and cups on either side of it. Its stalk is
+			// at the middle of the first row in the last cell of the broadleaf atlas.
+			void Blade(const glm::vec3& at, const glm::mat3& frame, Random& random)
+			{
+				const glm::vec3 along = frame[2];
+				const glm::vec3 side = glm::cross(along, glm::vec3(0.0f, 0.0f, 1.0f));
+				const glm::vec3 level = glm::dot(side, side) > 1.0e-6f ? glm::normalize(side) : frame[0];
+				const float roll = 0.8f * random.Signed();
+				const glm::vec3 across = level * std::cos(roll) + glm::cross(level, along) * std::sin(roll);
+				const glm::vec3 up = glm::cross(across, along);
+				const float length = P.BladeLength * (1.0f + 0.24f * random.Signed());
+				const float half = P.BladeWidth * 0.5f * (1.0f + 0.2f * random.Signed());
+				const float bend = 0.08f + 0.06f * random.Signed();
+				const float fold = 0.28f + 0.12f * random.Signed();
+				const uint32_t first = static_cast<uint32_t>(Mesh.Leaves.Vertices.size());
+				for (int32_t row = 0; row < 3; row++)
+				{
+					const float v = row * 0.5f;
+					const glm::vec3 centre = at + along * (length * v) + up * (length * bend * 4.0f * v * (1.0f - v));
+					for (int32_t column = 0; column < 3; column++)
+					{
+						const float x = static_cast<float>(column - 1);
+						const glm::vec3 position = centre + across * (half * x) + up * (half * fold * std::abs(x));
+						const glm::vec3 normal = glm::normalize(up - along * (bend * 4.0f * (1.0f - 2.0f * v)) - across * (x * fold));
+						const glm::vec2 uv(0.5f + column * 0.25f, 0.5f + v * 0.5f);
+						Mesh.Leaves.Vertices.push_back({ ToYUp(position), ToYUp(normal), ToYUp(across), LeafUV(uv) });
+						if (row && column)
+						{
+							const uint32_t i = first + row * 3 + column;
+							LeafQuad(i - 4, i - 3, i, i - 1);
+						}
+					}
+				}
+			}
+
+			// Replace a terminal sprig with a slender woody stem and alternate leaves. This is
+			// surface detail only, so its random choices must not affect the tree's branching.
+			void Twig(const glm::vec3& at, glm::mat3 frame, uint32_t seed)
+			{
+				Random random{ seed };
+				Stem twig;
+				twig.Level = 3;
+				twig.Length = P.BladeLength * (3.4f + 1.0f * random.Signed());
+				twig.Radius = twig.Length * 0.009f;
+				glm::vec3 from = at;
+				float turn = 180.0f * random.Signed();
+				uint32_t ring = Ring(twig, from, frame, 0.0f, 1.0f);
+				for (int32_t i = 0; i < 4; i++)
+				{
+					const glm::vec3 step = frame[2] * (twig.Length * 0.25f);
+					for (int32_t k = 0; k < 2; k++)
+					{
+						turn += 175.0f + 20.0f * random.Signed();
+						const float pitch = 57.0f + 18.0f * random.Signed();
+						Blade(from + step * (0.3f + k * 0.5f), frame * RotZ(turn) * RotX(pitch), random);
+					}
+					from += step;
+					frame = frame * RotX(8.0f * random.Signed()) * RotY(8.0f * random.Signed());
+					const uint32_t next = Ring(twig, from, frame, (i + 1) * 0.25f, 1.0f);
+					Join(ring, next, Sides(twig.Level));
+					ring = next;
+				}
+			}
+
 			// 4.5 and 4.9: one leaf at `at`, pointing along the frame's z.
-			void Leaf(const glm::vec3& at, glm::mat3 frame)
+			void Leaf(const glm::vec3& at, glm::mat3 frame, uint32_t seed, bool terminal)
 			{
 				if (Mesh.LeafCount >= MaxLeaves)
 					return;
+				// Cook et al. (2007), stochastic simplification: at far levels drop leaves from the crown
+				// interior first. The outer shell carries the silhouette and coverage, so it stays; interior
+				// leaves (depth < 1) are dropped with probability rising towards the centre. Deterministic
+				// per leaf so LODs do not reshuffle the tree.
+				if (Thinning && Settings.ThinInterior > 0.0f && CrownRadius > 0.0f)
+				{
+					const glm::vec3 centre = (CrownMin + CrownMax) * 0.5f;
+					// Depth in units of the crown's own extents: ~1 on the shell in any direction, 0 at the
+					// centre. (An isotropic radius would score shell leaves ~0.58 and thin the silhouette.)
+					const glm::vec3 half = glm::max(CrownHalf, glm::vec3(0.001f));
+					const float depth = glm::clamp(glm::length((at - centre) / half), 0.0f, 1.0f);
+					const float keep = glm::mix(Settings.ThinInterior, 1.0f, std::pow(depth, 1.5f));
+					const float roll = float(Hash((uint32_t)Mesh.LeafCount ^ Seed, 131u) >> 8) / 16777216.0f;
+					if (roll > keep)
+					{
+						Mesh.LeafCount++;
+						return;
+					}
+				}
 				if (P.LeafBend > 0.0f)
 				{
 					// The blade is the x z plane, so y is its normal. Turn it outwards, then up.
@@ -195,22 +298,36 @@ namespace Lux {
 					if (glm::dot(axis, axis) > 1.0e-8f)
 						frame = glm::mat3(glm::rotate(glm::mat4(1.0f), std::acos(glm::clamp(turned.z, -1.0f, 1.0f)) * P.LeafBend, glm::normalize(axis))) * frame;
 				}
+				const bool blades = P.LeafAtlas == 2 && P.BladeLength > 0.0f;
+				if (blades && terminal && Settings.LeafPlanes > 1 && Settings.Quality >= 0.5f && Hash(seed, 51u) % 3u == 0)
+				{
+					Twig(at, frame, seed);
+					Mesh.LeafCount++;
+					return;
+				}
 				// One card a leaf (far levels) covers less than two fanned ones, so it is larger.
-				const float length = P.LeafScale / std::sqrt(Settings.Quality) * (Settings.LeafPlanes > 1 ? 1.0f : 1.15f);
+				const float single = blades ? 1.36f : 1.15f;
+				// A far card must not grow into a metre-wide square (Cook et al. 2007): cap the growth and
+				// let LeafCountScale keep the crown's coverage instead. The cap is on the 1/sqrt(Quality) term.
+				float growth = 1.0f / std::sqrt(Settings.Quality);
+				if (Settings.MaxCardGrowth > 0.0f)
+					growth = std::min(growth, Settings.MaxCardGrowth);
+				const float length = P.LeafScale * growth * (Settings.LeafPlanes > 1 ? 1.0f : single);
 				// Cards fanned about the stalk, each starting further along it, so they neither lie flat nor
 				// meet in a cross. Each corner is lit half by where it sits in its limb's mass of leaves and
 				// half by the way its card faces: every mass gets a lit and a shaded side.
 				const int32_t atlas = std::max(P.LeafAtlas, 1);
-				const uint32_t cell = Hash((uint32_t)Mesh.LeafCount ^ Seed, 77u) % uint32_t(atlas * atlas);
+				const uint32_t cellCount = static_cast<uint32_t>(atlas * atlas) - (blades ? 1u : 0u);
+				const uint32_t cell = Hash(static_cast<uint32_t>(Mesh.LeafCount) ^ Seed, 77u) % cellCount;
 				const glm::vec2 cellAt(float(cell % atlas), float(cell / atlas));
 				for (int32_t plane = 0; plane < std::max(Settings.LeafPlanes, 1); plane++)
 				{
 					const glm::mat3 turned = Settings.LeafPlanes > 1 ? frame * RotZ(plane % 2 ? 50.0f : -15.0f) * RotX(plane % 2 ? 22.0f : -8.0f) : frame;
-					glm::vec3 foot = at + frame[2] * (length * 0.3f * plane), along = turned[2] * length;
+					glm::vec3 foot = blades ? at : at + frame[2] * (length * 0.3f * plane);
+					glm::vec3 along = turned[2] * length;
 					glm::vec3 across = turned[0] * (length * P.LeafScaleX * 0.5f);
 					glm::vec3 bow(0.0f);
-					// A broad crown's flat cards (2) are only for near levels: one card seen edge on shows nothing.
-					if (P.FlatSprays == 1 || (P.FlatSprays == 2 && Settings.LeafPlanes > 1))
+					if (P.FlatSprays == 1)
 					{
 						// Out along the twig and down a little; the second card is rolled so a spray seen edge on stays.
 						const glm::vec3 direction = glm::normalize(frame[2] - glm::vec3(0.0f, 0.0f, 0.35f));
@@ -230,7 +347,8 @@ namespace Lux {
 						// Each limb hangs its own length, so the curtains part instead of ending in one hem.
 						const float limb = float(Hash((uint32_t)Mesh.StemCount[1] ^ Seed, 93u) >> 8) / 16777216.0f;
 						const float hang = std::min(P.LeafScale * 3.2f * (0.3f + 1.1f * limb + 0.5f * vary), std::max(at.z - 1.3f, 0.3f)); // clear of the ground, so the trunk shows
-						const float half = P.LeafScale * P.LeafScaleX * 0.8f * std::min(1.0f / std::sqrt(Settings.Quality), 3.0f);
+						const float halfGrowth = Settings.MaxCardGrowth > 0.0f ? std::min(1.0f / std::sqrt(Settings.Quality), Settings.MaxCardGrowth) : std::min(1.0f / std::sqrt(Settings.Quality), 3.0f);
+						const float half = P.LeafScale * P.LeafScaleX * 0.8f * halfGrowth;
 						foot = at;
 						along = glm::normalize(glm::vec3(0.0f, 0.0f, -1.0f) + radial * (0.05f + 0.35f * vary)) * hang;
 						across = (plane % 2 ? radial : glm::vec3(-radial.y, radial.x, 0.0f)) * half;
@@ -245,11 +363,8 @@ namespace Lux {
 					// Far away a willow strand is thinner than a pixel and fails the alpha test, so a far card shows
 					// one strand of the picture stretched over its whole width.
 					const bool oneStrand = P.HangingStrands && P.LeafAtlas == 2 && Settings.Quality <= 0.6f;
-					// The middle level keeps a little sky between leaves, the farthest ones none.
-					// A broad crown's far cards show the full middle of the picture, or the limbs outweigh the leaves.
-					const bool middle = (P.FlatSprays == 2 || P.Shape == 7) && P.LeafAtlas == 2 && Settings.LeafPlanes <= 1;
-					const float u0 = oneStrand ? 0.13f : middle ? 0.22f : 0.0f, u1 = oneStrand ? (Settings.Quality > 0.2f ? 0.4f : 0.27f) : middle ? 0.78f : 1.0f;
-					const float v0 = middle ? 0.18f : 0.0f, v1 = middle ? 0.74f : 1.0f;
+					const float u0 = oneStrand ? 0.10f : 0.0f;
+					const float u1 = oneStrand ? (Settings.Quality > 0.2f ? 0.42f : 0.34f) : 1.0f;
 					// A curved strand is cut into pieces near the camera, one is enough elsewhere.
 					const int32_t pieces = P.HangingStrands && Settings.Quality > 0.2f ? 3 : 1;
 					// Both faces share their corners: the back is the same triangles wound the other way.
@@ -258,23 +373,23 @@ namespace Lux {
 						const float t0 = float(piece) / pieces, t1 = float(piece + 1) / pieces;
 						const glm::vec3 from = foot + along * t0 + bow * std::sin(Pi * t0), to = foot + along * t1 + bow * std::sin(Pi * t1);
 						const glm::vec3 corners[4] = { from - across, from + across, to + across, to - across };
-						const float low = glm::mix(v0, v1, t0), high = glm::mix(v0, v1, t1);
-						const glm::vec2 uvs[4] = { { u0, low }, { u1, low }, { u1, high }, { u0, high } };
+						const glm::vec2 uvs[4] = { { u0, t0 }, { u1, t0 }, { u1, t1 }, { u0, t1 } };
+						const glm::vec3 centre = (from + to) * 0.5f;
+						glm::vec3 face = glm::normalize(glm::cross(across, to - from));
+						if (glm::dot(face, centre - MassCentre) < 0.0f)
+							face = -face;
 						const uint32_t first = (uint32_t)Mesh.Leaves.Vertices.size();
 						for (int i = 0; i < 4; i++)
 						{
 							const glm::vec3 outward = glm::normalize(corners[i] - MassCentre + glm::vec3(0.0f, 0.0f, 0.001f));
-							glm::vec3 face = glm::normalize(glm::cross(across, to - from));
-							if (glm::dot(face, outward) < 0.0f)
-								face = -face;
 							// Hanging strands face sideways: lit from above as much as a leaf, they turn chalky far off.
 							const float up = P.HangingStrands ? 0.08f : 0.35f;
-							const glm::vec3 normal = glm::normalize(outward + face * (P.HangingStrands ? 1.4f : 0.8f) + glm::vec3(0.0f, 0.0f, up));
-							Mesh.Leaves.Vertices.push_back({ ToYUp(corners[i]), ToYUp(normal), ToYUp(glm::normalize(across)), (uvs[i] + cellAt) / float(atlas) });
+							const float weight = P.HangingStrands ? 1.4f : blades ? 0.5f : 0.8f;
+							const glm::vec3 normal = glm::normalize(outward + face * weight + glm::vec3(0.0f, 0.0f, up));
+							const glm::vec2 uv = LeafUV((uvs[i] + cellAt) / static_cast<float>(atlas));
+							Mesh.Leaves.Vertices.push_back({ ToYUp(corners[i]), ToYUp(normal), ToYUp(glm::normalize(across)), uv });
 						}
-						Mesh.Leaves.Indices.insert(Mesh.Leaves.Indices.end(), { first, first + 1, first + 2, first, first + 2, first + 3 });
-						if (Settings.TwoSidedLeaves)
-							Mesh.Leaves.Indices.insert(Mesh.Leaves.Indices.end(), { first, first + 2, first + 1, first, first + 3, first + 2 });
+						LeafQuad(first, first + 1, first + 2, first + 3);
 					}
 				}
 				Mesh.LeafCount++;
@@ -313,7 +428,7 @@ namespace Lux {
 
 				// What grows on this stem: stems of the next level, or leaves on the last.
 				const bool leafy = n + 1 >= std::min(P.Levels, 4);
-				const float base = n == 0 ? std::min(P.BaseSize * Scale, stem.Length) : leafy ? P.LeafStart * stem.Length : 0.0f;
+				const float base = n == 0 ? std::min(P.BaseSize * Scale, stem.Length) : (leafy ? P.LeafStart : level.BranchStart) * stem.Length;
 				float count = 0.0f;
 				if (leafy)
 				{
@@ -333,13 +448,14 @@ namespace Lux {
 				// Far off the curtains thin out into holes unless more strands hang.
 				if (leafy && P.HangingStrands && Settings.Quality <= 0.2f)
 					count *= 3.0f;
-				// Twigs spread along a broad crown leave it thin from afar.
-				if (leafy && P.FlatSprays == 2 && Settings.LeafPlanes <= 1)
-					count *= 2.0f;
 				// Far levels ask a twig for less than one leaf, which would round to none on every twig: give
 				// that many twigs one leaf each instead.
 				if (leafy && count > 0.0f && count < 1.0f && Settings.Quality < 1.0f)
 					count = float(Hash(stem.Seed, 95u) >> 8) / 16777216.0f < count ? 1.0f : 0.0f;
+				// Offset the card-growth cap: more, smaller cards keep the same projected coverage (Cook et al.).
+				// Applied after the sub-one dither above, or the multiplier would be swallowed by it at far levels.
+				if (leafy)
+					count *= Settings.LeafCountScale;
 
 				const int32_t sides = Sides(n);
 				const bool drawn = n <= Settings.MaxStemLevel;
@@ -383,7 +499,10 @@ namespace Lux {
 						}
 						const glm::vec3 at = from + frame[2] * (offset - i * segment);
 						if (leafy)
-							Leaf(at, ChildFrame(stem, frame, n + 1, offset, child, turn, own));
+						{
+							const glm::mat3 leafFrame = ChildFrame(stem, frame, n + 1, offset, child, turn, own);
+							Leaf(at, leafFrame, own.State, child + 1.5f >= count);
+						}
 						else
 							Child(stem, at, frame, offset, child, turn, own);
 						child++;
@@ -462,20 +581,21 @@ namespace Lux {
 				if (stem.Length <= 0.0f)
 					return;
 				stem.Radius = std::min(parent.Radius * std::pow(stem.Length / parent.Length, P.RatioPower), RadiusAt(parent, offset / parent.Length));
-				if (n == 1)
+				if (n == std::max(1, P.Levels - 2))
 					MassCentre = stem.Position + stem.Frame[2] * (stem.Length * 0.6f);
 				Grow(stem);
 			}
 		};
 
-		// The paper's appendix, thinned where noted for real time: the willow and tupelo stop at three stem
-		// levels with more leaves on each, and the oak has a quarter of the twigs. A "leaf" is a tuft of
+		// The paper's appendix, adapted for real time: the willow and tupelo stop at three stem
+		// levels with more leaves on each. A "leaf" is a tuft of
 		// several on a stalk (TreeMeshes.cpp), so it is larger than the paper's and there are fewer.
 		TreeParameters Aspen()
 		{
 			TreeParameters p;
 			p.Shape = 7; p.BaseSize = 0.4f; p.Scale = 13; p.ScaleV = 3; p.Levels = 3; p.Ratio = 0.015f; p.RatioPower = 1.2f;
 			p.Lobes = 5; p.LobeDepth = 0.07f; p.Flare = 0.6f; p.Leaves = 6; p.LeafStart = 0.4f; p.LeafScale = 0.27f; p.LeafScaleX = 0.9f; p.LeafAtlas = 2;
+			p.BladeLength = 0.068f; p.BladeWidth = 0.064f;
 			p.AttractionUp = 0.5f;
 			//           down  V    rot  V  n   len  V   tap split ang  V  res curve back V
 			p.Level = { { { 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 3, 0, 0, 20 },
@@ -490,6 +610,7 @@ namespace Lux {
 			TreeParameters p;
 			p.Shape = 4; p.BaseSize = 0.2f; p.Scale = 23; p.ScaleV = 5; p.Levels = 3; p.Ratio = 0.015f; p.RatioPower = 1.3f;
 			p.Lobes = 3; p.LobeDepth = 0.1f; p.Flare = 1; p.Leaves = 28; p.LeafScale = 0.44f; p.LeafScaleX = 0.85f; p.LeafAtlas = 2;
+			p.BladeLength = 0.12f; p.BladeWidth = 0.075f;
 			p.AttractionUp = 0.5f;
 			p.Level = { { { 0, 0, 0, 0, 0, 1, 0, 1.1f, 0, 0, 0, 10, 0, 0, 40 },
 				{ 60, -40, 140, 0, 50, 0.3f, 0.05f, 1, 0, 0, 0, 10, 0, 0, 90 },
@@ -514,16 +635,17 @@ namespace Lux {
 		TreeParameters Oak()
 		{
 			TreeParameters p;
-			p.Shape = 2; p.BaseSize = 0.28f; p.Scale = 10; p.ScaleV = 3; p.Levels = 3; p.Ratio = 0.03f; p.RatioPower = 1.3f;
-			p.Lobes = 5; p.LobeDepth = 0.1f; p.Flare = 1.2f; p.BaseSplits = 2; p.Leaves = 24; p.LeafScale = 0.34f; p.LeafScaleX = 0.8f; p.FlatSprays = 2;
-			// Held in an envelope wider than tall with a flat underside, as open-grown live oaks are. Leaves
-			// only on the outer part of each twig, so limbs and sky show through.
-			p.PruneRatio = 0.4f; p.PruneWidth = 0.62f; p.PrunePowerLow = 0.3f; p.PrunePowerHigh = 0.6f;
-			p.LeafStart = 0.0f; p.LeafAtlas = 2; p.AttractionUp = 0.25f;
-			p.Level = { { { 0, 0, 0, 0, 0, 1, 0, 0.95f, 0.4f, 10, 0, 8, 0, 0, 90 },
-				{ 55, -30, 80, 0, 18, 0.8f, 0.1f, 1, 0.2f, 10, 10, 10, 40, -70, 90 },
-				{ 55, 20, 140, 20, 26, 0.5f, 0.25f, 1, 0.1f, 10, 10, 3, 0, 0, -30 },
-				{ 45, 10, 140, 0, 0, 0.4f, 0, 1, 0, 0, 0, 1, 0, 0, 0 } } };
+			// One leader with spreading scaffold limbs. Splitting the trunk at every bend divides
+			// its child count until the tallest forks have no branches left to carry leaves.
+			p.Shape = 4; p.BaseSize = 0.18f; p.Scale = 10; p.ScaleV = 2; p.Levels = 4; p.Ratio = 0.036f; p.RatioPower = 1.2f;
+			p.Lobes = 5; p.LobeDepth = 0.1f; p.Flare = 0.8f; p.Leaves = 14; p.LeafScale = 0.38f; p.LeafScaleX = 0.9f; p.FlatSprays = 2;
+			p.PruneRatio = 0.68f; p.PruneWidth = 0.59f; p.PrunePowerLow = 0.19f; p.PrunePowerHigh = 0.5f;
+			p.LeafStart = 0.22f; p.LeafAtlas = 2; p.AttractionUp = 0.5f;
+			p.BladeLength = 0.105f; p.BladeWidth = 0.069f;
+			p.Level = { { { 0, 0, 0, 0, 0, 0.92f, 0, 1, 0, 0, 0, 13, 12, -22, 83 },
+				{ 46, -22, 137, 31, 15, 0.71f, 0.12f, 1, 0, 0, 0, 9, 22, -54, 108, 0.22f },
+				{ 51, 24, 137, 25, 16, 0.58f, 0.14f, 1, 0, 0, 0, 5, -14, 0, 72, 0.16f },
+				{ 52, 24, 137, 32, 6, 0.64f, 0.15f, 1, 0, 0, 0, 3, -12, 0, 45 } } };
 			return p;
 		}
 
@@ -596,6 +718,11 @@ namespace Lux {
 			p.ScaleV *= 1.0f - 0.65f * young;
 			p.Ratio *= 1.0f - 0.2f * young;
 			p.Level[1].Branches = (int32_t)std::lround(p.Level[1].Branches * (1.0f - 0.45f * young));
+			if (species == TreeSpecies::CaliforniaOak)
+			{
+				p.Level[2].Branches *= 1.0f - 0.45f * young;
+				p.LeafScale *= 1.0f - 0.34f * young;
+			}
 			if (young > 0.5f)
 				p.BaseSplits = 0;
 		}
@@ -612,6 +739,7 @@ namespace Lux {
 		if (condition != TreeCondition::Living)
 		{
 			p.Leaves = 0.0f;
+			p.Levels = std::min(p.Levels, 3); // the fine shoots have fallen away
 			p.Scale *= 0.85f; // the top is broken off
 			p.Level[1].CurveV += 60.0f;
 			p.Level[1].Branches = (int32_t)std::lround(p.Level[1].Branches * 0.6f);
@@ -637,20 +765,20 @@ namespace Lux {
 	{
 		Random random{ Hash(seed, 0xD1FFu) };
 		auto times = [&](auto& value, float low, float high) { value = std::remove_reference_t<decltype(value)>(value * (low + (high - low) * random.Next())); };
-		const float usual = p.Scale, trunk = p.BaseSize;
+		const float usual = p.Scale;
+		const bool spreading = p.FlatSprays == 2;
 		times(p.Scale, 0.8f, 1.28f);       // height
 		times(p.Ratio, 0.8f, 1.25f);        // girth
-		times(p.BaseSize, 0.65f, 1.4f);     // where the crown starts
+		times(p.BaseSize, spreading ? 0.94f : 0.65f, spreading ? 1.23f : 1.4f);
 		p.BaseSize = std::min(p.BaseSize, 0.6f);
 		times(p.Leaves, 0.95f, 1.3f);
-		if (p.FlatSprays == 2)
+		if (spreading)
 		{
-			// A small broad crown keeps its trunk and takes smaller leaves, or it reads as a bush.
-			p.BaseSize = std::max(p.BaseSize, trunk);
-			p.ScaleV *= 0.3f; // the height already varies above; both together grew shrubs
-			p.LeafScale *= std::min(p.Scale / usual, 1.0f);
+			// Keep the area of foliage in proportion to the area the branches cover.
+			p.ScaleV *= 0.3f;
+			p.LeafScale *= p.Scale / usual;
 		}
-		times(p.LeafScale, 0.88f, 1.12f);
+		times(p.LeafScale, spreading ? 0.96f : 0.88f, spreading ? 1.04f : 1.12f);
 		times(p.PruneWidth, 0.95f, 1.2f);   // how wide the crown's envelope is; narrower cuts twigs bare
 		p.AttractionUp += std::min(std::abs(p.AttractionUp) * 0.2f + 0.1f, 0.25f) * random.Signed();
 		p.Level[0].Curve += 14.0f * random.Signed(); // lean
@@ -658,8 +786,8 @@ namespace Lux {
 		for (int32_t level = 1; level < 3; level++)
 		{
 			TreeLevel& branches = p.Level[level];
-			times(branches.Branches, 0.65f, 1.3f);
-			times(branches.Length, 0.78f, 1.22f);
+			times(branches.Branches, spreading ? 0.82f : 0.65f, spreading ? 1.17f : 1.3f);
+			times(branches.Length, spreading ? 0.88f : 0.78f, spreading ? 1.14f : 1.22f);
 			branches.DownAngle += 9.0f * random.Signed();
 			branches.Curve += 10.0f * random.Signed();
 		}
@@ -671,6 +799,29 @@ namespace Lux {
 		TreeMesh mesh;
 		TreeBuildSettings clamped = settings;
 		clamped.Quality = glm::clamp(clamped.Quality, 0.01f, 4.0f);
+		// A few giant sprigs break up the outline of a spreading crown. Retain more, smaller
+		// ones in the distance, with the same total area and the whole silhouette of each sprig.
+		if (parameters.FlatSprays == 2 && clamped.Quality < 0.5f)
+			clamped.Quality = std::sqrt(clamped.Quality * 0.5f);
+		// Coverage compensation (Cook et al. 2007): capping card growth shrinks each card's area by
+		// (capped/uncapped growth)^2; thinning drops a share of interior leaves. Raise the count by the
+		// reciprocal so total projected leaf area matches the uncapped tree. Computed from the effective
+		// quality, so per-species remaps (above) cannot overshoot. LeafCountScale stays as a tuning knob.
+		if (clamped.MaxCardGrowth > 0.0f && clamped.Quality < 1.0f)
+		{
+			const float uncapped = 1.0f / std::sqrt(clamped.Quality);
+			const float capped = std::min(uncapped, clamped.MaxCardGrowth);
+			const float areaRatio = (capped / uncapped) * (capped / uncapped);
+			if (areaRatio > 0.0f)
+				clamped.LeafCountScale *= 1.0f / areaRatio;
+		}
+		if (clamped.ThinInterior > 0.0f)
+		{
+			// Mean keep over a uniform crown volume, depth^1.5 profile: 1 - Thin/9 (see Leaf()).
+			const float meanKeep = 1.0f - clamped.ThinInterior / 9.0f;
+			if (meanKeep > 0.0f)
+				clamped.LeafCountScale *= 1.0f / meanKeep;
+		}
 		Grower grower{ parameters, clamped, mesh };
 		grower.Seed = Hash(seed, 0x5EEDu);
 
@@ -683,6 +834,39 @@ namespace Lux {
 		trunk.Radius = trunk.Length * parameters.Ratio * (parameters.Scale0 + parameters.Scale0V * random.Signed());
 		grower.CrownCentre = { 0.0f, 0.0f, grower.Scale * (parameters.BaseSize + (1.0f - parameters.BaseSize) * 0.4f) };
 		grower.Grow(trunk);
+
+		// Cook et al. needs the crown's bounds before it can tell interior from shell. Grow once to
+		// measure, then (only at levels that thin) grow again with the same seed: identical stems,
+		// interior leaves dropped. Near levels (ThinInterior = 0) pay nothing.
+		if (clamped.ThinInterior > 0.0f && !mesh.Leaves.Vertices.empty())
+		{
+			glm::vec3 lo(FLT_MAX), hi(-FLT_MAX);
+			for (const TreeVertex& v : mesh.Leaves.Vertices)
+			{
+				lo = glm::min(lo, v.Position);
+				hi = glm::max(hi, v.Position);
+			}
+			// Leaves are stored Y-up; map back to tree space (x, -z, y) for the depth test in Leaf().
+			grower.CrownMin = { lo.x, -hi.z, lo.y };
+			grower.CrownMax = { hi.x, -lo.z, hi.y };
+			grower.CrownHalf = (grower.CrownMax - grower.CrownMin) * 0.5f;
+			grower.CrownRadius = glm::max(glm::length(grower.CrownMax - grower.CrownMin) * 0.5f, 0.001f);
+			grower.Thinning = true;
+
+			TreeMesh thinned;
+			Grower second{ parameters, clamped, thinned };
+			second.Seed = grower.Seed;
+			second.Scale = grower.Scale;
+			second.CrownCentre = grower.CrownCentre;
+			second.CrownMin = grower.CrownMin;
+			second.CrownMax = grower.CrownMax;
+			second.CrownHalf = grower.CrownHalf;
+			second.CrownRadius = grower.CrownRadius;
+			second.Thinning = true;
+			second.Grow(trunk);
+			mesh = std::move(thinned);
+			grower.Top = second.Top;
+		}
 
 		// A far level's large cards would make the tree grow as the camera leaves: none reaches above the
 		// stems by more than a near leaf does.

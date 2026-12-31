@@ -223,9 +223,9 @@ namespace Lux {
 		constexpr Foliage Foliages[(size_t)TreeSpecies::Count] = {
 			{ { 0.29f, 0.45f, 0.15f }, { 0.48f, 0.60f, 0.21f }, 0.15f, 0.95f, 10, 1.1f }, // aspen: small, round, yellow green
 			{ { 0.16f, 0.31f, 0.08f }, { 0.34f, 0.44f, 0.12f }, 0.20f, 0.55f, 9, 1.0f },  // tupelo: oval, deep glossy green
-			{ { 0.22f, 0.32f, 0.15f }, { 0.40f, 0.50f, 0.23f }, 0.065f, 0.5f, 44, 0.75f }, // willow: long, narrow, grey green
-			{ { 0.21f, 0.29f, 0.11f }, { 0.40f, 0.45f, 0.17f }, 0.17f, 0.6f, 9, 1.0f },  // live oak: small, dark olive
-			{ { 0.18f, 0.28f, 0.13f }, { 0.36f, 0.46f, 0.20f }, 0.42f, 0.5f, 3, 0.8f } };  // spruce: olive green sprays of needles
+			{ { 0.22f, 0.32f, 0.15f }, { 0.40f, 0.50f, 0.23f }, 0.065f, 0.7f, 52, 0.75f }, // willow: long, narrow, grey green
+			{ { 0.25f, 0.34f, 0.155f }, { 0.56f, 0.62f, 0.245f }, 0.15f, 0.62f, 12, 1.0f }, // live oak: deep green with lighter new growth
+			{ { 0.18f, 0.28f, 0.13f }, { 0.36f, 0.46f, 0.20f }, 0.42f, 0.62f, 4, 0.8f } };  // spruce: olive green sprays of needles
 
 		float Luminance(uint32_t pixel)
 		{
@@ -248,16 +248,62 @@ namespace Lux {
 			return count ? std::max(sum / count, 0.01f) : 1.0f;
 		}
 
-		// Four different forked twigs of many small leaves, with real gaps between them
-		// (TreeParameters::LeafAtlas is 2). The spruce's "leaf" is a spray of needles.
-		Image PaintSprig(TreeSpecies look)
+		// The photographed stalk isn't necessarily centred. Align it with the twig even
+		// when using a painted replacement for a missing photograph.
+		float StalkCentre(const Image& leaf)
+		{
+			for (uint32_t y = 0; y < leaf.Height; y++)
+			{
+				float sum = 0.0f;
+				uint32_t count = 0;
+				for (uint32_t x = 0; x < leaf.Width; x++)
+				{
+					if (leaf.Pixels[static_cast<size_t>(y) * leaf.Width + x] >> 24 > 127)
+					{
+						sum += x + 0.5f;
+						count++;
+					}
+				}
+				if (count)
+					return sum / (count * leaf.Width);
+			}
+			return 0.5f;
+		}
+
+		// Rotate the leaf's fold and the relief of its veins into the sprig's tangent frame.
+		// The alpha channel is the fraction of backlight admitted by the blade.
+		uint32_t LeafDetail(const Image& leaf, int32_t x, int32_t y, const glm::vec2& along, const glm::vec2& tilt, float light)
+		{
+			auto value = [&](int32_t dx, int32_t dy)
+			{
+				const int32_t edge = static_cast<int32_t>(LeafSize) - 1;
+				const uint32_t pixel = leaf.Pixels[glm::clamp(y + dy, 0, edge) * LeafSize + glm::clamp(x + dx, 0, edge)];
+				return Luminance(pixel);
+			};
+			const glm::vec2 relief(value(-1, 0) - value(1, 0), value(0, -1) - value(0, 1));
+			const glm::vec2 uv = (glm::vec2(x, y) + 0.5f) / static_cast<float>(LeafSize);
+			const glm::vec2 curve(0.28f * (1.0f - 2.0f * uv.x), 0.55f * (uv.y - 0.5f));
+			const glm::vec2 slope = tilt + curve + relief * 2.8f;
+			const glm::vec2 side(along.y, -along.x);
+			const glm::vec3 normal = glm::normalize(glm::vec3(side * slope.x + along * slope.y, 1.0f));
+			return Pack(normal * 0.5f + 0.5f, glm::clamp(0.78f * light, 0.22f, 1.0f));
+		}
+
+		// The last cell on a broadleaf holds one large blade for the nearest level.
+		// Each of the others carries a forked twig of many smaller leaves.
+		Image PaintSprig(TreeSpecies look, Image& detail)
 		{
 			const Image leaf = LeafPicture(look);
 			const Foliage& foliage = Foliages[(size_t)look];
 			const float mean = MeanLuminance(leaf);
 			constexpr uint32_t Cell = LeafSize * 2, Size = Cell * 2;
+			const bool broadleaf = GetTreePreset(look).BladeLength > 0.0f;
+			const float stalk = broadleaf ? StalkCentre(leaf) : 0.5f;
 			// Outside the leaves the colour is a leaf's, so the smaller mips get no pale edges.
-			Image out{ Size, Size, std::vector<uint32_t>((size_t)Size * Size, Pack(foliage.Colour) & 0x00FFFFFFu) };
+			const glm::vec3 padding = glm::mix(foliage.Colour, foliage.Young, broadleaf ? 0.45f : 0.0f);
+			Image out{ Size, Size, std::vector<uint32_t>(Size * Size, Pack(padding, 0.0f)) };
+			if (broadleaf)
+				detail = { Size, Size, std::vector<uint32_t>(Size * Size, Pack({ 0.5f, 0.5f, 1.0f }, 0.75f)) };
 			const bool willow = look == TreeSpecies::WeepingWillow;
 			const uint32_t seed = (uint32_t)look * 1009u;
 			for (uint32_t cell = 0; cell < 4; cell++)
@@ -267,20 +313,65 @@ namespace Lux {
 				{
 					const float length = glm::length(to - from);
 					const glm::vec2 up = (to - from) / length, side(up.y, -up.x);
-					for (uint32_t y = 0; y < Cell; y++)
+					// Walk just the rotated rectangle's bounds, especially for fine stems.
+					const glm::vec2 pad = glm::abs(side) * (0.5f * width);
+					const glm::ivec2 low = glm::floor(glm::max(glm::min(from, to) - pad, glm::vec2(0.0f)) * static_cast<float>(Cell));
+					const glm::ivec2 high = glm::ceil(glm::min(glm::max(from, to) + pad, glm::vec2(1.0f)) * static_cast<float>(Cell));
+					for (int32_t y = low.y; y < high.y; y++)
 					{
-						for (uint32_t x = 0; x < Cell; x++)
+						for (int32_t x = low.x; x < high.x; x++)
 						{
 							const glm::vec2 p = glm::vec2(x + 0.5f, y + 0.5f) / float(Cell) - from;
 							const float u = glm::dot(p, side) / width + 0.5f, v = glm::dot(p, up) / length;
 							if (u >= 0.0f && u < 1.0f && v >= 0.0f && v < 1.0f)
-								colour(u, v, out.Pixels[(size_t)(top + y) * Size + left + x]);
+								colour(u, v, (top + y) * Size + left + x);
 						}
 					}
 				};
+				auto stem = [&](const glm::vec2& from, const glm::vec2& to, float width)
+				{
+					put(from, to, width, [&](float u, float v, size_t index)
+					{
+						if (broadleaf && std::abs(u - 0.5f) > 0.5f - v * 0.23f)
+							return;
+						out.Pixels[index] = Pack({ 0.18f, 0.14f, 0.08f });
+						if (broadleaf)
+							detail.Pixels[index] = Pack({ 0.5f, 0.5f, 1.0f }, 0.0f);
+					});
+				};
+				auto blade = [&](glm::vec2 foot, const glm::vec2& along, float length, float width, const glm::vec3& tint, const glm::vec2& tilt)
+				{
+					foot -= glm::vec2(along.y, -along.x) * ((stalk - 0.5f) * width);
+					put(foot, foot + along * length, width, [&](float u, float v, size_t index)
+					{
+						const int32_t x = static_cast<int32_t>(u * LeafSize), y = static_cast<int32_t>(v * LeafSize);
+						const uint32_t sample = leaf.Pixels[y * LeafSize + x];
+						if ((sample >> 24) <= 127)
+							return;
+						const float light = Luminance(sample) / mean;
+						out.Pixels[index] = Pack(tint * (broadleaf ? glm::clamp(1.0f + 1.8f * (light - 1.0f), 0.35f, 1.45f) : light));
+						if (broadleaf)
+							detail.Pixels[index] = LeafDetail(leaf, x, y, along, tilt, light);
+					});
+				};
+				if (broadleaf && cell == 3)
+				{
+					stem({ 0.5f, 0.0f }, { 0.5f, 0.13f }, 0.028f);
+					blade({ 0.5f, 0.09f }, { 0.0f, 1.0f }, 0.88f, 0.7f, glm::mix(foliage.Colour, foliage.Young, 0.65f), glm::vec2(0.0f));
+					continue;
+				}
 				// A willow's strands hang side by side from the card's top edge (row 0), of different
 				// lengths, with sky between them; the other species' twigs fork.
 				glm::vec2 twigs[3][2] = { { { 0.5f, 0.0f }, { 0.5f, 0.8f } }, { { 0.5f, 0.18f }, { 0.2f, 0.7f } }, { { 0.5f, 0.36f }, { 0.8f, 0.76f } } };
+				if (broadleaf)
+				{
+					twigs[0][1].x += 0.15f * (Noise(71u, cell, 0) - 0.5f);
+					for (int t = 1; t < 3; t++)
+					{
+						twigs[t][0] = glm::mix(twigs[0][0], twigs[0][1], 0.16f + 0.36f * Noise(73u, cell, t));
+						twigs[t][1].y = 0.53f + 0.21f * Noise(79u, cell, t);
+					}
+				}
 				if (willow)
 				{
 					for (int t = 0; t < 3; t++)
@@ -292,7 +383,7 @@ namespace Lux {
 				}
 				for (int t = 0; t < 3; t++)
 				{
-					put(twigs[t][0], twigs[t][1], 0.01f, [](float, float, uint32_t& pixel) { pixel = Pack({ 0.18f, 0.14f, 0.08f }); });
+					stem(twigs[t][0], twigs[t][1], 0.01f);
 					for (int k = 0; k < foliage.Leaves; k++)
 					{
 						const uint32_t n = seed + cell * 97u + t * 31u + k;
@@ -302,12 +393,8 @@ namespace Lux {
 						const float angle = std::atan2(along.x, along.y) + (tip ? 0.0f : (k % 2 ? 1.0f : -1.0f) * foliage.Spread * (0.5f + 0.9f * Noise(41u, n, 0)));
 						const float length = foliage.Length * (0.75f + 0.4f * Noise(43u, n, 0));
 						const glm::vec3 tint = glm::mix(foliage.Colour, foliage.Young, Noise(53u, n, 0)) * (willow ? 0.55f + 0.85f * Noise(47u, n, 0) : 0.75f + 0.5f * Noise(47u, n, 0));
-						put(foot, foot + glm::vec2(std::sin(angle), std::cos(angle)) * length, length * foliage.Width, [&](float u, float v, uint32_t& pixel)
-						{
-							const uint32_t sample = leaf.Pixels[(size_t)(v * LeafSize) * LeafSize + (size_t)(u * LeafSize)];
-							if ((sample >> 24) > 127)
-								pixel = Pack(tint * (Luminance(sample) / mean));
-						});
+						const glm::vec2 tilt = (glm::vec2(Noise(83u, n, 0), Noise(89u, n, 0)) - 0.5f) * 1.3f;
+						blade(foot, { std::sin(angle), std::cos(angle) }, length, length * foliage.Width, tint, tilt);
 					}
 				}
 			}
@@ -412,24 +499,41 @@ namespace Lux {
 		const glm::vec3 LeafTints[] = { { 1.0f, 1.0f, 1.0f }, { 1.16f, 1.07f, 0.8f }, { 0.82f, 0.9f, 0.88f }, { 1.02f, 0.9f, 0.82f }, { 0.9f, 1.05f, 0.9f }, { 1.1f, 1.12f, 1.0f } };
 		constexpr size_t TintCount = std::size(LeafTints);
 
-		AssetHandle LeafMaterial(TreeSpecies look, size_t tint, AssetHandle& picture)
+		struct LeafPictures
 		{
+			AssetHandle Colour = 0, Detail = 0;
+		};
+
+		AssetHandle LeafMaterial(TreeSpecies look, size_t tint, LeafPictures& picture)
+		{
+			if (!picture.Colour || !AssetManager::IsAssetHandleValid(picture.Colour)
+				|| (picture.Detail && !AssetManager::IsAssetHandleValid(picture.Detail)))
+			{
+				Image detail{};
+				picture.Colour = MakeTexture(PaintSprig(look, detail), "Tree leaf", TextureWrap::Clamp, false, true);
+				if (!detail.Pixels.empty())
+					picture.Detail = MakeTexture(detail, "Leaf normal and transmission", TextureWrap::Clamp, true);
+			}
 			auto material = Ref<MaterialAsset>::Create(false);
+			material->SetAlbedoMap(picture.Colour);
 			material->SetAlbedoColor(LeafTints[tint]);
-			material->SetRoughness(0.75f);
+			material->SetRoughness(picture.Detail ? 0.53f : 0.75f);
 			material->SetMetalness(0.0f);
 			MaterialSurfaceParameters surface = material->GetSurfaceParameters();
 			surface.AlphaMode = MaterialAlphaMode::Cutout;
 			surface.AlphaThreshold = AlphaCut;
-			surface.Specular = 0.0f; // the soft normals turn away from the eye and would gleam grey
+			surface.Specular = picture.Detail ? 0.27f : 0.0f;
 			// Leaves let light through. Each has a face for each side rather than TwoSided, which would turn
 			// the crown's soft normal down on the far side and black it out.
-			surface.DiffuseTransmission = 0.25f;
+			surface.DiffuseTransmission = picture.Detail ? 0.32f : 0.25f;
 			surface.DiffuseTransmissionColor = Foliages[(size_t)look].Young * LeafTints[tint] * 1.3f;
+			if (picture.Detail)
+			{
+				material->SetNormalMap(picture.Detail);
+				material->SetUseNormalMap(true);
+				surface.DiffuseTransmissionMap = picture.Detail;
+			}
 			material->SetSurfaceParameters(surface);
-			if (!picture || !AssetManager::IsAssetHandleValid(picture))
-				picture = MakeTexture(PaintSprig(look), "Tree leaf", TextureWrap::Clamp, false, true);
-			material->SetAlbedoMap(picture);
 			AssetManager::AddMemoryOnlyAsset(material);
 			return material->Handle;
 		}
@@ -437,8 +541,15 @@ namespace Lux {
 		// ---- Meshes ----
 
 		// Each level keeps the tree's shape: fewer, larger leaves and coarser, fewer tubes.
-		constexpr struct Detail { float Quality; int32_t Stems; float Sides; int32_t Planes; float Radii; } Levels[] = {
-			{ 1.0f, 3, 1.0f, 2, 0.0f }, { 0.55f, 2, 0.6f, 1, 3.5f }, { 0.1f, 1, 0.4f, 1, 9.0f }, { 0.025f, 1, 0.3f, 1, 22.0f } };
+		// Far levels thin Cook-style (Cook et al. 2007): cards stop growing (MaxCardGrowth) so a distant
+		// crown is many small cards, not a few metre-wide squares; LeafCountScale holds the projected
+		// coverage the uncapped cards would have had; ThinInterior drops crown-interior leaves first, so
+		// the shell -- what the eye actually reads at distance -- keeps its silhouette.
+		constexpr struct Detail { float Quality; int32_t Stems; float Sides; int32_t Planes; float Radii; float MaxCard; float Thin, CountScale; } Levels[] = {
+			{ 1.0f, 3, 1.0f, 2, 0.0f, 0.0f, 0.0f, 1.0f },
+			{ 0.55f, 2, 0.6f, 2, 5.0f, 1.5f, 0.08f, 1.8f },
+			{ 0.1f, 1, 0.45f, 2, 14.0f, 2.0f, 0.18f, 1.6f },
+			{ 0.025f, 1, 0.35f, 2, 34.0f, 2.5f, 0.35f, 1.3f } };
 
 		struct Built
 		{
@@ -457,7 +568,7 @@ namespace Lux {
 		bool s_ToldBudget = false;
 		std::array<AssetHandle, (size_t)TreeSpecies::Count> s_Bark{}, s_DeadBark{};
 		std::array<std::array<AssetHandle, TintCount>, (size_t)TreeSpecies::Count> s_Leaf{};
-		std::array<AssetHandle, (size_t)TreeSpecies::Count> s_LeafPicture{};
+		std::array<LeafPictures, (size_t)TreeSpecies::Count> s_LeafPicture{};
 
 		struct Geometry
 		{
@@ -485,6 +596,9 @@ namespace Lux {
 				settings.MaxStemLevel = detail.Stems;
 				settings.SideScale = detail.Sides;
 				settings.LeafPlanes = detail.Planes;
+				settings.MaxCardGrowth = detail.MaxCard;
+				settings.ThinInterior = detail.Thin;
+				settings.LeafCountScale = detail.CountScale;
 				const TreeMesh tree = GenerateTree(parameters, desc.Seed, settings);
 				const TreeGeometry* parts[2] = { &tree.Bark, &tree.Leaves };
 				for (uint32_t part = 0; part < partCount; part++)

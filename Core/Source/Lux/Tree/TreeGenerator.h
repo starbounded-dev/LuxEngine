@@ -24,6 +24,7 @@ namespace Lux {
 		float SplitAngle = 0.0f, SplitAngleV = 0.0f;
 		int32_t CurveRes = 3;                       // segments
 		float Curve = 0.0f, CurveBack = 0.0f, CurveV = 0.0f;
+		float BranchStart = 0.0f;                   // share of this stem before the first side branches
 	};
 
 	struct TreeParameters
@@ -41,11 +42,12 @@ namespace Lux {
 		float Leaves = 25.0f;    // per parent; negative: a fan at its end
 		float LeafScale = 0.17f, LeafScaleX = 1.0f; // length in metres, width over length
 		float LeafBend = 0.3f;   // how far leaves turn to the light, 0 to 1
-		int32_t FlatSprays = 0;  // 1: cards lie level and droop, as a conifer's sprays
+		int32_t FlatSprays = 0;  // 1: drooping conifer sprays, 2: a spreading broad crown
 		float LeafStart = 0.0f;       // share of a leafy stem left bare, so crowns keep open insides
 		int32_t HangingStrands = 0;   // 1: each card is a long strand hanging straight down, as a weeping willow's
-		int32_t LeafAtlas = 1;
-		int32_t Fallen = 0;          // 1: the grown tree is laid on its side        // the leaf picture holds LeafAtlas x LeafAtlas different sprigs
+		int32_t LeafAtlas = 1;       // number of cells along each side of the leaf picture
+		float BladeLength = 0.0f, BladeWidth = 0.0f; // individual leaves at shoot tips, in metres. Reserve the last atlas cell when present
+		int32_t Fallen = 0;          // 1: the grown tree is laid on its side
 		float AttractionUp = 0.0f;
 		float PruneRatio = 0.0f;
 		float PruneWidth = 0.5f, PruneWidthPeak = 0.5f, PrunePowerLow = 0.5f, PrunePowerHigh = 0.5f;
@@ -93,6 +95,9 @@ namespace Lux {
 		float SideScale = 1.0f;      // scales the number of sides round a stem
 		bool TwoSidedLeaves = true;  // back faces as triangles of their own
 		int32_t LeafPlanes = 2;      // crossed cards per leaf, so a tuft has volume from every side
+		float MaxCardGrowth = 0.0f;  // cap on how far a leaf card may grow past LeafScale as Quality falls (0: uncapped)
+		float ThinInterior = 0.0f;   // 0..1: share of crown-interior leaves dropped at this Quality (Cook et al.)
+		float LeafCountScale = 1.0f; // extra leaf-count multiplier on top of the automatic coverage compensation (see GenerateTree)
 	};
 
 	// Y up, metres, foot of the trunk at the origin. The same parameters, seed and settings give the same tree,

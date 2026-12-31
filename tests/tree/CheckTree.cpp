@@ -158,6 +158,36 @@ int main()
 		Check(tallest > shortest * 1.3f && !capped && sparsest > usual * 0.7f, "they differ a lot, stay whole and none goes bare");
 	}
 
+	// Per-LOD report (far thinning): leaf-card area summed over the mesh, by settings.
+	struct LodProbe { const char* Name; float Quality; float Cap; float Thin; float Count; int32_t Stems; int32_t Planes; };
+	const LodProbe probes[] = { { "near", 1.0f, 0.0f, 0.0f, 1.0f, 3, 2 }, { "mid", 0.55f, 1.5f, 0.08f, 1.8f, 2, 2 },
+		{ "far", 0.1f, 2.0f, 0.18f, 1.6f, 1, 2 }, { "farthest", 0.025f, 2.5f, 0.35f, 1.3f, 1, 2 } };
+	for (int s = 0; s < (int)TreeSpecies::Count; s++)
+	{
+		const TreeParameters kind = GetTreeParameters((TreeSpecies)s, 0.5f, TreeCondition::Living);
+		std::printf("%-16s coverage:", TreeSpeciesName((TreeSpecies)s));
+		float nearArea = 0.0f;
+		for (const LodProbe& probe : probes)
+		{
+			TreeBuildSettings settings;
+			settings.Quality = probe.Quality; settings.MaxStemLevel = probe.Stems;
+			settings.LeafPlanes = probe.Planes;
+			settings.MaxCardGrowth = probe.Cap; settings.ThinInterior = probe.Thin; settings.LeafCountScale = probe.Count;
+			const TreeMesh tree = GenerateTree(kind, 7, settings);
+			float area = 0.0f;
+			for (size_t i = 0; i + 2 < tree.Leaves.Indices.size(); i += 3)
+			{
+				const glm::vec3& a = tree.Leaves.Vertices[tree.Leaves.Indices[i]].Position;
+				const glm::vec3& b = tree.Leaves.Vertices[tree.Leaves.Indices[i + 1]].Position;
+				const glm::vec3& c = tree.Leaves.Vertices[tree.Leaves.Indices[i + 2]].Position;
+				area += glm::length(glm::cross(b - a, c - a)) * 0.5f;
+			}
+			if (nearArea == 0.0f) nearArea = area;
+			std::printf(" %s=%.2f (%u leaves)", probe.Name, area / nearArea, tree.LeafCount);
+		}
+		std::printf("\n");
+	}
+
 	std::printf(s_Failed ? "%d checks FAILED\n" : "All tree checks passed\n", s_Failed);
 	return s_Failed ? 1 : 0;
 }
