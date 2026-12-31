@@ -52,7 +52,7 @@ jobs:
 
           # Keep in step with main.yml: its paths-ignore, and the branches its push run covers.
           IGNORED = ["docs/**", "specs/**", ".claude/**", ".agents/**", ".specify/**", "*.md"]
-          PUSH_BRANCHES = ["master", "dev", "feature/**", "fix/**"]
+          PUSH_BRANCHES = ["master", "dev", "feature/**", "fix/**", "feat/**", "perf/**", "test/**"]
           # Jobs that decide the result. Linux jobs count when they ran; same-repository PRs skip them by design.
           GATED = ("Build: Windows", "Test: Windows", "Build: Linux", "Test: Linux")
           BAD = {"failure", "cancelled", "timed_out", "action_required", "startup_failure"}
@@ -88,7 +88,7 @@ jobs:
               sys.exit(0)
 
           if SAME_REPO and not any(REF == b or (b.endswith("/**") and REF.startswith(b[:-2])) for b in PUSH_BRANCHES):
-              print(f"::error::Branch '{REF}' gets no Build LuxEngine run. Name it feature/<slug> or fix/<issue>-<slug> "
+              print(f"::error::Branch '{REF}' gets no Build LuxEngine run. Start its name with feature/, feat/, fix/, perf/ or test/ "
                     "(see .github/pull_request_template.md), push it again, and reopen this PR.")
               sys.exit(1)
 
