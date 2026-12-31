@@ -4033,6 +4033,25 @@ namespace Lux {
 	// Per-frame scene data setters (call between BeginScene and EndScene)
 	// ─────────────────────────────────────────────────────────────────────────
 
+	namespace {
+
+		// The lights within their draw distance of the camera, faded near it. Empty distances: all of them.
+		template<typename TLight>
+		std::vector<TLight> LightsInRange(const std::vector<TLight>& lights, const std::vector<float>& distances, const glm::vec3& camera, float TLight::* radius)
+		{
+			std::vector<TLight> result;
+			result.reserve(lights.size());
+			for (size_t i = 0; i < lights.size(); i++)
+			{
+				const float fade = i < distances.size() ? DrawDistanceFade(lights[i].Position, lights[i].*radius, camera, distances[i]) : 1.0f;
+				if (fade > 0.0f)
+					result.emplace_back(lights[i]).Intensity *= fade;
+			}
+			return result;
+		}
+
+	}
+
 	void SceneRenderer::SetLightEnvironment(const LightEnvironment& lightEnvironment)
 	{
 		if (!m_RayTracingLightsUsed)
@@ -6262,7 +6281,8 @@ namespace Lux {
 
 		// ── Point lights (uploaded below, once the shadow atlas assigns their tiles) ──
 		{
-			const auto& pointLights = m_SceneData.SceneLightEnvironment.PointLights;
+			const auto pointLights = LightsInRange(m_SceneData.SceneLightEnvironment.PointLights, m_SceneData.SceneLightEnvironment.PointLightDistances,
+				m_SceneData.CameraPosition, &PointLight::Radius);
 			m_PointLightsUB.Count = (uint32_t)glm::min((size_t)MaxPointLights, pointLights.size());
 			if (m_PointLightsUB.Count > 0)
 				std::memcpy(m_PointLightsUB.PointLights, pointLights.data(),
@@ -6272,7 +6292,8 @@ namespace Lux {
 		// ── Area lights: the nearest MaxAreaLights to the camera (uploaded below, once the shadow
 		// atlas assigns their tiles) ──
 		{
-			const auto& areaLights = m_SceneData.SceneLightEnvironment.AreaLights;
+			const auto areaLights = LightsInRange(m_SceneData.SceneLightEnvironment.AreaLights, m_SceneData.SceneLightEnvironment.AreaLightDistances,
+				m_SceneData.CameraPosition, &AreaLight::Range);
 			const uint32_t maxAreaLights = LightEnvironment::MaxAreaLights;
 			m_AreaLightCount = static_cast<uint32_t>(glm::min<size_t>(areaLights.size(), maxAreaLights));
 			if (areaLights.size() > maxAreaLights)
@@ -6302,7 +6323,8 @@ namespace Lux {
 
 		// ── Spot lights uniform buffer + shadow data ─────────────────────────-
 		{
-			const auto& spotLights = m_SceneData.SceneLightEnvironment.SpotLights;
+			const auto spotLights = LightsInRange(m_SceneData.SceneLightEnvironment.SpotLights, m_SceneData.SceneLightEnvironment.SpotLightDistances,
+				m_SceneData.CameraPosition, &SpotLight::Range);
 			m_SpotLightsUB.Count = (uint32_t)glm::min((size_t)256, spotLights.size());
 			m_SpotShadowCount = 0;
 

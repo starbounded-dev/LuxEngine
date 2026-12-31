@@ -685,6 +685,8 @@ namespace Lux {
 					out << Yaml::Key << "RootMotion" << Yaml::Value << true;
 				if (!skeleton.RootBone.empty())
 					out << Yaml::Key << "RootBone" << Yaml::Value << skeleton.RootBone;
+				if (skeleton.UpdateDistance > 0.0f)
+					out << Yaml::Key << "UpdateDistance" << Yaml::Value << skeleton.UpdateDistance;
 				out << Yaml::EndMap;
 			}
 
@@ -746,6 +748,8 @@ namespace Lux {
 				const auto& light = entity.GetComponent<PointLightComponent>();
 				out << Yaml::Key << "PointLightComponent";
 				out << Yaml::BeginMap;
+				if (light.MaxDrawDistance > 0.0f)
+					out << Yaml::Key << "MaxDrawDistance" << Yaml::Value << light.MaxDrawDistance;
 				if (!light.Enabled)
 					out << Yaml::Key << "Enabled" << Yaml::Value << light.Enabled;
 				out << Yaml::Key << "Radiance" << Yaml::Value << light.Radiance;
@@ -767,6 +771,8 @@ namespace Lux {
 				const auto& light = entity.GetComponent<SpotLightComponent>();
 				out << Yaml::Key << "SpotLightComponent";
 				out << Yaml::BeginMap;
+				if (light.MaxDrawDistance > 0.0f)
+					out << Yaml::Key << "MaxDrawDistance" << Yaml::Value << light.MaxDrawDistance;
 				if (!light.Enabled)
 					out << Yaml::Key << "Enabled" << Yaml::Value << light.Enabled;
 				out << Yaml::Key << "Radiance" << Yaml::Value << light.Radiance;
@@ -790,6 +796,8 @@ namespace Lux {
 				const auto& light = entity.GetComponent<AreaLightComponent>();
 				out << Yaml::Key << "AreaLightComponent";
 				out << Yaml::BeginMap;
+				if (light.MaxDrawDistance > 0.0f)
+					out << Yaml::Key << "MaxDrawDistance" << Yaml::Value << light.MaxDrawDistance;
 				if (!light.Enabled)
 					out << Yaml::Key << "Enabled" << Yaml::Value << light.Enabled;
 				out << Yaml::Key << "Shape" << Yaml::Value << static_cast<uint32_t>(light.Shape);
@@ -890,6 +898,8 @@ namespace Lux {
 				const auto& decal = entity.GetComponent<DecalComponent>();
 				out << Yaml::Key << "DecalComponent";
 				out << Yaml::BeginMap;
+				if (decal.MaxDrawDistance > 0.0f)
+					out << Yaml::Key << "MaxDrawDistance" << Yaml::Value << decal.MaxDrawDistance;
 				out << Yaml::Key << "Enabled" << Yaml::Value << decal.Enabled;
 				out << Yaml::Key << "Material" << Yaml::Value;
 				AssetReference::WriteValue(out, decal.Material);
@@ -1029,6 +1039,8 @@ namespace Lux {
 				const auto& particles = entity.GetComponent<ParticleSystemComponent>();
 				out << Yaml::Key << "ParticleSystemComponent";
 				out << Yaml::BeginMap;
+				if (particles.MaxDrawDistance > 0.0f)
+					out << Yaml::Key << "MaxDrawDistance" << Yaml::Value << particles.MaxDrawDistance;
 				if (!particles.Enabled)
 					out << Yaml::Key << "Enabled" << Yaml::Value << false;
 				out << Yaml::Key << "Texture" << Yaml::Value;
@@ -1851,6 +1863,7 @@ namespace Lux {
 					component.FadeSeconds = skeleton["FadeSeconds"].as<float>(0.25f);
 					component.RootMotion = skeleton["RootMotion"].as<bool>(false);
 					component.RootBone = skeleton["RootBone"].as<std::string>("");
+					component.UpdateDistance = std::max(skeleton["UpdateDistance"].as<float>(0.0f), 0.0f);
 				}
 
 				if (const auto camera = entity["CameraComponent"])
@@ -1893,6 +1906,7 @@ namespace Lux {
 				if (const auto light = entity["PointLightComponent"])
 				{
 					auto& component = deserializedEntity.AddComponent<PointLightComponent>();
+					component.MaxDrawDistance = std::max(light["MaxDrawDistance"].as<float>(0.0f), 0.0f);
 					component.Enabled = light["Enabled"].as<bool>(true);
 					component.Radiance = light["Radiance"].as<glm::vec3>(glm::vec3(1.0f));
 					component.Intensity = light["Intensity"].as<float>(1.0f);
@@ -1910,6 +1924,7 @@ namespace Lux {
 				if (const auto light = entity["SpotLightComponent"])
 				{
 					auto& component = deserializedEntity.AddComponent<SpotLightComponent>();
+					component.MaxDrawDistance = std::max(light["MaxDrawDistance"].as<float>(0.0f), 0.0f);
 					component.Enabled = light["Enabled"].as<bool>(true);
 					component.Radiance = light["Radiance"].as<glm::vec3>(glm::vec3(1.0f));
 					component.Intensity = light["Intensity"].as<float>(1.0f);
@@ -1929,6 +1944,7 @@ namespace Lux {
 				if (const auto light = entity["AreaLightComponent"])
 				{
 					auto& component = deserializedEntity.AddComponent<AreaLightComponent>();
+					component.MaxDrawDistance = std::max(light["MaxDrawDistance"].as<float>(0.0f), 0.0f);
 					component.Enabled = light["Enabled"].as<bool>(true);
 					const uint32_t shape = light["Shape"].as<uint32_t>(static_cast<uint32_t>(AreaLightShape::Rect));
 					component.Shape = shape <= static_cast<uint32_t>(AreaLightShape::Tube) ? static_cast<AreaLightShape>(shape) : AreaLightShape::Rect;
@@ -2014,6 +2030,7 @@ namespace Lux {
 				if (const auto decal = entity["DecalComponent"])
 				{
 					auto& component = deserializedEntity.AddComponent<DecalComponent>();
+					component.MaxDrawDistance = std::max(decal["MaxDrawDistance"].as<float>(0.0f), 0.0f);
 					component.Enabled = decal["Enabled"].as<bool>(true);
 					if (const auto material = decal["Material"])
 						component.Material = AssetReference::ReadValue(material);
@@ -2124,6 +2141,7 @@ namespace Lux {
 				if (const auto particlesNode = entity["ParticleSystemComponent"])
 				{
 					auto& component = deserializedEntity.AddComponent<ParticleSystemComponent>();
+					component.MaxDrawDistance = std::max(particlesNode["MaxDrawDistance"].as<float>(0.0f), 0.0f);
 					component.Enabled = particlesNode["Enabled"].as<bool>(true);
 					component.Texture = AssetReference::ReadValue(particlesNode["Texture"]);
 					component.Mesh = AssetReference::ReadValue(particlesNode["Mesh"]);

@@ -248,6 +248,9 @@ namespace Lux {
 		float MoonSize = 0.0f; // degrees across
 		glm::vec4 Bolt{ 0.0f };       // the lightning bolt on screen: xyz its top, w its length
 		glm::vec4 BoltColour{ 0.0f }; // rgb radiance (0: no bolt), w its shape
+		// Max draw distance of each light above (0 = unlimited). Only the raster upload applies them: ray
+		// tracing and lightmap bakes see every light.
+		std::vector<float> PointLightDistances, SpotLightDistances, AreaLightDistances;
 
 		uint64_t GetPointLightsSize() const
 		{

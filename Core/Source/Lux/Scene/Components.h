@@ -665,6 +665,7 @@ namespace Lux {
 	// scene, are never saved and are not copied into Play.
 	struct ParticleSystemComponent
 	{
+		float MaxDrawDistance = 0.0f; // not drawn beyond this from the camera; 0 = unlimited
 		bool Enabled = true;
 		Particles::Settings Settings;
 		AssetHandle Mesh = 0;        // Mesh mode: the static mesh each particle is
@@ -978,6 +979,7 @@ namespace Lux {
 		bool PlayOnStart = true;   // false: hold the pose at StartTime until something plays it
 		float FadeSeconds = 0.25f; // cross-fade length when Clip is changed while playing
 		bool RootMotion = false;   // in a running scene, move the entity by the root bone's horizontal travel instead of the mesh
+		float UpdateDistance = 0.0f; // further than this from the camera the pose updates every 2nd frame, past double every 4th; 0 = off
 		std::string RootBone;      // bone whose travel is the root motion (default: the first bone with a position track)
 
 		AnimatorState State;       // runtime only
@@ -1039,6 +1041,7 @@ namespace Lux {
 
 	struct PointLightComponent
 	{
+		float MaxDrawDistance = 0.0f; // fades out and is skipped beyond this from the camera; 0 = unlimited
 		bool Enabled = true; // false: the light contributes nothing, shadows included
 		glm::vec3 Radiance = { 1.0f, 1.0f, 1.0f };
 		float Intensity = 1.0f;
@@ -1058,6 +1061,7 @@ namespace Lux {
 
 	struct SpotLightComponent
 	{
+		float MaxDrawDistance = 0.0f; // fades out and is skipped beyond this from the camera; 0 = unlimited
 		bool Enabled = true; // false: the light contributes nothing, its shadow tile included
 		glm::vec3 Radiance = { 1.0f, 1.0f, 1.0f };
 		float Intensity = 1.0f;
@@ -1093,6 +1097,7 @@ namespace Lux {
 	// a sphere or tube six cube faces); SoftShadows sizes the penumbra from the shape (PCSS).
 	struct AreaLightComponent
 	{
+		float MaxDrawDistance = 0.0f; // fades out and is skipped beyond this from the camera; 0 = unlimited
 		bool Enabled = true; // false: the light contributes nothing, its shadow tile included
 		AreaLightShape Shape = AreaLightShape::Rect;
 		glm::vec3 Radiance = { 1.0f, 1.0f, 1.0f };
@@ -1130,6 +1135,7 @@ namespace Lux {
 	// Projects a material onto the opaque surfaces inside a box, along the entity's -Z.
 	struct DecalComponent
 	{
+		float MaxDrawDistance = 0.0f; // fades out and is skipped beyond this from the camera; 0 = unlimited
 		bool Enabled = true;
 		AssetHandle Material = 0;
 		glm::vec3 Size = { 1.0f, 1.0f, 0.5f }; // metres: width, height, depth; multiplied by the entity's scale

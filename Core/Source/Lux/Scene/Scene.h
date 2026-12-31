@@ -750,8 +750,12 @@ namespace Lux {
 		// What particles bounce off this step: the 3D colliders first, then the 2D ones. Shared with the frame packet.
 		std::shared_ptr<const std::vector<Particles::Collider>> m_ParticleColliders;
 		uint32_t m_ParticleColliders3D = 0;
+		bool IsParticleSystemNear(const ParticleSystemComponent& component, const glm::vec3& position) const;
 		void GatherParticleColliders();
 		UUID m_ParticlePreviewEntity = 0;
+		// The camera of the last frame drawn (not of probe bakes), for draw distances.
+		glm::vec3 m_ViewPosition{ 0.0f };
+		bool m_HasViewPosition = false;
 
 	public:
 		ScriptStorage& GetScriptStorage() { return m_ScriptStorage; }

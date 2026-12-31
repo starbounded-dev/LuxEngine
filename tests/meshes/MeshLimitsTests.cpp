@@ -15,6 +15,13 @@ int main()
 	CHECK(!IsWithinDrawDistance(center, 2.0f, camera, 7.9f));
 	CHECK(IsWithinDrawDistance(center, 20.0f, camera, 0.1f)); // camera inside the bounds
 
+	CHECK(DrawDistanceFade(center, 2.0f, camera, 0.0f) == 1.0f);
+	CHECK(DrawDistanceFade(center, 2.0f, camera, 100.0f) == 1.0f);
+	CHECK(DrawDistanceFade(center, 2.0f, camera, 8.0f) == 0.0f);
+	CHECK(DrawDistanceFade(center, 2.0f, camera, 10.0f) == 1.0f);
+	const float fading = DrawDistanceFade(center, 2.0f, camera, 9.0f);
+	CHECK(fading > 0.5f && fading < 0.6f);
+
 	const uint32_t fits[] = { 0, 1, 65535 };
 	const uint32_t tooLarge[] = { 0, 65536, 1 };
 	CHECK(FitsIn16Bits(fits, 3));
