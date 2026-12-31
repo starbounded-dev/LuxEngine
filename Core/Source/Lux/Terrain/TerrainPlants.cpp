@@ -808,6 +808,20 @@ namespace Lux {
 			if (!blades && up > 0.8f && at.y < 1900.0f && Next(random) < glm::smoothstep(0.25f, 0.65f, thick))
 				add(id, Grass, at - glm::vec3(0.0f, 0.06f, 0.0f), 6.2831853f * Next(random), 0.35f + thick * (0.6f + 1.0f * Next(random)), 0.0f);
 		});
+		// Stones along the water's edge and knots of scrub on open slopes: real shores and hills are not bare.
+		place({ 1.4f, 90.0f }, 12, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
+		{
+			if (up > 0.6f && IsUnderWater(at.x, at.z, at.y - 0.7f) && Next(random) < 0.55f)
+			{
+				const float size = Next(random);
+				add(id, Rock, at - glm::vec3(0.0f, 0.05f, 0.0f), 6.2831853f * Next(random), 0.1f + 0.4f * size * size, 0.0f);
+			}
+		});
+		place({ 4.0f, 220.0f }, 13, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
+		{
+			if (up > 0.6f && at.y < 1800.0f && Next(random) < 0.55f * glm::smoothstep(0.6f, 0.85f, Patches(m_PlantSeed + 113u, at.x, at.z, 30.0f)))
+				add(id, Bush, at, 6.2831853f * Next(random), 0.35f + 0.8f * Next(random), 0.0f);
+		});
 		// Fallen boulders and scrub crowd each cave mouth, so its rock grows out of the hill.
 		for (size_t cave = 0; cave < m_Caves.size(); cave++)
 		{
