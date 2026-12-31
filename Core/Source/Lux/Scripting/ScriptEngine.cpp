@@ -451,6 +451,10 @@ namespace Lux {
 				Coral::ScopedString fieldNameScoped = fieldInfo.GetName();
 				std::string fieldNameStr = fieldNameScoped;
 
+				// Static and const fields are not per-entity values, and reading one off an instance fails.
+				if (fieldInfo.IsStatic())
+					continue;
+
 				if (fieldNameStr.find("k__BackingField") != std::string::npos)
 					continue;
 
