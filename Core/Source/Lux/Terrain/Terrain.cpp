@@ -437,7 +437,14 @@ namespace Lux {
 				const float bx = (sample(map.Heights, std::min(wx + 6.0f, float(from - 1)), wz) - sample(map.Heights, std::max(wx - 6.0f, 0.0f), wz)) / (12.0f * step);
 				const float bz = (sample(map.Heights, wx, std::min(wz + 6.0f, float(from - 1))) - sample(map.Heights, wx, std::max(wz - 6.0f, 0.0f))) / (12.0f * step);
 				const float broadUp = 1.0f / std::sqrt(bx * bx + bz * bz + 1.0f);
-				const float snow = glm::smoothstep(1850.0f, 2250.0f, height) * glm::smoothstep(0.4f, 0.6f, broadUp);
+				// Wind, its way fixed by the seed, strips snow from the faces it hits and drifts it behind ridges and into
+				// hollows.
+				const float blowing = float(map.Seed % 360) * 0.01745329f;
+				const float lee = -(bx * std::cos(blowing) + bz * std::sin(blowing)) * broadUp;
+				const float around = 0.25f * (sample(map.Heights, std::min(wx + 4.0f, float(from - 1)), wz) + sample(map.Heights, std::max(wx - 4.0f, 0.0f), wz)
+					+ sample(map.Heights, wx, std::min(wz + 4.0f, float(from - 1))) + sample(map.Heights, wx, std::max(wz - 4.0f, 0.0f)));
+				const float drifted = height + lee * 260.0f + glm::clamp(around - height, -12.0f, 12.0f) * 14.0f;
+				const float snow = glm::smoothstep(1850.0f, 2250.0f, drifted) * glm::smoothstep(0.4f, 0.6f, broadUp);
 				glm::vec4 weights((1.0f - rock) * (1.0f - snow), rock * (1.0f - snow), 0.0f, snow);
 				const uint32_t nearest = (uint32_t)(wz + 0.5f) * from + (uint32_t)(wx + 0.5f);
 				if (sample(map.Water, wx, wz) - height > 0.5f)

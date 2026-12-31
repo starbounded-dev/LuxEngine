@@ -15,6 +15,25 @@ namespace Lux {
 
 	namespace {
 
+		float SmoothStep(float a, float b, float x)
+		{
+			const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
+			return t * t * (3.0f - 2.0f * t);
+		}
+
+		// Each layer has its own seed, so changing one never moves the others.
+		FastNoise Layer(uint32_t seed, uint32_t layer, float wavelength, int octaves, FastNoise::FractalType type)
+		{
+			FastNoise noise((int)((seed ^ (layer * 0x9E3779B9u)) * 0x85EBCA6Bu));
+			noise.SetNoiseType(FastNoise::PerlinFractal);
+			noise.SetFractalType(type);
+			noise.SetFractalOctaves(octaves);
+			noise.SetFrequency(1.0f / wavelength);
+			noise.SetGradientPerturbAmp(wavelength * 0.15f);
+			return noise;
+		}
+
+
 		// Priority-flood from the map edge (Barnes et al. 2014): raises pits to their spill height, so
 		// water always has a way out. `order` lists the samples from the outlets uphill.
 		void Flood(const WorldMap& map, std::vector<float>& water, std::vector<uint32_t>& receiver, std::vector<uint32_t>& order, uint32_t jitter)
@@ -367,6 +386,8 @@ namespace Lux {
 					}
 				}
 			}
+			// In some regions the river runs in a gorge: the land beside it stands up in steep walls.
+			const FastNoise gorge = Layer(map.Seed, 16, 1900.0f, 2, FastNoise::FBM);
 			for (size_t i = 0; i < nearest.size(); i++)
 			{
 				const auto [edge, distance, level, half] = nearest[i];
@@ -393,29 +414,12 @@ namespace Lux {
 					const float shaped = std::clamp(map.Heights[i], level + 0.4f, level + 1.0f + (distance - half) * 0.05f + 0.009f * past * past);
 					const float fade = std::clamp((edge - beyond * 0.55f) / (beyond * 0.45f), 0.0f, 1.0f);
 					map.Heights[i] = std::max(shaped + (map.Heights[i] - shaped) * fade * fade, level + 0.4f);
+					const float deep = SmoothStep(0.0f, 0.2f, gorge.GetNoise(x, z));
+					map.Heights[i] += deep * 75.0f * SmoothStep(half + 5.0f, half + 30.0f, distance) * (1.0f - SmoothStep(beyond * 0.45f, beyond, edge));
 					map.Water[i] = map.Heights[i];
 				}
 			}
 		}
-
-		float SmoothStep(float a, float b, float x)
-		{
-			const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
-			return t * t * (3.0f - 2.0f * t);
-		}
-
-		// Each layer has its own seed, so changing one never moves the others.
-		FastNoise Layer(uint32_t seed, uint32_t layer, float wavelength, int octaves, FastNoise::FractalType type)
-		{
-			FastNoise noise((int)((seed ^ (layer * 0x9E3779B9u)) * 0x85EBCA6Bu));
-			noise.SetNoiseType(FastNoise::PerlinFractal);
-			noise.SetFractalType(type);
-			noise.SetFractalOctaves(octaves);
-			noise.SetFrequency(1.0f / wavelength);
-			noise.SetGradientPerturbAmp(wavelength * 0.15f);
-			return noise;
-		}
-
 	}
 
 	namespace
@@ -547,6 +551,87 @@ namespace Lux {
 				}
 			}
 		}
+		// Islands in the lakes, sandbars where a river comes in, and swamp along the shores of some of them.
+		void ShapeShores(WorldMap& map, float spacing)
+		{
+			const int n = (int)map.Resolution;
+			const FastNoise islands = Layer(map.Seed, 17, 260.0f, 3, FastNoise::FBM);
+			const FastNoise bars = Layer(map.Seed, 18, 45.0f, 2, FastNoise::FBM);
+			const FastNoise pools = Layer(map.Seed, 19, 38.0f, 3, FastNoise::FBM);
+			auto dry = [&](size_t i, float height) { map.Heights[i] = map.Water[i] = height; map.LakeOf[i] = 0; };
+			for (size_t lake = 0; lake < map.Lakes.size(); lake++)
+			{
+				WorldLake& rect = map.Lakes[lake];
+				const float level = rect.Level;
+				const uint8_t id = uint8_t(lake + 1);
+				const bool swampy = ((map.Seed + (uint32_t)lake * 7u) * 2654435761u >> 28) < 7;
+				const float margin = swampy ? 110.0f : 0.0f;
+				const int x0 = std::max(int((rect.MinX - margin) / spacing), 1), x1 = std::min(int((rect.MaxX + margin) / spacing), n - 2);
+				const int z0 = std::max(int((rect.MinZ - margin) / spacing), 1), z1 = std::min(int((rect.MaxZ + margin) / spacing), n - 2);
+				// Which dry samples are within reach of the water, spread outwards from the shore.
+				const int width = x1 - x0 + 1, depth = z1 - z0 + 1, reach = int(margin / spacing);
+				std::vector<int> off((size_t)width * depth, reach + 1);
+				for (int z = z0; z <= z1; z++)
+					for (int x = x0; x <= x1; x++)
+						if (map.LakeOf[(size_t)z * n + x] == id)
+							off[(size_t)(z - z0) * width + x - x0] = 0;
+				for (int pass = 0; pass < 2; pass++)
+					for (int k = 0; k < width * depth; k++)
+					{
+						const int at = pass ? width * depth - 1 - k : k, x = at % width, z = at / width, back = pass ? 1 : -1;
+						if (x + back >= 0 && x + back < width)
+							off[at] = std::min(off[at], off[at + back] + 1);
+						if (z + back >= 0 && z + back < depth)
+							off[at] = std::min(off[at], off[at + back * width] + 1);
+					}
+				for (int z = z0; z <= z1; z++)
+				{
+					for (int x = x0; x <= x1; x++)
+					{
+						const size_t i = (size_t)z * n + x;
+						const float px = x * spacing, pz = z * spacing;
+						const int away = off[(size_t)(z - z0) * width + x - x0];
+						if (away == 0)
+						{
+							const float rise = islands.GetNoise(px, pz) - 0.28f;
+							if (rise > 0.0f)
+								dry(i, level + 0.5f + rise * 40.0f);
+						}
+						else if (away <= reach && !map.LakeOf[i] && map.Heights[i] > level - 0.5f && map.Heights[i] < level + 5.0f)
+						{
+							const float ground = level + 0.3f + pools.GetNoise(px, pz) * 2.0f;
+							if (ground < level)
+							{
+								map.Heights[i] = ground - 1.0f;
+								map.Water[i] = level;
+								map.LakeOf[i] = id;
+							}
+							else
+								dry(i, glm::mix(ground, map.Heights[i], SmoothStep(0.6f, 1.0f, float(away) / float(reach))));
+							rect.MinX = std::min(rect.MinX, px), rect.MaxX = std::max(rect.MaxX, px);
+							rect.MinZ = std::min(rect.MinZ, pz), rect.MaxZ = std::max(rect.MaxZ, pz);
+						}
+					}
+				}
+			}
+			// A delta: low bars with channels between them, fanning out from a river's mouth into its lake.
+			for (const WorldRiver& river : map.Rivers)
+			{
+				const glm::vec3 mouth = river.Points.back();
+				constexpr float radius = 130.0f;
+				for (int z = std::max(int((mouth.z - radius) / spacing), 1); z <= std::min(int((mouth.z + radius) / spacing), n - 2); z++)
+				{
+					for (int x = std::max(int((mouth.x - radius) / spacing), 1); x <= std::min(int((mouth.x + radius) / spacing), n - 2); x++)
+					{
+						const size_t i = (size_t)z * n + x;
+						const float px = x * spacing, pz = z * spacing, distance = std::hypot(px - mouth.x, pz - mouth.z);
+						if (distance < radius && map.LakeOf[i] && map.LakeOf[i] != WorldMap::RiverSample
+							&& bars.GetNoise(px, pz) > -0.05f + 0.4f * distance / radius)
+							dry(i, mouth.y + 0.35f);
+					}
+				}
+			}
+		}
 	}
 
 	WorldMap GenerateWorldMap(uint32_t seed, uint32_t resolution, float size, uint32_t erosionSteps,
@@ -617,8 +702,27 @@ namespace Lux {
 		for (size_t i = 0; i < massif.size(); i++)
 			massif[i] = glm::mix(massif[i], spread[i], 0.75f);
 		const float tallest = *std::max_element(massif.begin(), massif.end());
+		std::vector<float> rise(massif.size());
 		for (size_t i = 0; i < massif.size(); i++)
-			map.Heights[i] += std::pow(massif[i] / std::max(tallest, 0.001f), 0.72f) * summit; // under 1: a mountain, not a needle
+			rise[i] = std::pow(massif[i] / std::max(tallest, 0.001f), 0.72f) * summit; // under 1: a mountain, not a needle
+		// Not every range is the same: some are old and rounded, some are flat-topped mesas, the rest sharp.
+		// The one with the summit stays sharp.
+		const FastNoise kind = Layer(seed, 15, 4200.0f, 1, FastNoise::FBM);
+		const std::vector<float> worn = Blurred(rise, (int)n, std::max(1, int(450.0f / spacing)));
+		const size_t top = std::max_element(rise.begin(), rise.end()) - rise.begin();
+		for (uint32_t z = 0; z < n; z++)
+		{
+			for (uint32_t x = 0; x < n; x++)
+			{
+				const size_t i = (size_t)z * n + x;
+				const float away = SmoothStep(2600.0f, 4200.0f, std::hypot(float(x) - float(top % n), float(z) - float(top / n)) * spacing);
+				const float k = kind.GetNoise(x * spacing, z * spacing);
+				const float old = away * SmoothStep(0.06f, 0.2f, k), mesa = away * SmoothStep(0.06f, 0.2f, -k);
+				const float h = glm::mix(rise[i], worn[i] * 0.75f, old);
+				const float table = 420.0f * SmoothStep(120.0f, 210.0f, rise[i]) + 330.0f * SmoothStep(650.0f, 780.0f, rise[i]) + 0.08f * rise[i];
+				map.Heights[i] += glm::mix(h, table, mesa);
+			}
+		}
 
 		if (recipe)
 		{
@@ -800,6 +904,7 @@ namespace Lux {
 		}
 		FindLakes(map, spacing);
 		BuildRivers(map, receiver, spacing);
+		ShapeShores(map, spacing);
 		BuildWorldRoads(map);
 		BuildWorldCaves(map);
 		return map;
