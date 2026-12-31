@@ -1387,6 +1387,31 @@ namespace Lux {
 				const glm::vec3 foot = fall.Bottom - corner, way = glm::normalize(glm::vec3(fall.Bottom.x - fall.Top.x, 0.0f, fall.Bottom.z - fall.Top.z));
 				look(foot + way * 26.0f + glm::vec3(0.0f, 6.0f, 0.0f), fall.Top - corner);
 			}
+			else if (view == "bridge" && !map.Roads.empty())
+			{
+				// The first road point standing well over the ground, seen from off to one side.
+				for (const WorldRoad& road : map.Roads)
+				{
+					for (size_t i = 0; i + 4 < road.Points.size(); i++)
+					{
+						const glm::vec3 p = road.Points[i] - corner;
+						float ground = 0.0f;
+						if (road.Width < 3.0f || !terrain->GetHeight(p.x, p.z, ground) || p.y - ground < 2.5f)
+							continue;
+						const glm::vec3 along = glm::normalize(road.Points[i + 4] - road.Points[i]), aside(-along.z, 0.0f, along.x);
+						look(p + aside * 45.0f - along * 25.0f + glm::vec3(0.0f, 9.0f, 0.0f), p + along * 15.0f);
+						return true;
+					}
+				}
+			}
+			else if (view == "arch" && !map.Landmarks.empty())
+			{
+				const glm::vec3 at = map.Landmarks.front() - corner + glm::vec3(48.0f, 0.0f, 14.0f);
+				float ground = 0.0f;
+				terrain->GetHeight(at.x, at.z, ground);
+				const float turn = float(seed % 7);
+				look({ at.x - std::sin(turn) * 55.0f, ground + 8.0f, at.z + std::cos(turn) * 55.0f }, { at.x, ground + 7.0f, at.z });
+			}
 			else if (view == "lake" && !map.Lakes.empty())
 			{
 				const WorldLake& lake = map.Lakes.front();

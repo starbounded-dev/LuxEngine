@@ -1207,6 +1207,93 @@ namespace Lux {
 			AddFeatureMesh(vertices, indices, { 0.85f, 0.9f, 0.93f }, foam, true);
 		}
 
+		if (!m_Arches.empty())
+		{
+			FoliageImage rock;
+			const AssetHandle stone = LoadPicture("cliff.jpg", rock) ? MakeTexture(rock, "Arch rock", m_FeatureAssets) : AssetHandle(0);
+			for (size_t a = 0; a < m_Arches.size(); a++)
+			{
+				// A rough tube bent into a half circle, its feet sunk into the ground.
+				constexpr uint32_t along = 24, around = 12;
+				const float turn = float(a) * 2.4f + float(m_PlantSeed % 7);
+				const glm::vec3 side(std::cos(turn), 0.0f, std::sin(turn)), depth(-side.z, 0.0f, side.x), up(0.0f, 1.0f, 0.0f);
+				std::vector<Vertex> vertices;
+				std::vector<Lux::Index> indices;
+				for (uint32_t i = 0; i <= along; i++)
+				{
+					const float angle = -0.15f + 3.4415927f * float(i) / float(along);
+					const glm::vec3 out = side * std::cos(angle) + up * std::sin(angle), centre = m_Arches[a] + side * (std::cos(angle) * 16.0f) + up * (std::sin(angle) * 14.0f);
+					// Thick at the feet, thin over the crown.
+					const float thick = 4.6f - 2.2f * std::max(std::sin(angle), 0.0f);
+					for (uint32_t k = 0; k <= around; k++)
+					{
+						const float spin = 6.2831853f * float(k % around) / float(around);
+						uint32_t random = Hash(m_PlantSeed + (uint32_t)a, i, k % around);
+						const float lump = 0.75f + 0.5f * Next(random);
+						const glm::vec3 normal = out * std::cos(spin) + depth * std::sin(spin);
+						vertices.push_back({ centre + normal * (thick * lump), normal, glm::normalize(glm::cross(normal, depth) + glm::vec3(1.0e-4f, 0.0f, 0.0f)), depth,
+							glm::vec2(float(i) * 2.0f, float(k) * 1.5f) * 0.12f });
+					}
+					for (uint32_t k = 0; i && k < around; k++)
+					{
+						const uint32_t v = (uint32_t)vertices.size() - 2 * (around + 1) + k;
+						indices.push_back({ v, v + 1, v + around + 2 });
+						indices.push_back({ v, v + around + 2, v + around + 1 });
+					}
+				}
+				AddFeatureMesh(vertices, indices, stone ? glm::vec3(0.8f, 0.74f, 0.66f) : glm::vec3(0.3f, 0.27f, 0.23f), stone, false);
+			}
+		}
+
+		// Where a road rides above the ground it gets a bridge: a deck with sides, on piers.
+		for (size_t r = 0; r < m_Roads.size(); r++)
+		{
+			const std::vector<glm::vec3>& line = m_Roads[r];
+			const float half = 0.5f * m_RoadWidths[r] + 0.4f;
+			if (m_RoadWidths[r] < 3.0f)
+				continue;
+			std::vector<Vertex> vertices;
+			std::vector<Lux::Index> indices;
+			auto quad = [&](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, const glm::vec3& d)
+			{
+				const glm::vec3 normal = glm::normalize(glm::cross(b - a, c - a) + glm::vec3(0.0f, 1.0e-5f, 0.0f));
+				const uint32_t v = (uint32_t)vertices.size();
+				for (const glm::vec3& p : { a, b, c, d })
+					vertices.push_back({ p, normal, glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f), glm::vec2(p.x + p.z, p.y) * 0.25f });
+				indices.push_back({ v, v + 1, v + 2 });
+				indices.push_back({ v, v + 2, v + 3 });
+				indices.push_back({ v, v + 2, v + 1 });
+				indices.push_back({ v, v + 3, v + 2 });
+			};
+			float run = 0.0f;
+			for (size_t i = 0; i + 1 < line.size(); i++)
+			{
+				float ground = line[i].y;
+				GetHeight(line[i].x, line[i].z, ground);
+				if (line[i].y - ground < 1.5f)
+					continue;
+				const glm::vec3 along = glm::normalize(line[i + 1] - line[i] + glm::vec3(1.0e-5f, 0.0f, 0.0f));
+				const glm::vec3 across = glm::normalize(glm::cross(along, glm::vec3(0.0f, 1.0f, 0.0f))) * half;
+				const glm::vec3 top(0.0f, 0.4f, 0.0f), under(0.0f, -0.6f, 0.0f), rail(0.0f, 1.3f, 0.0f);
+				for (const float side : { -1.0f, 1.0f })
+					quad(line[i] + across * side + under, line[i + 1] + across * side + under, line[i + 1] + across * side + rail, line[i] + across * side + rail);
+				quad(line[i] - across + under, line[i + 1] - across + under, line[i + 1] + across + under, line[i] + across + under);
+				quad(line[i] - across + top, line[i + 1] - across + top, line[i + 1] + across + top, line[i] + across + top);
+				run += glm::distance(line[i], line[i + 1]);
+				if (run > 14.0f)
+				{
+					run = 0.0f;
+					const glm::vec3 w = across * 0.6f, l = along * 0.9f, foot(line[i].x, ground - 3.0f, line[i].z), head = line[i] + under;
+					quad(foot - w - l, foot + w - l, head + w - l, head - w - l);
+					quad(foot - w + l, foot + w + l, head + w + l, head - w + l);
+					quad(foot - w - l, foot - w + l, head - w + l, head - w - l);
+					quad(foot + w - l, foot + w + l, head + w + l, head + w - l);
+				}
+			}
+			if (!indices.empty())
+				AddFeatureMesh(vertices, indices, { 0.42f, 0.41f, 0.39f }, 0, false);
+		}
+
 		FoliageImage asphalt;
 		AssetHandle asphaltTexture = 0;
 		if (LoadPicture("asphalt.jpg", asphalt))

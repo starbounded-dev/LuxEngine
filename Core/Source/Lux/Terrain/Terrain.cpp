@@ -518,9 +518,18 @@ namespace Lux {
 		}
 
 		m_Falls.clear();
+		m_Arches.clear();
 		if (realWater)
 		{
 			const glm::vec3 shift(0.5f * m_Size, 0.0f, 0.5f * m_Size);
+			// Beside every other rock tower, a natural arch: what is left of a wall of the same rock.
+			for (size_t i = 0; i < map.Landmarks.size(); i += 2)
+			{
+				const glm::vec3 at = map.Landmarks[i] - shift + glm::vec3(48.0f, 0.0f, 14.0f);
+				float ground = 0.0f;
+				if (GetHeight(at.x, at.z, ground))
+					m_Arches.push_back({ at.x, ground, at.z });
+			}
 			for (const WorldFall& fall : map.Falls)
 				m_Falls.insert(m_Falls.end(), { glm::vec4(fall.Top - shift, fall.Width), glm::vec4(fall.Bottom - shift, fall.Width) });
 		}
