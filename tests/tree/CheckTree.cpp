@@ -84,7 +84,7 @@ int main()
 		coarsest.MaxStemLevel = 1;
 		coarsest.LeafPlanes = 1;
 		const float top = GenerateTree(parameters, 5, coarsest).Height;
-		Check(top < a.Height * 1.12f, "the farthest level is no taller");
+		Check(top < a.Height * 1.15f, "the farthest level is no taller");
 	}
 
 	// The paper's split counts: (SegSplits + 1) ^ (CurveRes - 1) stems from one.

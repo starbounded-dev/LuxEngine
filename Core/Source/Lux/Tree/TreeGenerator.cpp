@@ -516,7 +516,7 @@ namespace Lux {
 			p.Lobes = 5; p.LobeDepth = 0.1f; p.Flare = 1.2f; p.BaseSplits = 2; p.Leaves = 24; p.LeafScale = 0.34f; p.LeafScaleX = 0.8f; p.FlatSprays = 2;
 			// Held in an envelope wider than tall with a flat underside, as open-grown live oaks are. Leaves
 			// only on the outer part of each twig, so limbs and sky show through.
-			p.PruneRatio = 0.8f; p.PruneWidth = 0.62f; p.PrunePowerLow = 0.3f; p.PrunePowerHigh = 0.6f;
+			p.PruneRatio = 0.4f; p.PruneWidth = 0.62f; p.PrunePowerLow = 0.3f; p.PrunePowerHigh = 0.6f;
 			p.LeafStart = 0.0f; p.LeafAtlas = 2; p.AttractionUp = 0.25f;
 			p.Level = { { { 0, 0, 0, 0, 0, 1, 0, 0.95f, 0.4f, 10, 0, 8, 0, 0, 90 },
 				{ 55, -30, 80, 0, 18, 0.8f, 0.1f, 1, 0.2f, 10, 10, 10, 40, -70, 90 },
