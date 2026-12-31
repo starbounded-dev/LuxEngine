@@ -1682,15 +1682,6 @@ namespace Lux {
 		}
 	}
 
-	// Everything that does not touch the scene, so it can run on any thread.
-	static std::pair<Ref<Terrain>, std::shared_ptr<const WorldMap>> BuildWorld(uint32_t seed, decltype(std::declval<TerrainRecipe>().Compile(0)) shape)
-	{
-		auto map = std::make_shared<const WorldMap>(GenerateWorldMap(seed, 1281, 10000.0f, 30, std::move(shape)));
-		Ref<Terrain> world = Ref<Terrain>::Create(2049u, 10000.0f, 6000.0f);
-		world->ImportWorldMap(*map);
-		return { world, map };
-	}
-
 	static decltype(std::declval<TerrainRecipe>().Compile(0)) WorldShape(Entity ground, uint32_t seed)
 	{
 		const AssetHandle handle = ground.GetComponent<TerrainComponent>().Recipe;
@@ -1710,7 +1701,7 @@ namespace Lux {
 
 	WorldMap SceneHierarchyPanel::GenerateWorld(Entity ground, uint32_t seed)
 	{
-		const auto [world, map] = BuildWorld(seed, WorldShape(ground, seed));
+		const auto [world, map] = BuildGeneratedTerrain(seed, WorldShape(ground, seed));
 		ApplyWorld(ground, world, *map);
 		return *map;
 	}
@@ -1731,7 +1722,7 @@ namespace Lux {
 			return;
 		ApplyWorld(ground, world, *map);
 		const AssetHandle created = ground.GetComponent<TerrainComponent>().Terrain;
-		ApplyToSelection<TerrainComponent>(m_Context, m_WorldTargets, [created](TerrainComponent& target, Entity) { target.Terrain = created; });
+		ApplyToSelection<TerrainComponent>(m_Context, m_WorldTargets, [created, seed = map->Seed](TerrainComponent& target, Entity) { target.Terrain = created, target.WorldSeed = seed; });
 		EditorStack::Get().MarkEntitiesEdited(m_WorldTargets, "Generate World");
 		m_WorldScene = nullptr;
 	}
@@ -1768,14 +1759,14 @@ namespace Lux {
 		ImGui::BeginDisabled(saved || generating);
 		const bool generate = ImGui::Button(generating ? "Generating the world..." : "Generate World");
 		ImGui::EndDisabled();
-		ImGui::SetItemTooltip(saved ? "Clear the Terrain field first. A generated world is a preview and is not saved"
-			: "Builds a 10 km world in about 20 seconds while you keep working. Preview only: it is not saved with the scene");
+		ImGui::SetItemTooltip(saved ? "Clear the Terrain field first. A generated world never takes the place of a saved terrain"
+			: "Builds a 10 km world in about 20 seconds while you keep working. The scene saves the seed and builds it again when opened");
 		if (generate && !selectedEntities.empty())
 		{
 			const Entity ground = m_Context->GetEntityWithUUID(selectedEntities.front());
 			m_WorldTargets = selectedEntities;
 			m_WorldScene = m_Context;
-			m_WorldJob = std::async(std::launch::async, BuildWorld, (uint32_t)s_Seed, WorldShape(ground, (uint32_t)s_Seed));
+			m_WorldJob = std::async(std::launch::async, BuildGeneratedTerrain, (uint32_t)s_Seed, WorldShape(ground, (uint32_t)s_Seed));
 		}
 
 		ImGui::SeparatorText("Heightmap");

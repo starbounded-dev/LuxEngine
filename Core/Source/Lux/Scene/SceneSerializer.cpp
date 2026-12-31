@@ -18,6 +18,9 @@
 #include "Lux/Project/Project.h"
 #include "Lux/Renderer/MaterialAsset.h"
 #include "Lux/Renderer/Mesh.h"
+#include "Lux/Terrain/Terrain.h"
+#include "Lux/Terrain/TerrainRecipe.h"
+#include "Lux/Terrain/WorldMap.h"
 #include "Lux/Scripting/ScriptEngine.h"
 #include "Lux/Core/Hash.h"
 
@@ -1106,6 +1109,8 @@ namespace Lux {
 					out << Yaml::Key << "Recipe" << Yaml::Value;
 					AssetReference::WriteValue(out, recipe);
 				}
+				if (const uint32_t seed = entity.GetComponent<TerrainComponent>().WorldSeed)
+					out << Yaml::Key << "WorldSeed" << Yaml::Value << seed;
 				out << Yaml::Key << "BladeGrass" << Yaml::Value << entity.GetComponent<TerrainComponent>().BladeGrass;
 				out << Yaml::Key << "GroundDepth" << Yaml::Value << entity.GetComponent<TerrainComponent>().GroundDepth;
 				for (size_t layer = 0; layer < 4; layer++)
@@ -2223,6 +2228,13 @@ namespace Lux {
 					{
 						if (const auto grass = terrainNode["GrassType" + std::to_string(layer + 1)])
 							component.GrassTypes[layer] = AssetReference::ReadValue(grass);
+					}
+					// A generated world is not a file: it is made again from its seed. Its water is saved as entities.
+					component.WorldSeed = terrainNode["WorldSeed"].as<uint32_t>(0);
+					if (component.WorldSeed && !AssetManager::IsAssetHandleValid(component.Terrain))
+					{
+						const Ref<TerrainRecipe> recipe = component.Recipe ? AssetManager::GetAsset<TerrainRecipe>(component.Recipe) : nullptr;
+						component.Terrain = AssetManager::AddMemoryOnlyAsset(BuildGeneratedTerrain(component.WorldSeed, recipe ? recipe->Compile(component.WorldSeed) : nullptr).first);
 					}
 				}
 

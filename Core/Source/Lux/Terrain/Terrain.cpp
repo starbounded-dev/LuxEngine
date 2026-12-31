@@ -671,4 +671,13 @@ namespace Lux {
 		return true;
 	}
 
+
+	std::pair<Ref<Terrain>, std::shared_ptr<const WorldMap>> BuildGeneratedTerrain(uint32_t seed, const std::function<float(float, float, float)>& shape)
+	{
+		auto map = std::make_shared<const WorldMap>(GenerateWorldMap(seed, 1281, 10000.0f, 30, shape));
+		Ref<Terrain> world = Ref<Terrain>::Create(2049u, 10000.0f, 6000.0f);
+		world->ImportWorldMap(*map);
+		return { world, map };
+	}
+
 }

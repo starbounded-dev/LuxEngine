@@ -13,6 +13,8 @@
 #include <glm/glm.hpp>
 
 #include <array>
+#include <functional>
+#include <memory>
 #include <future>
 #include <vector>
 
@@ -265,5 +267,10 @@ namespace Lux {
 		// Last, so that it is waited for before anything it reads is destroyed.
 		std::future<std::vector<PlantInstance>> m_PlantJob;
 	};
+
+
+	// The 10 km world of `seed` as the editor shows it, `shape` being a recipe's. Takes about 15 s and
+	// touches no scene, so it can run on any thread.
+	std::pair<Ref<Terrain>, std::shared_ptr<const WorldMap>> BuildGeneratedTerrain(uint32_t seed, const std::function<float(float, float, float)>& shape);
 
 }

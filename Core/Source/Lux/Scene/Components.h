@@ -276,6 +276,7 @@ namespace Lux {
 	{
 		AssetHandle Terrain = 0;
 		AssetHandle Recipe = 0; // reshapes worlds generated on this terrain (.ltrecipe)
+		uint32_t WorldSeed = 0; // the generated world to build when the scene loads with no saved terrain; 0: none
 		bool BladeGrass = false; // blades grow on the painted ground layers
 		bool GroundDepth = true; // parallax depth near the camera on scanned ground that has a height picture
 		// The grass of each layer (.lgrass). The first layer without one grows the built-in meadow, the others nothing.

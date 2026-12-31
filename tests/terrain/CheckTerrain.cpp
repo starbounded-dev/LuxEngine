@@ -200,6 +200,24 @@ namespace {
 		return SceneSerializer(scene).Serialize(out / "Assets" / "Scenes" / "T.luxscene") ? 0 : 1;
 	}
 
+	// A scene saves a generated world as its seed, and opening it builds the same ground again.
+	void CheckSavedWorld(const std::filesystem::path& out)
+	{
+		std::ofstream(out / "Terrain.luxproj", std::ios::binary) << "Project:\n  Name: Terrain\n  AssetDirectory: Assets\n  AssetRegistry: Assets/AssetRegistry.lzr\n  AutoSave: false\n";
+		if (!Project::Load(out / "Terrain.luxproj"))
+		{
+			Check(false, "the test project loads");
+			return;
+		}
+		Ref<Scene> scene = Ref<Scene>::Create();
+		scene->CreateEntity("Ground").AddComponent<TerrainComponent>().WorldSeed = 7;
+		Ref<Scene> opened = Ref<Scene>::Create();
+		Check(SceneSerializer(scene).Serialize(out / "Assets" / "W.luxscene") && SceneSerializer(opened).Deserialize(out / "Assets" / "W.luxscene"), "a scene with a generated world saves and opens");
+		const Entity ground = opened->TryGetEntityWithTag("Ground");
+		const Ref<Terrain> world = ground ? AssetManager::GetAsset<Terrain>(ground.GetComponent<TerrainComponent>().Terrain) : nullptr;
+		Check(world && world->GetResolution() == 2049, "opening it builds the world from its seed");
+	}
+
 	float Height(const Terrain& terrain, float x, float z)
 	{
 		float height = -1000.0f;
@@ -223,6 +241,7 @@ int main(int argc, char** argv)
 
 	Ref<Terrain> terrain = Ref<Terrain>::Create(129, 128.0f, 100.0f);
 	CheckWorlds();
+	CheckSavedWorld(out);
 
 	Check(terrain->GetResolution() == 129 && terrain->GetChunksPerSide() == 2, "resolution is 64 n + 1");
 	Check(std::abs(Height(*terrain, 0.0f, 0.0f)) < 0.01f, "a new terrain is flat at y = 0");
