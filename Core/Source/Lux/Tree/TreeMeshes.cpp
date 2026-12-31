@@ -445,6 +445,7 @@ namespace Lux {
 			AssetHandle Mesh = 0, Source = 0;
 			size_t Bytes = 0;
 			uint64_t Kind = 0, LastUsed = 0;
+			uint32_t Seed = 0;
 		};
 
 		// Grown geometry, held once on the CPU and once on the GPU.
@@ -614,12 +615,13 @@ namespace Lux {
 				Built built = Assemble(descs[i], grown[n]);
 				built.Kind = kinds[i];
 				built.LastUsed = s_Calls;
+				built.Seed = descs[i].Seed;
 				s_Bytes += built.Bytes;
 				s_Meshes[keys[i]] = built;
 			}
 		}
 
-		std::unordered_map<uint64_t, std::vector<AssetHandle>> standIns;
+		std::unordered_map<uint64_t, std::vector<std::pair<uint32_t, AssetHandle>>> standIns; // by seed
 		for (size_t i = 0; i < descs.size(); i++)
 		{
 			if (handles[i])
@@ -632,13 +634,16 @@ namespace Lux {
 			if (standIns.empty())
 			{
 				for (const auto& [key, built] : s_Meshes)
-					standIns[built.Kind].push_back(built.Mesh);
+					standIns[built.Kind].emplace_back(built.Seed, built.Mesh);
+				// By seed, which is the same every time the scene loads, unlike the handles.
 				for (auto& [kind, meshes] : standIns)
-					std::sort(meshes.begin(), meshes.end(), [](AssetHandle a, AssetHandle b) { return (uint64_t)a < (uint64_t)b; });
+					std::sort(meshes.begin(), meshes.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
 			}
 			if (const auto& same = standIns[kinds[i]]; !same.empty())
 			{
-				handles[i] = same[descs[i].Seed % same.size()];
+				// The next seed up, so a shape added or freed moves few trees.
+				auto next = std::lower_bound(same.begin(), same.end(), descs[i].Seed, [](const auto& entry, uint32_t seed) { return entry.first < seed; });
+				handles[i] = (next == same.end() ? same.front() : *next).second;
 				if (!s_ToldBudget)
 				{
 					LUX_CORE_WARN_TAG("Tree", "Tree shapes fill their {} MB: {} different ones are kept, further trees borrow one of their kind.", MemoryBudget >> 20, s_Meshes.size());
@@ -651,10 +656,11 @@ namespace Lux {
 				Built built = Assemble(descs[i], Grow(descs[i], descs[i].LeafMaterial && AssetManager::IsAssetHandleValid(descs[i].LeafMaterial)));
 				built.Kind = kinds[i];
 				built.LastUsed = s_Calls;
+				built.Seed = descs[i].Seed;
 				s_Bytes += built.Bytes;
 				s_Meshes[keys[i]] = built;
 				handles[i] = built.Mesh;
-				standIns[kinds[i]].push_back(built.Mesh);
+				standIns[kinds[i]].emplace_back(built.Seed, built.Mesh);
 			}
 		}
 		return handles;

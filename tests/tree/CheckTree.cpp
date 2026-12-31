@@ -78,6 +78,13 @@ int main()
 		const TreeMesh far = GenerateTree(parameters, 5, coarse);
 		Check(far.StemCount == a.StemCount, "quality does not reshape the tree");
 		Check(far.LeafCount < a.LeafCount / 4 && far.Bark.Indices.size() < a.Bark.Indices.size(), "coarser is cheaper");
+		Check(far.Height < a.Height * 1.1f, "coarser is no taller");
+		TreeBuildSettings coarsest;
+		coarsest.Quality = 0.025f;
+		coarsest.MaxStemLevel = 1;
+		coarsest.LeafPlanes = 1;
+		const float top = GenerateTree(parameters, 5, coarsest).Height;
+		Check(top < a.Height * 1.12f, "the farthest level is no taller");
 	}
 
 	// The paper's split counts: (SegSplits + 1) ^ (CurveRes - 1) stems from one.

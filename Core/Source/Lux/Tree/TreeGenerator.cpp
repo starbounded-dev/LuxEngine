@@ -236,6 +236,9 @@ namespace Lux {
 						// A strand leaves its twig outwards and curves into the fall.
 						bow = radial * (hang * 0.16f * (1.0f - 0.6f * vary));
 					}
+					// A far card is many leaves' worth: centred where its leaf was, or the crown would grow.
+					if (!P.HangingStrands)
+						foot -= glm::normalize(along) * std::max(length - P.LeafScale, 0.0f) * 0.5f;
 					// Far away a willow strand is thinner than a pixel and fails the alpha test, so a far card shows
 					// one strand of the picture stretched over its whole width.
 					const bool oneStrand = P.HangingStrands && P.LeafAtlas == 2 && Settings.Quality <= 0.2f;
