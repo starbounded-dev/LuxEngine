@@ -22,7 +22,7 @@ namespace Lux {
 
 	namespace {
 
-		enum PlantMesh : uint32_t { Trunk = 0, Crown0, Crown1, Crown2, Snag, FallenLog, Rock, Grass, BirchTrunk, BirchCrown, Bush, Fern, PlantMeshCount };
+		enum PlantMesh : uint32_t { Trunk = 0, Crown0, Crown1, Crown2, Snag, FallenLog, Rock, Grass, BirchTrunk, BirchCrown, Bush, Fern, GrassCard, PlantMeshCount };
 
 		uint32_t Hash(uint32_t a, uint32_t b, uint32_t c)
 		{
@@ -311,6 +311,24 @@ namespace Lux {
 			return material->Handle;
 		}
 
+		Builder GrassCards()
+		{
+			Builder out;
+			const glm::vec3 up(0.0f, 1.0f, 0.0f);
+			for (const glm::vec3 side : { glm::vec3(0.6f, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, 0.6f) })
+			{
+				const uint32_t first = (uint32_t)out.Vertices.size();
+				const glm::vec3 corners[4] = { -side, side, side + up * 0.65f, -side + up * 0.65f };
+				const glm::vec2 uvs[4] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f } };
+				const glm::vec3 tangent = glm::normalize(side);
+				for (int i = 0; i < 4; i++)
+					out.Vertices.push_back({ corners[i], up, tangent, glm::cross(up, tangent), uvs[i] });
+				out.Indices.push_back({ first, first + 1, first + 2 });
+				out.Indices.push_back({ first, first + 2, first + 3 });
+			}
+			return out;
+		}
+
 		// The far card's picture holds this much of a tree: metres to each side and up.
 		constexpr float ImpostorHalfWidth = 3.2f, ImpostorHeight = 12.5f;
 		constexpr uint32_t ImpostorTiles = 4, ImpostorTileWidth = 128; // three spruces and a birch
@@ -322,7 +340,7 @@ namespace Lux {
 		const std::array<glm::vec3, PlantMeshCount> colours = { {
 			{ 0.23f, 0.15f, 0.09f }, { 0.85f, 0.95f, 0.85f }, { 1.0f, 1.0f, 0.8f }, { 0.75f, 0.9f, 0.95f },
 			{ 0.42f, 0.38f, 0.33f }, { 0.30f, 0.22f, 0.14f }, { 0.36f, 0.35f, 0.33f }, { 0.24f, 0.38f, 0.10f },
-			{ 0.72f, 0.70f, 0.64f }, { 1.0f, 1.0f, 0.9f }, { 0.55f, 0.65f, 0.55f }, { 0.20f, 0.42f, 0.11f } } };
+			{ 0.72f, 0.70f, 0.64f }, { 1.0f, 1.0f, 0.9f }, { 0.55f, 0.65f, 0.55f }, { 0.20f, 0.42f, 0.11f }, { 1.0f, 1.0f, 1.0f } } };
 		const FoliageImage branch = PaintSpruceBranch(m_PlantSeed), spray = PaintLeafSpray(m_PlantSeed);
 		FoliageImage paintedBranch = branch, paintedSpray = spray;
 		BleedColour(paintedBranch, { 0.16f, 0.30f, 0.13f });
@@ -333,9 +351,20 @@ namespace Lux {
 		std::vector<Builder> builders;
 		for (uint32_t i = 0; i < PlantMeshCount; i++)
 		{
+			// Far grass is a picture of the near tuft on two crossed cards.
+			AssetHandle card = 0;
+			if (i == GrassCard)
+			{
+				FoliageImage clump{ 128, 128, {} };
+				clump.Pixels.assign((size_t)clump.Width * clump.Height, 0);
+				std::vector<float> behind(clump.Pixels.size(), -1.0e9f);
+				DrawImpostor(clump, behind, 0, clump.Width, 0.6f, 0.65f, builders[Grass].Vertices, builders[Grass].Indices, nullptr, colours[Grass]);
+				BleedColour(clump, colours[Grass]);
+				card = MakeTexture(clump, "Grass impostor", m_PlantAssets);
+			}
 			const bool needles = i >= Crown0 && i <= Crown2, leaves = i == BirchCrown || i == Bush;
-			const Builder& builder = builders.emplace_back(Grow(i, m_PlantSeed));
-			const AssetHandle material = MakeMaterial(colours[i], needles ? branchTexture : leaves ? sprayTexture : AssetHandle(0), m_PlantAssets);
+			const Builder& builder = builders.emplace_back(i == GrassCard ? GrassCards() : Grow(i, m_PlantSeed));
+			const AssetHandle material = MakeMaterial(colours[i], needles ? branchTexture : leaves ? sprayTexture : card, m_PlantAssets);
 			auto source = Ref<MeshSource>::Create(builder.Vertices, builder.Indices, glm::mat4(1.0f), false);
 			source->GetMaterials().push_back(material);
 			AssetManager::AddMemoryOnlyAsset(source);
@@ -485,6 +514,12 @@ namespace Lux {
 		{
 			if (up > 0.8f && at.y < 1900.0f && glm::length(glm::vec2(at.x - camera.x, at.z - camera.z)) > 45.0f && Next(random) < 0.6f)
 				add(id, Grass, at, 6.2831853f * Next(random), 1.5f + 0.9f * Next(random), 0.0f);
+		});
+		// Beyond the real tufts, pictures of them reach to where grass no longer shows.
+		place({ 5.0f, 330.0f }, 7, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
+		{
+			if (up > 0.8f && at.y < 1900.0f && glm::length(glm::vec2(at.x - camera.x, at.z - camera.z)) > 125.0f && Next(random) < 0.6f)
+				add(id, GrassCard, at, 6.2831853f * Next(random), 1.8f + 1.2f * Next(random), 0.0f);
 		});
 		place({ 17.0f, 260.0f }, 2, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
 		{
