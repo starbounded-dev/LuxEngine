@@ -23,6 +23,7 @@ namespace Lux {
 	{
 		AssetHandle Albedo = 0;
 		AssetHandle Normal = 0;
+		AssetHandle SurfaceMap = 0; // Linear RGB roughness, height, ambient occlusion
 		glm::vec3 Tint{ 1.0f }; // sRGB, multiplies the albedo map
 		float Roughness = 0.9f;
 		float TileSize = 4.0f;  // metres one texture repeat covers

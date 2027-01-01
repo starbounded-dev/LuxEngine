@@ -110,6 +110,7 @@ namespace Lux {
 				const TerrainLayer& layer = m_Layers[i];
 				surface.Albedo[i] = layer.Albedo;
 				surface.Normal[i] = layer.Normal;
+				surface.SurfaceMap[i] = layer.SurfaceMap;
 				surface.Tint[i] = layer.Tint;
 				surface.Roughness[i] = std::clamp(layer.Roughness, 0.05f, 1.0f);
 				surface.Tiling[i] = m_Size / std::max(layer.TileSize, 0.1f);

@@ -1687,6 +1687,8 @@ namespace Lux {
 			ImGuiEx::BeginPropertyGrid();
 			bool layerChanged = ImGuiEx::PropertyAssetReference<Texture2D>("Albedo", layer.Albedo, "Colour texture, multiplied by the tint.");
 			layerChanged |= ImGuiEx::PropertyAssetReference<Texture2D>("Normal", layer.Normal, "Tangent-space normal map.");
+			layerChanged |= ImGuiEx::PropertyAssetReference<Texture2D>("Surface (RHA)", layer.SurfaceMap,
+				"Linear RGB. Red multiplies roughness, green controls height blending, blue controls ambient occlusion.");
 			if (component.BladeGrass)
 			{
 				AssetHandle grass = component.GrassTypes[i];

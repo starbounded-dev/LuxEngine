@@ -19,7 +19,7 @@ ground beneath them and are never thinner than about a pixel and a half, so the 
 
 Under blade grass, a painted colour texture contributes 70% of the nearby ground colour before root shading.
 From 10 to 60 metres it fades smoothly into the grass colour. Colour-only grass layers use mirrored tiles with
-gently curved boundaries. Layers with normal maps keep their original UVs. See the
+gently curved boundaries. Layers with a **Surface (RHA)** map mirror the normal directions with the tiles. Normal maps without an RHA map keep their original UVs. See the
 [Hillside meadow settings](../../Editor/Samples/GrassGround/Hillside.md) for three example textures.
 
 **Smoother edges.** Set **MSAA** to 4x in **Scene Renderer** and keep **SMAA** on. On a test meadow at 1080p

@@ -3127,7 +3127,10 @@ heights, RGBA8 layer weights and four layers. `TerrainComponent` holds its handl
   (`Scene::FindTerrainChunkOwner` maps a GPU pick back). Culling, shadows and mesh LODs come with the mesh
   path; LOD borders are locked, so chunks do not crack.
 - **Layers** are a `MaterialTerrainSurface` on a memory-only material: `GPU_MATERIAL_FLAG_TERRAIN` makes
-  `GBufferStaticFragment.glslh` read them from `GraphParameters`. Forward and ray-traced views do not blend them.
+  `GBufferStaticFragment.glslh` read them from `GraphParameters`. Opaque terrain also uses the four
+  attenuation colour components as bit-cast linear surface map indices (RGB roughness, height, AO).
+  Terrain version 2 adds a surface reference after each normal reference. The writer keeps version 1
+  when no layer has a surface map. Forward and ray-traced views do not blend them.
 - **Physics** builds a Jolt `HeightFieldShape` split along the same quad diagonal as the chunks.
 - **Editing** (brush in `EditorLayer`, settings in the Inspector) is Edit-mode only; a stroke is one custom
   undo step holding the changed rect. Dirty terrains are saved with the scene.

@@ -290,6 +290,8 @@ namespace Lux {
 					data.GraphParameters[4][i] = terrain->Tiling[i];
 					data.GraphParameters[5][i] = resolve(terrain->Albedo[i], TextureColorSpace::SRGB);
 					data.GraphParameters[6][i] = resolve(terrain->Normal[i], TextureColorSpace::Linear);
+					// Terrain is opaque. Reuse its unused volume attenuation field for four RHA map indices.
+					data.AttenuationColor[i] = resolve(terrain->SurfaceMap[i], TextureColorSpace::Linear);
 				}
 				data.GraphParameters[7].x = resolve(terrain->Weights, TextureColorSpace::Linear);
 				// Four far grass colours in the three floats left, 8 bits a channel, gamma 2.

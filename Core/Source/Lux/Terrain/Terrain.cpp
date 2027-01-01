@@ -15,7 +15,7 @@ namespace Lux {
 	namespace
 	{
 		constexpr uint32_t k_Magic = 0x5252544C; // "LTRR"
-		constexpr uint32_t k_Version = 1;
+		constexpr uint32_t k_Version = 2;
 		constexpr float k_RaisePerSecond = 20.0f; // metres at full strength, at the brush centre
 
 		uint32_t RoundResolution(uint32_t resolution)
@@ -375,7 +375,10 @@ namespace Lux {
 	void Terrain::Serialize(StreamWriter& stream) const
 	{
 		stream.WriteRaw<uint32_t>(k_Magic);
-		stream.WriteRaw<uint32_t>(k_Version);
+		// Keep unextended terrains readable by older editors.
+		const bool hasSurfaceMaps = std::any_of(m_Layers.begin(), m_Layers.end(),
+			[](const TerrainLayer& layer) { return layer.SurfaceMap != 0; });
+		stream.WriteRaw<uint32_t>(hasSurfaceMaps ? k_Version : 1u);
 		stream.WriteRaw<uint32_t>(m_Resolution);
 		stream.WriteRaw<float>(m_Size);
 		stream.WriteRaw<float>(m_MaxHeight);
@@ -383,6 +386,8 @@ namespace Lux {
 		{
 			WriteReference(stream, layer.Albedo);
 			WriteReference(stream, layer.Normal);
+			if (hasSurfaceMaps)
+				WriteReference(stream, layer.SurfaceMap);
 			stream.WriteRaw<glm::vec3>(layer.Tint);
 			stream.WriteRaw<float>(layer.Roughness);
 			stream.WriteRaw<float>(layer.TileSize);
@@ -404,7 +409,7 @@ namespace Lux {
 		stream.ReadRaw(resolution);
 		stream.ReadRaw(terrainSize);
 		stream.ReadRaw(maxHeight);
-		if (magic != k_Magic || version != k_Version || resolution < ChunkQuads + 1 || resolution > MaxResolution
+		if (magic != k_Magic || (version != 1 && version != k_Version) || resolution < ChunkQuads + 1 || resolution > MaxResolution
 			|| RoundResolution(resolution) != resolution || !(terrainSize >= 16.0f && terrainSize <= 8192.0f)
 			|| !(maxHeight >= 1.0f && maxHeight <= 4000.0f))
 			return false;
@@ -413,7 +418,8 @@ namespace Lux {
 		std::array<TerrainLayer, LayerCount> layers;
 		for (TerrainLayer& layer : layers)
 		{
-			if (!ReadReference(stream, remaining, layer.Albedo) || !ReadReference(stream, remaining, layer.Normal) || remaining < layerFloatBytes)
+			if (!ReadReference(stream, remaining, layer.Albedo) || !ReadReference(stream, remaining, layer.Normal)
+				|| (version >= 2 && !ReadReference(stream, remaining, layer.SurfaceMap)) || remaining < layerFloatBytes)
 				return false;
 			remaining -= layerFloatBytes;
 			stream.ReadRaw(layer.Tint);

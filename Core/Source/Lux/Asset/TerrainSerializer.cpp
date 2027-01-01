@@ -24,6 +24,8 @@ namespace Lux
 					AssetManager::RegisterDependency(layer.Albedo, handle);
 				if (layer.Normal)
 					AssetManager::RegisterDependency(layer.Normal, handle);
+				if (layer.SurfaceMap)
+					AssetManager::RegisterDependency(layer.SurfaceMap, handle);
 			}
 		}
 

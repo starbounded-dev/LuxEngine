@@ -19,6 +19,8 @@ Pick **Sculpt Terrain** (T) or **Paint Terrain** (Y) on the Scene View's tool sh
 
 A terrain has four ground layers: grass, rock, dirt and snow colours to start with. Each has an **Albedo** and **Normal** texture, a **Tint** that multiplies the albedo, **Roughness**, and **Tile Size** (how many metres one repeat of the texture covers).
 
+**Surface (RHA)** accepts a linear RGB texture. Red multiplies the **Roughness** slider, so set it to 1 to use the authored values. Green adds shallow relief and gives high areas more weight where paint overlaps. Blue controls ambient occlusion, with white fully open. Use a separate tangent-space **Normal** map. Height affects shading only. Terrain files with surface maps need a version 2 terrain reader.
+
 ## Blade grass
 
 Tick **Blade Grass** in the Inspector to grow grass blades wherever the first ground layer is painted. Paint another layer to clear a path. Each layer under **Layers** can take its own grass type (Content Browser, **Grass Type**); layers mix where their paint overlaps. A **Wind** component makes it sway, with gusts that travel across the field. Blades reach 500 m. Lighter paint thins path edges. The built-in blade texture adds veins and roughness, with occasional taller seed heads. Clumps darken near the roots. Scattered meshes reach 64 m, with fewer, larger plants at distance. They use albedo, normal and roughness maps. Enable **Cast Shadows** on the sun for moving plant shadows and individual shadows on nearby grass in the first two raster cascades. Characters and moving bodies push it aside and it springs back.

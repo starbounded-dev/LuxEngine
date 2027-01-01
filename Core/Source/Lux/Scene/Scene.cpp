@@ -5609,6 +5609,7 @@ namespace Lux {
 				{
 					addIfValid(layer.Albedo);
 					addIfValid(layer.Normal);
+					addIfValid(layer.SurfaceMap);
 				}
 			}
 		}
