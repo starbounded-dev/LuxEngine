@@ -1,0 +1,20 @@
+// Dithered crossfade between two mesh levels of detail (depth prepass, fragment stage). MeshCulling
+// draws both near a switch distance and marks each instance in the top byte of its object index:
+// bit 7 the incoming (coarser) level, bits 0-6 how far the switch has gone. The two keep opposite
+// pixels, and the G-buffer's depth-equal test then follows without a test of its own. The pattern is
+// fixed on screen, so a still view does not shimmer.
+#ifndef LUX_LOD_FADE_GLSLH
+#define LUX_LOD_FADE_GLSLH
+
+void LuxDiscardLODFade(uint fade)
+{
+	if (fade == 0u)
+		return;
+	// Interleaved gradient noise.
+	const float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+	const bool below = noise < float(fade & 127u) / 127.0;
+	if (below != ((fade & 128u) != 0u))
+		discard;
+}
+
+#endif

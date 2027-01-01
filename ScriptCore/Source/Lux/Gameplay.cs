@@ -39,6 +39,7 @@ namespace Lux
 		SkyAtmosphericSunlight,
 		WindEnabled, WindDirection, WindSpeed, WindGustSize, WindGustiness,
 		GrassPusherRadius, GrassPusherStrength, GrassPusherLeavesTracks,
+			TreeSpecies, TreeSeed, TreeQuality, TreeVisible, TreeAge, TreeCondition,
 		CloudLayerFirst = 1000
 	}
 

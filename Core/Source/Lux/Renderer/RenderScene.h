@@ -53,6 +53,8 @@ namespace Lux {
 
 		bool Visible = true;
 		bool Selected = false;
+		bool Tree = false;
+		bool Sways = false;    // bends with the wind (Sway.glslh): trees
 		float MaxDrawDistance = 0.0f;
 
 		RenderProxyDirtyFlags DirtyFlags = RenderProxyDirtyFlags::None;
@@ -72,6 +74,8 @@ namespace Lux {
 		glm::mat4 WorldTransform{ 1.0f };
 		bool Visible = true;
 		bool Selected = false;
+		bool Tree = false;
+		bool Sways = false;    // bends with the wind (Sway.glslh): trees
 		float MaxDrawDistance = 0.0f; // StaticMeshComponent::MaxDrawDistance
 		// The entity's skin palette (null or empty: unskinned), and a hash that changes whenever it does.
 		// Only read while the sync call runs.
@@ -169,6 +173,8 @@ namespace Lux {
 			glm::mat4 WorldTransform{ 1.0f };
 			bool Visible = true;
 			bool Selected = false;
+			bool Tree = false;
+			bool Sways = false;    // bends with the wind (Sway.glslh): trees
 			float MaxDrawDistance = 0.0f;
 			uint64_t SkinPaletteHash = 0;
 			bool Dirty = false; // changed that frame, so the next frame must refresh it (settle frame)

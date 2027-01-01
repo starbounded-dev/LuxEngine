@@ -452,7 +452,7 @@ namespace Lux {
 		}
 
 		// ---- Quality & Performance -----------------------------------------------------------
-		if (CardHasMatch(query, "Quality Performance", { "Frustum Culling", "Occlusion Culling", "Occlusion Depth Bias", "Occlusion Bounds Scale", "GPU Driven Indirect", "Mesh LODs", "LOD Distance Scale", "Mesh Shaders", "Merged Draws", "GPU Animated Culling", "GPU Picking", "GPU 2D Particles", "Variable Rate Shading", "Render Scale", "Scale", "Upscale Sharpness", "Fixed Render Width", "Fixed Render Height", "Dynamic Min Scale", "Dynamic Max Scale", "Target GPU ms", "Texture Mip Bias", "Distance Mip Bias", "Mip Bias Start", "Mip Bias End", "Mip Bias Max" }))
+		if (CardHasMatch(query, "Quality Performance", { "Frustum Culling", "Occlusion Culling", "Occlusion Depth Bias", "Occlusion Bounds Scale", "GPU Driven Indirect", "Mesh LODs", "LOD Crossfade", "LOD Distance Scale", "Mesh Shaders", "Merged Draws", "GPU Animated Culling", "GPU Picking", "GPU 2D Particles", "Variable Rate Shading", "Render Scale", "Scale", "Upscale Sharpness", "Fixed Render Width", "Fixed Render Height", "Dynamic Min Scale", "Dynamic Max Scale", "Target GPU ms", "Texture Mip Bias", "Distance Mip Bias", "Mip Bias Start", "Mip Bias End", "Mip Bias Max" }))
 		{
 			if (BeginSettingsCard("card_quality", LUX_ICON_TACHOMETER, "Quality & Performance", m_CardQuality, searching))
 			{
@@ -468,6 +468,8 @@ namespace Lux {
 				}
 				projectSettingsChanged |= toggle("GPU Driven Indirect", options.EnableGPUDrivenRendering);
 				projectSettingsChanged |= toggle("Mesh LODs", options.EnableMeshLODs);
+				if (options.EnableMeshLODs)
+					projectSettingsChanged |= toggle("LOD Crossfade", options.LODCrossFade, "Dithers from one level to the next just before the switch distance, instead of popping.");
 				if (options.EnableMeshLODs && match("LOD Distance Scale"))
 				{
 					if (ImGuiEx::Property("LOD Distance Scale", options.MeshLODDistanceScale, 0.05f, 0.25f, 4.0f))

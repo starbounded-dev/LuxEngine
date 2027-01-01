@@ -31,6 +31,7 @@ layout(location = 4) out vec3 OutputNormal;
 layout(location = 5) out mat3 OutputWorldNormals;
 
 #include <QTangent.glslh>
+#include <Sway.glslh>
 
 // Make sure both shaders compute the exact same answer(PBR shader).
 // We need to have the same exact calculations to produce the gl_Position value (eg. matrix multiplications).
@@ -40,7 +41,7 @@ void main()
 {
 	uint objectIndex = u_PushConstants.ObjectIndexBase + gl_InstanceIndex;
 	mat4 transform = GetInstanceTransform(objectIndex);
-	vec4 worldPosition = transform * vec4(a_Position, 1.0);
+	vec4 worldPosition = LuxSway(objectIndex, transform[3].xyz, transform * vec4(a_Position, 1.0));
 
 	// The UVs GBuffer_Static samples, or the two passes discard different texels.
 	OutputTexCoord = vec2(a_TexCoord.x, 1.0 - a_TexCoord.y);
@@ -66,6 +67,7 @@ void main()
 #include <MaterialScene.glslh>
 #include <Samplers.glslh>
 #include <MaterialCutout.glslh>
+#include <LODFade.glslh>
 
 // Tested at every sample, not once a pixel, or MSAA cannot smooth a cut-out edge (no effect with one sample).
 layout(location = 0) sample in vec2 InputTexCoord;
@@ -92,6 +94,8 @@ float GetMaterialMipBias()
 
 void main()
 {
+	LuxDiscardLODFade(GetInstanceLODFade(InputObjectIndex));
+
 	GPUMaterial gpuMaterial = GetGPUMaterialForObject(InputObjectIndex);
 	if (GetGPUMaterialAlphaMode(gpuMaterial, GPU_MATERIAL_ALPHA_OPAQUE) != GPU_MATERIAL_ALPHA_MASKED)
 		return;

@@ -22,6 +22,7 @@
 
 #include <Buffers.glslh>
 #include <MeshletVertex.glslh>
+#include <Sway.glslh>
 
 // The GBuffer pass depth-tests with Equal against this pass's output, so the
 // position math must match the vertex-pipeline shaders bit-for-bit: same
@@ -51,7 +52,7 @@ void main()
 	for (uint i = gl_LocalInvocationIndex; i < vertexCount; i += 64u)
 	{
 		const uint vertexIndex = r_MeshletVertices.Data[meshlet.Counts.x + i];
-		vec4 worldPosition = transform * vec4(MeshletPosition(vertexIndex), 1.0);
+		vec4 worldPosition = LuxSway(i_Payload.ObjectIndex, transform[3].xyz, transform * vec4(MeshletPosition(vertexIndex), 1.0));
 		gl_MeshVerticesEXT[i].gl_Position = u_Camera.ViewProjectionMatrix * worldPosition;
 
 		// The UVs GBuffer_Static samples, or the two passes discard different texels.
@@ -79,6 +80,7 @@ void main()
 #include <MaterialScene.glslh>
 #include <Samplers.glslh>
 #include <MaterialCutout.glslh>
+#include <LODFade.glslh>
 
 // Tested at every sample, not once a pixel, or MSAA cannot smooth a cut-out edge (no effect with one sample).
 layout(location = 0) sample in vec2 InputTexCoord;
@@ -107,6 +109,8 @@ float GetMaterialMipBias()
 // is behind the transparent parts of the texture.
 void main()
 {
+	LuxDiscardLODFade(GetInstanceLODFade(InputObjectIndex));
+
 	GPUMaterial gpuMaterial = GetGPUMaterialForObject(InputObjectIndex);
 	if (GetGPUMaterialAlphaMode(gpuMaterial, GPU_MATERIAL_ALPHA_OPAQUE) != GPU_MATERIAL_ALPHA_MASKED)
 		return;

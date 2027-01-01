@@ -39,6 +39,7 @@
 #include "Lux/Core/InputActions.h"
 #include "Lux/Renderer/SpriteSheet.h"
 #include "Lux/Terrain/Terrain.h"
+#include "Lux/Tree/TreeMeshes.h"
 #include "Lux/Localization/Localization.h"
 #include "Lux/Scene/Tilemap.h"
 #include "Lux/Renderer/RenderScene.h"
@@ -1864,7 +1865,7 @@ namespace Lux {
 			NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 			RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 			MeshComponent, MeshTagComponent, PrefabComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, WindComponent, GrassPusherComponent, LightningComponent, VolumetricCloudComponent,
+			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, WindComponent, GrassPusherComponent, TreeComponent, LightningComponent, VolumetricCloudComponent,
 			AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent,
 			FolderComponent>;
 
@@ -1955,7 +1956,7 @@ namespace Lux {
 		NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 		RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 		MeshComponent, MeshTagComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, WindComponent, GrassPusherComponent, LightningComponent, VolumetricCloudComponent,
+		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, WindComponent, GrassPusherComponent, TreeComponent, LightningComponent, VolumetricCloudComponent,
 		AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent, FolderComponent>;
 
 	Entity Scene::ClonePrefabEntity(Entity source, UUID uuid)
@@ -2151,7 +2152,7 @@ namespace Lux {
 			NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 			RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 			MeshComponent, MeshTagComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, WindComponent, GrassPusherComponent, LightningComponent, VolumetricCloudComponent,
+			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, WindComponent, GrassPusherComponent, TreeComponent, LightningComponent, VolumetricCloudComponent,
 			AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent, FolderComponent>;
 
 		ReconcileComponents(PrefabSyncComponents{}, destination, source);
@@ -3794,6 +3795,98 @@ namespace Lux {
 		syncItems.clear();
 		skinPalettes.clear();
 
+		renderScene->SetWind(UpdateWind());
+
+		// Trees are static meshes grown on demand, all asked for at once so that they grow in parallel.
+		std::vector<entt::entity> trees;
+		std::vector<TreeMeshDesc> treeDescs;
+		for (auto e : m_Registry.view<const TransformComponent, const TreeComponent, const IDComponent>(entt::exclude<StaticMeshComponent>))
+		{
+			const auto& tree = m_Registry.get<TreeComponent>(e);
+			const uint64_t id = m_Registry.get<IDComponent>(e).ID;
+			const uint32_t seed = tree.Seed ? tree.Seed : std::max((uint32_t)(id ^ id >> 32), 1u);
+			trees.push_back(e);
+			TreeParameters parameters = VaryTreeParameters(GetTreeParameters(tree.Species, tree.Age, tree.Condition), seed);
+			parameters.Level[1].Length *= tree.CrownWidth;
+			parameters.Leaves *= tree.LeafDensity;
+			parameters.Ratio *= tree.TrunkWidth;
+			treeDescs.push_back({ parameters, tree.Species, seed, tree.Quality, tree.Age, tree.BarkMaterial, tree.LeafMaterial });
+		}
+		// Bin standing trees by position. Each neighbour occludes only the sectors facing it.
+		std::vector<glm::mat4> worlds(trees.size());
+		std::unordered_multimap<uint64_t, size_t> cells;
+		auto cellKey = [](int x, int z) { return (static_cast<uint64_t>(static_cast<uint32_t>(x)) << 32) | static_cast<uint32_t>(z); };
+		for (size_t i = 0; i < trees.size(); i++)
+		{
+			const entt::entity e = trees[i];
+			const auto& tree = m_Registry.get<TreeComponent>(e);
+			glm::mat4& world = worlds[i];
+			world = GetWorldSpaceTransformMatrix(Entity{ e, const_cast<Scene*>(this) });
+			// An automatic tree also stands its own way and size, so two that must share a shape still differ.
+			if (!tree.Seed)
+			{
+				const float turn = float(treeDescs[i].Seed % 3600u) * 0.1f, wide = 0.9f + float(treeDescs[i].Seed / 7u % 201u) * 0.001f, tall = 0.9f + float(treeDescs[i].Seed / 1409u % 201u) * 0.001f;
+				world = world * glm::rotate(glm::mat4(1.0f), glm::radians(turn), glm::vec3(0.0f, 1.0f, 0.0f)) * glm::scale(glm::mat4(1.0f), glm::vec3(wide, tall, wide));
+				// Separate depth, width and lean even after the geometry budget forces reuse.
+				if (tree.Condition == TreeCondition::Living)
+				{
+					const uint32_t shape = treeDescs[i].Seed * 2654435761u;
+					world[2] *= 0.82f + float(shape & 255u) * (0.36f / 255.0f);
+					world[1] += world[0] * ((float((shape >> 8) & 255u) - 127.5f) * 0.00032f);
+				}
+			}
+			if (tree.Visible && !IsInactive(e) && tree.Condition == TreeCondition::Living)
+				cells.emplace(cellKey(int(std::floor(world[3].x / 12.0f)), int(std::floor(world[3].z / 12.0f))), i);
+		}
+		for (const auto& [key, i] : cells)
+		{
+			if (!m_Registry.get<TreeComponent>(trees[i]).Competition)
+				continue;
+			TreeParameters& p = treeDescs[i].Parameters;
+			const glm::vec3 here(worlds[i][3]);
+			const glm::mat3 axes(worlds[i]);
+			for (int x = -1; x <= 1; x++)
+			{
+				for (int z = -1; z <= 1; z++)
+				{
+					auto [it, end] = cells.equal_range(cellKey(int(std::floor(here.x / 12.0f)) + x, int(std::floor(here.z / 12.0f)) + z));
+					for (; it != end; ++it)
+					{
+						const size_t j = it->second;
+						const glm::vec3 delta = glm::vec3(worlds[j][3]) - here;
+						const float distance = glm::length(glm::vec2(delta.x, delta.z));
+						const float reach = glm::min(12.0f, 0.28f * (p.Scale + treeDescs[j].Parameters.Scale));
+						if (distance < 0.001f || distance >= reach)
+							continue;
+						const float lightLoss = (1.0f - distance / reach) * glm::clamp((treeDescs[j].Parameters.Scale + delta.y) / p.Scale, 0.0f, 1.0f);
+						const float direction = std::atan2(glm::dot(delta, axes[2]), glm::dot(delta, axes[0]));
+						for (int k = 0; k < 8; k++)
+						{
+							const float shade = lightLoss * glm::max(0.0f, std::cos(direction - k * 0.78539816f));
+							p.Shade[k] = glm::max(p.Shade[k], std::round(shade * 8.0f) / 8.0f);
+						}
+					}
+				}
+			}
+		}
+		const std::vector<AssetHandle> treeMeshes = trees.empty() ? std::vector<AssetHandle>{} : TreeMeshes::Get(treeDescs);
+		for (size_t i = 0; i < trees.size(); i++)
+		{
+			const entt::entity e = trees[i];
+			const auto& tree = m_Registry.get<TreeComponent>(e);
+			StaticMeshSyncInputs inputs;
+			inputs.StaticMeshHandle = treeMeshes[i];
+			inputs.WorldTransform = worlds[i];
+			inputs.Visible = tree.Visible && !IsInactive(e);
+			inputs.Selected = isSelected ? isSelected(Entity{ e, const_cast<Scene*>(this) }) : false;
+			inputs.Tree = true;
+			// Quantize the view so that camera jitter does not continually rebuild caster groups.
+			const glm::vec3 eye = glm::round(m_ViewPosition / 4.0f) * 4.0f;
+			inputs.Sways = tree.Condition == TreeCondition::Living && m_HasViewPosition && m_Wind.Speed > 0.0f
+				&& glm::distance(eye, glm::vec3(inputs.WorldTransform[3])) < 18.0f;
+			renderScene->SyncStaticMesh(m_Registry.get<IDComponent>(e).ID, inputs);
+		}
+
 		// Terrain chunks are static meshes without entities of their own.
 		std::vector<SceneGrassField> grassFields;
 		for (auto e : m_Registry.view<const TransformComponent, const TerrainComponent, const IDComponent>())
@@ -4327,7 +4420,6 @@ namespace Lux {
 		renderScene.SetFogVolumes(std::move(volumes));
 
 		renderScene.SetWater(GatherWater(), GetWaterTime());
-		renderScene.SetWind(UpdateWind());
 
 		SceneFogTerrain fogTerrain;
 		for (auto entity : m_Registry.view<const TransformComponent, const TerrainComponent>())
@@ -6056,6 +6148,11 @@ namespace Lux {
 
 	template<>
 	void Scene::OnComponentAdded<WindComponent>(Entity entity, WindComponent& component)
+	{
+	}
+
+	template<>
+	void Scene::OnComponentAdded<TreeComponent>(Entity entity, TreeComponent& component)
 	{
 	}
 

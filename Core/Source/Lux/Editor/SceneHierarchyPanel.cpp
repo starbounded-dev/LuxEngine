@@ -2560,6 +2560,7 @@ namespace Lux {
 				const bool canAddCloud = canAddComponent.template operator()<VolumetricCloudComponent>();
 				const bool canAddWind = canAddComponent.template operator()<WindComponent>();
 				const bool canAddGrassPusher = canAddComponent.template operator()<GrassPusherComponent>();
+				const bool canAddTree = canAddComponent.template operator()<TreeComponent>();
 				const bool canAddLightning = canAddComponent.template operator()<LightningComponent>();
 				const bool canAddWater = canAddComponent.template operator()<WaterComponent>();
 
@@ -3073,7 +3074,7 @@ namespace Lux {
 					});
 				}
 
-				if (canAddDirectionalLight || canAddPointLight || canAddSpotLight || canAddAreaLight || canAddSkyLight || canAddReflectionProbe || canAddDecal || canAddFogVolume || canAddLightning || canAddWater || canAddCloud || canAddWind || canAddGrassPusher)
+				if (canAddDirectionalLight || canAddPointLight || canAddSpotLight || canAddAreaLight || canAddSkyLight || canAddReflectionProbe || canAddDecal || canAddFogVolume || canAddLightning || canAddWater || canAddCloud || canAddWind || canAddGrassPusher || canAddTree)
 					addCategoryHeader("Lighting");
 
 				if (canAddDirectionalLight)
@@ -3176,6 +3177,19 @@ namespace Lux {
 							Entity entity = m_Context->GetEntityByUUID(entityID);
 							if (entity && !entity.HasComponent<WindComponent>())
 								entity.AddComponent<WindComponent>();
+						}
+					});
+				}
+
+				if (canAddTree)
+				{
+					addComponentRow("Tree", EditorResources::SpriteIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<TreeComponent>())
+								entity.AddComponent<TreeComponent>();
 						}
 					});
 				}
@@ -3218,7 +3232,7 @@ namespace Lux {
 						}
 					});
 				}
-				if (canAddDirectionalLight || canAddPointLight || canAddSpotLight || canAddAreaLight || canAddSkyLight || canAddReflectionProbe || canAddDecal || canAddFogVolume || canAddWater || canAddCloud || canAddWind || canAddGrassPusher)
+				if (canAddDirectionalLight || canAddPointLight || canAddSpotLight || canAddAreaLight || canAddSkyLight || canAddReflectionProbe || canAddDecal || canAddFogVolume || canAddWater || canAddCloud || canAddWind || canAddGrassPusher || canAddTree)
 					addCategoryHeader("Lighting");
 
 				if (canAddDirectionalLight)
@@ -3321,6 +3335,19 @@ namespace Lux {
 							Entity entity = m_Context->GetEntityByUUID(entityID);
 							if (entity && !entity.HasComponent<WindComponent>())
 								entity.AddComponent<WindComponent>();
+						}
+					});
+				}
+
+				if (canAddTree)
+				{
+					addComponentRow("Tree", EditorResources::SpriteIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<TreeComponent>())
+								entity.AddComponent<TreeComponent>();
 						}
 					});
 				}
@@ -3537,6 +3564,7 @@ namespace Lux {
 						row.operator()<WaterComponent>("WaterComponent", "Water");
 						row.operator()<FogVolumeComponent>("FogVolumeComponent", "Fog Volume");
 						row.operator()<WindComponent>("WindComponent", "Wind");
+						row.operator()<TreeComponent>("TreeComponent", "Tree");
 						row.operator()<GrassPusherComponent>("GrassPusherComponent", "Grass Pusher");
 						row.operator()<VolumetricCloudComponent>("VolumetricCloudComponent", "Volumetric Cloud");
 						row.operator()<RigidBodyComponent>("RigidBodyComponent", "Rigid Body");
@@ -6728,6 +6756,66 @@ namespace Lux {
 				if (ImGuiEx::Property("Gustiness", first.Gustiness, 0.01f, 0.0f, 1.0f, "0 steady, 1 from calm to twice the speed"))
 					apply(&WindComponent::Gustiness);
 				ImGuiEx::EndPropertyGrid();
+			});
+
+		DrawComponentSection<TreeComponent>(m_Context, entityIDs, "Tree", EditorResources::SpriteIcon,
+			[this](TreeComponent& first, const std::vector<UUID>& selectedEntities, bool)
+			{
+				const auto apply = [&](auto member)
+				{
+					ApplyToSelection<TreeComponent>(m_Context, selectedEntities, [&first, member](TreeComponent& component, Entity)
+					{
+						component.*member = first.*member;
+					});
+				};
+
+				ImGuiEx::BeginPropertyGrid();
+				const char* species[static_cast<size_t>(TreeSpecies::Count)];
+				for (size_t i = 0; i < static_cast<size_t>(TreeSpecies::Count); i++)
+					species[i] = TreeSpeciesName(static_cast<TreeSpecies>(i));
+				if (ImGuiEx::PropertyDropdown("Species", species, static_cast<int32_t>(TreeSpecies::Count), first.Species))
+					apply(&TreeComponent::Species);
+				if (ImGuiEx::Property("Crown width", first.CrownWidth, 0.01f, 0.5f, 1.5f))
+					apply(&TreeComponent::CrownWidth);
+				if (ImGuiEx::Property("Leaf density", first.LeafDensity, 0.01f, 0.5f, 1.5f))
+					apply(&TreeComponent::LeafDensity);
+				if (ImGuiEx::Property("Trunk width", first.TrunkWidth, 0.01f, 0.5f, 1.5f))
+					apply(&TreeComponent::TrunkWidth);
+				if (ImGuiEx::Property("Compete for light", first.Competition))
+					apply(&TreeComponent::Competition);
+				if (ImGuiEx::Property("Seed", first.Seed, 0u, 1000000u, "0: this tree's own shape, unlike any other. A number: that shape again wherever it is used"))
+					apply(&TreeComponent::Seed);
+				if (ImGuiEx::Property("Quality", first.Quality, 0.01f, 0.05f, 2.0f, "Below 1: fewer, larger leaves"))
+					apply(&TreeComponent::Quality);
+				if (ImGuiEx::Property("Age", first.Age, 0.01f, 0.0f, 1.0f, "0 a sapling, 0.5 grown, 1 old and gnarled"))
+					apply(&TreeComponent::Age);
+				const char* conditions[] = { "Living", "Dead", "Fallen" };
+				if (ImGuiEx::PropertyDropdown("Condition", conditions, static_cast<int32_t>(TreeCondition::Count), first.Condition))
+					apply(&TreeComponent::Condition);
+				if (ImGuiEx::PropertyAssetReference<MaterialAsset>("Bark Material", first.BarkMaterial, "Empty: painted bark"))
+					apply(&TreeComponent::BarkMaterial);
+				if (ImGuiEx::PropertyAssetReference<MaterialAsset>("Leaf Material", first.LeafMaterial, "Empty: painted leaves. Use a cutout material for your own."))
+					apply(&TreeComponent::LeafMaterial);
+				if (ImGuiEx::Property("Visible", first.Visible))
+					apply(&TreeComponent::Visible);
+				ImGuiEx::EndPropertyGrid();
+				if (ImGui::Button("Add trunk collision"))
+				{
+					ApplyToSelection<TreeComponent>(m_Context, selectedEntities, [](TreeComponent& tree, Entity entity)
+					{
+						if (tree.Condition == TreeCondition::Fallen || entity.HasComponent<CapsuleColliderComponent>())
+							return;
+						const TreeParameters p = GetTreeParameters(tree.Species, tree.Age, tree.Condition);
+						const float height = p.Scale * glm::max(p.BaseSize, 0.45f);
+						if (!entity.HasComponent<RigidBodyComponent>())
+							entity.AddComponent<RigidBodyComponent>();
+						auto& capsule = entity.AddComponent<CapsuleColliderComponent>();
+						capsule.Radius = glm::max(0.02f, p.Scale * p.Ratio * p.Scale0 * tree.TrunkWidth);
+						capsule.HalfHeight = glm::max(0.01f, height * 0.5f - capsule.Radius);
+						capsule.Offset.y = height * 0.5f;
+					});
+				}
+				ImGui::SetItemTooltip("Adds a capsule to standing trees without one. Adjust it under Capsule Collider.");
 			});
 
 		DrawComponentSection<GrassPusherComponent>(m_Context, entityIDs, "Grass Pusher", EditorResources::SpriteIcon,

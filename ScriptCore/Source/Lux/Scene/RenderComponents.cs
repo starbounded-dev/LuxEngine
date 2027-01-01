@@ -359,6 +359,35 @@ namespace Lux
 		}
 	}
 
+	/// <summary>The species a <see cref="TreeComponent"/> can grow.</summary>
+	public enum TreeSpecies
+	{
+		QuakingAspen, BlackTupelo, WeepingWillow, CaliforniaOak, Spruce
+	}
+
+	/// <summary>Whether a <see cref="TreeComponent"/> stands in leaf, stands dead, or lies fallen.</summary>
+	public enum TreeCondition
+	{
+		Living, Dead, Fallen
+	}
+
+	/// <summary>A tree grown from a seed at the entity. Seed 0 (the default) gives each entity a tree of its own.</summary>
+	public sealed partial class TreeComponent : Component
+	{
+		/// <summary>Which kind of tree.</summary>
+		public TreeSpecies Species { get => (TreeSpecies)Properties.Int(Entity.ID, Property.TreeSpecies); set => Properties.Set(Entity.ID, Property.TreeSpecies, (float)value); }
+		/// <summary>Which tree of the species, up to 1,000,000.</summary>
+		public int Seed { get => Properties.Int(Entity.ID, Property.TreeSeed); set => Properties.Set(Entity.ID, Property.TreeSeed, (float)value); }
+		/// <summary>Below 1: fewer, larger leaves.</summary>
+		public float Quality { get => Properties.Float(Entity.ID, Property.TreeQuality); set => Properties.Set(Entity.ID, Property.TreeQuality, value); }
+		/// <summary>0 a sapling, 0.5 grown, 1 old.</summary>
+		public float Age { get => Properties.Float(Entity.ID, Property.TreeAge); set => Properties.Set(Entity.ID, Property.TreeAge, value); }
+		/// <summary>Living, dead standing, or fallen.</summary>
+		public TreeCondition Condition { get => (TreeCondition)Properties.Int(Entity.ID, Property.TreeCondition); set => Properties.Set(Entity.ID, Property.TreeCondition, (float)value); }
+		/// <summary>Whether the tree is drawn.</summary>
+		public bool Visible { get => Properties.Bool(Entity.ID, Property.TreeVisible); set => Properties.Set(Entity.ID, Property.TreeVisible, value); }
+	}
+
 	/// <summary>A cloud placed in the world. The entity's transform places it. Changes during Play are not saved.</summary>
 	public sealed partial class VolumetricCloudComponent : Component
 	{

@@ -8,6 +8,7 @@ layout(location = 3) in vec4 a_Color;
 layout(location = 4) in vec2 a_TexCoord1;
 
 #include <QTangent.glslh>
+#include <Sway.glslh>
 
 struct VertexOutput
 {
@@ -38,7 +39,7 @@ void main()
 {
 	uint objectIndex = u_MaterialUniforms.ObjectIndexBase + gl_InstanceIndex;
 	mat4 transform = GetInstanceTransform(objectIndex);
-	vec4 worldPosition = transform * vec4(a_Position, 1.0);
+	vec4 worldPosition = LuxSway(objectIndex, transform[3].xyz, transform * vec4(a_Position, 1.0));
 
 	OutputObjectIndex = objectIndex;
 	Output.WorldPosition = worldPosition.xyz;

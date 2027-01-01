@@ -66,6 +66,7 @@ namespace Lux
 			SkyAtmosphericSunlight,
 			WindEnabled, WindDirection, WindSpeed, WindGustSize, WindGustiness,
 			GrassPusherRadius, GrassPusherStrength, GrassPusherLeavesTracks,
+			TreeSpecies, TreeSeed, TreeQuality, TreeVisible, TreeAge, TreeCondition,
 			CloudLayerFirst = 1000
 		};
 		constexpr int32_t CloudLayerStride = 32;
@@ -563,6 +564,12 @@ namespace Lux
 				case Property::GrassPusherRadius: return With<GrassPusherComponent>(entity, [&](auto& c) { return access(c.Radius, 0.0f); });
 				case Property::GrassPusherStrength: return With<GrassPusherComponent>(entity, [&](auto& c) { return access(c.Strength, 0.0f); });
 				case Property::GrassPusherLeavesTracks: return With<GrassPusherComponent>(entity, [&](auto& c) { return access(c.LeavesTracks); });
+				case Property::TreeSpecies: return With<TreeComponent>(entity, [&](auto& c) { return access.Integer(c.Species, 0, (int64_t)TreeSpecies::Count - 1); });
+				case Property::TreeSeed: return With<TreeComponent>(entity, [&](auto& c) { return access.Integer(c.Seed, 0, 1000000); });
+				case Property::TreeQuality: return With<TreeComponent>(entity, [&](auto& c) { return access(c.Quality, 0.05f); });
+				case Property::TreeVisible: return With<TreeComponent>(entity, [&](auto& c) { return access(c.Visible); });
+				case Property::TreeAge: return With<TreeComponent>(entity, [&](auto& c) { return access(c.Age, 0.0f); });
+				case Property::TreeCondition: return With<TreeComponent>(entity, [&](auto& c) { return access.Integer(c.Condition, 0, (int64_t)TreeCondition::Count - 1); });
 				// JointConnected holds an entity ID, which does not fit a float: see Joint_GetConnected.
 				default:
 					return property >= Property::CloudLayerFirst

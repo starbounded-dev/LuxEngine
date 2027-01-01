@@ -44,7 +44,8 @@ namespace Lux
 			// 43: cloud sky light shading and reconstruction
 			// 44: max draw distance, compact mesh indices and skinned LODs follow the cloud values
 			// 48: visibility MSAA sample count closes the scene-renderer block (45-47 reserved)
-			uint32_t Version = 48;
+			// 49: LOD crossfade closes the scene-renderer block (45-47 unused)
+			uint32_t Version = 49;
 		};
 
 		struct Audio

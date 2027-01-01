@@ -258,6 +258,10 @@ namespace Lux {
 			// False skips generating LODs and meshlets, for geometry rebuilt every frame (a terrain stroke).
 			bool deriveGeometry = true);
 		MeshSource(const std::vector<Vertex>& vertices, const std::vector<Index>& indices, const std::vector<Submesh>& submeshes);
+		// For meshes that make their own coarser levels (trees, where simplifying strips the leaves): `lods`
+		// holds up to 4 levels per submesh, the first being the submesh itself. Each may use its own vertices.
+		MeshSource(const std::vector<Vertex>& vertices, const std::vector<Index>& indices, const std::vector<Submesh>& submeshes,
+			std::vector<std::vector<SubmeshLOD>> lods, std::vector<VertexAttributes> attributes = {});
 		virtual ~MeshSource();
 
 		void DumpVertexBuffer();
@@ -371,6 +375,7 @@ namespace Lux {
 		std::vector<std::vector<SubmeshLOD>> m_SubmeshLODs;
 		bool m_IgnoresGlobalDrawDistance = false;
 		bool m_DeriveGeometry = true;
+		std::vector<std::vector<SubmeshLOD>> m_AuthoredLODs;
 		std::vector<uint8_t> m_BakedLODs;
 
 		// Meshlet SSBOs (mesh-shader path); null when meshlets were not built.

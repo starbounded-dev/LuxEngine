@@ -95,6 +95,10 @@ namespace Lux {
 		if (!alphaCoverageCutoff || texture->GetSpecification().ForceLinear)
 			return GetSRGBTexture(textureHandle, texture);
 
+		// Pre-filtered sRGB atlases (tree sprigs) already carry the authored cutout chain.
+		if (texture->GetFormat() == ImageFormat::SRGBA && texture->GetSpecification().StoredMips > 1)
+			return texture;
+
 		// The chain is rescaled from 8-bit RGBA bytes, the bytes the sRGB copy reinterprets.
 		if (texture->GetFormat() != ImageFormat::RGBA)
 		{

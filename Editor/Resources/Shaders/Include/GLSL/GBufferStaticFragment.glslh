@@ -421,6 +421,14 @@ void main()
 
 	LuxApplyDecals(Input.WorldPosition, normalize(vertexNormal), materialMipBias, baseColor, metalness, roughness, worldNormal, emissive);
 
+	// Tree cards have reverse-wound duplicate faces, so gl_FrontFacing alone cannot identify the underside.
+	if ((GetInstanceFlags(InputObjectIndex) & 8u) != 0u && materialAlphaMode == GPU_MATERIAL_ALPHA_MASKED)
+	{
+		baseColor *= InputVertexColor.rgb;
+		vec3 view = u_Scene.CameraPosition - Input.WorldPosition;
+		roughness = clamp(roughness + (dot(vertexNormal, view) < 0.0 ? 0.13 : -0.045), 0.05, 1.0);
+	}
+
 	// Indirect diffuse from the lightmap, or from the probes on surfaces without one; never both.
 	bool lightmapped;
 	vec3 indirect = SampleLightmap(InputObjectIndex, InputTexCoord1, normalize(vertexNormal), worldNormal, lightmapped);

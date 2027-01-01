@@ -1220,6 +1220,16 @@ exists — a capture with zero GPU zones means the context failed to create, not
 
 ---
 
+## Object indexes carry a level-of-detail fade
+
+The top byte of an entry in `ObjectIndexes` / the visible list is `MeshCulling`'s crossfade between two
+levels of detail (`LODFade.glslh`; `SceneRendererOptions::LODCrossFade`, on by default). Trees (instance flag bit 3) always switch directly.
+Directional and spot shadow passes bind RendererData for the same near-tree sway (bit 2) as pre-depth and G-buffer.
+Read an instance
+through `GetGPUSceneInstanceIndex` (`Buffers.glslh`), which strips it; never index `GPUSceneInstances` with
+the raw entry. A shader that writes depth in the prepass must call `LuxDiscardLODFade`, or both levels
+overlap; the G-buffer needs nothing, its depth-equal test follows. Shadows and CPU-submitted draws do not fade.
+
 ## Present mode, and why frame rate is not a render-cost question
 
 Measured on Windows/DWM, RTX 4070 Ti, 60 Hz display, windowed editor:
@@ -1547,7 +1557,11 @@ texture used both as colour and as data takes two slots. Data maps (normal, meta
 occlusion, height) stay `Linear`. Only RGBA8 sources get a copy: float and block-compressed textures
 are bound as they are.
 
-**A Cutout albedo binds a coverage-preserving copy.** When a row resolves Masked, its albedo slot
+**Cutout albedo coverage.** An sRGB texture with multiple stored levels binds directly.
+Tree sprigs supply such a chain, with coverage measured per atlas cell after bilinear filtering.
+Converting these atlases from RGBA would discard the authored levels and regenerate them from mip zero.
+
+For ordinary RGBA textures the renderer builds a coverage-preserving copy. When a row resolves Masked, its albedo slot
 carries `GPUTextureSlot::AlphaCoverageCutoff`, the cutoff in 1/255 steps
 (`GetAlphaCoverageCutoffKey`). `resolveMaterialTexture` then binds
 `MaterialAsset::GetAlphaCoverageTexture` instead of the sRGB copy. That variant's mips come from

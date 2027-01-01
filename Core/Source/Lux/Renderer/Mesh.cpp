@@ -656,6 +656,27 @@ namespace Lux
 		CompactCPUGeometry();
 	}
 
+	MeshSource::MeshSource(const std::vector<Vertex>& vertices, const std::vector<Index>& indices, const std::vector<Submesh>& submeshes,
+		std::vector<std::vector<SubmeshLOD>> lods, std::vector<VertexAttributes> attributes)
+		: m_Vertices(vertices), m_Indices(indices), m_Submeshes(submeshes), m_AuthoredLODs(std::move(lods))
+	{
+		LUX_CORE_VERIFY(attributes.empty() || attributes.size() == vertices.size());
+		m_VertexAttributes = std::move(attributes);
+		Handle = {};
+		m_DeriveGeometry = false;
+
+		m_BoundingBox.Min = { FLT_MAX, FLT_MAX, FLT_MAX };
+		m_BoundingBox.Max = { -FLT_MAX, -FLT_MAX, -FLT_MAX };
+		for (const Vertex& vertex : m_Vertices)
+		{
+			m_BoundingBox.Min = glm::min(vertex.Position, m_BoundingBox.Min);
+			m_BoundingBox.Max = glm::max(vertex.Position, m_BoundingBox.Max);
+		}
+
+		BuildRenderGeometry();
+		CompactCPUGeometry();
+	}
+
 	MeshSource::~MeshSource()
 	{
 	}
@@ -782,7 +803,7 @@ namespace Lux
 
 	void MeshSource::BuildRenderGeometry()
 	{
-		m_SubmeshLODs.clear();
+		m_SubmeshLODs = m_AuthoredLODs;
 		m_SubmeshLODs.resize(m_Submeshes.size());
 
 		if (m_Vertices.empty() || m_Indices.empty())
@@ -892,7 +913,8 @@ namespace Lux
 		m_MeshletVertexBuffer.Reset();
 		m_MeshletTriangleBuffer.Reset();
 		m_MeshletSets.clear();
-		if (s_BuildMeshlets && m_DeriveGeometry)
+		// Authored levels too: the mesh shader path draws nothing without meshlets.
+		if (s_BuildMeshlets && (m_DeriveGeometry || !m_AuthoredLODs.empty()))
 		{
 			std::vector<MeshletDesc> meshlets;
 			std::vector<uint32_t> meshletVertices;

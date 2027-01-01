@@ -59,7 +59,9 @@ namespace Lux {
 	{
 		None = 0,
 		Visible = BIT(0),
-		Selected = BIT(1)
+		Selected = BIT(1),
+		Sways = BIT(2), // Sway.glslh
+		Tree = BIT(3) // direct LOD switches, baked crown shade
 	};
 
 	inline constexpr GPUSceneInstanceFlags operator|(GPUSceneInstanceFlags lhs, GPUSceneInstanceFlags rhs)

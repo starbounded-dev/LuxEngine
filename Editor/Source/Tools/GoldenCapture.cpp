@@ -107,6 +107,7 @@ namespace Lux {
 			{ "SoftShadows", &SceneRendererOptions::SoftShadows },
 			{ "GTAOBitmask", &SceneRendererOptions::GTAOVisibilityBitmask },
 			{ "MeshLODs", &SceneRendererOptions::EnableMeshLODs },
+			{ "LODFade", &SceneRendererOptions::LODCrossFade },
 			{ "PathTracer", &SceneRendererOptions::EnablePathTracer },
 			{ "PTPaused", &SceneRendererOptions::PathTracerPaused },
 			{ "PTRayReconstruction", &SceneRendererOptions::PathTracerReconstruction },

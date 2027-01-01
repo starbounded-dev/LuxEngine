@@ -1,0 +1,32 @@
+// Trees bend with the scene's wind (instances flagged Sways). Include after Buffers.glslh. Every pass that
+// draws the main view must move a vertex the same way, or its depth no longer matches.
+// Directional and spot shadows use the same deformation. Ray tracing uses the resting mesh.
+#ifndef LUX_SWAY_GLSLH
+#define LUX_SWAY_GLSLH
+
+#include <Wind.glslh>
+
+vec4 LuxSway(uint objectIndex, vec3 origin, vec4 position)
+{
+	uint instanceIndex = GetGPUSceneInstanceIndex(objectIndex);
+	if ((r_GPUSceneInstances.Instances[instanceIndex].Metadata.w & 4u) == 0u)
+		return position;
+
+	float speed = LuxWindSpeed(origin.xz);
+	float height = max(position.y - origin.y, 0.0);
+	float size = max(r_GPUSceneInstances.Instances[instanceIndex].BoundsSphere.w * 2.0, 1.0);
+	float time = u_RendererData.Wind.w;
+	// Low-frequency trunk motion, flexible lateral limbs and fast outer shoot motion.
+	float reach = smoothstep(0.02 * size, 0.24 * size, length(position.xz - origin.xz));
+	float limb = speed * 0.012 * reach * smoothstep(0.0, 2.0, height)
+		* sin(time * 2.8 + dot(position.xz, vec2(0.65, 0.42)));
+	float bend = speed * 0.006 * height * height / size * (0.6 + 0.4 * sin(time * 1.4 + dot(origin.xz, vec2(0.7, 1.3))));
+	float flutter = 0.0;
+	if (r_GPUSceneInstances.Instances[instanceIndex].Metadata.y == 1u)
+		flutter = speed * 0.006 * min(height * 0.25, 1.0) * sin(time * 7.0 + dot(position.xyz, vec3(3.1, 2.3, 4.7)));
+	position.xz += u_RendererData.Wind.xy * (bend + limb + flutter);
+	position.y += flutter * 0.5;
+	return position;
+}
+
+#endif

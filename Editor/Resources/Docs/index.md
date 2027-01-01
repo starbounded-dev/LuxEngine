@@ -46,6 +46,7 @@ Welcome. This manual ships with the editor, so it works offline and always match
 - [Reflection Probes and Decals](components/probes-and-decals)
 - [Volumetric Clouds](components/volumetric-clouds)
 - [Water](components/water)
+- [Tree](components/tree) — procedural trees from a seed.
 - [Environment Panel](components/environment) — one-click weather and sky, and brushes for grass, meshes, rivers and mist.
 - [Physics](components/physics)
 - [Physics Layers](components/physics-layers)
