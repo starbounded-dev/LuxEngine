@@ -300,8 +300,8 @@ void main()
 		vec4 weights = SampleMaterialSceneTexture(weightIndex, (vec2(Input.TexCoord.x, 1.0 - Input.TexCoord.y) * (weightSize - 1.0) + 0.5) / weightSize, 0.0);
 		weights /= max(weights.x + weights.y + weights.z + weights.w, 1e-4);
 
-		// Ground with blade grass takes the grass's colour at every distance, so nothing brown shows between blades or
-		// from above; near the camera it is darker, as the foot of a field is.
+		// Preserve ground detail between the stems and match the canopy as blades thin out.
+		vec2 meadowOffset = vec2(0.0);
 		float farGrass = smoothstep(10.0, 60.0, length(Input.ViewPosition));
 		float grassShade = mix(0.6, 1.0, farGrass);
 		uvec3 grassPacked = floatBitsToUint(gpuMaterial.GraphParameters[7].yzw);
@@ -321,6 +321,9 @@ void main()
 				^ uvec4(uint(int(cell.y)), uint(int(cell.y)), uint(int(cell.y) + 1), uint(int(cell.y) + 1)) * 3812015801u;
 			vec4 corner = vec4((h * (h ^ (h >> 15u))) >> 8u) / 16777216.0;
 			float value = mix(mix(corner.x, corner.y, f.x), mix(corner.z, corner.w, f.x), f.y);
+			// Reuse the two broad patch fields to bend tile boundaries without extra samples.
+			if (i == 1) meadowOffset.x = 0.28 * (value - 0.5);
+			if (i == 2) meadowOffset.y = 0.74 * (value - 0.5);
 			mottle += (value - 0.5) * 2.0 * octave.y * clamp(2.0 - 4.0 * pixel / octave.x, 0.0, 1.0);
 		}
 
@@ -334,14 +337,24 @@ void main()
 			vec2 uv = Input.TexCoord * gpuMaterial.GraphParameters[4][layer];
 			uint albedoIndex = floatBitsToUint(gpuMaterial.GraphParameters[5][layer]);
 			uint normalIndex = floatBitsToUint(gpuMaterial.GraphParameters[6][layer]);
+			bool hasGrass = dot(grassColors[layer], grassColors[layer]) > 0.0;
+			bool texturedGrass = hasGrass && IsGPUTextureIndexValid(albedoIndex);
+			// Mirror colour-only turf. Keep authored tangent-space maps in their original UV frame.
+			if (texturedGrass && !IsGPUTextureIndexValid(normalIndex))
+				uv = 1.0 - abs(2.0 * fract((uv + meadowOffset) * 0.5) - 1.0);
 			// Every layer is sampled: a branch on the weight would break the mip derivatives.
 			vec3 albedo = IsGPUTextureIndexValid(albedoIndex) ? SampleMaterialSceneTexture(albedoIndex, uv, materialMipBias).rgb : vec3(1.0);
 			vec3 normalSample = IsGPUTextureIndexValid(normalIndex) ? SampleMaterialSceneTexture(normalIndex, uv, materialMipBias).rgb : vec3(0.5, 0.5, 1.0);
 			vec3 grass = grassColors[layer] * (1.0 + mottle) * mix(vec3(1.0), vec3(1.15, 1.05, 0.8), max(mottle, 0.0));
-			terrainColor += mix(albedo * tint.rgb, grass * grassShade, dot(grass, grass) > 0.0 ? mix(0.85, 1.0, farGrass) : 0.0) * weights[layer];
+			vec3 ground = albedo * tint.rgb;
+			if (texturedGrass)
+				ground = mix(ground, grass, mix(0.30, 1.0, farGrass)) * grassShade;
+			else if (hasGrass)
+				ground = mix(ground, grass * grassShade, mix(0.85, 1.0, farGrass));
+			terrainColor += ground * weights[layer];
 			terrainNormal += normalSample * weights[layer];
 			terrainRoughness += tint.a * weights[layer];
-			grassed += dot(grass, grass) > 0.0 ? weights[layer] : 0.0;
+			grassed += hasGrass ? weights[layer] : 0.0;
 		}
 		terrainColor *= mix(vec3(1.0), LuxMeadowTint(Input.WorldPosition.xz), grassed);
 		baseColor = terrainColor;
