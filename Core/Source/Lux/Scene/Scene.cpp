@@ -3836,12 +3836,13 @@ namespace Lux {
 				grassField = std::move(field);
 			}
 			terrain->SetFarGrass(farGrass);
-			terrain->UpdateRenderData();
-
 			const Entity entity{ e, const_cast<Scene*>(this) };
+			const glm::mat4 terrainTransform = GetWorldSpaceTransformMatrix(entity);
+			terrain->UpdateRenderData(m_ViewPosition, terrainTransform);
+
 			StaticMeshSyncInputs inputs;
 			inputs.ComponentMaterialTable = &terrain->GetMaterialTable();
-			inputs.WorldTransform = GetWorldSpaceTransformMatrix(entity);
+			inputs.WorldTransform = terrainTransform;
 			inputs.Visible = !IsInactive(e);
 			const UUID id = m_Registry.get<IDComponent>(e).ID;
 			if (grassField)

@@ -3129,7 +3129,12 @@ heights, RGBA8 layer weights and four layers. `TerrainComponent` holds its handl
 - **Layers** are a `MaterialTerrainSurface` on a memory-only material: `GPU_MATERIAL_FLAG_TERRAIN` makes
   `GBufferStaticFragment.glslh` read them from `GraphParameters`. Opaque terrain also uses the four
   attenuation colour components as bit-cast linear surface map indices (RGB roughness, height, AO).
-  Terrain version 2 adds a surface reference after each normal reference. The writer keeps version 1
+  Terrain version 2 adds a surface reference after each normal reference. Version 3 adds four
+  length-prefixed filtered green-channel grids (empty or 32 by 32 bytes) after the layer records.
+  Editor loading and layer assignment bake the grids. Packs reuse them without source images.
+  TerrainRender subdivides nearby cells, fading vertical offsets from 2 to 8 m around the last camera
+  anchor (refreshed on 0.75 m of motion). Refined chunks skip simplification and meshlets until
+  restored. Physics and brush picking retain the sculpted height field. The writer keeps version 1
   when no layer has a surface map. Forward and ray-traced views do not blend them.
 - **Physics** builds a Jolt `HeightFieldShape` split along the same quad diagonal as the chunks.
 - **Editing** (brush in `EditorLayer`, settings in the Inspector) is Edit-mode only; a stroke is one custom

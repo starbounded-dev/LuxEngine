@@ -5,6 +5,7 @@
 #include "Terrain.h"
 
 #include "Lux/Asset/AssetReference.h"
+#include "Lux/Asset/TextureImporter.h"
 #include "Lux/Serialization/StreamReader.h"
 #include "Lux/Serialization/StreamWriter.h"
 
@@ -15,7 +16,7 @@ namespace Lux {
 	namespace
 	{
 		constexpr uint32_t k_Magic = 0x5252544C; // "LTRR"
-		constexpr uint32_t k_Version = 2;
+		constexpr uint32_t k_Version = 3;
 		constexpr float k_RaisePerSecond = 20.0f; // metres at full strength, at the brush centre
 
 		uint32_t RoundResolution(uint32_t resolution)
@@ -367,9 +368,51 @@ namespace Lux {
 	{
 		if (index >= LayerCount)
 			return;
+		if (m_Layers[index].SurfaceMap != layer.SurfaceMap)
+			m_Relief[index].clear();
+		m_ReliefDirty = true;
 		m_Layers[index] = layer;
 		m_Dirty = true;
 		m_LayersDirty = true;
+	}
+
+	// A filtered green channel for centimetre-scale vertices. Keep source pixels off the render thread.
+	void Terrain::BakeDisplacement(uint32_t index, const std::filesystem::path& path)
+	{
+		if (index >= LayerCount)
+			return;
+		auto& map = m_Relief[index];
+		map.clear();
+		m_ReliefDirty = true;
+		if (!m_Layers[index].SurfaceMap)
+			return;
+		ImageFormat format = ImageFormat::None;
+		uint32_t width = 0, height = 0;
+		Buffer image = TextureImporter::ToBufferFromFile(path, format, width, height, true);
+		if (!image || format != ImageFormat::RGBA || !width || !height)
+		{
+			image.Release();
+			LUX_CORE_ERROR_TAG("Terrain", "Cannot bake displacement from '{}'. Use an RGB or RGBA PNG.", path.string());
+			return;
+		}
+		const auto* pixels = image.As<uint8_t>();
+		map.resize(ReliefSide * ReliefSide);
+		for (uint32_t y = 0; y < ReliefSide; y++)
+		{
+			const uint32_t top = y * height / ReliefSide;
+			const uint32_t bottom = std::max(top + 1, (y + 1) * height / ReliefSide);
+			for (uint32_t x = 0; x < ReliefSide; x++)
+			{
+				const uint32_t left = x * width / ReliefSide;
+				const uint32_t right = std::max(left + 1, (x + 1) * width / ReliefSide);
+				uint64_t sum = 0;
+				for (uint32_t row = top; row < bottom; row++)
+					for (uint32_t col = left; col < right; col++)
+						sum += pixels[4 * (size_t(row) * width + col) + 1];
+				map[y * ReliefSide + x] = uint8_t(sum / ((bottom - top) * (right - left)));
+			}
+		}
+		image.Release();
 	}
 
 	void Terrain::Serialize(StreamWriter& stream) const
@@ -392,6 +435,15 @@ namespace Lux {
 			stream.WriteRaw<float>(layer.Roughness);
 			stream.WriteRaw<float>(layer.TileSize);
 		}
+		if (hasSurfaceMaps)
+		{
+			for (const auto& map : m_Relief)
+			{
+				stream.WriteRaw<uint32_t>(uint32_t(map.size()));
+				if (!map.empty())
+					stream.WriteData(reinterpret_cast<const char*>(map.data()), map.size());
+			}
+		}
 		stream.WriteData(reinterpret_cast<const char*>(m_Heights.data()), m_Heights.size() * sizeof(uint16_t));
 		stream.WriteData(reinterpret_cast<const char*>(m_Weights.data()), m_Weights.size() * sizeof(uint32_t));
 	}
@@ -409,7 +461,7 @@ namespace Lux {
 		stream.ReadRaw(resolution);
 		stream.ReadRaw(terrainSize);
 		stream.ReadRaw(maxHeight);
-		if (magic != k_Magic || (version != 1 && version != k_Version) || resolution < ChunkQuads + 1 || resolution > MaxResolution
+		if (magic != k_Magic || (version < 1 || version > k_Version) || resolution < ChunkQuads + 1 || resolution > MaxResolution
 			|| RoundResolution(resolution) != resolution || !(terrainSize >= 16.0f && terrainSize <= 8192.0f)
 			|| !(maxHeight >= 1.0f && maxHeight <= 4000.0f))
 			return false;
@@ -426,6 +478,26 @@ namespace Lux {
 			stream.ReadRaw(layer.Roughness);
 			stream.ReadRaw(layer.TileSize);
 		}
+		decltype(m_Relief) relief;
+		if (version >= 3)
+		{
+			for (auto& map : relief)
+			{
+				if (remaining < sizeof(uint32_t))
+					return false;
+				uint32_t count = 0;
+				stream.ReadRaw(count);
+				remaining -= sizeof(uint32_t);
+				if (!count)
+					continue;
+				if (count != ReliefSide * ReliefSide || count > remaining)
+					return false;
+				map.resize(count);
+				if (!stream.ReadData(reinterpret_cast<char*>(map.data()), count))
+					return false;
+				remaining -= count;
+			}
+		}
 		if (remaining != samples * (sizeof(uint16_t) + sizeof(uint32_t)))
 			return false;
 		std::vector<uint16_t> heights(samples);
@@ -439,6 +511,8 @@ namespace Lux {
 		m_Size = terrainSize;
 		m_MaxHeight = maxHeight;
 		m_Layers = layers;
+		m_Relief = std::move(relief);
+		m_ReliefDirty = true;
 		m_Heights = std::move(heights);
 		m_Weights = std::move(weights);
 		m_Dirty = false;

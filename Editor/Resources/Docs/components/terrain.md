@@ -19,7 +19,7 @@ Pick **Sculpt Terrain** (T) or **Paint Terrain** (Y) on the Scene View's tool sh
 
 A terrain has four ground layers: grass, rock, dirt and snow colours to start with. Each has an **Albedo** and **Normal** texture, a **Tint** that multiplies the albedo, **Roughness**, and **Tile Size** (how many metres one repeat of the texture covers).
 
-**Surface (RHA)** accepts a linear RGB texture. Red multiplies the **Roughness** slider, so set it to 1 to use the authored values. Green adds shallow relief and gives high areas more weight where paint overlaps. Blue controls ambient occlusion, with white fully open. Use a separate tangent-space **Normal** map. Height affects shading only. Terrain files with surface maps need a version 2 terrain reader.
+**Surface (RHA)** accepts a linear RGB texture. Red multiplies the **Roughness** slider, so set it to 1 to use the authored values. Green adds shallow relief and gives high areas more weight where paint overlaps. Blue controls ambient occlusion, with white fully open. Use a separate tangent-space **Normal** map. For RGB or RGBA PNG surface maps the editor also filters the height channel into a 32 by 32 grid. This moves nearby terrain vertices up or down by at most 2.5 cm. The relief fades between 2 and 8 metres from the camera. Physics and brush picking keep the sculpted height field. Saving a terrain with surface maps requires a version 3 terrain reader.
 
 ## Blade grass
 

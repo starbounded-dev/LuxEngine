@@ -1711,7 +1711,12 @@ namespace Lux {
 			layerChanged |= ImGui::SliderFloat("Roughness", &layer.Roughness, 0.05f, 1.0f, "%.2f");
 			layerChanged |= ImGui::DragFloat("Tile Size", &layer.TileSize, 0.1f, 0.1f, 512.0f, "%.1f m");
 			if (layerChanged)
+			{
+				const bool newSurface = layer.SurfaceMap != terrain->GetLayers()[i].SurfaceMap;
 				terrain->SetLayer(i, layer);
+				if (newSurface && layer.SurfaceMap)
+					terrain->BakeDisplacement(i, Project::GetEditorAssetManager()->GetFileSystemPath(layer.SurfaceMap));
+			}
 			changed |= layerChanged;
 			ImGui::TreePop();
 		}
@@ -1726,7 +1731,12 @@ namespace Lux {
 			{
 				if (Ref<Terrain> target = AssetManager::GetAsset<Terrain>(edited))
 					for (uint32_t i = 0; i < Terrain::LayerCount; i++)
+						{
+						const bool changedSurface = layers[i].SurfaceMap != target->GetLayers()[i].SurfaceMap;
 						target->SetLayer(i, layers[i]);
+						if (changedSurface && layers[i].SurfaceMap)
+							target->BakeDisplacement(i, Project::GetEditorAssetManager()->GetFileSystemPath(layers[i].SurfaceMap));
+					}
 			};
 			if (const Ref<Terrain> target = AssetManager::GetAsset<Terrain>(edited); target && m_PushUndo)
 			{

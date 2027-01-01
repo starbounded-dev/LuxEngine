@@ -11,6 +11,7 @@
 #include <glm/glm.hpp>
 
 #include <array>
+#include <filesystem>
 #include <vector>
 
 namespace Lux {
@@ -119,7 +120,8 @@ namespace Lux {
 		// Builds or rebuilds what changed: a static mesh per chunk, the weight texture and the material.
 		// The blade grass on each layer, seen from too far for blades (linear; 0 for none).
 		void SetFarGrass(const std::array<glm::vec3, LayerCount>& colors);
-		void UpdateRenderData();
+		void UpdateRenderData(const glm::vec3& cameraPosition, const glm::mat4& transform);
+		void BakeDisplacement(uint32_t index, const std::filesystem::path& path);
 		void ReleaseRenderData();
 		const std::vector<AssetHandle>& GetChunkMeshes() const { return m_ChunkMeshes; }
 		const Ref<MaterialTable>& GetMaterialTable() const { return m_MaterialTable; }
@@ -129,7 +131,14 @@ namespace Lux {
 	private:
 		size_t Index(int32_t x, int32_t z) const;
 		void MarkRect(const TerrainRect& rect, bool heights, bool weights);
-		void BuildChunk(uint32_t chunkX, uint32_t chunkZ);
+		void BuildChunk(uint32_t chunkX, uint32_t chunkZ, bool refine);
+		float SampleRelief(glm::vec2 uv, glm::vec3 world, glm::vec4 weights) const;
+		static constexpr uint32_t ReliefSide = 32;
+		std::array<std::vector<uint8_t>, LayerCount> m_Relief;
+		std::vector<uint8_t> m_Refined;
+		glm::vec3 m_ReliefCamera{ 0.0f };
+		glm::mat4 m_ReliefTransform{ 1.0f };
+		bool m_ReliefDirty = true;
 
 		uint32_t m_Resolution;
 		float m_Size;
