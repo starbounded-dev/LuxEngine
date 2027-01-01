@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "Lux/Renderer/GrassTracks.h"
+#include "Lux/Renderer/Wind.h"
 #include "Entity.h"
 #include "SceneAudioAcoustics.h"
 
@@ -40,6 +42,8 @@
 #include <unordered_set>
 
 namespace Lux {
+
+	class Terrain;
 
 	class Entity;
 	struct FiredAnimationEvent;
@@ -370,6 +374,8 @@ namespace Lux {
 		// The scene's water bodies, the clock their waves run on, and the surface above or below a world xz position.
 		WaterBodies GatherWater() const;
 		float GetWaterTime() const;
+		// The wind now: the first enabled WindComponent's settings over gusts that have drifted until this moment.
+		const WindState& UpdateWind() const;
 		std::optional<WaterSample> SampleWaterAt(const glm::vec2& xz) const { return SampleWater(GatherWater(), xz, GetWaterTime()); }
 		// The entity a terrain chunk's render ID belongs to (GPU picking); 0 when it is not one.
 		UUID FindTerrainChunkOwner(UUID renderID) const
@@ -638,8 +644,15 @@ namespace Lux {
 		// Floating, drag and current on dynamic rigid bodies, and the rings they leave; once per physics step.
 		void ApplyWaterForces(const WaterBodies& water, float fixedTimestep);
 		float m_WaterClock = 0.0f;
+		mutable WindState m_Wind;
+		mutable float m_WindClock = 0.0f;
 		std::vector<glm::vec4> m_WaterRipples; // xz, start time, strength
 		std::unordered_map<UUID, float> m_WaterRippleTimes;
+
+		// Stamps what stands in the grass of `terrain` into its tracks (Renderer/GrassTracks.h).
+		void StampGrass(const Terrain& terrain, const glm::mat4& transform) const;
+		mutable Ref<GrassTracks> m_GrassTracks;
+		mutable std::unordered_map<UUID, glm::vec2> m_GrassPushers; // where each was last, in the terrain's XZ
 
 		bool AddScene(AssetHandle handle);
 		void UnloadAddedScene(AssetHandle handle);

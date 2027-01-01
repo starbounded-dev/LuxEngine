@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 starbounded-dev
 
 #include "lpch.h"
+#include "Lux/Renderer/GrassType.h"
 #include "Lux/Asset/TerrainSerializer.h"
 #include "Lux/ImGui/AudioWidgets.h"
 
@@ -936,6 +937,41 @@ namespace Lux {
 		SetContext(context);
 	}
 
+	void SceneHierarchyPanel::DrawGrassType(AssetHandle handle)
+	{
+		Ref<GrassType> grass = AssetManager::GetAsset<GrassType>(handle);
+		if (!grass)
+			return;
+		GrassTypeData& data = grass->Data;
+		bool changed = false;
+		changed |= ImGui::SliderFloat("Height", &data.Size.x, 0.02f, 3.0f, "%.2f m");
+		changed |= ImGui::SliderFloat("Height Randomness", &data.Size.y, 0.0f, 0.9f);
+		changed |= ImGui::SliderFloat("Width", &data.Size.z, 0.002f, 0.2f, "%.3f m");
+		changed |= ImGui::SliderFloat2("Tilt", &data.Lean.x, 0.0f, 1.55f);
+		changed |= ImGui::SliderFloat2("Bend", &data.Lean.z, -1.0f, 1.0f);
+		changed |= ImGui::SliderFloat("Clump Size", &data.Clump.x, 0.1f, 4.0f, "%.2f m");
+		changed |= ImGui::SliderFloat("Clump Pull", &data.Clump.y, 0.0f, 1.0f);
+		changed |= ImGui::ColorEdit3("Root Colour", &data.RootColor.x, ImGuiColorEditFlags_Float);
+		changed |= ImGui::ColorEdit3("Tip Colour", &data.TipColor.x, ImGuiColorEditFlags_Float);
+		changed |= ImGui::ColorEdit3("Clump Colour", &data.ClumpColor.x, ImGuiColorEditFlags_Float);
+		changed |= ImGui::SliderFloat("Blade Roughness", &data.RootColor.w, 0.1f, 1.0f);
+		changed |= ImGui::SliderFloat("Translucency", &data.TipColor.w, 0.0f, 1.0f);
+		changed |= ImGui::SliderFloat("Meshes per m2", &data.Shape.w, 0.0f, 8.0f);
+		ImGuiEx::BeginPropertyGrid();
+		changed |= ImGuiEx::PropertyAssetReference<Texture2D>("Blade Detail", grass->BladeDetail, "Linear texture. Red controls veins, green controls roughness.");
+		changed |= ImGuiEx::PropertyAssetReference<StaticMesh>("Mesh", grass->Mesh, "Scattered over the layer: flowers, plumes.");
+		ImGuiEx::EndPropertyGrid();
+
+		// Saved once a drag ends, not every frame of it. Not on the undo stack.
+		if (changed)
+			m_EditedGrass = handle;
+		if (m_EditedGrass == handle && !ImGui::IsAnyItemActive())
+		{
+			AssetImporter::Serialize(grass);
+			m_EditedGrass = 0;
+		}
+	}
+
 	void SceneHierarchyPanel::SetContext(const Ref<Scene>& context)
 	{
 		SelectionManager::DeselectAll(m_SelectionContext);
@@ -1622,6 +1658,13 @@ namespace Lux {
 
 		ImGui::TextDisabled("%.0f m, %u x %u samples, %.0f m tall", terrain->GetSize(), terrain->GetResolution(), terrain->GetResolution(), terrain->GetMaxHeight());
 
+		if (ImGui::Checkbox("Blade Grass", &component.BladeGrass))
+		{
+			ApplyToSelection<TerrainComponent>(m_Context, selectedEntities, [value = component.BladeGrass](TerrainComponent& target, Entity) { target.BladeGrass = value; });
+			EditorStack::Get().MarkEntitiesEdited(selectedEntities, "Blade Grass");
+		}
+		ImGui::SetItemTooltip("Grass blades grow on the painted ground; each layer below picks its kind of grass.");
+
 		if (m_OpenTerrainToolCallback)
 		{
 			if (ImGui::Button("Sculpt##terrain_tool"))
@@ -1644,12 +1687,36 @@ namespace Lux {
 			ImGuiEx::BeginPropertyGrid();
 			bool layerChanged = ImGuiEx::PropertyAssetReference<Texture2D>("Albedo", layer.Albedo, "Colour texture, multiplied by the tint.");
 			layerChanged |= ImGuiEx::PropertyAssetReference<Texture2D>("Normal", layer.Normal, "Tangent-space normal map.");
+			layerChanged |= ImGuiEx::PropertyAssetReference<Texture2D>("Surface (RHA)", layer.SurfaceMap,
+				"Linear RGB. Red multiplies roughness, green controls height blending, blue controls ambient occlusion.");
+			if (component.BladeGrass)
+			{
+				AssetHandle grass = component.GrassTypes[i];
+				if (ImGuiEx::PropertyAssetReference<GrassType>("Grass", grass, i == 0 ? "The grass that grows on this layer (.lgrass). Empty: the built-in meadow."
+					: "The grass that grows on this layer (.lgrass). Empty: none."))
+				{
+					component.GrassTypes[i] = grass;
+					ApplyToSelection<TerrainComponent>(m_Context, selectedEntities, [grass, i](TerrainComponent& target, Entity) { target.GrassTypes[i] = grass; });
+					EditorStack::Get().MarkEntitiesEdited(selectedEntities, "Grass Type");
+				}
+			}
 			ImGuiEx::EndPropertyGrid();
+			if (component.BladeGrass && component.GrassTypes[i] && AssetManager::GetAssetType(component.GrassTypes[i]) == AssetType::GrassType
+				&& ImGui::TreeNode("Edit Grass Type"))
+			{
+				DrawGrassType(component.GrassTypes[i]);
+				ImGui::TreePop();
+			}
 			layerChanged |= ImGui::ColorEdit3("Tint", &layer.Tint.x);
 			layerChanged |= ImGui::SliderFloat("Roughness", &layer.Roughness, 0.05f, 1.0f, "%.2f");
 			layerChanged |= ImGui::DragFloat("Tile Size", &layer.TileSize, 0.1f, 0.1f, 512.0f, "%.1f m");
 			if (layerChanged)
+			{
+				const bool newSurface = layer.SurfaceMap != terrain->GetLayers()[i].SurfaceMap;
 				terrain->SetLayer(i, layer);
+				if (newSurface && layer.SurfaceMap)
+					terrain->BakeDisplacement(i, Project::GetEditorAssetManager()->GetFileSystemPath(layer.SurfaceMap));
+			}
 			changed |= layerChanged;
 			ImGui::TreePop();
 		}
@@ -1664,7 +1731,12 @@ namespace Lux {
 			{
 				if (Ref<Terrain> target = AssetManager::GetAsset<Terrain>(edited))
 					for (uint32_t i = 0; i < Terrain::LayerCount; i++)
+						{
+						const bool changedSurface = layers[i].SurfaceMap != target->GetLayers()[i].SurfaceMap;
 						target->SetLayer(i, layers[i]);
+						if (changedSurface && layers[i].SurfaceMap)
+							target->BakeDisplacement(i, Project::GetEditorAssetManager()->GetFileSystemPath(layers[i].SurfaceMap));
+					}
 			};
 			if (const Ref<Terrain> target = AssetManager::GetAsset<Terrain>(edited); target && m_PushUndo)
 			{
@@ -2486,6 +2558,8 @@ namespace Lux {
 				const bool canAddDecal = canAddComponent.template operator()<DecalComponent>();
 				const bool canAddFogVolume = canAddComponent.template operator()<FogVolumeComponent>();
 				const bool canAddCloud = canAddComponent.template operator()<VolumetricCloudComponent>();
+				const bool canAddWind = canAddComponent.template operator()<WindComponent>();
+				const bool canAddGrassPusher = canAddComponent.template operator()<GrassPusherComponent>();
 				const bool canAddLightning = canAddComponent.template operator()<LightningComponent>();
 				const bool canAddWater = canAddComponent.template operator()<WaterComponent>();
 
@@ -2999,7 +3073,7 @@ namespace Lux {
 					});
 				}
 
-				if (canAddDirectionalLight || canAddPointLight || canAddSpotLight || canAddAreaLight || canAddSkyLight || canAddReflectionProbe || canAddDecal || canAddFogVolume || canAddLightning || canAddWater || canAddCloud)
+				if (canAddDirectionalLight || canAddPointLight || canAddSpotLight || canAddAreaLight || canAddSkyLight || canAddReflectionProbe || canAddDecal || canAddFogVolume || canAddLightning || canAddWater || canAddCloud || canAddWind || canAddGrassPusher)
 					addCategoryHeader("Lighting");
 
 				if (canAddDirectionalLight)
@@ -3089,6 +3163,32 @@ namespace Lux {
 							Entity entity = m_Context->GetEntityByUUID(entityID);
 							if (entity && !entity.HasComponent<DecalComponent>())
 								entity.AddComponent<DecalComponent>();
+						}
+					});
+				}
+
+				if (canAddWind)
+				{
+					addComponentRow("Wind", EditorResources::SpriteIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<WindComponent>())
+								entity.AddComponent<WindComponent>();
+						}
+					});
+				}
+
+				if (canAddGrassPusher)
+				{
+					addComponentRow("Grass Pusher", EditorResources::SpriteIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<GrassPusherComponent>())
+								entity.AddComponent<GrassPusherComponent>();
 						}
 					});
 				}
@@ -3118,7 +3218,7 @@ namespace Lux {
 						}
 					});
 				}
-				if (canAddDirectionalLight || canAddPointLight || canAddSpotLight || canAddAreaLight || canAddSkyLight || canAddReflectionProbe || canAddDecal || canAddFogVolume || canAddWater || canAddCloud)
+				if (canAddDirectionalLight || canAddPointLight || canAddSpotLight || canAddAreaLight || canAddSkyLight || canAddReflectionProbe || canAddDecal || canAddFogVolume || canAddWater || canAddCloud || canAddWind || canAddGrassPusher)
 					addCategoryHeader("Lighting");
 
 				if (canAddDirectionalLight)
@@ -3208,6 +3308,32 @@ namespace Lux {
 							Entity entity = m_Context->GetEntityByUUID(entityID);
 							if (entity && !entity.HasComponent<DecalComponent>())
 								entity.AddComponent<DecalComponent>();
+						}
+					});
+				}
+
+				if (canAddWind)
+				{
+					addComponentRow("Wind", EditorResources::SpriteIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<WindComponent>())
+								entity.AddComponent<WindComponent>();
+						}
+					});
+				}
+
+				if (canAddGrassPusher)
+				{
+					addComponentRow("Grass Pusher", EditorResources::SpriteIcon, [this, &entityIDs]()
+					{
+						for (UUID entityID : entityIDs)
+						{
+							Entity entity = m_Context->GetEntityByUUID(entityID);
+							if (entity && !entity.HasComponent<GrassPusherComponent>())
+								entity.AddComponent<GrassPusherComponent>();
 						}
 					});
 				}
@@ -3410,6 +3536,8 @@ namespace Lux {
 						row.operator()<LightningComponent>("LightningComponent", "Lightning");
 						row.operator()<WaterComponent>("WaterComponent", "Water");
 						row.operator()<FogVolumeComponent>("FogVolumeComponent", "Fog Volume");
+						row.operator()<WindComponent>("WindComponent", "Wind");
+						row.operator()<GrassPusherComponent>("GrassPusherComponent", "Grass Pusher");
 						row.operator()<VolumetricCloudComponent>("VolumetricCloudComponent", "Volumetric Cloud");
 						row.operator()<RigidBodyComponent>("RigidBodyComponent", "Rigid Body");
 						row.operator()<JointComponent>("JointComponent", "Joint");
@@ -6574,6 +6702,52 @@ namespace Lux {
 					apply(&FogVolumeComponent::NoiseScale);
 				if (ImGuiEx::Property("Wind", first.Wind, 0.05f, -100.0f, 100.0f, "Metres per second"))
 					apply(&FogVolumeComponent::Wind);
+				ImGuiEx::EndPropertyGrid();
+			});
+
+		DrawComponentSection<WindComponent>(m_Context, entityIDs, "Wind", EditorResources::SpriteIcon,
+			[this](WindComponent& first, const std::vector<UUID>& selectedEntities, bool)
+			{
+				const auto apply = [&](auto member)
+				{
+					ApplyToSelection<WindComponent>(m_Context, selectedEntities, [&first, member](WindComponent& component, Entity)
+					{
+						component.*member = first.*member;
+					});
+				};
+
+				ImGuiEx::BeginPropertyGrid();
+				if (ImGuiEx::Property("Enabled", first.Enabled))
+					apply(&WindComponent::Enabled);
+				if (ImGuiEx::Property("Direction", first.Direction, 1.0f, -360.0f, 360.0f, "Degrees from world +x towards +z, where the wind blows to"))
+					apply(&WindComponent::Direction);
+				if (ImGuiEx::Property("Speed", first.Speed, 0.1f, 0.0f, 60.0f, "Metres per second"))
+					apply(&WindComponent::Speed);
+				if (ImGuiEx::Property("Gust Size", first.GustSize, 0.5f, 1.0f, 500.0f, "Metres between gusts"))
+					apply(&WindComponent::GustSize);
+				if (ImGuiEx::Property("Gustiness", first.Gustiness, 0.01f, 0.0f, 1.0f, "0 steady, 1 from calm to twice the speed"))
+					apply(&WindComponent::Gustiness);
+				ImGuiEx::EndPropertyGrid();
+			});
+
+		DrawComponentSection<GrassPusherComponent>(m_Context, entityIDs, "Grass Pusher", EditorResources::SpriteIcon,
+			[this](GrassPusherComponent& first, const std::vector<UUID>& selectedEntities, bool)
+			{
+				const auto apply = [&](auto member)
+				{
+					ApplyToSelection<GrassPusherComponent>(m_Context, selectedEntities, [&first, member](GrassPusherComponent& component, Entity)
+					{
+						component.*member = first.*member;
+					});
+				};
+
+				ImGuiEx::BeginPropertyGrid();
+				if (ImGuiEx::Property("Radius", first.Radius, 0.05f, 0.0f, 8.0f, "Metres around the entity that push the grass"))
+					apply(&GrassPusherComponent::Radius);
+				if (ImGuiEx::Property("Strength", first.Strength, 0.01f, 0.0f, 1.0f, "0 leaves the grass alone, 1 lays it flat"))
+					apply(&GrassPusherComponent::Strength);
+				if (ImGuiEx::Property("Leaves Tracks", first.LeavesTracks, "The grass stays down, as under a wheel"))
+					apply(&GrassPusherComponent::LeavesTracks);
 				ImGuiEx::EndPropertyGrid();
 			});
 

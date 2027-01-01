@@ -1,0 +1,11 @@
+GrassType:
+  BladeDetail: Grass/TallDry_Detail.png
+  Height: 0.72
+  HeightRandomness: 0.29
+  Width: 0.019
+  Bend: [0.14, 0.32]
+  Tilt: [0.1, 0.48]
+  RootColor: [0.08, 0.06, 0.02]
+  TipColor: [0.5, 0.36, 0.12]
+  ClumpColor: [0.62, 0.48, 0.2]
+  Roughness: 0.65

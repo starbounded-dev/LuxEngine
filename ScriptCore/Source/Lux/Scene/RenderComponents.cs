@@ -325,6 +325,40 @@ namespace Lux
 		}
 	}
 
+	/// <summary>Pushes blade grass over as the entity moves through it.</summary>
+	public sealed partial class GrassPusherComponent : Component
+	{
+		/// <summary>Meters around the entity.</summary>
+		public float Radius { get => Properties.Float(Entity.ID, Property.GrassPusherRadius); set => Properties.Set(Entity.ID, Property.GrassPusherRadius, value); }
+		/// <summary>0 leaves the grass alone, 1 lays it flat.</summary>
+		public float Strength { get => Properties.Float(Entity.ID, Property.GrassPusherStrength); set => Properties.Set(Entity.ID, Property.GrassPusherStrength, value); }
+		/// <summary>Whether the grass stays down, as under a wheel.</summary>
+		public bool LeavesTracks { get => Properties.Bool(Entity.ID, Property.GrassPusherLeavesTracks); set => Properties.Set(Entity.ID, Property.GrassPusherLeavesTracks, value); }
+	}
+
+	/// <summary>The scene's wind, which grass sways in. The first enabled one counts.</summary>
+	public sealed partial class WindComponent : Component
+	{
+		/// <summary>Whether it blows.</summary>
+		public bool Enabled { get => Properties.Bool(Entity.ID, Property.WindEnabled); set => Properties.Set(Entity.ID, Property.WindEnabled, value); }
+		/// <summary>Degrees from world +x towards +z, where the wind blows to.</summary>
+		public float Direction { get => Properties.Float(Entity.ID, Property.WindDirection); set => Properties.Set(Entity.ID, Property.WindDirection, value); }
+		/// <summary>Meters per second.</summary>
+		public float Speed { get => Properties.Float(Entity.ID, Property.WindSpeed); set => Properties.Set(Entity.ID, Property.WindSpeed, value); }
+		/// <summary>Meters between gusts.</summary>
+		public float GustSize { get => Properties.Float(Entity.ID, Property.WindGustSize); set => Properties.Set(Entity.ID, Property.WindGustSize, value); }
+		/// <summary>0 is steady, 1 goes from calm to twice the speed.</summary>
+		public float Gustiness { get => Properties.Float(Entity.ID, Property.WindGustiness); set => Properties.Set(Entity.ID, Property.WindGustiness, value); }
+
+		/// <summary>The wind over <paramref name="position"/> in meters per second, gusts included.</summary>
+		public static unsafe Vector3 Sample(Vector3 position)
+		{
+			Vector3 velocity;
+			InternalCalls.Wind_Sample(&position, &velocity);
+			return velocity;
+		}
+	}
+
 	/// <summary>A cloud placed in the world. The entity's transform places it. Changes during Play are not saved.</summary>
 	public sealed partial class VolumetricCloudComponent : Component
 	{

@@ -492,6 +492,7 @@ namespace Lux {
 		m_RemovedPrimitives.clear();
 		m_ReflectionProbes.clear();
 		m_Decals.clear(); // m_MaterialScene is cleared below
+		m_GrassFields.clear();
 		m_SyncOrder.clear();
 		m_PreviousSyncOrder.clear();
 		m_SyncCursor = 0;

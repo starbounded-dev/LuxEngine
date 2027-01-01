@@ -3,8 +3,10 @@
 
 #pragma once
 
+#include "Lux/Renderer/SceneGrass.h"
 #include "Lux/Renderer/SceneProbes.h"
 #include "Lux/Renderer/Water/Water.h"
+#include "Lux/Renderer/Wind.h"
 #include "Lux/Asset/Asset.h"
 #include "Lux/Core/Math/Sphere.h"
 #include "Lux/Renderer/GPUScene.h"
@@ -127,6 +129,10 @@ namespace Lux {
 		// their material rows until the next call replaces them.
 		void SetReflectionProbes(std::vector<SceneReflectionProbe> probes) { m_ReflectionProbes = std::move(probes); }
 		void SetDecals(std::vector<SceneDecal> decals);
+		void SetWind(const WindState& wind) { m_Wind = wind; }
+		const WindState& GetWind() const { return m_Wind; }
+		void SetGrassFields(std::vector<SceneGrassField> fields) { m_GrassFields = std::move(fields); }
+		const std::vector<SceneGrassField>& GetGrassFields() const { return m_GrassFields; }
 		void SetWater(WaterBodies water, float time) { m_Water = std::move(water); m_WaterTime = time; }
 		const WaterBodies& GetWater() const { return m_Water; }
 		float GetWaterTime() const { return m_WaterTime; }
@@ -195,6 +201,8 @@ namespace Lux {
 		std::vector<RenderMaterialID> m_MaterialReleaseScratch;
 		std::vector<SceneReflectionProbe> m_ReflectionProbes;
 		std::vector<SceneDecal> m_Decals;
+		std::vector<SceneGrassField> m_GrassFields;
+		WindState m_Wind;
 		std::vector<GPUFogVolume> m_FogVolumes;
 		WaterBodies m_Water;
 		float m_WaterTime = 0.0f;

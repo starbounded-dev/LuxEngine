@@ -62,6 +62,13 @@ vec3 FresnelSchlickRoughness(vec3 F0, float cosTheta, float roughness)
 	return F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(max(1.0 - cosTheta, 0.0), 5.0);
 }
 
+// The grazing reflectance. No real surface reflects under 2 percent head on, so a lower F0 is a request to
+// fade the highlight out altogether (far grass), grazing included [Schueler; Filament, Unreal].
+float LuxF90(vec3 F0)
+{
+	return clamp(50.0 * max(F0.r, max(F0.g, F0.b)), 0.0, 1.0);
+}
+
 vec3 LuxDielectricF0(float specular)
 {
 	return vec3(0.08 * clamp(specular, 0.0, 1.0));
@@ -235,7 +242,7 @@ vec3 LuxEvaluateDirectBRDF(vec3 F0, vec3 albedo, float metalness, float roughnes
 	float NdotH = max(dot(N, H), 0.0);
 	float VdotH = max(dot(V, H), 0.0);
 
-	vec3 F = F0 + (1.0 - F0) * pow(max(1.0 - VdotH, 0.0), 5.0);
+	vec3 F = F0 + (LuxF90(F0) - F0) * pow(max(1.0 - VdotH, 0.0), 5.0);
 	float alpha = LuxRoughnessToAlpha(roughness);
 
 	vec3 diffuse = (1.0 - F) * (1.0 - metalness) * LuxDiffuseFrostbite(albedo, roughness, NdotV, NdotL, VdotH);

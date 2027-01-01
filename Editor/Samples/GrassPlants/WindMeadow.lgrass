@@ -1,0 +1,10 @@
+GrassType:
+  BladeDetail: Grass/Meadow_Detail.png
+  Height: 0.44
+  HeightRandomness: 0.32
+  Width: 0.026
+  RootColor: [0.018, 0.045, 0.008]
+  TipColor: [0.21, 0.33, 0.05]
+  ClumpColor: [0.24, 0.26, 0.06]
+  Mesh: Meshes/Source/Plants/FieldWildflowers.gltf
+  MeshDensity: 0.19

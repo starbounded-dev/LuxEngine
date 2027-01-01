@@ -435,6 +435,7 @@ namespace Lux {
 				if (m_DebugViewsRuntimeSuspended)
 					ImGui::BeginDisabled();
 				debugViewsChanged |= toggle("Show Grid", options.ShowGrid);
+				debugViewsChanged |= toggle("Show Grass Tiles", options.ShowGrassTiles);
 				debugViewsChanged |= toggle("Show Selected Wireframe", options.ShowSelectedInWireframe);
 				debugViewsChanged |= toggle("Show Shadow Cascades", options.ShowShadowCascades);
 				debugViewsChanged |= toggle("Show Cascade Frustums", options.ShowCascadeFrustums);
@@ -656,18 +657,24 @@ namespace Lux {
 										  "Debug-only; use Full or Half + Bilateral for normal rendering.");
 				if (match("Visibility MSAA"))
 				{
-					const char* labels[] = { "Off", "2x", "4x" };
-					int selection = options.MSAASamples == 4 ? 2 : (options.MSAASamples == 2 ? 1 : 0);
-					if (DrawComboProperty("Visibility MSAA", selection, labels, IM_ARRAYSIZE(labels)))
+					// Only the counts this device has.
+					const char* labels[] = { "Off", "2x", "4x", "8x" };
+					int count = 1;
+					while (count < IM_ARRAYSIZE(labels) && RHIDevice::ResolveVisibilitySamples(1u << count) == 1u << count)
+						count++;
+					int selection = 0;
+					while (selection + 1 < count && (1u << (selection + 1)) <= options.MSAASamples)
+						selection++;
+					if (DrawComboProperty("Visibility MSAA", selection, labels, count))
 					{
-						options.MSAASamples = 1u << std::clamp(selection, 0, 2);
+						options.MSAASamples = 1u << std::clamp(selection, 0, count - 1);
 						projectSettingsChanged = true;
 					}
 					if (options.MSAASamples > 1)
 					{
 						const uint32_t actual = m_Context->GetVisibilitySamples();
 						if (actual < options.MSAASamples)
-							ImGuiEx::PanelMessage("Visibility MSAA fallback", actual == 1 ? "Unsupported on this device. Coverage is off." : "This device uses 2x coverage.");
+							ImGuiEx::PanelMessage("Visibility MSAA fallback", actual == 1 ? "Unsupported on this device. Coverage is off." : "This device has fewer samples; it uses the most it has.");
 						else
 							ImGuiEx::PanelMessage("Multisampled depth", "Adds a depth pass to smooth opaque silhouettes. Shading runs once per pixel.");
 					}

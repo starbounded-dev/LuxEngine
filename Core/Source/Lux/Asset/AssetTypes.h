@@ -54,7 +54,10 @@ namespace Lux {
 		// A sculpted heightmap with painted layers (.lterrain).
 		Terrain,
 		// The text of a game in several languages (.lstrings).
-		StringTable
+		StringTable,
+
+		// A kind of blade grass (.lgrass).
+		GrassType
 	};
 
 	namespace Utils {
@@ -63,6 +66,7 @@ namespace Lux {
 		{
 			if (assetType == "None")                return AssetType::None;
 			if (assetType == "StringTable")         return AssetType::StringTable;
+			if (assetType == "GrassType")           return AssetType::GrassType;
 			if (assetType == "Scene")               return AssetType::Scene;
 			if (assetType == "Prefab")              return AssetType::Prefab;
 			if (assetType == "Mesh")                return AssetType::Mesh;
@@ -130,6 +134,7 @@ namespace Lux {
 			case AssetType::SpriteSheet:         return "SpriteSheet";
 			case AssetType::Terrain:             return "Terrain";
 			case AssetType::StringTable:         return "StringTable";
+			case AssetType::GrassType:           return "GrassType";
 			}
 
 			LUX_CORE_ASSERT(false, "Unknown Asset Type");

@@ -1864,7 +1864,7 @@ namespace Lux {
 			NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 			RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 			MeshComponent, MeshTagComponent, PrefabComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, LightningComponent, VolumetricCloudComponent,
+			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, WindComponent, GrassPusherComponent, LightningComponent, VolumetricCloudComponent,
 			AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent,
 			FolderComponent>;
 
@@ -1955,7 +1955,7 @@ namespace Lux {
 		NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 		RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 		MeshComponent, MeshTagComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, LightningComponent, VolumetricCloudComponent,
+		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, WindComponent, GrassPusherComponent, LightningComponent, VolumetricCloudComponent,
 		AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent, FolderComponent>;
 
 	Entity Scene::ClonePrefabEntity(Entity source, UUID uuid)
@@ -2151,7 +2151,7 @@ namespace Lux {
 			NativeScriptComponent, RigidBody2DComponent, BoxCollider2DComponent, CircleCollider2DComponent,
 			RigidBodyComponent, CharacterControllerComponent, CompoundColliderComponent, BoxColliderComponent, SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent, TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 			MeshComponent, MeshTagComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, LightningComponent, VolumetricCloudComponent,
+			DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, WindComponent, GrassPusherComponent, LightningComponent, VolumetricCloudComponent,
 			AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent, FolderComponent>;
 
 		ReconcileComponents(PrefabSyncComponents{}, destination, source);
@@ -3795,6 +3795,7 @@ namespace Lux {
 		skinPalettes.clear();
 
 		// Terrain chunks are static meshes without entities of their own.
+		std::vector<SceneGrassField> grassFields;
 		for (auto e : m_Registry.view<const TransformComponent, const TerrainComponent, const IDComponent>())
 		{
 			const AssetHandle handle = m_Registry.get<TerrainComponent>(e).Terrain;
@@ -3803,14 +3804,59 @@ namespace Lux {
 			Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(handle);
 			if (!terrain)
 				continue;
-			terrain->UpdateRenderData();
-
+			std::optional<SceneGrassField> grassField;
+			std::array<glm::vec3, Terrain::LayerCount> farGrass{};
+			if (!IsInactive(e) && m_Registry.get<TerrainComponent>(e).BladeGrass)
+			{
+				SceneGrassField field{ terrain };
+				for (size_t layer = 0; layer < field.Types.size(); layer++)
+				{
+					const AssetHandle grass = m_Registry.get<TerrainComponent>(e).GrassTypes[layer];
+					if (grass && AssetManager::GetAssetType(grass) == AssetType::GrassType)
+					{
+						if (Ref<GrassType> type = AssetManager::GetAsset<GrassType>(grass))
+						{
+							field.Types[layer] = type->Data;
+							if (type->BladeDetail && AssetManager::GetAssetType(type->BladeDetail) == AssetType::Texture)
+								field.BladeDetails[layer] = AssetManager::GetAsset<Texture2D>(type->BladeDetail);
+							if (type->Mesh && type->Data.Shape.w > 0.0f)
+								field.Meshes[layer] = StaticMesh::GetOrCreateRuntime(type->Mesh);
+							continue;
+						}
+					}
+					field.Types[layer].Surface.w = layer == 0 ? 1.0f : 0.0f;
+				}
+				for (size_t layer = 0; layer < field.Types.size(); layer++)
+				{
+					const GrassTypeData& type = field.Types[layer];
+					if (type.Surface.w > 0.0f)
+						// Darker than the blades' own colour: a field shades itself.
+						farGrass[layer] = 0.58f * glm::mix(glm::vec3(type.RootColor), glm::mix(glm::vec3(type.TipColor), glm::vec3(type.ClumpColor), 0.25f), 0.5f);
+				}
+				grassField = std::move(field);
+			}
+			terrain->SetFarGrass(farGrass);
 			const Entity entity{ e, const_cast<Scene*>(this) };
+			const glm::mat4 terrainTransform = GetWorldSpaceTransformMatrix(entity);
+			terrain->UpdateRenderData(m_ViewPosition, terrainTransform);
+
 			StaticMeshSyncInputs inputs;
 			inputs.ComponentMaterialTable = &terrain->GetMaterialTable();
-			inputs.WorldTransform = GetWorldSpaceTransformMatrix(entity);
+			inputs.WorldTransform = terrainTransform;
 			inputs.Visible = !IsInactive(e);
 			const UUID id = m_Registry.get<IDComponent>(e).ID;
+			if (grassField)
+			{
+				grassField->Transform = inputs.WorldTransform;
+				// Only the first field is drawn, so it alone has tracks.
+				if (grassFields.empty())
+				{
+					StampGrass(*terrain, inputs.WorldTransform);
+					grassField->Tracks = m_GrassTracks;
+					grassField->Time = GetWaterTime();
+				}
+				grassFields.push_back(std::move(*grassField));
+			}
 			const std::vector<AssetHandle>& chunks = terrain->GetChunkMeshes();
 			for (size_t chunk = 0; chunk < chunks.size(); chunk++)
 			{
@@ -3820,6 +3866,7 @@ namespace Lux {
 				renderScene->SyncStaticMesh(chunkID, inputs);
 			}
 		}
+		renderScene->SetGrassFields(std::move(grassFields));
 		SyncProbesAndDecals(*renderScene);
 
 		renderScene->EndSync();
@@ -4038,6 +4085,84 @@ namespace Lux {
 		return water;
 	}
 
+	namespace {
+
+		struct ColliderExtent
+		{
+			glm::vec3 Half;
+			glm::vec3 Offset; // from the entity, before its rotation
+			float Fill;       // the part of the box the shape fills
+		};
+
+		// A body as a box: from its collider, else its scale.
+		ColliderExtent ColliderBox(const entt::registry& registry, entt::entity handle, const glm::vec3& scale)
+		{
+			if (const auto* box = registry.try_get<BoxColliderComponent>(handle))
+				return { box->HalfSize * scale, box->Offset * scale, 1.0f };
+			if (const auto* sphere = registry.try_get<SphereColliderComponent>(handle))
+				return { glm::vec3(sphere->Radius * glm::compMax(scale)), sphere->Offset * scale, 0.52f };
+			if (const auto* capsule = registry.try_get<CapsuleColliderComponent>(handle))
+				return { glm::vec3(capsule->Radius, capsule->HalfHeight + capsule->Radius, capsule->Radius) * scale, capsule->Offset * scale, 0.65f };
+			return { scale * 0.5f, glm::vec3(0.0f), 1.0f };
+		}
+
+	}
+
+	void Scene::StampGrass(const Terrain& terrain, const glm::mat4& transform) const
+	{
+		if (!m_GrassTracks)
+			m_GrassTracks = Ref<GrassTracks>::Create();
+
+		const glm::mat4 toLocal = glm::inverse(transform);
+		const float scale = std::max(glm::length(glm::vec3(transform[0])), 1e-4f);
+		const float time = GetWaterTime();
+		std::unordered_map<UUID, glm::vec2> now;
+		auto push = [&](entt::entity handle, const glm::vec3& centre, float below, float radius, float strength, bool stays)
+		{
+			if (radius <= 0.0f || strength <= 0.0f)
+				return;
+			const glm::vec3 local = glm::vec3(toLocal * glm::vec4(centre, 1.0f));
+			float ground;
+			// Only what stands in the grass: not what flies over it, nor what passes under a bridge of it.
+			if (!terrain.GetHeight(local.x, local.z, ground))
+				return;
+			const float height = (local.y - ground) * scale;
+			if (height - below > 0.8f || height + below < -0.5f)
+				return;
+			const UUID id = m_Registry.get<IDComponent>(handle).ID;
+			const glm::vec2 to(local.x, local.z);
+			const auto last = m_GrassPushers.find(id);
+			// A jump of more than 4 m is a teleport, not a drive across the field.
+			const glm::vec2 from = last != m_GrassPushers.end() && glm::distance(last->second, to) * scale < 4.0f ? last->second : to;
+			m_GrassTracks->Stamp(from, to, radius / scale, strength, stays, time);
+			now[id] = to;
+		};
+		auto box = [&](entt::entity handle, float strength, bool stays, float radius)
+		{
+			const Entity entity{ handle, const_cast<Scene*>(this) };
+			if (IsInactive(handle))
+				return;
+			const glm::mat4 world = const_cast<Scene*>(this)->GetWorldSpaceTransformMatrix(entity);
+			const glm::vec3 size{ glm::length(glm::vec3(world[0])), glm::length(glm::vec3(world[1])), glm::length(glm::vec3(world[2])) };
+			const auto [half, offset, fill] = ColliderBox(m_Registry, handle, size);
+			const glm::vec3 centre = glm::vec3(world[3]) + glm::mat3(world) * offset;
+			// A pusher's own radius also says how far below its centre it reaches.
+			push(handle, centre, radius >= 0.0f ? std::max(radius, half.y) : half.y, radius >= 0.0f ? radius : std::max(half.x, half.z), strength, stays);
+		};
+
+		for (auto handle : m_Registry.view<const GrassPusherComponent, const TransformComponent, const IDComponent>())
+		{
+			const auto& pusher = m_Registry.get<GrassPusherComponent>(handle);
+			box(handle, pusher.Strength, pusher.LeavesTracks, pusher.Radius);
+		}
+		for (auto handle : m_Registry.view<const CharacterControllerComponent, const TransformComponent, const IDComponent>(entt::exclude<GrassPusherComponent>))
+			box(handle, 1.0f, false, -1.0f);
+		for (auto handle : m_Registry.view<const RigidBodyComponent, const TransformComponent, const IDComponent>(entt::exclude<GrassPusherComponent, CharacterControllerComponent>))
+			if (m_Registry.get<RigidBodyComponent>(handle).BodyType != EBodyType::Static)
+				box(handle, 1.0f, false, -1.0f);
+		m_GrassPushers = std::move(now);
+	}
+
 	void Scene::ApplyWaterForces(const WaterBodies& water, float fixedTimestep)
 	{
 		if (std::none_of(water.Physics.begin(), water.Physics.end(), [](const WaterPhysics& body) { return body.Buoyancy; }))
@@ -4054,17 +4179,10 @@ namespace Lux {
 			// The body as a box: from its collider, else its scale.
 			const glm::mat4 world = GetWorldSpaceTransformMatrix(entity);
 			const glm::vec3 scale{ glm::length(glm::vec3(world[0])), glm::length(glm::vec3(world[1])), glm::length(glm::vec3(world[2])) };
-			glm::vec3 half = scale * 0.5f, offset{ 0.0f };
-			float fill = 1.0f;
-			if (const auto* box = m_Registry.try_get<BoxColliderComponent>(handle))
-				half = box->HalfSize * scale, offset = box->Offset;
-			else if (const auto* sphere = m_Registry.try_get<SphereColliderComponent>(handle))
-				half = glm::vec3(sphere->Radius * glm::compMax(scale)), offset = sphere->Offset, fill = 0.52f;
-			else if (const auto* capsule = m_Registry.try_get<CapsuleColliderComponent>(handle))
-				half = glm::vec3(capsule->Radius, capsule->HalfHeight + capsule->Radius, capsule->Radius) * scale, offset = capsule->Offset, fill = 0.65f;
+			const auto [half, offset, fill] = ColliderBox(m_Registry, handle, scale);
 
 			const glm::quat rotation = body->GetRotation();
-			const glm::vec3 centre = body->GetTranslation() + rotation * (offset * scale);
+			const glm::vec3 centre = body->GetTranslation() + rotation * offset;
 			const glm::mat3 axes = glm::mat3_cast(rotation);
 			const float volume = 8.0f * half.x * half.y * half.z * fill;
 			const float mass = body->GetMass();
@@ -4119,6 +4237,34 @@ namespace Lux {
 	{
 		// Waves move in the editor too; while playing they follow the game clock, so pausing freezes them.
 		return m_IsRunning || m_PhysicsScene ? m_WaterClock : Application::Get().GetTime();
+	}
+
+	const WindState& Scene::UpdateWind() const
+	{
+		const WindComponent* settings = nullptr;
+		for (auto entity : m_Registry.view<const WindComponent>())
+		{
+			const auto& wind = m_Registry.get<WindComponent>(entity);
+			if (wind.Enabled && !IsInactive(entity))
+			{
+				settings = &wind;
+				break;
+			}
+		}
+		m_Wind.Speed = settings ? std::max(settings->Speed, 0.0f) : 0.0f;
+		if (settings)
+		{
+			const float direction = glm::radians(settings->Direction);
+			m_Wind.Direction = { std::cos(direction), std::sin(direction) };
+			m_Wind.GustSize = std::max(settings->GustSize, 1.0f);
+			m_Wind.Gustiness = glm::clamp(settings->Gustiness, 0.0f, 1.0f);
+		}
+		// The waves' clock, so pausing Play stills the wind too. A second call at the same moment moves nothing.
+		const float now = GetWaterTime();
+		AdvanceWind(m_Wind, glm::clamp(now - m_WindClock, 0.0f, 0.25f));
+		m_WindClock = now;
+		m_Wind.Time = std::fmod(now, 3600.0f);
+		return m_Wind;
 	}
 
 	static GPUFogVolume MakeFogVolume(const glm::mat4& world, const FogVolumeComponent& volume)
@@ -4181,6 +4327,7 @@ namespace Lux {
 		renderScene.SetFogVolumes(std::move(volumes));
 
 		renderScene.SetWater(GatherWater(), GetWaterTime());
+		renderScene.SetWind(UpdateWind());
 
 		SceneFogTerrain fogTerrain;
 		for (auto entity : m_Registry.view<const TransformComponent, const TerrainComponent>())
@@ -5445,6 +5592,16 @@ namespace Lux {
 		{
 			const AssetHandle handle = m_Registry.get<TerrainComponent>(entity).Terrain;
 			addIfValid(handle);
+			for (const AssetHandle grass : m_Registry.get<TerrainComponent>(entity).GrassTypes)
+			{
+				addIfValid(grass);
+				if (grass && AssetManager::GetAssetType(grass) == AssetType::GrassType)
+					if (Ref<GrassType> type = AssetManager::GetAsset<GrassType>(grass))
+					{
+						addMeshDependencies(type->Mesh);
+						addIfValid(type->BladeDetail);
+					}
+			}
 			if (!handle || AssetManager::GetAssetType(handle) != AssetType::Terrain)
 				continue;
 			if (Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(handle))
@@ -5453,6 +5610,7 @@ namespace Lux {
 				{
 					addIfValid(layer.Albedo);
 					addIfValid(layer.Normal);
+					addIfValid(layer.SurfaceMap);
 				}
 			}
 		}
@@ -5893,6 +6051,16 @@ namespace Lux {
 
 	template<>
 	void Scene::OnComponentAdded<VolumetricCloudComponent>(Entity entity, VolumetricCloudComponent& component)
+	{
+	}
+
+	template<>
+	void Scene::OnComponentAdded<WindComponent>(Entity entity, WindComponent& component)
+	{
+	}
+
+	template<>
+	void Scene::OnComponentAdded<GrassPusherComponent>(Entity entity, GrassPusherComponent& component)
 	{
 	}
 

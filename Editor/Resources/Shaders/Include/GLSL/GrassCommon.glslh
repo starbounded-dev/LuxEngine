@@ -1,0 +1,52 @@
+// Shared by GrassGenerate.glsl (writes the blades) and Grass.glsl (draws them). Matches GrassRenderer.cpp.
+#ifndef LUX_GRASS_COMMON_GLSLH
+#define LUX_GRASS_COMMON_GLSLH
+
+struct GrassBlade
+{
+	vec4 PositionHash;    // xyz world root, w per-blade hash 0..1
+	vec4 FacingWindType;  // xy facing in the world's XZ, z wind strength, w grass type
+	vec4 ClumpHeight;     // xy clump facing, z clump colour, w height
+	vec4 Shape;           // x width, y tilt, z bend, w side curve
+};
+
+// One of a grass type's meshes (GrassProps.glsl places, GrassProp.glsl draws).
+struct GrassProp
+{
+	vec4 PositionScale; // xyz world, w scale
+	vec4 FacingLean;    // xy turn (cos, sin), zw how it is pushed over, world XZ
+};
+
+#define GRASS_PROPS_PER_TYPE 8192u
+#define GRASS_PROP_REACH 64.0
+
+// A painted layer's grass (GrassTypeData in GrassType.h).
+struct GrassType
+{
+	vec4 Size;       // height, height randomness, width, side curve
+	vec4 Lean;       // tilt min and max, bend min and max
+	vec4 Clump;      // size, pull, shared facing, facing outward
+	vec4 Shape;      // clump height randomness, own facing, vertex bias, mesh instances a square metre
+	vec4 RootColor;  // a roughness
+	vec4 TipColor;   // a translucency
+	vec4 ClumpColor; // a vein strength
+	vec4 Surface;    // specular, root occlusion, unused, grows
+};
+
+layout(std140, set = 1, binding = 400) uniform GrassParams
+{
+	mat4 Model;          // terrain local to world
+	vec4 Terrain;        // x size, y sample spacing, z samples per side, w unused
+	vec4 CameraRange;    // xyz camera position, w grass distance
+	vec4 BladeShape;     // x the first level's reach, y the widest level, z tile size, w blades per tile side
+	vec4 Trails;         // xy the first 8 m tile of the track window, z the time, w 1 when there are tracks
+	vec4 View;           // x viewport height in pixels, y 1 to colour the blades by their tile's level, zw camera local XZ
+	GrassType Types[4];
+} u_Grass;
+
+bool GrassSeed(float hash)
+{
+	return fract(hash * 173.3) > 0.965;
+}
+
+#endif

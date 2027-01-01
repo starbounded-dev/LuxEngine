@@ -11,6 +11,7 @@
 #include <glm/glm.hpp>
 
 #include <array>
+#include <filesystem>
 #include <vector>
 
 namespace Lux {
@@ -23,6 +24,7 @@ namespace Lux {
 	{
 		AssetHandle Albedo = 0;
 		AssetHandle Normal = 0;
+		AssetHandle SurfaceMap = 0; // Linear RGB roughness, height, ambient occlusion
 		glm::vec3 Tint{ 1.0f }; // sRGB, multiplies the albedo map
 		float Roughness = 0.9f;
 		float TileSize = 4.0f;  // metres one texture repeat covers
@@ -105,6 +107,7 @@ namespace Lux {
 		void SetDirty(bool dirty) { m_Dirty = dirty; }
 		// Bumped when a height changes (collision and picking caches).
 		uint64_t GetHeightRevision() const { return m_HeightRevision; }
+		uint64_t GetWeightRevision() const { return m_WeightRevision; }
 
 		void Serialize(StreamWriter& stream) const;
 		// False, leaving the terrain unchanged, when the data is not a terrain this build can read.
@@ -115,15 +118,27 @@ namespace Lux {
 
 		// -- Render data (main thread, TerrainRender.cpp) ---------------------------------------
 		// Builds or rebuilds what changed: a static mesh per chunk, the weight texture and the material.
-		void UpdateRenderData();
+		// The blade grass on each layer, seen from too far for blades (linear; 0 for none).
+		void SetFarGrass(const std::array<glm::vec3, LayerCount>& colors);
+		void UpdateRenderData(const glm::vec3& cameraPosition, const glm::mat4& transform);
+		void BakeDisplacement(uint32_t index, const std::filesystem::path& path);
 		void ReleaseRenderData();
 		const std::vector<AssetHandle>& GetChunkMeshes() const { return m_ChunkMeshes; }
 		const Ref<MaterialTable>& GetMaterialTable() const { return m_MaterialTable; }
+		// The paint weights as a texture, one byte per layer.
+		const Ref<Texture2D>& GetWeightTexture() const { return m_WeightTexture; }
 
 	private:
 		size_t Index(int32_t x, int32_t z) const;
 		void MarkRect(const TerrainRect& rect, bool heights, bool weights);
-		void BuildChunk(uint32_t chunkX, uint32_t chunkZ);
+		void BuildChunk(uint32_t chunkX, uint32_t chunkZ, bool refine);
+		float SampleRelief(glm::vec2 uv, glm::vec3 world, glm::vec4 weights) const;
+		static constexpr uint32_t ReliefSide = 32;
+		std::array<std::vector<uint8_t>, LayerCount> m_Relief;
+		std::vector<uint8_t> m_Refined;
+		glm::vec3 m_ReliefCamera{ 0.0f };
+		glm::mat4 m_ReliefTransform{ 1.0f };
+		bool m_ReliefDirty = true;
 
 		uint32_t m_Resolution;
 		float m_Size;
@@ -133,6 +148,7 @@ namespace Lux {
 		std::array<TerrainLayer, LayerCount> m_Layers;
 		bool m_Dirty = false;
 		uint64_t m_HeightRevision = 1;
+		uint64_t m_WeightRevision = 0;
 
 		std::vector<AssetHandle> m_ChunkMeshes;       // static mesh per chunk, memory only
 		std::vector<AssetHandle> m_ChunkMeshSources;
@@ -143,6 +159,7 @@ namespace Lux {
 		bool m_Sculpting = false;
 		bool m_WeightsDirty = true;
 		bool m_LayersDirty = true;
+		std::array<glm::vec3, LayerCount> m_FarGrass{};
 	};
 
 }

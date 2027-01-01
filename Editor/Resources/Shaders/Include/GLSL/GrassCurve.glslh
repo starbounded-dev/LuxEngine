@@ -1,0 +1,48 @@
+// The same centre line for a camera ray and a sunlight ray.
+void GrassCurve(GrassBlade blade, out uint kind, out float t, out float side,
+	out vec3 point, out vec3 derivative, out vec3 across, out float halfWidth)
+{
+	// Pairs of vertices up the blade, then the tip: seven pairs near the camera, three further away.
+	kind = uint(blade.FacingWindType.w) % 4u;
+	uint level = uint(blade.FacingWindType.w) / 4u;
+	int pairs = level > 0u ? 3 : 7;
+	int row = gl_VertexIndex / 2;
+	float along = float(row) / float(pairs);
+	// Near the end of the first level the 15 vertices slide onto the 7 of the next, so nothing pops.
+	if (level == 0u)
+		along = mix(along, round(along * 3.0) / 3.0, smoothstep(0.7, 1.0, distance(blade.PositionHash.xyz, u_Grass.CameraRange.xyz) / u_Grass.BladeShape.x));
+	// The bias moves vertices to where the blade bends most: the tip above 1, the root below.
+	t = pow(along, u_Grass.Types[kind].Shape.z);
+	side = gl_VertexIndex == 2 * pairs ? 0.0 : ((gl_VertexIndex & 1) == 0 ? -1.0 : 1.0);
+
+	float height = blade.ClumpHeight.w;
+	vec3 up = vec3(0.0, 1.0, 0.0);
+	vec3 facing = vec3(blade.FacingWindType.x, 0.0, blade.FacingWindType.y);
+	across = vec3(-facing.z, 0.0, facing.x);
+	float tilt = blade.Shape.y;
+	vec3 tip = (facing * sin(tilt) + up * cos(tilt)) * height;
+	vec3 away = up * sin(tilt) - facing * cos(tilt);
+	vec3 p1 = tip / 3.0 + away * blade.Shape.z * height;
+	vec3 p2 = tip * (2.0 / 3.0) + away * blade.Shape.z * height;
+	p1 += across * blade.Shape.w * height * 0.2;
+	p2 += across * blade.Shape.w * height * 0.3;
+
+	// Each blade bobs in the wind at its own beat, more toward the tip, in waves that travel downwind.
+	float wind = blade.FacingWindType.z;
+	if (wind > 0.0)
+	{
+		float phase = u_RendererData.Wind.w * (1.75 + 0.25 * blade.PositionHash.w) + 6.2831853 * blade.PositionHash.w
+			- dot(blade.PositionHash.xz, u_RendererData.Wind.xy) * 1.3;
+		float amplitude = 0.09 * min(wind / 4.0, 1.0) * height;
+		p2 += away * sin(phase + 1.2) * amplitude * 0.5;
+		tip += away * sin(phase) * amplitude;
+	}
+
+	float s = 1.0 - t;
+	point = 3.0 * s * s * t * p1 + 3.0 * s * t * t * p2 + t * t * t * tip;
+	derivative = 3.0 * s * s * p1 + 6.0 * s * t * (p2 - p1) + 3.0 * t * t * (tip - p2);
+
+	halfWidth = 0.5 * blade.Shape.x * (1.0 - t * t);
+	if (GrassSeed(blade.PositionHash.w))
+		halfWidth *= 0.45 + 2.8 * smoothstep(0.64, 0.85, t);
+}

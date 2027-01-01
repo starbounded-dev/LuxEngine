@@ -64,6 +64,8 @@ namespace Lux
 			// Water, in WaterComponent's order.
 			WaterShape, WaterSize, WaterRiverWidth, WaterFlowSpeed, WaterColour, WaterClarity, WaterWaveHeight, WaterWaveLength, WaterWaveSpeed, WaterWindDirection, WaterRoughness, WaterShoreFoam, WaterCrestFoam, WaterCaustics, WaterBuoyancy, WaterDensity, WaterDrag,
 			SkyAtmosphericSunlight,
+			WindEnabled, WindDirection, WindSpeed, WindGustSize, WindGustiness,
+			GrassPusherRadius, GrassPusherStrength, GrassPusherLeavesTracks,
 			CloudLayerFirst = 1000
 		};
 		constexpr int32_t CloudLayerStride = 32;
@@ -553,6 +555,14 @@ namespace Lux
 				case Property::SkyCloudsWeatherScale: return With<CloudLayerComponent>(entity, [&](auto& c) { return access(c.WeatherScale, 1.0f); });
 				case Property::SkyCloudsSeed: return With<CloudLayerComponent>(entity, [&](auto& c) { return access.Integer(c.Seed, 0, 1000000); });
 				case Property::SkyCloudsShadowDensity: return With<CloudLayerComponent>(entity, [&](auto& c) { return access(c.ShadowDensityScale, 0.0f); });
+				case Property::WindEnabled: return With<WindComponent>(entity, [&](auto& c) { return access(c.Enabled); });
+				case Property::WindDirection: return With<WindComponent>(entity, [&](auto& c) { return access(c.Direction); });
+				case Property::WindSpeed: return With<WindComponent>(entity, [&](auto& c) { return access(c.Speed, 0.0f); });
+				case Property::WindGustSize: return With<WindComponent>(entity, [&](auto& c) { return access(c.GustSize, 1.0f); });
+				case Property::WindGustiness: return With<WindComponent>(entity, [&](auto& c) { return access(c.Gustiness, 0.0f); });
+				case Property::GrassPusherRadius: return With<GrassPusherComponent>(entity, [&](auto& c) { return access(c.Radius, 0.0f); });
+				case Property::GrassPusherStrength: return With<GrassPusherComponent>(entity, [&](auto& c) { return access(c.Strength, 0.0f); });
+				case Property::GrassPusherLeavesTracks: return With<GrassPusherComponent>(entity, [&](auto& c) { return access(c.LeavesTracks); });
 				// JointConnected holds an entity ID, which does not fit a float: see Joint_GetConnected.
 				default:
 					return property >= Property::CloudLayerFirst
@@ -588,6 +598,13 @@ namespace Lux
 				return false;
 			}
 			return Apply(id, property, true, value);
+		}
+
+		void Wind_Sample(glm::vec3* position, glm::vec3* velocity)
+		{
+			Scene* scene = CurrentScene();
+			const glm::vec2 wind = scene ? SampleWind(scene->UpdateWind(), { position->x, position->z }) : glm::vec2(0.0f);
+			*velocity = { wind.x, 0.0f, wind.y };
 		}
 
 		// The water surface above or below a world position.
@@ -778,6 +795,7 @@ namespace Lux
 		LUX_ADD_GAMEPLAY_CALL(Property_Get);
 		LUX_ADD_GAMEPLAY_CALL(Property_Set);
 		LUX_ADD_GAMEPLAY_CALL(Water_GetSurface);
+		LUX_ADD_GAMEPLAY_CALL(Wind_Sample);
 		LUX_ADD_GAMEPLAY_CALL(UIImage_GetTexture);
 		LUX_ADD_GAMEPLAY_CALL(UIImage_SetTexture);
 		LUX_ADD_GAMEPLAY_CALL(Points_Count);

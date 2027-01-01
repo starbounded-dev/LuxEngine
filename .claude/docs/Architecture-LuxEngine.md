@@ -3119,17 +3119,57 @@ distortion or headset window yet.
 ### 2.17 Terrain
 
 `Lux/Terrain/Terrain` is the `.lterrain` asset (`Asset/TerrainSerializer`, the same bytes in packs): 16-bit
-heights, RGBA8 layer weights and four layers. `TerrainComponent` only holds its handle.
+heights, RGBA8 layer weights and four layers. `TerrainComponent` holds its handle, the Blade Grass flag and one
+`.lgrass` handle per layer.
 
 - **Rendering has no terrain pass.** `Terrain::UpdateRenderData` builds one memory-only `StaticMesh` per
   64x64-quad chunk, and `Scene::SyncRenderSceneMirror` syncs them into the `RenderScene` under synthetic IDs
   (`Scene::FindTerrainChunkOwner` maps a GPU pick back). Culling, shadows and mesh LODs come with the mesh
   path; LOD borders are locked, so chunks do not crack.
 - **Layers** are a `MaterialTerrainSurface` on a memory-only material: `GPU_MATERIAL_FLAG_TERRAIN` makes
-  `GBufferStaticFragment.glslh` read them from `GraphParameters`. Forward and ray-traced views do not blend them.
+  `GBufferStaticFragment.glslh` read them from `GraphParameters`. Opaque terrain also uses the four
+  attenuation colour components as bit-cast linear surface map indices (RGB roughness, height, AO).
+  Terrain version 2 adds a surface reference after each normal reference. Version 3 adds four
+  length-prefixed filtered green-channel grids (empty or 32 by 32 bytes) after the layer records.
+  Editor loading and layer assignment bake the grids. Packs reuse them without source images.
+  TerrainRender subdivides nearby cells, fading vertical offsets from 2 to 8 m around the last camera
+  anchor (refreshed on 0.75 m of motion). Refined chunks skip simplification and meshlets until
+  restored. Physics and brush picking retain the sculpted height field. The writer keeps version 1
+  when no layer has a surface map. Forward and ray-traced views do not blend them.
 - **Physics** builds a Jolt `HeightFieldShape` split along the same quad diagonal as the chunks.
 - **Editing** (brush in `EditorLayer`, settings in the Inspector) is Edit-mode only; a stroke is one custom
   undo step holding the changed rect. Dirty terrains are saved with the scene.
+
+### 2.18 Blade grass
+
+`Renderer/GrassRenderer` draws the first terrain that has Blade Grass on. `Scene` resolves each layer's
+`GrassType` asset (`Renderer/GrassType.h`, `Asset/GrassTypeSerializer`) into a `SceneGrassField` on the
+`RenderScene`; `GrassTypeData` is the GPU layout itself. Two graph passes: "Grass Generate" (compute, ahead of the shadow maps, one
+indirect draw per tile, a quadtree from 5 m tiles near to 320 m, split while nearer than twice
+its size, each with the same blade count, out to 500 m) and "Grass" (into the loaded G-buffer images, with depth write, so the pass keeps its
+own framebuffer and must be resized with the G-buffer). Grass writes shared depth after the prepass. Only the far culling pyramid
+precedes it. SurfaceDepthPass builds the near pyramid for GTAO and SSR after grass, before PreIntegration.
+Ray tracing scenes omit grass. Set 1 bindings 408-411 hold the four optional BladeDetail textures,
+passed from GrassType through SceneGrassField with a generated fallback. Grass uses bindings 400-411.
+GrassGenerate rejects distant blades behind a terrain cell. GrassProps uses stable population thinning out to 64 m.
+Two banks of four types carry meshes and cutout cards. GrassPart shares their positions and UVs across passes.
+ShadowMapPass overlays the canopy, nearby blade geometry and swaying plants on the first two
+restored sun cascades every frame with grass. GrassCurve.glslh and GrassSway.glslh share motion between
+colour, visibility and shadow draws. The grass draws never enter the static cache.
+DeferredLighting.glsl adds a screen-space trace on grass and terrain, flagged by bit 16 of `RendererData.RTShadows`.
+Pushing: `Scene::StampGrass` (in the render sync) stamps characters, non-static rigid bodies and
+`GrassPusherComponent` entities into `GrassTracks` (CPU tiles, the source of truth). `GrassRenderer` keeps a
+16x16-tile window of it in a storage buffer (set 1, 405), uploading only new or changed tiles; the shaders compute
+spring-back from each stamp's time.
+A type's mesh (flowers, plumes) is placed by `GrassProps.glsl` (bindings 406, 407) and drawn by `GrassProp.glsl`
+into the G-buffer after the blades, with cached albedo, normal and roughness inputs per submesh, and by `GrassPropShadow.glsl`
+into the sun's cascades (instances within 48 m are kept whatever the view, for this). Tiles up to 20 m wide wholly behind a hill
+are skipped on the CPU (`Renderer/GrassOcclusion.h`). `GrassTracks::Texel` and `GrassTerrain.glslh` must match. See `docs/Editor/Grass.md`.
+
+**Wind** is one field for the engine: `Renderer/Wind.h` (CPU) and `Include/GLSL/Wind.glslh` (GPU) are the same
+noise and must change together. `Scene::UpdateWind` takes the first enabled `WindComponent`, drifts the gusts on
+the water's clock and hands a `WindState` to the `RenderScene`; `SubmitRenderScene` puts it in `RendererData`.
+A mesh that ever sways must move identically in the depth prepass, G-buffer and shadow passes.
 
 ## Part 3: Cross-Cutting Concerns
 
@@ -3331,4 +3371,4 @@ Keep it structural. Function-by-function detail belongs in the header.
 
 ### Visibility MSAA project setting
 
-Project.SceneRenderer.Rendering.MSAASamples stores 1 (off), 2 or 4. Runtime project format 48 appends a uint32 after SkinnedMeshLODs in the renderer block. Earlier versions consume no extra bytes and use 1. RHIDevice resolves supported D32 counts without changing the saved request.
+Project.SceneRenderer.Rendering.MSAASamples stores 1 (off), 2, 4 or 8. Runtime project format 48 appends a uint32 after SkinnedMeshLODs in the renderer block. Earlier versions consume no extra bytes and use 1. RHIDevice resolves supported D32 counts without changing the saved request.

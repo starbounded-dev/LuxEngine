@@ -24,6 +24,8 @@ namespace Lux
 					AssetManager::RegisterDependency(layer.Albedo, handle);
 				if (layer.Normal)
 					AssetManager::RegisterDependency(layer.Normal, handle);
+				if (layer.SurfaceMap)
+					AssetManager::RegisterDependency(layer.SurfaceMap, handle);
 			}
 		}
 
@@ -106,6 +108,10 @@ namespace Lux
 		if (!terrain)
 			return false;
 		terrain->Handle = metadata.Handle;
+		// Re-bake on source reload as well as initial import, including version 2 terrain files.
+		for (uint32_t i = 0; i < Terrain::LayerCount; i++)
+			if (AssetHandle map = terrain->GetLayers()[i].SurfaceMap)
+				terrain->BakeDisplacement(i, Project::GetEditorAssetManager()->GetFileSystemPath(map));
 		RegisterTerrainDependencies(*terrain, metadata.Handle);
 		asset = terrain;
 		return true;

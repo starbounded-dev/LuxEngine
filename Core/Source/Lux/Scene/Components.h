@@ -275,6 +275,9 @@ namespace Lux {
 	struct TerrainComponent
 	{
 		AssetHandle Terrain = 0;
+		bool BladeGrass = false; // blades grow on the painted ground layers
+		// The grass of each layer (.lgrass). The first layer without one grows the built-in meadow, the others nothing.
+		std::array<AssetHandle, 4> GrassTypes{};
 
 		TerrainComponent() = default;
 		TerrainComponent(const TerrainComponent&) = default;
@@ -1176,6 +1179,25 @@ namespace Lux {
 	enum class WaterShape : uint8_t { Rectangle = 0, Ellipse, River };
 
 	// A lake, sea or river at the entity (docs/Editor/Water.md). A river runs through the entity's children, in order.
+	// The scene's wind (Renderer/Wind.h): grass sways in it, and scripts can sample it. The first enabled one counts.
+	struct WindComponent
+	{
+		bool Enabled = true;
+		float Direction = 20.0f;  // degrees from world +x towards +z, where the wind blows to
+		float Speed = 3.0f;       // m/s
+		float GustSize = 12.0f;   // metres between gusts
+		float Gustiness = 0.6f;   // 0 steady .. 1 from calm to twice the speed
+	};
+
+	// Pushes blade grass over (Renderer/GrassTracks.h). Characters and moving rigid bodies push it without one,
+	// and it springs back; this sets the size, and whether the track stays.
+	struct GrassPusherComponent
+	{
+		float Radius = 0.5f;   // world metres
+		float Strength = 1.0f; // 0 leaves the grass alone, 1 lays it flat
+		bool LeavesTracks = false;
+	};
+
 	struct WaterComponent
 	{
 		bool Enabled = true;
@@ -1297,7 +1319,7 @@ namespace Lux {
 		SphereColliderComponent, CapsuleColliderComponent, MeshColliderComponent,
 		TextComponent, UICanvasComponent, UIElementComponent, UIImageComponent, UITextComponent, UIWidgetComponent, ParticleSystemComponent,
 		MeshComponent, MeshTagComponent, PrefabComponent, StaticMeshComponent, SkeletonComponent, SubmeshComponent,
-		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, LightningComponent, VolumetricCloudComponent, CloudLayerComponent,
+		DirectionalLightComponent, PointLightComponent, SpotLightComponent, AreaLightComponent, SkyLightComponent, ReflectionProbeComponent, DecalComponent, FogVolumeComponent, WaterComponent, WindComponent, GrassPusherComponent, LightningComponent, VolumetricCloudComponent, CloudLayerComponent,
 		AudioSourceComponent, AudioListenerComponent, AudioSurfaceComponent, AudioZoneComponent, AudioPortalComponent, MusicDirectorComponent,
 		FolderComponent>;
 

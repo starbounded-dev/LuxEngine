@@ -290,8 +290,19 @@ namespace Lux {
 					data.GraphParameters[4][i] = terrain->Tiling[i];
 					data.GraphParameters[5][i] = resolve(terrain->Albedo[i], TextureColorSpace::SRGB);
 					data.GraphParameters[6][i] = resolve(terrain->Normal[i], TextureColorSpace::Linear);
+					// Terrain is opaque. Reuse its unused volume attenuation field for four RHA map indices.
+					data.AttenuationColor[i] = resolve(terrain->SurfaceMap[i], TextureColorSpace::Linear);
 				}
 				data.GraphParameters[7].x = resolve(terrain->Weights, TextureColorSpace::Linear);
+				// Four far grass colours in the three floats left, 8 bits a channel, gamma 2.
+				uint32_t packed[3] = {};
+				for (int i = 0; i < 12; i++)
+				{
+					const float value = std::sqrt(glm::clamp(terrain->FarGrass[i / 3][i % 3], 0.0f, 1.0f));
+					packed[i / 4] |= static_cast<uint32_t>(value * 255.0f + 0.5f) << (8 * (i % 4));
+				}
+				for (int i = 0; i < 3; i++)
+					data.GraphParameters[7][i + 1] = glm::uintBitsToFloat(packed[i]);
 			}
 
 			// A graph material: its function in the surface shaders, and its parameters' values.

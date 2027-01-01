@@ -19,12 +19,6 @@ layout(local_size_x = 8, local_size_y = 8) in;
 // Projected depth is affine over one triangle. A centred sample pattern has
 // the same mean as a centre sample, including on sloped surfaces. A different
 // sample pattern simply takes the more conservative neighbourhood path.
-bool LuxVisibilityInterior(float centre, vec4 depths)
-{
-	float epsilon = max(centre * 1e-5, 1e-8);
-	return abs(dot(depths, vec4(0.25)) - centre) <= epsilon;
-}
-
 // Use the shallower one-sided derivative on each axis. A silhouette must not
 // inflate the admissible depth range all the way to the next object.
 float LuxVisibilityTolerance(float centre, vec4 neighbours)
@@ -36,18 +30,22 @@ float LuxVisibilityTolerance(float centre, vec4 neighbours)
 
 // Only a shaded pixel on the other surface may replace a centre sample.
 // Limit extrapolation on thin geometry with no nearby representative.
-vec4 LuxVisibilityWeight(float centre, vec4 depths, float neighbour, float tolerance)
+float LuxVisibilityWeight(float centre, float depth, float neighbour, float tolerance)
 {
-	vec4 separation = abs(depths - centre);
-	vec4 radius = max(min(0.5 * separation, 0.02 * depths), vec4(1e-8));
-	vec4 match = max(vec4(1.0) - abs(depths - neighbour) / radius, vec4(0.0));
-	return mix(vec4(0.0), match * match, greaterThan(separation, vec4(tolerance)));
+	float separation = abs(depth - centre);
+	if (separation <= tolerance)
+		return 0.0;
+	float radius = max(min(0.5 * separation, 0.02 * depth), 1e-8);
+	float match = max(1.0 - abs(depth - neighbour) / radius, 0.0);
+	return match * match;
 }
 
 float FetchDepth(ivec2 pixel, ivec2 limit)
 {
 	return texelFetch(u_DepthTexture, clamp(pixel, ivec2(0), limit), 0).r;
 }
+
+#define MAX_SAMPLES 8
 
 void main()
 {
@@ -58,19 +56,16 @@ void main()
 
 	vec4 colour = texelFetch(u_InputTex, pixel, 0);
 	float centre = texelFetch(u_DepthTexture, pixel, 0).r;
-	vec4 depths;
-	depths.x = texelFetch(u_VisibilityDepth, pixel, 0).r;
-	depths.y = texelFetch(u_VisibilityDepth, pixel, 1).r;
-	// Duplicate each observation for 2x so both paths use the same weights.
-	if (textureSamples(u_VisibilityDepth) == 4)
+	int count = min(textureSamples(u_VisibilityDepth), MAX_SAMPLES);
+	float depths[MAX_SAMPLES];
+	float mean = 0.0;
+	for (int s = 0; s < count; ++s)
 	{
-		depths.z = texelFetch(u_VisibilityDepth, pixel, 2).r;
-		depths.w = texelFetch(u_VisibilityDepth, pixel, 3).r;
+		depths[s] = texelFetch(u_VisibilityDepth, pixel, s).r;
+		mean += depths[s];
 	}
-	else
-		depths.zw = depths.xy;
 
-	if (LuxVisibilityInterior(centre, depths))
+	if (abs(mean / float(count) - centre) <= max(centre * 1e-5, 1e-8))
 	{
 		imageStore(o_Output, pixel, colour);
 		return;
@@ -80,8 +75,13 @@ void main()
 	vec4 adjacent = vec4(FetchDepth(pixel + ivec2(-1, 0), limit), FetchDepth(pixel + ivec2(1, 0), limit),
 		FetchDepth(pixel + ivec2(0, -1), limit), FetchDepth(pixel + ivec2(0, 1), limit));
 	float tolerance = LuxVisibilityTolerance(centre, adjacent);
-	vec4 weights = vec4(0.0);
-	mat4x3 samples = mat4x3(0.0);
+	float weights[MAX_SAMPLES];
+	vec3 sums[MAX_SAMPLES];
+	for (int s = 0; s < count; ++s)
+	{
+		weights[s] = 0.0;
+		sums[s] = vec3(0.0);
+	}
 	vec3 gamma = vec3(u_Uniforms.Gamma);
 	const ivec2 offsets[8] = ivec2[](ivec2(-1,0), ivec2(1,0), ivec2(0,-1), ivec2(0,1),
 		ivec2(-1,-1), ivec2(1,-1), ivec2(-1,1), ivec2(1,1));
@@ -91,19 +91,27 @@ void main()
 		if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size)))
 			continue;
 		float neighbour = i < 4 ? adjacent[i] : texelFetch(u_DepthTexture, q, 0).r;
-		vec4 weight = LuxVisibilityWeight(centre, depths, neighbour, tolerance) * (i < 4 ? 1.0 : 0.5);
-		if (any(greaterThan(weight, vec4(0.0))))
+		vec3 linear = vec3(0.0);
+		bool decoded = false;
+		for (int s = 0; s < count; ++s)
 		{
+			float weight = LuxVisibilityWeight(centre, depths[s], neighbour, tolerance) * (i < 4 ? 1.0 : 0.5);
+			if (weight <= 0.0)
+				continue;
 			// Composite has already encoded display gamma. Average in linear light.
-			vec3 linear = pow(texelFetch(u_InputTex, q, 0).rgb, gamma);
-			samples += outerProduct(linear, weight);
-			weights += weight;
+			if (!decoded)
+			{
+				linear = pow(texelFetch(u_InputTex, q, 0).rgb, gamma);
+				decoded = true;
+			}
+			sums[s] += linear * weight;
+			weights[s] += weight;
 		}
 	}
 
 	vec3 base = pow(colour.rgb, gamma);
 	vec3 resolved = vec3(0.0);
-	for (int i = 0; i < 4; ++i)
-		resolved += weights[i] > 1e-5 ? samples[i] / weights[i] : base;
-	imageStore(o_Output, pixel, vec4(pow(0.25 * resolved, 1.0 / gamma), colour.a));
+	for (int s = 0; s < count; ++s)
+		resolved += weights[s] > 1e-5 ? sums[s] / weights[s] : base;
+	imageStore(o_Output, pixel, vec4(pow(resolved / float(count), 1.0 / gamma), colour.a));
 }

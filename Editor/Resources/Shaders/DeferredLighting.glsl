@@ -112,6 +112,41 @@ vec3 CalculateDirectionalShadow(vec3 worldPosition, vec3 viewPosition, vec3 rece
 	return vec3(1.0 - clamp(u_Scene.DirectionalLights.ShadowAmount - shadowScale, 0.0, 1.0));
 }
 
+// Grass is too fine and too many for the shadow map: blades and the ground under them also march a short way
+// toward the sun through the depth buffer (screen-space shadows, as in Ghost of Tsushima).
+float GrassContactShadow(vec3 viewPosition)
+{
+	const int steps = 12;
+	const float reach = 0.5;     // metres
+	const float thickness = 0.2; // how deep behind a surface still counts as inside it
+	float fade = 1.0 - smoothstep(18.0, 25.0, length(viewPosition));
+	if (fade <= 0.0)
+		return 1.0;
+
+	vec3 toSun = normalize(mat3(u_Camera.ViewMatrix) * u_Scene.DirectionalLights.Direction);
+	// Texture coordinates for a normalized device position, whichever way up the targets are.
+	vec2 perClip = vec2(dFdx(v_TexCoord.x) / dFdx(v_ClipPosition.x), dFdy(v_TexCoord.y) / dFdy(v_ClipPosition.y));
+	for (int i = 1; i <= steps; i++)
+	{
+		float along = float(i) / float(steps);
+		vec3 point = viewPosition + toSun * reach * along;
+		vec4 clip = u_Camera.ProjectionMatrix * vec4(point, 1.0);
+		if (clip.w <= 0.0)
+			break;
+		vec2 ndc = clip.xy / clip.w;
+		if (any(greaterThan(abs(ndc), vec2(1.0))))
+			break;
+		float depth = textureLod(sampler2D(u_DepthTexture, r_PointSampler), v_TexCoord + (ndc - v_ClipPosition) * perClip, 0.0).r;
+		if (depth <= 0.000001)
+			continue;
+		vec4 world = u_Camera.InverseViewProjectionMatrix * vec4(ndc, depth, 1.0);
+		float behind = abs(point.z) - abs((u_Camera.ViewMatrix * vec4(world.xyz / world.w, 1.0)).z);
+		if (behind > 0.012 && behind < thickness)
+			return 1.0 - fade * (1.0 - 0.6 * along) * 0.85;
+	}
+	return 1.0;
+}
+
 // The directional light through a translucent surface. Its shadow is offset toward the light's side,
 // the back face: the shading-normal offset points away from the light, so the surface would shadow
 // itself.
@@ -200,7 +235,8 @@ void main()
 	const float diffuseTransmission = clamp(gbuffer.DiffuseTransmission, 0.0, 1.0);
 	if (diffuseTransmission > 0.0)
 	{
-		const vec3 transmissionColor = r_GPUMaterials.Materials[gbuffer.MaterialID].Transmission.rgb;
+		// Grass and particles have no material row: light through them takes their own colour.
+		const vec3 transmissionColor = noMaterial ? m_Params.Albedo : r_GPUMaterials.Materials[gbuffer.MaterialID].Transmission.rgb;
 		g_DiffuseTransmission = transmissionColor * diffuseTransmission * (1.0 - m_Params.Metalness);
 		m_Params.Albedo *= 1.0 - diffuseTransmission;
 	}
@@ -212,6 +248,9 @@ void main()
 		directLighting *= CloudShadow() * CalculateDirectionalShadow(worldPosition, viewPosition, receiverNormal, true);
 	if (diffuseTransmission > 0.0)
 		directLighting += CalculateDirLightTransmission(worldPosition, viewPosition, receiverNormal);
+	if ((u_RendererData.RTShadows & 16u) != 0u && (noMaterial || HasGPUMaterialFlag(r_GPUMaterials.Materials[gbuffer.MaterialID].Metadata.x, GPU_MATERIAL_FLAG_TERRAIN))
+		&& any(greaterThan(directLighting, vec3(0.0))))
+		directLighting *= GrassContactShadow(viewPosition);
 	directLighting += CalculatePointLightsShadowed(F0, worldPosition, u_SpotShadowTexture);
 	directLighting += CalculateSpotLightsShadowed(F0, worldPosition, u_SpotShadowTexture);
 

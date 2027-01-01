@@ -1,0 +1,41 @@
+// Colour, visibility and shadow vertices must bend identically.
+vec3 GrassSway(GrassProp prop, vec3 point)
+{
+	float wind = LuxWindSpeed(prop.PositionScale.xz);
+	float down = clamp(length(prop.FacingLean.zw), 0.0, 1.0);
+	float sway = wind * (0.025 + 0.008 * sin(u_Grass.Trails.z * 3.0 + prop.FacingLean.x * 40.0));
+	vec2 lean = u_RendererData.Wind.xy * sway * (1.0 - down) + prop.FacingLean.zw * 1.4;
+	float up = max(point.y, 0.0);
+	// Lean grows with height, and what leans does not stretch.
+	point.xz += lean * up;
+	point.y = point.y > 0.0 ? point.y / sqrt(1.0 + dot(lean, lean)) : point.y;
+
+	return point;
+}
+
+// One vertical cutout per distant submesh. Face the same camera in the sun
+// pass so the shadow follows the visible silhouette, including its wind bend.
+vec3 GrassPart(GrassProp prop, mat4 local, vec3 position, vec2 texCoord, out vec2 uv, out vec3 facing)
+{
+	mat2 yaw = mat2(prop.FacingLean.x, prop.FacingLean.y, -prop.FacingLean.y, prop.FacingLean.x);
+	vec3 point;
+	if (local[3].w == 0.0)
+	{
+		vec2 corner = vec2(gl_VertexIndex & 1, gl_VertexIndex >> 1);
+		uv = vec2(corner.x, 1.0 - corner.y);
+		vec2 direction = u_Grass.CameraRange.xz - prop.PositionScale.xz;
+		direction = dot(direction, direction) > 1e-6 ? normalize(direction) : vec2(0.0, 1.0);
+		facing = vec3(direction.x, 0.0, direction.y);
+		point = local[0].xyz;
+		point.xz = yaw * point.xz + vec2(direction.y, -direction.x) * (2.0 * corner.x - 1.0) * local[0].w;
+		point.y += (2.0 * corner.y - 1.0) * local[1].x;
+	}
+	else
+	{
+		uv = vec2(texCoord.x, 1.0 - texCoord.y);
+		point = (local * vec4(position, 1.0)).xyz;
+		point.xz = yaw * point.xz;
+		facing = vec3(0.0);
+	}
+	return GrassSway(prop, point * prop.PositionScale.w);
+}

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "Lux/Renderer/GrassRenderer.h"
 #include "Lux/Renderer/SceneProbes.h"
 #include "Lux/Renderer/Clouds/CloudRenderer.h"
 #include "Lux/Core/Base.h"
@@ -322,6 +323,7 @@ namespace Lux {
 		};
 
 		bool  ShowGrid = true;
+		bool  ShowGrassTiles = false; // debug view: blade grass coloured by its tile's level of detail
 		bool  ShowSelectedInWireframe = false;
 		bool  ShowPhysicsColliders = false;
 		enum class PhysicsColliderView
@@ -432,6 +434,7 @@ namespace Lux {
 		float OcclusionBoundsScale = 1.15f;
 		bool  EnableGPUDrivenRendering = true;
 		bool  EnableMeshLODs = true;
+		float WindTime = -1.0f; // golden captures: freeze the wind at this second; below 0 the scene's clock
 		float MeshLODDistanceScale = 1.0f;
 		bool SkinnedMeshLODs = false; // LODs for rigged meshes too; applies to meshes loaded after
 		bool CompactMeshIndices = false; // 16-bit index buffers where a mesh fits; applies to meshes loaded after
@@ -455,7 +458,7 @@ namespace Lux {
 		bool  EnableSMAA = false;
 		float SMAAThreshold = 0.1f;                        // edge sensitivity; lower catches more
 		float SMAALocalContrastAdaptationFactor = 2.0f;    // suppresses doubled edges on silhouettes
-		// Visibility MSAA (1, 2 or 4). Extra hardware depth samples guide a spatial resolve.
+		// Visibility MSAA (1, 2, 4 or 8). Extra hardware depth samples guide a spatial resolve.
 		// Deliberately outside the automatic quality tiers so manual coverage stays put.
 		uint32_t MSAASamples = 1;
 		// Schedule independent compute passes (cluster light-cull, GTAO, SSR,
@@ -1586,6 +1589,8 @@ namespace Lux {
 		void DrawDepth(const Ref<RenderPass>& pass, const DepthVariants& variants);
 		void DrawDepthMeshlets(const DepthVariants& variants);
 		void HZBCompute();
+		void SurfaceDepthPass();
+		void BuildDepthPyramid(bool farPyramid);
 		void PreIntegration();
 		void MeshCullingPass();
 		void SkinningPass();
@@ -1654,6 +1659,12 @@ namespace Lux {
 		void SkyboxPass();
 		void SelectedGeometryPass();
 		void GBufferPass();
+		bool HasGrass() const;
+		void DrawGrassShadows(uint32_t cascades);
+		bool GrassCastsShadows() const;
+		uint64_t m_GrassShadowKey = 0; // of the grass in the shadow map
+		void GrassGeneratePass();
+		void GrassPass();
 		void DeferredLightingPass();
 		void JoinAsyncClusters();
 		bool m_AsyncClustersPending = false;
@@ -1952,8 +1963,10 @@ namespace Lux {
 			glm::vec4 ShadowCascadeDepthRange{ 100.0f };
 			// xy = filter tap i, zw = blocker-search tap i; each a Vogel disk over its own count.
 			glm::vec4 ShadowKernel[ShadowKernelSize] = {};
+			glm::vec4 Wind{ 1.0f, 0.0f, 0.0f, 0.0f };
+			glm::vec4 WindGusts{ 0.0f };
 		} m_RendererDataUB;
-		static_assert(sizeof(UBRendererData) == 688, "UBRendererData must match the GLSL std140 RendererData block.");
+		static_assert(sizeof(UBRendererData) == 720, "UBRendererData must match the GLSL std140 RendererData block.");
 
 		struct UBScreenData
 		{
@@ -2374,6 +2387,7 @@ namespace Lux {
 		static constexpr uint32_t k_RTContactShadow = 2u;
 		static constexpr uint32_t k_RTAmbientOcclusion = 4u;
 		static constexpr uint32_t k_RTGIReplacesAmbient = 8u;
+		static constexpr uint32_t k_GrassContactShadows = 16u; // in RendererData.RTShadows; DeferredLighting.glsl
 		Ref<ComputePass> m_RTShadowPass;
 		Ref<Image2D> m_RTShadowMask;
 		Ref<StorageImageClear> m_RTShadowMaskClear;
@@ -2559,6 +2573,7 @@ namespace Lux {
 
 		// ── Geometry pass ─────────────────────────────────────────────────────
 		Ref<Framebuffer> m_GeometryPassFramebuffer;     // GBuffer attachments
+		Ref<GrassRenderer> m_Grass;
 		Ref<Framebuffer> m_SceneColorFramebuffer;       // HDR scene color shared by deferred/forward lighting
 		Ref<Pipeline>    m_GeometryPipeline;            // opaque GBuffer
 		Ref<Pipeline>    m_GeometryTwoSidedPipeline;    // opaque GBuffer without culling (MeshKey::TwoSided)

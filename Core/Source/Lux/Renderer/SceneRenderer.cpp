@@ -2156,6 +2156,20 @@ namespace Lux {
 				m_ParticleMeshMaterial = Material::Create(meshParticleSpec.Shader, "ParticleMeshes");
 			}
 
+			// Blade grass: the same loaded images and depth write as the mesh particles.
+			{
+				FramebufferSpecification grassSpec = gbufferSpec;
+				for (uint32_t i = 0; i < 4; i++)
+					grassSpec.ExistingImages[i] = m_GeometryPassFramebuffer->GetImage(i);
+				grassSpec.ClearColorOnLoad = false;
+				for (auto& attachment : grassSpec.Attachments.Attachments)
+					attachment.LoadOp = AttachmentLoadOp::Load;
+				grassSpec.DebugName = "Grass";
+				m_Grass = Ref<GrassRenderer>::Create(Framebuffer::Create(grassSpec), m_UBSCamera, m_UBSRendererData);
+				m_Grass->CreateShadowPasses({ m_ShadowMapPasses[0]->GetPipeline()->GetSpecification(), m_ShadowMapPasses[1]->GetPipeline()->GetSpecification() },
+					m_UBSShadow);
+			}
+
 			PipelineSpecification pipelineSpec;
 			pipelineSpec.DebugName = "GBuffer-Static";
 			const auto shaders = Renderer::GetShaderLibrary();
@@ -4950,6 +4964,11 @@ namespace Lux {
 				{ { skinnedVertices, AccessKind::StorageWrite } });
 		}
 
+		const bool grassActive = m_Grass && (!executable || HasGrass());
+		if (grassActive)
+			addPass("Grass Generate", {}, {}, static_cast<RenderGraph::PassFlags>(static_cast<uint32_t>(RenderGraph::PassFlags::Compute)
+				| static_cast<uint32_t>(RenderGraph::PassFlags::UntrackedResources) | static_cast<uint32_t>(RenderGraph::PassFlags::NeverCull)), makeExecute(&SceneRenderer::GrassGeneratePass));
+
 		if (m_UseGPUCullGroups)
 		{
 			// The shadow cull writes the shadow passes' instances and indirect args.
@@ -4996,22 +5015,12 @@ namespace Lux {
 				addPass("Visibility Depth", {}, { visibilityDepth }, RenderGraph::PassFlags::Graphics, makeExecute(&SceneRenderer::VisibilityDepthPass));
 		}
 
-		std::vector<RenderGraph::ResourceHandle> hzbOutputs;
-		hzbOutputs.push_back(m_HierarchicalDepthTexture.Texture ? addTexture("HZB", m_HierarchicalDepthTexture.Texture->GetImage()) : RenderGraph::InvalidResource);
-		hzbOutputs.push_back(m_HierarchicalFarDepthTexture.Texture ? addTexture("HZBFar", m_HierarchicalFarDepthTexture.Texture->GetImage()) : RenderGraph::InvalidResource);
-		addPass("HZB", preDepthOutputs, hzbOutputs, RenderGraph::PassFlags::Compute, makeExecute(&SceneRenderer::HZBCompute));
-		addPass("Mesh Culling", hzbOutputs, {}, RenderGraph::PassFlags::Compute, makeExecute(&SceneRenderer::MeshCullingPass),
+		// Mesh culling needs conservative far depth before the G-buffer.
+		std::vector<RenderGraph::ResourceHandle> farDepth;
+		farDepth.push_back(m_HierarchicalFarDepthTexture.Texture ? addTexture("HZBFar", m_HierarchicalFarDepthTexture.Texture->GetImage()) : RenderGraph::InvalidResource);
+		addPass("HZB Far", preDepthOutputs, farDepth, RenderGraph::PassFlags::Compute, makeExecute(&SceneRenderer::HZBCompute));
+		addPass("Mesh Culling", farDepth, {}, RenderGraph::PassFlags::Compute, makeExecute(&SceneRenderer::MeshCullingPass),
 			{ { objectIndexes, AccessKind::StorageRead }, { visibleObjectIndexes, AccessKind::StorageWrite }, { indirectDrawCommands, AccessKind::StorageReadWrite } });
-
-		// PreIntegration's visibility pyramid is consumed only by SSR — skip the
-		// whole pass (and its per-mip dispatches) when SSR is off or the path tracer replaces it. The vector stays
-		// in scope because the SSR node below appends it as a read dependency.
-		std::vector<RenderGraph::ResourceHandle> preIntegrationOutputs;
-		if (SSRActive() && !PathTracerCoversRaster())
-		{
-			preIntegrationOutputs.push_back(m_PreIntegrationVisibilityTexture.Texture ? addTexture("PreIntegration Visibility", m_PreIntegrationVisibilityTexture.Texture->GetImage()) : RenderGraph::InvalidResource);
-			addPass("PreIntegration", hzbOutputs, preIntegrationOutputs, RenderGraph::PassFlags::Compute, makeExecute(&SceneRenderer::PreIntegration));
-		}
 
 		// Cluster build + light culling are depth-independent (they only need the
 		// camera + light UBOs), so with EnableAsyncCompute they run on the compute
@@ -5098,6 +5107,31 @@ namespace Lux {
 				appendResources(meshReads, preDepthOutputs);
 				addPass("Particle Meshes", meshReads, meshWrites, RenderGraph::PassFlags::Graphics, makeExecute(&SceneRenderer::ParticleMeshPass));
 			}
+		}
+
+		if (grassActive)
+		{
+			std::vector<RenderGraph::ResourceHandle> grassWrites = gbufferOutputs;
+			appendResources(grassWrites, sceneColorOutputs);
+			std::vector<RenderGraph::ResourceHandle> grassReads = grassWrites;
+			appendResources(grassReads, preDepthOutputs);
+			addPass("Grass", grassReads, grassWrites, RenderGraph::PassFlags::Graphics, makeExecute(&SceneRenderer::GrassPass));
+		}
+
+		// The near pyramid samples the shared depth attachment after foliage has written it.
+		std::vector<RenderGraph::ResourceHandle> hzbOutputs;
+		hzbOutputs.push_back(m_HierarchicalDepthTexture.Texture ? addTexture("HZB", m_HierarchicalDepthTexture.Texture->GetImage()) : RenderGraph::InvalidResource);
+		if ((m_Options.EnableGTAO || SSRActive()) && !PathTracerCoversRaster())
+			addPass("HZB", preDepthOutputs, hzbOutputs, RenderGraph::PassFlags::Compute, makeExecute(&SceneRenderer::SurfaceDepthPass));
+
+		// PreIntegration's visibility pyramid is consumed only by SSR — skip the
+		// whole pass (and its per-mip dispatches) when SSR is off or the path tracer replaces it. The vector stays
+		// in scope because the SSR node below appends it as a read dependency.
+		std::vector<RenderGraph::ResourceHandle> preIntegrationOutputs;
+		if (SSRActive() && !PathTracerCoversRaster())
+		{
+			preIntegrationOutputs.push_back(m_PreIntegrationVisibilityTexture.Texture ? addTexture("PreIntegration Visibility", m_PreIntegrationVisibilityTexture.Texture->GetImage()) : RenderGraph::InvalidResource);
+			addPass("PreIntegration", hzbOutputs, preIntegrationOutputs, RenderGraph::PassFlags::Compute, makeExecute(&SceneRenderer::PreIntegration));
 		}
 
 		// GTAO runs on GBuffer depth/normals, before deferred lighting: the AO composite resolves it to a
@@ -6166,6 +6200,8 @@ namespace Lux {
 			m_CompositingFramebuffer->Resize(m_ViewportWidth, m_ViewportHeight);
 			if (m_ParticleMeshPass)
 				m_ParticleMeshPass->GetTargetFramebuffer()->Resize(m_ViewportWidth, m_ViewportHeight);
+			if (m_Grass)
+				m_Grass->Resize(m_ViewportWidth, m_ViewportHeight);
 			if (m_OverlayParticlePass)
 				m_OverlayParticlePass->GetTargetFramebuffer()->Resize(m_ViewportWidth, m_ViewportHeight);
 			m_CompositePass->GetTargetFramebuffer()->Resize(m_ViewportWidth, m_ViewportHeight);
@@ -7137,6 +7173,25 @@ namespace Lux {
 		m_SubmittedRenderScene = renderScene;
 		if (!renderScene)
 			return;
+
+		// The wind is the scene's, known only now: upload the renderer data again with it.
+		{
+			WindState wind = renderScene->GetWind();
+			if (m_Options.WindTime >= 0.0f)
+			{
+				wind.Time = m_Options.WindTime;
+				wind.Offset = glm::vec2(0.0f);
+				AdvanceWind(wind, wind.Time);
+			}
+			if (!renderScene->GetGrassFields().empty())
+				m_RendererDataUB.RTShadows |= k_GrassContactShadows;
+			m_RendererDataUB.Wind = { wind.Direction, wind.Speed, wind.Time };
+			m_RendererDataUB.WindGusts = { wind.Offset, 1.0f / wind.GustSize, wind.Gustiness };
+			Renderer::Submit([instance = Ref<SceneRenderer>(this), data = m_RendererDataUB]() mutable
+				{
+					instance->m_UBSRendererData->RT_Get()->RT_SetData(instance->m_UploadCommandBuffer, &data, sizeof(UBRendererData));
+				});
+		}
 
 		m_FrameHasRefraction = renderScene->GetMaterialScene().HasRefractiveMaterials();
 
@@ -9762,6 +9817,7 @@ namespace Lux {
 				Renderer::EndRenderPass(m_CommandBuffer);
 			}
 			m_DirectionalShadowMapCacheValid = true;
+			m_GrassShadowKey = 0;
 			m_StaticShadowValidCascades = ~0u;
 			m_StaticShadowCacheStaleCascades = 0;
 			m_ShadowMapStaticOnlyCascades = ~0u;
@@ -9772,6 +9828,12 @@ namespace Lux {
 		// Mesh particles are drawn over the cascades later (ParticleShadowPass): each frame needs the map without them.
 		const bool particleCasters = ParticlesCastShadows();
 		if (particleCasters || std::exchange(m_ParticleShadowsDrawn, false))
+			m_DirectionalShadowMapNeedsRender = true;
+
+		// Moving foliage overlays the restored static depths, including on a stationary camera.
+		const uint64_t grassKey = GrassCastsShadows() ? m_Grass->ShadowKey() : 0;
+		const uint64_t previousGrassKey = std::exchange(m_GrassShadowKey, grassKey);
+		if (grassKey || previousGrassKey)
 			m_DirectionalShadowMapNeedsRender = true;
 
 		if (m_DirectionalShadowMapCacheValid && !m_DirectionalShadowMapNeedsRender)
@@ -9894,7 +9956,7 @@ namespace Lux {
 		// Only the cascades that were refitted, or lost their casters, are rendered again.
 		const uint32_t activeCascades = GetActiveShadowCascadeMask();
 		const uint32_t invalidCascades = activeCascades & ~m_StaticShadowValidCascades;
-		const bool hasDynamicCasters = hasShadowCasters(false) || particleCasters;
+		const bool hasDynamicCasters = hasShadowCasters(false) || particleCasters || grassKey;
 		auto renderClearedCascades = [&](const std::array<Ref<RenderPass>, ShadowCascadeCount>& passes, uint32_t cascades)
 		{
 			for (uint32_t cascade = 0; cascade < activeShadowCascadeCount; cascade++)
@@ -9914,6 +9976,7 @@ namespace Lux {
 			BeginProfiledGPU("ShadowDrawCombined");
 			renderClearedCascades(m_ShadowMapPasses, activeCascades);
 			EndProfiledGPU();
+			DrawGrassShadows(activeCascades);
 			InvalidateStaticShadowCascades(activeCascades);
 			EndProfiledGPU();
 			m_DirectionalShadowMapCacheValid = true;
@@ -9947,6 +10010,11 @@ namespace Lux {
 
 		if (hasDynamicCasters)
 		{
+			if (grassKey)
+			{
+				DrawGrassShadows(activeCascades);
+				m_ShadowMapStaticOnlyCascades &= ~(activeCascades & ((1u << GrassRenderer::ShadowCascades) - 1u));
+			}
 			BeginProfiledGPU("ShadowDrawMoving");
 			for (uint32_t cascade = 0; cascade < activeShadowCascadeCount; cascade++)
 			{
@@ -10145,6 +10213,8 @@ namespace Lux {
 		BeginProfiledGPU("VisibilityDepth");
 		// Reuse the first pass's merged arguments before late culling overwrites them.
 		DrawDepth(m_VisibilityDepthPass, m_VisibilityVariants);
+		if (HasGrass())
+			m_Grass->DrawVisibility(m_CommandBuffer, m_VisibilityDepthPass->GetTargetFramebuffer());
 		EndProfiledGPU();
 	}
 
@@ -10302,6 +10372,16 @@ namespace Lux {
 
 	void SceneRenderer::HZBCompute()
 	{
+		BuildDepthPyramid(true);
+	}
+
+	void SceneRenderer::SurfaceDepthPass()
+	{
+		BuildDepthPyramid(false);
+	}
+
+	void SceneRenderer::BuildDepthPyramid(bool farPyramid)
+	{
 		ScopedCPUProfile cpuProfile(*this, "HZB");
 		if (!m_HierarchicalDepthPass || !m_HierarchicalDepthTexture.Texture || !m_PreDepthPass || m_HZBMaterials.empty())
 			return;
@@ -10321,7 +10401,7 @@ namespace Lux {
 			int UseMin = 0;
 		};
 
-		BeginProfiledGPU("HZB");
+		BeginProfiledGPU(farPyramid ? "HZB Far" : "HZB");
 		Renderer::BeginComputePass(m_CommandBuffer, m_HierarchicalDepthPass);
 
 		auto reduceHZB = [&](const std::vector<Ref<Material>>& materials, bool useMin, uint32_t startDestMip, uint32_t parentMip, const glm::vec2& dispatchThreadIdToBufferUV, const glm::vec2& inputViewportMaxBound, bool isFirstPass)
@@ -10355,11 +10435,6 @@ namespace Lux {
 		};
 
 		const glm::uvec2 depthSize = m_PreDepthPass->GetDepthOutput()->GetSize();
-		for (const bool farPyramid : { false, true })
-		{
-		// Only GTAO and SSR read the near pyramid, and both skip a frame the path tracer replaces. Culling needs the far one.
-		if (!farPyramid && PathTracerCoversRaster())
-			continue;
 		const std::vector<Ref<Material>>& materials = farPyramid ? m_HZBFarMaterials : m_HZBMaterials;
 		if (depthSize.x > 0 && depthSize.y > 0)
 		{
@@ -10386,11 +10461,11 @@ namespace Lux {
 				glm::vec2(1.0f),
 				false);
 		}
-		}
 
 		Renderer::EndComputePass(m_CommandBuffer, m_HierarchicalDepthPass);
 		Renderer::EndGPUPerfMarker(m_CommandBuffer);
-		m_HZBPrimed = true;
+		if (farPyramid)
+			m_HZBPrimed = true;
 	}
 
 	void SceneRenderer::PreIntegration()
@@ -11635,6 +11710,53 @@ namespace Lux {
 		m_SpotShadowMapHoldsStaticOnly = false;
 		EndProfiledGPU();
 		m_ParticleSpotShadowsDrawn = true;
+	}
+
+	bool SceneRenderer::GrassCastsShadows() const
+	{
+		// Ray-traced sun shadows do not read the shadow map; grass then has its screen-space shadows alone.
+		const auto& dirLight = m_SceneData.SceneLightEnvironment.DirectionalLights[0];
+		return m_Grass && HasGrass() && dirLight.Intensity > 0.0f && dirLight.CastShadows && !(m_RendererDataUB.RTShadows & 1u);
+	}
+
+	void SceneRenderer::DrawGrassShadows(uint32_t cascades)
+	{
+		cascades &= (1u << std::min(GrassRenderer::ShadowCascades, SanitizeActiveShadowCascadeCount(m_Options.ActiveShadowCascadeCount))) - 1u;
+		if (!m_GrassShadowKey || !cascades)
+			return;
+		BeginProfiledGPU("GrassShadows");
+		for (uint32_t cascade = 0; cascade < GrassRenderer::ShadowCascades; cascade++)
+		{
+			if (cascades & (1u << cascade))
+				m_Grass->DrawShadows(m_CommandBuffer, cascade);
+		}
+		EndProfiledGPU();
+	}
+
+	bool SceneRenderer::HasGrass() const
+	{
+		return m_SubmittedRenderScene && !m_SubmittedRenderScene->GetGrassFields().empty();
+	}
+
+	void SceneRenderer::GrassGeneratePass()
+	{
+		ScopedCPUProfile cpuProfile(*this, "GrassGeneratePass");
+		if (!HasGrass())
+			return;
+		BeginProfiledGPU("GrassGeneratePass");
+		m_Grass->Generate(m_CommandBuffer, m_SubmittedRenderScene->GetGrassFields().front(), m_SceneData.CameraFrustum, m_SceneData.CameraPosition,
+			m_ViewportHeight, m_Options.ShowGrassTiles);
+		EndProfiledGPU();
+	}
+
+	void SceneRenderer::GrassPass()
+	{
+		ScopedCPUProfile cpuProfile(*this, "GrassPass");
+		if (!HasGrass())
+			return;
+		BeginProfiledGPU("GrassPass");
+		m_Grass->Draw(m_CommandBuffer);
+		EndProfiledGPU();
 	}
 
 	void SceneRenderer::ParticleMeshPass()
