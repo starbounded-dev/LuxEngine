@@ -1,0 +1,199 @@
+FormatVersion: 1
+Scene: World
+Entities:
+  - Entity: 5400000000000000004
+    TagComponent:
+      Tag: Sun
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0, 0]
+      Rotation: [-0.55, -0.95, 0]
+      Scale: [1, 1, 1]
+    DirectionalLightComponent:
+      Intensity: 7
+      Radiance: [1, 0.86, 0.66]
+      Unit: 0
+      ColorTemperature: 6500
+      UseColorTemperature: false
+      CastShadows: true
+      SoftShadows: true
+      LightSize: 0.5
+      ShadowAmount: 1
+      ShadowDistance: 0
+      ShadowResolutionTier: 2
+  - Entity: 5400000000000000005
+    TagComponent:
+      Tag: Sky
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    SkyLightComponent:
+      EnvironmentMap: 0
+      Intensity: 2.3
+      Lod: 0
+      DynamicSky: true
+      TurbidityAzimuthInclination: [2.5, 0, 0.4]
+  - Entity: 5400000000000000020
+    TagComponent:
+      Tag: Clouds
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    WindComponent:
+      Enabled: true
+      Direction: 20
+      Speed: 3
+      GustSize: 14
+      Gustiness: 0.6
+    CloudLayerComponent:
+      Enabled: true
+      ShadowDensityScale: 0.35
+  - Entity: 5400000000000000006
+    TagComponent:
+      Tag: Ground
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    TerrainComponent:
+      Terrain: 0
+      BladeGrass: true
+      GrassType1: Grass/Meadow.lgrass
+      GrassType2: 0
+      GrassType3: Grass/Forest.lgrass
+      GrassType4: 0
+  - Entity: 5400000000000000007
+    TagComponent:
+      Tag: MapModel
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0, 40000]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    TerrainComponent:
+      Terrain: 0
+  - Entity: 5400000000000000008
+    TagComponent:
+      Tag: MapMarker
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0, 40000]
+      Rotation: [0, 0, 0]
+      Scale: [4, 4, 4]
+    StaticMeshComponent:
+      AssetID: Meshes/Source/Default/Sphere.gltf
+      MaterialTable:
+        0: Materials/Marker.lmat
+      Visible: true
+  - Entity: 5400000000000000009
+    TagComponent:
+      Tag: Explorer
+    Parent: 0
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    ScriptComponent:
+      Enabled: true
+      ClassName: Wilds.Explorer
+      ScriptID: 47326817
+    CameraComponent:
+      Camera:
+        ProjectionType: 0
+        PerspectiveFOV: 65
+        PerspectiveNear: 0.1
+        PerspectiveFar: 20000
+        OrthographicSize: 10
+        OrthographicNear: -1
+        OrthographicFar: 1
+      Primary: true
+      FixedAspectRatio: false
+  - Entity: 5400000000000000001
+    TagComponent:
+      Tag: HUD
+    Parent: 0
+    Children:
+      - Handle: 5400000000000000002
+      - Handle: 5400000000000000003
+    TransformComponent:
+      Position: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    UICanvasComponent:
+      ScaleMode: 1
+      ReferenceResolution: [1920, 1080]
+  - Entity: 5400000000000000002
+    TagComponent:
+      Tag: InfoText
+    Parent: 5400000000000000001
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    UIElementComponent:
+      AnchorMin: [0, 1]
+      AnchorMax: [1, 1]
+      OffsetMin: [32, -72]
+      OffsetMax: [-32, -24]
+    UITextComponent:
+      Text: ""
+      Font: 0
+      Color: [1, 1, 1, 0.9]
+      Size: 32
+      AlignH: 0
+      AlignV: 1
+  - Entity: 5400000000000000003
+    TagComponent:
+      Tag: HelpText
+    Parent: 5400000000000000001
+    Children:
+      []
+    TransformComponent:
+      Position: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    UIElementComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [1, 0]
+      OffsetMin: [0, 24]
+      OffsetMax: [0, 72]
+    UITextComponent:
+      Text: "WASD: move   Shift: drive   Arrows: look   E: fell a tree   M: map   C: next cave   Tab: new world"
+      Font: 0
+      Color: [1, 1, 1, 0.75]
+      Size: 28
+      AlignH: 1
+      AlignV: 1
+PostProcess:
+  ExposureMode: 1
+  ExposureEV100: -0.5
+  WhiteTemperature: 0.22
+  HeightFog:
+    Enabled: true
+    Density: 0.00012
+    ReferenceHeight: 250
+    HeightFalloff: 0.0014
+    StartDistance: 150
+    MaxDistance: 30000
+    Colour: [0.62, 0.72, 0.86]

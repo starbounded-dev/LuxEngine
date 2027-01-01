@@ -7,7 +7,7 @@ in raster and with ray-traced reflections; the path tracer does not draw it, and
 
 - **Rectangle** and **Ellipse**: Size in metres along the entity's x and z. Rotate the entity to turn them.
 - **River**: give the water entity child entities and move them. The river runs through them in order, follows
-  their heights and flows towards the last child. Up to 8 water bodies and 64 river stretches are drawn.
+  their heights and flows towards the last child. A point's X scale widens or narrows the river there. Up to 32 water bodies and 96 lakes and river stretches are drawn.
 
 ## Body settings
 

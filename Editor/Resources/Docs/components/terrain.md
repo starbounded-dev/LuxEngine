@@ -33,9 +33,57 @@ Sets how an entity pushes blade grass: **Radius** in metres, **Strength** (0 lea
 
 The sculpted terrain is saved in its `.lterrain` file when you save the scene. In Play and in exported games it is a static collider. Exporting includes the terrain and its textures.
 
+## Generated worlds
+
+A whole 10 km world from one number: mountains, lakes, rivers, forests, roads and caves. The same seed gives the same world.
+
+**In the editor:** leave the **Terrain** field empty, set a **Seed** under **Generated World** and press **Generate World**. It takes about 20 seconds, and you can keep working meanwhile. Saving the scene keeps the seed and the recipe, and opening it builds the world again in the background: the ground appears after about 15 seconds, and Play waits for it. Sculpting and painting on a generated world are saved with the scene, and stay in the same places when you generate another seed.
+
+Under **Seed** you can also shape the world:
+- **Age**: young worlds have high sharp peaks and steep faces, old ones are worn down to gentle hills. Press **Generate World** to see the change.
+- **Keep mountains** / **Keep low land**: keep that part of the current world while another seed changes the rest.
+- **Sea**: one side of the world is a coast with beaches.
+- **Real mountains**: the ground is pieced together from measured US mountain ranges (USGS 3DEP, public domain), chosen and joined by the seed. **Age** and the two keep options do not apply. It needs the source files under `Resources/Terrain/Exemplars`, written by `python tests/worldgen/fetch_real_terrain.py`; without them the noise generator is used.
+- Near the camera, cliffs of a generated world get real depth from the rock scan `cliff_h.jpg` in the project's `World` folder. It is drawn only: collision stays on the smooth ground, up to 3 m away from what you see.
+- **Height map**: a 16-bit grey PNG under Assets gives the shape of the ground; **White is** sets how high white stands. Erosion, water and roads are still made on it.
+- **Find Seed**: looks for a seed with a lake under a mountain, a big lake, many lakes or a very high summit.
+- **Why is this here?**: tick it and click the ground to read what made that spot.
+
+**In a game:**
+
+```csharp
+TerrainComponent ground = GetComponent<TerrainComponent>();
+// In OnUpdate, until it is true: the world is made in the background, in about ten seconds.
+if (ground.Prepare(4217))
+    ground.Generate(4217);
+```
+
+`Generate` on its own also works and freezes the game while it makes the world. After it, the ground and forest around the viewer appear at once and the rest fills in over the next seconds.
+
+The biggest lakes and rivers are dug for water: add a `WaterComponent` where `TryGetLake` says, and a river one through the points of `TryGetRiverPoint`. `TryGetRoadPoint`, `TryGetCave` and `GetHeight` find places to stand. `AddTrack` and `CutTree` change the world; keep those in a `SaveGame` and apply them again after generating. The **Wilds** sample does all of this.
+
+Rivers wander through valleys with flood plains and gravel banks. Lakes have shallow edges and low shores where the hills allow it. Some have islands or swampy shores, rivers leave sandbars where they enter them, and in places a river runs through a gorge. Some ranges are sharp, some old and rounded, some flat-topped. Snow is blown off the faces the wind hits and drifts behind ridges. A few rock towers stand near the roads, landslides leave broken rock under the steepest faces, and foot trails lead from the roads to the lakes. The longer caves open into a chamber where a stream pools. Ground beside water is wet and dark, and wide rivers run muddy. Some towers have a natural arch beside them, roads cross water on bridges and run through hills in tunnels (you can walk on both; bridge rails have no collision).
+
+Past the edge of a generated world, hills and far mountains are drawn so the land does not stop; they are scenery, with nothing to walk on. Roads stay well inside the edge.
+
+Far ground and far forest are drawn with coarser meshes, and ones left well behind are freed. Rock on steep ground is textured from the sides so it does not stretch, and broad colour patches and cliff bands break up the ground.
+
+A project can give generated worlds its own scanned pictures in `Assets/World`: ground, rock, forest floor, snow, road, bark, branches, leaves, grass and fern. Without them the plants and ground are painted by the engine. A runtime export carries the folder. For the **Wilds** sample, `python tools/samples/fetch_wilds_assets.py` downloads and prepares them (CC0, needs Pillow and numpy).
+
+## Ground Depth
+
+On a generated world, **Ground Depth** gives clods and hollows within 25 m real parallax and shading. It reads a height picture next to each scanned layer (`Assets/World/ground_h.jpg`, `cliff_h.jpg`, `floor_h.jpg`, `snow_h.jpg`); without one the layer stays flat. `tools/samples/fetch_wilds_assets.py` writes them. Turn it off in the Terrain component.
+
+## Terrain recipes
+
+A recipe reshapes generated worlds with noise and math nodes, before erosion weathers the result. Create a **Terrain Recipe** in the Content Browser, double-click it to edit, and put it in the Terrain component's **Recipe** field. The editor and the game both use it.
+
+A new recipe passes the generator's **Height** straight to **Output**, which changes nothing. Try **Height** and a **Perlin** times a **Number** into **Add**, or **Height** through **Terrace**.
+
 ## Not there yet
 
-Procedural generation, erosion, foliage, holes, streaming, very large worlds, editing from C#, and layer blending in the path tracer and forward-lit views.
+Climates other than temperate mountain forest, digging, unloading distant ground, worlds past 10 km, sculpting that moves roads or trees, and layer blending in the path tracer and forward-lit views. In an exported game the scanned ground textures a script sets by path are not included.
+
 
 ## Custom blades and scattered plants
 

@@ -156,7 +156,9 @@ namespace Lux {
 		AssetHandle SurfaceMap[4] = {};
 		glm::vec3 Tint[4] = {};  // sRGB
 		float Roughness[4] = {};
+		bool Relief[4] = {};     // the albedo's alpha is a height, for depth up close
 		float Tiling[4] = {};    // texture repeats across the terrain
+		float Size = 1.0f;       // metres across
 		glm::vec3 FarGrass[4] = {}; // linear: the colour a layer's blade grass leaves beyond its reach; 0 for none
 	};
 

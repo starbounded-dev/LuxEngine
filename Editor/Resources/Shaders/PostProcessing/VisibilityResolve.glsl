@@ -19,6 +19,11 @@ layout(local_size_x = 8, local_size_y = 8) in;
 // Projected depth is affine over one triangle. A centred sample pattern has
 // the same mean as a centre sample, including on sloped surfaces. A different
 // sample pattern simply takes the more conservative neighbourhood path.
+bool LuxVisibilityInterior(float centre, float sampleMean)
+{
+	return abs(sampleMean - centre) <= max(centre * 1e-5, 1e-8);
+}
+
 // Use the shallower one-sided derivative on each axis. A silhouette must not
 // inflate the admissible depth range all the way to the next object.
 float LuxVisibilityTolerance(float centre, vec4 neighbours)
@@ -65,7 +70,7 @@ void main()
 		mean += depths[s];
 	}
 
-	if (abs(mean / float(count) - centre) <= max(centre * 1e-5, 1e-8))
+	if (LuxVisibilityInterior(centre, mean / float(count)))
 	{
 		imageStore(o_Output, pixel, colour);
 		return;

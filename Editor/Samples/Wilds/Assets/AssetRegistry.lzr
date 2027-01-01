@@ -1,0 +1,10 @@
+Assets:
+  - Handle: 6951856996274729605
+    FilePath: Materials/Marker.lmat
+    Type: Material
+  - Handle: 2306177324595579112
+    FilePath: Meshes/Source/Default/Sphere.gltf
+    Type: MeshSource
+  - Handle: 2620009116747481946
+    FilePath: Scenes/World.luxscene
+    Type: Scene

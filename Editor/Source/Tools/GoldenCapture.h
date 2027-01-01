@@ -71,6 +71,8 @@ namespace Lux {
 			std::function<void()> BakeProbes;
 			std::function<bool()> IsBakingProbes;
 			std::function<void()> SaveScene;
+			// GenerateWorld=<seed>: the terrain inspector's button, then the camera moved onto a road.
+			std::function<bool(uint32_t)> GenerateWorld;
 			std::function<void(const std::filesystem::path&)> OpenProject;
 			std::function<bool(const std::filesystem::path&)> OpenScene;   // absolute scene file path
 			std::function<bool(const std::filesystem::path&, std::string&)> StartRuntimeExport;
@@ -173,7 +175,7 @@ namespace Lux {
 		std::shared_ptr<SceneRenderer::PickRequest> m_Pick;
 		size_t m_PickOffset = 0;
 		std::string m_PickReport;
-		bool m_Play = false, m_PlayStarted = false, m_AudioVerified = false;
+		bool m_Play = false, m_PlayStarted = false, m_AudioVerified = false, m_PlainPlay = false;
 		bool m_ExitWhenDone = true;
 		uint32_t m_LightmapBakeSamples = 0;
 		bool m_LightmapBakeStarted = false;

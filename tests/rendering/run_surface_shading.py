@@ -145,29 +145,30 @@ int main()
 	Check(LuxShadowPlaneNormal(vec3(1,0,0), vec3(0,0,1), vec3(0,0,1)) == vec3(0,0,1), "silhouette fallback");
 	std::puts("PASS: receiver-plane depth, thin surfaces, directional contact and cascade blending");
 
-	Check(LuxVisibilityInterior(0.0f, vec4(0.0f)), "uniform background");
-	Check(LuxVisibilityInterior(0.5f, vec4(0.43f, 0.51f, 0.49f, 0.57f)), "planar slope stays sharp");
-	Check(!LuxVisibilityInterior(0.5f, vec4(0.5f, 0.5f, 0.5f, 0.0f)), "quarter-pixel edge");
+	Check(LuxVisibilityInterior(0.0f, 0.0f), "uniform background");
+	Check(LuxVisibilityInterior(0.5f, (0.43f + 0.51f + 0.49f + 0.57f) / 4.0f), "planar slope stays sharp");
+	Check(!LuxVisibilityInterior(0.5f, 0.375f), "quarter-pixel edge");
 	const float tolerance = LuxVisibilityTolerance(0.5f, vec4(0.5001f, 0.1f, 0.5002f, 0.0f));
 	Check(tolerance > 0.0001f && tolerance < 0.0002f, "foreground slope ignores depth jumps");
-	for (int count : {2, 4})
+	for (int count : {2, 4, 8})
 	{
 		for (int i = 0; i <= count; ++i)
 		{
-			vec4 depth(0.5f);
-			for (int k = 0; k < 4; ++k)
-				if (k % count < i)
-					depth[k] = 0.1f;
-			const vec4 support = LuxVisibilityWeight(0.5f, depth, 0.1f, tolerance);
-			Check(abs(dot(support, vec4(0.25f)) - static_cast<float>(i) / count) < 1e-5f, "2x and 4x coverage fractions");
-			Check(length(LuxVisibilityWeight(0.5f, depth, 0.3f, tolerance)) == 0.0f, "unrelated layer cannot replace a sample");
-			Check(length(LuxVisibilityWeight(0.5f, depth, 0.5f, tolerance)) == 0.0f, "do not blur the centre surface");
+			float support = 0.0f;
+			for (int k = 0; k < count; ++k)
+			{
+				const float depth = k < i ? 0.1f : 0.5f;
+				support += LuxVisibilityWeight(0.5f, depth, 0.1f, tolerance);
+				Check(LuxVisibilityWeight(0.5f, depth, 0.3f, tolerance) == 0.0f, "unrelated layer cannot replace a sample");
+				Check(LuxVisibilityWeight(0.5f, depth, 0.5f, tolerance) == 0.0f, "do not blur the centre surface");
+			}
+			Check(abs(support / count - static_cast<float>(i) / count) < 1e-5f, "coverage fraction");
 		}
 	}
-	Check(length(LuxVisibilityWeight(0.5f, vec4(0.50005f), 0.50005f, tolerance)) == 0.0f, "continuous slope");
-	Check(length(LuxVisibilityWeight(0.5f, vec4(0.0f), 0.0f, tolerance) - vec4(1.0f)) < 1e-6f, "geometry to sky");
-	Check(length(LuxVisibilityWeight(0.0f, vec4(0.5f), 0.5f, 1e-8f) - vec4(1.0f)) < 1e-6f, "sky to geometry");
-	std::puts("PASS: 2x/4x visibility, sloped interiors, silhouettes and disjoint depth layers");
+	Check(LuxVisibilityWeight(0.5f, 0.50005f, 0.50005f, tolerance) == 0.0f, "continuous slope");
+	Check(LuxVisibilityWeight(0.5f, 0.0f, 0.0f, tolerance) == 1.0f, "geometry to sky");
+	Check(LuxVisibilityWeight(0.0f, 0.5f, 0.5f, 1e-8f) == 1.0f, "sky to geometry");
+	std::puts("PASS: 2x/4x/8x visibility, sloped interiors, silhouettes and disjoint depth layers");
 
 	CheckFrame(mat3(1.0f), "identity frame");
 	CheckFrame(mat3(4,0,0, 0,1,0, 0,0,1), "stretched frame");

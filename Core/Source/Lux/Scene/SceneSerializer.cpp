@@ -18,6 +18,9 @@
 #include "Lux/Project/Project.h"
 #include "Lux/Renderer/MaterialAsset.h"
 #include "Lux/Renderer/Mesh.h"
+#include "Lux/Terrain/Terrain.h"
+#include "Lux/Terrain/TerrainRecipe.h"
+#include "Lux/Terrain/WorldMap.h"
 #include "Lux/Scripting/ScriptEngine.h"
 #include "Lux/Core/Hash.h"
 
@@ -1123,7 +1126,35 @@ namespace Lux {
 				out << Yaml::BeginMap;
 				out << Yaml::Key << "Terrain" << Yaml::Value;
 				AssetReference::WriteValue(out, entity.GetComponent<TerrainComponent>().Terrain);
+				if (const AssetHandle recipe = entity.GetComponent<TerrainComponent>().Recipe)
+				{
+					out << Yaml::Key << "Recipe" << Yaml::Value;
+					AssetReference::WriteValue(out, recipe);
+				}
+				if (const uint32_t seed = entity.GetComponent<TerrainComponent>().WorldSeed)
+					out << Yaml::Key << "WorldSeed" << Yaml::Value << seed;
+				if (entity.GetComponent<TerrainComponent>().PendingWorld.valid() && !entity.GetComponent<TerrainComponent>().PendingWorldEdits.empty())
+					out << Yaml::Key << "WorldEdits" << Yaml::Value << entity.GetComponent<TerrainComponent>().PendingWorldEdits;
+				else if (const AssetHandle handle = entity.GetComponent<TerrainComponent>().Terrain; handle && AssetManager::IsAssetHandleValid(handle) && AssetManager::IsMemoryAsset(handle))
+				{
+					if (const Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(handle))
+					{
+						if (const std::string edits = terrain->EncodeEdits(); !edits.empty())
+							out << Yaml::Key << "WorldEdits" << Yaml::Value << edits;
+					}
+				}
+				if (const WorldTuning& world = entity.GetComponent<TerrainComponent>().World; world != WorldTuning{})
+				{
+					out << Yaml::Key << "WorldAge" << Yaml::Value << world.Age;
+					out << Yaml::Key << "WorldMountainSeed" << Yaml::Value << world.MountainSeed;
+					out << Yaml::Key << "WorldLandSeed" << Yaml::Value << world.LandSeed;
+					out << Yaml::Key << "WorldSea" << Yaml::Value << world.Sea;
+					out << Yaml::Key << "WorldRealLand" << Yaml::Value << world.RealLand;
+					out << Yaml::Key << "WorldHeightMap" << Yaml::Value << world.HeightMap;
+					out << Yaml::Key << "WorldHeightMapTop" << Yaml::Value << world.HeightMapTop;
+				}
 				out << Yaml::Key << "BladeGrass" << Yaml::Value << entity.GetComponent<TerrainComponent>().BladeGrass;
+				out << Yaml::Key << "GroundDepth" << Yaml::Value << entity.GetComponent<TerrainComponent>().GroundDepth;
 				for (size_t layer = 0; layer < 4; layer++)
 				{
 					out << Yaml::Key << ("GrassType" + std::to_string(layer + 1)) << Yaml::Value;
@@ -2251,10 +2282,37 @@ namespace Lux {
 					auto& component = deserializedEntity.AddComponent<TerrainComponent>();
 					component.Terrain = AssetReference::ReadValue(terrainNode["Terrain"]);
 					component.BladeGrass = terrainNode["BladeGrass"].as<bool>(false);
+					component.GroundDepth = terrainNode["GroundDepth"].as<bool>(true);
+					if (terrainNode["Recipe"])
+						component.Recipe = AssetReference::ReadValue(terrainNode["Recipe"]);
 					for (size_t layer = 0; layer < 4; layer++)
 					{
 						if (const auto grass = terrainNode["GrassType" + std::to_string(layer + 1)])
 							component.GrassTypes[layer] = AssetReference::ReadValue(grass);
+					}
+					// A generated world is not a file: it is made again from its seed. Its water is saved as entities.
+					component.WorldSeed = terrainNode["WorldSeed"].as<uint32_t>(0);
+					component.World.Age = terrainNode["WorldAge"].as<float>(0.5f);
+					component.World.MountainSeed = terrainNode["WorldMountainSeed"].as<uint32_t>(0);
+					component.World.LandSeed = terrainNode["WorldLandSeed"].as<uint32_t>(0);
+					component.World.Sea = terrainNode["WorldSea"].as<bool>(false);
+					component.World.RealLand = terrainNode["WorldRealLand"].as<bool>(false);
+				component.World.HeightMap = terrainNode["WorldHeightMap"].as<std::string>(std::string());
+					component.World.HeightMapTop = terrainNode["WorldHeightMapTop"].as<float>(3000.0f);
+					if (component.WorldSeed && !AssetManager::IsAssetHandleValid(component.Terrain))
+					{
+						const Ref<TerrainRecipe> recipe = component.Recipe ? AssetManager::GetAsset<TerrainRecipe>(component.Recipe) : nullptr;
+						// About 15 s, so in the background: the scene opens at once and the ground follows.
+						const auto edits = terrainNode["WorldEdits"];
+						component.PendingWorldEdits = edits ? edits.as<std::string>(std::string()) : std::string();
+						component.PendingWorld = std::async(std::launch::async,
+							[seed = component.WorldSeed, tuning = component.World, saved = component.PendingWorldEdits,
+							 shape = CompileWorldShape(component.WorldSeed, recipe.Raw(), component.World, Project::GetActiveAssetDirectory())]()
+							{
+								Ref<Terrain> world = BuildGeneratedTerrain(seed, shape, tuning).first;
+								world->ApplyEdits(saved);
+								return Ref<Asset>(world.As<Asset>());
+							}).share();
 					}
 				}
 

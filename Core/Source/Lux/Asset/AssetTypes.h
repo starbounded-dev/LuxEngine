@@ -55,6 +55,8 @@ namespace Lux {
 		Terrain,
 		// The text of a game in several languages (.lstrings).
 		StringTable,
+		// Noise and math nodes that reshape a generated world (.ltrecipe).
+		TerrainRecipe,
 
 		// A kind of blade grass (.lgrass).
 		GrassType
@@ -66,6 +68,7 @@ namespace Lux {
 		{
 			if (assetType == "None")                return AssetType::None;
 			if (assetType == "StringTable")         return AssetType::StringTable;
+			if (assetType == "TerrainRecipe")       return AssetType::TerrainRecipe;
 			if (assetType == "GrassType")           return AssetType::GrassType;
 			if (assetType == "Scene")               return AssetType::Scene;
 			if (assetType == "Prefab")              return AssetType::Prefab;
@@ -125,6 +128,7 @@ namespace Lux {
 			case AssetType::Animation:           return "Animation";
 			case AssetType::AnimationGraph:      return "AnimationGraph";
 			case AssetType::ParticleGraph:       return "ParticleGraph";
+			case AssetType::TerrainRecipe:       return "TerrainRecipe";
 			case AssetType::AudioProject:        return "AudioProject";
 			case AssetType::DialogueTable:      return "DialogueTable";
 			case AssetType::AudioSurfaceTable: return "AudioSurfaceTable";

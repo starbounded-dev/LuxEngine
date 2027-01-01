@@ -874,8 +874,27 @@ namespace Lux {
 		AudioListener::Apply(listeners);
 	}
 
+	void Scene::FinishGeneratedWorlds(bool wait)
+	{
+		for (auto entity : m_Registry.view<TerrainComponent>())
+		{
+			TerrainComponent& component = m_Registry.get<TerrainComponent>(entity);
+			if (!component.PendingWorld.valid() || (!wait && component.PendingWorld.wait_for(std::chrono::seconds(0)) != std::future_status::ready))
+				continue;
+			const Ref<Asset> world = component.PendingWorld.get();
+			component.PendingWorld = {};
+			component.PendingWorldEdits.clear();
+			// Unless something else was put there meanwhile. A copy of the scene shares the same terrain.
+			if (AssetManager::IsAssetHandleValid(component.Terrain))
+				continue;
+			component.Terrain = AssetManager::IsAssetHandleValid(world->Handle) ? world->Handle : AssetManager::AddMemoryOnlyAsset(world);
+		}
+	}
+
 	void Scene::OnRuntimeStart()
 	{
+		// Physics and scripts need the ground.
+		FinishGeneratedWorlds(true);
 		m_Dialogue.Clear();
 		m_Music.Clear();
 		m_MusicOwner = 0;
@@ -1163,6 +1182,7 @@ namespace Lux {
 
 	void Scene::OnSimulationStart()
 	{
+		FinishGeneratedWorlds(true);
 		OnPhysics2DStart();
 		OnPhysics3DStart();
 	}
@@ -3929,9 +3949,18 @@ namespace Lux {
 				grassField = std::move(field);
 			}
 			terrain->SetFarGrass(farGrass);
+			terrain->SetGroundDepth(m_Registry.get<TerrainComponent>(e).GroundDepth);
+
 			const Entity entity{ e, const_cast<Scene*>(this) };
+			// Where the view is, so a new world builds around it first and plants stand near it.
+			std::optional<glm::vec3> viewer = m_PlantViewPosition;
+			if (!viewer)
+			{
+				if (const Entity camera = const_cast<Scene*>(this)->GetPrimaryCameraEntity())
+					viewer = glm::vec3(GetWorldSpaceTransformMatrix(camera)[3]);
+			}
 			const glm::mat4 terrainTransform = GetWorldSpaceTransformMatrix(entity);
-			terrain->UpdateRenderData(m_ViewPosition, terrainTransform);
+			const glm::vec3 localViewer = terrain->UpdateRenderData(viewer.value_or(m_ViewPosition), terrainTransform);
 
 			StaticMeshSyncInputs inputs;
 			inputs.ComponentMaterialTable = &terrain->GetMaterialTable();
@@ -3954,10 +3983,26 @@ namespace Lux {
 			for (size_t chunk = 0; chunk < chunks.size(); chunk++)
 			{
 				const uint64_t chunkID = (uint64_t)id ^ (0x9E3779B97F4A7C15ull * (chunk + 1));
+				if (!chunks[chunk])
+					continue; // not built yet
 				m_TerrainChunkOwners[chunkID] = id;
 				inputs.StaticMeshHandle = chunks[chunk];
+				inputs.RayTraced = !viewer || terrain->IsChunkRayTraced(chunk, localViewer);
 				renderScene->SyncStaticMesh(chunkID, inputs);
 			}
+			// Roads draw with their own materials, not the ground's.
+			inputs.ComponentMaterialTable = nullptr;
+			const std::vector<uint8_t> farForest = terrain->GetFarForestFeatures();
+			for (size_t road = 0; road < terrain->GetFeatureMeshes().size(); road++)
+			{
+				inputs.StaticMeshHandle = terrain->GetFeatureMeshes()[road];
+				inputs.Visible = !IsInactive(e) && !terrain->IsFeatureHidden(road);
+				inputs.RayTraced = !farForest[road];
+				renderScene->SyncStaticMesh((uint64_t)id ^ (0xA24BAED4963EE407ull * (road + 1)), inputs);
+			}
+			inputs.Visible = !IsInactive(e);
+			if (viewer)
+				terrain->SyncPlants(*renderScene, inputs.WorldTransform, *viewer, (uint64_t)id, inputs.Visible);
 		}
 		renderScene->SetGrassFields(std::move(grassFields));
 		SyncProbesAndDecals(*renderScene);
@@ -4124,12 +4169,15 @@ namespace Lux {
 				const float halfWidth = std::max(component.RiverWidth * 0.5f, 0.05f);
 				float distance = 0.0f;
 				std::optional<glm::vec3> previous;
+				float previousHalf = halfWidth;
 				for (const UUID child : entity.Children())
 				{
 					const Entity point = TryGetEntityWithUUID(child);
 					if (!point)
 						continue;
 					const glm::vec3 position = glm::vec3(GetWorldSpaceTransformMatrix(point)[3]);
+					// A point's X scale widens or narrows the river there.
+					const float half = std::max(halfWidth * point.GetComponent<TransformComponent>().Scale.x, 0.05f);
 					if (previous && water.Patches.size() < MaxWaterPatches)
 					{
 						const glm::vec3 delta = position - *previous;
@@ -4139,7 +4187,8 @@ namespace Lux {
 							GPUWaterPatch patch;
 							patch.Center = { (*previous + position) * 0.5f, index };
 							// The overlap closes the wedge a bend would leave open.
-							patch.Axis = { delta.x / length, delta.z / length, length * 0.5f + halfWidth * 0.3f, halfWidth };
+							const float wider = std::max(half, previousHalf); // the banks trim what is too wide
+							patch.Axis = { delta.x / length, delta.z / length, length * 0.5f + wider * 0.3f, wider };
 							float slope = delta.y / length;
 							// A river patch is told from a lake by a nonzero rise, so a level one rises imperceptibly.
 							if (slope == 0.0f)
@@ -4150,6 +4199,7 @@ namespace Lux {
 						}
 					}
 					previous = position;
+					previousHalf = half;
 				}
 			}
 			else if (water.Patches.size() < MaxWaterPatches)
@@ -5531,6 +5581,8 @@ namespace Lux {
 
 	void Scene::OnRenderEditor(Ref<SceneRenderer> renderer, const EditorCamera& camera, const std::function<bool(Entity)>& isSelected)
 	{
+		FinishGeneratedWorlds(false);
+		m_PlantViewPosition = camera.GetPosition();
 		m_EditorViewPosition = camera.GetPosition(); // Simulate: rain follows the editor camera
 		AdvanceAnimators(m_Registry, 0.0f, false, true, true);
 		Render3D(camera, renderer, isSelected);
@@ -5538,12 +5590,17 @@ namespace Lux {
 
 	void Scene::OnRenderSimulation(Ref<SceneRenderer> renderer, const EditorCamera& camera, const std::function<bool(Entity)>& isSelected)
 	{
+		m_PlantViewPosition = camera.GetPosition();
 		AdvanceAnimators(m_Registry, 0.0f, true, true, true);
 		Render3D(camera, renderer, isSelected);
 	}
 
 	void Scene::OnRenderRuntime(Ref<SceneRenderer> renderer)
 	{
+		FinishGeneratedWorlds(false);
+		// In edit mode the Game View keeps the Scene View's plants: growing them again for each view every frame is slow.
+		if (m_IsRunning)
+			m_PlantViewPosition.reset();
 		AdvanceAnimators(m_Registry, 0.0f, true, true, true);
 		Render3DRuntime(renderer);
 	}
@@ -5557,6 +5614,7 @@ namespace Lux {
 
 	std::function<void()> Scene::PrepareRenderEditor(Ref<SceneRenderer> renderer, const EditorCamera& camera, const std::function<bool(Entity)>& isSelected)
 	{
+		m_PlantViewPosition = camera.GetPosition();
 		AdvanceAnimators(m_Registry, 0.0f, false, true, true);
 		if (!renderer || !renderer->IsReady())
 			return {};
@@ -5568,6 +5626,9 @@ namespace Lux {
 
 	std::function<void()> Scene::PrepareRenderRuntime(Ref<SceneRenderer> renderer)
 	{
+		// In edit mode the Game View keeps the Scene View's plants: growing them again for each view every frame is slow.
+		if (m_IsRunning)
+			m_PlantViewPosition.reset();
 		AdvanceAnimators(m_Registry, 0.0f, true, true, true);
 		if (!renderer || !renderer->IsReady())
 			return {};
@@ -5684,6 +5745,7 @@ namespace Lux {
 		{
 			const AssetHandle handle = m_Registry.get<TerrainComponent>(entity).Terrain;
 			addIfValid(handle);
+			addIfValid(m_Registry.get<TerrainComponent>(entity).Recipe);
 			for (const AssetHandle grass : m_Registry.get<TerrainComponent>(entity).GrassTypes)
 			{
 				addIfValid(grass);

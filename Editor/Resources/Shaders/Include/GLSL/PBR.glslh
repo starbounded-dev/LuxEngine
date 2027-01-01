@@ -62,11 +62,11 @@ vec3 FresnelSchlickRoughness(vec3 F0, float cosTheta, float roughness)
 	return F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(max(1.0 - cosTheta, 0.0), 5.0);
 }
 
-// The grazing reflectance. No real surface reflects under 2 percent head on, so a lower F0 is a request to
-// fade the highlight out altogether (far grass), grazing included [Schueler; Filament, Unreal].
+// Reflectance at grazing angles. It fades out below 2 percent head-on, so that Specular 0 has no sheen:
+// thin cards like leaves otherwise turn grey against the light.
 float LuxF90(vec3 F0)
 {
-	return clamp(50.0 * max(F0.r, max(F0.g, F0.b)), 0.0, 1.0);
+	return clamp(dot(F0, vec3(50.0 / 3.0)), 0.0, 1.0);
 }
 
 vec3 LuxDielectricF0(float specular)

@@ -4,6 +4,8 @@
 #include "lpch.h"
 #include "Lux/Renderer/GrassType.h"
 #include "Lux/Asset/TerrainSerializer.h"
+#include "Lux/Terrain/WorldMap.h"
+#include "Lux/Terrain/TerrainRecipe.h"
 #include "Lux/ImGui/AudioWidgets.h"
 
 #include "SceneHierarchyPanel.h"
@@ -1106,6 +1108,7 @@ namespace Lux {
 
 	void SceneHierarchyPanel::OnImGuiRender(bool& isOpen)
 	{
+		FinishWorld();
 		m_IsHierarchyFocused = false;
 		if (!isOpen)
 			return;
@@ -1632,6 +1635,112 @@ namespace Lux {
 		}
 	}
 
+	// Water on a generated world's biggest lakes, as a game adds it: their beds are dug, so without it they are pits.
+	static void ShowWorldLakes(Entity ground, const WorldMap& map)
+	{
+		Scene* scene = ground.GetScene();
+		std::vector<Entity> old;
+		for (const UUID child : ground.Children())
+		{
+			if (const Entity entity = scene->TryGetEntityWithUUID(child); entity && (entity.Name().starts_with("World Lake ") || entity.Name().starts_with("World River ")))
+				old.push_back(entity);
+		}
+		for (const Entity entity : old)
+			scene->DestroyEntity(entity);
+		for (size_t i = 0; i < map.Lakes.size(); i++)
+		{
+			const WorldLake& lake = map.Lakes[i];
+			Entity water = scene->CreateChildEntity(ground, std::format("World Lake {}", i + 1));
+			water.GetComponent<TransformComponent>().Translation = glm::vec3((lake.MinX + lake.MaxX - map.Size) * 0.5f, lake.Level,
+				(lake.MinZ + lake.MaxZ - map.Size) * 0.5f);
+			WaterComponent& component = water.AddComponent<WaterComponent>();
+			component.Size = { lake.MaxX - lake.MinX + 16.0f, lake.MaxZ - lake.MinZ + 16.0f };
+			// A still mountain lake: dark, with small waves.
+			component.Colour = { 0.012f, 0.045f, 0.038f };
+			component.WaveHeight = 0.06f;
+			component.WaveLength = 5.0f;
+			component.Clarity = 3.0f;
+			component.ShoreFoam = 0.03f;
+		}
+		for (size_t i = 0; i < map.Rivers.size(); i++)
+		{
+			Entity water = scene->CreateChildEntity(ground, std::format("World River {}", i + 1));
+			WaterComponent& component = water.AddComponent<WaterComponent>();
+			component.Shape = WaterShape::River;
+			component.RiverWidth = WorldRiver::Width;
+			component.FlowSpeed = 1.2f;
+			// Wider rivers have gathered more silt: browner and harder to see into, with more foam on their banks.
+			const float silt = glm::clamp((map.Rivers[i].Widths.back() - 10.0f) / 24.0f, 0.0f, 1.0f);
+			component.Colour = glm::mix(glm::vec3(0.02f, 0.06f, 0.045f), glm::vec3(0.07f, 0.065f, 0.038f), silt);
+			component.WaveHeight = 0.04f;
+			component.WaveLength = 2.5f;
+			component.Clarity = glm::mix(2.0f, 1.2f, silt);
+			component.ShoreFoam = 0.1f + 0.2f * silt;
+			for (size_t k = 0; k < map.Rivers[i].Points.size(); k++)
+			{
+				TransformComponent& point = scene->CreateChildEntity(water, "Point").GetComponent<TransformComponent>();
+				point.Translation = map.Rivers[i].Points[k] - glm::vec3(map.Size * 0.5f, 0.0f, map.Size * 0.5f);
+				point.Scale.x = map.Rivers[i].Widths[k] / WorldRiver::Width;
+			}
+		}
+	}
+
+	static decltype(std::declval<TerrainRecipe>().Compile(0)) WorldShape(Entity ground, uint32_t seed)
+	{
+		const AssetHandle handle = ground.GetComponent<TerrainComponent>().Recipe;
+		const Ref<TerrainRecipe> recipe = handle ? AssetManager::GetAsset<TerrainRecipe>(handle) : nullptr;
+		return CompileWorldShape(seed, recipe.Raw(), ground.GetComponent<TerrainComponent>().World, Project::GetActiveAssetDirectory());
+	}
+
+	static void ApplyWorld(Entity ground, Ref<Terrain> world, const WorldMap& map)
+	{
+		TerrainComponent& component = ground.GetComponent<TerrainComponent>();
+		// The last preview goes, so another seed does not leave a second world in memory.
+		if (component.Terrain && AssetManager::IsMemoryAsset(component.Terrain))
+		{
+			// What was sculpted on the last one is carried over.
+			if (Ref<Terrain> last = AssetManager::GetAsset<Terrain>(component.Terrain))
+				world->ApplyEdits(last->EncodeEdits());
+			AssetManager::RemoveAsset(component.Terrain);
+		}
+		component.Terrain = AssetManager::AddMemoryOnlyAsset(world);
+		ShowWorldLakes(ground, map);
+	}
+
+	WorldMap SceneHierarchyPanel::GenerateWorld(Entity ground, uint32_t seed)
+	{
+		const auto [world, map] = BuildGeneratedTerrain(seed, WorldShape(ground, seed), ground.GetComponent<TerrainComponent>().World);
+		ApplyWorld(ground, world, *map);
+		return *map;
+	}
+
+	void SceneHierarchyPanel::ExplainTerrainSpot(const Ref<Terrain>& terrain, const glm::vec3& at, const WorldTuning& tuning)
+	{
+		if (terrain && terrain->GetSourceWorld())
+			m_Explanation = DescribeSpot(*terrain->GetSourceWorld(), at.x, at.z, tuning);
+	}
+
+	void SceneHierarchyPanel::FinishWorld()
+	{
+		if (!m_WorldJob.valid() || m_WorldJob.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+			return;
+		const auto [world, map] = m_WorldJob.get();
+		// Thrown away if another scene is open by now, or a saved terrain was assigned meanwhile.
+		if (m_WorldScene != m_Context || m_WorldTargets.empty())
+			return;
+		const Entity ground = m_Context->TryGetEntityWithUUID(m_WorldTargets.front());
+		if (!ground || !ground.HasComponent<TerrainComponent>())
+			return;
+		const AssetHandle held = ground.GetComponent<TerrainComponent>().Terrain;
+		if (held && !AssetManager::IsMemoryAsset(held))
+			return;
+		ApplyWorld(ground, world, *map);
+		const AssetHandle created = ground.GetComponent<TerrainComponent>().Terrain;
+		ApplyToSelection<TerrainComponent>(m_Context, m_WorldTargets, [created, seed = map->Seed](TerrainComponent& target, Entity) { target.Terrain = created, target.WorldSeed = seed; });
+		EditorStack::Get().MarkEntitiesEdited(m_WorldTargets, "Generate World");
+		m_WorldScene = nullptr;
+	}
+
 	void SceneHierarchyPanel::DrawTerrainInspector(TerrainComponent& component, const std::vector<UUID>& selectedEntities)
 	{
 		ImGuiEx::BeginPropertyGrid();
@@ -1644,6 +1753,106 @@ namespace Lux {
 		ImGuiEx::EndPropertyGrid();
 
 		Ref<Terrain> terrain = handle && AssetManager::GetAssetType(handle) == AssetType::Terrain ? AssetManager::GetAsset<Terrain>(handle) : nullptr;
+
+		if (component.PendingWorld.valid())
+		{
+			ImGui::TextDisabled("Building the saved world...");
+			return;
+		}
+
+		// The same worlds a game makes with TerrainComponent.Generate, shown in the editor.
+		ImGui::SeparatorText("Generated World");
+		static int s_Seed = 4217;
+		AssetHandle recipeHandle = component.Recipe;
+		const bool terrain_source = terrain && terrain->GetSourceWorld();
+		ImGuiEx::BeginPropertyGrid();
+		ImGuiEx::Property("Seed", s_Seed, 0, 0, "The same seed gives the same world", false);
+		if (ImGuiEx::PropertyAssetReference<TerrainRecipe>("Recipe", recipeHandle, "Optional nodes that reshape the ground (.ltrecipe), in the editor and in the game"))
+		{
+			component.Recipe = recipeHandle;
+			ApplyToSelection<TerrainComponent>(m_Context, selectedEntities, [recipeHandle](TerrainComponent& target, Entity) { target.Recipe = recipeHandle; });
+			EditorStack::Get().MarkEntitiesEdited(selectedEntities, "Terrain Recipe");
+		}
+		ImGuiEx::EndPropertyGrid();
+
+		bool tuned = false;
+		ImGui::SliderFloat("Age", &component.World.Age, 0.0f, 1.0f, "%.2f");
+		ImGui::SetItemTooltip("Young worlds have high sharp peaks and steep faces; old ones are worn down to gentle hills");
+		tuned |= ImGui::IsItemDeactivatedAfterEdit();
+		auto keep = [&](const char* label, uint32_t& kept, const char* what)
+		{
+			bool on = kept != 0;
+			if (ImGui::Checkbox(label, &on))
+				kept = on ? (component.WorldSeed ? component.WorldSeed : (uint32_t)s_Seed) : 0, tuned = true;
+			ImGui::SetItemTooltip("%s", what);
+		};
+		keep("Keep mountains", component.World.MountainSeed, "Another seed changes everything but the mountains");
+		ImGui::SameLine();
+		keep("Keep low land", component.World.LandSeed, "Another seed changes everything but the hills and plains");
+		tuned |= ImGui::Checkbox("Sea", &component.World.Sea);
+		ImGui::SetItemTooltip("One side of the world is a coast with beaches");
+		tuned |= ImGui::Checkbox("Real mountains", &component.World.RealLand);
+		ImGui::SetItemTooltip("The ground is pieced together from measured mountain ranges. Age and the two keep options do not apply");
+		char heightMap[256] = {};
+		component.World.HeightMap.copy(heightMap, sizeof(heightMap) - 1);
+		if (ImGui::InputTextWithHint("Height map", "heights.png, under Assets", heightMap, sizeof(heightMap)))
+			component.World.HeightMap = heightMap;
+		ImGui::SetItemTooltip("A 16-bit grey PNG that gives the shape of the ground over the 10 km. Water, rock and roads are still made on it");
+		tuned |= ImGui::IsItemDeactivatedAfterEdit();
+		if (!component.World.HeightMap.empty())
+		{
+			ImGui::SliderFloat("White is", &component.World.HeightMapTop, 200.0f, 5000.0f, "%.0f m");
+			tuned |= ImGui::IsItemDeactivatedAfterEdit();
+		}
+		if (tuned)
+		{
+			ApplyToSelection<TerrainComponent>(m_Context, selectedEntities, [world = component.World](TerrainComponent& target, Entity) { target.World = world; });
+			EditorStack::Get().MarkEntitiesEdited(selectedEntities, "World Tuning");
+		}
+
+		static int s_Wish = 0;
+		static std::future<uint32_t> s_Search;
+		static bool s_NoneFound = false;
+		ImGui::Combo("##Wish", &s_Wish, "A lake under a mountain\0A big lake\0Many lakes\0A very high summit\0");
+		ImGui::SameLine();
+		ImGui::BeginDisabled(s_Search.valid());
+		if (ImGui::Button(s_Search.valid() ? "Searching..." : "Find Seed"))
+			s_Search = std::async(std::launch::async, FindWorldSeed, (uint32_t)s_Seed + 1, (WorldWish)s_Wish, component.World), s_NoneFound = false;
+		ImGui::EndDisabled();
+		ImGui::SetItemTooltip("Tries up to 40 seeds after this one on rough maps, about a second each. Generate the world to see it in full");
+		if (s_Search.valid() && s_Search.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+		{
+			const uint32_t found = s_Search.get();
+			s_NoneFound = found == 0;
+			s_Seed = found ? (int)found : s_Seed;
+		}
+		if (s_NoneFound)
+			ImGui::TextDisabled("None of the 40 seeds had it. Press again from a higher seed.");
+
+		if (terrain_source)
+		{
+			ImGui::Checkbox("Why is this here?", &m_ExplainTerrain);
+			ImGui::SetItemTooltip("Then click the ground in the viewport");
+			if (m_ExplainTerrain && !m_Explanation.empty())
+				ImGui::TextWrapped("%s", m_Explanation.c_str());
+		}
+		// A preview must never take the place of a saved terrain.
+		const bool saved = handle && !AssetManager::IsMemoryAsset(handle);
+		const bool generating = m_WorldJob.valid();
+		ImGui::BeginDisabled(saved || generating);
+		const bool generate = ImGui::Button(generating ? "Generating the world..." : "Generate World");
+		ImGui::EndDisabled();
+		ImGui::SetItemTooltip(saved ? "Clear the Terrain field first. A generated world never takes the place of a saved terrain"
+			: "Builds a 10 km world in about 20 seconds while you keep working. The scene saves the seed and builds it again when opened");
+		if (generate && !selectedEntities.empty())
+		{
+			const Entity ground = m_Context->GetEntityWithUUID(selectedEntities.front());
+			m_WorldTargets = selectedEntities;
+			m_WorldScene = m_Context;
+			m_WorldJob = std::async(std::launch::async, BuildGeneratedTerrain, (uint32_t)s_Seed, WorldShape(ground, (uint32_t)s_Seed), component.World);
+		}
+
+		ImGui::SeparatorText("Heightmap");
 		if (!terrain)
 		{
 			if (ImGui::Button("New Terrain"))
@@ -1664,6 +1873,13 @@ namespace Lux {
 			EditorStack::Get().MarkEntitiesEdited(selectedEntities, "Blade Grass");
 		}
 		ImGui::SetItemTooltip("Grass blades grow on the painted ground; each layer below picks its kind of grass.");
+
+		if (ImGui::Checkbox("Ground Depth", &component.GroundDepth))
+		{
+			ApplyToSelection<TerrainComponent>(m_Context, selectedEntities, [value = component.GroundDepth](TerrainComponent& target, Entity) { target.GroundDepth = value; });
+			EditorStack::Get().MarkEntitiesEdited(selectedEntities, "Ground Depth");
+		}
+		ImGui::SetItemTooltip("Stones and clods on a generated world's ground have depth within 25 m. Needs height pictures (World/<layer>_h.jpg).");
 
 		if (m_OpenTerrainToolCallback)
 		{

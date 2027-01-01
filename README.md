@@ -16,6 +16,7 @@ A C++20, Vulkan-only 3D game engine and editor for **Windows and Linux**. It sta
 | ✅ | **3D rendering** | PBR materials, [atmospheric sunlight](docs/Editor/Surface-lighting.md), soft sun and spot-light shadows, HDR sky, fog and bloom; automatic mesh LODs; draw distances for meshes, lights, decals and particles; [2× or 4× visibility MSAA](docs/Editor/Surface-lighting.md#visibility-msaa), supersampling and upscaling with sharpening for slower PCs; distant skeletal animations can update less often |
 | 🟡 | **Volumetric clouds** | Placeable clouds and sky-wide cloud layers, editable from the inspector and C#. The path tracer draws them too |
 | 🟡 | **Volumetric fog and weather** | Fog with sun shafts and lit by lamps, placed fog volumes, ground mist, rain fog, lightning, rainbows. See [Fog](docs/Editor/Fog.md) |
+| 🟡 | **Terrain and generated worlds** | Sculpted and painted terrain with collision; 10 km worlds from a seed with forests, lakes, rivers, roads and caves, shaped further by a node graph. Distant ground and forest are drawn coarser and load over a few seconds |
 | 🟡 | **Water** | Lakes, seas and rivers with waves, reflections, refraction, foam, caustics, an underwater view and floating bodies. See [Water](docs/Editor/Water.md) |
 | 🟡 | **Procedural trees** | Aspen, tupelo, willow, oak and spruce grown from a seed, with levels of detail. See [Trees](docs/Editor/Trees.md) |
 | 🟡 | **Environment tools** | One panel for weather and sky, and brushes that paint grass, meshes, rivers and mist. See [Environment](docs/Editor/Environment.md) |
@@ -31,7 +32,6 @@ A C++20, Vulkan-only 3D game engine and editor for **Windows and Linux**. It sta
 | 🟡 | **2D** | Sprites (with flip), animation, tilemaps, 2D physics, draggable collider handles and drag-and-drop from the Content Browser. No 2D lighting yet |
 | ✅ | **Assets** | BC7/BC5 texture compression, per-asset import settings, re-import when a file changes |
 | 🟡 | **Game export** | One folder to ship, no compiler needed. Players can set fullscreen, resolution, VSync, frame limit and quality. Icon and splash screen are Windows only |
-| 🟡 | **Terrain** | Sculpt and paint a heightmap with four ground layers and collision. No generation, foliage or streaming yet |
 | ❌ | **Networking, AI navigation** | |
 
 The [editor manual](docs/Editor/README.md) has the details.

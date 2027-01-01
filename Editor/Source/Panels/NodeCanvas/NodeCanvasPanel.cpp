@@ -6,6 +6,7 @@
 #include "AnimationGraphDocument.h"
 #include "ParticleGraphDocument.h"
 #include "SoundGraphDocument.h"
+#include "TerrainRecipeDocument.h"
 
 #include "Panels/ContentBrowserPanel.h"
 #include "Panels/MaterialEditor/MaterialGraphDocument.h"
@@ -33,6 +34,7 @@ namespace Lux
 			{ AssetType::AnimationGraph, AnimationGraphDocument::MakeFactory },
 			{ AssetType::ParticleGraph, ParticleGraphDocument::MakeFactory },
 			{ AssetType::Sound, SoundGraphDocument::MakeFactory },
+			{ AssetType::TerrainRecipe, TerrainRecipeDocument::MakeFactory },
 		};
 	}
 

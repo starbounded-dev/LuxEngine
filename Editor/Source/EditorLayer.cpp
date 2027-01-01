@@ -101,6 +101,7 @@
 #include "Panels/AssetManagerPanel.h"
 #include "Panels/ProjectSettingsWindow.h"
 #include "Lux/Editor/SceneHierarchyPanel.h"
+#include "Lux/Terrain/WorldMap.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -1279,6 +1280,196 @@ namespace Lux {
 		};
 		goldenHooks.IsBakingProbes = [this]() { return m_ProbeBaker.IsBaking(); };
 		goldenHooks.SaveScene = [this]() { SaveScene(); };
+		goldenHooks.GenerateWorld = [this](uint32_t seed)
+		{
+			Entity ground = m_ActiveScene->TryGetEntityWithTag("Ground");
+			Entity camera = m_ActiveScene->GetPrimaryCameraEntity();
+			if (!ground || !ground.HasComponent<TerrainComponent>() || !camera)
+				return false;
+			ground.GetComponent<TerrainComponent>().World.Sea = FileSystem::GetEnvironmentVariable("LUX_GOLDEN_WORLD_VIEW") == "sea";
+			ground.GetComponent<TerrainComponent>().World.RealLand = FileSystem::GetEnvironmentVariable("LUX_GOLDEN_REALLAND") == "1";
+			ground.GetComponent<TerrainComponent>().World.HeightMap = FileSystem::GetEnvironmentVariable("LUX_GOLDEN_HEIGHTMAP");
+			const WorldMap map = SceneHierarchyPanel::GenerateWorld(ground, seed);
+			if (!map.Roads.empty() && map.Roads.front().Points.size() > 8)
+			{
+				const std::vector<glm::vec3>& road = map.Roads.front().Points;
+				const size_t i = road.size() * 35 / 100;
+				const glm::vec3 along = road[i + 4] - road[i];
+				auto& transform = camera.GetComponent<TransformComponent>();
+				transform.Translation = road[i] + glm::vec3(-0.5f * map.Size, 6.0f, -0.5f * map.Size);
+				transform.SetRotationEuler({ -0.06f, std::atan2(-along.x, -along.z), 0.0f });
+			}
+			// LUX_GOLDEN_WORLD_VIEW picks another standing point for comparing pictures: forest, lake, cave, river, high, aerial, cliff, summit, landmark or edge.
+			const std::string view = FileSystem::GetEnvironmentVariable("LUX_GOLDEN_WORLD_VIEW");
+			const Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(ground.GetComponent<TerrainComponent>().Terrain);
+			auto look = [&](glm::vec3 from, const glm::vec3& at)
+			{
+				float height = 0.0f;
+				terrain->GetHeight(from.x, from.z, height);
+				from.y = std::max(from.y, height + 1.7f);
+				const glm::vec3 way = glm::normalize(at - from);
+				auto& transform = camera.GetComponent<TransformComponent>();
+				transform.Translation = from;
+				transform.SetRotationEuler({ std::asin(way.y), std::atan2(-way.x, -way.z), 0.0f });
+			};
+			const glm::vec3 corner(0.5f * map.Size, 0.0f, 0.5f * map.Size);
+			if (view == "forest" && !map.Roads.empty() && map.Roads.front().Points.size() > 8)
+			{
+				const std::vector<glm::vec3>& road = map.Roads.front().Points;
+				const size_t i = road.size() * 35 / 100;
+				const glm::vec3 along = glm::normalize(road[i + 4] - road[i]), aside(-along.z, 0.0f, along.x);
+				const glm::vec3 from = road[i] - corner + aside * 28.0f;
+				look({ from.x, -1.0e4f, from.z }, glm::vec3(from.x, road[i].y - 1.0f, from.z) + (aside + along) * 10.0f);
+			}
+			else if (view == "river" && !map.Rivers.empty())
+			{
+				const std::vector<glm::vec3>& river = map.Rivers.front().Points;
+				const size_t i = river.size() / 2;
+				// From over the water, so no bank or tree is in the way on a bend.
+				const glm::vec3 from = glm::mix(river[i - 1], river[i], 0.5f) - corner;
+				look(from + glm::vec3(0.0f, 4.0f, 0.0f), river[i + 1] - corner);
+			}
+			else if (view == "cliff")
+			{
+				// The steepest face well inside the map, from 90 m out in front of it.
+				const float spacing = map.Size / float(map.Resolution - 1);
+				const size_t n = map.Resolution, margin = n / 6;
+				float best = 0.0f;
+				glm::vec3 face(0.0f), out(0.0f, 0.0f, 1.0f);
+				for (size_t z = margin; z < n - margin; z += 3)
+				{
+					for (size_t x = margin; x < n - margin; x += 3)
+					{
+						const size_t i = z * n + x;
+						const glm::vec2 fall(map.Heights[i - 4] - map.Heights[i + 4], map.Heights[i - 4 * n] - map.Heights[i + 4 * n]);
+						if (map.Heights[i] > 600.0f && map.Heights[i] < 1700.0f && glm::length(fall) > best)
+						{
+							best = glm::length(fall);
+							face = glm::vec3(x * spacing, map.Heights[i], z * spacing) - corner;
+							out = glm::normalize(glm::vec3(fall.x, 0.0f, fall.y));
+						}
+					}
+				}
+				look(face + out * 90.0f, face);
+			}
+			else if (view == "summit" || view == "edge")
+			{
+				// summit: the highest peak from 2.5 km off. edge: from 60 m up at the map's border, looking out past it.
+				const size_t top = std::max_element(map.Heights.begin(), map.Heights.end()) - map.Heights.begin();
+				const float spacing = map.Size / float(map.Resolution - 1);
+				const glm::vec3 peak = glm::vec3((top % map.Resolution) * spacing, map.Heights[top], (top / map.Resolution) * spacing) - corner;
+				if (view == "summit")
+				{
+					const glm::vec3 away = glm::normalize(glm::vec3(-peak.x, 0.0f, -peak.z) + glm::vec3(1.0f, 0.0f, 0.0f));
+					look(peak + away * 2500.0f - glm::vec3(0.0f, 300.0f, 0.0f), peak - glm::vec3(0.0f, 500.0f, 0.0f));
+				}
+				else
+				{
+					float height = 0.0f;
+					terrain->GetHeight(0.0f, 0.5f * map.Size - 120.0f, height);
+					look({ 0.0f, height + 60.0f, 0.5f * map.Size - 120.0f }, { 600.0f, height, 0.5f * map.Size + 900.0f });
+				}
+			}
+			else if (view == "landmark" && !map.Landmarks.empty())
+			{
+				const glm::vec3 top = map.Landmarks.front() - corner;
+				look(top + glm::vec3(170.0f, -30.0f, 90.0f), top - glm::vec3(0.0f, 40.0f, 0.0f));
+			}
+			else if (view == "sea" && !map.Lakes.empty())
+			{
+				// From over the water, looking back at the shore.
+				const WorldLake& sea = map.Lakes.front();
+				const glm::vec3 middle((sea.MinX + sea.MaxX) * 0.5f - corner.x, sea.Level, (sea.MinZ + sea.MaxZ) * 0.5f - corner.z);
+				const glm::vec3 inland = glm::normalize(glm::vec3(-middle.x, 0.0f, -middle.z));
+				look(middle - inland * 250.0f + glm::vec3(0.0f, 120.0f, 0.0f), middle + inland * 900.0f);
+			}
+			else if (view == "fall" && !map.Falls.empty())
+			{
+				const WorldFall& fall = map.Falls.front();
+				const glm::vec3 foot = fall.Bottom - corner, way = glm::normalize(glm::vec3(fall.Bottom.x - fall.Top.x, 0.0f, fall.Bottom.z - fall.Top.z));
+				look(foot + way * 26.0f + glm::vec3(0.0f, 6.0f, 0.0f), fall.Top - corner);
+			}
+			else if (view == "bridge" && !map.Roads.empty())
+			{
+				// The first road point standing well over the ground, seen from off to one side.
+				for (const WorldRoad& road : map.Roads)
+				{
+					for (size_t i = 0; i + 4 < road.Points.size(); i++)
+					{
+						const glm::vec3 p = road.Points[i] - corner;
+						float ground = 0.0f;
+						if (road.Width < 3.0f || !terrain->GetHeight(p.x, p.z, ground) || p.y - ground < 2.5f)
+							continue;
+						const glm::vec3 along = glm::normalize(road.Points[i + 4] - road.Points[i]), aside(-along.z, 0.0f, along.x);
+						look(p + aside * 45.0f - along * 25.0f + glm::vec3(0.0f, 9.0f, 0.0f), p + along * 15.0f);
+						return true;
+					}
+				}
+			}
+			else if (view == "arch" && !map.Landmarks.empty())
+			{
+				const glm::vec3 at = map.Landmarks.front() - corner + glm::vec3(48.0f, 0.0f, 14.0f);
+				float ground = 0.0f;
+				terrain->GetHeight(at.x, at.z, ground);
+				const float turn = float(seed % 7);
+				look({ at.x - std::sin(turn) * 55.0f, ground + 8.0f, at.z + std::cos(turn) * 55.0f }, { at.x, ground + 7.0f, at.z });
+			}
+			else if (view == "tunnel" || view == "intunnel")
+			{
+				// The first tunnel: from outside its mouth, or from inside it.
+				for (const WorldRoad& road : map.Roads)
+				{
+					if (road.Tunnels.empty() || road.Tunnels.front().first < 30)
+						continue;
+					const size_t first = road.Tunnels.front().first;
+					const size_t eye = view == "tunnel" ? first - 12 : first + 10;
+					const glm::vec3 from = road.Points[eye] - corner, way = glm::normalize(road.Points[eye + 8] - road.Points[eye]);
+					auto& transform = camera.GetComponent<TransformComponent>();
+					transform.Translation = from + glm::vec3(0.0f, view == "tunnel" ? 4.0f : 2.0f, 0.0f);
+					transform.SetRotationEuler({ 0.0f, std::atan2(-way.x, -way.z), 0.0f });
+					return true;
+				}
+			}
+			else if (view == "lake" && !map.Lakes.empty())
+			{
+				const WorldLake& lake = map.Lakes.front();
+				const glm::vec3 centre((lake.MinX + lake.MaxX) * 0.5f - corner.x, lake.Level, (lake.MinZ + lake.MaxZ) * 0.5f - corner.z);
+				// The first dry spot walking out from the middle.
+				glm::vec3 shore = centre;
+				for (float out = 0.0f; out < 3000.0f; out += 10.0f)
+				{
+					float height = 0.0f;
+					shore = centre + glm::vec3(out, 0.0f, 0.0f);
+					if (terrain->GetHeight(shore.x, shore.z, height) && height > lake.Level + 1.0f)
+						break;
+				}
+				look({ shore.x - 22.0f, lake.Level + 3.5f, shore.z }, { shore.x + 8.0f, lake.Level, shore.z + 60.0f });
+			}
+			else if ((view == "high" || view == "aerial") && !map.Roads.empty() && map.Roads.front().Points.size() > 8)
+			{
+				const std::vector<glm::vec3>& road = map.Roads.front().Points;
+				const size_t i = road.size() * 35 / 100;
+				const glm::vec3 along = glm::normalize(road[i + 4] - road[i]), at = road[i] - corner;
+				const float back = view == "high" ? 160.0f : 800.0f, up = view == "high" ? 90.0f : 500.0f;
+				look(at - along * back + glm::vec3(0.0f, up, 0.0f), at + along * back * 0.3f);
+			}
+			else if (view == "chamber" && !map.Caves.empty() && map.Caves.front().Points.size() >= 24)
+			{
+				const std::vector<glm::vec3>& cave = map.Caves.front().Points;
+				const size_t at = cave.size() * 2 / 3;
+				auto& transform = camera.GetComponent<TransformComponent>();
+				const glm::vec3 from = cave[at - 7] - corner + glm::vec3(0.0f, 2.5f, 0.0f), way = glm::normalize(cave[at] - cave[at - 7]);
+				transform.Translation = from;
+				transform.SetRotationEuler({ 0.0f, std::atan2(-way.x, -way.z), 0.0f });
+			}
+			else if ((view == "cave" || view == "cavenear") && !map.Caves.empty() && map.Caves.front().Points.size() > 1)
+			{
+				const std::vector<glm::vec3>& cave = map.Caves.front().Points;
+				const glm::vec3 mouth = cave[0] - corner, in = glm::normalize(cave[1] - cave[0]);
+				look(mouth - in * (view == "cave" ? 22.0f : 12.0f) + glm::vec3(0.0f, view == "cave" ? 3.0f : 0.0f, 0.0f), mouth + glm::vec3(0.0f, 2.5f, 0.0f));
+			}
+			return true;
+		};
 		goldenHooks.OpenProject = [this](const std::filesystem::path& path) { OpenProject(path); };
 		goldenHooks.OpenScene = [this](const std::filesystem::path& path)
 		{
@@ -3989,7 +4180,8 @@ namespace Lux {
 		Entity selected = m_SceneHierarchyPanel ? m_SceneHierarchyPanel->GetSelectedEntity() : Entity{};
 		Ref<Terrain> terrain;
 		AssetHandle handle = 0;
-		if (m_SceneState == SceneState::Edit && (m_ActiveTool == EditorTool::Sculpt || m_ActiveTool == EditorTool::PaintTerrain)
+		const bool explaining = m_SceneHierarchyPanel && m_SceneHierarchyPanel->IsExplainingTerrain();
+		if (m_SceneState == SceneState::Edit && (explaining || m_ActiveTool == EditorTool::Sculpt || m_ActiveTool == EditorTool::PaintTerrain)
 			&& selected && selected.HasComponent<TerrainComponent>())
 		{
 			handle = selected.GetComponent<TerrainComponent>().Terrain;
@@ -4031,6 +4223,13 @@ namespace Lux {
 		if (!terrain->Raycast(origin, direction, distance))
 			return true;
 		const glm::vec3 hit = origin + direction * distance;
+
+		if (explaining)
+		{
+			if (pressed)
+				m_SceneHierarchyPanel->ExplainTerrainSpot(terrain, hit, selected.GetComponent<TerrainComponent>().World);
+			return true;
+		}
 
 		m_TerrainBrushVisible = true;
 		m_TerrainBrushCenter = hit;
@@ -6858,6 +7057,19 @@ namespace Lux {
 				}
 				LUX_CONSOLE_LOG_INFO("  Lightmaps: copied");
 			}
+
+			// A generated world reads its scanned pictures from <project directory>/World/ (Terrain).
+			const std::filesystem::path worldPictures = Project::GetActiveAssetDirectory() / "World";
+			if (std::filesystem::is_directory(worldPictures, ec))
+			{
+				std::filesystem::copy(worldPictures, exportAssets / "World", std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing, ec);
+				if (ec)
+				{
+					LUX_CONSOLE_LOG_ERROR("Runtime export failed while copying the world pictures: {}", ec.message());
+					return false;
+				}
+				LUX_CONSOLE_LOG_INFO("  World pictures: copied");
+			}
 			return true;
 		}
 
@@ -8397,7 +8609,8 @@ namespace Lux {
 		for (auto entity : scene->GetAllEntitiesWith<TerrainComponent>())
 		{
 			const AssetHandle handle = scene->GetAllEntitiesWith<TerrainComponent>().get<TerrainComponent>(entity).Terrain;
-			if (!handle || AssetManager::GetAssetType(handle) != AssetType::Terrain)
+			// A generated world's edits are in the scene file.
+			if (!handle || AssetManager::GetAssetType(handle) != AssetType::Terrain || AssetManager::IsMemoryAsset(handle))
 				continue;
 			if (Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(handle); terrain && terrain->IsDirty())
 				AssetImporter::Serialize(terrain.As<Asset>());

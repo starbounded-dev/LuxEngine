@@ -10,6 +10,7 @@
 #include "Lux/Terrain/Terrain.h"
 
 #include <functional>
+#include <future>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -25,6 +26,11 @@ namespace Lux {
 		SceneHierarchyPanel(const Ref<Scene>& scene, SelectionContext selectionContext = SelectionContext::Scene, bool isWindow = true);
 
 		void SetContext(const Ref<Scene>& scene);
+		// The inspector's Generate World button: a previewed world, with water on its lakes, on a terrain entity.
+		static struct WorldMap GenerateWorld(Entity ground, uint32_t seed);
+		// "Why is this here?" is ticked: a click on the ground asks about that spot.
+		bool IsExplainingTerrain() const { return m_ExplainTerrain; }
+		void ExplainTerrainSpot(const Ref<class Terrain>& terrain, const glm::vec3& at, const struct WorldTuning& tuning);
 		virtual void SetSceneContext(const Ref<Scene>& context) override { SetContext(context); }
 		Ref<Scene> GetSceneContext() const { return m_Context; }
 
@@ -116,6 +122,14 @@ namespace Lux {
 		AssetHandle m_PendingMaterialSave = 0;
 
 		static SelectionContext s_ActiveSelectionContext;
+
+		// Generate World runs on its own thread; the result is put on these entities when it is ready.
+		std::future<std::pair<Ref<Terrain>, std::shared_ptr<const WorldMap>>> m_WorldJob;
+		std::vector<UUID> m_WorldTargets;
+		Ref<Scene> m_WorldScene;
+		bool m_ExplainTerrain = false;
+		std::string m_Explanation;
+		void FinishWorld();
 	};
 
 }

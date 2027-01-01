@@ -132,6 +132,7 @@ namespace Lux {
 		void BeginSync(uint32_t frameIndex);
 		GPUSceneInstanceID UpsertInstance(const GPUSceneInstanceData& data, bool forceDirty = false);
 		void RemovePrimitive(RenderPrimitiveID primitiveID);
+		void RemovePrimitives(const std::vector<RenderPrimitiveID>& primitiveIDs);
 		void EndSync();
 		void Clear();
 

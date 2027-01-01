@@ -32,6 +32,7 @@ actual code (files are cited as `path:line` so a reader can jump straight to the
 | [Tool shelf](../../Editor/Resources/Docs/editor/tool-shelf.md) | Every Scene View tool, its key and how to use it |
 | [Environment panel](Environment.md) | One-click weather, sky and water, and paint brushes |
 | [Water](Water.md) | Lakes, seas and rivers, floating bodies |
+| [Terrain](Terrain.md) | Sculpted terrain, generated worlds, terrain recipes, and where the code is |
 | [Extending the Editor](Extending.md) | Recipes: add a panel, add a font, add an icon, change the accent, add a shortcut |
 
 ---

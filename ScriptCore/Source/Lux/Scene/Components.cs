@@ -52,6 +52,110 @@ namespace Lux
 		}
 	}
 
+	/// <summary>The ground: a heightmap, sculpted in the editor or generated from a seed.</summary>
+	public unsafe class TerrainComponent : Component
+	{
+		/// <summary>
+		/// Replaces this terrain with the world of <paramref name="seed"/>. The same seed gives the same world.
+		/// Takes several seconds unless <see cref="Prepare"/> said the world is ready. A terrain saved in the project is left as it is.
+		/// </summary>
+		/// <param name="seed">Which world.</param>
+		/// <param name="resolution">Height samples along one side, 64 n + 1, at most 2049.</param>
+		/// <param name="size">Metres along one side.</param>
+		/// <param name="heightScale">1 for real heights; smaller for a model such as a map.</param>
+		/// <param name="terrace">Rounds heights to steps this tall, in metres; 0 leaves them smooth.</param>
+		public void Generate(uint seed, uint resolution = 2049, float size = 10000.0f, float heightScale = 1.0f, float terrace = 0.0f)
+			=> InternalCalls.TerrainComponent_Generate(Entity.ID, seed, resolution, size, heightScale, terrace);
+
+		/// <summary>
+		/// Starts making the seed's world in the background and says whether it is ready. Call it every frame
+		/// until it is, then <see cref="Generate"/>, so the game does not freeze meanwhile.
+		/// </summary>
+		public bool Prepare(uint seed) => InternalCalls.TerrainComponent_Prepare(Entity.ID, seed);
+
+		/// <summary>
+		/// Textures one of the four ground layers of a generated terrain: 0 grass, 1 rock, 2 lake, 3 snow. Paths are
+		/// under Assets and <paramref name="tint"/> multiplies the colour. Returns false, changing nothing, when the albedo file is not there.
+		/// </summary>
+		public bool SetLayer(uint index, string albedoPath, string normalPath, Vector3 tint, float tileSize = 8.0f)
+		{
+			using NativeString albedo = albedoPath, normal = normalPath;
+			return InternalCalls.TerrainComponent_SetLayer(Entity.ID, index, albedo, normal, tileSize, &tint);
+		}
+
+		/// <summary>
+		/// One of the five biggest lakes of a seed's world, largest first, for a water body over it: the centre of its
+		/// rectangle at the surface height, and its size. For a terrain at the origin. False past the last lake.
+		/// </summary>
+		public bool TryGetLake(uint seed, uint index, out Vector3 centre, out Vector2 size)
+		{
+			Vector3 c;
+			Vector2 s;
+			bool found = InternalCalls.TerrainComponent_GetLake(Entity.ID, seed, index, &c, &s);
+			centre = c;
+			size = s;
+			return found;
+		}
+
+		/// <summary>
+		/// A point of one of the seed's rivers, from its source down, y at the water's surface: the child points of
+		/// a river water body, 18 wide. For a terrain at the origin. False past the last point or river.
+		/// </summary>
+		public bool TryGetRiverPoint(uint seed, uint river, uint index, out Vector3 point)
+		{
+			Vector3 p;
+			bool found = InternalCalls.TerrainComponent_GetRiverPoint(Entity.ID, seed, river, index, &p);
+			point = p;
+			return found;
+		}
+
+		/// <summary>
+		/// A point a fraction (0 to 1) of the way along the seed's road, and the direction it runs there. The first
+		/// roads are highways. For a terrain at the origin. False past the last road.
+		/// </summary>
+		public bool TryGetRoadPoint(uint seed, uint road, float fraction, out Vector3 point, out Vector3 direction)
+		{
+			Vector3 p;
+			Vector3 d;
+			bool found = InternalCalls.TerrainComponent_GetRoadPoint(Entity.ID, seed, road, fraction, &p, &d);
+			point = p;
+			direction = d;
+			return found;
+		}
+
+		/// <summary>The mouth of the seed's cave and the direction into it. For a terrain at the origin.</summary>
+		public bool TryGetCave(uint seed, uint cave, out Vector3 mouth, out Vector3 direction)
+		{
+			Vector3 m;
+			Vector3 d;
+			bool found = InternalCalls.TerrainComponent_GetCave(Entity.ID, seed, cave, &m, &d);
+			mouth = m;
+			direction = d;
+			return found;
+		}
+
+		/// <summary>The floor of the cave passage at a world position, if one runs under it.</summary>
+		public bool TryGetCaveFloor(float x, float z, out float floor)
+		{
+			float f;
+			bool found = InternalCalls.TerrainComponent_GetCaveFloor(Entity.ID, x, z, &f);
+			floor = f;
+			return found;
+		}
+
+		/// <summary>
+		/// Leaves a footprint, or a piece of tyre track, on the generated world. Marks are not saved with the
+		/// scene: keep them in a save game and add them again after <c>Generate</c>.
+		/// </summary>
+		public void AddTrack(float x, float z, float yaw, bool tyre) => InternalCalls.TerrainComponent_AddTrack(Entity.ID, x, z, yaw, tyre);
+
+		/// <summary>Fells the generated tree nearest the point, within 4 m. False if none stands there.</summary>
+		public bool CutTree(float x, float z) => InternalCalls.TerrainComponent_CutTree(Entity.ID, x, z);
+
+		/// <summary>The height of the ground at a world position. The terrain may be moved, not turned or scaled.</summary>
+		public float GetHeight(float x, float z) => InternalCalls.TerrainComponent_GetHeight(Entity.ID, x, z);
+	}
+
 	/// <summary>The entity's name.</summary>
 	public unsafe class TagComponent : Component
 	{

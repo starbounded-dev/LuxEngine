@@ -153,7 +153,7 @@ namespace Lux {
 			{ "PTHeat", &SceneRendererOptions::PathTracerSampleHeatmap },
 		};
 
-		constexpr std::string_view k_SpecialOptions[] = { "Bloom", "DOF", "RenderScale", "Sharpness", "Colliders", "PCSS", "MoveEntities", "MoveStop", "MoveHalfway", "Quality", "Select", "Attach", "PathTracerSamples", "PathTracerBounces", "PathTracerQuality", "PTReconstructionMode", "PTReconstructionSamples", "BakeLightmaps", "BakeProbes", "DiffPeak", "PTAdaptive", "PTFireflyClamp", "PTStepAtFrame", "PTRawHDR", "RTGIHistory", "RTGIFullResolutionAtFrame", "PrimaryCamera", "CameraSway", "CameraOrbit", "CameraVisit", "CameraWalk", "TextureStreamingBudget", "PosePulse", "PTFog", "PTCloudScatters", "PTCloudPreview", "PTFurnaceL", "PTDebug", "GIProbeSpacing", "RTReflRays", "RCLevels", "RCSpacing", "RCRange", "WindowCycle", "AutoUnwrap", "AutoUnwrapAsset", "TexLibFetch", "TexLibCached", "GTAOOff", "ReloadShader", "FreezeAfter", "Pick", "SculptTerrain", "CloudView", "WindTime", "MSAA" };
+		constexpr std::string_view k_SpecialOptions[] = { "Bloom", "DOF", "RenderScale", "Sharpness", "Colliders", "PCSS", "MoveEntities", "MoveStop", "MoveHalfway", "Quality", "Select", "Attach", "PathTracerSamples", "PathTracerBounces", "PathTracerQuality", "PTReconstructionMode", "PTReconstructionSamples", "BakeLightmaps", "BakeProbes", "DiffPeak", "PTAdaptive", "PTFireflyClamp", "PTStepAtFrame", "PTRawHDR", "RTGIHistory", "RTGIFullResolutionAtFrame", "PrimaryCamera", "CameraSway", "CameraOrbit", "CameraVisit", "CameraWalk", "TextureStreamingBudget", "PosePulse", "PTFog", "PTCloudScatters", "PTCloudPreview", "PTFurnaceL", "PTDebug", "GIProbeSpacing", "RTReflRays", "RCLevels", "RCSpacing", "RCRange", "WindowCycle", "AutoUnwrap", "AutoUnwrapAsset", "TexLibFetch", "TexLibCached", "GTAOOff", "ReloadShader", "FreezeAfter", "Pick", "SculptTerrain", "CloudView", "GenerateWorld", "WindTime", "MSAA" };
 
 		bool IsKnownOption(std::string_view name)
 		{
@@ -250,7 +250,9 @@ namespace Lux {
 		m_PerfFrames = GetEnvUInt("LUX_GOLDEN_PERF_FRAMES", m_PerfFrames);
 		m_PerfWarmupFrames = GetEnvUInt("LUX_GOLDEN_PERF_WARMUP", m_PerfWarmupFrames);
 		m_RunSelfTest = ParseBool(GetEnv("LUX_GOLDEN_SELFTEST"));
-		m_Play = ParseBool(GetEnv("LUX_GOLDEN_PLAY"));
+		// "plain" enters Play without the sample project's audio checks, to capture any game.
+		m_PlainPlay = m_AudioVerified = GetEnv("LUX_GOLDEN_PLAY") == "plain";
+		m_Play = m_AudioVerified || ParseBool(GetEnv("LUX_GOLDEN_PLAY"));
 		m_ExitWhenDone = GetEnv("LUX_GOLDEN_EXIT") != "0";
 		ParseOptions(GetEnv("LUX_GOLDEN_OPTIONS"));
 		// Source meshes must see the option before the capture project opens.
@@ -506,6 +508,16 @@ namespace Lux {
 				{
 					Finish(false, std::format("could not open scene '{}'", absoluteScene.string()));
 					break;
+				}
+				if (const auto it = m_Options.find("GenerateWorld"); it != m_Options.end())
+				{
+					uint32_t seed = 0;
+					std::from_chars(it->second.data(), it->second.data() + it->second.size(), seed);
+					if (!m_Hooks.GenerateWorld || !m_Hooks.GenerateWorld(seed))
+					{
+						Finish(false, "GenerateWorld needs a 'Ground' terrain entity and a primary camera");
+						break;
+					}
 				}
 				if (m_Play)
 				{
@@ -1154,7 +1166,7 @@ namespace Lux {
 				{
 					// Recheck once at completion: the first ready snapshot is insufficient
 					// evidence for later movement or failures. Retain Scene through StopPlay.
-					if (m_Play)
+					if (m_Play && !m_PlainPlay)
 					{
 						if (!scene)
 						{

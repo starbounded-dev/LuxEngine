@@ -286,7 +286,7 @@ namespace Lux {
 				};
 				for (int i = 0; i < 4; i++)
 				{
-					data.GraphParameters[i] = glm::vec4(ToLinearColor(terrain->Tint[i]), terrain->Roughness[i]);
+					data.GraphParameters[i] = glm::vec4(ToLinearColor(terrain->Tint[i]), terrain->Roughness[i] + (terrain->Relief[i] ? 2.0f : 0.0f));
 					data.GraphParameters[4][i] = terrain->Tiling[i];
 					data.GraphParameters[5][i] = resolve(terrain->Albedo[i], TextureColorSpace::SRGB);
 					data.GraphParameters[6][i] = resolve(terrain->Normal[i], TextureColorSpace::Linear);
@@ -294,6 +294,7 @@ namespace Lux {
 					data.AttenuationColor[i] = resolve(terrain->SurfaceMap[i], TextureColorSpace::Linear);
 				}
 				data.GraphParameters[7].x = resolve(terrain->Weights, TextureColorSpace::Linear);
+				data.UVOffset.z = terrain->Size; // the free floats of GraphParameters[7] hold the far grass
 				// Four far grass colours in the three floats left, 8 bits a channel, gamma 2.
 				uint32_t packed[3] = {};
 				for (int i = 0; i < 12; i++)

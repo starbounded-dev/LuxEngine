@@ -25,8 +25,10 @@
 #include "Lux/Scene/Entity.h"
 #include "Lux/Scene/Scene.h"
 #include "Lux/Scene/SceneSerializer.h"
+#include "Lux/Terrain/WorldMap.h"
 #include "Lux/Serialization/FileStream.h"
 #include "Lux/Terrain/Terrain.h"
+#include "Lux/Terrain/TerrainRecipe.h"
 
 #include <cmath>
 #include <cstdio>
@@ -120,6 +122,158 @@ namespace {
 		return SceneSerializer(scene).Serialize(out / "Assets" / "Scenes" / "T.luxscene") ? 0 : 1;
 	}
 
+	// Generated worlds: the same seed is the same world, and a recipe changes only what it says.
+	void CheckWorlds()
+	{
+		const WorldMap world = GenerateWorldMap(7u, 257, 10000.0f, 4);
+		Check(world.Heights == GenerateWorldMap(7u, 257, 10000.0f, 4).Heights, "a seed always makes the same world");
+		bool inland = !world.Roads.empty();
+		for (const WorldRoad& road : world.Roads)
+			for (const glm::vec3& p : road.Points)
+				inland &= std::min({ p.x, p.z, world.Size - p.x, world.Size - p.z }) > 250.0f;
+		Check(inland, "roads keep off the world's edge");
+
+		WorldTuning old;
+		old.Age = 1.0f;
+		Check(world.Heights != GenerateWorldMap(7u, 257, 10000.0f, 4, {}, old).Heights, "age changes the world");
+		Check(!DescribeSpot(world, 0.0f, 0.0f).empty(), "a spot can be explained");
+		old = {};
+		old.HeightMap = "missing.png";
+		Check(!CompileWorldShape(7u, nullptr, old, "."), "a height map that cannot be read changes nothing");
+
+		TerrainRecipe recipe;
+		recipe.MakeDefault();
+		Check(world.Heights == GenerateWorldMap(7u, 257, 10000.0f, 4, recipe.Compile(7u)).Heights, "the default recipe changes nothing");
+
+		const uint32_t add = recipe.AddNode("Add", { 0.0f, 0.0f })->ID;
+		const uint32_t number = recipe.AddNode("Number", { 0.0f, 0.0f })->ID;
+		const uint32_t height = recipe.Nodes[0].ID, output = recipe.Nodes[1].ID;
+		recipe.Connect(height, add, 0);
+		recipe.Connect(number, add, 1);
+		recipe.Connect(add, output, 0);
+		Check(!recipe.CanConnect(add, add, 0) && !recipe.CanConnect(output, add, 0), "a recipe refuses loops and pins that do not exist");
+		Check(recipe.Compile(7u)(0.0f, 0.0f, 25.0f) == 125.0f, "a recipe adds a number to the height");
+
+		TerrainRecipe loaded;
+		Check(loaded.FromYAML(recipe.ToYAML()) && loaded.ToYAML() == recipe.ToYAML(), "a recipe saves and loads");
+		Check(!loaded.FromYAML("not: a recipe"), "text that is not a recipe is refused");
+	}
+
+	// `CheckTerrain <dir> --world <seed>`: a project holding that seed's 10 km world, seen from a valley.
+	int WriteWorld(const std::filesystem::path& out, uint32_t seed)
+	{
+		std::filesystem::create_directories(out / "Assets" / "Scenes");
+		std::ofstream(out / "Terrain.luxproj", std::ios::binary) << "Project:\n  Name: Terrain\n  AssetDirectory: Assets\n  AssetRegistry: Assets/AssetRegistry.lzr\n  AutoSave: false\n  StartScene: Scenes/T.luxscene\n";
+		Ref<Project> project = Project::Load(out / "Terrain.luxproj");
+		if (!project)
+			return 1;
+
+		const WorldMap map = GenerateWorldMap(seed);
+		Ref<Terrain> terrain = Ref<Terrain>::Create(2049, map.Size, 6000.0f);
+		terrain->ImportWorldMap(map);
+		{
+			FileStreamWriter writer(out / "Assets" / "Ground.lterrain");
+			terrain->Serialize(writer);
+		}
+		const AssetHandle handle = AssetManager::ImportAsset("Ground.lterrain");
+
+		// Look at the highest summit from the lowest ground 4.5 km away from it.
+		const size_t top = std::max_element(map.Heights.begin(), map.Heights.end()) - map.Heights.begin();
+		const float spacing = map.Size / float(map.Resolution - 1), half = map.Size * 0.5f;
+		const glm::vec2 summit((top % map.Resolution) * spacing - half, (top / map.Resolution) * spacing - half);
+		glm::vec3 eye(0.0f, 1.0e9f, 0.0f);
+		for (int degrees = 0; degrees < 360; degrees++)
+		{
+			const glm::vec2 at = summit + 4500.0f * glm::vec2(std::cos(glm::radians((float)degrees)), std::sin(glm::radians((float)degrees)));
+			float height = 0.0f;
+			if (terrain->GetHeight(at.x, at.y, height) && height < eye.y)
+				eye = { at.x, height, at.y };
+		}
+		eye.y += 150.0f;
+
+		Ref<Scene> scene = Ref<Scene>::Create();
+		scene->CreateEntity("Ground").AddComponent<TerrainComponent>().Terrain = handle;
+		Entity sun = scene->CreateEntity("Sun");
+		// Low, from behind and to the side of the viewer, so the faces in view are lit and ridges throw shadows.
+		const float yaw = std::atan2(eye.x - summit.x, eye.z - summit.y);
+		sun.Transform().SetRotationEuler({ glm::radians(-28.0f), yaw + glm::radians(65.0f), 0.0f });
+		sun.AddComponent<DirectionalLightComponent>().Intensity = 4.0f;
+		scene->CreateEntity("Sky").AddComponent<SkyLightComponent>();
+		Entity camera = scene->CreateEntity("Camera");
+		camera.Transform().Translation = eye;
+		camera.Transform().SetRotationEuler({ glm::radians(12.0f), yaw, 0.0f });
+		auto& view = camera.AddComponent<CameraComponent>();
+		view.Primary = true;
+		view.Camera.SetPerspectiveFarClip(20000.0f);
+		return SceneSerializer(scene).Serialize(out / "Assets" / "Scenes" / "T.luxscene") ? 0 : 1;
+	}
+
+	float Height(const Terrain& terrain, float x, float z);
+
+	// A scene saves a generated world as its seed, and opening it builds the same ground again.
+	void CheckSavedWorld(const std::filesystem::path& out)
+	{
+		std::ofstream(out / "Terrain.luxproj", std::ios::binary) << "Project:\n  Name: Terrain\n  AssetDirectory: Assets\n  AssetRegistry: Assets/AssetRegistry.lzr\n  AutoSave: false\n";
+		if (!Project::Load(out / "Terrain.luxproj"))
+		{
+			Check(false, "the test project loads");
+			return;
+		}
+		Ref<Scene> scene = Ref<Scene>::Create();
+		scene->CreateEntity("Ground").AddComponent<TerrainComponent>().WorldSeed = 7;
+		Ref<Scene> opened = Ref<Scene>::Create();
+		Check(SceneSerializer(scene).Serialize(out / "Assets" / "W.luxscene") && SceneSerializer(opened).Deserialize(out / "Assets" / "W.luxscene"), "a scene with a generated world saves and opens");
+		const Entity ground = opened->TryGetEntityWithTag("Ground");
+		opened->FinishGeneratedWorlds(true);
+		Ref<Terrain> world = ground ? AssetManager::GetAsset<Terrain>(ground.GetComponent<TerrainComponent>().Terrain) : nullptr;
+		Check(world && world->GetResolution() == 2049, "opening it builds the world from its seed");
+		if (!world)
+			return;
+
+		// Raise a spot, save, open: the spot is still raised. Then the same edit on another seed.
+		const float before = Height(*world, 100.0f, 100.0f);
+		TerrainBrush brush;
+		brush.Radius = 20.0f;
+		brush.Strength = 1.0f;
+		for (int i = 0; i < 30; i++)
+			world->ApplyBrush(brush, 100.0f, 100.0f, 1.0f / 60.0f);
+		const float raised = Height(*world, 100.0f, 100.0f);
+		scene->TryGetEntityWithTag("Ground").GetComponent<TerrainComponent>().Terrain = AssetManager::AddMemoryOnlyAsset(world);
+		SceneSerializer(scene).Serialize(out / "Assets" / "E.luxscene");
+		Ref<Scene> edited = Ref<Scene>::Create();
+		SceneSerializer(edited).Deserialize(out / "Assets" / "E.luxscene");
+		// The memory asset is still there, so make the next open build it afresh.
+		AssetManager::RemoveAsset(edited->TryGetEntityWithTag("Ground").GetComponent<TerrainComponent>().Terrain);
+		edited = Ref<Scene>::Create();
+		SceneSerializer(edited).Deserialize(out / "Assets" / "E.luxscene");
+		edited->FinishGeneratedWorlds(true);
+		Ref<Terrain> again = AssetManager::GetAsset<Terrain>(edited->TryGetEntityWithTag("Ground").GetComponent<TerrainComponent>().Terrain);
+		Check(raised > before + 1.0f && again && std::abs(Height(*again, 100.0f, 100.0f) - raised) < 0.5f, "sculpting on a generated world is kept");
+		Check(!again->EncodeEdits().empty(), "and is still known as an edit");
+		float above = 0.0f;
+		for (const glm::vec3& corner : again->GetSolidTriangles())
+			above = std::max(above, corner.y - Height(*again, corner.x, corner.z));
+		Check(above > 8.0f, "a generated world's arches can be stood on");
+
+		// A road under a hill: the floor is there to stand on, far below the ground.
+		auto [deep, deepMap] = BuildGeneratedTerrain(7u, {}, {});
+		bool tunnel = false;
+		for (const WorldRoad& road : deepMap->Roads)
+		{
+			for (size_t i = 0; i < road.Points.size() && !tunnel; i += 8)
+			{
+				const glm::vec3 p = road.Points[i] - glm::vec3(deepMap->Size * 0.5f, 0.0f, deepMap->Size * 0.5f);
+				float floor = 0.0f;
+				tunnel = road.Width > 3.0f && Height(*deep, p.x, p.z) > p.y + 15.0f && deep->GetCaveFloor(p.x, p.z, floor) && std::abs(floor - p.y) < 2.0f;
+			}
+		}
+		Check(tunnel, "roads go through hills in tunnels");
+		auto [other, map] = BuildGeneratedTerrain(8u, {}, {});
+		const float plain = Height(*other, 100.0f, 100.0f);
+		other->ApplyEdits(again->EncodeEdits());
+		Check(Height(*other, 100.0f, 100.0f) > plain + 1.0f, "the same edit raises the same place on another seed");
+	}
+
 	float Height(const Terrain& terrain, float x, float z)
 	{
 		float height = -1000.0f;
@@ -136,10 +290,15 @@ int main(int argc, char** argv)
 	const std::filesystem::path out = std::filesystem::absolute(argv[1]);
 	std::filesystem::create_directories(out / "Assets");
 	InitializeCore(out / "logs");
+	if (argc > 3 && std::string(argv[2]) == "--world")
+		std::_Exit(WriteWorld(out, (uint32_t)std::strtoul(argv[3], nullptr, 10)));
 	if (argc > 3 && std::string(argv[2]) == "--sample")
 		std::_Exit(WriteSample(out, std::filesystem::absolute(argv[3])));
 
 	Ref<Terrain> terrain = Ref<Terrain>::Create(129, 128.0f, 100.0f);
+	CheckWorlds();
+	CheckSavedWorld(out);
+
 	Check(terrain->GetResolution() == 129 && terrain->GetChunksPerSide() == 2, "resolution is 64 n + 1");
 	Check(std::abs(Height(*terrain, 0.0f, 0.0f)) < 0.01f, "a new terrain is flat at y = 0");
 

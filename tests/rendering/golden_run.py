@@ -93,7 +93,7 @@ def run_capture(label_dir, name, scene, options, args, selftest):
         "LUX_GOLDEN_PERF_WARMUP": str(args.perf_warmup),
         "LUX_GOLDEN_OPTIONS": options,
         "LUX_GOLDEN_SELFTEST": "1" if selftest else "0",
-        "LUX_GOLDEN_PLAY": "1" if args.play else "0",
+        "LUX_GOLDEN_PLAY": "plain" if args.play_plain else "1" if args.play else "0",
         "LUX_SKIP_BUILD": "1",
     })
     # Set explicitly so a parent process cannot accidentally request another export.
@@ -309,6 +309,7 @@ def main():
     parser.add_argument("--project", type=Path, default=DEFAULT_PROJECT)
     parser.add_argument("--scenes", type=lambda s: [x for x in s.split(",") if x], default=DEFAULT_SCENES)
     parser.add_argument("--play", action="store_true", help="enter normal Play and verify Soundwave LF reaches Scene and the voices")
+    parser.add_argument("--play-plain", action="store_true", help="capture in Play, without the audio checks")
     parser.add_argument("--export-dir", type=Path, help="export through the normal editor pipeline after capture into this empty parent/name folder")
     parser.add_argument("--audio-settings-ui", action="store_true",
                         help="exercise actual Soundwave numeric controls, bounds, toggle and settings serialization before editor frames")

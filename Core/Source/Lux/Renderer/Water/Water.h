@@ -28,8 +28,8 @@ namespace Lux {
 #include "../../../../../Editor/Resources/Shaders/Include/GLSL/WaterWaves.glslh"
 	}
 
-	inline constexpr uint32_t MaxWaterBodies = 8;
-	inline constexpr uint32_t MaxWaterPatches = 64;
+	inline constexpr uint32_t MaxWaterBodies = 32;
+	inline constexpr uint32_t MaxWaterPatches = 96;
 	inline constexpr uint32_t MaxWaterRipples = 32;
 
 	// std140, mirrored in Shaders/Include/GLSL/Water.glslh.

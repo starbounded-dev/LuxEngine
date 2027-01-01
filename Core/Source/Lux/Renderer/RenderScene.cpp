@@ -257,6 +257,7 @@ namespace Lux {
 				&& record->Tree == inputs.Tree
 				&& record->Sways == inputs.Sways
 				&& record->MaxDrawDistance == inputs.MaxDrawDistance
+				&& record->RayTraced == inputs.RayTraced
 				&& record->SkinPaletteHash == inputs.SkinPaletteHash
 				&& MatrixEquals(record->WorldTransform, inputs.WorldTransform))
 			{
@@ -373,6 +374,9 @@ namespace Lux {
 		proxy.Tree = inputs.Tree;
 		proxy.Sways = inputs.Sways;
 		proxy.MaxDrawDistance = inputs.MaxDrawDistance;
+		if (!created && proxy.RayTraced != inputs.RayTraced)
+			dirtyFlags |= RenderProxyDirtyFlags::Visibility; // the ray-tracing scene gathers again
+		proxy.RayTraced = inputs.RayTraced;
 
 		const bool gpuInstanceTopologyDirty = created
 			|| HasDirtyFlag(dirtyFlags, RenderProxyDirtyFlags::Mesh)
@@ -425,6 +429,7 @@ namespace Lux {
 		record.Tree = inputs.Tree;
 		record.Sways = inputs.Sways;
 		record.MaxDrawDistance = inputs.MaxDrawDistance;
+		record.RayTraced = inputs.RayTraced;
 		record.SkinPaletteHash = skinHash;
 		record.Dirty = dirtyFlags != RenderProxyDirtyFlags::None;
 
@@ -465,7 +470,6 @@ namespace Lux {
 			if (it->second.LastTouchedFrame != m_FrameIndex)
 			{
 				ReleaseInstanceMaterials(it->second);
-				m_GPUScene.RemovePrimitive(it->second.PrimitiveID);
 				m_RemovedPrimitives.push_back(it->second.PrimitiveID);
 				m_PrimitiveIDsByEntity.erase(it->first);
 				it = m_StaticMeshProxiesByEntity.erase(it);
@@ -476,6 +480,8 @@ namespace Lux {
 				++it;
 			}
 		}
+
+		m_GPUScene.RemovePrimitives(m_RemovedPrimitives);
 
 		m_SameSyncOrder = m_SameSyncOrder && m_SyncOrder.size() == m_PreviousSyncOrder.size();
 		std::swap(m_SyncOrder, m_PreviousSyncOrder);

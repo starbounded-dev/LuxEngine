@@ -3,6 +3,7 @@
 
 #include "lpch.h"
 #include "AnimationAssetSerializer.h"
+#include "Lux/Terrain/TerrainRecipe.h"
 #include "Lux/Particles/ParticleGraph.h"
 #include "Lux/Asset/AssetReference.h"
 
@@ -227,6 +228,75 @@ namespace Lux
 		if (!stream.ReadData(text.data(), text.size()))
 			return nullptr;
 		auto graph = Ref<Particles::Graph>::Create();
+		return graph->FromYAML(text) ? graph : nullptr;
+	}
+
+	bool TerrainRecipeSerializer::TrySerialize(const AssetMetadata& metadata, const Ref<Asset>& asset) const
+	{
+		const Ref<TerrainRecipe> graph = Ref<Asset>(asset).As<TerrainRecipe>();
+		if (!graph)
+			return false;
+		AssetReference::PathModeScope pathMode; // the file stores paths; the pack copy stays numeric
+		const std::string text = graph->ToYAML();
+		if (text.size() > k_MaxGraphBytes)
+		{
+			LUX_CORE_ERROR("Terrain recipe '{}' exceeds the serialized size limit; not saved", metadata.FilePath.string());
+			return false;
+		}
+		return FileSystem::WriteFileAtomically(Project::GetActiveAssetDirectory() / metadata.FilePath, text);
+	}
+
+	void TerrainRecipeSerializer::Serialize(const AssetMetadata& metadata, const Ref<Asset>& asset) const { TrySerialize(metadata, asset); }
+
+	bool TerrainRecipeSerializer::TryLoadData(const AssetMetadata& metadata, Ref<Asset>& asset) const
+	{
+		std::ifstream file(Project::GetActiveAssetDirectory() / metadata.FilePath, std::ios::binary | std::ios::ate);
+		if (!file || file.tellg() < 0 || static_cast<uint64_t>(file.tellg()) > k_MaxGraphBytes)
+		{
+			LUX_CORE_ERROR("Cannot read terrain recipe '{}' (missing or oversized)", metadata.FilePath.string());
+			return false;
+		}
+		std::string text(static_cast<size_t>(file.tellg()), '\0');
+		file.seekg(0);
+		if (!file.read(text.data(), text.size()))
+			return false;
+		auto graph = Ref<TerrainRecipe>::Create();
+		if (!graph->FromYAML(text))
+			return false;
+		graph->Handle = metadata.Handle;
+		asset = graph;
+		return true;
+	}
+
+	bool TerrainRecipeSerializer::SerializeToAssetPack(AssetHandle handle, FileStreamWriter& stream, AssetSerializationInfo& outInfo) const
+	{
+		const auto graph = AssetManager::GetAsset<TerrainRecipe>(handle);
+		if (!graph)
+			return false;
+		const std::string text = graph->ToYAML();
+		if (text.size() > k_MaxGraphBytes)
+			return false;
+		outInfo.Offset = stream.GetStreamPosition();
+		stream.WriteRaw<uint64_t>(text.size());
+		stream.WriteData(text.data(), text.size());
+		outInfo.Size = stream.GetStreamPosition() - outInfo.Offset;
+		return stream.IsStreamGood();
+	}
+
+	Ref<Asset> TerrainRecipeSerializer::DeserializeFromAssetPack(FileStreamReader& stream, const AssetPackFile::AssetInfo& info) const
+	{
+		stream.SetStreamPosition(info.PackedOffset);
+		uint64_t size = 0;
+		if (info.PackedSize < sizeof(size) || !stream.ReadData(reinterpret_cast<char*>(&size), sizeof(size))
+			|| size > k_MaxGraphBytes || size != info.PackedSize - sizeof(size))
+		{
+			LUX_CORE_ERROR("Invalid packed terrain recipe size");
+			return nullptr;
+		}
+		std::string text(static_cast<size_t>(size), '\0');
+		if (!stream.ReadData(text.data(), text.size()))
+			return nullptr;
+		auto graph = Ref<TerrainRecipe>::Create();
 		return graph->FromYAML(text) ? graph : nullptr;
 	}
 

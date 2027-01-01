@@ -46,6 +46,7 @@ namespace Lux::AssetExtensions
 			{ ".lanimgraph", AssetType::AnimationGraph },
 			{ ".lpgraph", AssetType::ParticleGraph },
 			{ ".lterrain", AssetType::Terrain },
+			{ ".ltrecipe", AssetType::TerrainRecipe },
 			{ ".lgrass", AssetType::GrassType },
 			{ ".ttf", AssetType::Font },
 			{ ".ttc", AssetType::Font },
@@ -93,6 +94,7 @@ namespace Lux::AssetExtensions
 			case AssetType::SoundBank:       return ".lbank";
 			case AssetType::SpriteSheet:     return ".lsheet";
 			case AssetType::Terrain:         return ".lterrain";
+			case AssetType::TerrainRecipe:   return ".ltrecipe";
 			case AssetType::GrassType:       return ".lgrass";
 			case AssetType::StringTable:     return ".lstrings";
 			case AssetType::Skeleton:        return ".lskel";

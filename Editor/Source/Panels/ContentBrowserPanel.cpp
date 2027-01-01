@@ -12,6 +12,7 @@
 #include "Lux/Audio/SoundBank.h"
 #include <fstream>
 #include "ContentBrowserPanel.h"
+#include "Lux/Terrain/TerrainRecipe.h"
 #include "ScriptTemplate.h"
 
 #include "Lux/Asset/AssetImporter.h"
@@ -269,7 +270,9 @@ namespace Lux {
 								GrassTypeSerializer::CreateFile(Project::GetActiveAssetDirectory() / m_CurrentDirectory->FilePath);
 								Refresh();
 							}
-														if (ImGui::MenuItem("Terrain") && m_CurrentDirectory)
+							if (ImGui::MenuItem("Terrain Recipe"))
+								CreateTerrainRecipe();
+							if (ImGui::MenuItem("Terrain") && m_CurrentDirectory)
 							{
 								TerrainSerializer::CreateFile(Project::GetActiveAssetDirectory() / m_CurrentDirectory->FilePath);
 								Refresh();
@@ -886,7 +889,9 @@ namespace Lux {
 				GrassTypeSerializer::CreateFile(Project::GetActiveAssetDirectory() / m_CurrentDirectory->FilePath);
 				Refresh();
 			}
-						if (ImGui::MenuItem("Terrain") && m_CurrentDirectory)
+			if (ImGui::MenuItem("Terrain Recipe"))
+				CreateTerrainRecipe();
+			if (ImGui::MenuItem("Terrain") && m_CurrentDirectory)
 			{
 				TerrainSerializer::CreateFile(Project::GetActiveAssetDirectory() / m_CurrentDirectory->FilePath);
 				Refresh();
@@ -1989,6 +1994,28 @@ namespace Lux {
 		return handle;
 	}
 
+	void ContentBrowserPanel::CreateTerrainRecipe()
+	{
+		if (!m_CurrentDirectory)
+			return;
+		const auto path = FileSystem::GetUniqueFileName(Project::GetActiveAssetDirectory() / m_CurrentDirectory->FilePath / "New Terrain Recipe.ltrecipe");
+		TerrainRecipe recipe;
+		recipe.MakeDefault();
+		if (!FileSystem::WriteFileAtomically(path, recipe.ToYAML()))
+		{
+			LUX_CORE_ERROR("Could not create terrain recipe '{}'", path.string());
+			return;
+		}
+		const AssetHandle handle = AssetManager::ImportAsset(std::filesystem::relative(path, Project::GetActiveAssetDirectory()));
+		Refresh();
+		if (handle)
+		{
+			ClearSelections();
+			SelectItem(handle);
+			StartRenamingItem(handle);
+		}
+	}
+
 	AssetHandle ContentBrowserPanel::CreateDialogueTable()
 	{
 		if (!m_CurrentDirectory)
@@ -2373,6 +2400,7 @@ namespace Lux {
 		case AssetType::Animation: return EditorResources::AnimationFileIcon;
 		case AssetType::AnimationGraph: return EditorResources::AnimationGraphFileIcon;
 		case AssetType::ParticleGraph: return EditorResources::AnimationGraphFileIcon;
+		case AssetType::TerrainRecipe: return EditorResources::AnimationGraphFileIcon;
 		case AssetType::MeshCollider: return EditorResources::MeshColliderFileIcon;
 		default: return EditorResources::FileIcon;
 		}

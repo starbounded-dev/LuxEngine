@@ -4,12 +4,18 @@
 #include "lpch.h"
 #include "Terrain.h"
 
+#include "WorldMap.h"
+#include "Lux/Asset/AssetManager.h"
+#include "Lux/Project/Project.h"
+
 #include "Lux/Asset/AssetReference.h"
 #include "Lux/Asset/TextureImporter.h"
 #include "Lux/Serialization/StreamReader.h"
 #include "Lux/Serialization/StreamWriter.h"
 
 #include <glm/gtc/packing.hpp>
+
+#include <cstring>
 
 namespace Lux {
 
@@ -76,7 +82,7 @@ namespace Lux {
 	}
 
 	Terrain::Terrain(uint32_t resolution, float size, float maxHeight)
-		: m_Resolution(RoundResolution(resolution)), m_Size(std::clamp(size, 16.0f, 8192.0f)), m_MaxHeight(std::clamp(maxHeight, 1.0f, 4000.0f))
+		: m_Resolution(RoundResolution(resolution)), m_Size(std::clamp(size, 16.0f, 16384.0f)), m_MaxHeight(std::clamp(maxHeight, 1.0f, 8000.0f))
 	{
 		const size_t samples = (size_t)m_Resolution * m_Resolution;
 		m_Heights.assign(samples, EncodeHeight(0.0f, m_MaxHeight));
@@ -202,6 +208,7 @@ namespace Lux {
 
 	TerrainRect Terrain::ApplyBrush(const TerrainBrush& brush, float x, float z, float deltaTime)
 	{
+		FinishPlanting();
 		const float spacing = GetSpacing();
 		const float radius = std::max(brush.Radius, spacing);
 		const float gridX = (x + 0.5f * m_Size) / spacing;
@@ -307,15 +314,18 @@ namespace Lux {
 		if (!heights)
 			return;
 		m_HeightRevision++;
-		if (m_ChunkDirty.empty())
+		if (m_Nodes.empty())
 			return;
 		// A sample also sets the normals of its neighbours, and border samples belong to two chunks.
 		const int32_t chunks = (int32_t)GetChunksPerSide();
 		const glm::ivec2 first = glm::max((rect.Min - 2) / (int32_t)ChunkQuads, glm::ivec2(0));
 		const glm::ivec2 last = glm::min((rect.Max + 1) / (int32_t)ChunkQuads, glm::ivec2(chunks - 1));
-		for (int32_t z = first.y; z <= last.y; z++)
-			for (int32_t x = first.x; x <= last.x; x++)
-				m_ChunkDirty[(size_t)z * chunks + x] = 1;
+		for (Node& node : m_Nodes)
+		{
+			const glm::ivec2 low = glm::ivec2(node.X, node.Z) << (int32_t)node.Level, high = low + ((1 << node.Level) - 1);
+			if (glm::all(glm::lessThanEqual(low, last)) && glm::all(glm::greaterThanEqual(high, first)))
+				node.Dirty = 1;
+		}
 	}
 
 	TerrainPatch Terrain::CopyPatch(const TerrainRect& rect) const
@@ -349,8 +359,412 @@ namespace Lux {
 		return patch;
 	}
 
+	namespace {
+
+		// Is `at` within `beside` metres of a river's edge and less than `above` over its surface?
+		bool NearRiver(const WorldMap& map, const glm::vec3& at, float beside, float above)
+		{
+			for (const WorldRiver& river : map.Rivers)
+			{
+				for (size_t i = 0; i + 1 < river.Points.size(); i++)
+				{
+					if (InRiverPiece(river.Points[i], river.Points[i + 1], 0.5f * std::max(river.Widths[i], river.Widths[i + 1]), at, beside, above))
+						return true;
+				}
+			}
+			return false;
+		}
+
+	}
+
+	void Terrain::ImportWorldMap(const WorldMap& map, float heightScale, float terrace)
+	{
+		FinishPlanting();
+		// Sculpting done on the world that was here stays on the new one.
+		const std::string edits = EncodeEdits();
+		const uint32_t from = map.Resolution;
+		auto sample = [&](const std::vector<float>& values, float x, float z)
+		{
+			const uint32_t ix = std::min((uint32_t)x, from - 2), iz = std::min((uint32_t)z, from - 2);
+			const float u = x - float(ix), v = z - float(iz);
+			const size_t i = (size_t)iz * from + ix;
+			return glm::mix(glm::mix(values[i], values[i + 1], u), glm::mix(values[i + from], values[i + from + 1], u), v);
+		};
+		const float scale = float(from - 1) / float(m_Resolution - 1);
+		// The full-size world gets real water in its biggest lakes: their beds stay under the surface, and
+		// low ground that the water's rectangle would also cover is raised just above it. A scaled model,
+		// and every smaller lake, shows the surface as flat ground.
+		const bool realWater = heightScale == 1.0f && terrace == 0.0f;
+		std::vector<float> ground = map.Water;
+		if (realWater)
+		{
+			const float spacing = map.Size / float(from - 1);
+			for (size_t i = 0; i < ground.size(); i++)
+			{
+				if (map.LakeOf[i])
+					ground[i] = std::min(map.Heights[i], map.Water[i] - 2.0f);
+			}
+			for (const WorldLake& lake : map.Lakes)
+			{
+				for (uint32_t z = (uint32_t)(lake.MinZ / spacing); z <= (uint32_t)(lake.MaxZ / spacing); z++)
+				{
+					for (uint32_t x = (uint32_t)(lake.MinX / spacing); x <= (uint32_t)(lake.MaxX / spacing); x++)
+					{
+						const size_t i = (size_t)z * from + x;
+						if (!map.LakeOf[i])
+							ground[i] = std::max(ground[i], lake.Level + 0.5f);
+					}
+				}
+			}
+		}
+		for (uint32_t z = 0; z < m_Resolution; z++)
+		{
+			for (uint32_t x = 0; x < m_Resolution; x++)
+			{
+				float height = sample(ground, x * scale, z * scale) * heightScale;
+				if (terrace > 0.0f)
+					height = std::round(height / terrace) * terrace;
+				m_Heights[Index(x, z)] = EncodeHeight(height, m_MaxHeight);
+			}
+		}
+		// Samples within 40 m or so of a lake's water, where its shore is muddy.
+		std::vector<uint8_t> shore(map.LakeOf.size(), 0);
+		for (size_t i = 0; i < shore.size(); i++)
+			shore[i] = map.LakeOf[i] && map.LakeOf[i] != WorldMap::RiverSample;
+		for (int pass = 0; pass < 5; pass++)
+		{
+			const std::vector<uint8_t> before = shore;
+			for (size_t i = from; i + from < shore.size(); i++)
+				shore[i] = before[i] | before[i - 1] | before[i + 1] | before[i - from] | before[i + from];
+		}
+		for (int32_t z = 0; z < (int32_t)m_Resolution; z++)
+		{
+			for (int32_t x = 0; x < (int32_t)m_Resolution; x++)
+			{
+				// From the world's own heights and slopes, so a model is painted like the world.
+				const float wx = x * scale, wz = z * scale, step = map.Size / float(from - 1);
+				const float height = sample(map.Heights, wx, wz);
+				const float dx = (sample(map.Heights, std::min(wx + 1.0f, float(from - 1)), wz) - sample(map.Heights, std::max(wx - 1.0f, 0.0f), wz)) / (2.0f * step);
+				const float dz = (sample(map.Heights, wx, std::min(wz + 1.0f, float(from - 1))) - sample(map.Heights, wx, std::max(wz - 1.0f, 0.0f))) / (2.0f * step);
+				const float up = 1.0f / std::sqrt(dx * dx + dz * dz + 1.0f);
+				const float rock = 1.0f - glm::smoothstep(0.62f, 0.78f, up);
+				// Snow lies by the slope of the whole face, or every ledge across a cliff is a white stripe.
+				const float bx = (sample(map.Heights, std::min(wx + 6.0f, float(from - 1)), wz) - sample(map.Heights, std::max(wx - 6.0f, 0.0f), wz)) / (12.0f * step);
+				const float bz = (sample(map.Heights, wx, std::min(wz + 6.0f, float(from - 1))) - sample(map.Heights, wx, std::max(wz - 6.0f, 0.0f))) / (12.0f * step);
+				const float broadUp = 1.0f / std::sqrt(bx * bx + bz * bz + 1.0f);
+				// Wind, its way fixed by the seed, strips snow from the faces it hits and drifts it behind ridges and into
+				// hollows.
+				const float blowing = float(map.Seed % 360) * 0.01745329f;
+				const float lee = -(bx * std::cos(blowing) + bz * std::sin(blowing)) * broadUp;
+				const float around = 0.25f * (sample(map.Heights, std::min(wx + 4.0f, float(from - 1)), wz) + sample(map.Heights, std::max(wx - 4.0f, 0.0f), wz)
+					+ sample(map.Heights, wx, std::min(wz + 4.0f, float(from - 1))) + sample(map.Heights, wx, std::max(wz - 4.0f, 0.0f)));
+				const float drifted = height + lee * 260.0f + glm::clamp(around - height, -12.0f, 12.0f) * 14.0f;
+				const float snow = glm::smoothstep(1850.0f, 2250.0f, drifted) * glm::smoothstep(0.4f, 0.6f, broadUp);
+				glm::vec4 weights((1.0f - rock) * (1.0f - snow), rock * (1.0f - snow), 0.0f, snow);
+				const uint32_t nearest = (uint32_t)(wz + 0.5f) * from + (uint32_t)(wx + 0.5f);
+				if (sample(map.Water, wx, wz) - height > 0.5f)
+					weights = realWater && map.LakeOf[std::min<size_t>(nearest, map.LakeOf.size() - 1)]
+						? glm::vec4(0.0f, 1.0f, 0.0f, 0.0f) : glm::vec4(0.0f, 0.0f, 1.0f, 0.0f);
+				else if (realWater)
+				{
+					if (!map.Rubble.empty() && map.Rubble[std::min<size_t>(nearest, map.Rubble.size() - 1)])
+						weights = glm::vec4(0.15f, 0.85f, 0.0f, 0.0f);
+					const float half = 0.5f * m_Size;
+					const float forest = ForestDensity(map.Seed, x * GetSpacing() - half, z * GetSpacing() - half, height, up) * weights.x;
+					weights.x -= forest;
+					weights.z += forest;
+					// Stony mud along the river banks and lake shores.
+					const glm::vec3 bank(x * GetSpacing(), height, z * GetSpacing());
+					if (NearRiver(map, bank, 6.0f, 1.6f))
+						weights = glm::vec4(0.0f, 0.65f, 0.35f, 0.0f) * 0.68f; // short of one: wet ground is darker and shines more
+					const glm::vec2 at(x * GetSpacing(), z * GetSpacing());
+					for (const WorldLake& lake : map.Lakes)
+					{
+						if (!shore.empty() && shore[std::min<size_t>(nearest, shore.size() - 1)] && at.x > lake.MinX - 30.0f && at.x < lake.MaxX + 30.0f && at.y > lake.MinZ - 30.0f && at.y < lake.MaxZ + 30.0f)
+						{
+							const float mud = 1.0f - glm::smoothstep(lake.Level + 0.5f, lake.Level + 1.8f, height);
+							weights = glm::mix(weights, glm::vec4(0.0f, 0.7f, 0.3f, 0.0f), mud);
+							weights *= 1.0f - 0.35f * (1.0f - glm::smoothstep(lake.Level + 0.2f, lake.Level + 1.3f, height));
+						}
+					}
+				}
+				m_Weights[Index(x, z)] = glm::packUnorm4x8(weights);
+			}
+		}
+		// Bare rock over and in front of a cave: grass would grow through its mouth.
+		for (const WorldCave& cave : map.Caves)
+		{
+			const float spacing = GetSpacing();
+			for (size_t k = 0; k < cave.Points.size(); k++)
+			{
+				const glm::vec3& point = cave.Points[k];
+				const float reach = WorldCave::HalfWidth * WorldCave::WideAt(k, cave.Points.size()) + 3.0f;
+				const int32_t x0 = std::max((int32_t)((point.x - reach) / spacing), 0), x1 = std::min((int32_t)((point.x + reach) / spacing) + 1, (int32_t)m_Resolution - 1);
+				const int32_t z0 = std::max((int32_t)((point.z - reach) / spacing), 0), z1 = std::min((int32_t)((point.z + reach) / spacing) + 1, (int32_t)m_Resolution - 1);
+				for (int32_t z = z0; z <= z1; z++)
+					for (int32_t x = x0; x <= x1; x++)
+						if (std::hypot(x * spacing - point.x, z * spacing - point.z) < reach)
+							m_Weights[Index(x, z)] = glm::packUnorm4x8(glm::vec4(0.0f, 1.0f, 0.0f, 0.0f));
+			}
+		}
+		// Layer 2 is forest floor on the real world, so woods show from far away, and water on a model.
+		m_Layers[2].Tint = realWater ? glm::vec3(0.10f, 0.19f, 0.10f) : glm::vec3(0.20f, 0.36f, 0.48f);
+		m_Layers[2].Roughness = realWater ? 0.95f : 0.15f;
+
+		m_HasPlants = realWater;
+		m_PlantSeed = map.Seed;
+		m_PlantCentre = glm::vec3(1.0e9f);
+		m_Plants.clear();
+		m_LakeRects.clear();
+		for (const WorldLake& lake : map.Lakes)
+		{
+			const float half = 0.5f * m_Size;
+			m_LakeRects.push_back({ lake.MinX - half, lake.Level, lake.MinZ - half });
+			m_LakeRects.push_back({ lake.MaxX - half, lake.Level, lake.MaxZ - half });
+		}
+
+		m_RiverPieces.clear();
+		m_RiverHalves.clear();
+		for (const WorldRiver& river : map.Rivers)
+		{
+			const glm::vec3 shift(0.5f * m_Size, 0.0f, 0.5f * m_Size);
+			for (size_t i = 0; i + 1 < river.Points.size(); i++)
+			{
+				m_RiverPieces.insert(m_RiverPieces.end(), { river.Points[i] - shift, river.Points[i + 1] - shift });
+				m_RiverHalves.push_back(0.5f * std::max(river.Widths[i], river.Widths[i + 1]));
+			}
+		}
+
+		m_Falls.clear();
+		m_Arches.clear();
+		if (realWater)
+		{
+			const glm::vec3 shift(0.5f * m_Size, 0.0f, 0.5f * m_Size);
+			// Beside every other rock tower, a natural arch: what is left of a wall of the same rock.
+			for (size_t i = 0; i < map.Landmarks.size(); i += 2)
+			{
+				const glm::vec3 at = map.Landmarks[i] - shift + glm::vec3(48.0f, 0.0f, 14.0f);
+				float ground = 0.0f;
+				if (GetHeight(at.x, at.z, ground))
+					m_Arches.push_back({ at.x, ground, at.z });
+			}
+			for (const WorldFall& fall : map.Falls)
+				m_Falls.insert(m_Falls.end(), { glm::vec4(fall.Top - shift, fall.Width), glm::vec4(fall.Bottom - shift, fall.Width) });
+		}
+		m_RoadAt = map.RoadAt;
+		m_RoadSide = map.Resolution;
+		m_Roads.clear();
+		m_RoadWidths.clear();
+		for (const WorldRoad& road : map.Roads)
+		{
+			if (!realWater)
+			{
+				// A model shows its roads as pale lines in the ground.
+				const float toVertex = float(m_Resolution - 1) / map.Size;
+				for (const glm::vec3& point : road.Points)
+					m_Weights[Index((uint32_t)(point.x * toVertex + 0.5f), (uint32_t)(point.z * toVertex + 0.5f))] = glm::packUnorm4x8({ 0.0f, 0.0f, 0.0f, 1.0f });
+				continue;
+			}
+			const float half = 0.5f * m_Size;
+			std::vector<glm::vec3>& line = m_Roads.emplace_back();
+			for (const glm::vec3& point : road.Points)
+				line.push_back({ point.x - half, point.y * heightScale, point.z - half });
+			m_RoadWidths.push_back(road.Width);
+		}
+		m_Tunnels.clear();
+		m_TunnelHalves.clear();
+		for (const WorldRoad& road : map.Roads)
+		{
+			if (!realWater)
+				break;
+			const glm::vec3 shift(0.5f * m_Size, 0.0f, 0.5f * m_Size);
+			for (const auto& [first, last] : road.Tunnels)
+			{
+				// A little out from the hill, so the mouths stand against it.
+				const size_t from = first > 2 ? first - 2 : 0, to = std::min<size_t>(last + 2, road.Points.size() - 1);
+				const glm::vec3 middle = road.Points[(from + to) / 2] - shift;
+				// Two roads that share a stretch share its tunnel.
+				if (std::any_of(m_Tunnels.begin(), m_Tunnels.end(), [&](const std::vector<glm::vec3>& other)
+					{ return std::any_of(other.begin(), other.end(), [&](const glm::vec3& p) { return glm::distance(p, middle) < 8.0f; }); }))
+					continue;
+				std::vector<glm::vec3>& tunnel = m_Tunnels.emplace_back();
+				for (size_t k = from; k < to; k += 2)
+					tunnel.push_back(road.Points[k] - shift);
+				tunnel.push_back(road.Points[to] - shift);
+				m_TunnelHalves.push_back(0.5f * road.Width + 1.5f);
+			}
+		}
+		// The hill is cut back to road level for the first 20 m at each mouth, or its foot would hang across the
+		// opening. Higher ground past that is left open where it meets the passage (IsHole).
+		for (size_t t = 0; t < m_Tunnels.size(); t++)
+		{
+			const std::vector<glm::vec3>& line = m_Tunnels[t];
+			const float half = 0.5f * m_Size, reach = m_TunnelHalves[t] + 3.5f;
+			const int32_t around = (int32_t)(reach / GetSpacing()) + 1;
+			// The ten metres in front of each mouth too.
+			std::vector<glm::vec3> cut;
+			for (size_t k = 0; k < line.size(); k++)
+			{
+				if (k <= 4 || k + 5 >= line.size())
+					cut.push_back(line[k]);
+			}
+			for (const auto& [mouth, inner] : { std::pair{ line.front(), line[1] }, std::pair{ line.back(), line[line.size() - 2] } })
+			{
+				const glm::vec3 out = glm::normalize(mouth - inner);
+				cut.insert(cut.end(), { mouth + out * 5.0f, mouth + out * 10.0f });
+			}
+			for (const glm::vec3& point : cut)
+			{
+				const int32_t cx = (int32_t)((point.x + half) / GetSpacing()), cz = (int32_t)((point.z + half) / GetSpacing());
+				for (int32_t z = std::max(cz - around, 0); z <= std::min(cz + around + 1, (int32_t)m_Resolution - 1); z++)
+				{
+					for (int32_t x = std::max(cx - around, 0); x <= std::min(cx + around + 1, (int32_t)m_Resolution - 1); x++)
+					{
+						if (std::hypot(x * GetSpacing() - half - point.x, z * GetSpacing() - half - point.z) < reach && GetSampleHeight(x, z) > point.y - 0.1f)
+							m_Heights[Index(x, z)] = EncodeHeight(point.y - 0.3f, m_MaxHeight);
+					}
+				}
+			}
+		}
+		m_Caves.clear();
+		m_CaveBounds.clear();
+		for (const WorldCave& cave : map.Caves)
+		{
+			if (!realWater)
+				break;
+			std::vector<glm::vec3>& line = m_Caves.emplace_back();
+			for (const glm::vec3& point : cave.Points)
+				line.push_back(point - glm::vec3(0.5f * m_Size, 0.0f, 0.5f * m_Size));
+			glm::vec4& bounds = m_CaveBounds.emplace_back(line[0].x, line[0].z, line[0].x, line[0].z);
+			for (const glm::vec3& point : line)
+				bounds = { std::min(bounds.x, point.x), std::min(bounds.y, point.z), std::max(bounds.z, point.x), std::max(bounds.w, point.z) };
+
+			// Cut the hillside down to the floor where it would cross the passage, and a step in front of the
+			// mouth. Higher ground stays, to roof it.
+			std::vector<glm::vec3> cut = line;
+			cut.push_back(line[0] - glm::normalize(line[1] - line[0]) * 4.0f);
+			const float half = 0.5f * m_Size;
+			for (size_t k = 0; k < cut.size(); k++)
+			{
+				const glm::vec3& point = cut[k];
+				const float wide = k < line.size() ? WorldCave::WideAt(k, line.size()) : 1.0f;
+				const float reach = WorldCave::HalfWidth * wide + 1.0f, high = WorldCave::Height * WorldCave::HighAt(wide);
+				const int32_t around = (int32_t)(reach / GetSpacing()) + 1;
+				const int32_t cx = (int32_t)((point.x + half) / GetSpacing()), cz = (int32_t)((point.z + half) / GetSpacing());
+				for (int32_t z = cz - around; z <= cz + around + 1; z++)
+				{
+					for (int32_t x = cx - around; x <= cx + around + 1; x++)
+					{
+						const float height = GetSampleHeight(x, z);
+						if (std::hypot(x * GetSpacing() - half - point.x, z * GetSpacing() - half - point.z) < reach
+							&& x >= 0 && z >= 0 && x < (int32_t)m_Resolution && z < (int32_t)m_Resolution
+							&& height > point.y - 0.1f && height < point.y + high + 1.0f)
+							m_Heights[Index(x, z)] = EncodeHeight(point.y - 0.1f, m_MaxHeight);
+					}
+				}
+			}
+		}
+		// Old road and cave meshes belong to the old world.
+		for (AssetHandle handle : m_FeatureAssets)
+		{
+			if (Project::GetActive())
+				Project::GetAssetManager()->RemoveAsset(handle);
+		}
+		m_FeatureAssets.clear();
+		m_FeatureMeshes.clear();
+		m_FarTiles.clear();
+		m_CutTrees.clear();
+		m_Tracks.clear();
+		m_LayersDirty = true;
+		if (realWater)
+		{
+			m_BuiltHeights = m_Heights;
+			m_BuiltWeights = m_Weights;
+			ApplyEdits(edits);
+		}
+		else
+			m_BuiltHeights.clear(), m_BuiltWeights.clear();
+		MarkRect(GetFullRect(), true, true);
+	}
+
+	// Runs of changed samples: where one starts and how many, then for each the height's change and the new
+	// weights, or all ones for weights left as built.
+	namespace {
+		constexpr const char* k_Base64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+		constexpr uint32_t k_KeptWeights = 0xffffffffu;
+	}
+
+	std::string Terrain::EncodeEdits() const
+	{
+		if (m_BuiltHeights.size() != m_Heights.size())
+			return {};
+		std::vector<uint8_t> bytes;
+		auto put = [&](uint32_t value, int size) { for (int i = 0; i < size; i++) bytes.push_back(uint8_t(value >> (8 * i))); };
+		auto changed = [&](size_t i) { return m_Heights[i] != m_BuiltHeights[i] || m_Weights[i] != m_BuiltWeights[i]; };
+		for (size_t i = 0; i < m_Heights.size();)
+		{
+			if (!changed(i))
+			{
+				i++;
+				continue;
+			}
+			size_t end = i;
+			while (end < m_Heights.size() && changed(end))
+				end++;
+			put((uint32_t)i, 4);
+			put((uint32_t)(end - i), 4);
+			for (; i < end; i++)
+			{
+				put(uint16_t(m_Heights[i] - m_BuiltHeights[i]), 2);
+				put(m_Weights[i] != m_BuiltWeights[i] ? m_Weights[i] : k_KeptWeights, 4);
+			}
+		}
+		std::string text;
+		for (size_t i = 0; i < bytes.size(); i += 3)
+		{
+			const uint32_t three = bytes[i] << 16 | (i + 1 < bytes.size() ? bytes[i + 1] << 8 : 0) | (i + 2 < bytes.size() ? bytes[i + 2] : 0);
+			const size_t have = std::min<size_t>(bytes.size() - i, 3);
+			for (size_t k = 0; k < 4; k++)
+				text += k <= have ? k_Base64[(three >> (18 - 6 * k)) & 63] : '=';
+		}
+		return text;
+	}
+
+	void Terrain::ApplyEdits(const std::string& edits)
+	{
+		std::vector<uint8_t> bytes;
+		uint32_t held = 0, bits = 0;
+		for (const char c : edits)
+		{
+			const char* found = c ? std::strchr(k_Base64, c) : nullptr;
+			if (!found)
+				continue;
+			held = held << 6 | uint32_t(found - k_Base64);
+			if ((bits += 6) >= 8)
+				bytes.push_back(uint8_t(held >> (bits -= 8)));
+		}
+		size_t at = 0;
+		auto get = [&](int size) { uint32_t value = 0; for (int i = 0; i < size; i++) value |= uint32_t(bytes[at++]) << (8 * i); return value; };
+		while (at + 8 <= bytes.size())
+		{
+			const uint32_t first = get(4), count = get(4);
+			// A damaged file changes nothing past where it stops making sense.
+			if (first >= m_Heights.size() || count > m_Heights.size() - first || bytes.size() - at < size_t(count) * 6)
+				break;
+			for (uint32_t i = first; i < first + count; i++)
+			{
+				m_Heights[i] = (uint16_t)std::clamp(int(m_Heights[i]) + int16_t(get(2)), 0, 65535);
+				if (const uint32_t weights = get(4); weights != k_KeptWeights)
+					m_Weights[i] = weights;
+			}
+		}
+		if (!edits.empty())
+			MarkRect(GetFullRect(), true, true);
+	}
+
 	void Terrain::ApplyPatch(const TerrainPatch& patch)
 	{
+		FinishPlanting();
 		if (patch.Rect.IsEmpty())
 			return;
 		const size_t width = (size_t)(patch.Rect.Max.x - patch.Rect.Min.x);
@@ -450,6 +864,7 @@ namespace Lux {
 
 	bool Terrain::Deserialize(StreamReader& stream, uint64_t size)
 	{
+		FinishPlanting();
 		constexpr uint64_t headerBytes = 5 * sizeof(uint32_t);
 		constexpr uint64_t layerFloatBytes = 5 * sizeof(float);
 		uint32_t magic = 0, version = 0, resolution = 0;
@@ -462,8 +877,8 @@ namespace Lux {
 		stream.ReadRaw(terrainSize);
 		stream.ReadRaw(maxHeight);
 		if (magic != k_Magic || (version < 1 || version > k_Version) || resolution < ChunkQuads + 1 || resolution > MaxResolution
-			|| RoundResolution(resolution) != resolution || !(terrainSize >= 16.0f && terrainSize <= 8192.0f)
-			|| !(maxHeight >= 1.0f && maxHeight <= 4000.0f))
+			|| RoundResolution(resolution) != resolution || !(terrainSize >= 16.0f && terrainSize <= 16384.0f)
+			|| !(maxHeight >= 1.0f && maxHeight <= 8000.0f))
 			return false;
 		const size_t samples = (size_t)resolution * resolution;
 		uint64_t remaining = size - headerBytes;
@@ -518,6 +933,16 @@ namespace Lux {
 		m_Dirty = false;
 		m_HeightRevision++;
 		return true;
+	}
+
+
+	std::pair<Ref<Terrain>, std::shared_ptr<const WorldMap>> BuildGeneratedTerrain(uint32_t seed, const std::function<float(float, float, float)>& shape, const WorldTuning& tuning)
+	{
+		auto map = std::make_shared<const WorldMap>(GenerateWorldMap(seed, 1281, 10000.0f, 30, shape, tuning));
+		Ref<Terrain> world = Ref<Terrain>::Create(2049u, 10000.0f, 6000.0f);
+		world->ImportWorldMap(*map);
+		world->SetSourceWorld(map);
+		return { world, map };
 	}
 
 }

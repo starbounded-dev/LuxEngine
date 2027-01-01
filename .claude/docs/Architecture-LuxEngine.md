@@ -3123,7 +3123,9 @@ heights, RGBA8 layer weights and four layers. `TerrainComponent` holds its handl
 `.lgrass` handle per layer.
 
 - **Rendering has no terrain pass.** `Terrain::UpdateRenderData` builds one memory-only `StaticMesh` per
-  64x64-quad chunk, and `Scene::SyncRenderSceneMirror` syncs them into the `RenderScene` under synthetic IDs
+  64x64-quad chunk. It returns the viewer in terrain coordinates so streaming and ray tracing use the same position.
+  Painted terrain refines nearby cells from the layer surface maps, while generated worlds refine cliff faces.
+  Then `Scene::SyncRenderSceneMirror` syncs them into the `RenderScene` under synthetic IDs
   (`Scene::FindTerrainChunkOwner` maps a GPU pick back). Culling, shadows and mesh LODs come with the mesh
   path; LOD borders are locked, so chunks do not crack.
 - **Layers** are a `MaterialTerrainSurface` on a memory-only material: `GPU_MATERIAL_FLAG_TERRAIN` makes
@@ -3139,6 +3141,29 @@ heights, RGBA8 layer weights and four layers. `TerrainComponent` holds its handl
 - **Physics** builds a Jolt `HeightFieldShape` split along the same quad diagonal as the chunks.
 - **Editing** (brush in `EditorLayer`, settings in the Inspector) is Edit-mode only; a stroke is one custom
   undo step holding the changed rect. Dirty terrains are saved with the scene.
+
+**Generated worlds** (`Core/Source/Lux/Terrain/World*.cpp`, `TerrainPlants.cpp`, `TerrainFoliage.cpp`,
+`TerrainRecipe.cpp`). `TerrainComponent::WorldSeed` is what a scene saves of one: with no saved terrain, `SceneSerializer`
+rebuilds it (`BuildGeneratedTerrain`, about 15 s). `WorldTuning` (age, kept mountain or land seed) is the rest of its identity; C# `Generate` honours it too. On load the build runs on a job (`TerrainComponent::PendingWorld`); `Scene::FinishGeneratedWorlds` puts it on the entity, and blocks for it when Play or physics starts. Sculpting on such a world is saved in the scene as `WorldEdits` (`Terrain::EncodeEdits`/`ApplyEdits`, deltas from the built ground, so they carry to another seed). `WorldRoad::Tunnels` are stretches under a hill: no road carves over them, and `Terrain` cuts the mouths and leaves the ground open there. Level-0 ground nodes within about 90 m (`Node::Detailed`) cut their steep quads 6 x 6 and displace them from `World/cliff_h.jpg` (`Terrain::BuildNode`, triplanar; render mesh only, the Jolt height field stays smooth). `WorldTuning::RealLand` replaces the noise shaping (`ShapeFromNoise`) with `QuiltRealLand` (`WorldQuilt.cpp`): pieces of USGS ground from `Resources/Terrain/Exemplars` (untracked; `tests/worldgen/fetch_real_terrain.py`; not yet copied into exports), measured by `tests/worldgen/realism.py`. `GenerateWorldMap(seed, resolution, size, erosionSteps, recipe)` is a pure CPU function: base
+shape, optional `TerrainRecipe` (node graph asset, `.ltrecipe`, edited in the Node Canvas, referenced by
+`TerrainComponent::Recipe`), regional land shapes, erosion (stream power, talus, rock beds, slope gullies, sediment fans), lakes, rivers (at most 3 x 19 straight water pieces, widening downstream; up to 24 lakes over 6 ha, smaller hollows levelled; the renderer draws 32 water bodies of 96 pieces), then roads and caves. `Terrain::ImportWorldMap` turns it into an ordinary
+terrain and keeps the roads, caves, lake rectangles, river pieces and seed. From those it builds memory-only meshes (roads, cave
+rock, far-forest impostor tiles), which `Scene::SyncRenderSceneMirror` submits next to the chunks, and places
+near plants, far grass cards, footprints and tyre marks as instances around the view camera (`SyncPlants`, placed
+on a `std::async` thread while moving; call `FinishPlanting` before changing what placement reads).
+Past the map's edge, `BuildSurrounds` draws 9 km of hills and far mountains from the edge's own heights,
+with the ground's material and no collision, plants or ray tracing. Roads are kept off a 700 m rim, and basins
+beyond the five drawn lakes are filled level. Lake beds get a shelf and low shores, rivers meander through a flood
+plain, a ramp is graded up to each cave mouth, and ground past the map takes grass and woods in the terrain shader.
+`UpdateRenderData` draws the ground as a quadtree (64-quad meshes covering 1 to 8 chunks each way, with skirts)
+and the far forest as 250 m tiles near the camera and 1 km groups beyond, because draw calls were the CPU cost.
+Both are built nearest first under a per-frame time budget, and meshes left well behind are freed. The terrain
+surface shader projects rock from the sides on steep ground and adds noise colour variation. `TerrainComponent.Prepare` runs the generation on its own thread so a game does not freeze. Placement depends only on seed and position. Nothing generated is
+saved with a scene; games keep footprints and felled trees in a `SaveGame` and replay them. Physics adds cave
+passages and bridges to the height field (`GetSolidTriangles`). C# reaches it through `TerrainComponent.Generate`
+and the `TryGet*` queries. Near the camera the terrain shader does parallax occlusion on layers whose albedo alpha holds a height (`<layer>_h.jpg`, `TerrainComponent::GroundDepth`, flagged by roughness + 2 in the GPU material).
+
+---
 
 ### 2.18 Blade grass
 

@@ -23,6 +23,9 @@
 #include "Lux/Scene/Entity.h"
 #include "Lux/Scene/Prefab.h"
 #include "Lux/Asset/AssetManager.h"
+#include "Lux/Terrain/Terrain.h"
+#include "Lux/Terrain/WorldMap.h"
+#include "Lux/Terrain/TerrainRecipe.h"
 
 #include "Lux/Physics2D/ContactListener2D.h"
 
@@ -46,6 +49,7 @@
 #include "box2d/b2_body.h"
 
 #include <format>
+#include <future>
 #include <sstream>
 
 #if !defined(LUX_PLATFORM_WINDOWS)
@@ -875,6 +879,178 @@ namespace Lux {
 
 	#pragma endregion
 
+	#pragma region TerrainComponent
+
+	// Puts the generated world of `seed` on the entity, as a terrain that lives in memory only, so a saved
+	// .lterrain is never overwritten. The last map is kept: a world and its model generate it once.
+	// The seed's world as the entity's terrain recipe shapes it.
+	// Generation takes about ten seconds, so it can start on its own thread while the game goes on. The one
+	// being made and the last one finished are kept.
+	static std::shared_future<WorldMap> RequestWorld(uint64_t entityID, uint32_t seed)
+	{
+		static uint32_t s_Seed = 0;
+		static std::string s_Text;
+		static WorldTuning s_Tuning;
+		static std::shared_future<WorldMap> s_Map;
+		const WorldTuning tuning = GetEntity(entityID).GetComponent<TerrainComponent>().World;
+		const AssetHandle handle = GetEntity(entityID).GetComponent<TerrainComponent>().Recipe;
+		const Ref<TerrainRecipe> recipe = handle ? AssetManager::GetAsset<TerrainRecipe>(handle) : nullptr;
+		const std::string text = recipe ? recipe->ToYAML() : std::string();
+		if (!s_Map.valid() || s_Seed != seed || s_Text != text || s_Tuning != tuning)
+		{
+			// shortcut: a second request while one is running waits for the first; cancel it if that shows.
+			s_Map = std::async(std::launch::async, [seed, tuning, shape = CompileWorldShape(seed, recipe.Raw(), tuning, Project::GetActiveAssetDirectory())]()
+				{
+					return GenerateWorldMap(seed, 1281, 10000.0f, 30, shape, tuning);
+				}).share();
+			s_Seed = seed;
+			s_Text = text;
+			s_Tuning = tuning;
+		}
+		return s_Map;
+	}
+
+	static const WorldMap& GeneratedWorld(uint64_t entityID, uint32_t seed)
+	{
+		return RequestWorld(entityID, seed).get();
+	}
+
+	static Coral::Bool32 TerrainComponent_Prepare(uint64_t entityID, uint32_t seed)
+	{
+		return RequestWorld(entityID, seed).wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+	}
+
+	static Coral::Bool32 TerrainComponent_GetLake(uint64_t entityID, uint32_t seed, uint32_t index, glm::vec3* centre, glm::vec2* size)
+	{
+		const WorldMap& map = GeneratedWorld(entityID, seed);
+		if (index >= map.Lakes.size())
+			return false;
+		const WorldLake& lake = map.Lakes[index];
+		*centre = { (lake.MinX + lake.MaxX - map.Size) * 0.5f, lake.Level, (lake.MinZ + lake.MaxZ - map.Size) * 0.5f };
+		*size = { lake.MaxX - lake.MinX + 16.0f, lake.MaxZ - lake.MinZ + 16.0f };
+		return true;
+	}
+
+	static Coral::Bool32 TerrainComponent_GetRiverPoint(uint64_t entityID, uint32_t seed, uint32_t river, uint32_t index, glm::vec3* point)
+	{
+		const WorldMap& map = GeneratedWorld(entityID, seed);
+		if (river >= map.Rivers.size() || index >= map.Rivers[river].Points.size())
+			return false;
+		*point = map.Rivers[river].Points[index] - glm::vec3(map.Size * 0.5f, 0.0f, map.Size * 0.5f);
+		return true;
+	}
+
+	// A point a `fraction` of the way along the seed's road `index`, and the way it runs there.
+	static Coral::Bool32 TerrainComponent_GetRoadPoint(uint64_t entityID, uint32_t seed, uint32_t index, float fraction, glm::vec3* point, glm::vec3* direction)
+	{
+		const WorldMap& map = GeneratedWorld(entityID, seed);
+		if (index >= map.Roads.size() || map.Roads[index].Points.size() < 2)
+			return false;
+		const std::vector<glm::vec3>& line = map.Roads[index].Points;
+		const size_t i = (size_t)(std::clamp(fraction, 0.0f, 1.0f) * float(line.size() - 2));
+		*point = line[i] - glm::vec3(map.Size * 0.5f, 0.0f, map.Size * 0.5f);
+		*direction = glm::normalize(line[i + 1] - line[i] + glm::vec3(1.0e-5f, 0.0f, 0.0f));
+		return true;
+	}
+
+	// The mouth of the seed's cave `index` and the way in, and the floor of any cave at a point.
+	static Coral::Bool32 TerrainComponent_GetCave(uint64_t entityID, uint32_t seed, uint32_t index, glm::vec3* mouth, glm::vec3* direction)
+	{
+		const WorldMap& map = GeneratedWorld(entityID, seed);
+		if (index >= map.Caves.size() || map.Caves[index].Points.size() < 2)
+			return false;
+		const std::vector<glm::vec3>& line = map.Caves[index].Points;
+		*mouth = line[0] - glm::vec3(map.Size * 0.5f, 0.0f, map.Size * 0.5f);
+		*direction = glm::normalize(line[1] - line[0]);
+		return true;
+	}
+
+	static Coral::Bool32 TerrainComponent_GetCaveFloor(uint64_t entityID, float x, float z, float* floor)
+	{
+		Entity entity = GetEntity(entityID);
+		Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(entity.GetComponent<TerrainComponent>().Terrain);
+		const glm::vec3 origin = entity.GetComponent<TransformComponent>().Translation;
+		if (!terrain || !terrain->GetCaveFloor(x - origin.x, z - origin.z, *floor))
+			return false;
+		*floor += origin.y;
+		return true;
+	}
+
+	static void TerrainComponent_AddTrack(uint64_t entityID, float x, float z, float yaw, Coral::Bool32 tyre)
+	{
+		Entity entity = GetEntity(entityID);
+		const glm::vec3 origin = entity.GetComponent<TransformComponent>().Translation;
+		if (Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(entity.GetComponent<TerrainComponent>().Terrain))
+			terrain->AddTrack(x - origin.x, z - origin.z, yaw, tyre);
+	}
+
+	static Coral::Bool32 TerrainComponent_CutTree(uint64_t entityID, float x, float z)
+	{
+		Entity entity = GetEntity(entityID);
+		const glm::vec3 origin = entity.GetComponent<TransformComponent>().Translation;
+		Ref<Terrain> terrain = AssetManager::GetAsset<Terrain>(entity.GetComponent<TerrainComponent>().Terrain);
+		return terrain && terrain->CutTree(x - origin.x, z - origin.z);
+	}
+
+	static void TerrainComponent_Generate(uint64_t entityID, uint32_t seed, uint32_t resolution, float size, float heightScale, float terrace)
+	{
+		Timer timer;
+		const WorldMap& map = GeneratedWorld(entityID, seed);
+		const float generated = timer.ElapsedMillis();
+		TerrainComponent& component = GetEntity(entityID).GetComponent<TerrainComponent>();
+		Ref<Terrain> terrain;
+		if (component.Terrain && AssetManager::IsMemoryAsset(component.Terrain))
+			terrain = AssetManager::GetMemoryAsset(component.Terrain).As<Terrain>();
+		const float maxHeight = 6000.0f * heightScale;
+		if (!terrain || terrain->GetResolution() != resolution || terrain->GetSize() != size || terrain->GetMaxHeight() != maxHeight)
+		{
+			terrain = Ref<Terrain>::Create(resolution, size, maxHeight);
+			component.Terrain = AssetManager::AddMemoryOnlyAsset(terrain);
+		}
+		terrain->ImportWorldMap(map, heightScale, terrace);
+		// The ground that physics stands on was built from the old heights. Not for a model: nothing walks on it.
+		Entity entity = GetEntity(entityID);
+		if (Ref<PhysicsScene> physics = heightScale == 1.0f ? GetScene()->GetPhysicsScene() : nullptr)
+		{
+			physics->DestroyBody(entity);
+			physics->CreateBody(entity);
+		}
+		LUX_CORE_INFO_TAG("Terrain", "World {}: generated in {:.1f} s, ready for physics in {:.1f} s", seed, generated * 0.001f, (timer.ElapsedMillis() - generated) * 0.001f);
+	}
+
+	// Textures one ground layer from project files (paths under Assets). False when the albedo is not there.
+	static Coral::Bool32 TerrainComponent_SetLayer(uint64_t entityID, uint32_t index, Coral::String albedo, Coral::String normal, float tileSize, glm::vec3* tint)
+	{
+		const AssetHandle handle = GetEntity(entityID).GetComponent<TerrainComponent>().Terrain;
+		Ref<Terrain> terrain = handle && AssetManager::IsMemoryAsset(handle) ? AssetManager::GetMemoryAsset(handle).As<Terrain>() : nullptr;
+		const std::filesystem::path albedoPath = std::string(albedo), normalPath = std::string(normal);
+		if (!terrain || index >= Terrain::LayerCount || !std::filesystem::exists(Project::GetActiveAssetDirectory() / albedoPath))
+			return false;
+		TerrainLayer layer = terrain->GetLayers()[index];
+		layer.Albedo = AssetManager::ImportAsset(albedoPath);
+		if (std::filesystem::exists(Project::GetActiveAssetDirectory() / normalPath))
+			layer.Normal = AssetManager::ImportAsset(normalPath);
+		layer.Tint = *tint;
+		layer.TileSize = tileSize;
+		terrain->SetLayer(index, layer);
+		return true;
+	}
+
+	// The ground's height at a world position, for a terrain that is moved but not turned or scaled.
+	static float TerrainComponent_GetHeight(uint64_t entityID, float x, float z)
+	{
+		Entity entity = GetEntity(entityID);
+		const AssetHandle handle = entity.GetComponent<TerrainComponent>().Terrain;
+		const glm::vec3 origin = GetScene()->GetWorldSpaceTransform(entity).Translation;
+		Ref<Terrain> terrain = handle ? AssetManager::GetAsset<Terrain>(handle) : nullptr;
+		float height = 0.0f;
+		if (terrain)
+			terrain->GetHeight(x - origin.x, z - origin.z, height);
+		return origin.y + height;
+	}
+
+	#pragma endregion
+
 	#pragma region CircleRendererComponent
 
 	static void CircleRendererComponent_GetColor(uint64_t entityID, glm::vec4* out) { *out = GetEntity(entityID).GetComponent<CircleRendererComponent>().Color; }
@@ -1555,6 +1731,7 @@ namespace Lux {
 
 		RegisterManagedComponent<TransformComponent>(coreAssembly);
 		RegisterManagedComponent<TagComponent>(coreAssembly);
+		RegisterManagedComponent<TerrainComponent>(coreAssembly);
 		RegisterManagedComponent<SpriteRendererComponent>(coreAssembly);
 		RegisterManagedComponent<SpriteAnimatorComponent>(coreAssembly);
 		RegisterManagedComponent<ParticleSystemComponent>(coreAssembly);
@@ -1715,6 +1892,18 @@ namespace Lux {
 		LUX_ADD_ENTITY_CALL(TransformComponent_GetRotationQuat);
 		LUX_ADD_ENTITY_CALL(TransformComponent_SetRotationQuat);
 		LUX_ADD_ENTITY_CALL(TransformComponent_GetWorld);
+
+		LUX_ADD_ENTITY_CALL(TerrainComponent_Generate);
+		LUX_ADD_ENTITY_CALL(TerrainComponent_Prepare);
+		LUX_ADD_ENTITY_CALL(TerrainComponent_GetHeight);
+		LUX_ADD_ENTITY_CALL(TerrainComponent_SetLayer);
+		LUX_ADD_ENTITY_CALL(TerrainComponent_GetLake);
+		LUX_ADD_ENTITY_CALL(TerrainComponent_GetRiverPoint);
+		LUX_ADD_ENTITY_CALL(TerrainComponent_GetRoadPoint);
+		LUX_ADD_ENTITY_CALL(TerrainComponent_GetCave);
+		LUX_ADD_ENTITY_CALL(TerrainComponent_AddTrack);
+		LUX_ADD_ENTITY_CALL(TerrainComponent_CutTree);
+		LUX_ADD_ENTITY_CALL(TerrainComponent_GetCaveFloor);
 
 		LUX_ADD_ENTITY_CALL(TagComponent_GetTag);
 		LUX_ADD_ENTITY_CALL(TagComponent_SetTag);

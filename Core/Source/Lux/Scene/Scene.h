@@ -282,6 +282,8 @@ namespace Lux {
 		// (undo/redo); anywhere else it leaves dangling relationship handles.
 		void DestroyEntityForRestore(Entity entity);
 
+		// Puts on their entities the generated worlds that were still being built; `wait` blocks until all are.
+		void FinishGeneratedWorlds(bool wait);
 		void OnRuntimeStart();
 		bool PlayFootstep(UUID entity, float speed, float weight = 75.0f, float probeDistance = 1.2f);
 		void OnRuntimeStop();
@@ -538,6 +540,8 @@ namespace Lux {
 		// Moves every entity attached to a bone (SkeletonComponent::State.Attachments) to that bone's world transform.
 		// The running-scene updates call it; the golden capture calls it to check the follow-the-bone path.
 		void ApplyBoneAttachments();
+		// The editor's camera, so that a generated world grows its plants around it. None in the game.
+		std::optional<glm::vec3> m_PlantViewPosition;
 		void OnRenderEditor(Ref<SceneRenderer> renderer, const EditorCamera& camera, const std::function<bool(Entity)>& isSelected = nullptr);
 		void OnRenderSimulation(Ref<SceneRenderer> renderer, const EditorCamera& camera, const std::function<bool(Entity)>& isSelected = nullptr);
 		void OnRenderRuntime(Ref<SceneRenderer> renderer);

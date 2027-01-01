@@ -1749,6 +1749,7 @@ GPU runs. With every ray-traced option off the frame is bit-identical to before 
   index data goes at the end of the shared buffers; they are packed again, without rebuilding a BLAS, when full or
   mostly dead. Meshes that would not fit in the free video memory (minus a reserve) are left out with a warning and
   their instances are inactive; `LUX_RT_MEMORY_LIMIT_MB` caps all ray-tracing geometry for tests.
+  `StaticMeshSyncInputs::RayTraced = false` keeps a mesh out altogether (terrain past 300 m, the far forest, grass).
   Pose checks compare skinned instance keys and pose hashes against the last successful BLAS update. Reordered
   instances are checked against their built BLAS by key before requesting a pose update. Transform and shading checks
   compare the fields read by the GPU against the staging rows from the last successful TLAS update.

@@ -316,7 +316,7 @@ namespace Lux {
 		auto* pathTrace = collectCutouts ? &snapshot.m_PathTrace : nullptr;
 		for (const StaticMeshRenderProxy* proxy : scene->GetStaticMeshProxies())
 		{
-			if (!proxy || !proxy->Visible || !proxy->MeshSource || !proxy->StaticMesh)
+			if (!proxy || !proxy->Visible || !proxy->RayTraced || !proxy->MeshSource || !proxy->StaticMesh)
 				continue;
 			// A skinned proxy is traced from a CPU-skinned copy (its palette is the raster renderer's), when the mesh has skin data.
 			const bool skinned = proxy->IsSkinned();
