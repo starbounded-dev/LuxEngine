@@ -278,6 +278,11 @@ deferred lighting → area lights → RT caustics → RTGI → pre-convolution �
 clouds (only with a cloud) → transparent forward → particles → RT reflections → height fog → (path trace, replacing the image when on) → wireframe →
 jump flood → auto exposure → bloom → composite → SMAA → DOF. Aerial perspective exists only inside the cloud composite (below); the physical sky is a cubemap drawn by the skybox.
 
+**Sunlight under clouds.** `CloudShadow.glsl` writes the direct beam's transmittance (r) and the total through the
+cloud (g, Eddington two-stream for a non-absorbing layer, Meador & Weaver 1980, g = 0.85). Deferred lighting multiplies
+the sun by r and adds g - r as diffuse light from above, so overcast ground keeps about a fifth of clear-sky light.
+Opaque surfaces only: transparent surfaces and water get the beam alone.
+
 **Volumetric clouds** (`Renderer/Clouds/`, `docs/VOLUMETRIC_CLOUDS_PLAN.md`): `SceneRenderer` owns a `CloudRenderer`
 only while the frame has a placed cloud or an enabled environment layer; with neither there is no pass and no memory.
 Placed clouds start as ellipsoids, blended, noise-warped and covered in billows as they are baked into a 64³-per-cloud shape atlas (`CloudShapeBake.glsl`, rebuilt only when

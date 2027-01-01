@@ -12786,7 +12786,7 @@ namespace Lux {
 		{
 			ImageSpecification spec;
 			spec.DebugName = "CloudShadow";
-			spec.Format = ImageFormat::RED8UN;
+			spec.Format = ImageFormat::RG8;
 			spec.Usage = ImageUsage::Storage;
 			spec.Width = width;
 			spec.Height = height;

@@ -94,6 +94,20 @@ float CloudShadow()
 	return texture(sampler2D(u_CloudShadowMask, r_PointSampler), v_TexCoord).r;
 }
 
+// Sunlight the clouds scatter down onto a surface: what they let through (CloudShadow.glsl) minus the direct
+// beam, arriving evenly from the sky above. The white placeholder gives none.
+vec3 CloudScatteredSunlight(vec3 worldPosition)
+{
+	const vec2 mask = texture(sampler2D(u_CloudShadowMask, r_PointSampler), v_TexCoord).rg;
+	const vec3 sun = u_Scene.DirectionalLights.Direction;
+	if (mask.g <= mask.r || sun.y <= 0.0)
+		return vec3(0.0);
+	const vec3 irradiance = u_Scene.DirectionalLights.Radiance * u_Scene.DirectionalLights.Multiplier * sun.y
+		* (mask.g - mask.r) * DirectionalFogTransmittance(worldPosition, sun);
+	const float skyShare = 0.5 + 0.5 * m_Params.Normal.y;
+	return m_Params.Albedo * (1.0 - m_Params.Metalness) / PI * irradiance * skyShare;
+}
+
 vec3 CalculateDirectionalShadow(vec3 worldPosition, vec3 viewPosition, vec3 receiverNormal, bool frontFace)
 {
 	if (u_Scene.DirectionalLights.Multiplier <= 0.0)
@@ -257,7 +271,7 @@ void main()
 		m_Params.NdotV, F0, ambientOcclusion, diffuseTransmission > 0.0 ? g_DiffuseTransmission : vec3(0.0));
 	// Emission is already in scene color (the G-buffer pass writes it); this pass blends additively
 	// on top of it, so it outputs lighting only.
-	vec3 color = directLighting + iblLighting;
+	vec3 color = directLighting + iblLighting + CloudScatteredSunlight(worldPosition) * ambientOcclusion;
 
 	if (u_RendererData.ShowLightComplexity)
 		color = (color * 0.2) + DebugGradient(float(GetPointLightCount() + GetSpotLightCount()));
