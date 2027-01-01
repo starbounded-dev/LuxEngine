@@ -15,8 +15,11 @@
 #endif
 const int CloudShadowSteps = CLOUD_SHADOW_STEPS;
 
-float CloudSunTransmittance(vec3 world, vec3 sun)
+// The optical depth along the ray toward the sun; absorbed is the part of it that absorbs rather than scatters
+// (sky layers only: a placed cloud's light volume holds the total).
+float CloudSunDepth(vec3 world, vec3 sun, out float absorbed)
 {
+	absorbed = 0.0;
 	float depth = CloudSunOpticalDepth(world, sun);
 	for (uint i = 0u; i < min(u_CloudLayers.Count.x, 3u); i++)
 	{
@@ -28,10 +31,19 @@ float CloudSunTransmittance(vec3 world, vec3 sun)
 		// the detail noise, or thick spots turn into flat blobs with faceted edges.
 		const float extinction = dot(layer.ScatteringAnisotropy.rgb + layer.AbsorptionShadow.rgb, vec3(1.0 / 3.0));
 		const float ds = min(exit - entry, layer.Shape.y * 4.0) / float(CloudShadowSteps);
+		float layerDepth = 0.0;
 		for (int s = 0; s < CloudShadowSteps; s++)
-			depth += SampleCloudLayerDensity(i, world + sun * (entry + (float(s) + 0.5) * ds), CLOUD_SHADOW_DETAIL) * extinction * ds * layer.AbsorptionShadow.w;
+			layerDepth += SampleCloudLayerDensity(i, world + sun * (entry + (float(s) + 0.5) * ds), CLOUD_SHADOW_DETAIL) * extinction * ds * layer.AbsorptionShadow.w;
+		depth += layerDepth;
+		absorbed += layerDepth * dot(layer.AbsorptionShadow.rgb, vec3(1.0 / 3.0)) / max(extinction, 1.0e-6);
 	}
-	return exp(-depth);
+	return depth;
+}
+
+float CloudSunTransmittance(vec3 world, vec3 sun)
+{
+	float absorbed;
+	return exp(-CloudSunDepth(world, sun, absorbed));
 }
 
 #endif

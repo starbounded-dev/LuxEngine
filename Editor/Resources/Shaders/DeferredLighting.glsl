@@ -100,12 +100,14 @@ vec3 CloudScatteredSunlight(vec3 worldPosition)
 {
 	const vec2 mask = texture(sampler2D(u_CloudShadowMask, r_PointSampler), v_TexCoord).rg;
 	const vec3 sun = u_Scene.DirectionalLights.Direction;
-	if (mask.g <= mask.r || sun.y <= 0.0)
+	// RTGI (8) gathers the clouded sky itself.
+	if (mask.g <= mask.r || sun.y <= 0.0 || (u_RendererData.RTShadows & 8u) != 0u)
 		return vec3(0.0);
 	const vec3 irradiance = u_Scene.DirectionalLights.Radiance * u_Scene.DirectionalLights.Multiplier * sun.y
 		* (mask.g - mask.r) * DirectionalFogTransmittance(worldPosition, sun);
 	const float skyShare = 0.5 + 0.5 * m_Params.Normal.y;
-	return m_Params.Albedo * (1.0 - m_Params.Metalness) / PI * irradiance * skyShare;
+	// A thin surface (leaves) also passes on what reaches its back.
+	return (m_Params.Albedo * (1.0 - m_Params.Metalness) * skyShare + g_DiffuseTransmission * (1.0 - skyShare)) / PI * irradiance;
 }
 
 vec3 CalculateDirectionalShadow(vec3 worldPosition, vec3 viewPosition, vec3 receiverNormal, bool frontFace)
