@@ -7582,6 +7582,15 @@ namespace Lux {
 			return drawIt->second;
 		}
 
+		// Procedural meshes can deliberately omit meshlets. Decide once per new bucket,
+		// including GPU cull groups, before any depth, colour or shadow pass is recorded.
+		if (m_Options.EnableMeshShaders && !m_RequiresIndexedGeometry
+			&& (passType == MeshPassType::DepthPrepass || passType == MeshPassType::Opaque || passType == MeshPassType::ShadowDepth))
+		{
+			m_RequiresIndexedGeometry = !meshSource || !meshSource->HasMeshlets()
+				|| meshSource->GetSubmeshLOD(submeshIndex, lodIndex).MeshletCount == 0;
+		}
+
 		MeshDrawCommandCacheKey cacheKey;
 		cacheKey.PassType = passType;
 		cacheKey.Key = key;
@@ -7658,6 +7667,7 @@ namespace Lux {
 
 	void SceneRenderer::ClearFrameMeshPasses()
 	{
+		m_RequiresIndexedGeometry = false;
 		m_SkinnedMeshes.clear();
 		m_SkinPaletteData.clear();
 		m_SkinnedMeshIndex.clear();
@@ -10208,7 +10218,7 @@ namespace Lux {
 
 	bool SceneRenderer::UsesMeshlets() const
 	{
-		return m_Options.EnableMeshShaders && m_SkinnedMeshes.empty() && m_MergedPasses[MergedPreDepth].Count == 0
+		return m_Options.EnableMeshShaders && !m_RequiresIndexedGeometry && m_SkinnedMeshes.empty() && m_MergedPasses[MergedPreDepth].Count == 0
 			&& m_PreDepthVariants.Meshlet && m_PreDepthVariants.Meshlet->GetPipeline()->IsMeshletPipeline()
 			&& m_GeometryMeshletPass && m_GeometryMeshletPipelines[0]->IsMeshletPipeline();
 	}

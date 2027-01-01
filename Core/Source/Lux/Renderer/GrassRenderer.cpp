@@ -621,14 +621,16 @@ namespace Lux {
 
 	void GrassRenderer::SubmitProps(const Ref<RenderCommandBuffer>& commandBuffer, const Ref<RenderPass>& pass, int32_t cascade)
 	{
-		Renderer::Submit([commandBuffer = commandBuffer, pass = pass, cascade, arguments = m_PropArguments, draws = m_PropDraws]() mutable
+		// Both depth passes only bind the albedo cutout, with the same set 0 and push constants.
+		const bool depthOnly = pass != m_PropPass;
+		Renderer::Submit([commandBuffer = commandBuffer, pass = pass, cascade, depthOnly, arguments = m_PropArguments, draws = m_PropDraws]() mutable
 			{
 				for (PropDraw& prop : draws)
 				{
 					struct { glm::mat4 Local; glm::vec4 Color; } constants{ prop.Local, cascade < 0 ? prop.Color : glm::vec4((float)cascade) };
 					Renderer::IndexedDraw draw;
 					draw.MaterialSet = Renderer::RT_GetMaterialDescriptorSet(pass->GetPipeline()->GetShader(),
-						(cascade < 0 ? prop.Material : prop.ShadowMaterial).Raw());
+						(depthOnly ? prop.ShadowMaterial : prop.Material).Raw());
 					draw.Vertices = prop.Vertices.Raw();
 					draw.Indices = prop.Indices.Raw();
 					draw.Constants = &constants;
@@ -643,11 +645,14 @@ namespace Lux {
 
 	void GrassRenderer::DrawBlades(const Ref<RenderCommandBuffer>& commandBuffer, const Ref<RenderPass>& pass)
 	{
-		Renderer::Submit([pass = pass, details = m_BladeDetails, fallback = m_BladeDetail]() mutable
-			{
-				for (size_t i = 0; i < details.size(); ++i)
-					pass->SetInput(c_DetailNames[i], details[i] ? details[i] : fallback);
-			});
+		if (pass == m_DrawPass)
+		{
+			Renderer::Submit([pass = pass, details = m_BladeDetails, fallback = m_BladeDetail]() mutable
+				{
+					for (size_t i = 0; i < details.size(); ++i)
+						pass->SetInput(c_DetailNames[i], details[i] ? details[i] : fallback);
+				});
+		}
 		Renderer::BeginRenderPass(commandBuffer, pass);
 		Renderer::Submit([commandBuffer = commandBuffer, vertices = m_Vertices, indices = m_Indices, arguments = m_Arguments, tiles = m_TileCount]() mutable
 			{
@@ -697,6 +702,7 @@ namespace Lux {
 				{
 					PipelineSpecification spec = like->GetPipeline()->GetSpecification();
 					spec.DebugName = name;
+					spec.Shader = Renderer::GetShaderLibrary()->Get(name);
 					spec.TargetFramebuffer = framebuffer;
 					RenderPassSpecification passSpec;
 					passSpec.DebugName = name;
@@ -709,9 +715,6 @@ namespace Lux {
 				};
 			m_VisibilityPass = create(m_DrawPass, "GrassVisibility");
 			m_VisibilityPass->SetInput("GrassBlades", m_Blades);
-			for (const char* name : c_DetailNames)
-				m_VisibilityPass->SetInput(name, m_BladeDetail);
-			m_VisibilityPass->SetInput("r_LinearSampler", Renderer::GetClampSampler());
 			m_PropVisibilityPass = create(m_PropPass, "GrassPropVisibility");
 			m_PropVisibilityPass->SetInput("GrassPropInstances", m_Props);
 			m_PropVisibilityPass->SetInput("r_LinearSampler", Renderer::GetClampSampler());

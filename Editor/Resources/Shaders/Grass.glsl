@@ -4,15 +4,7 @@
 
 #version 450 core
 #pragma stage : vert
-#include <Buffers.glslh>
-#include <Wind.glslh>
-#include <GrassCommon.glslh>
-#include <GrassCurve.glslh>
-
-layout(std430, set = 1, binding = 401) readonly buffer GrassBlades
-{
-	GrassBlade Data[];
-} b_Blades;
+#include <GrassView.glslh>
 
 layout(location = 11) out flat float v_Crowding;
 layout(location = 0) out vec3 v_ViewNormal;
@@ -31,30 +23,15 @@ void main()
 {
 	GrassBlade blade = b_Blades.Data[gl_InstanceIndex];
 
-	float t, side, halfWidth;
-	vec3 point, derivative, across;
-	GrassCurve(blade, v_Kind, t, side, point, derivative, across, halfWidth);
+	float t, side, projected;
+	vec3 derivative, across;
+	vec4 view = GrassViewPosition(blade, v_Kind, t, side, derivative, across, projected);
 	uint level = uint(blade.FacingWindType.w) / 4u;
 	vec3 up = vec3(0, 1, 0);
 	float tilt = blade.Shape.y;
 	vec3 normal = normalize(cross(across, derivative));
-
-
-
-	v_Side = side;
-	vec4 view = u_Camera.ViewMatrix * vec4(blade.PositionHash.xyz + point, 1.0);
-	vec3 viewNormal = mat3(u_Camera.ViewMatrix) * normal;
-	// The two edges are set apart on screen, across the blade's own direction there. Offsetting them in the world
-	// lets a blade turned edge on, or far away, drop below a pixel and draw as a flashing dotted line.
-	float pixel = 2.0 * length(view.xyz) / (abs(u_Camera.ProjectionMatrix[1][1]) * u_Grass.View.x);
 	mat3 toView = mat3(u_Camera.ViewMatrix);
-	vec3 along3 = toView * derivative - view.xyz * (dot(toView * derivative, view.xyz) / dot(view.xyz, view.xyz));
-	vec2 perp = vec2(-along3.y, along3.x);
-	perp = dot(perp, perp) > 1e-10 ? normalize(perp) : vec2(1.0, 0.0);
-	float projected = dot((toView * across).xy, perp);
-	float want = max(0.95 * pixel, 0.5 * halfWidth) * (1.0 - t * t * t * t);
-	view.xy += perp * side * max(halfWidth * abs(projected), want);
-
+	v_Side = side;
 	v_ViewNormal = toView * normalize(normal + across * side * (0.4 * smoothstep(-0.35, 0.35, projected) - 0.2));
 	v_ViewPosition = view.xyz;
 	// Far blades take their clump's normal and colour: their own would sparkle.

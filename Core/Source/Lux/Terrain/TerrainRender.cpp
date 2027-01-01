@@ -266,7 +266,7 @@ namespace Lux {
 		{
 			MaterialTerrainSurface surface;
 			surface.Weights = m_WeightTexture->Handle;
-			surface.Size = m_Size;
+			surface.GeneratedWorldSize = m_HasPlants ? m_Size : 0.0f;
 			for (uint32_t i = 0; i < LayerCount; i++)
 			{
 				const TerrainLayer& layer = m_Layers[i];
@@ -812,7 +812,10 @@ namespace Lux {
 		node.Mesh = staticMesh->Handle;
 		node.Source = meshSource->Handle;
 		node.Dirty = m_Sculpting ? 2 : 0;
-		m_ChunkMeshes[index] = m_ChunkMeshes[index] ? node.Mesh : AssetHandle(0);
+		// Painted chunks are always selected, even on their first build. Streamed children
+		// must wait for their siblings before replacing the parent.
+		if (!m_HasPlants || m_ChunkMeshes[index])
+			m_ChunkMeshes[index] = node.Mesh;
 	}
 
 }

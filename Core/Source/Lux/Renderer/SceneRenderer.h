@@ -2755,6 +2755,7 @@ namespace Lux {
 		// static meshes changed since the frame they were built for; otherwise kept ("frozen").
 		std::unordered_map<MeshKey, CullGroup, MeshKeyHasher> m_CullGroups;
 		bool m_UseGPUCullGroups = false;        // this frame (BeginScene)
+		bool m_RequiresIndexedGeometry = false; // a submitted depth, opaque or shadow draw lacks meshlets
 		bool m_CullGroupsFrozen = false;        // this frame keeps last frame's groups
 		bool m_CullGroupsSubmitted = false;     // a render scene was submitted this frame
 		bool m_CullGroupsValid = false;

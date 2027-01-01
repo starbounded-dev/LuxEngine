@@ -3,8 +3,19 @@
 
     python tests/rendering/make_grass_project.py
     python tests/rendering/golden_run.py --label grass --project bin/LuxGrassProject/LuxGrass.luxproj \\
-        --scenes Grass_Close,Grass_Low,Grass_Bare
+        --scenes Grass_Close,Grass_Low,Grass_Bare,Grass_Reordered
 Grass_Bare is Grass_Close with the grass off, so the difference in their timings is what the grass costs.
+The two identical soil layers must render alike on a painted version-1 field. Check with
+    python tests/rendering/golden_compare.py bin/golden/grass/Grass_Bare.lximg bin/golden/grass/Grass_Reordered.lximg
+
+Exercise displacement, blade and cutout coverage while sculpting. Check the log for validation warnings as well as errors.
+    python tests/rendering/golden_run.py --label sculpt --project bin/LuxGrassProject/LuxGrass.luxproj \\
+        --config debug --sync-validation --scenes Grass_Surface --options SculptTerrain=3,MSAA=2
+
+Refined terrain has no meshlets. Compare its ground without moving grass obscuring the displaced cells.
+    python tests/rendering/golden_run.py --label mesh-on --project bin/LuxGrassProject/LuxGrass.luxproj --scenes Grass_Displacement,Grass_Surface --options MeshShaders=1,WindTime=1
+    python tests/rendering/golden_run.py --label mesh-off --project bin/LuxGrassProject/LuxGrass.luxproj --scenes Grass_Displacement,Grass_Surface --options MeshShaders=0,WindTime=1
+    python tests/rendering/golden_run.py --compare mesh-off mesh-on
 """
 
 import math
@@ -36,7 +47,7 @@ DRY_GRASS = """GrassType:
 """
 
 
-def write_terrain(path):
+def write_terrain(path, surfaced_path=None, reordered_path=None):
     data = struct.pack("<IIIff", 0x5252544C, 1, RESOLUTION, SIZE, MAX_HEIGHT)
     # ambientCG ground (Editor/Samples/GrassGround/CREDITS.md): meadow soil, the path's dirt, soil again.
     def ref(name):
@@ -55,16 +66,32 @@ def write_terrain(path):
             # the bare path.
             dry = round(255 * min(max((x - 6.0 - 2.0 * math.sin(z / 5.0)) / 3.0, 0.0), 1.0))
             weights.append(0x0000FF00 if abs(x - 3.0 * math.sin(z / 9.0)) < 1.0 else (dry << 16) | (255 - dry))
-    data += struct.pack(f"<{len(heights)}H", *heights) + struct.pack(f"<{len(weights)}I", *weights)
-    path.write_bytes(data)
+    elevation = struct.pack(f"<{len(heights)}H", *heights)
+    paint = struct.pack(f"<{len(weights)}I", *weights)
+    path.write_bytes(data + elevation + paint)
+    if reordered_path:
+        # Only move the paint between identical soil slots. World-specific shading on
+        # layer 0 would change the colour and normals despite the identical materials.
+        reordered = bytearray(paint)
+        reordered[0::4], reordered[3::4] = paint[3::4], paint[0::4]
+        reordered_path.write_bytes(data + elevation + reordered)
+    if surfaced_path:
+        # Version 2 has surface references. The editor bakes the displacement grids on load.
+        surface = struct.pack("<IIIff", 0x5252544C, 2, RESOLUTION, SIZE, MAX_HEIGHT)
+        for name, tile in (("meadow_green", 1.78), ("path_dirt", 2.5), ("meadow_clover", 1.43), ("meadow_straw", 2.07)):
+            ext = ".jpg" if name == "path_dirt" else ".png"
+            surface += ref(name + ext) + ref(name + "_normal" + ext)
+            surface += ref(None if name == "path_dirt" else name + "_rha.png")
+            surface += struct.pack("<fffff", 1.0, 1.0, 1.0, 1.0, tile)
+        surfaced_path.write_bytes(surface + elevation + paint)
 
 
-def write_scene(scenes, name, eye, pitch, grass=True, x=4.0, wind=5.0, extra=None, types=(None, "Dry")):
+def write_scene(scenes, name, eye, pitch, grass=True, x=4.0, wind=5.0, extra=None, types=(None, "Dry"), terrain="Field"):
     scene = Scene(name)
     scene.sun(32, 120)
     scene.sky()
     scene.add("Terrain", body=f"""    TerrainComponent:
-      Terrain: Terrain/Field.lterrain
+      Terrain: Terrain/{terrain}.lterrain
       BladeGrass: {str(grass).lower()}
 {"".join(f"      GrassType{layer}: Grass/{kind}.lgrass{chr(10)}" for layer, kind in zip((1, 3), types) if kind)}""")
     scene.add("Wind", body=f"""    WindComponent:
@@ -127,7 +154,8 @@ def main():
     project = re.sub(r"(DOF:\n\s+Enabled: )true", r"\1false", project)
     (output / "LuxGrass.luxproj").write_text(project, encoding="utf-8", newline="\n")
     shutil.copytree(ROOT / "Editor/Samples/GrassGround", assets / "Terrain/Ground", dirs_exist_ok=True)
-    write_terrain(assets / "Terrain/Field.lterrain")
+    write_terrain(assets / "Terrain/Field.lterrain", surfaced_path=assets / "Terrain/Surfaced.lterrain",
+                  reordered_path=assets / "Terrain/Reordered.lterrain")
     shutil.copytree(SAMPLE / "Assets/Meshes/Source/Default", assets / "Meshes/Source/Default", dirs_exist_ok=True)
     (assets / "Materials").mkdir(exist_ok=True)
     write_material(assets / "Materials", "Ball", (0.6, 0.05, 0.03), 0, 0.4)
@@ -157,6 +185,9 @@ def main():
     # Grass_Low moved a centimetre: the far field's difference between the two is its shimmer.
     write_scene(scenes, "Grass_Low_Shift", 0.7, -0.08, x=4.01)
     write_scene(scenes, "Grass_Bare", 1.4, -0.3, grass=False)
+    write_scene(scenes, "Grass_Reordered", 1.4, -0.3, grass=False, terrain="Reordered")
+    write_scene(scenes, "Grass_Surface", 1.4, -0.3, types=("MeadowMix", "Dry"), terrain="Surfaced")
+    write_scene(scenes, "Grass_Displacement", 1.4, -0.3, grass=False, terrain="Surfaced")
     # The same field in still air, for what the wind costs.
     write_scene(scenes, "Grass_Calm", 1.4, -0.3, wind=0.0)
     # Higher up, for the far levels.

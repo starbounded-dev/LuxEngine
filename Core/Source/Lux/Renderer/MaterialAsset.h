@@ -158,7 +158,7 @@ namespace Lux {
 		float Roughness[4] = {};
 		bool Relief[4] = {};     // the albedo's alpha is a height, for depth up close
 		float Tiling[4] = {};    // texture repeats across the terrain
-		float Size = 1.0f;       // metres across
+		float GeneratedWorldSize = 0.0f; // metres across, zero for painted terrain with arbitrary layers
 		glm::vec3 FarGrass[4] = {}; // linear: the colour a layer's blade grass leaves beyond its reach; 0 for none
 	};
 

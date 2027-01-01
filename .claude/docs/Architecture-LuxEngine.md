@@ -3131,12 +3131,16 @@ heights, RGBA8 layer weights and four layers. `TerrainComponent` holds its handl
 - **Layers** are a `MaterialTerrainSurface` on a memory-only material: `GPU_MATERIAL_FLAG_TERRAIN` makes
   `GBufferStaticFragment.glslh` read them from `GraphParameters`. Opaque terrain also uses the four
   attenuation colour components as bit-cast linear surface map indices (RGB roughness, height, AO).
+  Only generated worlds set `MaterialTerrainSurface::GeneratedWorldSize` (`UVOffset.z` in the GPU row).
+  A zero size keeps painted layers free of procedural cliff projection, wetness and noise.
   Terrain version 2 adds a surface reference after each normal reference. Version 3 adds four
   length-prefixed filtered green-channel grids (empty or 32 by 32 bytes) after the layer records.
   Editor loading and layer assignment bake the grids. Packs reuse them without source images.
   TerrainRender subdivides nearby cells, fading vertical offsets from 2 to 8 m around the last camera
   anchor (refreshed on 0.75 m of motion). Refined chunks skip simplification and meshlets until
-  restored. Physics and brush picking retain the sculpted height field. The writer keeps version 1
+  restored. When such a chunk is submitted, SceneRenderer uses indexed draws for the frame so it
+  remains visible in both depth passes, the G-buffer and shadows. Physics and brush picking retain
+  the sculpted height field. The writer keeps version 1
   when no layer has a surface map. Forward and ray-traced views do not blend them.
 - **Physics** builds a Jolt `HeightFieldShape` split along the same quad diagonal as the chunks.
 - **Editing** (brush in `EditorLayer`, settings in the Inspector) is Edit-mode only; a stroke is one custom
@@ -3174,6 +3178,8 @@ indirect draw per tile, a quadtree from 5 m tiles near to 320 m, split while nea
 its size, each with the same blade count, out to 500 m) and "Grass" (into the loaded G-buffer images, with depth write, so the pass keeps its
 own framebuffer and must be resized with the G-buffer). Grass writes shared depth after the prepass. Only the far culling pyramid
 precedes it. SurfaceDepthPass builds the near pyramid for GTAO and SSR after grass, before PreIntegration.
+With MSAA, GrassVisibility and GrassPropVisibility repeat the blade geometry and plant cutouts into
+the multisampled depth attachment without writing G-buffer colours.
 Ray tracing scenes omit grass. Set 1 bindings 408-411 hold the four optional BladeDetail textures,
 passed from GrassType through SceneGrassField with a generated fallback. Grass uses bindings 400-411.
 GrassGenerate rejects distant blades behind a terrain cell. GrassProps uses stable population thinning out to 64 m.

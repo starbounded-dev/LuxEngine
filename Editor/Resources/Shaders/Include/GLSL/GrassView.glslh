@@ -1,0 +1,30 @@
+#include <Buffers.glslh>
+#include <Wind.glslh>
+#include <GrassCommon.glslh>
+#include <GrassCurve.glslh>
+
+layout(std430, set = 1, binding = 401) readonly buffer GrassBlades
+{
+	GrassBlade Data[];
+} b_Blades;
+
+// Widen edge-on blades identically in the G-buffer and the multisampled depth pass.
+vec4 GrassViewPosition(GrassBlade blade, out uint kind, out float t, out float side,
+	out vec3 derivative, out vec3 across, out float projected)
+{
+	float halfWidth;
+	vec3 point;
+	GrassCurve(blade, kind, t, side, point, derivative, across, halfWidth);
+	vec4 view = u_Camera.ViewMatrix * vec4(blade.PositionHash.xyz + point, 1.0);
+	// The two edges are set apart on screen, across the blade's own direction there. Offsetting them in the world
+	// lets a blade turned edge on, or far away, drop below a pixel and draw as a flashing dotted line.
+	float pixel = 2.0 * length(view.xyz) / (abs(u_Camera.ProjectionMatrix[1][1]) * u_Grass.View.x);
+	mat3 toView = mat3(u_Camera.ViewMatrix);
+	vec3 along3 = toView * derivative - view.xyz * (dot(toView * derivative, view.xyz) / dot(view.xyz, view.xyz));
+	vec2 perp = vec2(-along3.y, along3.x);
+	perp = dot(perp, perp) > 1e-10 ? normalize(perp) : vec2(1.0, 0.0);
+	projected = dot((toView * across).xy, perp);
+	float want = max(0.95 * pixel, 0.5 * halfWidth) * (1.0 - t * t * t * t);
+	view.xy += perp * side * max(halfWidth * abs(projected), want);
+	return view;
+}

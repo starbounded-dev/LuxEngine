@@ -299,8 +299,10 @@ void main()
 		// Texel i of the weight map is heightmap sample i (the vertex shader flipped V).
 		vec2 weightSize = vec2(textureSize(sampler2D(u_GPUMaterialTextures[nonuniformEXT(weightIndex)], r_LinearSampler), 0));
 		vec4 weights = SampleMaterialSceneTexture(weightIndex, (vec2(Input.TexCoord.x, 1.0 - Input.TexCoord.y) * (weightSize - 1.0) + 0.5) / weightSize, 0.0);
+		// Only generated worlds reserve layers for grass, cliffs, woods and snow.
+		const bool generatedWorld = gpuMaterial.UVOffset.z > 0.0;
 		// Weights that fall short of one mark wet ground, beside water.
-		const float wet = clamp(1.0 - (weights.x + weights.y + weights.z + weights.w) - 0.02, 0.0, 0.4);
+		const float wet = generatedWorld ? clamp(1.0 - (weights.x + weights.y + weights.z + weights.w) - 0.02, 0.0, 0.4) : 0.0;
 		weights /= max(weights.x + weights.y + weights.z + weights.w, 1e-4);
 
 		// Preserve ground detail between the stems and match the canopy as blades thin out.
@@ -314,7 +316,7 @@ void main()
 		const float rockRepeat = gpuMaterial.GraphParameters[4][1] / max(gpuMaterial.UVOffset.z, 1.0);
 		// Past the map's edge the weight map only repeats its border in long stripes: grass and woods there instead.
 		const float outside = max(max(-Input.TexCoord.x, Input.TexCoord.x - 1.0), max(-Input.TexCoord.y, Input.TexCoord.y - 1.0));
-		if (outside > 0.0)
+		if (generatedWorld && outside > 0.0)
 		{
 			const float woods = smoothstep(-0.05, 0.15, LuxGradientNoise(position / 420.0) + 0.2 * LuxGradientNoise(position / 90.0));
 			weights = mix(weights, vec4(1.0 - woods, 0.0, woods, 0.0), smoothstep(0.0, 0.01, outside));
@@ -351,6 +353,7 @@ void main()
 		const vec2 tileX = dFdx(Input.TexCoord), tileY = dFdy(Input.TexCoord);
 		vec2 reliefShift = vec2(0.0);
 		float reliefShade = 1.0;
+		if (generatedWorld)
 		{
 			int top = 0;
 			for (int i = 1; i < 4; i++)
@@ -387,6 +390,7 @@ void main()
 		// Opaque terrain stores linear roughness / height / AO indices in the volume colour slot.
 		uvec4 surfaceIndices = floatBitsToUint(gpuMaterial.AttenuationColor);
 		vec3 cliffBump = vec3(0.0);
+		bool hasSurfaceMaps = false;
 		float grassed = 0.0; // how much of this ground stands in for blades
 		for (int layer = 0; layer < 4; layer++)
 		{
@@ -397,6 +401,7 @@ void main()
 			bool hasGrass = dot(grassColors[layer], grassColors[layer]) > 0.0;
 			bool texturedGrass = hasGrass && IsGPUTextureIndexValid(albedoIndex);
 			bool hasSurface = IsGPUTextureIndexValid(surfaceIndices[layer]);
+			hasSurfaceMaps = hasSurfaceMaps || hasSurface;
 			vec2 normalSign = vec2(1.0);
 			if (texturedGrass && (hasSurface || !IsGPUTextureIndexValid(normalIndex)))
 			{
@@ -407,7 +412,7 @@ void main()
 			// Every layer is sampled: a branch on the weight would break the mip derivatives.
 			vec3 albedo = IsGPUTextureIndexValid(albedoIndex) ? SampleMaterialSceneTexture(albedoIndex, uv, materialMipBias).rgb : vec3(1.0);
 			vec3 normalSample = IsGPUTextureIndexValid(normalIndex) ? SampleMaterialSceneTexture(normalIndex, uv, materialMipBias).rgb : vec3(0.5, 0.5, 1.0);
-			if (layer == 1)
+			if (generatedWorld && layer == 1)
 			{
 				// Two sizes of the same picture, shifted, take turns in ragged patches: one alone draws a grid up a cliff.
 				const float turn = smoothstep(-0.18, 0.18, LuxGradientNoise(position / 11.0) + 0.5 * LuxGradientNoise(position / 4.3));
@@ -454,31 +459,35 @@ void main()
 				ground = mix(ground, grass * grassShade, mix(0.85, 1.0, farGrass));
 			terrainColor += ground * weight;
 			terrainNormal += normalSample * weight;
-			float layerRoughness = hasGrass ? 0.85 : (tint.a > 1.5 ? tint.a - 2.0 : tint.a);
+			float layerRoughness = tint.a > 1.5 ? tint.a - 2.0 : tint.a;
+			float baseRoughness = hasGrass ? 0.85 : layerRoughness;
 			if (hasSurface)
-				layerRoughness = mix(layerRoughness, tint.a * rha.r, detail);
-			terrainRoughness += layerRoughness * weight;
+				baseRoughness = mix(baseRoughness, layerRoughness * rha.r, detail);
+			terrainRoughness += baseRoughness * weight;
 			terrainAO += mix(1.0, rha.b, detail) * weight;
 			grassed += hasGrass ? weight : 0.0;
 		}
-		float normalization = 1.0 / max(totalWeight, 1e-4);
+		float normalization = hasSurfaceMaps ? 1.0 / max(totalWeight, 1e-4) : 1.0;
 		grassed *= normalization;
 		terrainColor *= normalization;
 		terrainNormal *= normalization;
-		const vec3 plain = terrainColor;
-		// Broad patches of lighter, darker and drier ground, and so that nothing reads as one flat colour or a repeating tile from far away.
-		const float broad = LuxGradientNoise(position / 190.0);
-		const float fine = LuxGradientNoise(position / 31.0);
-		terrainColor *= 1.0 + 0.3 * broad + 0.18 * fine;
-		// Tufts and bare spots a few metres across, where the textures have blurred to one colour.
-		const float tuft = LuxGradientNoise(position / 5.3);
-		terrainColor *= 1.0 + (0.22 * tuft + 0.14 * LuxGradientNoise(position / 1.7)) * (1.0 - steep);
-		terrainColor *= mix(vec3(1.0), vec3(1.16, 1.04, 0.78), clamp(broad * 1.5 - fine, 0.0, 1.0) * (1.0 - weights.w));
-		// Patches of dark heath and scrub across open grass, ragged at their edges.
-		const float heath = smoothstep(0.12, 0.34, LuxGradientNoise(position / 17.0) + 0.45 * tuft + 0.25 * LuxGradientNoise(position / 2.3));
-		terrainColor *= mix(vec3(1.0), vec3(0.62, 0.56, 0.42), heath * weights.x * (1.0 - steep));
-		// Ground under blades takes its patches from the grass instead, so the two do not stack.
-		terrainColor = mix(terrainColor, plain, grassed);
+		if (generatedWorld)
+		{
+			const vec3 plain = terrainColor;
+			// Broad patches of lighter, darker and drier ground, and so that nothing reads as one flat colour or a repeating tile from far away.
+			const float broad = LuxGradientNoise(position / 190.0);
+			const float fine = LuxGradientNoise(position / 31.0);
+			terrainColor *= 1.0 + 0.3 * broad + 0.18 * fine;
+			// Tufts and bare spots a few metres across, where the textures have blurred to one colour.
+			const float tuft = LuxGradientNoise(position / 5.3);
+			terrainColor *= 1.0 + (0.22 * tuft + 0.14 * LuxGradientNoise(position / 1.7)) * (1.0 - steep);
+			terrainColor *= mix(vec3(1.0), vec3(1.16, 1.04, 0.78), clamp(broad * 1.5 - fine, 0.0, 1.0) * (1.0 - weights.w));
+			// Patches of dark heath and scrub across open grass, ragged at their edges.
+			const float heath = smoothstep(0.12, 0.34, LuxGradientNoise(position / 17.0) + 0.45 * tuft + 0.25 * LuxGradientNoise(position / 2.3));
+			terrainColor *= mix(vec3(1.0), vec3(0.62, 0.56, 0.42), heath * weights.x * (1.0 - steep));
+			// Ground under blades takes its patches from the grass instead, so the two do not stack.
+			terrainColor = mix(terrainColor, plain, grassed);
+		}
 		terrainColor *= mix(vec3(1.0), LuxMeadowTint(Input.WorldPosition.xz), grassed);
 		baseColor = terrainColor * reliefShade * (1.0 - wet);
 		// Lit like the far blades (Grass.glsl), or the ground where they stop is brighter and greyer than they are.
@@ -487,18 +496,22 @@ void main()
 		occlusion = mix(occlusion, 0.7, grassed) * clamp(terrainAO * normalization, 0.0, 1.0);
 		metalness = 0.0;
 		worldNormal = LuxApplyNormalMap(vertexNormal, Input.WorldNormals, terrainNormal, 1.0);
-		worldNormal = PerturbNormalFromHeight(worldNormal, Input.WorldPosition, terrainRelief * normalization, 0.0006);
-		worldNormal = normalize(worldNormal + cliffBump);
-		// Hummocks a few metres across on open ground, which its smooth mesh and blurred textures lack. They
-		// only change the light.
-		const float soft = weights.x * (1.0 - steep);
-		if (soft > 0.05)
+		if (hasSurfaceMaps)
+			worldNormal = PerturbNormalFromHeight(worldNormal, Input.WorldPosition, terrainRelief * normalization, 0.0006);
+		if (generatedWorld)
 		{
-			const vec3 at = position / vec3(3.7);
-			const float here = LuxGradientNoise(at);
-			const vec3 slopeOf = vec3(LuxGradientNoise(at + vec3(0.1, 0.0, 0.0)), LuxGradientNoise(at + vec3(0.0, 0.1, 0.0)),
-				LuxGradientNoise(at + vec3(0.0, 0.0, 0.1))) - here;
-			worldNormal = normalize(worldNormal - (slopeOf - vertexNormal * dot(slopeOf, vertexNormal)) * 2.5 * soft);
+			worldNormal = normalize(worldNormal + cliffBump);
+			// Hummocks a few metres across on open ground, which its smooth mesh and blurred textures lack. They
+			// only change the light.
+			const float soft = weights.x * (1.0 - steep);
+			if (soft > 0.05)
+			{
+				const vec3 at = position / vec3(3.7);
+				const float here = LuxGradientNoise(at);
+				const vec3 slopeOf = vec3(LuxGradientNoise(at + vec3(0.1, 0.0, 0.0)), LuxGradientNoise(at + vec3(0.0, 0.1, 0.0)),
+					LuxGradientNoise(at + vec3(0.0, 0.0, 0.1))) - here;
+				worldNormal = normalize(worldNormal - (slopeOf - vertexNormal * dot(slopeOf, vertexNormal)) * 2.5 * soft);
+			}
 		}
 	}
 

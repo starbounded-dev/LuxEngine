@@ -1040,7 +1040,8 @@ crash or corruption on some driver even if it renders correctly on yours.
   `m_PreDepthMeshletTwoSidedPipeline` (its task stage never cone-culls). Mesh shaders are off by
   default (the sample project turns them on): they also draw the G-buffer and the shadow maps (`*_Meshlet.glsl`,
   sharing `MeshletTask.glslh`), with identical images, but the frame was no faster on an RTX 4070 Ti (median ms off
-  → on at 1920x1080: Benchmark 3.26 → 3.42, 40 copies of Sponza 4.99 → 5.31, 40,000 primitives 5.52 → 5.43). A frame with a skinned proxy or with merged draws uses indexed draws
+  → on at 1920x1080: Benchmark 3.26 → 3.42, 40 copies of Sponza 4.99 → 5.31, 40,000 primitives 5.52 → 5.43).
+  Frames with skinned proxies, merged draws or a depth, opaque or shadow bucket without meshlets use indexed draws
   (`SceneRenderer::UsesMeshlets`). There are no skinned pipeline variants: skinning is a
   separate compute pass (next bullet), and the unused `*_Anim` and `LuxPBR_*` shaders were deleted with
   the packed vertex.
@@ -1939,7 +1940,9 @@ mip. Devices without fragment storage atomics and alpha-tested textures use mip 
 
 SceneRenderer shares draw logic between PreDepth and a second multisampled D32 pass before HZB. Keep the early instance list, mirrored winding, two-sided and cutout variants in sync. Anything else that writes the PreDepth depth must draw into the multisampled one too, or the resolve treats it as an edge: blade grass and its meshes do (GrassRenderer::DrawVisibility). Deferred lighting still reads the single-sample depth. VisibilityResolve reads texture2DMS at (1, 337), reconstructs linear-light edge colour from the composite and matching neighbour depths, then VisibilityCopy writes back before SMAA and DOF. The scratch image can be reused by SMAA. Sample count participates in render graph compatibility, hashing and byte estimates. Do not alias textures with different sample counts. Background pipeline compilation can delay activation. Probe first bounce, debug views and path tracing skip the resolve.
 
-The masked pre-depth and GrassProp shaders declare sample interpolation. Their SPIR-V modules require
+GrassVisibility shares GrassView.glslh with the blade G-buffer pass. GrassPropVisibility uses
+GrassPart and the shadow material's albedo-only set 0. These depth-only shaders have no colour outputs.
+The masked pre-depth, GrassProp and GrassPropVisibility shaders declare sample interpolation. Their SPIR-V modules require
 sampleRateShading even at 1x. VulkanDevice checks support during physical-device selection and enables
 the feature on the wrapped device before creating any shaders.
 
