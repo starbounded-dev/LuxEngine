@@ -40,7 +40,7 @@ layout(std140, set = 1, binding = 400) uniform GrassParams
 	vec4 CameraRange;    // xyz camera position, w grass distance
 	vec4 BladeShape;     // x the first level's reach, y the widest level, z tile size, w blades per tile side
 	vec4 Trails;         // xy the first 8 m tile of the track window, z the time, w 1 when there are tracks
-	vec4 View;           // x viewport height in pixels, y 1 to colour the blades by their tile's level
+	vec4 View;           // x viewport height in pixels, y 1 to colour the blades by their tile's level, zw camera local XZ
 	GrassType Types[4];
 } u_Grass;
 

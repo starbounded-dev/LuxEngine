@@ -315,6 +315,14 @@ namespace Lux {
 			}
 
 			auto deviceFeatures = dev.getFeatures();
+			// Masked depth and grass shaders declare sample interpolation even when
+			// the current framebuffer has one sample. Their modules require this feature.
+			if (!deviceFeatures.sampleRateShading)
+			{
+				deviceIsGood = false;
+				errorStream << std::endl << "  - does not support sampleRateShading for masked foliage";
+			}
+
 			if (!deviceFeatures.samplerAnisotropy)
 			{
 				// device is a toaster oven
@@ -658,6 +666,7 @@ namespace Lux {
 			.setDrawIndirectFirstInstance(physicalDeviceFeatures2.features.drawIndirectFirstInstance)
 			.setShaderImageGatherExtended(true)
 			.setSamplerAnisotropy(true)
+			.setSampleRateShading(true)
 			.setTessellationShader(true)
 			.setTextureCompressionBC(true)
 			.setGeometryShader(true)

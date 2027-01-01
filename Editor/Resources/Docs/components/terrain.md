@@ -34,3 +34,16 @@ The sculpted terrain is saved in its `.lterrain` file when you save the scene. I
 ## Not there yet
 
 Procedural generation, erosion, foliage, holes, streaming, very large worlds, editing from C#, and layer blending in the path tracer and forward-lit views.
+
+## Custom blades and scattered plants
+
+Select a grass type on the layer and open **Edit Grass Type**. Set **Blade Detail** to a linear
+64 × 128 RGBA8 PNG under Assets/Grass. Paint the root at the bottom and the tip at the top.
+Red brightens veins and green raises roughness, both neutral at 128. Leave blue at 0 and alpha
+at 255. The editor generates the mips. Clear the field to use built-in detail. Set the root,
+tip and clump colours separately. The terrain has four grass slots. An unassigned first layer
+grows the default meadow and other unassigned layers stay bare.
+
+Meshes with upright textured parts switch to camera-facing cards between 30 and 40 m.
+Use a whole plant cutout per material. The cards use the same maps and sway as the meshes.
+Screen-space AO and reflections include the visible grass and plants.

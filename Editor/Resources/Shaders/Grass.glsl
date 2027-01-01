@@ -81,7 +81,10 @@ void main()
 #include <LuxGBuffer.glslh>
 #include <GrassCommon.glslh>
 
-layout(set = 1, binding = 408) uniform texture2D u_BladeDetail;
+layout(set = 1, binding = 408) uniform texture2D u_BladeDetail0;
+layout(set = 1, binding = 409) uniform texture2D u_BladeDetail1;
+layout(set = 1, binding = 410) uniform texture2D u_BladeDetail2;
+layout(set = 1, binding = 411) uniform texture2D u_BladeDetail3;
 layout(location = 11) in flat float v_Crowding;
 layout(location = 0) in vec3 v_ViewNormal;
 layout(location = 1) in vec3 v_ViewPosition;
@@ -118,7 +121,16 @@ void main()
 	// A pale midrib and darker veins beside it, gone where they are thinner than a pixel.
 	float vein = type.ClumpColor.a * (1.0 - v_Far);
 	vec2 uv = vec2(0.5 + 0.5 * v_Side, t);
-	vec3 detail = texture(sampler2D(u_BladeDetail, r_LinearSampler), uv).rgb;
+	// Compute gradients before selecting a potentially different layer per fragment.
+	vec2 dx = dFdx(uv), dy = dFdy(uv);
+	vec2 detail;
+	switch (v_Kind)
+	{
+		case 1u: detail = textureGrad(sampler2D(u_BladeDetail1, r_LinearSampler), uv, dx, dy).rg; break;
+		case 2u: detail = textureGrad(sampler2D(u_BladeDetail2, r_LinearSampler), uv, dx, dy).rg; break;
+		case 3u: detail = textureGrad(sampler2D(u_BladeDetail3, r_LinearSampler), uv, dx, dy).rg; break;
+		default: detail = textureGrad(sampler2D(u_BladeDetail0, r_LinearSampler), uv, dx, dy).rg; break;
+	}
 	float veins = 1.0 + vein * (detail.r - 0.5);
 	gbuffer.BaseColor = mix(type.RootColor.rgb, tipColor, t) * mix(0.85, 1.15, v_Along.y) * veins;
 	// A meadow is never all alive: about one blade in eight is straw, and many are dry at the tip. Both take their

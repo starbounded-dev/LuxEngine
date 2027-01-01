@@ -133,6 +133,8 @@ def main():
     write_material(assets / "Materials", "Ball", (0.6, 0.05, 0.03), 0, 0.4)
     (assets / "Grass").mkdir(exist_ok=True)
     (assets / "Grass/Dry.lgrass").write_text(DRY_GRASS, encoding="utf-8", newline="\n")
+    for detail in (ROOT / "Editor/Samples/GrassPlants").glob("*_Detail.png"):
+        shutil.copy2(detail, assets / "Grass" / detail.name)
     # Scanned CC0 flowers (Editor/Samples/GrassPlants/CREDITS.md).
     shutil.copytree(ROOT / "Editor/Samples/GrassPlants", assets / "Meshes/Source/Plants", dirs_exist_ok=True)
     (assets / "Grass/Flowers.lgrass").write_text("GrassType:\n  Height: 0.35\n  MeshDensity: 1.5\n  Mesh: Meshes/Source/Plants/Wildflowers.gltf\n",

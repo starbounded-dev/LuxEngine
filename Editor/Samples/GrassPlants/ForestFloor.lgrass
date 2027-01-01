@@ -1,4 +1,5 @@
 GrassType:
+  BladeDetail: Grass/Woodland_Detail.png
   Height: 0.24
   HeightRandomness: 0.4
   Width: 0.035

@@ -958,6 +958,7 @@ namespace Lux {
 		changed |= ImGui::SliderFloat("Translucency", &data.TipColor.w, 0.0f, 1.0f);
 		changed |= ImGui::SliderFloat("Meshes per m2", &data.Shape.w, 0.0f, 8.0f);
 		ImGuiEx::BeginPropertyGrid();
+		changed |= ImGuiEx::PropertyAssetReference<Texture2D>("Blade Detail", grass->BladeDetail, "Linear texture. Red controls veins, green controls roughness.");
 		changed |= ImGuiEx::PropertyAssetReference<StaticMesh>("Mesh", grass->Mesh, "Scattered over the layer: flowers, plumes.");
 		ImGuiEx::EndPropertyGrid();
 

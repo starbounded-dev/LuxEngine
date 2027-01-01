@@ -1,6 +1,4 @@
-// A grass type's meshes in the sun's shadow map, at rest: they are cached with the static shadows, so they do not
-// sway there.
-
+// Mesh and card shadows share the visible wind deformation and cutout.
 #version 450 core
 #pragma stage : vert
 #include <Buffers.glslh>
@@ -25,10 +23,8 @@ layout(location = 0) out vec2 v_TexCoord;
 void main()
 {
 	GrassProp prop = b_Props.Data[gl_InstanceIndex];
-	vec3 point = (u_Part.Local * vec4(a_Position, 1.0)).xyz * prop.PositionScale.w;
-	point.xz = mat2(prop.FacingLean.x, prop.FacingLean.y, -prop.FacingLean.y, prop.FacingLean.x) * point.xz;
-	point = GrassSway(prop, point);
-	v_TexCoord = vec2(a_TexCoord.x, 1.0 - a_TexCoord.y);
+	vec3 normal;
+	vec3 point = GrassPart(prop, u_Part.Local, a_Position, a_TexCoord, v_TexCoord, normal);
 	gl_Position = u_DirShadow.DirLightMatrices[int(u_Part.Color.x)] * vec4(prop.PositionScale.xyz + point, 1.0);
 }
 

@@ -1589,6 +1589,8 @@ namespace Lux {
 		void DrawDepth(const Ref<RenderPass>& pass, const DepthVariants& variants);
 		void DrawDepthMeshlets(const DepthVariants& variants);
 		void HZBCompute();
+		void SurfaceDepthPass();
+		void BuildDepthPyramid(bool farPyramid);
 		void PreIntegration();
 		void MeshCullingPass();
 		void SkinningPass();

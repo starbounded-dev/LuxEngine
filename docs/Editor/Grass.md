@@ -30,9 +30,10 @@ costs far more and does not reduce the flashing.
 A meadow is not one flat colour: broad patches, tens of metres across, are lusher or drier, and with a Wind
 component the gusts show as lighter bands sweeping over it, on the blades and on the ground beyond them.
 
-**Ready-made plants.** `Editor/Samples/GrassPlants` has two grass types to copy into a project as
-`Assets/Meshes/Source/Plants`: `MeadowMix.lgrass` (short grass with sorrel and a broad-leaved weed) and
-`ForestFloor.lgrass` (ferns). See its `CREDITS.md`.
+**Ready-made plants.** From Editor/Samples/GrassPlants copy the .lgrass presets and
+*_Detail.png files into Assets/Grass. Put the .gltf, .bin, remaining PNGs and CREDITS.md
+under Assets/Meshes/Source/Plants. WindMeadow, FineFescue and TallDry together give three
+grasses with two flower species, fern and sorrel. MeadowMix and ForestFloor are alternatives.
 
 ## Wind
 
@@ -74,6 +75,64 @@ The built-in blade texture carries vein brightness and roughness. VeinStrength a
 A small share of blades grow taller with a pale seed head. Paint lighter strokes at a path edge to
 thin the stand while retaining most of the height of the remaining blades.
 
+## Painting blade textures
+
+A grass type can use one **Blade Detail** texture. Leave it empty to use the engine's shared
+64 × 128 vein and roughness texture. Each of the four terrain layers can use a different image.
+The texture follows the blade, including the seed head. The blade geometry supplies the outline.
+
+1. Export a 64 × 128 PNG with 8-bit RGBA channels. Fill the entire rectangle. Paint the root at
+   the bottom, tip at the top and midrib down the centre. Under Assets/Grass the importer flips
+   the image vertically so V=0 samples the bottom. Mesh source folders use a different UV convention.
+2. Import under Assets/Grass, choose **Linear** colour space, linear filtering and uncompressed
+   data. Leave size uncapped. Supply just the source image. The renderer builds the mip chain.
+3. Assign a Grass Type to a painted terrain layer. Expand **Edit Grass Type** and select the
+   image under **Blade Detail**. The saved .lgrass key is called BladeDetail, for example
+   `BladeDetail: Grass/Meadow_Detail.png`. Reuse that file across colours if the vein pattern matches.
+
+| Channel | Data |
+|---|---|
+| Red | Vein brightness. 128 is neutral. Near colour multiplier is 1 + VeinStrength × (R/255 − 0.5). |
+| Green | Roughness offset. 128 is neutral. Add 0.3 × (G/255 − 0.5) to blade roughness, clamped to 0.16–1. |
+| Blue | Unused. Fill with 0. |
+| Alpha | Unused. Fill with 255. |
+
+The seven generated mips are 64×128, 32×64, 16×32, 8×16, 4×8, 2×4 and 1×2. The mip count
+uses the shorter side. Blade detail fades from 3 to 16 m. Seven terrain levels use 5, 10, 20,
+40, 80, 160 and 320 m tiles with 15 vertices per close blade and 7 farther out. They share the art.
+
+### Colour keys
+
+Values below are linear RGB. Built-in colours are inherited wherever a preset omits the key.
+
+| Grass type | RootColor | TipColor | ClumpColor | Plant meshes |
+|---|---|---|---|---|
+| Built-in | .018 .045 .008 | .21 .33 .05 | .24 .26 .06 | None |
+| MeadowMix | .018 .045 .008 | .21 .33 .05 | .22 .27 .05 | Weed and sorrel |
+| ForestFloor | .012 .025 .006 | .08 .15 .028 | .12 .09 .03 | Fern and sorrel |
+| WindMeadow | .018 .045 .008 | .21 .33 .05 | .24 .26 .06 | Empodium and Gazania |
+| FineFescue | .012 .032 .012 | .125 .265 .082 | .18 .285 .07 | Fern and sorrel |
+| TallDry and the Dry test preset | .08 .06 .02 | .5 .36 .12 | .62 .48 .2 | None |
+| Flowers test preset | .018 .045 .008 | .21 .33 .05 | .24 .26 .06 | Empodium and Gazania |
+
+The dry-blade and dry-tip target is luminance × (1.7, 1.25, .55). Seed heads take tip colour
+× (1.6, 1.05, .65). Broad patches vary between (.8, .85, .9) and (1.25, 1.16, .85), with
+wind brightness applied afterward. The far ground and debug tile colours are computed.
+
+### Scattered plant art
+
+Keep the glTF, binary and maps together in Assets/Meshes/Source/Plants. Model the foot at the origin.
+Use a complete upright silhouette per cutout material. Camera-facing cards sample its full UV square.
+An atlas of separate leaves will show the entire atlas. Meshes with a missing albedo or a flat
+horizontal part keep their mesh geometry. The renderer switches individual plants between 30 and
+40 m using a stable placement hash, with identical card corners and sway in depth and shadows.
+
+Recommended sizes are 1024² (11 mips) or 512² (10 mips), down to 1². Export mip zero as PNG.
+Use sRGB RGBA8 for albedo, with coverage in alpha (cutoff .5) and colour bled into transparent
+pixels. Use linear tangent-space RGB8 or RGBA8 normals, flat (128,128,255), and enable the normal map.
+Use a linear RGB8 or RGBA8 roughness map with roughness in green. White preserves the material
+roughness. Cards share these maps. No separate shadow or distance texture is required.
+
 ## How it works
 
 | Step | Where |
@@ -86,8 +145,7 @@ One difference from the talk: the compute pass counts blades straight into the d
 
 ## Shadows
 
-Enable **Cast Shadows** on the sun. In the first two raster cascades, tiles within 16 m
-cast individual blade shadows. Plants use the same sway for their visible and shadow geometry.
+Enable **Cast Shadows** on the sun. In the first two raster cascades, individual blade shadows fade between 7 and 13 m. Canopy shadows fade between 12 and 22 terrain metres. Plants use the same sway for their visible and shadow geometry.
 Beyond 48 m, off-camera plants can be culled. A dithered canopy also shades the ground
 around the camera. The short screen-space contact trace remains available with ray-traced sun shadows.
 Clump centres receive extra ambient occlusion near the roots.
@@ -110,11 +168,11 @@ Grass grows where its terrain layer is painted, so the terrain's **Paint** brush
 
 ## Not there yet
 
-Custom blade texture assets and grass on arbitrary meshes are not supported.
+Grass on arbitrary meshes is not supported.
 The renderer checks individual distant blades against a terrain cross-section. It cannot skip
 blades hidden by arbitrary meshes.
 Only the first terrain with Blade Grass on is drawn. Screen-space ambient occlusion and
-reflections use a depth pyramid without the blades.
+reflections use the depth pyramid built after the blades and plants. Ray tracing omits grass.
 
 ## Test field
 

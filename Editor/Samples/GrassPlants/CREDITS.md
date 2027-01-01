@@ -1,9 +1,12 @@
 # Grass plants
 
-Plant clumps for a grass type's `Mesh` (docs/Editor/Grass.md), packed from scanned models, and grass types that
-use them. Copy this folder into a project as `Assets/Meshes/Source/Plants`, then give a terrain layer
-`MeadowMix.lgrass` (mixed meadow), `ForestFloor.lgrass` (ferns and sorrel) or your own type with
-`Wildflowers.gltf`.
+Copy the .lgrass files and *_Detail.png maps to Assets/Grass.
+Copy the .gltf, .bin, plant textures and this file to Assets/Meshes/Source/Plants.
+The Field variants rescale the same meshes for taller grass. Normal and ORM maps
+are estimates from the CC0 cutouts using coverage and local contrast. The scanned
+albedo and alpha images are unchanged. ORM stores constant white occlusion,
+roughness in green and zero metallic. The four blade maps are original numerical
+vein and roughness patterns. See docs/Editor/Grass.md for the packing convention.
 
 | Source | Licence | In |
 |---|---|---|

@@ -31,6 +31,7 @@ namespace Lux {
 		AssetType GetAssetType() const override { return GetStaticType(); }
 
 		GrassTypeData Data;
+		AssetHandle BladeDetail = 0; // linear vein brightness (R) and roughness offset (G)
 		AssetHandle Mesh = 0; // a mesh scattered over the layer (flowers, plumes), Data.Shape.w a square metre
 	};
 

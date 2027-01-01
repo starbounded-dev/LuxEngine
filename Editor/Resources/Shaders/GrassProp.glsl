@@ -28,17 +28,16 @@ layout(location = 2) out vec2 v_TexCoord;
 void main()
 {
 	GrassProp prop = b_Props.Data[gl_InstanceIndex];
-	vec3 point = (u_Part.Local * vec4(a_Position, 1.0)).xyz * prop.PositionScale.w;
-	vec3 normal = normalize(mat3(u_Part.Local) * QTangent_ToTBN(a_QTangent)[2]);
-	mat2 turn = mat2(prop.FacingLean.x, prop.FacingLean.y, -prop.FacingLean.y, prop.FacingLean.x);
-	point.xz = turn * point.xz;
-	normal.xz = turn * normal.xz;
-
-	point = GrassSway(prop, point);
+	vec3 normal;
+	vec3 point = GrassPart(prop, u_Part.Local, a_Position, a_TexCoord, v_TexCoord, normal);
+	if (u_Part.Local[3].w != 0.0)
+	{
+		normal = normalize(mat3(u_Part.Local) * QTangent_ToTBN(a_QTangent)[2]);
+		normal.xz = mat2(prop.FacingLean.x, prop.FacingLean.y, -prop.FacingLean.y, prop.FacingLean.x) * normal.xz;
+	}
 	vec3 world = prop.PositionScale.xyz + point;
 	v_ViewNormal = mat3(u_Camera.ViewMatrix) * normal;
 	v_ViewPosition = (u_Camera.ViewMatrix * vec4(world, 1.0)).xyz;
-	v_TexCoord = vec2(a_TexCoord.x, 1.0 - a_TexCoord.y);
 	gl_Position = u_Camera.ViewProjectionMatrix * vec4(world, 1.0);
 }
 

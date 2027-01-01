@@ -266,10 +266,10 @@ not a warning; only warnings and errors reach the log.
 
 Existing pass order, for orientation: shadow mesh culling (cull groups only) → shadow maps → early mesh
 culling (cull groups only) → PreDepth →
-HZB → mesh culling → cluster build →
+far HZB → mesh culling → cluster build →
 cluster light culling (each workgroup transforms the lights once per 64-light chunk into shared memory;
 the counters are read back a few frames late into `Statistics::ClusterPoint/SpotIndicesRequested` and
-`...LightsDropped`, warned once when the lists overflow and shown in the Renderer Debugger) → skybox → selected geometry → GBuffer → GTAO (+ denoise) → AO composite → RT shadows → cloud shadows (only with clouds) →
+`...LightsDropped`, warned once when the lists overflow and shown in the Renderer Debugger) → skybox → selected geometry → GBuffer → grass → near HZB → SSR pre-integration → GTAO (+ denoise) → AO composite → RT shadows → cloud shadows (only with clouds) →
 deferred lighting → area lights → RT caustics → RTGI → pre-convolution → SSR (+ composite) → volumetric
 clouds (only with a cloud) → transparent forward → particles → RT reflections → height fog → (path trace, replacing the image when on) → wireframe →
 jump flood → auto exposure → bloom → composite → SMAA → DOF. Aerial perspective exists only inside the cloud composite (below); the physical sky is a cubemap drawn by the skybox.
@@ -1914,5 +1914,9 @@ mip. Devices without fragment storage atomics and alpha-tested textures use mip 
 ### Visibility MSAA
 
 SceneRenderer shares draw logic between PreDepth and a second multisampled D32 pass before HZB. Keep the early instance list, mirrored winding, two-sided and cutout variants in sync. Anything else that writes the PreDepth depth must draw into the multisampled one too, or the resolve treats it as an edge: blade grass and its meshes do (GrassRenderer::DrawVisibility). Deferred lighting still reads the single-sample depth. VisibilityResolve reads texture2DMS at (1, 337), reconstructs linear-light edge colour from the composite and matching neighbour depths, then VisibilityCopy writes back before SMAA and DOF. The scratch image can be reused by SMAA. Sample count participates in render graph compatibility, hashing and byte estimates. Do not alias textures with different sample counts. Background pipeline compilation can delay activation. Probe first bounce, debug views and path tracing skip the resolve.
+
+The masked pre-depth and GrassProp shaders declare sample interpolation. Their SPIR-V modules require
+sampleRateShading even at 1x. VulkanDevice checks support during physical-device selection and enables
+the feature on the wrapped device before creating any shaders.
 
 Verify with tests/play/run_play.py --config debug --msaa 4 or --msaa 2. The check requires all three passes to be GPU active, the requested count and passing render graph self-tests.

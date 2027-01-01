@@ -15,7 +15,7 @@ layout(std430, set = 1, binding = 407) buffer GrassPropArguments { uint Data[]; 
 
 layout(push_constant) uniform Spots
 {
-	ivec4 Cell; // xy the first lattice cell, z the grass type, w its mesh's submeshes
+	ivec4 Cell; // xy the first lattice cell, z the grass type, w signed part count (negative disables cards) for its mesh's submeshes
 } u_Spots;
 
 vec4 Random(uvec3 v)
@@ -61,14 +61,18 @@ void main()
 	if (distanceToCamera > 48.0 && (clip.w < -2.0 || abs(clip.x) > clip.w + reach || abs(clip.y) > clip.w + reach))
 		return;
 
-	uint first = kind * 4u * 5u + 1u;
+	// Jitter the switch per plant, never per frame. One bank per representation
+	// keeps the vertex and indirect work proportional to the chosen geometry.
+	bool card = u_Spots.Cell.w > 0 && distanceToCamera > 30.0 + 10.0 * Random(uvec3(uvec2(cell), 53u + kind)).y;
+	uint bank = kind + (card ? 4u : 0u);
+	uint first = bank * 4u * 5u + 1u;
 	uint index = atomicAdd(b_Arguments.Data[first], 1u);
 	if (index >= GRASS_PROPS_PER_TYPE)
 	{
 		atomicMin(b_Arguments.Data[first], GRASS_PROPS_PER_TYPE);
 		return;
 	}
-	for (int submesh = 1; submesh < u_Spots.Cell.w; submesh++)
+	for (int submesh = 1; submesh < abs(u_Spots.Cell.w); submesh++)
 		atomicAdd(b_Arguments.Data[first + uint(submesh) * 5u], 1u);
 
 	// Pushed over like the blades around it (xy of the lean is local XZ, turned to the world's).
@@ -78,5 +82,5 @@ void main()
 	prop.PositionScale = vec4(position, scale);
 	float yaw = random.z * 571.0;
 	prop.FacingLean = vec4(cos(yaw), sin(yaw), way.xz);
-	b_Props.Data[kind * GRASS_PROPS_PER_TYPE + index] = prop;
+	b_Props.Data[bank * GRASS_PROPS_PER_TYPE + index] = prop;
 }

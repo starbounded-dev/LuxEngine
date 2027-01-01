@@ -58,6 +58,7 @@ namespace Lux {
 		std::array<Ref<RenderPass>, ShadowCascades> m_ShadowPasses;
 		std::array<Ref<RenderPass>, ShadowCascades> m_PropShadowPasses;
 		Ref<Texture2D> m_BladeDetail;
+		std::array<Ref<Texture2D>, 4> m_BladeDetails;
 		Ref<IndexBuffer> m_ShadowIndices;
 		bool UpdateTerrain(const Ref<Terrain>& terrain);
 		// Brings the window of tracks around `local` up to date on the GPU.

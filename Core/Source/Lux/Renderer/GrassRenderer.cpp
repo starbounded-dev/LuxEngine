@@ -28,6 +28,7 @@ namespace Lux {
 		static_assert(sizeof(GrassTypeData) == 8 * sizeof(glm::vec4));
 
 		constexpr float TrailTileSize = 64 * 0.125f; // a tile of GrassTracks
+		constexpr const char* c_DetailNames[] = { "u_BladeDetail0", "u_BladeDetail1", "u_BladeDetail2", "u_BladeDetail3" };
 		constexpr uint32_t c_BladeBytes = 16 * sizeof(float);
 		constexpr uint32_t c_BladeIndices = 39; // 15 vertices, 13 triangles
 		constexpr uint32_t c_FarBladeIndices = 15; // 7 vertices, 5 triangles, after the near ones
@@ -55,7 +56,9 @@ namespace Lux {
 		LUX_CORE_ASSERT(indices.size() == c_BladeIndices);
 		indices.insert(indices.end(), { 0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4, 4, 5, 6 });
 		m_Indices = IndexBuffer::Create(Buffer(indices.data(), indices.size() * sizeof(uint32_t)));
-		const std::array<float, 15> vertices{};
+		// The first two blade triangles double as the plant card. Its pipeline fetches
+		// four 28-byte vertices, even though the shader derives corners from the index.
+		const std::array<float, 28> vertices{};
 		m_Vertices = VertexBuffer::Create(Buffer(vertices.data(), sizeof(vertices)));
 
 		ComputePassSpecification generateSpec;
@@ -122,7 +125,8 @@ namespace Lux {
 		m_DrawPass->SetInput("RendererData", rendererData);
 		m_DrawPass->SetInput("GrassParams", m_Params);
 		m_DrawPass->SetInput("GrassBlades", m_Blades);
-		m_DrawPass->SetInput("u_BladeDetail", m_BladeDetail);
+		for (const char* name : c_DetailNames)
+			m_DrawPass->SetInput(name, m_BladeDetail);
 		m_DrawPass->SetInput("r_LinearSampler", Renderer::GetClampSampler());
 		LUX_CORE_VERIFY(m_DrawPass->Validate());
 		m_DrawPass->Bake();
@@ -130,10 +134,10 @@ namespace Lux {
 		// The types' meshes: placed by compute, drawn into the same images.
 		bufferSpec.DebugName = "GrassProps";
 		bufferSpec.DrawIndirect = false;
-		m_Props = StorageBuffer::Create(4 * 8192 * 8 * sizeof(float), bufferSpec);
+		m_Props = StorageBuffer::Create(8 * 8192 * 8 * sizeof(float), bufferSpec);
 		bufferSpec.DebugName = "GrassPropArguments";
 		bufferSpec.DrawIndirect = true;
-		m_PropArguments = StorageBuffer::Create(4 * 4 * sizeof(DrawIndexedIndirectCommand), bufferSpec);
+		m_PropArguments = StorageBuffer::Create(8 * 4 * sizeof(DrawIndexedIndirectCommand), bufferSpec);
 
 		ComputePassSpecification propSpec;
 		propSpec.DebugName = "GrassProps";
@@ -178,7 +182,7 @@ namespace Lux {
 
 	void GrassRenderer::GenerateProps(const Ref<RenderCommandBuffer>& commandBuffer, const SceneGrassField& field, const glm::vec2& camera, float scale)
 	{
-		std::array<DrawIndexedIndirectCommand, 4 * c_PropParts> arguments{};
+		std::array<DrawIndexedIndirectCommand, 8 * c_PropParts> arguments{};
 		std::array<glm::ivec4, 4> spots{};
 		std::array<uint32_t, 4> groups{};
 		for (uint32_t type = 0; type < 4; type++)
@@ -191,6 +195,10 @@ namespace Lux {
 			if (!source || !source->GetVertexBuffer() || !source->GetIndexBuffer())
 				continue;
 
+			// The second bank uses one camera-facing cutout per material. Keep the
+			// full mesh if a part lacks a texture, including during streaming.
+			bool cards = true;
+			const size_t firstDraw = m_PropDraws.size();
 			uint32_t parts = 0;
 			for (uint32_t index : mesh->GetSubmeshes())
 			{
@@ -229,14 +237,37 @@ namespace Lux {
 				arguments[slot].FirstInstance = type * c_PropsPerType;
 				m_PropDraws.push_back({ source->GetVertexBuffer(), source->GetIndexBuffer(), material, shadow, submesh.Transform,
 					glm::vec4(look ? look->GetAlbedoColor() : glm::vec3(0.8f), (normal ? 1.0f : -1.0f) * (look ? std::max(0.045f, look->GetRoughness()) : 0.7f)), slot });
+
+				const glm::vec3 centre = glm::vec3(submesh.Transform * glm::vec4((submesh.BoundingBox.Min + submesh.BoundingBox.Max) * 0.5f, 1.0f));
+				const glm::vec3 extent = (submesh.BoundingBox.Max - submesh.BoundingBox.Min) * 0.5f;
+				const glm::vec3 radius = glm::abs(glm::vec3(submesh.Transform[0])) * extent.x
+					+ glm::abs(glm::vec3(submesh.Transform[1])) * extent.y + glm::abs(glm::vec3(submesh.Transform[2])) * extent.z;
+				const float width = std::max(radius.x, radius.z);
+				if (!albedo || width <= 0.0f || radius.y <= 0.0f)
+					cards = false;
+				const uint32_t card = slot + 4 * c_PropParts;
+				arguments[card].IndexCount = 6;
+				arguments[card].FirstInstance = (type + 4) * c_PropsPerType;
+				// A zero homogeneous component distinguishes the card from an affine mesh transform.
+				glm::mat4 bounds(0.0f);
+				bounds[0] = glm::vec4(centre, width);
+				bounds[1].x = radius.y;
+				const glm::vec4 color = m_PropDraws.back().Color;
+				m_PropDraws.push_back({ m_Vertices, m_Indices, material, shadow, bounds, color, card });
 			}
 			if (!parts)
 				continue;
+			if (!cards)
+			{
+				for (size_t i = 0; i < parts; ++i)
+					m_PropDraws[firstDraw + i] = m_PropDraws[firstDraw + 2 * i];
+				m_PropDraws.resize(firstDraw + parts);
+			}
 			// shortcut: at most 1024 lattice cells a side and 8192 instances a type; denser or farther needs tiles.
 			const float spacing = 1.0f / std::sqrt(density);
 			const float reach = c_PropReach / scale;
 			const uint32_t cells = std::min((uint32_t)std::ceil(2.0f * reach / spacing), 1024u);
-			spots[type] = { glm::ivec2(glm::floor((camera - reach) / spacing)), (int)type, (int)parts };
+			spots[type] = { glm::ivec2(glm::floor((camera - reach) / spacing)), (int)type, cards ? (int)parts : -(int)parts };
 			groups[type] = (cells + 7) / 8;
 		}
 		if (m_PropDraws.empty())
@@ -320,8 +351,9 @@ namespace Lux {
 		params.Terrain = { terrain->GetSize(), terrain->GetSpacing(), (float)terrain->GetResolution(), 0.0f };
 		params.CameraRange = { cameraPosition, Distance };
 		params.BladeShape = { LevelRange, (float)(Levels - 1), TileSize, (float)BladesPerSide };
-		params.View = { (float)viewportHeight, showTiles ? 1.0f : 0.0f, 0.0f, 0.0f };
+		params.View = { (float)viewportHeight, showTiles ? 1.0f : 0.0f, local.x, local.z };
 		params.Types = field.Types;
+		m_BladeDetails = field.BladeDetails;
 		const glm::ivec2 trails = glm::ivec2(glm::floor(glm::vec2(local.x, local.z) / TrailTileSize)) - GrassTracks::WindowTiles / 2;
 		params.Trails = { (float)trails.x, (float)trails.y, field.Time, field.Tracks ? 1.0f : 0.0f };
 		UpdateTrails(commandBuffer, field.Tracks.Raw(), trails);
@@ -426,7 +458,7 @@ namespace Lux {
 		std::array<DrawIndexedIndirectCommand, MaxTiles> arguments{};
 		for (uint32_t slot = 0; slot < m_TileCount; slot++)
 		{
-			if (tiles[slot].first * scale < 16.0f)
+			if (tiles[slot].first * scale < 13.0f + margin * scale)
 				++m_ShadowTileCount;
 			const bool close = tiles[slot].second.w == 1;
 			arguments[slot].IndexCount = close ? c_BladeIndices : c_FarBladeIndices;
@@ -611,6 +643,11 @@ namespace Lux {
 
 	void GrassRenderer::DrawBlades(const Ref<RenderCommandBuffer>& commandBuffer, const Ref<RenderPass>& pass)
 	{
+		Renderer::Submit([pass = pass, details = m_BladeDetails, fallback = m_BladeDetail]() mutable
+			{
+				for (size_t i = 0; i < details.size(); ++i)
+					pass->SetInput(c_DetailNames[i], details[i] ? details[i] : fallback);
+			});
 		Renderer::BeginRenderPass(commandBuffer, pass);
 		Renderer::Submit([commandBuffer = commandBuffer, vertices = m_Vertices, indices = m_Indices, arguments = m_Arguments, tiles = m_TileCount]() mutable
 			{
@@ -672,7 +709,8 @@ namespace Lux {
 				};
 			m_VisibilityPass = create(m_DrawPass, "GrassVisibility");
 			m_VisibilityPass->SetInput("GrassBlades", m_Blades);
-			m_VisibilityPass->SetInput("u_BladeDetail", m_BladeDetail);
+			for (const char* name : c_DetailNames)
+				m_VisibilityPass->SetInput(name, m_BladeDetail);
 			m_VisibilityPass->SetInput("r_LinearSampler", Renderer::GetClampSampler());
 			m_PropVisibilityPass = create(m_PropPass, "GrassPropVisibility");
 			m_PropVisibilityPass->SetInput("GrassPropInstances", m_Props);

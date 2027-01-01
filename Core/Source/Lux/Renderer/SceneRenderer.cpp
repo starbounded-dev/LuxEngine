@@ -5015,22 +5015,12 @@ namespace Lux {
 				addPass("Visibility Depth", {}, { visibilityDepth }, RenderGraph::PassFlags::Graphics, makeExecute(&SceneRenderer::VisibilityDepthPass));
 		}
 
-		std::vector<RenderGraph::ResourceHandle> hzbOutputs;
-		hzbOutputs.push_back(m_HierarchicalDepthTexture.Texture ? addTexture("HZB", m_HierarchicalDepthTexture.Texture->GetImage()) : RenderGraph::InvalidResource);
-		hzbOutputs.push_back(m_HierarchicalFarDepthTexture.Texture ? addTexture("HZBFar", m_HierarchicalFarDepthTexture.Texture->GetImage()) : RenderGraph::InvalidResource);
-		addPass("HZB", preDepthOutputs, hzbOutputs, RenderGraph::PassFlags::Compute, makeExecute(&SceneRenderer::HZBCompute));
-		addPass("Mesh Culling", hzbOutputs, {}, RenderGraph::PassFlags::Compute, makeExecute(&SceneRenderer::MeshCullingPass),
+		// Mesh culling needs conservative far depth before the G-buffer.
+		std::vector<RenderGraph::ResourceHandle> farDepth;
+		farDepth.push_back(m_HierarchicalFarDepthTexture.Texture ? addTexture("HZBFar", m_HierarchicalFarDepthTexture.Texture->GetImage()) : RenderGraph::InvalidResource);
+		addPass("HZB Far", preDepthOutputs, farDepth, RenderGraph::PassFlags::Compute, makeExecute(&SceneRenderer::HZBCompute));
+		addPass("Mesh Culling", farDepth, {}, RenderGraph::PassFlags::Compute, makeExecute(&SceneRenderer::MeshCullingPass),
 			{ { objectIndexes, AccessKind::StorageRead }, { visibleObjectIndexes, AccessKind::StorageWrite }, { indirectDrawCommands, AccessKind::StorageReadWrite } });
-
-		// PreIntegration's visibility pyramid is consumed only by SSR — skip the
-		// whole pass (and its per-mip dispatches) when SSR is off or the path tracer replaces it. The vector stays
-		// in scope because the SSR node below appends it as a read dependency.
-		std::vector<RenderGraph::ResourceHandle> preIntegrationOutputs;
-		if (SSRActive() && !PathTracerCoversRaster())
-		{
-			preIntegrationOutputs.push_back(m_PreIntegrationVisibilityTexture.Texture ? addTexture("PreIntegration Visibility", m_PreIntegrationVisibilityTexture.Texture->GetImage()) : RenderGraph::InvalidResource);
-			addPass("PreIntegration", hzbOutputs, preIntegrationOutputs, RenderGraph::PassFlags::Compute, makeExecute(&SceneRenderer::PreIntegration));
-		}
 
 		// Cluster build + light culling are depth-independent (they only need the
 		// camera + light UBOs), so with EnableAsyncCompute they run on the compute
@@ -5126,6 +5116,22 @@ namespace Lux {
 			std::vector<RenderGraph::ResourceHandle> grassReads = grassWrites;
 			appendResources(grassReads, preDepthOutputs);
 			addPass("Grass", grassReads, grassWrites, RenderGraph::PassFlags::Graphics, makeExecute(&SceneRenderer::GrassPass));
+		}
+
+		// The near pyramid samples the shared depth attachment after foliage has written it.
+		std::vector<RenderGraph::ResourceHandle> hzbOutputs;
+		hzbOutputs.push_back(m_HierarchicalDepthTexture.Texture ? addTexture("HZB", m_HierarchicalDepthTexture.Texture->GetImage()) : RenderGraph::InvalidResource);
+		if ((m_Options.EnableGTAO || SSRActive()) && !PathTracerCoversRaster())
+			addPass("HZB", preDepthOutputs, hzbOutputs, RenderGraph::PassFlags::Compute, makeExecute(&SceneRenderer::SurfaceDepthPass));
+
+		// PreIntegration's visibility pyramid is consumed only by SSR — skip the
+		// whole pass (and its per-mip dispatches) when SSR is off or the path tracer replaces it. The vector stays
+		// in scope because the SSR node below appends it as a read dependency.
+		std::vector<RenderGraph::ResourceHandle> preIntegrationOutputs;
+		if (SSRActive() && !PathTracerCoversRaster())
+		{
+			preIntegrationOutputs.push_back(m_PreIntegrationVisibilityTexture.Texture ? addTexture("PreIntegration Visibility", m_PreIntegrationVisibilityTexture.Texture->GetImage()) : RenderGraph::InvalidResource);
+			addPass("PreIntegration", hzbOutputs, preIntegrationOutputs, RenderGraph::PassFlags::Compute, makeExecute(&SceneRenderer::PreIntegration));
 		}
 
 		// GTAO runs on GBuffer depth/normals, before deferred lighting: the AO composite resolves it to a
@@ -10366,6 +10372,16 @@ namespace Lux {
 
 	void SceneRenderer::HZBCompute()
 	{
+		BuildDepthPyramid(true);
+	}
+
+	void SceneRenderer::SurfaceDepthPass()
+	{
+		BuildDepthPyramid(false);
+	}
+
+	void SceneRenderer::BuildDepthPyramid(bool farPyramid)
+	{
 		ScopedCPUProfile cpuProfile(*this, "HZB");
 		if (!m_HierarchicalDepthPass || !m_HierarchicalDepthTexture.Texture || !m_PreDepthPass || m_HZBMaterials.empty())
 			return;
@@ -10385,7 +10401,7 @@ namespace Lux {
 			int UseMin = 0;
 		};
 
-		BeginProfiledGPU("HZB");
+		BeginProfiledGPU(farPyramid ? "HZB Far" : "HZB");
 		Renderer::BeginComputePass(m_CommandBuffer, m_HierarchicalDepthPass);
 
 		auto reduceHZB = [&](const std::vector<Ref<Material>>& materials, bool useMin, uint32_t startDestMip, uint32_t parentMip, const glm::vec2& dispatchThreadIdToBufferUV, const glm::vec2& inputViewportMaxBound, bool isFirstPass)
@@ -10419,11 +10435,6 @@ namespace Lux {
 		};
 
 		const glm::uvec2 depthSize = m_PreDepthPass->GetDepthOutput()->GetSize();
-		for (const bool farPyramid : { false, true })
-		{
-		// Only GTAO and SSR read the near pyramid, and both skip a frame the path tracer replaces. Culling needs the far one.
-		if (!farPyramid && PathTracerCoversRaster())
-			continue;
 		const std::vector<Ref<Material>>& materials = farPyramid ? m_HZBFarMaterials : m_HZBMaterials;
 		if (depthSize.x > 0 && depthSize.y > 0)
 		{
@@ -10450,11 +10461,11 @@ namespace Lux {
 				glm::vec2(1.0f),
 				false);
 		}
-		}
 
 		Renderer::EndComputePass(m_CommandBuffer, m_HierarchicalDepthPass);
 		Renderer::EndGPUPerfMarker(m_CommandBuffer);
-		m_HZBPrimed = true;
+		if (farPyramid)
+			m_HZBPrimed = true;
 	}
 
 	void SceneRenderer::PreIntegration()

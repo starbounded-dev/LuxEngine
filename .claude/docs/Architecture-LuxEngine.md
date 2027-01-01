@@ -3139,9 +3139,12 @@ heights, RGBA8 layer weights and four layers. `TerrainComponent` holds its handl
 `RenderScene`; `GrassTypeData` is the GPU layout itself. Two graph passes: "Grass Generate" (compute, ahead of the shadow maps, one
 indirect draw per tile, a quadtree from 5 m tiles near to 320 m, split while nearer than twice
 its size, each with the same blade count, out to 500 m) and "Grass" (into the loaded G-buffer images, with depth write, so the pass keeps its
-own framebuffer and must be resized with the G-buffer). Grass is not in the depth prepass, the HZB
-or ray tracing scenes. Bindings set 1, 400-408 include the mipmapped blade detail texture.
+own framebuffer and must be resized with the G-buffer). Grass writes shared depth after the prepass. Only the far culling pyramid
+precedes it. SurfaceDepthPass builds the near pyramid for GTAO and SSR after grass, before PreIntegration.
+Ray tracing scenes omit grass. Set 1 bindings 408-411 hold the four optional BladeDetail textures,
+passed from GrassType through SceneGrassField with a generated fallback. Grass uses bindings 400-411.
 GrassGenerate rejects distant blades behind a terrain cell. GrassProps uses stable population thinning out to 64 m.
+Two banks of four types carry meshes and cutout cards. GrassPart shares their positions and UVs across passes.
 ShadowMapPass overlays the canopy, nearby blade geometry and swaying plants on the first two
 restored sun cascades every frame with grass. GrassCurve.glslh and GrassSway.glslh share motion between
 colour, visibility and shadow draws. The grass draws never enter the static cache.
@@ -3151,8 +3154,8 @@ Pushing: `Scene::StampGrass` (in the render sync) stamps characters, non-static 
 16x16-tile window of it in a storage buffer (set 1, 405), uploading only new or changed tiles; the shaders compute
 spring-back from each stamp's time.
 A type's mesh (flowers, plumes) is placed by `GrassProps.glsl` (bindings 406, 407) and drawn by `GrassProp.glsl`
-into the G-buffer after the blades, with a `Material` per submesh for its albedo, and by `GrassPropShadow.glsl`
-into the sun's cascades (instances within 24 m are kept whatever the view, for this). Tiles up to 20 m wide wholly behind a hill
+into the G-buffer after the blades, with cached albedo, normal and roughness inputs per submesh, and by `GrassPropShadow.glsl`
+into the sun's cascades (instances within 48 m are kept whatever the view, for this). Tiles up to 20 m wide wholly behind a hill
 are skipped on the CPU (`Renderer/GrassOcclusion.h`). `GrassTracks::Texel` and `GrassTerrain.glslh` must match. See `docs/Editor/Grass.md`.
 
 **Wind** is one field for the engine: `Renderer/Wind.h` (CPU) and `Include/GLSL/Wind.glslh` (GPU) are the same

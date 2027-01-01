@@ -3817,6 +3817,8 @@ namespace Lux {
 						if (Ref<GrassType> type = AssetManager::GetAsset<GrassType>(grass))
 						{
 							field.Types[layer] = type->Data;
+							if (type->BladeDetail && AssetManager::GetAssetType(type->BladeDetail) == AssetType::Texture)
+								field.BladeDetails[layer] = AssetManager::GetAsset<Texture2D>(type->BladeDetail);
 							if (type->Mesh && type->Data.Shape.w > 0.0f)
 								field.Meshes[layer] = StaticMesh::GetOrCreateRuntime(type->Mesh);
 							continue;
@@ -5594,7 +5596,10 @@ namespace Lux {
 				addIfValid(grass);
 				if (grass && AssetManager::GetAssetType(grass) == AssetType::GrassType)
 					if (Ref<GrassType> type = AssetManager::GetAsset<GrassType>(grass))
+					{
 						addMeshDependencies(type->Mesh);
+						addIfValid(type->BladeDetail);
+					}
 			}
 			if (!handle || AssetManager::GetAssetType(handle) != AssetType::Terrain)
 				continue;
