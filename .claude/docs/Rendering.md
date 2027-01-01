@@ -118,6 +118,10 @@ them.
   which covers sets `StartSet = 0 … EndSet = 3`. `IsDynamic` (default true) makes it re-check
   resources for change; `Validate()` then `Bake()` is the commit path. Bind by **name** via
   `SetInput("Camera", …)`, not by raw slot.
+- **A pass input that changes within a frame is set inside `Renderer::Submit`.** `SetInput` writes at once and
+  the render thread reads the inputs in `Prepare` while the main thread records the next frame. Binding a
+  placeholder and later the real image from the main thread therefore lets an in-flight frame bind the
+  placeholder; the cloud shadow mask did, and sunlit frames flickered between shadowed ones.
 - A shader permutation may start using a uniform that the previous reflection omitted. During
   pass initialization, `RenderPass::SetOptionalInput(name, UniformBufferSet)` retains that binding
   intent even while absent. `DescriptorSetManager::OnShaderReloaded` applies these defaults to the
@@ -273,6 +277,11 @@ the counters are read back a few frames late into `Statistics::ClusterPoint/Spot
 deferred lighting → area lights → RT caustics → RTGI → pre-convolution → SSR (+ composite) → volumetric
 clouds (only with a cloud) → transparent forward → particles → RT reflections → height fog → (path trace, replacing the image when on) → wireframe →
 jump flood → auto exposure → bloom → composite → SMAA → DOF. Aerial perspective exists only inside the cloud composite (below); the physical sky is a cubemap drawn by the skybox.
+
+**Sunlight under clouds.** `CloudShadow.glsl` writes the direct beam's transmittance (r) and the total through the
+cloud (g: Eddington two-stream, Meador & Weaver 1980, g = 0.85; absorbing layers scaled by Sagan & Pollack 1967).
+Deferred lighting multiplies the sun by r and adds g - r as diffuse light from above (skipped with RTGI, which gathers
+the clouded sky itself). Opaque surfaces only: transparent surfaces and water get the beam alone.
 
 **Volumetric clouds** (`Renderer/Clouds/`, `docs/VOLUMETRIC_CLOUDS_PLAN.md`): `SceneRenderer` owns a `CloudRenderer`
 only while the frame has a placed cloud or an enabled environment layer; with neither there is no pass and no memory.
