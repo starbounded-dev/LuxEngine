@@ -393,8 +393,9 @@ namespace Lux {
 	float Terrain::ForestDensity(uint32_t seed, float x, float z, float height, float up)
 	{
 		// shortcut: one forest noise shared by painting and planting; species by place come with biomes.
-		static uint32_t s_Seed = ~0u;
-		static FastNoise s_Noise;
+		// PlacePlants runs on a worker while the main thread can paint the same world.
+		thread_local uint32_t s_Seed = ~0u;
+		thread_local FastNoise s_Noise;
 		if (s_Seed != seed)
 		{
 			s_Seed = seed;
@@ -657,6 +658,8 @@ namespace Lux {
 	namespace {
 		// Real trees fill whole tiles whose centre is within TreeRadius, and those tiles' stand-ins are hidden.
 		constexpr float TreeCell = 6.5f, TreeRadius = 340.0f, FarTileSize = 250.0f;
+		constexpr float FarCardOverlap = 48.0f; // stand-ins stay while the real trees of a tile appear
+		constexpr float PlantSwayRadius = 18.0f;
 		constexpr int32_t FarGroup = 4; // tiles each way in a distant group
 		constexpr uint32_t TreeLayer = 1;
 		constexpr size_t MaxTracks = 1500;
@@ -847,6 +850,31 @@ namespace Lux {
 			if (up > 0.6f && at.y < 1800.0f && Next(random) < 0.55f * glm::smoothstep(0.6f, 0.85f, Patches(m_PlantSeed + 113u, at.x, at.z, 30.0f)))
 				add(id, Bush, at, 6.2831853f * Next(random), 0.35f + 0.8f * Next(random), 0.0f);
 		});
+		// Sparser rings keep the forest floor from going bare while the trees are still meshes.
+		place({ 4.2f, 100.0f }, 15, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
+		{
+			if (glm::length(glm::vec2(at.x - camera.x, at.z - camera.z)) > 55.0f && up > 0.75f && at.y < 1600.0f
+				&& Next(random) < ForestDensity(m_PlantSeed, at.x, at.z, at.y, up) * 1.1f * glm::smoothstep(0.45f, 0.75f, Patches(m_PlantSeed + 17u, at.x, at.z, 9.0f)))
+			{
+				add(id, Fern, at, 6.2831853f * Next(random), 0.7f + 0.8f * Next(random), 0.0f);
+			}
+		});
+		place({ 11.0f, 210.0f }, 16, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
+		{
+			if (glm::length(glm::vec2(at.x - camera.x, at.z - camera.z)) > 130.0f && up > 0.65f && at.y < 1700.0f
+				&& Next(random) < 0.35f * glm::smoothstep(0.5f, 0.8f, Patches(m_PlantSeed + 29u, at.x, at.z, 24.0f)))
+			{
+				add(id, Bush, at, 6.2831853f * Next(random), 0.7f + 1.0f * Next(random), 0.0f);
+			}
+		});
+		place({ 2.2f, 58.0f }, 17, [&](uint32_t& random, const glm::vec3& at, float up, uint64_t id)
+		{
+			if (glm::length(glm::vec2(at.x - camera.x, at.z - camera.z)) > 28.0f && up > 0.8f && at.y < 1600.0f
+				&& Next(random) < 0.7f * ForestDensity(m_PlantSeed, at.x, at.z, at.y, up) * glm::smoothstep(0.45f, 0.8f, Patches(m_PlantSeed + 71u, at.x, at.z, 6.0f)))
+			{
+				add(id, Weed, at, 6.2831853f * Next(random), 0.7f + 0.9f * Next(random), 0.0f);
+			}
+		});
 		// Fallen boulders and scrub crowd each cave mouth, so its rock grows out of the hill.
 		for (size_t cave = 0; cave < m_Caves.size(); cave++)
 		{
@@ -894,9 +922,9 @@ namespace Lux {
 		return ForestDensity(m_PlantSeed, at.x, at.z, at.y, up) * (0.15f + 1.0f * stand) + stray;
 	}
 
-	// Stand-ins for every tree of the world, so woods reach the horizon: two crossed cards each, sized to
-	// hide inside the real crown once the camera is close. Near the camera a mesh per 250 m tile, further out
-	// one per group of tiles, to keep the draws few.
+	// Stand-ins for every tree of the world, so woods reach the horizon: three upright cards and a crown
+	// cap, sized to hide inside the real crown once the camera is close. Near the camera a mesh per 250 m
+	// tile, further out one per group of tiles, to keep the draws few.
 	void Terrain::BuildFarForest()
 	{
 		const int32_t tiles = (int32_t)std::ceil(m_Size / FarTileSize), groups = (tiles + FarGroup - 1) / FarGroup;
@@ -970,7 +998,7 @@ namespace Lux {
 					{
 						// Real trees replace the stand-ins of the nearest tiles.
 						const size_t feature = m_FarTiles[tz * tiles + tx].Feature;
-						if (feature != SIZE_MAX && (!single || distance((tx + 0.5f) * FarTileSize, (tz + 0.5f) * FarTileSize) < TreeRadius))
+						if (feature != SIZE_MAX && (!single || distance((tx + 0.5f) * FarTileSize, (tz + 0.5f) * FarTileSize) < TreeRadius - FarCardOverlap))
 							m_HiddenFeatures.insert(feature);
 					}
 				}
@@ -999,19 +1027,43 @@ namespace Lux {
 					continue; // dead wood does not show from far away
 				Next(random); // lean, so the same kind of tree is drawn near and far
 				const bool birch = kind > 0.83f && at.y < 900.0f;
-				// Two crossed cards showing the tree's picture, a little smaller so they hide inside the real one.
+				// Three upright cards and a crown cap, a little smaller so they hide inside the real tree.
 				const uint32_t picture = birch ? 3u : random % 3u;
 				const float u0 = float(picture) / ImpostorTiles, u1 = float(picture + 1) / ImpostorTiles;
 				const float halfWidth = ImpostorHalfWidth * scale * 0.92f, top = ImpostorHeight * scale * 0.95f;
-				for (const glm::vec3 side : { glm::vec3(std::cos(yaw), 0.0f, -std::sin(yaw)), glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) })
+				const glm::vec3 up_(0.0f, 1.0f, 0.0f);
+				for (int card = 0; card < 3; card++)
 				{
+					const float angle = yaw + 1.04719755f * float(card);
+					const glm::vec3 side(std::cos(angle), 0.0f, -std::sin(angle));
 					const uint32_t first = (uint32_t)vertices.size();
-					const glm::vec3 up_(0.0f, 1.0f, 0.0f);
 					const glm::vec3 corners[4] = { at - side * halfWidth, at + side * halfWidth, at + side * halfWidth + up_ * top, at - side * halfWidth + up_ * top };
 					// The mesh shaders sample at 1 - v, so the foot of the tree, the picture's last row, is v = 0.
 					const glm::vec2 uvs[4] = { { u0, 0.0f }, { u1, 0.0f }, { u1, 1.0f }, { u0, 1.0f } };
 					for (int i = 0; i < 4; i++)
-						vertices.push_back({ corners[i], glm::normalize(up_ + side * (i == 1 || i == 2 ? 0.6f : -0.6f)), side, up_, uvs[i] });
+					{
+						const glm::vec3 outward = glm::normalize(glm::vec3(corners[i].x - at.x, 0.35f, corners[i].z - at.z));
+						vertices.push_back({ corners[i], outward, side, up_, uvs[i] });
+					}
+					indices.push_back({ first, first + 1, first + 2 });
+					indices.push_back({ first, first + 2, first + 3 });
+					indices.push_back({ first, first + 2, first + 1 });
+					indices.push_back({ first, first + 3, first + 2 });
+				}
+				// From above the upright cards vanish; a cap shows the crown.
+				{
+					const float capY = top * 0.62f, cap = halfWidth * 0.85f;
+					const glm::vec3 right(std::cos(yaw), 0.0f, -std::sin(yaw)), forward(std::sin(yaw), 0.0f, std::cos(yaw));
+					const uint32_t first = (uint32_t)vertices.size();
+					const glm::vec3 corners[4] = {
+						at + glm::vec3(0.0f, capY, 0.0f) - right * cap - forward * cap,
+						at + glm::vec3(0.0f, capY, 0.0f) + right * cap - forward * cap,
+						at + glm::vec3(0.0f, capY, 0.0f) + right * cap + forward * cap,
+						at + glm::vec3(0.0f, capY, 0.0f) - right * cap + forward * cap };
+					const float v0 = 0.28f, v1 = 0.82f;
+					const glm::vec2 uvs[4] = { { u0, v0 }, { u1, v0 }, { u1, v1 }, { u0, v1 } };
+					for (int i = 0; i < 4; i++)
+						vertices.push_back({ corners[i], up_, right, forward, uvs[i] });
 					indices.push_back({ first, first + 1, first + 2 });
 					indices.push_back({ first, first + 2, first + 3 });
 					indices.push_back({ first, first + 2, first + 1 });
@@ -1810,13 +1862,25 @@ namespace Lux {
 		}
 		StaticMeshSyncInputs inputs;
 		inputs.Visible = visible;
+		const glm::vec3 eye = glm::round(camera / 4.0f) * 4.0f;
+		const bool wind = renderScene.GetWind().Speed > 0.0f;
 		for (const PlantInstance& plant : m_Plants)
 		{
 			inputs.StaticMeshHandle = m_PlantMeshes[plant.Mesh];
 			inputs.WorldTransform = transform * plant.Transform;
 			inputs.RayTraced = plant.Mesh != Grass && plant.Mesh != GrassCard && plant.Mesh != Fern && plant.Mesh != Weed;
+			const bool living = plant.Mesh == Trunk || (plant.Mesh >= Crown0 && plant.Mesh <= Crown2)
+				|| plant.Mesh == BirchTrunk || plant.Mesh == BirchCrown
+				|| plant.Mesh == Fern || plant.Mesh == Bush || plant.Mesh == Weed
+				|| plant.Mesh == Grass || plant.Mesh == GrassCard;
+			const float tall = glm::length(glm::vec3(inputs.WorldTransform[1]));
+			const float wide = glm::length(glm::vec3(inputs.WorldTransform[0]));
+			const bool stump = plant.Mesh == Trunk && tall < 0.2f * wide;
+			inputs.Sways = living && !stump && wind
+				&& glm::distance(eye, glm::vec3(inputs.WorldTransform[3])) < PlantSwayRadius;
 			renderScene.SyncStaticMesh(owner ^ (0xD1B54A32D192ED03ull * (plant.ID + 1)), inputs);
 		}
+		inputs.Sways = false;
 		inputs.RayTraced = false; // footprints and tyre marks lie on the ground
 		for (const PlantInstance& mark : m_Tracks)
 		{

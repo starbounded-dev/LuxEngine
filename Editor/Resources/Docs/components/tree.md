@@ -15,7 +15,7 @@ seed, so no model is needed. Every tree you add is its own: no two have the same
 | Bark Material, Leaf Material | Your own materials. Empty uses the engine's. A leaf material should be a cutout |
 | Visible | Hides the tree |
 
-Trees switch directly between detail levels. With **Wind** in the scene, nearby living trees sway and cast
+With **LOD Crossfade** on, trees dither from one detail level to the next. With **Wind** in the scene, nearby living trees sway and cast
 moving directional and spot shadows. Distant trees and ray-traced reflections stay still.
 
 ## Custom species and forests

@@ -33,15 +33,17 @@ chosen by distance in bounding-sphere radii (5, 14, 34). Meshlets are built for 
 forests of thin leaf cards draw slower than on the vertex path, which is the default. Leaf textures carry
 their own mip chain that keeps the share of pixels passing the alpha test.
 
-Trees switch directly at each threshold regardless of LOD Crossfade. The leaf atlas stores its sRGB mip chain
+With LOD Crossfade on, tree levels dither between each other over the last tenth of each switch distance,
+including in the depth prepass. Shadows still pick one level. The leaf atlas stores its sRGB mip chain
 directly. Each sprig keeps its own coverage after bilinear filtering. The smallest level retains 32 texels per
 cell axis so thin willow strands remain distinct. Check rendered coverage as well as triangle area.
 
 ## Wind and neighbours
 
 A living tree within 18 metres of the view position rounded to a four-metre grid moves with scene wind.
-Only moving trees bypass the static shadow cache. Near the boundary a tree can start or stop moving abruptly.
-The 266-tree wood needs a GPU timing check when tuning this range.
+Generated-world trees, ferns, bushes, weeds and grass tufts use the same range. Only moving plants
+bypass the static shadow cache. Near the boundary a plant can start or stop moving abruptly. The
+266-tree wood needs a GPU timing check when tuning this range.
 
 **Compete for light** lets nearby living trees shorten and suppress primary branches facing them.
 A spatial grid limits the search to 12 metres. Turn this off for specimens that must keep an exact shape.
