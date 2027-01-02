@@ -1,8 +1,8 @@
 Kind: Engine
 EngineVersion: 2026.1
-ShaderInputs: 3326700956
+ShaderInputs: 1694703165
 GlobalMacros: __HZ_AO_METHOD=2;__HZ_GTAO_COMPUTE_BENT_NORMALS=0;__HZ_REFLECTION_OCCLUSION_METHOD=0;
-RendererName: NVIDIA GeForce RTX 4070 Ti
-VendorID: 4318
-DriverVersion: 2605432832
+RendererName: llvmpipe (LLVM 20.1.2, 256 bits)
+VendorID: 65541
+DriverVersion: 104865800
 Programs: 110

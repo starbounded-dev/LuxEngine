@@ -1233,7 +1233,7 @@ exists — a capture with zero GPU zones means the context failed to create, not
 ## Object indexes carry a level-of-detail fade
 
 The top byte of an entry in `ObjectIndexes` / the visible list is `MeshCulling`'s crossfade between two
-levels of detail (`LODFade.glslh`; `SceneRendererOptions::LODCrossFade`, on by default). Trees (instance flag bit 3) always switch directly.
+levels of detail (`LODFade.glslh`; `SceneRendererOptions::LODCrossFade`, on by default). Trees use the same crossfade when LOD Crossfade is on.
 Directional and spot shadow passes bind RendererData for the same near-tree sway (bit 2) as pre-depth and G-buffer.
 Read an instance
 through `GetGPUSceneInstanceIndex` (`Buffers.glslh`), which strips it; never index `GPUSceneInstances` with

@@ -708,10 +708,19 @@ namespace Lux {
 				submesh.Transform = glm::mat4(1.0f);
 				submesh.BoundingBox.Min = glm::vec3(FLT_MAX);
 				submesh.BoundingBox.Max = glm::vec3(-FLT_MAX);
-				for (uint32_t i = 0; i < submesh.VertexCount; i++)
+				// Far levels grow larger cards, so culling and the LOD metric must cover every level.
+				for (const SubmeshLOD& lod : lods[part])
 				{
-					submesh.BoundingBox.Min = glm::min(submesh.BoundingBox.Min, vertices[submesh.BaseVertex + i].Position);
-					submesh.BoundingBox.Max = glm::max(submesh.BoundingBox.Max, vertices[submesh.BaseVertex + i].Position);
+					for (uint32_t i = 0; i < lod.VertexCount; i++)
+					{
+						submesh.BoundingBox.Min = glm::min(submesh.BoundingBox.Min, vertices[lod.BaseVertex + i].Position);
+						submesh.BoundingBox.Max = glm::max(submesh.BoundingBox.Max, vertices[lod.BaseVertex + i].Position);
+					}
+				}
+				if (submesh.BoundingBox.Min.x > submesh.BoundingBox.Max.x)
+				{
+					submesh.BoundingBox.Min = glm::vec3(0.0f);
+					submesh.BoundingBox.Max = glm::vec3(0.0f);
 				}
 			}
 

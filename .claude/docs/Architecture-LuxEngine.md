@@ -3211,8 +3211,10 @@ all trees in one call, so missing ones grow in parallel on the `JobSystem`; a `T
 entity's own (from its UUID) and `VaryTreeParameters` makes an individual of it. Distinct shapes are kept within a
 memory budget, past which trees borrow one of their kind. Tree components store growth multipliers and a competition toggle in scenes and prefabs.
 Scene sync collects directional shade from nearby trees before worker generation. Authored mesh levels accept
-vertex attributes for baked crown light. GPUScene flag bit 3 selects direct tree LOD changes and leaf shading.
-Bit 2 selects nearby wind motion and dynamic shadow casting. Textures come from `Editor/Resources/Trees`. See `docs/Editor/Trees.md`.
+vertex attributes for baked crown light. GPUScene flag bit 3 marks a tree for leaf shading, including
+generated-world tree crowns, which have no baked crown light; LOD Crossfade dithers its levels like other
+meshes. Bit 2 selects nearby wind motion and dynamic shadow casting, including generated-world trees and
+undergrowth. Textures come from `Editor/Resources/Trees`. See `docs/Editor/Trees.md`.
 
 ## Part 3: Cross-Cutting Concerns
 

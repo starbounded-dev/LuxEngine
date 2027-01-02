@@ -933,12 +933,32 @@ namespace Lux {
 		}
 
 		// A far level's large cards would make the tree grow as the camera leaves: none reaches above the
-		// stems by more than a near leaf does.
+		// stems by more than a near leaf does. Move a whole card, or a whole hanging strand, down:
+		// clamping each corner flattens it, and dropping one piece of a strand tears it.
 		if (clamped.Quality < 0.5f)
 		{
 			const float top = grower.Top + parameters.LeafScale * 2.0f;
-			for (TreeVertex& vertex : mesh.Leaves.Vertices)
-				vertex.Position.y = std::min(vertex.Position.y, top);
+			const int32_t strandPieces = parameters.HangingStrands
+				? (clamped.Quality > 0.6f ? 5 : clamped.Quality > 0.2f ? 3 : 1)
+				: 1;
+			const size_t group = static_cast<size_t>(strandPieces) * 4;
+			const size_t cardVertices = mesh.Leaves.Vertices.size() - mesh.Leaves.Vertices.size() % group;
+			for (size_t i = 0; i < cardVertices; i += group)
+			{
+				float highest = mesh.Leaves.Vertices[i].Position.y;
+				for (size_t k = 1; k < group; k++)
+					highest = std::max(highest, mesh.Leaves.Vertices[i + k].Position.y);
+				if (highest > top)
+				{
+					const float drop = highest - top;
+					for (size_t k = 0; k < group; k++)
+						mesh.Leaves.Vertices[i + k].Position.y -= drop;
+				}
+			}
+			for (size_t i = cardVertices; i < mesh.Leaves.Vertices.size(); i++)
+			{
+				mesh.Leaves.Vertices[i].Position.y = std::min(mesh.Leaves.Vertices[i].Position.y, top);
+			}
 		}
 
 		if (!parameters.Fallen)
