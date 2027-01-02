@@ -238,17 +238,36 @@ float GetMaterialMipBias()
 	return mipBias;
 }
 
+// One breakup field for every terrain map, so albedo, normals and height stay on the same tile.
+struct LuxTerrainTileBreak
+{
+	float fade;
+	float turn;
+	vec2 wander;
+};
+
+LuxTerrainTileBreak LuxTerrainTileState(vec3 position, float viewDistance)
+{
+	LuxTerrainTileBreak state;
+	state.fade = 1.0 - smoothstep(36.0, 72.0, viewDistance);
+	state.turn = 0.0;
+	state.wander = vec2(0.0);
+	if (state.fade > 0.0)
+	{
+		state.turn = smoothstep(-0.18, 0.18, LuxGradientNoise(position / 13.0) + 0.45 * LuxGradientNoise(position / 5.1));
+		state.wander = 0.37 * vec2(LuxGradientNoise(position / 29.0), LuxGradientNoise(position / 23.0 + 17.0));
+	}
+	return state;
+}
+
 // Two world-locked scales of one tile, mixed in ragged patches so a planar repeat does not read as a grid.
-vec4 LuxTerrainTile(uint index, vec2 uv, vec3 position, float mipBias, float viewDistance)
+vec4 LuxTerrainTile(uint index, vec2 uv, LuxTerrainTileBreak state, float mipBias)
 {
 	vec4 primary = SampleMaterialSceneTexture(index, uv, mipBias);
-	float fade = 1.0 - smoothstep(36.0, 72.0, viewDistance);
-	if (fade <= 0.0)
+	if (state.fade <= 0.0 || state.turn <= 0.0)
 		return primary;
-	float turn = smoothstep(-0.18, 0.18, LuxGradientNoise(position / 13.0) + 0.45 * LuxGradientNoise(position / 5.1));
-	vec2 wander = 0.37 * vec2(LuxGradientNoise(position / 29.0), LuxGradientNoise(position / 23.0 + 17.0));
-	vec4 secondary = SampleMaterialSceneTexture(index, uv * 0.43 + wander, mipBias);
-	return mix(primary, mix(primary, secondary, turn), fade);
+	vec4 secondary = SampleMaterialSceneTexture(index, uv * 0.43 + state.wander, mipBias);
+	return mix(primary, mix(primary, secondary, state.turn), state.fade);
 }
 
 void main()
@@ -416,6 +435,7 @@ void main()
 		bool layerTexturedGrass[4];
 		bool anyHeight = false;
 		const float viewDistance = length(Input.ViewPosition);
+		const LuxTerrainTileBreak tileBreak = LuxTerrainTileState(position, viewDistance);
 		for (int layer = 0; layer < 4; layer++)
 		{
 			vec4 tint = gpuMaterial.GraphParameters[layer];
@@ -434,9 +454,9 @@ void main()
 				uv = 1.0 - abs(tile - 1.0);
 			}
 			// Every layer is sampled: a branch on the weight would break the mip derivatives.
-			vec4 albedoSample = IsGPUTextureIndexValid(albedoIndex) ? LuxTerrainTile(albedoIndex, uv, position, materialMipBias, viewDistance) : vec4(1.0);
+			vec4 albedoSample = IsGPUTextureIndexValid(albedoIndex) ? LuxTerrainTile(albedoIndex, uv, tileBreak, materialMipBias) : vec4(1.0);
 			vec3 albedo = albedoSample.rgb;
-			vec3 normalSample = IsGPUTextureIndexValid(normalIndex) ? LuxTerrainTile(normalIndex, uv, position, materialMipBias, viewDistance).rgb : vec3(0.5, 0.5, 1.0);
+			vec3 normalSample = IsGPUTextureIndexValid(normalIndex) ? LuxTerrainTile(normalIndex, uv, tileBreak, materialMipBias).rgb : vec3(0.5, 0.5, 1.0);
 			if (generatedWorld && layer == 1)
 			{
 				// Two sizes of the same picture, shifted, take turns in ragged patches: one alone draws a grid up a cliff.
@@ -463,7 +483,7 @@ void main()
 				}
 				normalSample = mix(normalSample, vec3(0.5, 0.5, 1.0), steep);
 			}
-			vec3 rha = hasSurface ? LuxTerrainTile(surfaceIndices[layer], uv, position, materialMipBias, viewDistance).rgb : vec3(1.0, 0.5, 1.0);
+			vec3 rha = hasSurface ? LuxTerrainTile(surfaceIndices[layer], uv, tileBreak, materialMipBias).rgb : vec3(1.0, 0.5, 1.0);
 			float height = 0.5;
 			if (hasSurface)
 			{

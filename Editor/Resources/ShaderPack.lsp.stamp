@@ -1,6 +1,6 @@
 Kind: Engine
 EngineVersion: 2026.1
-ShaderInputs: 1649356034
+ShaderInputs: 2100146267
 GlobalMacros: __HZ_AO_METHOD=2;__HZ_GTAO_COMPUTE_BENT_NORMALS=0;__HZ_REFLECTION_OCCLUSION_METHOD=0;
 RendererName: llvmpipe (LLVM 20.1.2, 256 bits)
 VendorID: 65541
