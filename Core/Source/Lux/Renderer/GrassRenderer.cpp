@@ -790,23 +790,31 @@ namespace Lux {
 		constexpr float c_BladeReach = 48.0f;
 		constexpr float c_BladeSpacing = 0.28f;
 		constexpr uint32_t c_MaxBlades = 12000;
-		std::vector<Vertex> vertices;
-		std::vector<Index> indices;
-		vertices.reserve(c_MaxBlades * 4);
-		indices.reserve(c_MaxBlades * 2);
+		struct BladeSite
+		{
+			float Dist2 = 0.0f;
+			glm::vec2 At{ 0.0f };
+			uint32_t Hash = 0;
+			uint32_t Kind = 0;
+			float Ground = 0.0f;
+		};
+		std::vector<BladeSite> bladeSites;
 		const float half = 0.5f * terrain->GetSize();
 		const int32_t last = (int32_t)terrain->GetResolution() - 1;
-		const glm::ivec2 first = glm::ivec2(glm::floor((glm::vec2(local.x, local.z) - c_BladeReach) / c_BladeSpacing));
-		const glm::ivec2 end = glm::ivec2(glm::ceil((glm::vec2(local.x, local.z) + c_BladeReach) / c_BladeSpacing));
-		for (int32_t z = first.y; z <= end.y && indices.size() / 2 < c_MaxBlades; z++)
+		const glm::vec2 localXZ(local.x, local.z);
+		const glm::ivec2 first = glm::ivec2(glm::floor((localXZ - c_BladeReach) / c_BladeSpacing));
+		const glm::ivec2 end = glm::ivec2(glm::ceil((localXZ + c_BladeReach) / c_BladeSpacing));
+		for (int32_t z = first.y; z <= end.y; z++)
 		{
-			for (int32_t x = first.x; x <= end.x && indices.size() / 2 < c_MaxBlades; x++)
+			for (int32_t x = first.x; x <= end.x; x++)
 			{
 				const uint32_t hash = (uint32_t)x * 747796405u + (uint32_t)z * 2891336453u;
 				const float jx = ((hash >> 8) & 255) / 255.0f;
 				const float jz = ((hash >> 16) & 255) / 255.0f;
 				const glm::vec2 at = (glm::vec2(x, z) + glm::vec2(jx, jz)) * c_BladeSpacing;
-				if (glm::distance(at, glm::vec2(local.x, local.z)) > c_BladeReach)
+				const glm::vec2 delta = at - localXZ;
+				const float dist2 = glm::dot(delta, delta);
+				if (dist2 > c_BladeReach * c_BladeReach)
 					continue;
 				if (at.x < -half || at.y < -half || at.x > half || at.y > half)
 					continue;
@@ -829,30 +837,46 @@ namespace Lux {
 				float ground = 0.0f;
 				if (!terrain->GetHeight(at.x, at.y, ground))
 					continue;
-				const GrassTypeData& type = field.Types[kind];
-				const float height = type.Size.x * (0.85f + 0.3f * ((hash >> 24) & 255) / 255.0f);
-				const float width = std::max(type.Size.z, 0.02f);
-				const float yaw = ((hash >> 4) & 255) / 255.0f * 6.2831853f;
-				const glm::vec3 across = glm::vec3(std::cos(yaw), 0.0f, std::sin(yaw)) * width;
-				const glm::vec3 root = glm::vec3(field.Transform * glm::vec4(at.x, ground, at.y, 1.0f));
-				const glm::vec3 tip = root + glm::vec3(field.Transform * glm::vec4(0.0f, height, 0.0f, 0.0f));
-				const uint32_t base = (uint32_t)vertices.size();
-				for (const glm::vec3& point : { root - across, root + across, tip + across, tip - across })
-				{
-					Vertex& vertex = vertices.emplace_back();
-					vertex.Position = point;
-					vertex.Normal = glm::vec3(0.0f, 1.0f, 0.0f);
-					vertex.Tangent = glm::vec3(1.0f, 0.0f, 0.0f);
-					vertex.Binormal = glm::vec3(0.0f, 0.0f, 1.0f);
-					vertex.Texcoord = glm::vec2(0.0f);
-				}
-				indices.push_back({ base, base + 1, base + 2 });
-				indices.push_back({ base, base + 2, base + 3 });
+				bladeSites.push_back({ dist2, at, hash, kind, ground });
 			}
+		}
+		if (bladeSites.size() > c_MaxBlades)
+		{
+			std::nth_element(bladeSites.begin(), bladeSites.begin() + c_MaxBlades, bladeSites.end(),
+				[](const BladeSite& a, const BladeSite& b) { return a.Dist2 < b.Dist2; });
+			bladeSites.resize(c_MaxBlades);
+		}
+
+		std::vector<Vertex> vertices;
+		std::vector<Index> indices;
+		vertices.reserve(bladeSites.size() * 4);
+		indices.reserve(bladeSites.size() * 2);
+		for (const BladeSite& site : bladeSites)
+		{
+			const GrassTypeData& type = field.Types[site.Kind];
+			const float height = type.Size.x * (0.85f + 0.3f * ((site.Hash >> 24) & 255) / 255.0f);
+			const float width = std::max(type.Size.z, 0.02f);
+			const float yaw = ((site.Hash >> 4) & 255) / 255.0f * 6.2831853f;
+			const glm::vec3 across = glm::vec3(std::cos(yaw), 0.0f, std::sin(yaw)) * width;
+			const glm::vec3 root = glm::vec3(field.Transform * glm::vec4(site.At.x, site.Ground, site.At.y, 1.0f));
+			const glm::vec3 tip = root + glm::vec3(field.Transform * glm::vec4(0.0f, height, 0.0f, 0.0f));
+			const uint32_t base = (uint32_t)vertices.size();
+			for (const glm::vec3& point : { root - across, root + across, tip + across, tip - across })
+			{
+				Vertex& vertex = vertices.emplace_back();
+				vertex.Position = point;
+				vertex.Normal = glm::vec3(0.0f, 1.0f, 0.0f);
+				vertex.Tangent = glm::vec3(1.0f, 0.0f, 0.0f);
+				vertex.Binormal = glm::vec3(0.0f, 0.0f, 1.0f);
+				vertex.Texcoord = glm::vec2(0.0f);
+			}
+			indices.push_back({ base, base + 1, base + 2 });
+			indices.push_back({ base, base + 2, base + 3 });
 		}
 		m_RayTracingBlades = vertices.empty() ? nullptr : Ref<MeshSource>::Create(vertices, indices, glm::mat4(1.0f), false);
 
 		const float scale = std::max(glm::length(glm::vec3(field.Transform[0])), 1e-4f);
+		constexpr uint32_t c_MaxPlants = 2048;
 		for (uint32_t type = 0; type < 4; type++)
 		{
 			const Ref<StaticMesh>& mesh = field.Meshes[type];
@@ -864,12 +888,17 @@ namespace Lux {
 				continue;
 			const float spacing = 1.0f / std::sqrt(density);
 			const float reach = c_PropReach / scale;
-			const glm::ivec2 cell0 = glm::ivec2(glm::floor((glm::vec2(local.x, local.z) - reach) / spacing));
-			const glm::ivec2 cell1 = glm::ivec2(glm::ceil((glm::vec2(local.x, local.z) + reach) / spacing));
-			uint32_t placed = 0;
-			for (int32_t z = cell0.y; z <= cell1.y && placed < 2048; z++)
+			const glm::ivec2 cell0 = glm::ivec2(glm::floor((localXZ - reach) / spacing));
+			const glm::ivec2 cell1 = glm::ivec2(glm::ceil((localXZ + reach) / spacing));
+			struct PlantSite
 			{
-				for (int32_t x = cell0.x; x <= cell1.x && placed < 2048; x++)
+				float Dist2 = 0.0f;
+				glm::mat4 Object{ 1.0f };
+			};
+			std::vector<PlantSite> plantSites;
+			for (int32_t z = cell0.y; z <= cell1.y; z++)
+			{
+				for (int32_t x = cell0.x; x <= cell1.x; x++)
 				{
 					const uint32_t hash = (uint32_t)x * 1664525u + (uint32_t)z * 1013904223u + type * 747796405u;
 					const glm::vec2 at = (glm::vec2(x, z) + glm::vec2(((hash >> 8) & 255) / 255.0f, ((hash >> 16) & 255) / 255.0f)) * spacing;
@@ -884,29 +913,39 @@ namespace Lux {
 					if (!terrain->GetHeight(at.x, at.y, ground))
 						continue;
 					const glm::vec3 world = glm::vec3(field.Transform * glm::vec4(at.x, ground, at.y, 1.0f));
-					const float distance = glm::distance(world, cameraPosition);
-					if (distance > reach)
+					const glm::vec3 delta = world - cameraPosition;
+					const float dist2 = glm::dot(delta, delta);
+					if (dist2 > reach * reach)
 						continue;
 					const float yaw = ((hash >> 3) & 255) / 255.0f * 6.2831853f;
 					const float plantScale = 0.75f + 0.5f * ((hash >> 20) & 255) / 255.0f;
 					const glm::mat4 object = glm::translate(glm::mat4(1.0f), world) * glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0.0f, 1.0f, 0.0f))
 						* glm::scale(glm::mat4(1.0f), glm::vec3(plantScale));
-					for (uint32_t submeshIndex : mesh->GetSubmeshes())
-					{
-						if (submeshIndex >= source->GetSubmeshes().size())
-							continue;
-						const Submesh& submesh = source->GetSubmeshes()[submeshIndex];
-						if (submesh.IndexCount == 0 || submesh.VertexCount == 0)
-							continue;
-						RayTracingScene::InstanceInput& input = m_RayTracingPlants.emplace_back();
-						input.Source = source;
-						input.Submesh = submeshIndex;
-						input.ObjectToWorld = object * submesh.Transform;
-						input.Albedo = glm::vec3(0.35f, 0.45f, 0.16f);
-						input.Roughness = 0.65f;
-						input.AlphaTested = true;
-					}
-					placed++;
+					plantSites.push_back({ dist2, object });
+				}
+			}
+			if (plantSites.size() > c_MaxPlants)
+			{
+				std::nth_element(plantSites.begin(), plantSites.begin() + c_MaxPlants, plantSites.end(),
+					[](const PlantSite& a, const PlantSite& b) { return a.Dist2 < b.Dist2; });
+				plantSites.resize(c_MaxPlants);
+			}
+			for (const PlantSite& site : plantSites)
+			{
+				for (uint32_t submeshIndex : mesh->GetSubmeshes())
+				{
+					if (submeshIndex >= source->GetSubmeshes().size())
+						continue;
+					const Submesh& submesh = source->GetSubmeshes()[submeshIndex];
+					if (submesh.IndexCount == 0 || submesh.VertexCount == 0)
+						continue;
+					RayTracingScene::InstanceInput& input = m_RayTracingPlants.emplace_back();
+					input.Source = source;
+					input.Submesh = submeshIndex;
+					input.ObjectToWorld = site.Object * submesh.Transform;
+					input.Albedo = glm::vec3(0.35f, 0.45f, 0.16f);
+					input.Roughness = 0.65f;
+					input.AlphaTested = true;
 				}
 			}
 		}

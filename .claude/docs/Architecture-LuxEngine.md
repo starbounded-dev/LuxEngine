@@ -3180,7 +3180,7 @@ own framebuffer and must be resized with the G-buffer). PreDepth draws the same 
 precedes grass colour. SurfaceDepthPass builds the near pyramid for GTAO and SSR after grass, before PreIntegration.
 With MSAA, GrassVisibility and GrassPropVisibility repeat the blade geometry and plant cutouts into
 the multisampled depth attachment without writing G-buffer colours.
-Ray tracing adds a camera-centred blade mesh and the grass-type plant instances, and it also traces the small generated-world plant proxies that the scene sync leaves out. Set 1 bindings 408-411 hold the four optional BladeDetail textures,
+Ray tracing adds a camera-centred blade mesh of the nearest cards within 48 m and the nearest grass-type plant instances, and it also traces the small generated-world plant proxies that the scene sync leaves out. Set 1 bindings 408-411 hold the four optional BladeDetail textures,
 passed from GrassType through SceneGrassField with a generated fallback. Grass uses bindings 400-411.
 GrassGenerate rejects distant blades behind a terrain cell. GrassProps uses stable population thinning out to 96 m.
 Two banks of four types carry meshes and cutout cards. GrassPart shares their positions and UVs across passes.
