@@ -19,8 +19,10 @@ namespace Lux {
 
 	namespace
 	{
-		constexpr float k_FullRelief = 2.0f;
-		constexpr float k_EndRelief = 8.0f;
+		constexpr float k_FullRelief = 4.0f;
+		constexpr float k_EndRelief = 18.0f;
+		constexpr float k_HeightBlend = 0.18f;
+		constexpr float k_GroundRelief = 0.08f;
 
 		// Match the broad, world-anchored UV bends in GBufferStaticFragment.
 		float MeadowOffset(glm::vec2 at)
@@ -126,6 +128,8 @@ namespace Lux {
 			RemoveMemoryAsset(handle);
 		m_FeatureAssets.clear();
 		m_FeatureMeshes.clear();
+		m_GroundHeight.clear();
+		m_GroundSide = 0;
 		m_FarTiles.clear();
 		m_PlantMeshes.clear();
 		m_ChunkMeshes.clear();
@@ -153,11 +157,58 @@ namespace Lux {
 		m_LayersDirty = true;
 	}
 
+	glm::vec4 Terrain::BlendLayerWeights(glm::vec2 uv, glm::vec3 world, glm::vec4 weights) const
+	{
+		float heights[LayerCount];
+		bool anyHeight = false;
+		const glm::vec2 point(world.x, world.z);
+		const glm::vec2 offset(0.28f * MeadowOffset(point / 3.7f), 0.74f * MeadowOffset(point / 17.0f));
+		for (uint32_t layer = 0; layer < LayerCount; layer++)
+		{
+			heights[layer] = 0.5f;
+			const auto& map = m_Relief[layer];
+			if (map.empty())
+				continue;
+			anyHeight = true;
+			const auto& surface = m_Layers[layer];
+			glm::vec2 p = uv * (m_Size / std::max(surface.TileSize, 0.1f));
+			if (surface.Albedo && glm::dot(m_FarGrass[layer], m_FarGrass[layer]) > 0.0f)
+				p = 1.0f - glm::abs(2.0f * glm::fract((p + offset) * 0.5f) - 1.0f);
+			p = glm::fract(p) * float(ReliefSide) - 0.5f;
+			const glm::ivec2 base(glm::floor(p));
+			const glm::vec2 f = glm::fract(p);
+			auto sample = [&](int x, int y)
+			{
+				return float(map[(uint32_t(y) % ReliefSide) * ReliefSide + uint32_t(x) % ReliefSide]);
+			};
+			heights[layer] = glm::mix(glm::mix(sample(base.x, base.y), sample(base.x + 1, base.y), f.x),
+				glm::mix(sample(base.x, base.y + 1), sample(base.x + 1, base.y + 1), f.x), f.y) / 255.0f;
+		}
+		if (!anyHeight)
+			return weights;
+		float scores[LayerCount];
+		float maxScore = 0.0f;
+		for (uint32_t layer = 0; layer < LayerCount; layer++)
+		{
+			scores[layer] = weights[layer] > 1.0e-4f ? weights[layer] + heights[layer] : 0.0f;
+			maxScore = std::max(maxScore, scores[layer]);
+		}
+		glm::vec4 blend(0.0f);
+		float sum = 0.0f;
+		for (uint32_t layer = 0; layer < LayerCount; layer++)
+		{
+			blend[layer] = weights[layer] > 1.0e-4f ? std::max(scores[layer] - maxScore + k_HeightBlend, 0.0f) : 0.0f;
+			sum += blend[layer];
+		}
+		return blend / std::max(sum, 1.0e-4f);
+	}
+
 	float Terrain::SampleRelief(glm::vec2 uv, glm::vec3 world, glm::vec4 weights) const
 	{
 		const float fade = 1.0f - glm::smoothstep(k_FullRelief, k_EndRelief, glm::distance(world, m_ReliefCamera));
 		if (fade <= 0.0f)
 			return 0.0f;
+		weights = BlendLayerWeights(uv, world, weights);
 		const glm::vec2 point(world.x, world.z);
 		const glm::vec2 offset(0.28f * MeadowOffset(point / 3.7f), 0.74f * MeadowOffset(point / 17.0f));
 		float relief = 0.0f;
@@ -184,9 +235,91 @@ namespace Lux {
 		return glm::clamp(0.12f * relief, -0.025f, 0.025f) * fade;
 	}
 
+	float Terrain::SampleDrawnOffset(float x, float z, glm::vec3 world, glm::vec4 weights) const
+	{
+		const float fade = 1.0f - glm::smoothstep(k_FullRelief, k_EndRelief, glm::distance(world, m_ReliefCamera));
+		if (fade <= 0.0f)
+			return 0.0f;
+		if (!m_HasPlants)
+		{
+			const glm::vec2 uv((x + 0.5f * m_Size) / m_Size, 1.0f - (z + 0.5f * m_Size) / m_Size);
+			return SampleRelief(uv, world, weights);
+		}
+		weights = BlendLayerWeights(glm::vec2((x + 0.5f * m_Size) / m_Size, 1.0f - (z + 0.5f * m_Size) / m_Size), world, weights);
+		const float up = GetSampleNormal(int32_t(std::round((x + 0.5f * m_Size) / GetSpacing())),
+			int32_t(std::round((z + 0.5f * m_Size) / GetSpacing()))).y;
+		const float gentle = glm::smoothstep(0.52f, 0.72f, up);
+		float height = 0.0f;
+		if (m_GroundSide > 0 && !m_GroundHeight.empty())
+		{
+			const float tile = 4.0f;
+			float u = x / tile, v = z / tile;
+			u = (u - std::floor(u)) * float(m_GroundSide);
+			v = (v - std::floor(v)) * float(m_GroundSide);
+			const int a = int(std::floor(u)), b = int(std::floor(v));
+			auto texel = [&](int i, int j)
+			{
+				return float(m_GroundHeight[(size_t)((j % m_GroundSide + m_GroundSide) % m_GroundSide) * m_GroundSide
+					+ (i % m_GroundSide + m_GroundSide) % m_GroundSide]) / 255.0f;
+			};
+			height = glm::mix(glm::mix(texel(a, b), texel(a + 1, b), u - float(a)),
+				glm::mix(texel(a, b + 1), texel(a + 1, b + 1), u - float(a)), v - float(b)) - 0.5f;
+		}
+		else
+		{
+			height = 0.55f * MeadowOffset(glm::vec2(x, z) / 1.7f) + 0.45f * MeadowOffset(glm::vec2(x, z) / 0.55f);
+		}
+		return k_GroundRelief * height * gentle * fade * (weights.x + weights.z + weights.w);
+	}
+
+	bool Terrain::GetDrawnHeight(float x, float z, float& outHeight) const
+	{
+		if (!GetHeight(x, z, outHeight))
+			return false;
+		const float gridX = (x + 0.5f * m_Size) / GetSpacing();
+		const float gridZ = (z + 0.5f * m_Size) / GetSpacing();
+		const int32_t cellX = std::min((int32_t)gridX, (int32_t)m_Resolution - 2);
+		const int32_t cellZ = std::min((int32_t)gridZ, (int32_t)m_Resolution - 2);
+		const float fx = gridX - float(cellX);
+		const float fz = gridZ - float(cellZ);
+		const glm::vec4 w00 = glm::unpackUnorm4x8(GetSampleWeights(cellX, cellZ));
+		const glm::vec4 w10 = glm::unpackUnorm4x8(GetSampleWeights(cellX + 1, cellZ));
+		const glm::vec4 w01 = glm::unpackUnorm4x8(GetSampleWeights(cellX, cellZ + 1));
+		const glm::vec4 w11 = glm::unpackUnorm4x8(GetSampleWeights(cellX + 1, cellZ + 1));
+		const glm::vec4 weights = glm::mix(glm::mix(w00, w10, fx), glm::mix(w01, w11, fx), fz);
+		const glm::vec3 local(x, outHeight, z);
+		const glm::vec3 world = glm::vec3(m_ReliefTransform * glm::vec4(local, 1.0f));
+		outHeight += SampleDrawnOffset(x, z, world, weights);
+		if (m_HasPlants && m_RockSide > 0 && !m_RockHeight.empty())
+		{
+			const glm::vec3 normal = GetSampleNormal(cellX, cellZ);
+			const float steep = glm::smoothstep(0.68f, 0.52f, normal.y);
+			const float away = glm::distance(glm::vec2(world.x, world.z), glm::vec2(m_ReliefCamera.x, m_ReliefCamera.z));
+			if (steep > 0.0f && away < 160.0f)
+			{
+				auto rock = [&](float u, float v)
+				{
+					const auto texel = [&](int a, int b)
+					{
+						return float(m_RockHeight[(size_t)((b % m_RockSide + m_RockSide) % m_RockSide) * m_RockSide
+							+ (a % m_RockSide + m_RockSide) % m_RockSide]) / 255.0f;
+					};
+					const float px = u * float(m_RockSide), py = v * float(m_RockSide);
+					const int a = int(std::floor(px)), b = int(std::floor(py));
+					return glm::mix(glm::mix(texel(a, b), texel(a + 1, b), px - float(a)),
+						glm::mix(texel(a, b + 1), texel(a + 1, b + 1), px - float(a)), py - float(b));
+				};
+				const float fromX = normal.x * normal.x / std::max(normal.x * normal.x + normal.z * normal.z, 1.0e-4f);
+				auto side = [&](float across) { return 0.7f * rock(across / 28.0f, outHeight / 28.0f) + 0.3f * rock(across / 12.0f, outHeight / 12.0f); };
+				outHeight += normal.y * (glm::mix(side(x), side(z), fromX) - 0.5f) * 6.0f * steep;
+			}
+		}
+		return true;
+	}
+
 	glm::vec3 Terrain::UpdateRenderData(const glm::vec3& cameraPosition, const glm::mat4& transform)
 	{
-		const bool hasRelief = std::any_of(m_Relief.begin(), m_Relief.end(), [](const auto& map) { return !map.empty(); });
+		const bool hasRelief = m_HasPlants || std::any_of(m_Relief.begin(), m_Relief.end(), [](const auto& map) { return !map.empty(); });
 		const bool refresh = m_ReliefDirty || m_WeightsDirty || transform != m_ReliefTransform
 			|| glm::distance(cameraPosition, m_ReliefCamera) >= 0.75f;
 		if (refresh)
@@ -316,6 +449,23 @@ namespace Lux {
 				for (const float value : averaged)
 					m_RockHeight.push_back((uint8_t)(255.0f * (value - *low) / std::max(*high - *low, 1.0f)));
 			}
+			int groundWidth = 0, groundHeight = 0, groundChannels = 0;
+			const std::string groundFile = (Project::GetActiveAssetDirectory() / "World" / "ground_h.jpg").string();
+			stbi_uc* groundPixels = stbi_load(groundFile.c_str(), &groundWidth, &groundHeight, &groundChannels, 1);
+			m_GroundSide = groundPixels && groundWidth == groundHeight && groundWidth >= 64 ? 64 : 0;
+			m_GroundHeight.clear();
+			if (m_GroundSide)
+			{
+				std::vector<float> groundAveraged((size_t)m_GroundSide * m_GroundSide, 0.0f);
+				const int groundBlock = groundWidth / m_GroundSide;
+				for (int y = 0; y < m_GroundSide * groundBlock; y++)
+					for (int x = 0; x < m_GroundSide * groundBlock; x++)
+						groundAveraged[(size_t)(y / groundBlock) * m_GroundSide + x / groundBlock] += groundPixels[(size_t)y * groundWidth + x];
+				const auto [low, high] = std::minmax_element(groundAveraged.begin(), groundAveraged.end());
+				for (const float value : groundAveraged)
+					m_GroundHeight.push_back((uint8_t)(255.0f * (value - *low) / std::max(*high - *low, 1.0f)));
+			}
+			stbi_image_free(groundPixels);
 		}
 
 		if (m_Nodes.empty())
@@ -343,7 +493,7 @@ namespace Lux {
 		const float radius = k_EndRelief * std::max(glm::length(rows[0]), glm::length(rows[2]));
 		const bool nearTerrain = hasRelief && invertible && local.y >= GetMinLocalHeight() - k_EndRelief * glm::length(rows[1])
 			&& local.y <= GetMinLocalHeight() + m_MaxHeight + k_EndRelief * glm::length(rows[1]);
-		for (uint32_t z = 0; !m_HasPlants && z < chunks; z++)
+		for (uint32_t z = 0; z < chunks; z++)
 		{
 			for (uint32_t x = 0; x < chunks; x++)
 			{
@@ -374,7 +524,10 @@ namespace Lux {
 						for (uint32_t layer = 0; layer < LayerCount; layer++)
 							if (!m_Relief[layer].empty())
 								mask |= 255u << (8 * layer);
-						refine = (paint & mask) != 0 && std::abs(local.y - std::clamp(local.y, low, high)) <= k_EndRelief * glm::length(rows[1]);
+						if (m_HasPlants)
+							refine = std::abs(local.y - std::clamp(local.y, low, high)) <= k_EndRelief * glm::length(rows[1]);
+						else
+							refine = (paint & mask) != 0 && std::abs(local.y - std::clamp(local.y, low, high)) <= k_EndRelief * glm::length(rows[1]);
 					}
 					if (refresh && (refine || m_Refined[chunk]))
 						m_Nodes[chunk].Dirty = 1;
@@ -714,7 +867,9 @@ namespace Lux {
 				const uint32_t v10 = v00 + 1;
 				const uint32_t v01 = v00 + side;
 				const uint32_t v11 = v01 + 1;
-				if (m_Refined[index] && !m_HasPlants)
+				const int32_t nearX = int32_t(node.X * ChunkQuads + i), nearZ = int32_t(node.Z * ChunkQuads + j);
+				const bool cliffCell = m_HasPlants && detail && cut(nearX, nearZ);
+				if (m_Refined[index] && !cliffCell)
 				{
 					const Vertex a = vertices[v00], b = vertices[v10], c = vertices[v01], d = vertices[v11];
 					// Exclude cells whose world-space bounds miss the fade sphere, including on steep slopes.
@@ -728,7 +883,7 @@ namespace Lux {
 						auto paint = [&](int u, int v) { return glm::unpackUnorm4x8(GetSampleWeights(u, v)); };
 						const auto w00 = paint(x, z), w01 = paint(x, z + 1), w10 = paint(x + 1, z), w11 = paint(x + 1, z + 1);
 						const float worldSpacing = spacing * std::max(glm::length(glm::vec3(m_ReliefTransform[0])), glm::length(glm::vec3(m_ReliefTransform[2])));
-						const uint32_t divisions = uint32_t(std::clamp(std::ceil(worldSpacing * 12.0f), 1.0f, 24.0f));
+						const uint32_t divisions = uint32_t(std::clamp(std::ceil(worldSpacing * (m_HasPlants ? 4.0f : 12.0f)), 1.0f, m_HasPlants ? 12.0f : 24.0f));
 						const uint32_t first = uint32_t(vertices.size());
 						for (uint32_t row = 0; row <= divisions; row++)
 						{
@@ -745,8 +900,7 @@ namespace Lux {
 								vertex.Tangent = glm::normalize(glm::vec3(1, 0, 0) - vertex.Normal * vertex.Normal.x);
 								vertex.Binormal = glm::normalize(glm::vec3(0, 0, 1) - vertex.Normal * vertex.Normal.z);
 								const glm::vec4 weights = glm::mix(glm::mix(w00, w10, u), glm::mix(w01, w11, u), v);
-								const glm::vec2 uv(vertex.Texcoord.x, 1.0f - vertex.Texcoord.y);
-								vertex.Position.y += SampleRelief(uv, world(vertex.Position), weights) / glm::length(glm::vec3(m_ReliefTransform[1]));
+								vertex.Position.y += SampleDrawnOffset(vertex.Position.x, vertex.Position.z, world(vertex.Position), weights) / glm::length(glm::vec3(m_ReliefTransform[1]));
 								vertices.push_back(vertex);
 								if (row && col)
 								{

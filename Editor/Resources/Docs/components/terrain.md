@@ -19,7 +19,7 @@ Pick **Sculpt Terrain** (T) or **Paint Terrain** (Y) on the Scene View's tool sh
 
 A terrain has four ground layers: grass, rock, dirt and snow colours to start with. Each has an **Albedo** and **Normal** texture, a **Tint** that multiplies the albedo, **Roughness**, and **Tile Size** (how many metres one repeat of the texture covers).
 
-**Surface (RHA)** accepts a linear RGB texture. Red multiplies the **Roughness** slider, so set it to 1 to use the authored values. Green adds shallow relief and gives high areas more weight where paint overlaps. Blue controls ambient occlusion, with white fully open. Use a separate tangent-space **Normal** map. For RGB or RGBA PNG surface maps the editor also filters the height channel into a 32 by 32 grid. This moves nearby terrain vertices up or down by at most 2.5 cm. The relief fades between 2 and 8 metres from the camera. Physics and brush picking keep the sculpted height field. Saving a terrain with surface maps requires a version 3 terrain reader.
+**Surface (RHA)** accepts a linear RGB texture. Red multiplies the **Roughness** slider, so set it to 1 to use the authored values. Green is height: where paint overlaps, the higher material covers the lower one instead of fading through it. Blue controls ambient occlusion, with white fully open. Use a separate tangent-space **Normal** map. For RGB or RGBA PNG surface maps the editor also filters the height channel into a 32 by 32 grid. This moves nearby terrain vertices up or down by at most 2.5 cm. The relief fades between 4 and 18 metres from the camera. Layers without a height map still blend by paint. A scanned layer whose albedo alpha holds height uses that height the same way. Texture tiles mix a second, world-locked scale so the ground does not read as one repeating stamp. Physics and brush picking keep the sculpted height field. Saving a terrain with surface maps requires a version 3 terrain reader.
 
 ## Blade grass
 
@@ -72,7 +72,7 @@ A project can give generated worlds its own scanned pictures in `Assets/World`: 
 
 ## Ground Depth
 
-On a generated world, **Ground Depth** gives clods and hollows within 25 m real parallax and shading. It reads a height picture next to each scanned layer (`Assets/World/ground_h.jpg`, `cliff_h.jpg`, `floor_h.jpg`, `snow_h.jpg`); without one the layer stays flat. `tools/samples/fetch_wilds_assets.py` writes them. Turn it off in the Terrain component.
+On a generated world, **Ground Depth** gives clods and hollows within 40 m real parallax and shading. It reads a height picture next to each scanned layer (`Assets/World/ground_h.jpg`, `cliff_h.jpg`, `floor_h.jpg`, `snow_h.jpg`); without one the layer stays flat. Near the camera the drawn mesh also takes centimetre-scale shape from `ground_h.jpg` when that file is present, or from a world-locked noise field when it is not. `tools/samples/fetch_wilds_assets.py` writes the height pictures. Turn Ground Depth off in the Terrain component.
 
 ## Terrain recipes
 
