@@ -3176,13 +3176,13 @@ and the `TryGet*` queries. Near the camera the terrain shader does parallax occl
 `RenderScene`; `GrassTypeData` is the GPU layout itself. Two graph passes: "Grass Generate" (compute, ahead of the shadow maps, one
 indirect draw per tile, a quadtree from 5 m tiles near to 320 m, split while nearer than twice
 its size, each with the same blade count, out to 500 m) and "Grass" (into the loaded G-buffer images, with depth write, so the pass keeps its
-own framebuffer and must be resized with the G-buffer). Grass writes shared depth after the prepass. Only the far culling pyramid
-precedes it. SurfaceDepthPass builds the near pyramid for GTAO and SSR after grass, before PreIntegration.
+own framebuffer and must be resized with the G-buffer). PreDepth draws the same widened blades and plant cutouts as MSAA, then Grass writes shared depth again after the G-buffer. Only the far culling pyramid
+precedes grass colour. SurfaceDepthPass builds the near pyramid for GTAO and SSR after grass, before PreIntegration.
 With MSAA, GrassVisibility and GrassPropVisibility repeat the blade geometry and plant cutouts into
 the multisampled depth attachment without writing G-buffer colours.
-Ray tracing scenes omit grass. Set 1 bindings 408-411 hold the four optional BladeDetail textures,
+Ray tracing adds a camera-centred blade mesh and the grass-type plant instances, and it also traces the small generated-world plant proxies that the scene sync leaves out. Set 1 bindings 408-411 hold the four optional BladeDetail textures,
 passed from GrassType through SceneGrassField with a generated fallback. Grass uses bindings 400-411.
-GrassGenerate rejects distant blades behind a terrain cell. GrassProps uses stable population thinning out to 64 m.
+GrassGenerate rejects distant blades behind a terrain cell. GrassProps uses stable population thinning out to 96 m.
 Two banks of four types carry meshes and cutout cards. GrassPart shares their positions and UVs across passes.
 ShadowMapPass overlays the canopy (out to 40 m), blade geometry fading by 22 m, and swaying plants on the first two
 restored sun cascades every frame with grass, including when ray-traced sun shadows are on, so transmission still sees them. Front-face RT sun lighting reads the RT mask. The visible tile list holds up to 416 tiles so a 500 m field is not dropped. GrassCurve.glslh, GrassView.glslh and GrassSway.glslh share motion and blade width between

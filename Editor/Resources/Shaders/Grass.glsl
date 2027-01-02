@@ -121,16 +121,15 @@ void main()
 	gbuffer.ViewNormal = normal;
 	// Thin toward the tip: the sun shows through.
 	gbuffer.DiffuseTransmission = type.TipColor.a * smoothstep(0.0, 0.6, t);
-	// Far away a blade is a pixel or two: in its own root and tip colours it would flicker as it moves. It goes toward
-	// the colour of the ground beneath it (Scene.cpp's far grass colour), which keeps the field calm.
+	// Far blades keep their root-to-tip colour and a share of their own normal, so the meadow stays a field of
+	// blades rather than a flat sheet. A light mix toward the ground colour only starts once blades are small.
 	vec3 field = 0.58 * mix(type.RootColor.rgb, mix(type.TipColor.rgb, type.ClumpColor.rgb, 0.25), 0.5);
-	float distant = smoothstep(5.0, 70.0, length(v_ViewPosition));
-	gbuffer.BaseColor = mix(gbuffer.BaseColor, field * mix(0.85, 1.35, t), 0.8 * distant);
+	float distant = smoothstep(45.0, 180.0, length(v_ViewPosition));
+	gbuffer.BaseColor = mix(gbuffer.BaseColor, field * mix(0.85, 1.35, t), 0.28 * distant);
 	gbuffer.BaseColor *= v_Meadow;
 	gbuffer.BaseColor = mix(gbuffer.BaseColor, v_Tile.rgb, v_Tile.a);
-	// And it is lit as that ground is, or blades facing away from the sun are black specks on it.
-	gbuffer.ViewNormal = normalize(mix(gbuffer.ViewNormal, v_ViewUp, distant));
-	gbuffer.DiffuseTransmission *= 1.0 - distant;
+	gbuffer.ViewNormal = normalize(mix(gbuffer.ViewNormal, v_ViewUp, 0.35 * distant));
+	gbuffer.DiffuseTransmission *= 1.0 - 0.45 * distant;
 	gbuffer.Metalness = 0.0;
 	// Glossier along the middle of the blade than at its edges.
 	gbuffer.Roughness = mix(clamp(type.RootColor.a + (detail.g - 0.5) * 0.3, 0.16, 1.0), 0.85, v_Far);

@@ -14,12 +14,12 @@ An early version of the method in Sucker Punch's talk "Procedural Grass in Ghost
 
 Grass reaches 500 m. Near the camera the tiles are 5 m wide with blades of 15 vertices; from 20 m, 40 m, 80 m and
 so on they are twice as wide with the same number of blades, of 7 vertices. The blades a wider tile does not have
-shrink away before it begins, the rest widen, and none of them moves. Far blades take the colour and lighting of the
-ground beneath them and are never thinner than about a pixel and a half, so the field stays calm in motion.
+shrink away before it begins, the rest widen, and none of them moves. Far blades keep their root-to-tip colour and
+are never thinner than about a pixel and a half, so the field stays a meadow of blades rather than a flat sheet.
 The renderer keeps every visible tile of that field, so a wide or downward view does not drop the far grass.
 
 Under blade grass, a painted colour texture contributes 70% of the nearby ground colour before root shading.
-From 10 to 60 metres it fades smoothly into the grass colour. Colour-only grass layers use mirrored tiles with
+From 40 to 160 metres the ground eases toward the grass colour while keeping texture detail. Colour-only grass layers use mirrored tiles with
 gently curved boundaries. Layers with a **Surface (RHA)** map mirror the normal directions with the tiles. Normal maps without an RHA map keep their original UVs. See the
 [Hillside meadow settings](../../Editor/Samples/GrassGround/Hillside.md) for three example textures.
 
@@ -68,7 +68,7 @@ file as you go; there is no undo for them. Lengths in metres, angles in radians,
 | `Mesh`, `MeshDensity` | Flowers, plumes or any mesh scattered over the layer, and how many a square metre (up to 8) |
 
 A `Mesh` is a static mesh or an imported model (its path under Assets), modelled upright with its foot at the
-origin. It is placed by compute wherever the layer is painted, out to 64 m, turned and sized at random, sways in
+origin. It is placed by compute wherever the layer is painted, out to 96 m, turned and sized at random, sways in
 the wind and lies down where something pushes. The renderer uses albedo with alpha cut-out,
 the enabled normal map, and roughness multiplied by the green channel of the roughness map.
 Keep the model and textures together under Meshes/Source. From 28 to 55 m the renderer gradually
@@ -150,7 +150,7 @@ One difference from the talk: the compute pass counts blades straight into the d
 
 Enable **Cast Shadows** on the sun. In the first two raster cascades, individual blade shadows fade between 10 and 22 m. Those blade shadows use the same widened silhouette as the visible blades. Canopy shadows fade between 18 and 40 terrain metres. Plants use the same sway for their visible and shadow geometry.
 Beyond 48 m, off-camera plants can be culled. A dithered canopy also shades the ground
-around the camera. Ray tracing omits grass, so front-face sun lighting with ray-traced shadows reads the RT mask. The cascades still draw blade and canopy shadows for transmission, and the screen-space contact trace remains, reaching 48 m.
+around the camera. Ray tracing traces a blade mesh and the scattered plant meshes, so a path-traced or ray-traced view shows the grass. The cascades still draw blade and canopy shadows for transmission, and the screen-space contact trace remains, reaching 48 m.
 Clump centres receive extra ambient occlusion near the roots.
 
 ## Pushing and tracks
@@ -175,8 +175,8 @@ Grass on arbitrary meshes is not supported.
 The renderer checks individual distant blades against a terrain cross-section. It cannot skip
 blades hidden by arbitrary meshes.
 Only the first terrain with Blade Grass on is drawn. Screen-space ambient occlusion and
-reflections use the depth pyramid built after the blades and plants. Ray tracing omits grass
-from the traced scene. Blade and canopy shadows still draw into the sun cascades for transmission.
+reflections use the depth pyramid built after the blades and plants. Ray tracing traces a
+simplified blade mesh and the plant meshes. Blade and canopy shadows still draw into the sun cascades for transmission.
 
 ## Test field
 

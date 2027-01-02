@@ -6092,7 +6092,7 @@ namespace Lux {
 				(sceneFrame > 0 && sceneFrame - 1 == m_RayTracingInstanceSceneFrame && scene->HasSameSyncOrder() &&
 					scene->GetChangedPrimitives().empty() && scene->GetRemovedPrimitives().empty());
 			if (m_FrameRayTracingInstances && !m_FrameRayTracingInstances->m_HasUntrackedMaterial &&
-				inputs == m_RayTracingInstanceInputs && sameProxies && materials.AreAssetRowsCurrent())
+				inputs == m_RayTracingInstanceInputs && sameProxies && materials.AreAssetRowsCurrent() && !HasGrass())
 			{
 				m_RayTracingInstanceSceneFrame = sceneFrame;
 				return m_FrameRayTracingInstances;
@@ -6113,6 +6113,53 @@ namespace Lux {
 		if (!*storage)
 			*storage = Ref<RayTracingScene::InstanceSnapshot>::Create();
 		RayTracingScene::GatherInstances(scene, **storage, inputs.CollectCutouts, inputs.CollectMeshEmitters);
+		if (scene)
+		{
+			// Generated-world grass, ferns and weeds are synced with RayTraced off. Put the small ones back.
+			for (const StaticMeshRenderProxy* proxy : scene->GetStaticMeshProxies())
+			{
+				if (!proxy || !proxy->Visible || proxy->RayTraced || !proxy->MeshSource || !proxy->StaticMesh)
+					continue;
+				if (proxy->WorldBounds.Radius > 8.0f)
+					continue;
+				const AABB& bounds = proxy->MeshSource->GetBoundingBox();
+				if (bounds.Max.y - bounds.Min.y < 0.08f)
+					continue; // footprints and tyre marks lie on the ground
+				for (uint32_t submeshIndex : proxy->StaticMesh->GetSubmeshes())
+				{
+					if (submeshIndex >= proxy->MeshSource->GetSubmeshes().size())
+						continue;
+					const Submesh& submesh = proxy->MeshSource->GetSubmeshes()[submeshIndex];
+					if (submesh.IndexCount == 0 || submesh.VertexCount == 0)
+						continue;
+					RayTracingScene::InstanceInput& input = (*storage)->m_Instances.emplace_back();
+					input.Source = proxy->MeshSource;
+					input.Submesh = submeshIndex;
+					input.ObjectToWorld = proxy->WorldTransform * submesh.Transform;
+					input.Albedo = glm::vec3(0.18f, 0.28f, 0.08f);
+					input.Roughness = 0.7f;
+					if (const AssetHandle materialHandle = proxy->ResolveMaterialHandle(submesh.MaterialIndex))
+					{
+						if (Ref<MaterialAsset> material = AssetManager::GetAsset<MaterialAsset>(materialHandle))
+						{
+							input.Albedo = material->GetAlbedoColor();
+							input.Roughness = material->GetRoughness();
+							input.Metalness = material->GetMetalness();
+						}
+					}
+					input.AlphaTested = inputs.CollectCutouts;
+					if (inputs.CollectCutouts)
+						(*storage)->m_PathTrace.HasCutouts = true;
+				}
+			}
+		}
+		if (HasGrass() && m_Grass)
+		{
+			m_Grass->PrepareRayTracing(m_SubmittedRenderScene->GetGrassFields().front(), m_SceneData.CameraPosition);
+			m_Grass->AppendRayTracingInstances((*storage)->m_Instances, inputs.CollectCutouts);
+			if (inputs.CollectCutouts)
+				(*storage)->m_PathTrace.HasCutouts = true;
+		}
 		m_FrameRayTracingInstances = *storage;
 		m_RayTracingInstanceInputs = inputs;
 		m_RayTracingInstanceSceneFrame = sceneFrame;
@@ -10230,6 +10277,8 @@ namespace Lux {
 		if (!UsesMeshlets())
 			DispatchMergedDraws(m_MergedPasses[MergedPreDepth].First, m_MergedPasses[MergedPreDepth].Count);
 		DrawDepth(m_PreDepthPass, m_PreDepthVariants);
+		if (HasGrass())
+			m_Grass->DrawPreDepth(m_CommandBuffer, m_PreDepthPass->GetTargetFramebuffer());
 		EndProfiledGPU();
 	}
 

@@ -18,7 +18,7 @@ struct GrassProp
 };
 
 #define GRASS_PROPS_PER_TYPE 8192u
-#define GRASS_PROP_REACH 64.0
+#define GRASS_PROP_REACH 96.0
 
 // A painted layer's grass (GrassTypeData in GrassType.h).
 struct GrassType
