@@ -41,9 +41,11 @@ cell axis so thin willow strands remain distinct. Check rendered coverage as wel
 ## Wind and neighbours
 
 A living tree within 18 metres of the view position rounded to a four-metre grid moves with scene wind.
-Generated-world trees, ferns, bushes, weeds and grass tufts use the same range. Only moving plants
-bypass the static shadow cache. Near the boundary a plant can start or stop moving abruptly. The
-266-tree wood needs a GPU timing check when tuning this range.
+Generated-world trees, ferns, bushes, weeds and grass tufts use the same range. Generated-world
+tree crowns also take the tree underside roughness. They have no baked crown light. Only moving plants
+bypass the static shadow cache.
+Near the boundary a plant can start or stop moving abruptly. The 266-tree wood needs a GPU timing
+check when tuning this range.
 
 **Compete for light** lets nearby living trees shorten and suppress primary branches facing them.
 A spatial grid limits the search to 12 metres. Turn this off for specimens that must keep an exact shape.

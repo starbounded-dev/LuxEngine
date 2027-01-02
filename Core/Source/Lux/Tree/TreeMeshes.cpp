@@ -717,6 +717,11 @@ namespace Lux {
 						submesh.BoundingBox.Max = glm::max(submesh.BoundingBox.Max, vertices[lod.BaseVertex + i].Position);
 					}
 				}
+				if (submesh.BoundingBox.Min.x > submesh.BoundingBox.Max.x)
+				{
+					submesh.BoundingBox.Min = glm::vec3(0.0f);
+					submesh.BoundingBox.Max = glm::vec3(0.0f);
+				}
 			}
 
 			auto source = Ref<MeshSource>::Create(vertices, indices, submeshes, lods, attributes);

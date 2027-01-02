@@ -1869,18 +1869,21 @@ namespace Lux {
 			inputs.StaticMeshHandle = m_PlantMeshes[plant.Mesh];
 			inputs.WorldTransform = transform * plant.Transform;
 			inputs.RayTraced = plant.Mesh != Grass && plant.Mesh != GrassCard && plant.Mesh != Fern && plant.Mesh != Weed;
-			const bool living = plant.Mesh == Trunk || (plant.Mesh >= Crown0 && plant.Mesh <= Crown2)
-				|| plant.Mesh == BirchTrunk || plant.Mesh == BirchCrown
-				|| plant.Mesh == Fern || plant.Mesh == Bush || plant.Mesh == Weed
+			const bool tree = plant.Mesh == Trunk || (plant.Mesh >= Crown0 && plant.Mesh <= Crown2)
+				|| plant.Mesh == BirchTrunk || plant.Mesh == BirchCrown;
+			const bool crown = (plant.Mesh >= Crown0 && plant.Mesh <= Crown2) || plant.Mesh == BirchCrown;
+			const bool living = tree || plant.Mesh == Fern || plant.Mesh == Bush || plant.Mesh == Weed
 				|| plant.Mesh == Grass || plant.Mesh == GrassCard;
 			const float tall = glm::length(glm::vec3(inputs.WorldTransform[1]));
 			const float wide = glm::length(glm::vec3(inputs.WorldTransform[0]));
 			const bool stump = plant.Mesh == Trunk && tall < 0.2f * wide;
+			inputs.Tree = crown;
 			inputs.Sways = living && !stump && wind
 				&& glm::distance(eye, glm::vec3(inputs.WorldTransform[3])) < PlantSwayRadius;
 			renderScene.SyncStaticMesh(owner ^ (0xD1B54A32D192ED03ull * (plant.ID + 1)), inputs);
 		}
 		inputs.Sways = false;
+		inputs.Tree = false;
 		inputs.RayTraced = false; // footprints and tyre marks lie on the ground
 		for (const PlantInstance& mark : m_Tracks)
 		{

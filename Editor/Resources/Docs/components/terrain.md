@@ -66,7 +66,7 @@ Rivers wander through valleys with flood plains and gravel banks. Lakes have sha
 
 Past the edge of a generated world, hills and far mountains are drawn so the land does not stop; they are scenery, with nothing to walk on. Roads stay well inside the edge.
 
-Far ground and far forest are drawn with coarser meshes, and ones left well behind are freed. Each far tree is three upright cards and a crown cap. Near the camera, living generated trees, ferns, bushes, weeds and grass tufts sway with **Wind**. Ferns, bushes and weeds keep a sparser ring past the near plants. Rock on steep ground is textured from the sides so it does not stretch, and broad colour patches and cliff bands break up the ground.
+Far ground and far forest are drawn with coarser meshes, and ones left well behind are freed. Each far tree is three upright cards and a crown cap. Near the camera, living generated trees, ferns, bushes, weeds and grass tufts sway with **Wind**. Generated-world tree crowns use the tree underside roughness. Ferns, bushes and weeds keep a sparser ring past the near plants. Rock on steep ground is textured from the sides so it does not stretch, and broad colour patches and cliff bands break up the ground.
 
 A project can give generated worlds its own scanned pictures in `Assets/World`: ground, rock, forest floor, snow, road, bark, branches, leaves, grass and fern. Without them the plants and ground are painted by the engine. A runtime export carries the folder. For the **Wilds** sample, `python tools/samples/fetch_wilds_assets.py` downloads and prepares them (CC0, needs Pillow and numpy).
 
