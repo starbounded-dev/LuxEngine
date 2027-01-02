@@ -11740,8 +11740,8 @@ namespace Lux {
 
 	bool SceneRenderer::GrassCastsShadows() const
 	{
-		// Grass is omitted from the ray-traced scene, so the cascades still carry blade and canopy shadows.
-		// Transmission also reads those cascades when RT sun shadows are on.
+		// Grass is omitted from the ray-traced scene. Cascades still carry blade and canopy shadows
+		// for transmission; front-face RT sun lighting reads the RT mask, and contact shadows remain.
 		const auto& dirLight = m_SceneData.SceneLightEnvironment.DirectionalLights[0];
 		return m_Grass && HasGrass() && dirLight.Intensity > 0.0f && dirLight.CastShadows;
 	}

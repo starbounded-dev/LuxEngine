@@ -150,7 +150,7 @@ One difference from the talk: the compute pass counts blades straight into the d
 
 Enable **Cast Shadows** on the sun. In the first two raster cascades, individual blade shadows fade between 10 and 22 m. Those blade shadows use the same widened silhouette as the visible blades. Canopy shadows fade between 18 and 40 terrain metres. Plants use the same sway for their visible and shadow geometry.
 Beyond 48 m, off-camera plants can be culled. A dithered canopy also shades the ground
-around the camera. Raster blade and canopy shadows stay on with ray-traced sun shadows, because ray tracing omits grass. The short screen-space contact trace also remains available then, and reaches 48 m.
+around the camera. Ray tracing omits grass, so front-face sun lighting with ray-traced shadows reads the RT mask. The cascades still draw blade and canopy shadows for transmission, and the screen-space contact trace remains, reaching 48 m.
 Clump centres receive extra ambient occlusion near the roots.
 
 ## Pushing and tracks
@@ -176,7 +176,7 @@ The renderer checks individual distant blades against a terrain cross-section. I
 blades hidden by arbitrary meshes.
 Only the first terrain with Blade Grass on is drawn. Screen-space ambient occlusion and
 reflections use the depth pyramid built after the blades and plants. Ray tracing omits grass
-from the traced scene. Raster blade and canopy shadows still draw into the sun cascades.
+from the traced scene. Blade and canopy shadows still draw into the sun cascades for transmission.
 
 ## Test field
 

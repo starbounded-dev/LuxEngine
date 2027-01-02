@@ -3185,7 +3185,7 @@ passed from GrassType through SceneGrassField with a generated fallback. Grass u
 GrassGenerate rejects distant blades behind a terrain cell. GrassProps uses stable population thinning out to 64 m.
 Two banks of four types carry meshes and cutout cards. GrassPart shares their positions and UVs across passes.
 ShadowMapPass overlays the canopy (out to 40 m), blade geometry fading by 22 m, and swaying plants on the first two
-restored sun cascades every frame with grass, including when ray-traced sun shadows are on. The visible tile list holds up to 416 tiles so a 500 m field is not dropped. GrassCurve.glslh, GrassView.glslh and GrassSway.glslh share motion and blade width between
+restored sun cascades every frame with grass, including when ray-traced sun shadows are on, so transmission still sees them. Front-face RT sun lighting reads the RT mask. The visible tile list holds up to 416 tiles so a 500 m field is not dropped. GrassCurve.glslh, GrassView.glslh and GrassSway.glslh share motion and blade width between
 colour, visibility and shadow draws. The grass draws never enter the static cache.
 DeferredLighting.glsl adds a screen-space trace on grass and terrain, flagged by bit 16 of `RendererData.RTShadows`.
 Pushing: `Scene::StampGrass` (in the render sync) stamps characters, non-static rigid bodies and
