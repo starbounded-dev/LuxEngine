@@ -59,17 +59,25 @@ float TerrainHeight(vec2 grid)
 	return h00 + (h10 - h00) * f.x + (h11 - h10) * f.y;
 }
 
-// World-space ground normal from the same triangles TerrainHeight reads.
+// World-space normal of the same triangle TerrainHeight reads.
 vec3 TerrainWorldNormal(vec2 grid)
 {
-	const float span = 0.5;
-	float last = u_Grass.Terrain.z - 1.0;
-	vec2 gL = clamp(grid + vec2(-span, 0.0), vec2(0.0), vec2(last));
-	vec2 gR = clamp(grid + vec2(span, 0.0), vec2(0.0), vec2(last));
-	vec2 gD = clamp(grid + vec2(0.0, -span), vec2(0.0), vec2(last));
-	vec2 gU = clamp(grid + vec2(0.0, span), vec2(0.0), vec2(last));
-	float dist = span * u_Grass.Terrain.y;
-	vec3 localNormal = normalize(vec3(TerrainHeight(gL) - TerrainHeight(gR), 2.0 * dist, TerrainHeight(gD) - TerrainHeight(gU)));
+	ivec2 cell = min(ivec2(grid), ivec2(int(u_Grass.Terrain.z) - 2));
+	vec2 f = grid - vec2(cell);
+	float spacing = u_Grass.Terrain.y;
+	float h00 = texelFetch(sampler2D(u_GrassHeights, r_PointSampler), cell, 0).r;
+	float h11 = texelFetch(sampler2D(u_GrassHeights, r_PointSampler), cell + 1, 0).r;
+	vec3 localNormal;
+	if (f.y >= f.x)
+	{
+		float h01 = texelFetch(sampler2D(u_GrassHeights, r_PointSampler), cell + ivec2(0, 1), 0).r;
+		localNormal = vec3(spacing * (h01 - h11), spacing * spacing, spacing * (h00 - h01));
+	}
+	else
+	{
+		float h10 = texelFetch(sampler2D(u_GrassHeights, r_PointSampler), cell + ivec2(1, 0), 0).r;
+		localNormal = vec3(spacing * (h00 - h10), spacing * spacing, spacing * (h10 - h11));
+	}
 	mat3 model = mat3(u_Grass.Model);
 	vec3 c0 = cross(model[1], model[2]);
 	vec3 c1 = cross(model[2], model[0]);

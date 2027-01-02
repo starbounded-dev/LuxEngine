@@ -30,19 +30,65 @@ vec4 LuxSway(uint objectIndex, vec3 origin, vec4 position)
 	return position;
 }
 
+float LuxSwaySmoothstep(float edge0, float edge1, float x, out float derivative)
+{
+	float t = clamp((x - edge0) / (edge1 - edge0), 0.0, 1.0);
+	derivative = (x > edge0 && x < edge1) ? (6.0 * t * (1.0 - t) / (edge1 - edge0)) : 0.0;
+	return t * t * (3.0 - 2.0 * t);
+}
+
 // The rest tangent frame carried through the same bend. Columns stay tangent, binormal, normal.
+// The Jacobian is the derivative of LuxSway; keep the two in step.
 mat3 LuxSwayFrame(uint objectIndex, vec3 origin, vec3 restPosition, mat3 restFrame)
 {
 	uint instanceIndex = GetGPUSceneInstanceIndex(objectIndex);
 	if ((r_GPUSceneInstances.Instances[instanceIndex].Metadata.w & 4u) == 0u)
 		return restFrame;
 
-	const float delta = 0.02; // metres; small against the flutter wavelength
-	vec3 swayed = LuxSway(objectIndex, origin, vec4(restPosition, 1.0)).xyz;
-	mat3 jacobian = mat3(
-		(LuxSway(objectIndex, origin, vec4(restPosition + vec3(delta, 0.0, 0.0), 1.0)).xyz - swayed) / delta,
-		(LuxSway(objectIndex, origin, vec4(restPosition + vec3(0.0, delta, 0.0), 1.0)).xyz - swayed) / delta,
-		(LuxSway(objectIndex, origin, vec4(restPosition + vec3(0.0, 0.0, delta), 1.0)).xyz - swayed) / delta);
+	float speed = LuxWindSpeed(origin.xz);
+	float height = max(restPosition.y - origin.y, 0.0);
+	float size = max(r_GPUSceneInstances.Instances[instanceIndex].BoundsSphere.w * 2.0, 1.0);
+	float time = u_RendererData.Wind.w;
+	vec2 fromOrigin = restPosition.xz - origin.xz;
+	float radius = length(fromOrigin);
+	float reachDerivative;
+	float heightDerivative;
+	float reach = LuxSwaySmoothstep(0.02 * size, 0.24 * size, radius, reachDerivative);
+	float rise = LuxSwaySmoothstep(0.0, 2.0, height, heightDerivative);
+	float limbPhase = time * 2.8 + dot(restPosition.xz, vec2(0.65, 0.42));
+	float limbWave = sin(limbPhase);
+	float limbCos = cos(limbPhase);
+	float limbGain = speed * 0.012;
+	float bendWave = 0.6 + 0.4 * sin(time * 1.4 + dot(origin.xz, vec2(0.7, 1.3)));
+	float bendGain = speed * 0.006 / size;
+
+	vec3 dRadius = radius > 1e-6 ? vec3(fromOrigin.x / radius, 0.0, fromOrigin.y / radius) : vec3(0.0);
+	vec3 dHeight = height > 0.0 ? vec3(0.0, 1.0, 0.0) : vec3(0.0);
+	vec3 dReach = reachDerivative * dRadius;
+	vec3 dRise = heightDerivative * dHeight;
+	vec3 dLimb = limbGain * (dReach * rise * limbWave + reach * dRise * limbWave
+		+ reach * rise * limbCos * vec3(0.65, 0.0, 0.42));
+	vec3 dBend = bendGain * 2.0 * height * bendWave * dHeight;
+
+	vec3 dFlutter = vec3(0.0);
+	if (r_GPUSceneInstances.Instances[instanceIndex].Metadata.y == 1u)
+	{
+		float flutterHeight = min(height * 0.25, 1.0);
+		float flutterGain = speed * 0.006;
+		float flutterPhase = time * 7.0 + dot(restPosition, vec3(3.1, 2.3, 4.7));
+		float flutterWave = sin(flutterPhase);
+		float flutterCos = cos(flutterPhase);
+		vec3 dFlutterHeight = (height > 0.0 && height * 0.25 < 1.0) ? vec3(0.0, 0.25, 0.0) : vec3(0.0);
+		dFlutter = flutterGain * (dFlutterHeight * flutterWave + flutterHeight * flutterCos * vec3(3.1, 2.3, 4.7));
+	}
+
+	vec3 dSway = dBend + dLimb + dFlutter;
+	vec2 wind = u_RendererData.Wind.xy;
+	mat3 jacobian = mat3(1.0);
+	jacobian[0] += vec3(wind.x * dSway.x, 0.5 * dFlutter.x, wind.y * dSway.x);
+	jacobian[1] += vec3(wind.x * dSway.y, 0.5 * dFlutter.y, wind.y * dSway.y);
+	jacobian[2] += vec3(wind.x * dSway.z, 0.5 * dFlutter.z, wind.y * dSway.z);
+
 	vec3 tangent = jacobian * restFrame[0];
 	vec3 binormal = jacobian * restFrame[1];
 	vec3 normal = cross(tangent, binormal);
