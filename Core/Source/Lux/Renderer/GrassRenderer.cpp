@@ -10,6 +10,8 @@
 #include "Lux/Renderer/MaterialAsset.h"
 #include "Lux/Renderer/Renderer.h"
 
+#include <glm/gtc/matrix_transform.hpp>
+
 namespace Lux {
 
 	namespace {
@@ -177,7 +179,7 @@ namespace Lux {
 	namespace {
 		constexpr uint32_t c_PropsPerType = 8192; // GRASS_PROPS_PER_TYPE
 		constexpr uint32_t c_PropParts = 4;       // submeshes a mesh may have
-		constexpr float c_PropReach = 64.0f;      // GRASS_PROP_REACH
+		constexpr float c_PropReach = 96.0f;      // GRASS_PROP_REACH
 	}
 
 	void GrassRenderer::GenerateProps(const Ref<RenderCommandBuffer>& commandBuffer, const SceneGrassField& field, const glm::vec2& camera, float scale)
@@ -458,7 +460,7 @@ namespace Lux {
 		std::array<DrawIndexedIndirectCommand, MaxTiles> arguments{};
 		for (uint32_t slot = 0; slot < m_TileCount; slot++)
 		{
-			if (tiles[slot].first * scale < 13.0f + margin * scale)
+			if (tiles[slot].first * scale < BladeShadowDistance + margin * scale)
 				++m_ShadowTileCount;
 			const bool close = tiles[slot].second.w == 1;
 			arguments[slot].IndexCount = close ? c_BladeIndices : c_FarBladeIndices;
@@ -541,6 +543,7 @@ namespace Lux {
 			passSpec.Pipeline = Pipeline::Create(spec);
 			Ref<RenderPass> pass = RenderPass::Create(passSpec);
 			pass->SetInput("ShadowData", shadowData);
+			pass->SetInput("Camera", m_Camera);
 			pass->SetInput("RendererData", m_RendererData);
 			pass->SetInput("GrassParams", m_Params);
 			pass->SetInput("GrassBlades", m_Blades);
@@ -679,23 +682,24 @@ namespace Lux {
 		Renderer::EndRenderPass(commandBuffer);
 	}
 
-	void GrassRenderer::DrawVisibility(const Ref<RenderCommandBuffer>& commandBuffer, const Ref<Framebuffer>& visibility)
+	void GrassRenderer::DrawDepth(const Ref<RenderCommandBuffer>& commandBuffer, const Ref<Framebuffer>& visibility,
+		Ref<RenderPass>& blades, Ref<RenderPass>& props, std::tuple<const void*, uint32_t, uint32_t, uint32_t>& key, const char* debugName)
 	{
 		if (m_TileCount == 0)
 			return;
 
 		const FramebufferSpecification& source = visibility->GetSpecification();
 		const Ref<Image2D> depth = visibility->GetDepthImage();
-		const std::tuple key{ (const void*)depth.Raw(), source.Width, source.Height, source.Samples };
-		if (key != m_VisibilityKey)
+		const std::tuple next{ (const void*)depth.Raw(), source.Width, source.Height, source.Samples };
+		if (next != key)
 		{
-			m_VisibilityKey = key;
+			key = next;
 			FramebufferSpecification target = source;
 			target.ExistingImages[0] = depth;
 			target.ClearDepthOnLoad = false;
 			for (auto& attachment : target.Attachments.Attachments)
 				attachment.LoadOp = AttachmentLoadOp::Load;
-			target.DebugName = "GrassVisibility";
+			target.DebugName = debugName;
 			const Ref<Framebuffer> framebuffer = Framebuffer::Create(target);
 
 			const auto create = [&](const Ref<RenderPass>& like, const char* name)
@@ -713,24 +717,257 @@ namespace Lux {
 					pass->SetInput("GrassParams", m_Params);
 					return pass;
 				};
-			m_VisibilityPass = create(m_DrawPass, "GrassVisibility");
-			m_VisibilityPass->SetInput("GrassBlades", m_Blades);
-			m_PropVisibilityPass = create(m_PropPass, "GrassPropVisibility");
-			m_PropVisibilityPass->SetInput("GrassPropInstances", m_Props);
-			m_PropVisibilityPass->SetInput("r_LinearSampler", Renderer::GetClampSampler());
-			for (Ref<RenderPass> pass : { m_VisibilityPass, m_PropVisibilityPass })
+			blades = create(m_DrawPass, "GrassVisibility");
+			blades->SetInput("GrassBlades", m_Blades);
+			props = create(m_PropPass, "GrassPropVisibility");
+			props->SetInput("GrassPropInstances", m_Props);
+			props->SetInput("r_LinearSampler", Renderer::GetClampSampler());
+			for (Ref<RenderPass> pass : { blades, props })
 			{
 				LUX_CORE_VERIFY(pass->Validate());
 				pass->Bake();
 			}
 		}
 
-		DrawBlades(commandBuffer, m_VisibilityPass);
+		DrawBlades(commandBuffer, blades);
 		if (m_PropDraws.empty())
 			return;
-		Renderer::BeginRenderPass(commandBuffer, m_PropVisibilityPass);
-		SubmitProps(commandBuffer, m_PropVisibilityPass, -1);
+		Renderer::BeginRenderPass(commandBuffer, props);
+		SubmitProps(commandBuffer, props, -1);
 		Renderer::EndRenderPass(commandBuffer);
+	}
+
+	void GrassRenderer::DrawVisibility(const Ref<RenderCommandBuffer>& commandBuffer, const Ref<Framebuffer>& visibility)
+	{
+		DrawDepth(commandBuffer, visibility, m_VisibilityPass, m_PropVisibilityPass, m_VisibilityKey, "GrassVisibility");
+	}
+
+	void GrassRenderer::DrawPreDepth(const Ref<RenderCommandBuffer>& commandBuffer, const Ref<Framebuffer>& preDepth)
+	{
+		DrawDepth(commandBuffer, preDepth, m_PreDepthPass, m_PropPreDepthPass, m_PreDepthKey, "GrassPreDepth");
+	}
+
+	void GrassRenderer::PrepareRayTracing(const SceneGrassField& field, const glm::vec3& cameraPosition)
+	{
+		const Ref<Terrain>& terrain = field.Terrain;
+		if (!terrain || m_TileCount == 0)
+		{
+			m_RayTracingBlades = nullptr;
+			m_RayTracingPlants.clear();
+			m_RayTracingKey = 0;
+			return;
+		}
+
+		const glm::vec3 local = glm::vec3(glm::inverse(field.Transform) * glm::vec4(cameraPosition, 1.0f));
+		WordHasher64 hasher;
+		hasher.AddValue(glm::ivec2(glm::floor(glm::vec2(local.x, local.z) / 2.0f)));
+		hasher.AddValue(terrain->GetHeightRevision());
+		hasher.AddValue(terrain->GetWeightRevision());
+		hasher.AddValue(m_TileCount);
+		for (uint32_t type = 0; type < 4; type++)
+		{
+			hasher.AddValue(field.Types[type].Surface.w);
+			hasher.AddValue(field.Meshes[type] ? field.Meshes[type]->Handle : AssetHandle(0));
+		}
+		const uint64_t key = hasher.Get();
+		if (key == m_RayTracingKey && m_RayTracingBlades)
+			return;
+		m_RayTracingKey = key;
+		m_RayTracingPlants.clear();
+
+		glm::vec3 albedo{ 0.0f };
+		float albedoWeight = 0.0f;
+		for (const GrassTypeData& type : field.Types)
+		{
+			if (type.Surface.w <= 0.0f)
+				continue;
+			albedo += glm::vec3(type.TipColor);
+			albedoWeight += 1.0f;
+		}
+		if (albedoWeight > 0.0f)
+			m_RayTracingAlbedo = albedo / albedoWeight;
+
+		constexpr float c_BladeReach = 48.0f;
+		constexpr float c_BladeSpacing = 0.28f;
+		constexpr uint32_t c_MaxBlades = 12000;
+		struct BladeSite
+		{
+			float Dist2 = 0.0f;
+			glm::vec2 At{ 0.0f };
+			uint32_t Hash = 0;
+			uint32_t Kind = 0;
+			float Ground = 0.0f;
+		};
+		std::vector<BladeSite> bladeSites;
+		const float half = 0.5f * terrain->GetSize();
+		const int32_t last = (int32_t)terrain->GetResolution() - 1;
+		const glm::vec2 localXZ(local.x, local.z);
+		const glm::ivec2 first = glm::ivec2(glm::floor((localXZ - c_BladeReach) / c_BladeSpacing));
+		const glm::ivec2 end = glm::ivec2(glm::ceil((localXZ + c_BladeReach) / c_BladeSpacing));
+		for (int32_t z = first.y; z <= end.y; z++)
+		{
+			for (int32_t x = first.x; x <= end.x; x++)
+			{
+				const uint32_t hash = (uint32_t)x * 747796405u + (uint32_t)z * 2891336453u;
+				const float jx = ((hash >> 8) & 255) / 255.0f;
+				const float jz = ((hash >> 16) & 255) / 255.0f;
+				const glm::vec2 at = (glm::vec2(x, z) + glm::vec2(jx, jz)) * c_BladeSpacing;
+				const glm::vec2 delta = at - localXZ;
+				const float dist2 = glm::dot(delta, delta);
+				if (dist2 > c_BladeReach * c_BladeReach)
+					continue;
+				if (at.x < -half || at.y < -half || at.x > half || at.y > half)
+					continue;
+				const int32_t sx = glm::clamp((int32_t)std::lround((at.x + half) / terrain->GetSpacing()), 0, last);
+				const int32_t sz = glm::clamp((int32_t)std::lround((at.y + half) / terrain->GetSpacing()), 0, last);
+				const uint32_t weights = terrain->GetSampleWeights(sx, sz);
+				uint32_t kind = 0;
+				uint32_t best = 0;
+				for (uint32_t type = 0; type < 4; type++)
+				{
+					const uint32_t weight = (weights >> (8 * type)) & 255u;
+					if (field.Types[type].Surface.w > 0.0f && weight > best)
+					{
+						best = weight;
+						kind = type;
+					}
+				}
+				if (best < 40)
+					continue;
+				float ground = 0.0f;
+				if (!terrain->GetHeight(at.x, at.y, ground))
+					continue;
+				bladeSites.push_back({ dist2, at, hash, kind, ground });
+			}
+		}
+		if (bladeSites.size() > c_MaxBlades)
+		{
+			std::nth_element(bladeSites.begin(), bladeSites.begin() + c_MaxBlades, bladeSites.end(),
+				[](const BladeSite& a, const BladeSite& b) { return a.Dist2 < b.Dist2; });
+			bladeSites.resize(c_MaxBlades);
+		}
+
+		std::vector<Vertex> vertices;
+		std::vector<Index> indices;
+		vertices.reserve(bladeSites.size() * 4);
+		indices.reserve(bladeSites.size() * 2);
+		for (const BladeSite& site : bladeSites)
+		{
+			const GrassTypeData& type = field.Types[site.Kind];
+			const float height = type.Size.x * (0.85f + 0.3f * ((site.Hash >> 24) & 255) / 255.0f);
+			const float width = std::max(type.Size.z, 0.02f);
+			const float yaw = ((site.Hash >> 4) & 255) / 255.0f * 6.2831853f;
+			const glm::vec3 across = glm::vec3(std::cos(yaw), 0.0f, std::sin(yaw)) * width;
+			const glm::vec3 root = glm::vec3(field.Transform * glm::vec4(site.At.x, site.Ground, site.At.y, 1.0f));
+			const glm::vec3 tip = root + glm::vec3(field.Transform * glm::vec4(0.0f, height, 0.0f, 0.0f));
+			const uint32_t base = (uint32_t)vertices.size();
+			for (const glm::vec3& point : { root - across, root + across, tip + across, tip - across })
+			{
+				Vertex& vertex = vertices.emplace_back();
+				vertex.Position = point;
+				vertex.Normal = glm::vec3(0.0f, 1.0f, 0.0f);
+				vertex.Tangent = glm::vec3(1.0f, 0.0f, 0.0f);
+				vertex.Binormal = glm::vec3(0.0f, 0.0f, 1.0f);
+				vertex.Texcoord = glm::vec2(0.0f);
+			}
+			indices.push_back({ base, base + 1, base + 2 });
+			indices.push_back({ base, base + 2, base + 3 });
+		}
+		m_RayTracingBlades = vertices.empty() ? nullptr : Ref<MeshSource>::Create(vertices, indices, glm::mat4(1.0f), false);
+
+		const float scale = std::max(glm::length(glm::vec3(field.Transform[0])), 1e-4f);
+		constexpr uint32_t c_MaxPlants = 2048;
+		for (uint32_t type = 0; type < 4; type++)
+		{
+			const Ref<StaticMesh>& mesh = field.Meshes[type];
+			const float density = field.Types[type].Shape.w;
+			if (!mesh || density <= 0.0f || field.Types[type].Surface.w <= 0.0f)
+				continue;
+			Ref<MeshSource> source = AssetManager::GetAsset<MeshSource>(mesh->GetMeshSource());
+			if (!source)
+				continue;
+			const float spacing = 1.0f / std::sqrt(density);
+			const float reach = c_PropReach / scale;
+			const glm::ivec2 cell0 = glm::ivec2(glm::floor((localXZ - reach) / spacing));
+			const glm::ivec2 cell1 = glm::ivec2(glm::ceil((localXZ + reach) / spacing));
+			struct PlantSite
+			{
+				float Dist2 = 0.0f;
+				glm::mat4 Object{ 1.0f };
+			};
+			std::vector<PlantSite> plantSites;
+			for (int32_t z = cell0.y; z <= cell1.y; z++)
+			{
+				for (int32_t x = cell0.x; x <= cell1.x; x++)
+				{
+					const uint32_t hash = (uint32_t)x * 1664525u + (uint32_t)z * 1013904223u + type * 747796405u;
+					const glm::vec2 at = (glm::vec2(x, z) + glm::vec2(((hash >> 8) & 255) / 255.0f, ((hash >> 16) & 255) / 255.0f)) * spacing;
+					if (at.x < -half || at.y < -half || at.x > half || at.y > half)
+						continue;
+					const int32_t sx = glm::clamp((int32_t)std::lround((at.x + half) / terrain->GetSpacing()), 0, last);
+					const int32_t sz = glm::clamp((int32_t)std::lround((at.y + half) / terrain->GetSpacing()), 0, last);
+					const uint32_t weight = (terrain->GetSampleWeights(sx, sz) >> (8 * type)) & 255u;
+					if (weight < 40)
+						continue;
+					float ground = 0.0f;
+					if (!terrain->GetHeight(at.x, at.y, ground))
+						continue;
+					const glm::vec3 world = glm::vec3(field.Transform * glm::vec4(at.x, ground, at.y, 1.0f));
+					const glm::vec3 delta = world - cameraPosition;
+					const float dist2 = glm::dot(delta, delta);
+					if (dist2 > reach * reach)
+						continue;
+					const float yaw = ((hash >> 3) & 255) / 255.0f * 6.2831853f;
+					const float plantScale = 0.75f + 0.5f * ((hash >> 20) & 255) / 255.0f;
+					const glm::mat4 object = glm::translate(glm::mat4(1.0f), world) * glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0.0f, 1.0f, 0.0f))
+						* glm::scale(glm::mat4(1.0f), glm::vec3(plantScale));
+					plantSites.push_back({ dist2, object });
+				}
+			}
+			if (plantSites.size() > c_MaxPlants)
+			{
+				std::nth_element(plantSites.begin(), plantSites.begin() + c_MaxPlants, plantSites.end(),
+					[](const PlantSite& a, const PlantSite& b) { return a.Dist2 < b.Dist2; });
+				plantSites.resize(c_MaxPlants);
+			}
+			for (const PlantSite& site : plantSites)
+			{
+				for (uint32_t submeshIndex : mesh->GetSubmeshes())
+				{
+					if (submeshIndex >= source->GetSubmeshes().size())
+						continue;
+					const Submesh& submesh = source->GetSubmeshes()[submeshIndex];
+					if (submesh.IndexCount == 0 || submesh.VertexCount == 0)
+						continue;
+					RayTracingScene::InstanceInput& input = m_RayTracingPlants.emplace_back();
+					input.Source = source;
+					input.Submesh = submeshIndex;
+					input.ObjectToWorld = site.Object * submesh.Transform;
+					input.Albedo = glm::vec3(0.35f, 0.45f, 0.16f);
+					input.Roughness = 0.65f;
+					input.AlphaTested = true;
+				}
+			}
+		}
+	}
+
+	void GrassRenderer::AppendRayTracingInstances(std::vector<RayTracingScene::InstanceInput>& instances, bool collectCutouts) const
+	{
+		if (m_RayTracingBlades)
+		{
+			RayTracingScene::InstanceInput& input = instances.emplace_back();
+			input.Source = m_RayTracingBlades;
+			input.Submesh = 0;
+			input.ObjectToWorld = glm::mat4(1.0f);
+			input.Albedo = m_RayTracingAlbedo;
+			input.Roughness = 0.7f;
+			input.AlphaTested = false;
+		}
+		for (RayTracingScene::InstanceInput input : m_RayTracingPlants)
+		{
+			input.AlphaTested = collectCutouts;
+			instances.push_back(std::move(input));
+		}
 	}
 
 }

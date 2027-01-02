@@ -133,9 +133,9 @@ vec3 CalculateDirectionalShadow(vec3 worldPosition, vec3 viewPosition, vec3 rece
 float GrassContactShadow(vec3 viewPosition)
 {
 	const int steps = 12;
-	const float reach = 0.5;     // metres
+	const float reach = 0.7;     // metres
 	const float thickness = 0.2; // how deep behind a surface still counts as inside it
-	float fade = 1.0 - smoothstep(18.0, 25.0, length(viewPosition));
+	float fade = 1.0 - smoothstep(30.0, 48.0, length(viewPosition));
 	if (fade <= 0.0)
 		return 1.0;
 

@@ -323,7 +323,7 @@ void main()
 		}
 		// Ground with blade grass takes the grass's colour at every distance, so nothing brown shows between blades or
 		// from above; near the camera it is darker, as the foot of a field is.
-		float farGrass = smoothstep(10.0, 60.0, length(Input.ViewPosition));
+		float farGrass = smoothstep(40.0, 160.0, length(Input.ViewPosition));
 		float grassShade = mix(0.6, 1.0, farGrass);
 		uvec3 grassPacked = floatBitsToUint(gpuMaterial.GraphParameters[7].yzw);
 		vec3 grassA = unpackUnorm4x8(grassPacked.x).rgb;
@@ -439,7 +439,7 @@ void main()
 				normalSample = mix(normalSample, vec3(0.5, 0.5, 1.0), steep);
 			}
 			vec3 rha = hasSurface ? SampleMaterialSceneTexture(surfaceIndices[layer], uv, materialMipBias).rgb : vec3(1.0, 0.5, 1.0);
-			float detail = hasGrass ? 1.0 - farGrass : 1.0;
+			float detail = hasGrass ? 1.0 - 0.4 * farGrass : 1.0;
 			// Raise crests in painted overlaps without growing a layer beyond its painted footprint.
 			float relief = (rha.g - 0.5) * detail;
 			float weight = weights[layer] * (1.0 + relief);
@@ -454,9 +454,9 @@ void main()
 			vec3 grass = grassColors[layer] * (1.0 + mottle) * mix(vec3(1.0), vec3(1.15, 1.05, 0.8), max(mottle, 0.0));
 			vec3 ground = albedo * tint.rgb;
 			if (texturedGrass)
-				ground = mix(ground, grass, mix(0.30, 1.0, farGrass)) * grassShade;
+				ground = mix(ground, grass, mix(0.30, 0.62, farGrass)) * grassShade;
 			else if (hasGrass)
-				ground = mix(ground, grass * grassShade, mix(0.85, 1.0, farGrass));
+				ground = mix(ground, grass * grassShade, mix(0.85, 0.92, farGrass));
 			terrainColor += ground * weight;
 			terrainNormal += normalSample * weight;
 			float layerRoughness = tint.a > 1.5 ? tint.a - 2.0 : tint.a;

@@ -7,6 +7,7 @@
 #include "Lux/Core/Math/Frustum.h"
 #include "Lux/Renderer/ComputePass.h"
 #include "Lux/Renderer/Material.h"
+#include "Lux/Renderer/RayTracing/RayTracingScene.h"
 #include "Lux/Renderer/RenderCommandBuffer.h"
 #include "Lux/Renderer/RenderPass.h"
 #include "Lux/Renderer/SceneGrass.h"
@@ -30,8 +31,9 @@ namespace Lux {
 		static constexpr uint32_t BladesPerSide = 80;  // 6.25 cm apart
 		static constexpr uint32_t BladesPerTile = BladesPerSide * BladesPerSide;
 		static constexpr uint32_t ShadowCascades = 2; // beyond them blades are too small to matter
-		static constexpr uint32_t ShadowTiles = 10;   // 5 m tiles a side, around the camera
-		static constexpr uint32_t MaxTiles = 192;
+		static constexpr uint32_t ShadowTiles = 18;   // 5 m tiles a side; 90 m canopy, fade ends inside the snapped edge
+		static constexpr float BladeShadowDistance = 22.0f; // GrassShadow.glsl fades blades out by this camera distance
+		static constexpr uint32_t MaxTiles = 416;     // a 500 m disk reached 383 tiles before frustum culling
 		static constexpr int32_t Levels = 7;          // tiles of 5, 10, 20 ... 320 m
 		static constexpr float LevelRange = 20.0f;    // the first level's blades reach this far; each next one twice as far
 		static constexpr float Distance = 500.0f;
@@ -51,6 +53,11 @@ namespace Lux {
 		// The same blades and meshes, depth only, into `visibility`: MSAA's multisampled depth. Without them there,
 		// its resolve takes every grass pixel for an edge against the ground behind and thins the grass.
 		void DrawVisibility(const Ref<RenderCommandBuffer>& commandBuffer, const Ref<Framebuffer>& visibility);
+		// Same widened coverage into the single-sample PreDepth image, so MSAA and PreDepth agree on grass.
+		void DrawPreDepth(const Ref<RenderCommandBuffer>& commandBuffer, const Ref<Framebuffer>& preDepth);
+		// Main thread, when a ray-traced pass needs the scene: a blade mesh and the plant instances around the camera.
+		void PrepareRayTracing(const SceneGrassField& field, const glm::vec3& cameraPosition);
+		void AppendRayTracingInstances(std::vector<RayTracingScene::InstanceInput>& instances, bool collectCutouts) const;
 		// After the G-buffer whose images the draw borrows.
 		void Resize(uint32_t width, uint32_t height) { m_DrawPass->GetTargetFramebuffer()->Resize(width, height); }
 
@@ -97,9 +104,17 @@ namespace Lux {
 
 		Ref<ComputePass> m_GeneratePass;
 		Ref<RenderPass> m_DrawPass;
-		// Built on first use and again when MSAA's depth image changes; keyed by it and its size.
+		// Built on first use and again when the depth image changes; keyed by it and its size.
+		void DrawDepth(const Ref<RenderCommandBuffer>& commandBuffer, const Ref<Framebuffer>& depth,
+			Ref<RenderPass>& blades, Ref<RenderPass>& props, std::tuple<const void*, uint32_t, uint32_t, uint32_t>& key, const char* debugName);
 		Ref<RenderPass> m_VisibilityPass, m_PropVisibilityPass;
 		std::tuple<const void*, uint32_t, uint32_t, uint32_t> m_VisibilityKey{};
+		Ref<RenderPass> m_PreDepthPass, m_PropPreDepthPass;
+		std::tuple<const void*, uint32_t, uint32_t, uint32_t> m_PreDepthKey{};
+		Ref<MeshSource> m_RayTracingBlades;
+		std::vector<RayTracingScene::InstanceInput> m_RayTracingPlants;
+		uint64_t m_RayTracingKey = 0;
+		glm::vec3 m_RayTracingAlbedo{ 0.18f, 0.28f, 0.08f };
 		Ref<UniformBufferSet> m_Camera, m_RendererData;
 		Ref<UniformBufferSet> m_Params;
 		Ref<StorageBuffer> m_Blades, m_Arguments;
