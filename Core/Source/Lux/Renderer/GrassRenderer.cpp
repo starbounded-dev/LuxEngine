@@ -458,7 +458,7 @@ namespace Lux {
 		std::array<DrawIndexedIndirectCommand, MaxTiles> arguments{};
 		for (uint32_t slot = 0; slot < m_TileCount; slot++)
 		{
-			if (tiles[slot].first * scale < 13.0f + margin * scale)
+			if (tiles[slot].first * scale < BladeShadowDistance + margin * scale)
 				++m_ShadowTileCount;
 			const bool close = tiles[slot].second.w == 1;
 			arguments[slot].IndexCount = close ? c_BladeIndices : c_FarBladeIndices;
@@ -541,6 +541,7 @@ namespace Lux {
 			passSpec.Pipeline = Pipeline::Create(spec);
 			Ref<RenderPass> pass = RenderPass::Create(passSpec);
 			pass->SetInput("ShadowData", shadowData);
+			pass->SetInput("Camera", m_Camera);
 			pass->SetInput("RendererData", m_RendererData);
 			pass->SetInput("GrassParams", m_Params);
 			pass->SetInput("GrassBlades", m_Blades);

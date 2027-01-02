@@ -30,8 +30,9 @@ namespace Lux {
 		static constexpr uint32_t BladesPerSide = 80;  // 6.25 cm apart
 		static constexpr uint32_t BladesPerTile = BladesPerSide * BladesPerSide;
 		static constexpr uint32_t ShadowCascades = 2; // beyond them blades are too small to matter
-		static constexpr uint32_t ShadowTiles = 10;   // 5 m tiles a side, around the camera
-		static constexpr uint32_t MaxTiles = 192;
+		static constexpr uint32_t ShadowTiles = 18;   // 5 m tiles a side; 90 m canopy, fade ends inside the snapped edge
+		static constexpr float BladeShadowDistance = 22.0f; // GrassShadow.glsl fades blades out by this camera distance
+		static constexpr uint32_t MaxTiles = 416;     // a 500 m disk reached 383 tiles before frustum culling
 		static constexpr int32_t Levels = 7;          // tiles of 5, 10, 20 ... 320 m
 		static constexpr float LevelRange = 20.0f;    // the first level's blades reach this far; each next one twice as far
 		static constexpr float Distance = 500.0f;

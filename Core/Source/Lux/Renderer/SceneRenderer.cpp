@@ -11740,9 +11740,10 @@ namespace Lux {
 
 	bool SceneRenderer::GrassCastsShadows() const
 	{
-		// Ray-traced sun shadows do not read the shadow map; grass then has its screen-space shadows alone.
+		// Grass is omitted from the ray-traced scene, so the cascades still carry blade and canopy shadows.
+		// Transmission also reads those cascades when RT sun shadows are on.
 		const auto& dirLight = m_SceneData.SceneLightEnvironment.DirectionalLights[0];
-		return m_Grass && HasGrass() && dirLight.Intensity > 0.0f && dirLight.CastShadows && !(m_RendererDataUB.RTShadows & 1u);
+		return m_Grass && HasGrass() && dirLight.Intensity > 0.0f && dirLight.CastShadows;
 	}
 
 	void SceneRenderer::DrawGrassShadows(uint32_t cascades)

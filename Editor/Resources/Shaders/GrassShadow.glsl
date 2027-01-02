@@ -7,10 +7,11 @@ layout(set = 3, binding = 1) uniform sampler r_PointSampler;
 layout(set = 3, binding = 2) uniform sampler r_LinearSampler;
 #include <GrassCommon.glslh>
 #include <GrassTerrain.glslh>
+#include <GrassView.glslh>
 
 layout(push_constant) uniform Patch
 {
-	ivec4 First; // xy the first 8 m tile, z cascade, w tiles a side
+	ivec4 First; // xy the first 5 m tile, z cascade, w tiles a side
 } u_Patch;
 
 layout(location = 0) out float v_Height;
@@ -18,22 +19,21 @@ layout(location = 1) out float v_Coverage;
 
 const int quads = 32; // a side of a tile: 25 cm
 
-#include <GrassCurve.glslh>
-layout(std430, set = 1, binding = 401) readonly buffer GrassBlades { GrassBlade Data[]; } b_Blades;
 void main()
 {
 	if (u_Patch.First.w == 0)
 	{
 		GrassBlade blade = b_Blades.Data[gl_InstanceIndex];
 		uint kind;
-		float t, side, halfWidth;
-		vec3 point, derivative, across;
-		GrassCurve(blade, kind, t, side, point, derivative, across, halfWidth);
-		vec3 world = blade.PositionHash.xyz + point + across * halfWidth * side;
+		float t, side, projected;
+		vec3 derivative, across;
+		// Same widened silhouette as the G-buffer and MSAA depth, then back to the sun cascade.
+		vec4 view = GrassViewPosition(blade, kind, t, side, derivative, across, projected);
+		vec3 world = (u_Camera.InverseViewMatrix * view).xyz;
 		gl_Position = u_DirShadow.DirLightMatrices[u_Patch.First.z] * vec4(world, 1.0);
 		v_Height = -1.0;
 		// Lose coverage before a tile can leave the near caster list.
-		v_Coverage = 1.0 - smoothstep(7.0, 13.0, distance(blade.PositionHash.xz, u_Grass.CameraRange.xz));
+		v_Coverage = 1.0 - smoothstep(10.0, 22.0, distance(blade.PositionHash.xz, u_Grass.CameraRange.xz));
 		return;
 	}
 	ivec2 vertex = ivec2(gl_VertexIndex % (quads + 1), gl_VertexIndex / (quads + 1));
@@ -61,9 +61,9 @@ void main()
 		* (1.0 - clamp(length(TrailLean(local, 0.0)), 0.0, 1.0)); // nothing stands in a track
 
 	vec3 world = (u_Grass.Model * vec4(local.x, TerrainHeight(grid) + v_Height, local.y, 1.0)).xyz;
-	// The 50 m canopy snaps by 5 m. Its nearest edge is always at least
-	// 22.5 local metres away. Fade radially inside that inscribed circle.
-	v_Coverage = 0.55 * (1.0 - smoothstep(12.0, 22.0, distance(local, u_Grass.View.zw)));
+	// The 90 m canopy snaps by 5 m. Its nearest edge is always at least
+	// 42.5 local metres away. Fade radially inside that inscribed circle.
+	v_Coverage = 0.55 * (1.0 - smoothstep(18.0, 40.0, distance(local, u_Grass.View.zw)));
 	gl_Position = u_DirShadow.DirLightMatrices[u_Patch.First.z] * vec4(world, 1.0);
 }
 

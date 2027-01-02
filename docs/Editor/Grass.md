@@ -16,6 +16,7 @@ Grass reaches 500 m. Near the camera the tiles are 5 m wide with blades of 15 ve
 so on they are twice as wide with the same number of blades, of 7 vertices. The blades a wider tile does not have
 shrink away before it begins, the rest widen, and none of them moves. Far blades take the colour and lighting of the
 ground beneath them and are never thinner than about a pixel and a half, so the field stays calm in motion.
+The renderer keeps every visible tile of that field, so a wide or downward view does not drop the far grass.
 
 Under blade grass, a painted colour texture contributes 70% of the nearby ground colour before root shading.
 From 10 to 60 metres it fades smoothly into the grass colour. Colour-only grass layers use mirrored tiles with
@@ -147,9 +148,9 @@ One difference from the talk: the compute pass counts blades straight into the d
 
 ## Shadows
 
-Enable **Cast Shadows** on the sun. In the first two raster cascades, individual blade shadows fade between 7 and 13 m. Canopy shadows fade between 12 and 22 terrain metres. Plants use the same sway for their visible and shadow geometry.
+Enable **Cast Shadows** on the sun. In the first two raster cascades, individual blade shadows fade between 10 and 22 m. Those blade shadows use the same widened silhouette as the visible blades. Canopy shadows fade between 18 and 40 terrain metres. Plants use the same sway for their visible and shadow geometry.
 Beyond 48 m, off-camera plants can be culled. A dithered canopy also shades the ground
-around the camera. The short screen-space contact trace remains available with ray-traced sun shadows.
+around the camera. Raster blade and canopy shadows stay on with ray-traced sun shadows, because ray tracing omits grass. The short screen-space contact trace also remains available then, and reaches 48 m.
 Clump centres receive extra ambient occlusion near the roots.
 
 ## Pushing and tracks
@@ -174,7 +175,8 @@ Grass on arbitrary meshes is not supported.
 The renderer checks individual distant blades against a terrain cross-section. It cannot skip
 blades hidden by arbitrary meshes.
 Only the first terrain with Blade Grass on is drawn. Screen-space ambient occlusion and
-reflections use the depth pyramid built after the blades and plants. Ray tracing omits grass.
+reflections use the depth pyramid built after the blades and plants. Ray tracing omits grass
+from the traced scene. Raster blade and canopy shadows still draw into the sun cascades.
 
 ## Test field
 

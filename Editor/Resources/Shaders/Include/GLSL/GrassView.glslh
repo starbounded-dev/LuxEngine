@@ -8,7 +8,7 @@ layout(std430, set = 1, binding = 401) readonly buffer GrassBlades
 	GrassBlade Data[];
 } b_Blades;
 
-// Widen edge-on blades identically in the G-buffer and the multisampled depth pass.
+// Widen edge-on blades identically in the G-buffer, the multisampled depth pass, and the sun shadow.
 vec4 GrassViewPosition(GrassBlade blade, out uint kind, out float t, out float side,
 	out vec3 derivative, out vec3 across, out float projected)
 {
