@@ -121,6 +121,7 @@ void main()
 		return;
 
 	vec3 position = (u_Grass.Model * vec4(local.x, TerrainHeight(grid), local.y, 1.0)).xyz;
+	vec3 groundUp = TerrainWorldNormal(grid);
 	float range = u_Grass.CameraRange.w;
 	float distanceToCamera = distance(position, u_Grass.CameraRange.xyz);
 	if (distanceToCamera > range)
@@ -145,7 +146,7 @@ void main()
 		return;
 
 	// The view frustum's sides, with the blade's reach as a margin.
-	vec4 clip = u_Camera.ViewProjectionMatrix * vec4(position + vec3(0.0, 0.5 * height, 0.0), 1.0);
+	vec4 clip = u_Camera.ViewProjectionMatrix * vec4(position + groundUp * 0.5 * height, 1.0);
 	float reach = height * max(abs(u_Camera.ProjectionMatrix[0][0]), abs(u_Camera.ProjectionMatrix[1][1]));
 	if (clip.w < -height || abs(clip.x) > clip.w + reach || abs(clip.y) > clip.w + reach)
 		return;
@@ -211,8 +212,11 @@ void main()
 
 	GrassBlade blade;
 	blade.PositionHash = vec4(position, more.y);
-	// The kind, plus 4 for each level: past the first, blades have 7 vertices.
-	blade.FacingWindType = vec4(facingXZ, wind, float(kind + 4u * uint(findLSB(stride))) + 0.35 * min(grown, 1.0) * (1.0 - smoothstep(0.0, type.Clump.x, length(away))));
+	// Facing as an angle; the ground normal XZ packed beside it. Clump facing stays world XZ.
+	uint packedX = uint(clamp(groundUp.x * 0.5 + 0.5, 0.0, 1.0) * 4095.0 + 0.5);
+	uint packedZ = uint(clamp(groundUp.z * 0.5 + 0.5, 0.0, 1.0) * 4095.0 + 0.5);
+	blade.FacingWindType = vec4(atan(facingXZ.y, facingXZ.x), float(packedX | (packedZ << 12)) / 16777215.0, wind,
+		float(kind + 4u * uint(findLSB(stride))) + 0.35 * min(grown, 1.0) * (1.0 - smoothstep(0.0, type.Clump.x, length(away))));
 	blade.ClumpHeight = vec4(clumpXZ, clump.z, height);
 	float tilt = min(mix(type.Lean.x, type.Lean.y, more.y) + min(wind * 0.05, 0.7), 1.5);
 	blade.Shape = vec4(type.Size.z * mix(0.75, 1.25, more.z) * widen, mix(tilt, 1.5, down),

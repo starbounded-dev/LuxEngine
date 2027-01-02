@@ -16,7 +16,8 @@ seed, so no model is needed. Every tree you add is its own: no two have the same
 | Visible | Hides the tree |
 
 Trees switch directly between detail levels. With **Wind** in the scene, nearby living trees sway and cast
-moving directional and spot shadows. Distant trees and ray-traced reflections stay still.
+moving directional and spot shadows. The crown's shading turns with the bend. Distant trees and ray-traced
+reflections stay still.
 
 ## Custom species and forests
 

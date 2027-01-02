@@ -23,7 +23,8 @@ guide is the in-editor manual page (`Editor/Resources/Docs/components/tree.md`).
   the paper's section 5 masses of lines and points.
 - Not done: helical stems (negative CurveV), fanned leaves (negative Leaves, palms).
 - The wind shader bends the trunk, moves lateral branches and flutters the leaf submesh. Directional and spot
-  shadow maps follow the same motion. Ray tracing and motion vectors still use the resting mesh.
+  shadow maps follow the same motion. The G-buffer tangent frame turns with that bend, so highlights stay on
+  the moving crown. Ray tracing and motion vectors still use the resting mesh.
 - The spruce is ours; the other four are the paper's appendix.
 
 ## Levels of detail

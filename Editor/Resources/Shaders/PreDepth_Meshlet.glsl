@@ -52,14 +52,16 @@ void main()
 	for (uint i = gl_LocalInvocationIndex; i < vertexCount; i += 64u)
 	{
 		const uint vertexIndex = r_MeshletVertices.Data[meshlet.Counts.x + i];
-		vec4 worldPosition = LuxSway(i_Payload.ObjectIndex, transform[3].xyz, transform * vec4(MeshletPosition(vertexIndex), 1.0));
+		const vec4 restPosition = transform * vec4(MeshletPosition(vertexIndex), 1.0);
+		vec4 worldPosition = LuxSway(i_Payload.ObjectIndex, transform[3].xyz, restPosition);
 		gl_MeshVerticesEXT[i].gl_Position = u_Camera.ViewProjectionMatrix * worldPosition;
 
 		// The UVs GBuffer_Static samples, or the two passes discard different texels.
 		OutputTexCoord[i] = MeshletTexCoord(vertexIndex);
 		OutputObjectIndex[i] = i_Payload.ObjectIndex;
 		OutputViewPosition[i] = vec3(u_Camera.ViewMatrix * worldPosition);
-		const mat3 worldFrame = LuxWorldTangentFrame(mat3(transform), MeshletTangentFrame(vertexIndex));
+		const mat3 worldFrame = LuxSwayFrame(i_Payload.ObjectIndex, transform[3].xyz, restPosition.xyz,
+			LuxWorldTangentFrame(mat3(transform), MeshletTangentFrame(vertexIndex)));
 		OutputWorldPosition[i] = worldPosition.xyz;
 		OutputNormal[i] = worldFrame[2];
 		OutputWorldNormals[i] = worldFrame;

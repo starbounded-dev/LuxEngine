@@ -1,4 +1,29 @@
 // The same centre line for a camera ray and a sunlight ray.
+// Facing is an angle in FacingWindType.x. The ground normal XZ is packed in FacingWindType.y
+// so ClumpHeight.xy stays the clump facing Grass.glsl already reads.
+vec2 GrassUnpackNormalXZ(float packed)
+{
+	uint bits = uint(packed * 16777215.0 + 0.5);
+	return vec2(float(bits & 4095u), float((bits >> 12) & 4095u)) / 4095.0 * 2.0 - 1.0;
+}
+
+vec3 GrassBladeUp(GrassBlade blade)
+{
+	vec2 xz = GrassUnpackNormalXZ(blade.FacingWindType.y);
+	float y = sqrt(max(1.0 - dot(xz, xz), 0.0));
+	vec3 up = vec3(xz.x, y, xz.y);
+	return dot(up, up) > 1e-8 ? normalize(up) : vec3(0.0, 1.0, 0.0);
+}
+
+vec3 GrassOnSlope(vec2 xz, vec3 up)
+{
+	vec3 direction = vec3(xz.x, 0.0, xz.y);
+	direction -= up * dot(direction, up);
+	if (dot(direction, direction) < 1e-8)
+		direction = cross(up, abs(up.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0));
+	return normalize(direction);
+}
+
 void GrassCurve(GrassBlade blade, out uint kind, out float t, out float side,
 	out vec3 point, out vec3 derivative, out vec3 across, out float halfWidth)
 {
@@ -16,9 +41,9 @@ void GrassCurve(GrassBlade blade, out uint kind, out float t, out float side,
 	side = gl_VertexIndex == 2 * pairs ? 0.0 : ((gl_VertexIndex & 1) == 0 ? -1.0 : 1.0);
 
 	float height = blade.ClumpHeight.w;
-	vec3 up = vec3(0.0, 1.0, 0.0);
-	vec3 facing = vec3(blade.FacingWindType.x, 0.0, blade.FacingWindType.y);
-	across = vec3(-facing.z, 0.0, facing.x);
+	vec3 up = GrassBladeUp(blade);
+	vec3 facing = GrassOnSlope(vec2(cos(blade.FacingWindType.x), sin(blade.FacingWindType.x)), up);
+	across = cross(facing, up);
 	float tilt = blade.Shape.y;
 	vec3 tip = (facing * sin(tilt) + up * cos(tilt)) * height;
 	vec3 away = up * sin(tilt) - facing * cos(tilt);

@@ -3186,7 +3186,10 @@ GrassGenerate rejects distant blades behind a terrain cell. GrassProps uses stab
 Two banks of four types carry meshes and cutout cards. GrassPart shares their positions and UVs across passes.
 ShadowMapPass overlays the canopy, nearby blade geometry and swaying plants on the first two
 restored sun cascades every frame with grass. GrassCurve.glslh and GrassSway.glslh share motion between
-colour, visibility and shadow draws. The grass draws never enter the static cache.
+colour, visibility and shadow draws. `GrassRenderer` uploads the drawn chunk heights, including
+painted relief and cliff displacement, so each blade roots on the surface the camera sees. Each
+blade stands on the terrain normal packed into the spare blade channels. The grass draws never
+enter the static cache.
 DeferredLighting.glsl adds a screen-space trace on grass and terrain, flagged by bit 16 of `RendererData.RTShadows`.
 Pushing: `Scene::StampGrass` (in the render sync) stamps characters, non-static rigid bodies and
 `GrassPusherComponent` entities into `GrassTracks` (CPU tiles, the source of truth). `GrassRenderer` keeps a
@@ -3201,6 +3204,7 @@ are skipped on the CPU (`Renderer/GrassOcclusion.h`). `GrassTracks::Texel` and `
 noise and must change together. `Scene::UpdateWind` takes the first enabled `WindComponent`, drifts the gusts on
 the water's clock and hands a `WindState` to the `RenderScene`; `SubmitRenderScene` puts it in `RendererData`.
 A mesh that ever sways must move identically in the depth prepass, G-buffer and shadow passes.
+The G-buffer vertex, meshlet and masked pre-depth paths turn the tangent frame with that same bend (`LuxSwayFrame` in `Sway.glslh`).
 
 ### 2.19 Procedural trees
 
