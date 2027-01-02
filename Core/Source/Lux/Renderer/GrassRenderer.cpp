@@ -8,7 +8,9 @@
 #include "Lux/Core/Hash.h"
 #include "Lux/Renderer/GrassOcclusion.h"
 #include "Lux/Renderer/MaterialAsset.h"
+#include "Lux/Renderer/Mesh.h"
 #include "Lux/Renderer/Renderer.h"
+#include "Lux/Terrain/Terrain.h"
 
 namespace Lux {
 
@@ -178,6 +180,89 @@ namespace Lux {
 		constexpr uint32_t c_PropsPerType = 8192; // GRASS_PROPS_PER_TYPE
 		constexpr uint32_t c_PropParts = 4;       // submeshes a mesh may have
 		constexpr float c_PropReach = 64.0f;      // GRASS_PROP_REACH
+
+		uint64_t DrawnHeightKey(const Terrain& terrain)
+		{
+			uint64_t key = terrain.GetHeightRevision();
+			key = key * 16777619ull ^ terrain.GetWeightRevision();
+			for (AssetHandle handle : terrain.GetChunkMeshes())
+				key = key * 16777619ull ^ (uint64_t)handle;
+			return key;
+		}
+
+		void PaintDrawnTriangle(std::vector<float>& heights, std::vector<uint8_t>& covered, uint32_t resolution,
+			float half, float spacing, const glm::vec3& a, const glm::vec3& b, const glm::vec3& c)
+		{
+			const glm::vec2 ga((a.x + half) / spacing, (a.z + half) / spacing);
+			const glm::vec2 gb((b.x + half) / spacing, (b.z + half) / spacing);
+			const glm::vec2 gc((c.x + half) / spacing, (c.z + half) / spacing);
+			const float area = (gb.x - ga.x) * (gc.y - ga.y) - (gb.y - ga.y) * (gc.x - ga.x);
+			if (std::abs(area) < 1e-8f)
+				return;
+
+			const int32_t last = (int32_t)resolution - 1;
+			const int32_t minX = std::max(0, (int32_t)std::floor(std::min(ga.x, std::min(gb.x, gc.x))));
+			const int32_t maxX = std::min(last, (int32_t)std::ceil(std::max(ga.x, std::max(gb.x, gc.x))));
+			const int32_t minZ = std::max(0, (int32_t)std::floor(std::min(ga.y, std::min(gb.y, gc.y))));
+			const int32_t maxZ = std::min(last, (int32_t)std::ceil(std::max(ga.y, std::max(gb.y, gc.y))));
+			for (int32_t z = minZ; z <= maxZ; z++)
+			{
+				for (int32_t x = minX; x <= maxX; x++)
+				{
+					const glm::vec2 p((float)x, (float)z);
+					const float w0 = ((gb.x - p.x) * (gc.y - p.y) - (gb.y - p.y) * (gc.x - p.x)) / area;
+					const float w1 = ((gc.x - p.x) * (ga.y - p.y) - (gc.y - p.y) * (ga.x - p.x)) / area;
+					const float w2 = 1.0f - w0 - w1;
+					if (w0 < -1e-4f || w1 < -1e-4f || w2 < -1e-4f)
+						continue;
+
+					const float y = w0 * a.y + w1 * b.y + w2 * c.y;
+					const size_t index = (size_t)z * resolution + (size_t)x;
+					if (!covered[index] || y > heights[index])
+						heights[index] = y;
+					covered[index] = 1;
+				}
+			}
+		}
+
+		// Reads the chunk meshes the camera sees, including painted relief and cliff displacement.
+		// Returns false while a drawn chunk is still loading, so the next frame retries.
+		bool UploadDrawnHeights(const Terrain& terrain, std::vector<float>& heights)
+		{
+			const uint32_t resolution = terrain.GetResolution();
+			const float half = 0.5f * terrain.GetSize();
+			const float spacing = terrain.GetSpacing();
+			std::vector<uint8_t> covered(heights.size(), 0);
+			bool pending = false;
+			for (AssetHandle handle : terrain.GetChunkMeshes())
+			{
+				if (!handle)
+					continue;
+				Ref<StaticMesh> mesh = AssetManager::GetAsset<StaticMesh>(handle);
+				if (!mesh)
+				{
+					pending = true;
+					continue;
+				}
+				Ref<MeshSource> source = AssetManager::GetAsset<MeshSource>(mesh->GetMeshSource());
+				if (!source)
+				{
+					pending = true;
+					continue;
+				}
+
+				const std::vector<Vertex>& vertices = source->GetVertices();
+				const std::vector<Index>& indices = source->GetIndices();
+				for (const Index& triangle : indices)
+				{
+					if (triangle.V1 >= vertices.size() || triangle.V2 >= vertices.size() || triangle.V3 >= vertices.size())
+						continue;
+					PaintDrawnTriangle(heights, covered, resolution, half, spacing,
+						vertices[triangle.V1].Position, vertices[triangle.V2].Position, vertices[triangle.V3].Position);
+				}
+			}
+			return !pending;
+		}
 	}
 
 	void GrassRenderer::GenerateProps(const Ref<RenderCommandBuffer>& commandBuffer, const SceneGrassField& field, const glm::vec2& camera, float scale)
@@ -296,13 +381,15 @@ namespace Lux {
 		if (!weights)
 			return false;
 
-		if (terrain.Raw() != m_Terrain || terrain->GetHeightRevision() != m_HeightRevision)
+		const uint64_t drawnKey = DrawnHeightKey(*terrain);
+		if (terrain.Raw() != m_Terrain || drawnKey != m_HeightRevision)
 		{
 			const uint32_t resolution = terrain->GetResolution();
 			std::vector<float> heights((size_t)resolution * resolution);
 			for (uint32_t z = 0; z < resolution; z++)
 				for (uint32_t x = 0; x < resolution; x++)
 					heights[(size_t)z * resolution + x] = terrain->GetSampleHeight((int32_t)x, (int32_t)z);
+			const bool complete = UploadDrawnHeights(*terrain, heights);
 
 			TextureSpecification spec;
 			spec.Format = ImageFormat::RED32F;
@@ -312,8 +399,8 @@ namespace Lux {
 			spec.GenerateMips = false;
 			spec.DebugName = "Grass heights";
 			m_Heights = Texture2D::Create(spec, Buffer(heights.data(), heights.size() * sizeof(float)));
-			m_Terrain = terrain.Raw();
-			m_HeightRevision = terrain->GetHeightRevision();
+			m_Terrain = complete ? terrain.Raw() : nullptr;
+			m_HeightRevision = complete ? drawnKey : 0;
 		}
 
 		Renderer::Submit([props = m_PropGeneratePass, pass = m_GeneratePass, shadows = m_ShadowPasses, heights = m_Heights, weights]() mutable

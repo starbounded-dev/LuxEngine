@@ -52,9 +52,11 @@ Everything a script can use from the `Lux` namespace, generated from the scripti
 - [SpriteRendererComponent](SpriteRendererComponent) — Draws a textured or colored quad (2D).
 - [StaticMeshComponent](StaticMeshComponent) — A mesh drawn at the entity.
 - [TagComponent](TagComponent) — The entity's name.
+- [TerrainComponent](TerrainComponent) — The ground: a heightmap, sculpted in the editor or generated from a seed.
 - [TextComponent](TextComponent) — Draws text in the world with an MSDF font.
 - [TilemapComponent](TilemapComponent) — A grid of tiles from a sprite sheet, in layers.
 - [TransformComponent](TransformComponent) — Position, rotation and scale relative to the parent.
+- [TreeComponent](TreeComponent) — A tree grown from a seed at the entity.
 - [UICanvasComponent](UICanvasComponent) — The root of a user interface: the elements under it are drawn over the game, scaled to the screen.
 - [UIElementComponent](UIElementComponent) — A rectangle in a user interface, placed inside its parent by anchors and offsets.
 - [UIImageComponent](UIImageComponent) — Fills an element with a color or a texture.
@@ -151,6 +153,8 @@ Everything a script can use from the `Lux` namespace, generated from the scripti
 - [Time](Time) — The game clock.
 - [Timer](Timer) — A callback set to run later, or every so often, by [`Timer.After`](Timer), [`Timer.Every`](Timer), [`Entity.After`](Entity) or [`Entity.Every`](Entity).
 - [Tonemapper](Tonemapper) — The curve that turns the scene's light into the screen's colors.
+- [TreeCondition](TreeCondition) — Whether a [`TreeComponent`](TreeComponent) stands in leaf, stands dead, or lies fallen.
+- [TreeSpecies](TreeSpecies) — The species a [`TreeComponent`](TreeComponent) can grow.
 - [TriggerEffect](TriggerEffect) — A DualSense adaptive-trigger effect, built with [`TriggerEffect.Resistance`](TriggerEffect), [`TriggerEffect.Weapon`](TriggerEffect), [`TriggerEffect.Vibration`](TriggerEffect) or [`TriggerEffect.Off`](TriggerEffect).
 - [TriggerEffectType](TriggerEffectType) — The kind of a [`TriggerEffect`](TriggerEffect).
 - [UI](UI) — Game UI events that are not about one widget.

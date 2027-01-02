@@ -41,14 +41,16 @@ void main()
 {
 	uint objectIndex = u_PushConstants.ObjectIndexBase + gl_InstanceIndex;
 	mat4 transform = GetInstanceTransform(objectIndex);
-	vec4 worldPosition = LuxSway(objectIndex, transform[3].xyz, transform * vec4(a_Position, 1.0));
+	const vec4 restPosition = transform * vec4(a_Position, 1.0);
+	vec4 worldPosition = LuxSway(objectIndex, transform[3].xyz, restPosition);
 
 	// The UVs GBuffer_Static samples, or the two passes discard different texels.
 	OutputTexCoord = vec2(a_TexCoord.x, 1.0 - a_TexCoord.y);
 	OutputObjectIndex = objectIndex;
 	OutputViewPosition = vec3(u_Camera.ViewMatrix * worldPosition);
 	OutputWorldPosition = worldPosition.xyz;
-	const mat3 worldFrame = LuxWorldTangentFrame(mat3(transform), QTangent_ToTBN(a_QTangent));
+	const mat3 worldFrame = LuxSwayFrame(objectIndex, transform[3].xyz, restPosition.xyz,
+		LuxWorldTangentFrame(mat3(transform), QTangent_ToTBN(a_QTangent)));
 	OutputNormal = worldFrame[2];
 	OutputWorldNormals = worldFrame;
 
