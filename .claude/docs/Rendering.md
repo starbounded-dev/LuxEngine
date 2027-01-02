@@ -1235,6 +1235,7 @@ exists — a capture with zero GPU zones means the context failed to create, not
 The top byte of an entry in `ObjectIndexes` / the visible list is `MeshCulling`'s crossfade between two
 levels of detail (`LODFade.glslh`; `SceneRendererOptions::LODCrossFade`, on by default). Trees (instance flag bit 3) always switch directly.
 Directional and spot shadow passes bind RendererData for the same near-tree sway (bit 2) as pre-depth and G-buffer.
+The G-buffer vertex path rebuilds the tangent frame from that swayed surface.
 Read an instance
 through `GetGPUSceneInstanceIndex` (`Buffers.glslh`), which strips it; never index `GPUSceneInstances` with
 the raw entry. A shader that writes depth in the prepass must call `LuxDiscardLODFade`, or both levels

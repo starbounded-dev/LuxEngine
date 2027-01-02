@@ -5,7 +5,7 @@ An early version of the method in Sucker Punch's talk "Procedural Grass in Ghost
 ## Use it
 
 1. Tick **Blade Grass** on a Terrain component. The first ground layer grows the built-in meadow, shorter where it
-   is only partly painted.
+   is only partly painted. Blades stand on the slope.
 2. To use another grass, make one in the Content Browser (right click, **Grass Type**) and drop it on a layer's
    **Grass** slot, under Layers. A layer without one grows nothing, except the first. Painted layers mix blade by
    blade where they overlap.
@@ -140,8 +140,8 @@ roughness. Cards share these maps. No separate shadow or distance texture is req
 | Step | Where |
 |---|---|
 | Pick the tiles (5 m to 320 m) around the camera that the view sees, upload terrain heights | `Core/Source/Lux/Renderer/GrassRenderer.cpp` |
-| One compute thread per possible blade (6.25 cm apart): kind from the painted weights, clump, distance and view culling, height from the terrain, 16 floats per blade | `Editor/Resources/Shaders/GrassGenerate.glsl` |
-| One indirect draw per tile into the G-buffer: a cubic Bezier blade of 15 vertices, rounded normals, edge-on widening; far blades take their clump's normal and lose their highlight, so they do not sparkle | `Editor/Resources/Shaders/Grass.glsl` |
+| One compute thread per possible blade (6.25 cm apart): kind from the painted weights, clump, distance and view culling, height from the terrain, ground normal, 16 floats per blade | `Editor/Resources/Shaders/GrassGenerate.glsl` |
+| One indirect draw per tile into the G-buffer: a cubic Bezier blade of 15 vertices that stands on the packed ground normal, rounded normals, edge-on widening; far blades take their clump's normal and lose their highlight, so they do not sparkle | `Editor/Resources/Shaders/Grass.glsl` |
 
 One difference from the talk: the compute pass counts blades straight into the draw arguments, with no second pass.
 

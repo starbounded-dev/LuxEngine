@@ -1,6 +1,7 @@
 // Trees bend with the scene's wind (instances flagged Sways). Include after Buffers.glslh. Every pass that
 // draws the main view must move a vertex the same way, or its depth no longer matches.
 // Directional and spot shadows use the same deformation. Ray tracing uses the resting mesh.
+// LuxSwayFrame turns the rest tangent frame with that bend so shading follows the moved surface.
 #ifndef LUX_SWAY_GLSLH
 #define LUX_SWAY_GLSLH
 
@@ -27,6 +28,36 @@ vec4 LuxSway(uint objectIndex, vec3 origin, vec4 position)
 	position.xz += u_RendererData.Wind.xy * (bend + limb + flutter);
 	position.y += flutter * 0.5;
 	return position;
+}
+
+// The rest tangent frame carried through the same bend. Columns stay tangent, binormal, normal.
+mat3 LuxSwayFrame(uint objectIndex, vec3 origin, vec3 restPosition, mat3 restFrame)
+{
+	uint instanceIndex = GetGPUSceneInstanceIndex(objectIndex);
+	if ((r_GPUSceneInstances.Instances[instanceIndex].Metadata.w & 4u) == 0u)
+		return restFrame;
+
+	const float delta = 0.02; // metres; small against the flutter wavelength
+	vec3 swayed = LuxSway(objectIndex, origin, vec4(restPosition, 1.0)).xyz;
+	mat3 jacobian = mat3(
+		(LuxSway(objectIndex, origin, vec4(restPosition + vec3(delta, 0.0, 0.0), 1.0)).xyz - swayed) / delta,
+		(LuxSway(objectIndex, origin, vec4(restPosition + vec3(0.0, delta, 0.0), 1.0)).xyz - swayed) / delta,
+		(LuxSway(objectIndex, origin, vec4(restPosition + vec3(0.0, 0.0, delta), 1.0)).xyz - swayed) / delta);
+	vec3 tangent = jacobian * restFrame[0];
+	vec3 binormal = jacobian * restFrame[1];
+	vec3 normal = cross(tangent, binormal);
+	if (dot(normal, jacobian * restFrame[2]) < 0.0)
+		normal = -normal;
+	float tangentLength = length(tangent);
+	float normalLength = length(normal);
+	if (tangentLength < 1e-6 || normalLength < 1e-6)
+		return restFrame;
+	tangent /= tangentLength;
+	normal /= normalLength;
+	binormal = cross(normal, tangent);
+	if (dot(binormal, jacobian * restFrame[1]) < 0.0)
+		binormal = -binormal;
+	return mat3(tangent, binormal, normal);
 }
 
 #endif

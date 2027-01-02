@@ -39,11 +39,13 @@ void main()
 {
 	uint objectIndex = u_MaterialUniforms.ObjectIndexBase + gl_InstanceIndex;
 	mat4 transform = GetInstanceTransform(objectIndex);
-	vec4 worldPosition = LuxSway(objectIndex, transform[3].xyz, transform * vec4(a_Position, 1.0));
+	vec4 restPosition = transform * vec4(a_Position, 1.0);
+	vec4 worldPosition = LuxSway(objectIndex, transform[3].xyz, restPosition);
 
 	OutputObjectIndex = objectIndex;
 	Output.WorldPosition = worldPosition.xyz;
-	const mat3 worldFrame = LuxWorldTangentFrame(mat3(transform), QTangent_ToTBN(a_QTangent)); // columns: tangent, binormal, normal
+	const mat3 worldFrame = LuxSwayFrame(objectIndex, transform[3].xyz, restPosition.xyz,
+		LuxWorldTangentFrame(mat3(transform), QTangent_ToTBN(a_QTangent))); // columns: tangent, binormal, normal
 	Output.Normal = worldFrame[2];
 	Output.TexCoord = vec2(a_TexCoord.x, 1.0 - a_TexCoord.y);
 	OutputVertexColor = a_Color;
