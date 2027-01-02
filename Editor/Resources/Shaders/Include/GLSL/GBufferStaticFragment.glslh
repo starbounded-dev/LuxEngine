@@ -238,6 +238,19 @@ float GetMaterialMipBias()
 	return mipBias;
 }
 
+// Two world-locked scales of one tile, mixed in ragged patches so a planar repeat does not read as a grid.
+vec4 LuxTerrainTile(uint index, vec2 uv, vec3 position, float mipBias, float viewDistance)
+{
+	vec4 primary = SampleMaterialSceneTexture(index, uv, mipBias);
+	float fade = 1.0 - smoothstep(36.0, 72.0, viewDistance);
+	if (fade <= 0.0)
+		return primary;
+	float turn = smoothstep(-0.18, 0.18, LuxGradientNoise(position / 13.0) + 0.45 * LuxGradientNoise(position / 5.1));
+	vec2 wander = 0.37 * vec2(LuxGradientNoise(position / 29.0), LuxGradientNoise(position / 23.0 + 17.0));
+	vec4 secondary = SampleMaterialSceneTexture(index, uv * 0.43 + wander, mipBias);
+	return mix(primary, mix(primary, secondary, turn), fade);
+}
+
 void main()
 {
 	const float materialMipBias = GetMaterialMipBias();
@@ -358,7 +371,7 @@ void main()
 			int top = 0;
 			for (int i = 1; i < 4; i++)
 				top = weights[i] > weights[top] ? i : top;
-			const float fade = (1.0 - smoothstep(12.0, 25.0, length(Input.ViewPosition))) * (1.0 - steep);
+			const float fade = (1.0 - smoothstep(16.0, 40.0, length(Input.ViewPosition))) * (1.0 - steep);
 			const uint index = floatBitsToUint(gpuMaterial.GraphParameters[5][top]);
 			if (fade > 0.0 && gpuMaterial.GraphParameters[top].a > 1.5 && IsGPUTextureIndexValid(index) && !LuxIsVirtualTexture(index))
 			{
@@ -392,6 +405,17 @@ void main()
 		vec3 cliffBump = vec3(0.0);
 		bool hasSurfaceMaps = false;
 		float grassed = 0.0; // how much of this ground stands in for blades
+		vec3 layerAlbedo[4];
+		vec3 layerNormal[4];
+		vec3 layerRha[4];
+		vec2 layerSign[4];
+		float layerHeight[4];
+		float layerDetail[4];
+		bool layerSurface[4];
+		bool layerGrass[4];
+		bool layerTexturedGrass[4];
+		bool anyHeight = false;
+		const float viewDistance = length(Input.ViewPosition);
 		for (int layer = 0; layer < 4; layer++)
 		{
 			vec4 tint = gpuMaterial.GraphParameters[layer];
@@ -410,8 +434,9 @@ void main()
 				uv = 1.0 - abs(tile - 1.0);
 			}
 			// Every layer is sampled: a branch on the weight would break the mip derivatives.
-			vec3 albedo = IsGPUTextureIndexValid(albedoIndex) ? SampleMaterialSceneTexture(albedoIndex, uv, materialMipBias).rgb : vec3(1.0);
-			vec3 normalSample = IsGPUTextureIndexValid(normalIndex) ? SampleMaterialSceneTexture(normalIndex, uv, materialMipBias).rgb : vec3(0.5, 0.5, 1.0);
+			vec4 albedoSample = IsGPUTextureIndexValid(albedoIndex) ? LuxTerrainTile(albedoIndex, uv, position, materialMipBias, viewDistance) : vec4(1.0);
+			vec3 albedo = albedoSample.rgb;
+			vec3 normalSample = IsGPUTextureIndexValid(normalIndex) ? LuxTerrainTile(normalIndex, uv, position, materialMipBias, viewDistance).rgb : vec3(0.5, 0.5, 1.0);
 			if (generatedWorld && layer == 1)
 			{
 				// Two sizes of the same picture, shifted, take turns in ragged patches: one alone draws a grid up a cliff.
@@ -438,11 +463,61 @@ void main()
 				}
 				normalSample = mix(normalSample, vec3(0.5, 0.5, 1.0), steep);
 			}
-			vec3 rha = hasSurface ? SampleMaterialSceneTexture(surfaceIndices[layer], uv, materialMipBias).rgb : vec3(1.0, 0.5, 1.0);
-			float detail = hasGrass ? 1.0 - farGrass : 1.0;
-			// Raise crests in painted overlaps without growing a layer beyond its painted footprint.
-			float relief = (rha.g - 0.5) * detail;
-			float weight = weights[layer] * (1.0 + relief);
+			vec3 rha = hasSurface ? LuxTerrainTile(surfaceIndices[layer], uv, position, materialMipBias, viewDistance).rgb : vec3(1.0, 0.5, 1.0);
+			float height = 0.5;
+			if (hasSurface)
+			{
+				height = rha.g;
+				anyHeight = true;
+			}
+			else if (tint.a > 1.5 && IsGPUTextureIndexValid(albedoIndex))
+			{
+				height = albedoSample.a;
+				anyHeight = true;
+			}
+			layerAlbedo[layer] = albedo;
+			layerNormal[layer] = normalSample;
+			layerRha[layer] = rha;
+			layerSign[layer] = normalSign;
+			layerHeight[layer] = height;
+			layerDetail[layer] = hasGrass ? 1.0 - farGrass : 1.0;
+			layerSurface[layer] = hasSurface;
+			layerGrass[layer] = hasGrass;
+			layerTexturedGrass[layer] = texturedGrass;
+		}
+		// Height blend: paint still gates a layer, and the higher material covers the lower one in the overlap.
+		vec4 blend = weights;
+		if (anyHeight)
+		{
+			float scores[4];
+			float maxScore = 0.0;
+			for (int layer = 0; layer < 4; layer++)
+			{
+				scores[layer] = weights[layer] > 1e-4 ? weights[layer] + layerHeight[layer] : 0.0;
+				maxScore = max(maxScore, scores[layer]);
+			}
+			const float transition = 0.18;
+			float sum = 0.0;
+			for (int layer = 0; layer < 4; layer++)
+			{
+				blend[layer] = weights[layer] > 1e-4 ? max(scores[layer] - maxScore + transition, 0.0) : 0.0;
+				sum += blend[layer];
+			}
+			blend /= max(sum, 1e-4);
+		}
+		for (int layer = 0; layer < 4; layer++)
+		{
+			vec4 tint = gpuMaterial.GraphParameters[layer];
+			vec3 albedo = layerAlbedo[layer];
+			vec3 normalSample = layerNormal[layer];
+			vec3 rha = layerRha[layer];
+			vec2 normalSign = layerSign[layer];
+			bool hasGrass = layerGrass[layer];
+			bool texturedGrass = layerTexturedGrass[layer];
+			bool hasSurface = layerSurface[layer];
+			float detail = layerDetail[layer];
+			float relief = (layerHeight[layer] - 0.5) * detail;
+			float weight = blend[layer];
 			totalWeight += weight;
 			terrainRelief += weight * relief;
 			if (hasSurface)
@@ -471,6 +546,11 @@ void main()
 		grassed *= normalization;
 		terrainColor *= normalization;
 		terrainNormal *= normalization;
+		if (!generatedWorld)
+		{
+			// A slow world-locked tint so a painted field does not read as one repeating stamp.
+			terrainColor *= 1.0 + 0.08 * LuxGradientNoise(position / 47.0) + 0.05 * LuxGradientNoise(position / 11.0);
+		}
 		if (generatedWorld)
 		{
 			const vec3 plain = terrainColor;

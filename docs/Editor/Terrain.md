@@ -8,6 +8,7 @@ The Terrain component's in-editor manual page (`Editor/Resources/Docs/components
 | World generation (heights, lakes, roads, caves) | `WorldMap.cpp`, `WorldRoads.cpp`, `WorldCaves.cpp` |
 | Recipe node graph (`.ltrecipe`) | `TerrainRecipe.cpp`; editor `Editor/Source/Panels/NodeCanvas/TerrainRecipeDocument.cpp` |
 | Chunk meshes, roads, caves, plants, far forest | `TerrainRender.cpp`, `TerrainPlants.cpp`, `TerrainFoliage.cpp` |
+| Drawn ground height, including near relief | `Terrain::GetDrawnHeight` in `TerrainRender.cpp`. `GetHeight` stays on the sculpted field. Blade grass still samples the heightfield until its placement reads `GetDrawnHeight`. |
 | Inspector section "Generated World" | `Core/Source/Lux/Editor/SceneHierarchyPanel.cpp` |
 | C# API | `ScriptCore/Source/Lux/Scene/Components.cs`, `TerrainComponent` |
 

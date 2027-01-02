@@ -96,6 +96,10 @@ namespace Lux {
 		glm::vec3 GetSampleNormal(int32_t x, int32_t z) const;
 		// Height on the rendered and collided triangles at a local position. False outside the terrain.
 		bool GetHeight(float x, float z, float& outHeight) const;
+		// Height of the drawn ground at a local position, including painted relief and generated-world
+		// near displacement at the last camera UpdateRenderData used. Physics, picking and GetHeight stay
+		// on the sculpted field. Blade grass still samples that field until its placement reads this.
+		bool GetDrawnHeight(float x, float z, float& outHeight) const;
 		// First hit of a local-space ray; `direction` need not be normalized (outDistance is in its units).
 		bool Raycast(const glm::vec3& origin, const glm::vec3& direction, float& outDistance) const;
 		uint32_t GetSampleWeights(int32_t x, int32_t z) const; // RGBA8, one byte per layer, sum 255
@@ -110,7 +114,7 @@ namespace Lux {
 		TerrainRect GetFullRect() const { return { { 0, 0 }, { (int32_t)m_Resolution, (int32_t)m_Resolution } }; }
 
 		// Takes the shape of a generated world, resampled to this terrain's resolution and size, and paints
-		// grass, rock, water (layer 2: there is no water surface yet, so lakes are flat ground) and snow by height and slope.
+		// grass, rock, woods and snow by height and slope. Full-size lake beds stay under the water surface.
 		// `heightScale` shrinks the heights and `terrace` rounds them to steps of that many metres, both for a
 		// small model of the world, such as a map screen.
 		void ImportWorldMap(const WorldMap& map, float heightScale = 1.0f, float terrace = 0.0f);
@@ -204,6 +208,8 @@ namespace Lux {
 	private:
 		void MarkRect(const TerrainRect& rect, bool heights, bool weights);
 		float SampleRelief(glm::vec2 uv, glm::vec3 world, glm::vec4 weights) const;
+		float SampleDrawnOffset(float x, float z, glm::vec3 world, glm::vec4 weights) const;
+		glm::vec4 BlendLayerWeights(glm::vec2 uv, glm::vec3 world, glm::vec4 weights) const;
 		static constexpr uint32_t ReliefSide = 32;
 		std::array<std::vector<uint8_t>, LayerCount> m_Relief;
 		std::vector<uint8_t> m_Refined;
@@ -287,6 +293,8 @@ namespace Lux {
 		};
 		std::vector<uint8_t> m_RockHeight;       // the cliff scan's height picture, square; empty without one
 		int m_RockSide = 0;
+		std::vector<uint8_t> m_GroundHeight;     // generated-world ground height, square; empty without one
+		int m_GroundSide = 0;
 		std::vector<Node> m_Nodes;               // level 0 first
 		std::vector<uint32_t> m_LevelStart;      // where each level begins in m_Nodes
 		std::vector<AssetHandle> m_ChunkMeshes;  // drawn this frame, one per node

@@ -3124,7 +3124,7 @@ heights, RGBA8 layer weights and four layers. `TerrainComponent` holds its handl
 
 - **Rendering has no terrain pass.** `Terrain::UpdateRenderData` builds one memory-only `StaticMesh` per
   64x64-quad chunk. It returns the viewer in terrain coordinates so streaming and ray tracing use the same position.
-  Painted terrain refines nearby cells from the layer surface maps, while generated worlds refine cliff faces.
+  Painted terrain refines nearby cells from the layer surface maps. Generated worlds refine cliff faces and, near the camera, gentle ground.
   Then `Scene::SyncRenderSceneMirror` syncs them into the `RenderScene` under synthetic IDs
   (`Scene::FindTerrainChunkOwner` maps a GPU pick back). Culling, shadows and mesh LODs come with the mesh
   path; LOD borders are locked, so chunks do not crack.
@@ -3136,8 +3136,11 @@ heights, RGBA8 layer weights and four layers. `TerrainComponent` holds its handl
   Terrain version 2 adds a surface reference after each normal reference. Version 3 adds four
   length-prefixed filtered green-channel grids (empty or 32 by 32 bytes) after the layer records.
   Editor loading and layer assignment bake the grids. Packs reuse them without source images.
-  TerrainRender subdivides nearby cells, fading vertical offsets from 2 to 8 m around the last camera
-  anchor (refreshed on 0.75 m of motion). Refined chunks skip simplification and meshlets until
+  TerrainRender subdivides nearby cells, fading vertical offsets from 4 to 18 m around the last camera
+  anchor (refreshed on 0.75 m of motion). Where layers overlap, the G-buffer blend uses RHA height, or
+  albedo alpha when a scanned layer packed a height there, so the higher material covers the lower one.
+  Paint still gates a layer. `Terrain::GetDrawnHeight` returns that drawn offset on top of `GetHeight`;
+  physics, picking and blade-grass placement still use the sculpted field. Refined chunks skip simplification and meshlets until
   restored. When such a chunk is submitted, SceneRenderer uses indexed draws for the frame so it
   remains visible in both depth passes, the G-buffer and shadows. Physics and brush picking retain
   the sculpted height field. The writer keeps version 1
@@ -3165,7 +3168,7 @@ Both are built nearest first under a per-frame time budget, and meshes left well
 surface shader projects rock from the sides on steep ground and adds noise colour variation. `TerrainComponent.Prepare` runs the generation on its own thread so a game does not freeze. Placement depends only on seed and position. Nothing generated is
 saved with a scene; games keep footprints and felled trees in a `SaveGame` and replay them. Physics adds cave
 passages and bridges to the height field (`GetSolidTriangles`). C# reaches it through `TerrainComponent.Generate`
-and the `TryGet*` queries. Near the camera the terrain shader does parallax occlusion on layers whose albedo alpha holds a height (`<layer>_h.jpg`, `TerrainComponent::GroundDepth`, flagged by roughness + 2 in the GPU material).
+and the `TryGet*` queries. Near the camera the terrain shader does parallax occlusion on layers whose albedo alpha holds a height (`<layer>_h.jpg`, `TerrainComponent::GroundDepth`, flagged by roughness + 2 in the GPU material), fading from 16 to 40 m. Level-0 ground within 18 m also subdivides gentle quads and offsets them by `ground_h.jpg` or a world-locked noise field; steep cliff quads keep the rock displacement path.
 
 ---
 
